@@ -64,7 +64,8 @@
 //! handle parked in a slot no load reads writes nothing (`access::cell`); one loaded from any other
 //! thread or threadgroup memory stays `Lowering(Access)`, and a heap handle merged with static
 //! candidates, or one loaded from a buffer whose member is not known, is `ArgumentBufferTextures`
-//! (`memory::handles::domain`, `member_access`).
+//! with the structure it met as its cause (`memory::handles::domain`, `member_access`); one an
+//! atomic load reads from an argument buffer is its `MemoryLoadForm`.
 //!
 //! The read sampler (`get_read_sampler`) is no handle value: it has no handle index, so a merge or
 //! copy of it is refused here (`Lowering(Sampler)`). Its strategy yields no value, so it is never
@@ -75,7 +76,7 @@ use std::collections::BTreeMap;
 
 use crate::air::ir::{AddrSpace, CastOp, Inst, InstId, InstKind, Type, Value, ValueId};
 use crate::budget::{tree_bytes, Meter};
-use crate::error::{AccessCause, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{AccessCause, ArgumentBufferCause, Error, Feature, LowerFamily, Unsupported};
 use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -1096,7 +1097,7 @@ pub fn select(
                 });
             return Err(match space {
                 Some(AddrSpace::Device | AddrSpace::Constant) => {
-                    Unsupported::not_implemented(Feature::ArgumentBufferTextures).into()
+                    Unsupported::argument_buffer(ArgumentBufferCause::MemoryLoadForm).into()
                 }
                 _ => refuse(AccessCause::HandleUse),
             });

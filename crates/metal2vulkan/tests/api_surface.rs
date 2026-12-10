@@ -202,6 +202,7 @@ surface! {
         enum FormatCause N;
         enum StageIoCause N;
         enum VaryingCause N;
+        enum ArgumentBufferCause N;
         enum PrivateRenderField N;
         enum RuntimeInput N;
         enum DescriptorError N;

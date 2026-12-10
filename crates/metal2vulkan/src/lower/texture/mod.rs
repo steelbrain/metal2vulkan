@@ -22,7 +22,8 @@
 //! (`runtimeDescriptorArray`, `descriptorBindingPartiallyBound`, the class's non-uniform indexing
 //! and update-after-bind features), and a storage class formatless access (also one a texture
 //! atomic updates, whose reads and writes stay on its formatless class); without them the group is
-//! `Unsupported{ArgumentBufferTextures}` naming what is missing. A depth texture is read through
+//! `Unsupported{ArgumentBufferTextures}` naming what is missing, its cause `HeapFeatures`. A depth
+//! texture is read through
 //! the float class of its shape, declared without `Depth`, and one compared anywhere through the
 //! depth-comparison class of its shape, declared `Depth`. A heap texture is sampled through a
 //! separate heap sampler (`lower::sampler`); a sampled cube group is a cube class when it is only
@@ -123,7 +124,8 @@
 //! member's level count stays refused. A heap texture atomic goes through the `R32ui` / `R32i`
 //! class of the group's shape. The group's reads and writes stay on its formatless class (the
 //! descriptor holds the member's own view, which only a formatless access reads in its format), and
-//! the group is `Unsupported{ArgumentBufferTextures}` where the device lacks a feature they need.
+//! the group is `Unsupported{ArgumentBufferTextures}` (`HeapFeatures`) where the device lacks a
+//! feature they need.
 //!
 //! Why the two classes are safe over one descriptor (Vulkan 1.4.366):
 //!

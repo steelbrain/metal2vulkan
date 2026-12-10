@@ -32,7 +32,8 @@
 //! holds each class's neutral, the null descriptor, and is the value of a null handle, so the heap
 //! domain has the static domain's null handle and needs no switch. A value whose roots are
 //! `Dynamic` and possibly null is a heap handle ([`Domain::Heap`]); mixing static candidates with
-//! heap handles is `Unsupported{ArgumentBufferTextures, NotImplemented}`. [`HeapGroups`] joins the
+//! heap handles is `Unsupported{ArgumentBufferTextures, NotImplemented}`, its cause
+//! `StaticAndHeap`. [`HeapGroups`] joins the
 //! heap handles that `phi`, `select`, `freeze`, and casts merge, so the texture family declares one
 //! heap class per group from all of its uses, as it declares one image per slot.
 //!
@@ -68,7 +69,8 @@ use crate::air::abi::{AbiHandle, AbiInt, Access as AbiAccess, ParamBinding, Para
 use crate::air::ir::{AddrSpace, Body, GlobalId, InstId, InstKind, Type, Value};
 use crate::air::Entry;
 use crate::error::{
-    AccessCause, Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported,
+    AccessCause, ArgumentBufferCause as Abc, Error, Feature, InternalError, InternalKind,
+    LowerFamily, Unsupported,
 };
 use crate::memory::leaf::k32;
 use crate::pipeline::sym::ImageAccess;
@@ -134,6 +136,11 @@ impl Candidate {
 
 fn not_implemented(f: Feature) -> Error {
     Unsupported::not_implemented(f).into()
+}
+
+/// The argument-buffer handle refusal of the structure `cause` names.
+fn refused(cause: Abc) -> Error {
+    Unsupported::argument_buffer(cause).into()
 }
 
 fn invariant(detail: &str) -> Error {
@@ -355,9 +362,10 @@ fn walk_roots(
                 Some(c) if class == HandleClass::Sampler => out.place(c, m)?,
                 _ => return Err(not_implemented(Feature::HandleAsPointer)),
             },
-            // A handle loaded from an argument buffer or from memory: the handle table and heap,
-            // not lowered yet.
-            Root::Dynamic => return Err(not_implemented(Feature::ArgumentBufferTextures)),
+            // A handle loaded from an argument buffer or from memory beside static candidates: a
+            // use reaches a pure heap handle through its heap target first, so a dynamic root
+            // walked here is merged with a static one.
+            Root::Dynamic => return Err(refused(Abc::StaticAndHeap)),
             // The read sampler has no value and samples nothing: a sample through it, and a merge
             // or copy of it, are refused here.
             Root::Call(_) => return Err(not_implemented(Feature::Lowering(LowerFamily::Sampler))),
@@ -453,7 +461,7 @@ pub fn domain(
                 return Err(not_implemented(Feature::HandleAsPointer));
             }
             if !matches!(class, HandleClass::Texture | HandleClass::Sampler) || !heap_roots(roots) {
-                return Err(not_implemented(Feature::ArgumentBufferTextures));
+                return Err(refused(Abc::StaticAndHeap));
             }
             return Ok(Domain::Heap);
         }
@@ -557,7 +565,7 @@ pub fn member_access(
 ) -> Result<ImageAccess, Error> {
     match loaded_member(e, mp, body, ptr, align)?.access {
         MemberHandle::Texture(access) => Ok(access),
-        MemberHandle::Sampler => Err(not_implemented(Feature::ArgumentBufferTextures)),
+        MemberHandle::Sampler => Err(refused(Abc::MemberKind)),
     }
 }
 
@@ -615,9 +623,9 @@ fn loaded_member(
     let mut places = Vec::with_capacity(candidates.len());
     for at in &candidates {
         // Every candidate's member holds the same kind of handle.
-        let handle = handle_of(at.mem).ok_or_else(unknown_member)?;
+        let handle = handle_of(at.mem).ok_or_else(|| refused(Abc::MemberKind))?;
         if access.is_some_and(|a| a != handle) {
-            return Err(unknown_member());
+            return Err(refused(Abc::MemberKind));
         }
         access = Some(handle);
         // Any member of the run a load may read: a `select` of a `read_write` member's address and
@@ -637,14 +645,10 @@ fn loaded_member(
     }
     Ok(LoadedMember {
         places,
-        access: access.ok_or_else(unknown_member)?,
+        // `located` answers at least one candidate.
+        access: access.ok_or_else(|| refused(Abc::PointerRoots))?,
         write_only,
     })
-}
-
-/// The refusal of a load whose argument-buffer member is not known.
-fn unknown_member() -> Error {
-    not_implemented(Feature::ArgumentBufferTextures)
 }
 
 /// The argument-buffer member a load through buffer pointer `ptr` with alignment `align` reads:
@@ -711,17 +715,17 @@ fn located_in<'e>(
     let member = match offsets {
         Offsets::Span { lo, hi } => {
             let (Ok(lo), Ok(hi)) = (u64::try_from(lo), u64::try_from(hi)) else {
-                return Err(unknown_member());
+                return Err(refused(Abc::MemberOffset));
             };
             let first = (mp.abi)
                 .member_place_at(&e.structs, layout, lo)
-                .ok_or_else(unknown_member)?;
+                .ok_or_else(|| refused(Abc::MemberOffset))?;
             let last = (mp.abi)
                 .member_place_at(&e.structs, layout, hi)
-                .ok_or_else(unknown_member)?;
+                .ok_or_else(|| refused(Abc::MemberOffset))?;
             if first.0 != last.0 {
                 let run = member_run(&e.structs, (first, last), (lo, hi), align)
-                    .ok_or_else(unknown_member)?;
+                    .ok_or_else(|| refused(Abc::MemberOffset))?;
                 return Ok(Located {
                     param,
                     member: first.0,
@@ -733,7 +737,7 @@ fn located_in<'e>(
         }
         Offsets::Strided { base, stride } => {
             strided_member((&mp.abi, &e.structs), layout, element, base, stride)
-                .ok_or_else(unknown_member)?
+                .ok_or_else(|| refused(Abc::MemberOffset))?
         }
     };
     Ok(Located {
@@ -770,12 +774,12 @@ fn within(
 ) -> Result<Vec<Within>, Error> {
     use crate::air::abi::{IndirectArg, MemberKind};
     let Some(Repr::BufPtr { roots, wide }) = mp.repr(ptr) else {
-        return Err(unknown_member());
+        return Err(refused(Abc::PointerRoots));
     };
     match (mp.roots(roots), wide) {
         ([Root::Dynamic], _) if depth < crate::budget::LAYOUT_NESTING => {
-            let (from, from_align, offsets) =
-                nested_address(e, &mp.layouts, body, ptr).ok_or_else(unknown_member)?;
+            let (from, from_align, offsets) = nested_address(e, &mp.layouts, body, ptr)
+                .ok_or_else(|| refused(Abc::NestedAddress))?;
             let outer = one(located(e, mp, body, from, from_align, depth + 1)?)?;
             let MemberKind::Indirect(IndirectArg {
                 role: ParamRole::ArgumentBuffer(arg),
@@ -783,11 +787,11 @@ fn within(
                 ..
             }) = &outer.mem.kind
             else {
-                return Err(unknown_member());
+                return Err(refused(Abc::NotArgumentBuffer));
             };
-            let layout = arg.layout.ok_or_else(unknown_member)?;
+            let layout = arg.layout.ok_or_else(|| refused(Abc::NoLayout))?;
             if outer.last != outer.member.1 {
-                return Err(unknown_member());
+                return Err(refused(Abc::NestedAddress));
             }
             Ok(vec![Within {
                 param: outer.param,
@@ -803,43 +807,49 @@ fn within(
             let offsets = match (mp.offset(ptr), mp.strided(ptr)) {
                 (Some(OffsetRange::Span { lo, hi }), _) => Offsets::Span { lo, hi },
                 (_, Some((base, stride))) => Offsets::Strided { base, stride },
-                _ => return Err(unknown_member()),
+                _ => return Err(refused(Abc::MemberOffset)),
             };
             let mut candidates = Vec::with_capacity(roots.len());
             for root in roots {
                 let param = match root {
                     Root::Null => continue,
                     Root::Param(param) | Root::BufferElement { param, .. } => *param,
-                    _ => return Err(unknown_member()),
+                    // A nested argument buffer's address past the bound followed above.
+                    Root::Dynamic if roots.len() == 1 => return Err(refused(Abc::NestedAddress)),
+                    _ => return Err(refused(Abc::PointerRoots)),
                 };
                 let binding = mp.abi.binding(e, param);
                 let Some(ParamRole::ArgumentBuffer(arg)) = binding.map(|b| &b.role) else {
-                    return Err(unknown_member());
+                    return Err(refused(Abc::NotArgumentBuffer));
                 };
                 candidates.push(Within {
                     param,
-                    layout: arg.layout.ok_or_else(unknown_member)?,
+                    layout: arg.layout.ok_or_else(|| refused(Abc::NoLayout))?,
                     // The size of one argument buffer the parameter points to
                     // (`air.arg_type_size`).
                     element: binding.and_then(|b| b.ty.size),
                     offsets,
                 });
             }
+            // Null roots alone: provenance makes such a load the null load first.
             if candidates.is_empty() {
-                return Err(unknown_member());
+                return Err(refused(Abc::PointerRoots));
             }
             Ok(candidates)
         }
-        _ => Err(unknown_member()),
+        // A wide pointer.
+        _ => Err(refused(Abc::PointerRoots)),
     }
 }
 
-/// The one candidate of `candidates`; a nested argument buffer's address is read from one.
+/// The one candidate of `candidates`; a nested argument buffer's address is read from one. Several
+/// are a nested address read through a merge of argument buffers' members; none does not occur
+/// (`located` answers at least one).
 fn one<T>(candidates: Vec<T>) -> Result<T, Error> {
     let mut candidates = candidates.into_iter();
     match (candidates.next(), candidates.next()) {
         (Some(only), None) => Ok(only),
-        _ => Err(unknown_member()),
+        _ => Err(refused(Abc::NestedAddress)),
     }
 }
 
@@ -969,7 +979,7 @@ pub fn sampler_member(
 ) -> Result<(), Error> {
     match loaded_member(e, mp, body, ptr, align)?.access {
         MemberHandle::Sampler => Ok(()),
-        MemberHandle::Texture(_) => Err(not_implemented(Feature::ArgumentBufferTextures)),
+        MemberHandle::Texture(_) => Err(refused(Abc::MemberKind)),
     }
 }
 
@@ -1156,7 +1166,7 @@ impl Working {
                 (Some((ptr, align)), _) => {
                     let member = loaded_member(e, mp, body, ptr, align)?;
                     let MemberHandle::Texture(access) = member.access else {
-                        return Err(not_implemented(Feature::ArgumentBufferTextures));
+                        return Err(refused(Abc::MemberKind));
                     };
                     if let Some(s) = self.seed.get_mut(me as usize) {
                         *s = Some(access);
@@ -1201,10 +1211,10 @@ impl Working {
                 (None, InstKind::ExtractValue { agg, indices }) => {
                     match crate::lower::arith::aggregate::source(body, *agg, indices) {
                         Some(v) => self.link(e, mp, me, v, m)?,
-                        None => return Err(not_implemented(Feature::ArgumentBufferTextures)),
+                        None => return Err(refused(Abc::HandleDefinition)),
                     }
                 }
-                _ => return Err(not_implemented(Feature::ArgumentBufferTextures)),
+                _ => return Err(refused(Abc::HandleDefinition)),
             }
             at = self
                 .index
@@ -1252,9 +1262,7 @@ impl Working {
                 .get_mut(g as usize)
                 .ok_or_else(|| invariant("a heap group out of range"))?;
             match (*slot, self.seed.get(me as usize).copied().flatten()) {
-                (Some(a), Some(b)) if a != b => {
-                    return Err(not_implemented(Feature::ArgumentBufferTextures))
-                }
+                (Some(a), Some(b)) if a != b => return Err(refused(Abc::MixedAccess)),
                 (None, b) => *slot = b,
                 _ => {}
             }
@@ -1279,7 +1287,9 @@ impl Working {
     }
 
     /// Join heap handle `me` with operand `v` of its merge: another heap handle, or a null handle
-    /// (which joins nothing). Any other operand is refused.
+    /// (which joins nothing). Any other operand is refused: a heap handle's roots are those of its
+    /// operands, so such an operand is a value the groups do not follow (an integer made a
+    /// texture).
     fn link(
         &mut self,
         e: &Entry,
@@ -1297,7 +1307,7 @@ impl Working {
         if is_null_handle(e, mp, v) {
             return Ok(());
         }
-        Err(not_implemented(Feature::ArgumentBufferTextures))
+        Err(refused(Abc::HandleDefinition))
     }
 }
 

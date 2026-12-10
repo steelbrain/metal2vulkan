@@ -730,6 +730,7 @@ enum	metal2vulkan::device::VkLimit	#[derive(Clone, Copy, Debug, PartialEq, Eq, P
 enum	metal2vulkan::device::VkProperty	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum VkProperty
 enum	metal2vulkan::error::AbiError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum AbiError
 enum	metal2vulkan::error::AccessCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AccessCause
+enum	metal2vulkan::error::ArgumentBufferCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ArgumentBufferCause
 enum	metal2vulkan::error::Attachment	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Attachment
 enum	metal2vulkan::error::BitcodeError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum BitcodeError
 enum	metal2vulkan::error::BitstreamError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum BitstreamError
@@ -9748,6 +9749,19 @@ variant	metal2vulkan::error::AccessCause::StageMemory	StageMemory
 variant	metal2vulkan::error::AccessCause::UnderAligned	UnderAligned
 variant	metal2vulkan::error::AccessCause::UnfixedLocation	UnfixedLocation
 variant	metal2vulkan::error::AccessCause::Volatile	Volatile
+variant	metal2vulkan::error::ArgumentBufferCause::HandleDefinition	HandleDefinition
+variant	metal2vulkan::error::ArgumentBufferCause::HeapCube	HeapCube
+variant	metal2vulkan::error::ArgumentBufferCause::HeapFeatures	HeapFeatures
+variant	metal2vulkan::error::ArgumentBufferCause::HeapSamplerOnSlotTexture	HeapSamplerOnSlotTexture
+variant	metal2vulkan::error::ArgumentBufferCause::MemberKind	MemberKind
+variant	metal2vulkan::error::ArgumentBufferCause::MemberOffset	MemberOffset
+variant	metal2vulkan::error::ArgumentBufferCause::MemoryLoadForm	MemoryLoadForm
+variant	metal2vulkan::error::ArgumentBufferCause::MixedAccess	MixedAccess
+variant	metal2vulkan::error::ArgumentBufferCause::NestedAddress	NestedAddress
+variant	metal2vulkan::error::ArgumentBufferCause::NoLayout	NoLayout
+variant	metal2vulkan::error::ArgumentBufferCause::NotArgumentBuffer	NotArgumentBuffer
+variant	metal2vulkan::error::ArgumentBufferCause::PointerRoots	PointerRoots
+variant	metal2vulkan::error::ArgumentBufferCause::StaticAndHeap	StaticAndHeap
 variant	metal2vulkan::error::Attachment::Color	Color(u32)
 variant	metal2vulkan::error::Attachment::Depth	Depth
 variant	metal2vulkan::error::Attachment::Stencil	Stencil
@@ -9781,6 +9795,7 @@ variant	metal2vulkan::error::Capability::Format	Format { format: vk::Format, usa
 variant	metal2vulkan::error::Capability::Limit	Limit { limit: VkLimit, required: u64, available: u64 }
 variant	metal2vulkan::error::Capability::Property	Property(VkProperty)
 variant	metal2vulkan::error::Cause::Access	Access(AccessCause)
+variant	metal2vulkan::error::Cause::ArgumentBuffer	ArgumentBuffer(ArgumentBufferCause)
 variant	metal2vulkan::error::Cause::Format	Format(FormatCause)
 variant	metal2vulkan::error::Cause::Identity	Identity(IdentityCause)
 variant	metal2vulkan::error::Cause::Imageblocks	Imageblocks(ImageblockCause)

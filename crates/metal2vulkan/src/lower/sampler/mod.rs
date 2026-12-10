@@ -30,7 +30,8 @@
 //! in the set-1 sampler array of the use, both `NonUniform`, the sampler's resource ID its handle
 //! (`access::handle::emit_identity_sampler`); the sampling reads the sampler's word
 //! (`metal::sampler::SamplerWord`) where it tests its pixel coordinates ([`Pixel::Heap`]). A static
-//! texture sampled through a heap sampler is not implemented (`ArgumentBufferTextures`).
+//! texture sampled through a heap sampler is not implemented (`ArgumentBufferTextures`, its cause
+//! `HeapSamplerOnSlotTexture`).
 //!
 //! **The read sampler** (`air.get_read_sampler`) is what Metal's front end passes as the sampler
 //! operand of a texture `read`, which ignores it: it denotes no sampler state and carries no

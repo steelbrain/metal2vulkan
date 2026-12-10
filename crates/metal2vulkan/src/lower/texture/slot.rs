@@ -4,7 +4,9 @@
 use crate::air::abi::Access as AbiAccess;
 use crate::air::intrinsics::{ImageDim, ImageShape};
 use crate::device::requirements::{FormatUsage, VkFeature};
-use crate::error::{Capability, Error, Feature, IdentityCause, LowerFamily, Unsupported};
+use crate::error::{
+    ArgumentBufferCause, Capability, Cause, Error, Feature, IdentityCause, LowerFamily, Unsupported,
+};
 use crate::lower::select::SelectCx;
 use crate::memory::contain;
 use crate::metal::TextureType;
@@ -312,7 +314,8 @@ impl HeapPlan {
 /// sampled through a separate heap sampler), checked on the profile: the descriptor-indexing
 /// features the heap array needs (a runtime array, partially bound, indexed non-uniformly, updated
 /// after bind), and a storage class's formatless access. What the profile lacks is one
-/// `Unsupported{ArgumentBufferTextures}` naming all of it.
+/// `Unsupported{ArgumentBufferTextures}` naming all of it, its cause `HeapFeatures`; a cube group
+/// read, written or updated by face is not implemented (`HeapCube`).
 fn declare_heap(cx: &SelectCx<'_>, h: &HeapPlan, shape: ImageShape) -> Result<HeapDecl, Error> {
     if !(h.access == ImageAccess::Storage && h.uses.atomic) {
         return Ok((declare_heap_as(cx, h, shape, false)?, None));
@@ -366,7 +369,7 @@ fn declare_heap_as(
             (Dim::Cube, SymDim::Cube)
         }
         ImageDim::Cube => {
-            return Err(Unsupported::not_implemented(Feature::ArgumentBufferTextures).into())
+            return Err(Unsupported::argument_buffer(ArgumentBufferCause::HeapCube).into())
         }
     };
     let buffer = shape.dim == ImageDim::Buffer;
@@ -522,9 +525,11 @@ fn declare_heap_as(
         }
     }
     if !missing.is_empty() {
-        return Err(
-            Unsupported::needs_any_of(Feature::ArgumentBufferTextures, vec![missing]).into(),
-        );
+        return Err(Unsupported {
+            cause: Some(Cause::ArgumentBuffer(ArgumentBufferCause::HeapFeatures)),
+            ..Unsupported::needs_any_of(Feature::ArgumentBufferTextures, vec![missing])
+        }
+        .into());
     }
     // A heap `ulong` texture would need a heap class of its own (its `RG32` declaration is not
     // the formatless class's); not implemented.

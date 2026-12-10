@@ -490,6 +490,15 @@ impl Unsupported {
         }
     }
 
+    /// The argument-buffer handle refusal of the structure `cause` names
+    /// (`Feature::ArgumentBufferTextures`, not implemented).
+    pub(crate) fn argument_buffer(cause: ArgumentBufferCause) -> Unsupported {
+        Unsupported {
+            cause: Some(Cause::ArgumentBuffer(cause)),
+            ..Unsupported::not_implemented(Feature::ArgumentBufferTextures)
+        }
+    }
+
     /// The identity domains' refusal of a function holding the form `cause` names
     /// (`Feature::IdentityDomains`, not implemented).
     pub(crate) fn identity(cause: IdentityCause) -> Unsupported {
@@ -1132,6 +1141,9 @@ pub enum Cause {
     /// A fragment input its pipeline's vertex or mesh function does not write at its key and type
     /// (`Feature::UnmatchedVarying`; each cause says which [`Needs`] it comes with).
     UnmatchedVarying(VaryingCause),
+    /// An argument buffer's texture or sampler handle the handle domain does not lower
+    /// (`Feature::ArgumentBufferTextures`; each cause says which [`Needs`] it comes with).
+    ArgumentBuffer(ArgumentBufferCause),
 }
 
 impl fmt::Display for Cause {
@@ -1145,8 +1157,65 @@ impl fmt::Display for Cause {
             Cause::Format(cause) => write!(f, "{cause:?}"),
             Cause::StageIo(cause) => write!(f, "{cause:?}"),
             Cause::UnmatchedVarying(cause) => write!(f, "{cause:?}"),
+            Cause::ArgumentBuffer(cause) => write!(f, "{cause:?}"),
         }
     }
+}
+
+/// The structure an argument buffer's texture or sampler handle met that the handle domain does
+/// not lower (`Feature::ArgumentBufferTextures`): how the handle is merged, defined or used, how the
+/// load that reads it finds its member, or a heap class the translator or the device does not
+/// declare. Each comes with [`Needs::NotImplemented`] but [`ArgumentBufferCause::HeapFeatures`],
+/// which comes with [`Needs::AnyOf`] the capabilities the device lacks. Refusals that meet the same
+/// structure name the same cause, wherever the translator meets it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ArgumentBufferCause {
+    /// A texture or sampler value that merges a handle loaded from an argument buffer with a
+    /// static one: a bound texture or sampler, an element of a handle array, a constexpr sampler.
+    StaticAndHeap,
+    /// A bound texture sampled through a sampler loaded from an argument buffer.
+    HeapSamplerOnSlotTexture,
+    /// The member a handle load reads, or one of the members a merge of members' addresses may
+    /// read, holds no handle of the kind its use takes: a sampler member used as a texture or the
+    /// reverse, a member that holds no handle, or members of two kinds.
+    MemberKind,
+    /// Textures loaded from argument buffers and merged, of two accesses: a sampled one and a
+    /// written or read-write one.
+    MixedAccess,
+    /// A texture loaded from an argument buffer and then made or merged by an instruction the
+    /// heap groups do not follow: an integer that is no member's resource ID made a texture, or
+    /// a value read out of an aggregate whose insert is not known.
+    HandleDefinition,
+    /// A handle loaded from an argument buffer by a load the handle domain does not take: an
+    /// atomic load.
+    MemoryLoadForm,
+    /// The offsets a handle load may read name no one member: unknown, negative, outside every
+    /// member, across members that are no run of single handles of one kind and access, or a
+    /// dynamic index over no array that holds the member.
+    MemberOffset,
+    /// The pointer a handle is loaded through is no buffer pointer whose roots are entry
+    /// parameters' argument buffers: it has a root of another kind (a pointer loaded from memory
+    /// merged with an argument buffer's address), or it is a wide pointer.
+    PointerRoots,
+    /// The pointer a handle is loaded through points into a buffer argument that binds no
+    /// argument buffer (a buffer of no layout read as a struct of handles), or into what an
+    /// argument-buffer member that is no nested argument buffer points at.
+    NotArgumentBuffer,
+    /// The argument buffer a handle is loaded from has no layout (no `air.struct_type_info`).
+    NoLayout,
+    /// A nested argument buffer's address the translator does not trace back to its member's
+    /// load: displaced by more than one dynamic index or by anything but `getelementptr`s and
+    /// casts, read through a merge of argument buffers' members or a run of members, or nested
+    /// past the bound the translator follows.
+    NestedAddress,
+    /// A cube texture loaded from an argument buffer that is read, written or updated atomically
+    /// (by face), or held as a storage texture.
+    HeapCube,
+    /// The device lacks what the heap array of a texture loaded from an argument buffer needs: a
+    /// descriptor-indexing feature (a runtime array, partially bound, indexed non-uniformly,
+    /// updated after bind) or a storage class's access without a format.
+    HeapFeatures,
 }
 
 /// The form a function holds that the identity domains do not lower yet

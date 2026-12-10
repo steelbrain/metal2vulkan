@@ -7,7 +7,8 @@ use crate::air::ir::{BinOp, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::requirements::{VkFeature, VkLimit};
 use crate::error::{
-    Capability, Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported,
+    ArgumentBufferCause, Capability, Error, Feature, InternalError, InternalKind, LowerFamily,
+    Unsupported,
 };
 use crate::lower::access::handle::HandleTarget;
 use crate::lower::select::SelectCx;
@@ -293,7 +294,9 @@ pub fn select_sampling(
     // A static texture sampled through an argument buffer's sampler would pair the slot's own
     // image with the heap sampler; it is not implemented.
     if crate::lower::access::handle::heap_sampler_target(cx, smp)?.is_some() {
-        return Err(Unsupported::not_implemented(Feature::ArgumentBufferTextures).into());
+        return Err(
+            Unsupported::argument_buffer(ArgumentBufferCause::HeapSamplerOnSlotTexture).into(),
+        );
     }
     let sampler = crate::lower::access::handle::sampler_target(cx, smp, m)?;
     // A sampling through the absent sampler is the absent read too.
@@ -1943,7 +1946,9 @@ fn select_one(
             }
         }
         (ImageRef::Slot(_), SamplerArg::Heap(_)) => {
-            return Err(Unsupported::not_implemented(Feature::ArgumentBufferTextures).into())
+            return Err(
+                Unsupported::argument_buffer(ArgumentBufferCause::HeapSamplerOnSlotTexture).into(),
+            )
         }
     };
     // A depth comparison, the device's, reads the texture's depth image, which Vulkan may hold
