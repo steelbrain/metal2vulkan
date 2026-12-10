@@ -7,7 +7,8 @@
 //! block-maker thread to do it; and a device quiet for the quiet time gives back everything idle,
 //! each class's reserve and the staging region included, then makes the reserves again at its
 //! next event; and the quiet time runs from the device's last event, however late the
-//! block-maker thread first looks at it.
+//! block-maker thread first looks at it, a read through the staging region, which wakes no one,
+//! among them.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -426,6 +427,57 @@ mod on_device {
             assert!(pool.is_quiet(), "{name}: quiet at the quiet time");
             drop(clock);
             println!("idle: {name}: quiet at the quiet time from an event its thread saw late");
+        });
+    }
+
+    /// A read through the staging region (`Texture::get_bytes`) is one of the device's events
+    /// (`crate::memory::Pool::event`), and wakes no one: where it is the device's last, at the
+    /// held idle clock, after a pass of the block-maker thread saw every earlier one, the device
+    /// is not quiet with the clock moved a millisecond short of the quiet time from the read, and
+    /// is quiet at the quiet time, though the thread's first pass after the read is the one the
+    /// clock's move asks for.
+    #[test]
+    fn every_device_quiet_at_the_quiet_time_from_a_read_through_the_staging_region() {
+        each_device(Label::IdleQuietAfterRead, |name, _, device| {
+            let pool = &device.core().pool;
+            let clock = pool.hold_idle_clock();
+            let read = texture(
+                name,
+                &device,
+                StorageMode::Shared,
+                TextureUsage::RENDER_TARGET,
+            );
+            let mut bytes = vec![0u8; 64 * 64 * 4];
+            let whole = Region {
+                origin: [0; 3],
+                size: [64, 64, 1],
+            };
+            let mut get = || {
+                (read.get_bytes(&mut bytes, 64 * 4, 0, whole, 0, 0))
+                    .unwrap_or_else(|error| panic!("{name}: a read: {error}"))
+            };
+            get();
+            pool.await_pass();
+            let begun = pool.passes_begun();
+            get();
+            let passes = pool.passes_begun() - begun;
+            clock.advance(QUIET_NANOS - 1_000_000);
+            assert!(
+                !pool.is_quiet(),
+                "{name}: quiet a millisecond short of the quiet time from the read"
+            );
+            clock.advance(1_000_000);
+            println!(
+                "idle: {name}: passes of the block-maker thread begun in the read: {passes}; quiet \
+                 at the quiet time from it: {}",
+                pool.is_quiet()
+            );
+            assert!(
+                pool.is_quiet(),
+                "{name}: quiet at the quiet time from a read through the staging region, its \
+                 last event ({passes} passes of the block-maker thread begun in the read)"
+            );
+            drop(clock);
         });
     }
 }
