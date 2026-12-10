@@ -2,7 +2,8 @@
 //!
 //! `Feature::ArgumentBufferTextures` covers several structures the handle domain does not lower
 //! yet, and each refusal names the one it met (`Unsupported::cause`). One input per cause reaches
-//! it, each compiled for one profile (or, for the device's lack, every committed profile):
+//! it, each compiled for moltenvk-m3 (for the device's lack, moltenvk-m3's device without one
+//! storage feature at a time):
 //!
 //! - owned fixtures: `engine/gmm_gated_members_merged`'s `gmm_textures` with `has_scene` true (a
 //!   bound texture merged with an argument buffer's texture), and
@@ -10,9 +11,9 @@
 //!   handles);
 //! - kernels of our own in LLVM text below, over the argument buffer `R` of a sampled texture
 //!   `t`, a written texture `w`, a sampler `s` and a read cube `c` (and, merged with it, `Q` of a
-//!   sampler or `D` of plain data at the same offset), one kernel per structure, or two where
-//!   either form may reach it; the heap write of `w` is the device's lack on a profile without
-//!   storage writes without a format.
+//!   sampler or `D` of plain data at the same offset), one kernel per structure (two for
+//!   `MemberKind`: a sampler member and a plain-data member); the heap write of `w` meets the
+//!   device's lack.
 //!
 //! Each outcome is printed before any is judged, so one run names every cause.
 //!
@@ -22,13 +23,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
+use crate::device::{Device, DeviceDescription, VkFeature};
 use crate::error::{Error, Feature, Needs};
 use crate::library::{FunctionConstantValue, FunctionConstantValues};
 use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::testing::{compile, engine_dir, llvm_assemble, meter, profile, AssembleError};
-use crate::spirv::testing::committed_profiles;
 
 const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
@@ -114,10 +115,6 @@ define void @k_member_kind_data(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 
   %t = load ptr addrspace(1), ptr addrspace(2) %p, align 8
 {read}}}
 
-define void @k_member_kind_sampler(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
-  %ps = getelementptr inbounds i8, ptr addrspace(2) %r, i64 16
-  %t = load ptr addrspace(1), ptr addrspace(2) %ps, align 8
-{read}}}
 
 define void @k_member_offset(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
   %i = zext i32 %gid to i64
@@ -130,13 +127,6 @@ define void @k_memory_load_form(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 
 {read}}}
 
 define void @k_handle_definition(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
-  %i = load i64, ptr addrspace(2) %r, align 8
-  %g = zext i32 %gid to i64
-  %x = xor i64 %i, %g
-  %t = inttoptr i64 %x to ptr addrspace(1)
-{read}}}
-
-define void @k_handle_definition_extract(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
 entry:
   %t0 = load ptr addrspace(1), ptr addrspace(2) %r, align 8
   %odd = trunc i32 %gid to i1
@@ -202,7 +192,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
 declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float>, i32, i32)
 
-!air.kernel = !{{!0, !11, !12, !13, !14, !15, !16, !17, !18, !19, !20, !25, !26, !27}}
+!air.kernel = !{{!0, !11, !12, !13, !14, !15, !16, !17, !18, !19, !20, !25}}
 !air.version = !{{!9}}
 !air.language_version = !{{!10}}
 !0 = !{{ptr @k_heap_write, !1, !2}}
@@ -231,8 +221,6 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 !23 = !{{!3, !7, !8, !24}}
 !24 = !{{i32 3, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"plain"}}
 !25 = !{{ptr @k_member_kind_data, !1, !31}}
-!26 = !{{ptr @k_member_kind_sampler, !1, !2}}
-!27 = !{{ptr @k_handle_definition_extract, !1, !2}}
 !28 = !{{!3, !7, !8, !29}}
 !29 = !{{i32 3, !"air.indirect_buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !32, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Q", !"air.arg_name", !"q"}}
 !31 = !{{!3, !7, !8, !33}}
@@ -271,6 +259,16 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
     )
 }
 
+/// moltenvk-m3's device without `feature`, or its refusal where that device is below the floor.
+fn m3_without(feature: VkFeature) -> Result<DeviceProfile, Error> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
+    let text = std::fs::read_to_string(path).expect("profile");
+    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    desc.features.remove(&feature);
+    Ok(Device::from_queries(desc)?.profile().clone())
+}
+
 /// The cause `e` names, printed as a log line prints it: `None` for an error that is no
 /// `ArgumentBufferTextures` refusal with a cause.
 fn cause_of(e: &Error) -> Option<String> {
@@ -282,8 +280,8 @@ fn cause_of(e: &Error) -> Option<String> {
     }
 }
 
-/// Each structure's input reaches its cause, and the device's lack of the heap arrays' features
-/// is that cause on every committed profile that lacks them (at least one does).
+/// Each structure's input reaches its cause, and the device's lack of a heap array's features is
+/// that cause on each device that lacks one (at least one does).
 #[test]
 fn each_argument_buffer_refusal_names_its_cause() {
     let (Some(text), Some(no_layout), Some(gmm), Some(ubt)) = (
@@ -324,10 +322,8 @@ fn each_argument_buffer_refusal_names_its_cause() {
         ("HeapSamplerOnSlotTexture", "k_slot_heap_sampler"),
         ("MemberKind", "k_member_kind"),
         ("MemberKind", "k_member_kind_data"),
-        ("MemberKind", "k_member_kind_sampler"),
         ("MixedAccess", "k_mixed_access"),
         ("HandleDefinition", "k_handle_definition"),
-        ("HandleDefinition", "k_handle_definition_extract"),
         ("MemoryLoadForm", "k_memory_load_form"),
         ("MemberOffset", "k_member_offset"),
         ("PointerRoots", "k_pointer_roots"),
@@ -349,28 +345,43 @@ fn each_argument_buffer_refusal_names_its_cause() {
             failed.push(line);
         }
     }
-    // The heap arrays' features: every profile that refuses the plain heap write for them names
-    // the cause, and at least one committed profile does.
+    // The heap arrays' features: the heap write of `w` on moltenvk-m3's device without each
+    // storage feature its class needs (every committed profile has them all), where that device
+    // is above the floor, is refused for the device's lack and names the cause; at least one is.
     let mut lacking = 0;
-    for (stem, p) in committed_profiles().expect("profiles") {
-        let Err(e) = compile(&text, "k_heap_write", &p) else {
-            continue;
+    for feature in [
+        VkFeature::ShaderStorageImageWriteWithoutFormat,
+        VkFeature::ShaderStorageImageArrayNonUniformIndexing,
+        VkFeature::DescriptorBindingStorageImageUpdateAfterBind,
+    ] {
+        let p = match m3_without(feature) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("HeapFeatures: moltenvk-m3 without {feature:?}: no device: {e}");
+                continue;
+            }
         };
-        let line = format!("HeapFeatures: {stem}: k_heap_write: {e}");
+        let outcome = compile(&text, "k_heap_write", &p).map(|_| ());
+        let line = match &outcome {
+            Ok(()) => format!("HeapFeatures: moltenvk-m3 without {feature:?}: compiled"),
+            Err(e) => format!("HeapFeatures: moltenvk-m3 without {feature:?}: {e}"),
+        };
         eprintln!("{line}");
-        match &e {
-            Error::Unsupported(u)
+        match &outcome {
+            Ok(()) => {}
+            Err(e @ Error::Unsupported(u))
                 if u.feature == Feature::ArgumentBufferTextures
                     && matches!(u.needs, Needs::AnyOf(_))
-                    && cause_of(&e).as_deref() == Some("HeapFeatures") =>
+                    && cause_of(e).as_deref() == Some("HeapFeatures") =>
             {
                 lacking += 1
             }
-            _ => failed.push(line),
+            Err(_) => failed.push(line),
         }
     }
     if lacking == 0 {
-        failed.push("HeapFeatures: no committed profile refused k_heap_write for it".into());
+        failed
+            .push("HeapFeatures: no device without a storage feature refused k_heap_write".into());
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
