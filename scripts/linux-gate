@@ -213,10 +213,20 @@ docker info >/dev/null 2>&1 || {
 }
 
 dockerfile="$root/scripts/linux-gate.Dockerfile"
+# The Rust targets ci.yml's steps add with `rustup target add` (its Windows clippy and documentation
+# steps'), which the image adds as ci.yml does: the command container runs offline, where rustup can
+# download none. ci.yml is their one list, read here (none for a tree without it); the image tag
+# covers them and the Dockerfile.
+workflow="$root/.github/workflows/ci.yml"
+targets=
+if [ -f "$workflow" ]; then
+    targets=$(sed -n 's/^[[:space:]]*rustup target add //p' "$workflow" | tr '\n' ' ')
+    targets=${targets% }
+fi
 if command -v shasum >/dev/null; then
-    tag=$(shasum -a 256 "$dockerfile" | cut -c1-16)
+    tag=$({ cat "$dockerfile"; echo "RUST_TARGETS=$targets"; } | shasum -a 256 | cut -c1-16)
 else
-    tag=$(sha256sum "$dockerfile" | cut -c1-16)
+    tag=$({ cat "$dockerfile"; echo "RUST_TARGETS=$targets"; } | sha256sum | cut -c1-16)
 fi
 image="m2v-linux-gate:$tag-$platform"
 volume="m2v-linux-gate-$slot-$platform"
@@ -229,8 +239,8 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
     # BuildKit takes no per-build --cpus/--memory. The image compiles (cargo-nextest and the
     # profiles layer), so its compile steps take the share as JOBS (cargo -j, ninja -j), which
     # also bounds their memory.
-    docker build --platform "linux/$platform" --build-arg "JOBS=$cpus" -t "$image" \
-        -f "$dockerfile" "$root/scripts" >&2
+    docker build --platform "linux/$platform" --build-arg "JOBS=$cpus" \
+        --build-arg "RUST_TARGETS=$targets" -t "$image" -f "$dockerfile" "$root/scripts" >&2
 fi
 
 # The index's file list (tracked files and `git add -N` entries, as the working tree has them);
