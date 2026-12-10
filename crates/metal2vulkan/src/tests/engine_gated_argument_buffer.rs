@@ -112,7 +112,7 @@ fn run_gated_off(mode: u32) -> Vec<[f32; 4]> {
             ..Config::default()
         };
         let out = run(&m, &cfg, res.clone()).unwrap_or_else(|e| panic!("{order:?}: {e:?}"));
-        outs.push(out.buffers[1].bytes.clone());
+        outs.push(out.buffers[1].clone());
     }
     assert_eq!(outs[0], outs[1], "scheduling orders disagree");
     outs[0]
