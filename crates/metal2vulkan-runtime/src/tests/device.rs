@@ -290,8 +290,9 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
         }
         assert_eq!(gauges, Gauges::default(), "{name}: gauges after teardown");
         println!(
-            "device: {name} opened; presenting on {} queue; memory types {:?}; unified memory {}",
-            if own { "its own" } else { "the runtime's" },
+            "device: {name} opened; presenting on the runtime's queue, the first of {} in its \
+             family; memory types {:?}; unified memory {}",
+            family.queue_count,
             memory_types,
             properties.device_type == vk::PhysicalDeviceType::INTEGRATED_GPU
                 || properties.device_type == vk::PhysicalDeviceType::CPU
