@@ -676,9 +676,10 @@ def outliers_to_retime(found):
 #: the tip's times kept as `harness-alone/<row>/<pair>/<runtime>` (ALONE_KEEP) and the base's as
 #: `harness-alone-base/<row>/<pair>/<runtime>` (ALONE_BASE_KEEP). time_outliers compares the
 #: lowest of the tip's processes with the lowest of the base's (pair_line): past TIME_OUTLIER times
-#: the first pass's median it fails, high in every process; within it, it passes. A pair missing a
-#: process, and a base whose harness the carry does not hold (NO_BASE_HARNESS), fail: no
-#: like-for-like.
+#: the first pass's median and past TIME_OUTLIER times its own base it fails, high in every process;
+#: within either, it passes. Past a median below 1 (the row got faster on the other GPUs) and within
+#: its own base, its line notes that cross-card spread. A pair missing a process, and a base whose
+#: harness the carry does not hold (NO_BASE_HARNESS), fail: no like-for-like.
 HARNESS_ALONE = "harness-alone/"
 HARNESS_ALONE_BASE = "harness-alone-base/"
 #: The sed programs (`sed -n`) the re-time's processes go through, the tip's and the base's: each
@@ -729,8 +730,10 @@ PAIR_CONFIRM = ("; a failing pair is not yet a regression: one more job that hol
 def pair_line(head, tip, base, median):
     """The verdict of a re-timed row's alternated pair, TIP and BASE (pair_samples), after HEAD, its
     first pass's line: (failed, line). It fails where either side lacks a process the other has, or
-    where the lowest of the tip's over the lowest of the base's is past TIME_OUTLIER times MEDIAN,
-    the first pass's median slowdown across the GPUs."""
+    where the lowest of the tip's over the lowest of the base's is past both TIME_OUTLIER times MEDIAN,
+    the first pass's median slowdown across the GPUs, and TIME_OUTLIER, its own base's band. Within
+    the median's band it passes as ever; within its own base's alone, which only a MEDIAN below 1
+    leaves room for, it passes with a note of the cross-card spread: the GPUs' median and its pair's."""
     if not tip or len(tip) != len(base):
         return True, (f"{head}; the alternated pair is not whole, {len(tip)} tip against {len(base)} base "
                       "processes: no like-for-like")
@@ -738,9 +741,13 @@ def pair_line(head, tip, base, median):
     shown = (f"{head}; alternated with its base's build on this card, its lowest of {len(tip)} processes, "
              f"{min(tip):.1f} us, over the base build's lowest of {len(base)}, {min(base):.1f} us, is {low:.2f}x "
              f"(tip {', '.join(f'{v:.1f}' for v in tip)} us; base {', '.join(f'{v:.1f}' for v in base)} us)")
-    if low > TIME_OUTLIER * median:
-        return True, f"{shown}: high in every process{PAIR_CONFIRM}"
-    return False, f"{shown}: within {TIME_OUTLIER} times the median, so it passes"
+    if low <= TIME_OUTLIER * median:
+        return False, f"{shown}: within {TIME_OUTLIER} times the median, so it passes"
+    if low <= TIME_OUTLIER:
+        return False, (f"{shown}: within {TIME_OUTLIER} times its own base, so it passes; note: on this row the GPUs "
+                       f"moved {median:.2f}x (the first pass's median) and this card {low:.2f}x (its pair), a "
+                       f"cross-card spread past {TIME_OUTLIER} times that median")
+    return True, f"{shown}: high in every process{PAIR_CONFIRM}"
 
 
 #: The end of the line of a first-pass outlier its re-time does not judge by a pair: a harness row
