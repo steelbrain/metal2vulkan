@@ -9974,7 +9974,6 @@ variant	metal2vulkan::error::Feature::SyncScope	SyncScope
 variant	metal2vulkan::error::Feature::Tensors	Tensors
 variant	metal2vulkan::error::Feature::Tessellation	Tessellation
 variant	metal2vulkan::error::Feature::TexelOffset	TexelOffset
-variant	metal2vulkan::error::Feature::TextureSwizzle	TextureSwizzle
 variant	metal2vulkan::error::Feature::ThreadgroupMemorySize	ThreadgroupMemorySize
 variant	metal2vulkan::error::Feature::TileShading	TileShading
 variant	metal2vulkan::error::Feature::TriangleFillLines	TriangleFillLines

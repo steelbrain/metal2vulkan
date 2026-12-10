@@ -985,8 +985,6 @@ pub enum Feature {
     // The runtime's refusals of texture objects and texture commands. Each depends on the Vulkan
     // device or on a Metal measurement, so another device or a later measurement can lift it;
     // what no Vulkan device can ever have is the runtime's Apple-only class instead.
-    /// A texture swizzle whose Metal behavior is not measured.
-    TextureSwizzle,
     /// A stage whose private memory (its `thread` variables and arrays, and the constants it
     /// holds per thread) takes more Function storage a thread than the device holds correctly
     /// (`VkLimit::FunctionStorageBytesPerThread`): its measured value, or on a device not measured
