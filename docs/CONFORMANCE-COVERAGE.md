@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1434 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 9385 |
+| ledger rows (a case whose gap is recorded) | 9389 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -5176,12 +5176,16 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `surface-fills-over-planes-and-buffers` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 26… |
 | `surface-textures-420v-chroma-rg8` | rt's own gap: this device lays the case's two-plane surface in place under neither the dma-buf nor the opaque fd (53626: 0 in place, 2 copied), so the surface t… |
 | `surface-textures-420v-chroma-rg8` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
+| `surface-textures-420v-chroma-rg8` | rt's own gap (its README, Known gaps of exported surfaces): this venue's device enables no VK_EXT_image_drm_format_modifier, so the case's two-plane surface und… |
 | `surface-textures-420v-luma-r8` | rt's own gap: this device lays the case's two-plane surface in place under neither the dma-buf nor the opaque fd (53626: 0 in place, 2 copied), so the surface t… |
 | `surface-textures-420v-luma-r8` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
+| `surface-textures-420v-luma-r8` | rt's own gap (its README, Known gaps of exported surfaces): this venue's device enables no VK_EXT_image_drm_format_modifier, so the case's two-plane surface und… |
 | `surface-textures-x420-chroma-rg16` | rt's own gap: this device lays the case's two-plane surface in place under neither the dma-buf nor the opaque fd (53626: 0 in place, 2 copied), so the surface t… |
 | `surface-textures-x420-chroma-rg16` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
+| `surface-textures-x420-chroma-rg16` | rt's own gap (its README, Known gaps of exported surfaces): this venue's device enables no VK_EXT_image_drm_format_modifier, so the case's two-plane surface und… |
 | `surface-textures-x420-luma-r16` | rt's own gap: this device lays the case's two-plane surface in place under neither the dma-buf nor the opaque fd (53626: 0 in place, 2 copied), so the surface t… |
 | `surface-textures-x420-luma-r16` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
+| `surface-textures-x420-luma-r16` | rt's own gap (its README, Known gaps of exported surfaces): this venue's device enables no VK_EXT_image_drm_format_modifier, so the case's two-plane surface und… |
 | `swizzled-storage-atomics` | Known gap (rt README, Known gaps of textures): a read_write slot bound to a swizzled texture is Gap::SwizzledReadWrite, a texture atomic's slot among them, thou… |
 | `swizzled-storage-made-rgba8unorm` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of Unknown usage). A swizz… |
 | `swizzled-storage-r32float` | Known gap (rt README, Known gaps of textures): a read_write slot bound to a swizzled texture is Gap::SwizzledReadWrite, as its read would answer the texel unswi… |
