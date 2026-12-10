@@ -654,21 +654,30 @@ class RuleTests(unittest.TestCase):
             failing, parked = results.time_outliers(times, bases)
             self.assertEqual((results.failing_time_keys(failing["d"]), parked), ([moved], {}), moved)
 
-    def test_a_retime_decides_its_rows_and_their_first_readings_stay_marked(self):
+    def test_a_retime_adds_its_pair_and_the_row_keeps_its_first_reading(self):
         alu, bandwidth = (f"{results.HARNESS_NEW}{row}" for row in ("alu", "bandwidth"))
-        alone = f"{results.HARNESS_ALONE}alu/1/new"
+        tip, base = f"{results.HARNESS_ALONE}alu/1/new", f"{results.HARNESS_ALONE_BASE}alu/1/new"
         times = {alu: 150.0, bandwidth: 100.0}
-        again = {alu: 101.0, bandwidth: 99.0, alone: 100.0}
-        folded = results.fold_retime(times, again, {alu: (1.5, 1.0, 4)})
-        self.assertEqual(folded, {alu: 101.0, bandwidth: 100.0, alone: 100.0,
-                                  results.FIRST_READING + "alu": 150.0})
+        again = {alu: 101.0, bandwidth: 99.0, tip: 100.0, base: 98.0, "retime-alone-gpu/alu/1/new": 50.0}
+        folded = results.fold_retime(times, again)
+        self.assertEqual(folded, {alu: 150.0, bandwidth: 100.0, tip: 100.0, base: 98.0})
         self.assertEqual(times, {alu: 150.0, bandwidth: 100.0})
-        # The mark is parked and never judged on its own; it counts from the stored records.
+        # A pair's processes judge nothing on their own, whatever their spread across GPUs, nor does a stored
+        # commit's first-reading mark.
         self.assertTrue((results.FIRST_READING + "alu").startswith(results.PARKED_RECORDS))
-        bases = {leg: {alu: 100.0, bandwidth: 100.0} for leg in "abcd"}
-        legs = {leg: {alu: 100.0, bandwidth: 100.0, results.FIRST_READING + "alu": 900.0} for leg in "abc"}
+        bases = {leg: {alu: 150.0, bandwidth: 100.0} for leg in "abcd"}
+        legs = {leg: {alu: 150.0, bandwidth: 100.0, tip: 900.0, base: 9.0, results.FIRST_READING + "alu": 900.0}
+                for leg in "abc"}
         legs["d"] = folded
         self.assertEqual(results.outlier_keys(legs, bases), {})
+
+    def test_the_retime_keeps_each_build_s_process_under_its_own_key(self):
+        line = "M2V-MATRIX time harness-new/create_state/first 9.5\nM2V-MATRIX time harness-new/create_state/first_call 7.0\n"
+        for program, kept in ((results.ALONE_KEEP, results.HARNESS_ALONE), (results.ALONE_BASE_KEEP,
+                                                                              results.HARNESS_ALONE_BASE)):
+            shell = program.replace("$timed", "new").replace("$row", "create_state/first").replace("$pair", "2")
+            out = subprocess.run(["sed", "-n", shell], input=line, capture_output=True, text=True, check=True).stdout
+            self.assertEqual(out, f"M2V-MATRIX time {kept}create_state/first/2/new 9.5\n")
 
     def test_the_second_process_s_records_take_keys_of_their_own(self):
         lines = ["M2V-MATRIX time harness-new/alu 9.5", "M2V-MATRIX time harness-gpu-new/alu 8.0",
@@ -681,138 +690,57 @@ class RuleTests(unittest.TestCase):
                                "M2V-FAILED harness-new/alu"])
         self.assertTrue(all(line.split()[2].startswith(results.PARKED_RECORDS) for line in out[:3]))
 
-    def test_a_harness_row_s_outlier_in_one_pass_fails_only_where_a_second_pass_agrees(self):
-        alu, frame, bandwidth = (f"{results.HARNESS_NEW}{row}" for row in ("alu", "frame", "bandwidth"))
-        bases = {leg: {alu: 100, frame: 100, bandwidth: 100, "loop/gpu": 100} for leg in "abcd"}
+    def test_a_harness_row_s_first_pass_outlier_is_judged_by_its_pair_and_another_fails_at_once(self):
+        alu, frame = (f"{results.HARNESS_NEW}{row}" for row in ("alu", "frame"))
+        bases = {leg: {alu: 100, frame: 100, "loop/gpu": 100} for leg in "abcd"}
         times = {leg: dict(bases[leg]) for leg in "abcd"}
         times["d"].update({alu: 150, frame: 150})
         times["c"]["loop/gpu"] = 150
         found = results.outlier_keys(times, bases)
         self.assertEqual(found, {"c": {"loop/gpu": (1.5, 1.0, 4)}, "d": {alu: (1.5, 1.0, 4), frame: (1.5, 1.0, 4)}})
-        # Only a harness row's outlier is timed once more; another fails at once, as before.
+        # Only a harness row's outlier is re-timed; another fails at once, as before.
         first = results.outliers_to_retime(found)
         self.assertEqual(first, {"d": found["d"]})
-        # The second pass: alu again, frame back with the others, bandwidth new; the re-time printed
-        # alu and frame, so their first readings stay marked (fold_retime). The base was re-timed
-        # for alu too, so both sides count two processes.
-        times["d"].update({frame: 100, bandwidth: 150, results.FIRST_READING + "alu": 150,
-                           results.FIRST_READING + "frame": 150})
-        bases["d"][results.FIRST_READING + "alu"] = 100
+        # d's pairs: alu high in every process of the tip's, frame as high in its base's build.
+        pairs = {"alu": ([150.0, 151.0], [100.0, 101.0]), "frame": ([150.0, 149.0], [148.0, 150.0])}
+        for row, sides in pairs.items():
+            for prefix, values in zip((results.HARNESS_ALONE, results.HARNESS_ALONE_BASE), sides):
+                times["d"].update({f"{prefix}{row}/{n}/new": value for n, value in enumerate(values, 1)})
+        head = "1.50x its base, against a median of 1.00x over 4 GPUs in the first pass; alternated with its base's build on this card"
         failing, parked = results.time_outliers(times, bases, first)
         self.assertEqual(failing, {
             "c": ["time loop/gpu: 1.50x its base, against a median of 1.00x over 4 GPUs"],
-            "d": [f"time {alu}: 1.50x its base, against a median of 1.00x over 4 GPUs, and 1.50x against 1.00x "
-                  "in the first pass: both passes agree; its lowest of 2 processes, 150.0 us, over the base's lowest "
-                  "of 2, 100.0 us, is 1.50x (samples 150.0, 150.0 us): high in every process"]})
+            "d": [f"time {alu}: {head}, its lowest of 2 processes, 150.0 us, over the base build's lowest of 2, 100.0 us, "
+                  "is 1.50x (tip 150.0, 151.0 us; base 100.0, 101.0 us): high in every process"]})
         self.assertEqual(parked, {"d": [
-            f"time {bandwidth}: 1.50x its base, against a median of 1.00x over 4 GPUs when timed once more, but "
-            "not in the first pass: the passes disagree, so it fails nothing",
-            f"time {frame}: an outlier in the first pass, 1.50x its base against a median of 1.00x, but not when "
-            "timed once more: the passes disagree, so it fails nothing"]})
-        # Without a second pass, every outlier fails, as one pass did before.
-        self.assertEqual(sorted(results.time_outliers(times, bases)[0]["d"]),
-                         [f"time {key}: 1.50x its base, against a median of 1.00x over 4 GPUs" for key in (alu, bandwidth)])
+            f"time {frame}: {head}, its lowest of 2 processes, 149.0 us, over the base build's lowest of 2, 148.0 us, "
+            "is 1.01x (tip 150.0, 149.0 us; base 148.0, 150.0 us): within 1.25 times the median, so it passes"]})
+        # Without a re-time, every outlier fails on its one pass, as before.
+        self.assertEqual(results.time_outliers(times, bases)[0]["d"],
+                         [f"time {key}: 1.50x its base, against a median of 1.00x over 4 GPUs" for key in (alu, frame)])
 
-    def test_a_key_the_retime_did_not_print_is_not_re_timed_and_never_a_second_pass(self):
-        # The RX 7900 XTX, round d899f5bd24: the re-time printed no line for one of the leg's
-        # first-pass outliers, and its one reading was counted as both passes ("its lowest of 2
-        # processes ... samples 2753.1, 2753.1 us"). A key the re-time did not print, a harness
-        # row's or another, has its first pass alone, which decides it as one pass does.
-        printed, unprinted = (f"{results.HARNESS_NEW}{row}" for row in ("draw_2000", "create_private_16MiB/next_take"))
-        bases = {leg: {printed: 100.0, unprinted: 100.0, "loop/gpu": 100.0} for leg in "abcd"}
+    def test_a_first_pass_outlier_no_pair_holds_is_decided_by_its_one_pass(self):
+        # A leg's re-time judges its RETIME_ROWS harness rows furthest out by their pairs; a row past them, and a
+        # time that is no harness row's, which the re-time does not time, are decided by their one pass.
+        rows = [f"row_{n}" for n in range(results.RETIME_ROWS + 1)]
+        keys = [results.HARNESS_NEW + row for row in rows]
+        bases = {leg: {**{key: 100.0 for key in keys}, "loop/gpu": 100.0} for leg in "abcd"}
         times = {leg: dict(bases[leg]) for leg in "abcd"}
-        times["d"].update({printed: 150.0, unprinted: 150.0, "loop/gpu": 150.0})
+        times["d"].update({key: 150.0 + n for n, key in enumerate(keys)})
+        times["d"]["loop/gpu"] = 150.0
         first = results.outliers_to_retime(results.outlier_keys(times, bases))
-        self.assertEqual(sorted(first["d"]), [unprinted, printed, "loop/gpu"])
-        times["d"] = results.fold_retime(times["d"], {printed: 151.0}, first["d"])
-        # The base was re-timed for the printed row too, so both sides count two processes of it.
-        bases["d"][results.FIRST_READING + "draw_2000"] = 100.0
+        self.assertEqual(sorted(results.alone_rows(first["d"])), rows[1:])
+        for row in rows[1:]:
+            times["d"].update({f"{prefix}{row}/{n}/new": 100.0 for n in (1, 2)
+                               for prefix in (results.HARNESS_ALONE, results.HARNESS_ALONE_BASE)})
         failing, parked = results.time_outliers(times, bases, first)
-        self.assertEqual(parked, {})
         self.assertEqual(failing, {"d": [
-            f"time {unprinted}: 1.50x its base, against a median of 1.00x over 4 GPUs; not re-timed: the re-time "
-            "printed no reading of it, so this one pass decides it",
-            f"time {printed}: 1.51x its base, against a median of 1.00x over 4 GPUs, and 1.50x against 1.00x in the "
-            "first pass: both passes agree; its lowest of 2 processes, 150.0 us, over the base's lowest of 2, "
-            "100.0 us, is 1.50x (samples 150.0, 151.0 us): high in every process",
-            "time loop/gpu: 1.50x its base, against a median of 1.00x over 4 GPUs; not re-timed: the re-time printed "
-            "no reading of it, so this one pass decides it"]})
-        self.assertFalse(any("both passes agree" in line for line in failing["d"] if printed not in line))
-
-    def test_a_harness_row_out_in_both_passes_is_judged_by_its_lowest_level(self):
-        # An RTX 3090 on a 20 Gb/s Thunderbolt 3 link, round 6b535f55c9: about 37 or about 80 us a
-        # process, two passes both high, the alone runs low.
-        row = "sampling_deep_4x16x252"
-        key = f"{results.HARNESS_NEW}{row}"
-        alone = [f"{results.HARNESS_ALONE}{row}/{pair}/new" for pair in (1, 2)]
-        # Each base was re-timed for the row too: four processes, as many as the leg's.
-        bases = {leg: {key: 38.8, results.FIRST_READING + row: 39.2, alone[0]: 39.0, alone[1]: 38.9} for leg in "abcd"}
-        times = {leg: {key: 38.8} for leg in "abcd"}
-        times["d"][key] = 81.4
-        first = results.outliers_to_retime(results.outlier_keys(times, bases))
-        self.assertEqual(results.alone_rows(first["d"]), [row])
-        # The alone runs' keys judge nothing on their own, whatever their spread across GPUs.
-        times = {leg: {**values, **{name: 9.0 for name in alone}} for leg, values in times.items()}
-        times["d"].update({key: 81.2, alone[0]: 37.9, alone[1]: 80.6, results.FIRST_READING + row: 81.4})
-        failing, parked = results.time_outliers(times, bases, first)
-        self.assertEqual(failing, {})
-        self.assertEqual(parked, {"d": [
-            f"time {key}: 2.09x its base, against a median of 1.00x over 4 GPUs, and 2.10x against 1.00x in the "
-            "first pass: both passes agree; its lowest of 4 processes, 37.9 us, over the base's lowest of 4, 38.8 us, "
-            "is 0.98x (samples 81.4, 81.2, 37.9, 80.6 us): levels, no verdict"]})
-        # High in every process, the alone runs included: it fails as before.
-        times["d"].update({alone[0]: 79.9})
-        failing, parked = results.time_outliers(times, bases, first)
-        self.assertEqual(parked, {})
-        self.assertEqual(failing, {"d": [
-            f"time {key}: 2.09x its base, against a median of 1.00x over 4 GPUs, and 2.10x against 1.00x in the "
-            "first pass: both passes agree; its lowest of 4 processes, 79.9 us, over the base's lowest of 4, 38.8 us, "
-            "is 2.06x (samples 81.4, 81.2, 79.9, 80.6 us): high in every process"]})
-        # The base's own alone runs count among its levels: a base that was high in its pass and low
-        # alone compares low with low.
-        bases["d"].update({alone[0]: 10.0})
-        self.assertEqual(results.time_outliers(times, bases, first)[0]["d"][0].split("; ")[1],
-                         "its lowest of 4 processes, 79.9 us, over the base's lowest of 4, 10.0 us, is 7.99x "
-                         "(samples 81.4, 81.2, 79.9, 80.6 us): high in every process")
-
-    def test_a_row_whose_two_sides_count_different_processes_is_not_compared(self):
-        # The RTX 5080, round 12dc61d746-1210-0516: high in the four processes the judge reads at the tip (its first
-        # pass, the re-time and two alone) over a base timed in one, "1.33x ... high in every process"; an alternated
-        # job then read the base's build as high in four processes too. The second process's reading (HARNESS_AGAIN)
-        # is parked on both sides and counts on neither.
-        row = "sampling_deep_512x512x16"
-        key, mark, again = results.HARNESS_NEW + row, results.FIRST_READING + row, f"{results.HARNESS_AGAIN}new/{row}"
-        alone = [f"{results.HARNESS_ALONE}{row}/{pair}/new" for pair in (1, 2)]
-
-        def judged(bases, first_pass, retime):
-            """time_outliers over four legs at BASES, d's first pass FIRST_PASS, its re-time RETIME folded in."""
-            times = {leg: {key: bases[leg][key]} for leg in "abc"}
-            times["d"] = dict(first_pass)
-            first = results.outliers_to_retime(results.outlier_keys(times, bases))
-            if retime:
-                times["d"] = results.fold_retime(times["d"], retime, first["d"])
-            return results.time_outliers(times, bases, first)
-
-        one = {leg: {key: 67.1, again: 88.4} for leg in "abcd"}
-        retime = {key: 94.2, alone[0]: 90.3, alone[1]: 89.3}
-        # Four processes over one, the tip high: not compared, and no problem.
-        self.assertEqual(judged(one, {key: 91.5, again: 65.2}, retime), ({}, {"d": [
-            f"time {key}: 1.40x its base, against a median of 1.00x over 4 GPUs, and 1.36x against 1.00x in the "
-            "first pass: both passes agree; not compared: 4 against 1 processes (samples 91.5, 94.2, 90.3, 89.3 us; "
-            "the base's 67.1 us)"]}))
-        # Four over four, the base's first reading among them, the tip high: a problem, as before.
-        four = {leg: {key: 70.0, mark: 66.0, alone[0]: 68.0, alone[1]: 71.0, again: 88.4} for leg in "abcd"}
-        self.assertEqual(judged(four, {key: 91.5, again: 65.2}, retime), ({"d": [
-            f"time {key}: 1.35x its base, against a median of 1.00x over 4 GPUs, and 1.31x against 1.00x in the "
-            "first pass: both passes agree; its lowest of 4 processes, 89.3 us, over the base's lowest of 4, 66.0 us, "
-            "is 1.35x (samples 91.5, 94.2, 90.3, 89.3 us): high in every process"]}, {}))
-        # One pass over four (the re-time printed no reading of the row): not compared either.
-        self.assertEqual(judged(four, {key: 91.5}, {}), ({}, {"d": [
-            f"time {key}: 1.31x its base, against a median of 1.00x over 4 GPUs; not compared: 1 against 4 processes "
-            "(samples 91.5 us; the base's 66.0, 70.0, 68.0, 71.0 us)"]}))
-        # The tip not high: no line, where the counts are equal and where they differ.
-        self.assertEqual(judged(one, {key: 68.5, again: 88.0}, None), ({}, {}))
-        self.assertEqual(judged(four, {key: 71.0}, None), ({}, {}))
+            f"time {keys[0]}: 1.50x its base, against a median of 1.00x over 4 GPUs; not re-timed: no alternated pair "
+            "holds it, so this one pass decides it",
+            "time loop/gpu: 1.50x its base, against a median of 1.00x over 4 GPUs; not re-timed: no alternated pair "
+            "holds it, so this one pass decides it"]})
+        self.assertEqual(results.failing_time_keys(parked["d"]), keys[1:])
+        self.assertTrue(all(line.endswith("so it passes") for line in parked["d"]))
 
     def test_a_flagged_row_is_judged_by_its_pair_alternated_with_the_base_s_build(self):
         # Round 12dc61d746-1210-0516: the RTX 5080's sampling_deep_512x512x16 out on its first pass over a base stored
@@ -981,38 +909,39 @@ class TimeSampleTests(unittest.TestCase):
         self.assertEqual(results.time_samples(self.TIMES, self.KEY),
                          [("first", 367.819), ("again", 358.853), ("re-time", 349.674), ("alone 1", 372.448),
                           ("alone 2", 349.986)])
+        # The alternated pair, in the order its processes ran: the base's build first in each pair.
+        pair = {f"{prefix}frame/{n}/new": value for n, (tip, base) in enumerate(((81.2, 38.8), (80.6, 39.0)), 1)
+                for prefix, value in ((results.HARNESS_ALONE, tip), (results.HARNESS_ALONE_BASE, base))}
+        self.assertEqual(results.time_samples({results.HARNESS_NEW + "frame": 81.4, **pair}, results.HARNESS_NEW + "frame"),
+                         [("first", 81.4), ("base 1", 38.8), ("alone 1", 81.2), ("base 2", 39.0), ("alone 2", 80.6)])
         # A key that is no harness row's time on the runtime has its one reading.
         self.assertEqual(results.time_samples({"loop/gpu": 5.0}, "loop/gpu"), [("recorded", 5.0)])
         self.assertEqual(results.time_samples({}, self.KEY), [])
 
     def test_only_a_failing_key_shows_its_samples_and_no_verdict_moves(self):
-        # Four legs; d's frame row took two levels (high in both passes, low alone: levels, no verdict) and its wait
-        # row is high in every process (it fails).
+        # Four legs; d's frame row is as high in its base's build (its pair passes) and its wait row is high in every
+        # process of the tip's build over the base's (it fails).
         frame, wait = results.HARNESS_NEW + "frame", self.KEY
-        alone = {name: [f"{results.HARNESS_ALONE}{row}/{pair}/new" for pair in (1, 2)]
-                 for name, row in (("frame", "frame"), ("wait", self.ROW))}
         bases = {leg: {frame: 38.8, wait: 159.3} for leg in "abcd"}
-        # d's base was re-timed for both rows too: four processes of each, as many as d's.
-        bases["d"].update({results.FIRST_READING + "frame": 38.8, alone["frame"][0]: 38.8, alone["frame"][1]: 38.8,
-                           results.FIRST_READING + self.ROW: 159.3, alone["wait"][0]: 159.3, alone["wait"][1]: 159.3})
         times = {leg: {frame: 38.8, wait: 159.3} for leg in "abcd"}
         times["d"].update({frame: 81.4, wait: 367.8})
         first = results.outliers_to_retime(results.outlier_keys(times, bases))
         self.assertEqual(sorted(first["d"]), [frame, wait])
-        times["d"].update({frame: 81.2, alone["frame"][0]: 37.9, alone["frame"][1]: 80.6,
-                           results.FIRST_READING + "frame": 81.4, wait: 349.7, alone["wait"][0]: 372.4,
-                           alone["wait"][1]: 350.0, results.FIRST_READING + self.ROW: 367.8})
+        for row, tip, base in (("frame", (81.2, 80.6), (80.9, 81.0)), (self.ROW, (372.4, 350.0), (160.1, 159.9))):
+            for prefix, values in ((results.HARNESS_ALONE, tip), (results.HARNESS_ALONE_BASE, base)):
+                times["d"].update({f"{prefix}{row}/{n}/new": value for n, value in enumerate(values, 1)})
         inputs = copy.deepcopy((times, bases, first))
         failing, parked = results.time_outliers(times, bases, first)
         self.assertEqual([line.split(":")[0] for line in parked["d"]], [f"time {frame}"])
-        self.assertTrue(parked["d"][0].endswith("levels, no verdict"))
+        self.assertTrue(parked["d"][0].endswith("so it passes"))
         self.assertEqual(results.failing_time_keys(failing["d"]), [wait])
         shown = [results.time_sample_lines("d", key, self.TIP, times["d"], self.BASE, [], "k", "n1")
                  for key in results.failing_time_keys(failing["d"])]
-        self.assertEqual([lines[0] for lines in shown], [f"time {wait}: its samples by pass, in us"])
+        self.assertEqual(shown[0][:2], [f"time {wait}: its samples by pass, in us",
+                                        "  3312511ae1, this commit: 367.8 (first), 160.1 (base 1), 372.4 (alone 1), "
+                                        "159.9 (base 2), 350.0 (alone 2)"])
         self.assertEqual(results.time_outliers(times, bases, first), (failing, parked))
         self.assertEqual((times, bases, first), inputs)
-
 
 def listing(files):
     """A `git ls-tree -r` listing of FILES, {path from the crate's root: object}."""
