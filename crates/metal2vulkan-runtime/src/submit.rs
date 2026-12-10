@@ -1324,8 +1324,9 @@ impl Work {
     /// [`Error::Vulkan`] with `VK_ERROR_DEVICE_LOST` where the device is lost while the call
     /// waits.
     pub(crate) fn stage(&self, core: &Arc<Core>, len: u64, read: bool) -> Result<Stage, Error> {
-        // Counted before the work lock, which the pool's lock may be taken under, is taken.
-        core.pool.event();
+        // Counted, at the time now, before the work lock, which the pool's lock may be taken under,
+        // is taken.
+        core.pool.event(crate::host_time());
         if len > REGION_LEN {
             if self.lock().closed {
                 return Err(Error::Quiesced);

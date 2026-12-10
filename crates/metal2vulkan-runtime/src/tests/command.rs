@@ -283,7 +283,7 @@ pub(crate) mod on_device {
     /// count them: the idle rule's count (`crate::memory::IDLE_EVENTS`).
     pub(crate) fn pass_events(device: &Device, n: u64) {
         for _ in 0..n {
-            device.core().pool.event();
+            device.core().pool.event(crate::host_time());
         }
     }
 

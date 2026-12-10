@@ -919,7 +919,8 @@ impl CommandBuffer {
         let seq = work.seq();
         // What is given back from now waits for this command buffer where it may reach past what
         // it keeps (`crate::memory::Wait`).
-        core.pool.committed(seq, gpu.unbound.is_some());
+        core.pool
+            .committed(seq, gpu.unbound.is_some(), state.times.kernel_start);
         let pending = Pending {
             seq,
             next: 0,

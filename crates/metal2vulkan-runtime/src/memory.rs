@@ -898,6 +898,12 @@ pub(crate) struct Pool {
     /// clock ([`clock`](Self::clock)): the quiet time runs from it, or from the last event, the
     /// later.
     last_end: AtomicU64,
+    /// The latest time of the device's events ([`event`](Self::event)), each the time its caller
+    /// read, on the idle rule's clock ([`clock`](Self::clock)): the quiet time runs from it, or
+    /// from the last command buffer's end, the later, however late the block-maker thread first
+    /// looks. Each event raises it before it adds to the count, so a pass that reads a count reads
+    /// a time no older than its events'.
+    last_event: AtomicU64,
     /// The place in the commit order of the last command buffer committed that may reach past
     /// what it keeps (`crate::command::Unbound`), which memory given back notes, and those not yet
     /// retired.
@@ -985,8 +991,8 @@ impl Drop for IdleClockHold<'_> {
     fn drop(&mut self) {
         // The quiet time runs from now on the host's clock, not from the held time: set under
         // the pool's lock before the clock goes on, so no pass reads the one without the other.
-        let mut state = self.0.lock();
-        state.seen.at = crate::host_time();
+        let state = self.0.lock();
+        (self.0.last_event).store(crate::host_time(), Ordering::SeqCst);
         self.0.held_clock.store(0, Ordering::SeqCst);
         drop(state);
         self.0.nudge();
@@ -1146,10 +1152,6 @@ struct State {
     /// ([`Limit::HostMemory`]). It tries again once the charge is below it, or after the class's
     /// next take or give-back. The class is not marked failed for it.
     limited: [Option<u64>; 2],
-    /// The device's events counted as the block-maker thread last looked, and when it saw them
-    /// change, on the idle rule's clock: the quiet time runs from then, or from the last command
-    /// buffer's end, the later ([`QUIET_NANOS`]).
-    seen: Stamp,
     /// Per class, when the block-maker thread's last free of an idle allocation of it ended, in
     /// nanoseconds of [`host_time`](crate::host_time); 0 before one.
     freed_at: [u64; 2],
@@ -1366,11 +1368,6 @@ impl Pool {
                 held: VecDeque::new(),
                 failed: [false, false],
                 limited: [None, None],
-                // The quiet time runs from the device's making.
-                seen: Stamp {
-                    at: crate::host_time(),
-                    events: 0,
-                },
                 freed_at: [0, 0],
                 freeing: Vec::new(),
                 free_next: 0,
@@ -1412,6 +1409,8 @@ impl Pool {
             due_events: AtomicU64::new(u64::MAX),
             quiet: AtomicBool::new(false),
             last_end: AtomicU64::new(0),
+            // The quiet time runs from the device's making.
+            last_event: AtomicU64::new(crate::host_time()),
             unbound_commits: AtomicU64::new(0),
             unbound_in_flight: AtomicU64::new(0),
             frees_done: AtomicU64::new(0),
@@ -1437,23 +1436,29 @@ impl Pool {
         lock(&self.state)
     }
 
-    /// A command buffer took place `seq` in the commit order; `unbound` where it may reach past
-    /// what it keeps, which the releases from now wait for ([`Wait`]). It is one of the device's
-    /// events ([`event`](Self::event)).
-    pub(crate) fn committed(&self, seq: u64, unbound: bool) {
+    /// A command buffer took place `seq` in the commit order, at host time `at`
+    /// ([`host_time`](crate::host_time)); `unbound` where it may reach past what it keeps, which
+    /// the releases from now wait for ([`Wait`]). It is one of the device's events
+    /// ([`event`](Self::event)).
+    pub(crate) fn committed(&self, seq: u64, unbound: bool, at: u64) {
         self.in_flight.fetch_add(1, Ordering::SeqCst);
         if unbound {
             self.unbound_in_flight.fetch_add(1, Ordering::SeqCst);
             self.unbound_commits.fetch_max(seq, Ordering::SeqCst);
         }
-        self.event();
+        self.event(at);
     }
 
-    /// One more of the device's events ([`IDLE_EVENTS`]): a take of a block of the pool, a span
-    /// of the staging region a copy takes, or a command buffer committed. It wakes the block-maker
+    /// One more of the device's events ([`IDLE_EVENTS`]), at host time `at`
+    /// ([`host_time`](crate::host_time)), which its caller read: a take of a block of the pool
+    /// (which [`take`](Self::take) counts itself), a span of the staging region a copy takes, or
+    /// a command buffer committed. The quiet time runs from the latest such time
+    /// ([`last_event`](Self::last_event)), raised before the count. It wakes the block-maker
     /// thread only where that thread waits for this count ([`due_events`](Self::due_events)) or
-    /// gave back what it kept as the device went quiet: one relaxed add and two loads otherwise.
-    pub(crate) fn event(&self) {
+    /// gave back what it kept as the device went quiet: one max and one add, and two loads,
+    /// otherwise.
+    pub(crate) fn event(&self, at: u64) {
+        (self.last_event).fetch_max(self.clock_at(at), Ordering::SeqCst);
         let events = self.events.fetch_add(1, Ordering::SeqCst) + 1;
         let due = events >= self.due_events.load(Ordering::SeqCst);
         if due || self.quiet.load(Ordering::SeqCst) {
@@ -1475,6 +1480,12 @@ impl Pool {
     /// The idle rule's clock: [`host_time`](crate::host_time), or, in the device tests, the time
     /// they hold it at (`hold_idle_clock`, built only in the device tests).
     pub(crate) fn clock(&self) -> u64 {
+        self.clock_at(crate::host_time())
+    }
+
+    /// The idle rule's clock at host time `now` ([`host_time`](crate::host_time)), which the
+    /// caller read: `now`, or, in the device tests, the time they hold the clock at.
+    fn clock_at(&self, now: u64) -> u64 {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
             let held = self.held_clock.load(Ordering::SeqCst);
@@ -1482,7 +1493,7 @@ impl Pool {
                 return held;
             }
         }
-        crate::host_time()
+        now
     }
 
     /// The command buffers committed and not yet retired.
@@ -1789,11 +1800,11 @@ impl Pool {
     pub(crate) fn hold_idle_clock(&self) -> IdleClockHold<'_> {
         // The quiet time runs from the held time, set under the pool's lock with the hold, so no
         // pass reads the one without the other.
-        let mut state = self.lock();
+        let state = self.lock();
         let at = crate::host_time().max(1);
         let was = (self.held_clock).swap(at, Ordering::SeqCst);
         assert_eq!(was, 0, "the idle clock is held already");
-        state.seen.at = at;
+        self.last_event.store(at, Ordering::SeqCst);
         drop(state);
         IdleClockHold(self)
     }
@@ -1950,8 +1961,10 @@ impl Pool {
         if state.stop {
             return Err(Error::Quiesced);
         }
-        // One of the device's events ([`Pool::event`]), counted under the lock: the block-maker
-        // thread, which this take wakes below, weighs it, and makes ahead again if it was quiet.
+        // One of the device's events ([`Pool::event`]), at the time the take began, counted under
+        // the lock: the block-maker thread, which this take wakes below, weighs it, and makes
+        // ahead again if it was quiet.
+        (self.last_event).fetch_max(self.clock_at(started), Ordering::SeqCst);
         self.events.fetch_add(1, Ordering::SeqCst);
         self.quiet.store(false, Ordering::SeqCst);
         let texture = matches!(site, Site::TextureBlock);
@@ -2637,15 +2650,14 @@ pub(crate) fn run(core: Arc<Core>) {
         let passes = state.passes_asked;
         // Awake, the thread weighs every event as it looks: none needs to wake it.
         pool.due_events.store(u64::MAX, Ordering::SeqCst);
-        // The device's events since the thread last looked, and whether the device is quiet: no
-        // command buffer in flight, and no event for the quiet time since the later of the last
-        // event it saw and the last command buffer's end.
+        // The device's events counted, and whether the device is quiet: no command buffer in
+        // flight, and no event for the quiet time since the later of the last event's time and
+        // the last command buffer's end. The time is read after the count, so it is no older than
+        // the events counted there, however late this pass looks at them.
         let clock = pool.clock();
         let events = pool.events.load(Ordering::SeqCst);
-        if events != state.seen.events {
-            state.seen = Stamp { at: clock, events };
-        }
-        let calm = (state.seen.at).max(pool.last_end.load(Ordering::SeqCst));
+        let calm =
+            (pool.last_event.load(Ordering::SeqCst)).max(pool.last_end.load(Ordering::SeqCst));
         let quiet_at = (pool.in_flight() == 0).then(|| calm.saturating_add(QUIET_NANOS));
         let quiet = quiet_at.is_some_and(|at| clock >= at);
         if quiet != pool.quiet.load(Ordering::SeqCst) {
