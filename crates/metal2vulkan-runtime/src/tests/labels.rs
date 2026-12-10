@@ -515,6 +515,7 @@ labels! {
     IdleLongSlowReuse = "idle_long_slow_reuse",
     IdleManyEventsYoung = "idle_many_events_young",
     IdleQuiet = "idle_quiet",
+    IdleQuietSeenLate = "idle_quiet_seen_late",
     ImageReadsOutOfRange = "image_reads_out_of_range",
     ImageblockNeverSized = "imageblock_never_sized",
     ImageblockRefusals = "imageblock_refusals",
