@@ -711,7 +711,9 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(failing, {
             "c": ["time loop/gpu: 1.50x its base, against a median of 1.00x over 4 GPUs"],
             "d": [f"time {alu}: {head}, its lowest of 2 processes, 150.0 us, over the base build's lowest of 2, 100.0 us, "
-                  "is 1.50x (tip 150.0, 151.0 us; base 100.0, 101.0 us): high in every process"]})
+                  "is 1.50x (tip 150.0, 151.0 us; base 100.0, 101.0 us): high in every process; a failing pair is not "
+                  "yet a regression: one more job that holds this card's node alone alternates the two builds as the "
+                  "re-time does, four processes of each, and a report of the regression quotes both"]})
         self.assertEqual(parked, {"d": [
             f"time {frame}: {head}, its lowest of 2 processes, 149.0 us, over the base build's lowest of 2, 148.0 us, "
             "is 1.01x (tip 150.0, 149.0 us; base 148.0, 150.0 us): within 1.25 times the median, so it passes"]})
