@@ -656,6 +656,8 @@ labels! {
     NarrowConversions = "narrow_conversions",
     NilSlots = "nil_slots",
     NoAttachment = "no_attachment",
+    OneQueueMade = "one_queue_made",
+    OneQueueUsed = "one_queue_used",
     OpenclBarrier = "opencl_barrier",
     OpenclDataHalf3 = "opencl_data_half3",
     OpenclDataMad = "opencl_data_mad",

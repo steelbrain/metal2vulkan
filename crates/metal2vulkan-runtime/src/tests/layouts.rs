@@ -17,6 +17,11 @@
 //! memory's mapping as `vkMapMemory` named it ([`coherence_calls`]): the calls themselves, which
 //! the runtime's own counters of them claim (`crate::coherence`).
 //!
+//! It keeps the device's queues too: the queue create infos of the create info the device was
+//! made with ([`queues_asked`]), each `vkGetDeviceQueue` and `vkGetDeviceQueue2` call with the
+//! queue it gave ([`queues_gotten`]), and each queue a `vkQueueSubmit2` call named
+//! ([`submitted_on`]).
+//!
 //! Each command buffer's barriers, copies to a buffer and timestamp writes are kept in the order
 //! recorded, for every command buffer submitted ([`submitted`]). So are each barrier's entries
 //! that move ownership to or from another API's queue family, the external or the foreign one, its
@@ -159,6 +164,7 @@ struct Driver {
     begin_command_buffer: vk::PFN_vkBeginCommandBuffer,
     create_image: vk::PFN_vkCreateImage,
     get_device_queue: vk::PFN_vkGetDeviceQueue,
+    get_device_queue2: vk::PFN_vkGetDeviceQueue2,
     queue_submit2: vk::PFN_vkQueueSubmit2,
     allocate_command_buffers: vk::PFN_vkAllocateCommandBuffers,
     create_image_view: vk::PFN_vkCreateImageView,
@@ -221,6 +227,12 @@ struct Record {
     discarding: HashSet<(vk::Device, vk::Image)>,
     /// Each queue's device.
     queues: HashMap<vk::Queue, vk::Device>,
+    /// Each recorded device's queue create infos, as its create info named them.
+    asked: HashMap<vk::Device, Vec<QueueAsked>>,
+    /// Each recorded device's `vkGetDeviceQueue` and `vkGetDeviceQueue2` calls, in the order made.
+    gotten: HashMap<vk::Device, Vec<QueueGotten>>,
+    /// The queues each recorded device's `vkQueueSubmit2` calls named.
+    submitted_on: HashMap<vk::Device, HashSet<vk::Queue>>,
     /// Each command buffer's steps since its begin, in the order recorded.
     steps: HashMap<vk::CommandBuffer, Vec<(vk::Image, Step)>>,
     /// Each image made while recording, and whether it moved home: a handle made again starts
@@ -246,6 +258,26 @@ struct Record {
     render_passes: HashMap<(vk::Device, vk::RenderPass), Begins>,
     /// Each framebuffer made while recording, of views: its views, by attachment.
     framebuffers: HashMap<(vk::Device, vk::Framebuffer), Vec<vk::ImageView>>,
+}
+
+/// A queue create info of the create info a device was made with (`VkDeviceQueueCreateInfo`), as
+/// [`queues_asked`] keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct QueueAsked {
+    pub(crate) family: u32,
+    /// Its `queueCount`.
+    pub(crate) count: u32,
+    pub(crate) flags: vk::DeviceQueueCreateFlags,
+}
+
+/// A `vkGetDeviceQueue` or `vkGetDeviceQueue2` call of a device, as [`queues_gotten`] keeps it:
+/// the family and index it named, the flags (none for `vkGetDeviceQueue`), and the queue it gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct QueueGotten {
+    pub(crate) family: u32,
+    pub(crate) index: u32,
+    pub(crate) flags: vk::DeviceQueueCreateFlags,
+    pub(crate) queue: vk::Queue,
 }
 
 /// A render pass object's attachments as a pass begins them: each one's layout, where the begin
@@ -409,6 +441,28 @@ pub(crate) fn coherence_calls(device: vk::Device) -> Option<[u64; 4]> {
     record().coherence.get(&device).copied()
 }
 
+/// The queue create infos of the create info `device` was made with, in its order. `None` for a
+/// device made while no [`Recording`] lived.
+pub(crate) fn queues_asked(device: vk::Device) -> Option<Vec<QueueAsked>> {
+    record().asked.get(&device).cloned()
+}
+
+/// `device`'s `vkGetDeviceQueue` and `vkGetDeviceQueue2` calls since it was made, in the order
+/// made.
+pub(crate) fn queues_gotten(device: vk::Device) -> Vec<QueueGotten> {
+    record().gotten.get(&device).cloned().unwrap_or_default()
+}
+
+/// The queues `device`'s `vkQueueSubmit2` calls named since it was made, each once, in the order
+/// of their handles.
+pub(crate) fn submitted_on(device: vk::Device) -> Vec<vk::Queue> {
+    let mut queues: Vec<vk::Queue> = (record().submitted_on.get(&device))
+        .map(|queues| queues.iter().copied().collect())
+        .unwrap_or_default();
+    queues.sort_by_key(|&queue| ash::vk::Handle::as_raw(queue));
+    queues
+}
+
 /// Every copy between images `device` recorded so far, in the order recorded.
 pub(crate) fn image_copies(device: vk::Device) -> Vec<ImageCopied> {
     (record().copies.iter())
@@ -527,17 +581,32 @@ const UNRECORDED: [&CStr; 10] = [
     c"vkCmdBeginRenderPass",
 ];
 
-/// `device`, made from `instance` just now, with its commands' layouts recorded where
-/// [`RECORDING`] is set; else `device` itself.
+/// `device`, made from `instance` just now with `info`, with its commands' layouts recorded, and
+/// `info`'s queue create infos kept ([`queues_asked`]), where [`RECORDING`] is set; else `device`
+/// itself.
 ///
 /// # Safety
 ///
-/// `device` was made from `instance`, and nothing has used it yet.
-pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> ash::Device {
+/// `device` was made from `instance` with `info`, whose arrays are live, and nothing has used it
+/// yet.
+pub(crate) unsafe fn recorded(
+    instance: &ash::Instance,
+    info: &vk::DeviceCreateInfo<'_>,
+    device: ash::Device,
+) -> ash::Device {
     if !RECORDING.load(Ordering::Relaxed) {
         return device;
     }
     let handle = device.handle();
+    // SAFETY: the caller's contract: `info`'s queue create infos are live.
+    let asked = unsafe { slice(info.p_queue_create_infos, info.queue_create_info_count) };
+    let asked = (asked.iter())
+        .map(|asked| QueueAsked {
+            family: asked.queue_family_index,
+            count: asked.queue_count,
+            flags: asked.flags,
+        })
+        .collect();
     // SAFETY: the caller's contract: `handle` is a device of `instance`.
     let driver_fn = |name: &CStr| unsafe { instance.get_device_proc_addr(handle, name.as_ptr()) };
     let load = |name: &CStr| {
@@ -556,6 +625,9 @@ pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> 
             get_device_queue: std::mem::transmute::<*const c_void, vk::PFN_vkGetDeviceQueue>(load(
                 c"vkGetDeviceQueue",
             )),
+            get_device_queue2: std::mem::transmute::<*const c_void, vk::PFN_vkGetDeviceQueue2>(
+                load(c"vkGetDeviceQueue2"),
+            ),
             queue_submit2: std::mem::transmute::<*const c_void, vk::PFN_vkQueueSubmit2>(load(
                 c"vkQueueSubmit2",
             )),
@@ -634,6 +706,9 @@ pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> 
     fresh.drivers.insert(handle, driver);
     // A handle made again starts again.
     fresh.coherence.insert(handle, [0; 4]);
+    fresh.asked.insert(handle, asked);
+    fresh.gotten.remove(&handle);
+    fresh.submitted_on.remove(&handle);
     fresh.mapped.retain(|&(device, _), _| device != handle);
     fresh.imported.retain(|&(device, _)| device != handle);
     fresh.foreign.retain(|&(device, _)| device != handle);
@@ -643,6 +718,7 @@ pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> 
             b"vkBeginCommandBuffer" => begin_command_buffer as *const c_void,
             b"vkCreateImage" => create_image as *const c_void,
             b"vkGetDeviceQueue" => get_device_queue as *const c_void,
+            b"vkGetDeviceQueue2" => get_device_queue2 as *const c_void,
             b"vkQueueSubmit2" => queue_submit2 as *const c_void,
             b"vkAllocateCommandBuffers" => allocate_command_buffers as *const c_void,
             b"vkCreateImageView" => create_image_view as *const c_void,
@@ -907,7 +983,39 @@ unsafe extern "system" fn get_device_queue(
     unsafe { (driver.get_device_queue)(device, family, index, queue) };
     // SAFETY: the call wrote the queue.
     let queue = unsafe { *queue };
-    record().queues.insert(queue, device);
+    let gotten = QueueGotten {
+        family,
+        index,
+        flags: vk::DeviceQueueCreateFlags::empty(),
+        queue,
+    };
+    got(device, gotten);
+}
+
+unsafe extern "system" fn get_device_queue2(
+    device: vk::Device,
+    info: *const vk::DeviceQueueInfo2<'_>,
+    queue: *mut vk::Queue,
+) {
+    let driver = record().drivers[&device];
+    // SAFETY: the caller's arguments, passed on.
+    unsafe { (driver.get_device_queue2)(device, info, queue) };
+    // SAFETY: the caller's info, and the queue the call wrote.
+    let (info, queue) = unsafe { (*info, *queue) };
+    let gotten = QueueGotten {
+        family: info.queue_family_index,
+        index: info.queue_index,
+        flags: info.flags,
+        queue,
+    };
+    got(device, gotten);
+}
+
+/// Notes `gotten`, a queue of `device`'s.
+fn got(device: vk::Device, gotten: QueueGotten) {
+    let mut record = record();
+    record.queues.insert(gotten.queue, device);
+    record.gotten.entry(device).or_default().push(gotten);
 }
 
 unsafe extern "system" fn queue_submit2(
@@ -919,6 +1027,7 @@ unsafe extern "system" fn queue_submit2(
     let driver = {
         let mut record = record();
         let device = record.queues[&queue];
+        record.submitted_on.entry(device).or_default().insert(queue);
         // SAFETY: the caller's `count` submissions, each with its command buffer infos.
         for submit in unsafe { slice(submits, count) } {
             // SAFETY: as above.
