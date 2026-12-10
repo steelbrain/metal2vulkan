@@ -907,9 +907,12 @@ pub(crate) struct Pool {
     /// ([`Freeing`]), counted under the pool's lock as each ends: an allocation reads it before its
     /// first call, and makes its second where it rose ([`allocate_spilling`]).
     frees_done: AtomicU64,
-    /// The completion thread's rounds of retirements, and whether the block-maker thread waits
-    /// for one to free ([`retired`](Self::retired)).
+    /// For the device tests: the completion thread's rounds of retirements
+    /// ([`retired`](Self::retired)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     rounds: AtomicU64,
+    /// Whether the block-maker thread waits for a round of retirements to free
+    /// ([`retired`](Self::retired)).
     awaiting: AtomicBool,
     mappings: Option<Arc<dyn BlockMappings>>,
     /// The device's counters: the idle bytes, the allocations made and the long reuses.
@@ -999,8 +1002,9 @@ pub(crate) struct AheadHold<'a>(&'a Pool);
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 impl Drop for AheadHold<'_> {
     fn drop(&mut self) {
-        self.0.lock().ahead_held = false;
-        self.0.changed.notify_all();
+        let mut state = self.0.lock();
+        state.ahead_held = false;
+        self.0.wake(&mut state);
     }
 }
 
@@ -1166,6 +1170,11 @@ struct State {
     /// The internal the block-maker thread took up and is making ([`run`]).
     making: Option<Internal>,
     stop: bool,
+    /// The wakes given the block-maker thread, each counted under the lock as it is given
+    /// ([`Pool::wake`]): a pass reads the count as it begins, and one that finds it moved as it
+    /// would sleep passes again, for a wake given while the pass had the lock dropped met no
+    /// thread waiting.
+    wakes: u64,
     next_id: u32,
     next_allocation: u32,
     /// The allocations [`BlockMappings::map`] accepted whose unmap has not run.
@@ -1371,6 +1380,7 @@ impl Pool {
                 asked: [true; INTERNALS],
                 making: None,
                 stop: false,
+                wakes: 0,
                 next_id: 1,
                 next_allocation: 1,
                 mapped: HashSet::new(),
@@ -1405,6 +1415,7 @@ impl Pool {
             unbound_commits: AtomicU64::new(0),
             unbound_in_flight: AtomicU64::new(0),
             frees_done: AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             rounds: AtomicU64::new(0),
             awaiting: AtomicBool::new(false),
             mappings,
@@ -1446,9 +1457,9 @@ impl Pool {
         let events = self.events.fetch_add(1, Ordering::SeqCst) + 1;
         let due = events >= self.due_events.load(Ordering::SeqCst);
         if due || self.quiet.load(Ordering::SeqCst) {
-            let _state = self.lock();
+            let mut state = self.lock();
             self.quiet.store(false, Ordering::SeqCst);
-            self.changed.notify_all();
+            self.wake(&mut state);
         }
     }
 
@@ -1491,8 +1502,8 @@ impl Pool {
         self.last_end.fetch_max(self.clock(), Ordering::SeqCst);
         let last = self.in_flight.fetch_sub(1, Ordering::SeqCst) == 1;
         if last {
-            let _state = self.lock();
-            self.changed.notify_all();
+            let mut state = self.lock();
+            self.wake(&mut state);
         }
     }
 
@@ -1532,7 +1543,7 @@ impl Pool {
         let mut state = self.lock();
         state.free_asked += 1;
         let asked = state.free_asked;
-        self.changed.notify_all();
+        self.wake(&mut state);
         loop {
             if state.free_answered >= asked {
                 return true;
@@ -1646,16 +1657,17 @@ impl Pool {
         let at = (state.held).partition_point(|&((_, commits), _)| commits <= mark.commits);
         state.held.insert(at, ((object, mark.commits), mark.wait));
         self.counters.rise(Gauge::ReleasesWaiting);
-        self.changed.notify_all();
+        self.wake(&mut state);
     }
 
     /// The completion thread ran a round of retirements: it wakes the block-maker thread where a
     /// free waits for work to complete.
     pub(crate) fn retired(&self) {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.rounds.fetch_add(1, Ordering::SeqCst);
         if self.awaiting.load(Ordering::SeqCst) {
-            let _state = self.lock();
-            self.changed.notify_all();
+            let mut state = self.lock();
+            self.wake(&mut state);
         }
     }
 
@@ -1664,6 +1676,15 @@ impl Pool {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn rounds(&self) -> u64 {
         self.rounds.load(Ordering::SeqCst)
+    }
+
+    /// Wakes the block-maker thread, under the pool's lock `state`: counts the wake
+    /// ([`State::wakes`]), then signals. Every call that gives the thread work, asks something of
+    /// it, ends what it waits for or stops it wakes it so, and a wake given while a pass has the
+    /// lock dropped, which no thread waits for, is seen by that pass before it sleeps.
+    fn wake(&self, state: &mut State) {
+        state.wakes += 1;
+        self.changed.notify_all();
     }
 
     /// For the device tests: the passes the block-maker thread has begun ([`run`]).
@@ -1787,7 +1808,7 @@ impl Pool {
         let mut state = self.lock();
         state.passes_asked += 1;
         let asked = state.passes_asked;
-        self.changed.notify_all();
+        self.wake(&mut state);
         while state.passes_answered < asked {
             let left = deadline.saturating_duration_since(Instant::now());
             assert!(
@@ -1948,14 +1969,14 @@ impl Pool {
             self.settle(&mut state, class);
             // The block-maker thread runs the idle rule on this take, and makes an allocation
             // where it took the class's last wholly free unit.
-            self.changed.notify_all();
+            self.wake(&mut state);
             return Ok(took(carve.block(id, class, len), false));
         }
         drop(state);
         let memory = self.own(core, class, len, align, id, site)?;
         let mut state = self.lock();
         self.settle(&mut state, class);
-        self.changed.notify_all();
+        self.wake(&mut state);
         Ok(took(memory, true))
     }
 
@@ -2187,7 +2208,7 @@ impl Pool {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         state.returned.insert(memory.id);
         self.settle(&mut state, class);
-        self.changed.notify_all();
+        self.wake(&mut state);
     }
 
     /// Takes back an imported or exported block, for the block-maker thread to free, and then to
@@ -2200,8 +2221,7 @@ impl Pool {
         self.counters.rise(Gauge::ReleasesWaiting);
         self.counters.rise_by(Gauge::UnfreedBytes, memory.len);
         state.owned.push_back(((memory, release), wait));
-        drop(state);
-        self.changed.notify_all();
+        self.wake(&mut state);
     }
 
     /// Takes back memory of its own that another thread's object held, for the block-maker
@@ -2215,15 +2235,16 @@ impl Pool {
         // Counted before the block-maker thread can take it, so the gauges never fall first.
         self.counters.rise(Gauge::ReleasesWaiting);
         self.counters.rise_by(Gauge::UnfreedBytes, loose.bytes());
-        self.lock().loose.push_back(loose);
-        self.changed.notify_all();
+        let mut state = self.lock();
+        state.loose.push_back(loose);
+        self.wake(&mut state);
     }
 
     /// Wakes the block-maker thread to weigh what another part of the device made idle: a
     /// preprocess region ([`crate::indirect`]), or a parameter ring block ([`crate::ring`]).
     pub(crate) fn nudge(&self) {
-        drop(self.lock());
-        self.changed.notify_all();
+        let mut state = self.lock();
+        self.wake(&mut state);
     }
 
     /// An import's or an export's numbers: its block's, and its allocation's. Err:
@@ -2235,8 +2256,9 @@ impl Pool {
 
     /// Stops the block-maker thread once it finishes what it is doing.
     pub(crate) fn stop(&self) {
-        self.lock().stop = true;
-        self.changed.notify_all();
+        let mut state = self.lock();
+        state.stop = true;
+        self.wake(&mut state);
     }
 
     /// Asks the block-maker thread to make `internal`, which it makes before its other work. False
@@ -2247,7 +2269,7 @@ impl Pool {
             return false;
         }
         state.asked[internal.index()] = true;
-        self.changed.notify_all();
+        self.wake(&mut state);
         true
     }
 
@@ -2595,12 +2617,14 @@ pub(crate) fn run(core: Arc<Core>) {
     let pool = &core.pool;
     let mut state = pool.lock();
     loop {
-        // A free whose wait is not over holds; a retirement round since this read wakes it.
-        let round = pool.rounds.load(Ordering::SeqCst);
+        // A free whose wait is not over holds, and a retirement round wakes it then.
         let mut held = false;
         if state.stop {
             return;
         }
+        // The wakes given before this pass, which it answers; one given later is a reason to look
+        // again before sleeping.
+        let wakes = state.wakes;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
             state.passes_begun += 1;
@@ -2764,27 +2788,14 @@ pub(crate) fn run(core: Arc<Core>) {
         if gave {
             continue;
         }
-        if held && pool.rounds.load(Ordering::SeqCst) != round {
-            continue;
-        }
         if asked > state.free_answered {
             state.free_answered = asked;
             pool.changed.notify_all();
         }
-        // An ask made while this pass had the lock dropped (`ripe`, `idle_step`), whose wake met
-        // the thread awake: the next pass, which begins after it, answers it.
-        if state.free_asked > asked {
-            continue;
-        }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        {
-            if passes > state.passes_answered {
-                state.passes_answered = passes;
-                pool.changed.notify_all();
-            }
-            if state.passes_asked > passes {
-                continue;
-            }
+        if passes > state.passes_answered {
+            state.passes_answered = passes;
+            pool.changed.notify_all();
         }
         // In use, the device is quiet at `quiet_at` where nothing changes; quiet, the next event
         // wakes the thread ([`Pool::event`]).
@@ -2801,6 +2812,12 @@ pub(crate) fn run(core: Arc<Core>) {
             if pool.events.load(Ordering::SeqCst) >= due {
                 continue;
             }
+        }
+        // A wake given since the pass began, while it had the lock dropped (`ripe`, `idle_step`,
+        // a free or a make), met no thread waiting: the next pass answers it. Held from here to the
+        // wait, the lock lets no later wake in before the thread waits for it.
+        if state.wakes != wakes {
+            continue;
         }
         pool.awaiting.store(held, Ordering::SeqCst);
         state = match wake.at {
