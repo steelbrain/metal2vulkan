@@ -7,15 +7,19 @@
 //! loaded through it is null (`memory::provenance`). The frontend spells the merges as:
 //!
 //! - `gmm_pointers`: a select of the two argument buffers' addresses, the nested address loaded
-//!   through it; each way's nested address loaded in its own block and merged by a phi (the null
-//!   one meets one loaded from `fallback`, a device address); and compares of them;
+//!   through it (roots null and `fallback`); each way's nested address loaded in its own block and
+//!   merged by a phi (the null one meets one loaded from `fallback`, a device address); and
+//!   compares of them;
 //! - `gmm_textures`: each ternary as the integer round trip, an `i64` load through a select of the
 //!   members' addresses and an `inttoptr`: across the two argument buffers, within `scene`, and
 //!   with the texture argument `plain` (whose select takes the round trip of `scene`'s member);
 //! - `gmm_samplers`: a select of the two sampler members' addresses, the sampler loaded through it.
 //!
-//! Each kernel compiles and validates on every committed profile with `has_scene` false and true,
-//! and `gmm_pointers` computes, on the CPU interpreter, what a null `scene` gives. A fourth kernel
+//! Each kernel compiles and validates on every committed profile with `has_scene` false, and
+//! `gmm_pointers` with `has_scene` true too; `gmm_pointers` computes, on the CPU interpreter, what
+//! a null `scene` gives. With `has_scene` true, `gmm_textures` and `gmm_samplers` merge the members
+//! of two present argument buffers (roots of two parameters), which `memory::handles::within` does
+//! not take: that refusal, the same before the gated-off forms were lowered, is pinned. A fourth kernel
 //! of our own, `gmm_sampler_merges`, added to the fixture's text, loads each sampler member in its
 //! own block and merges the two by a phi, and loads both again and merges them by a select: a
 //! sampler loaded through the null `scene` meets an argument buffer's sampler, held as its
@@ -26,6 +30,7 @@
 use std::collections::BTreeMap;
 
 use crate::budget::SPIRV_WORDS;
+use crate::device::profile::DeviceProfile;
 use crate::library::{FunctionConstantValue, FunctionConstantValues};
 use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
@@ -158,8 +163,27 @@ fn constants(on: bool) -> FunctionConstantValues {
     )
 }
 
-/// Every kernel compiles and validates on every committed profile, with `has_scene` false and
-/// true. Each outcome is printed before any is judged, so one run names every refusal.
+/// `kernel` with `has_scene` `on`, compiled for profile `p`.
+fn compile(
+    bc: &[u8],
+    kernel: &str,
+    on: bool,
+    p: &DeviceProfile,
+) -> Result<std::sync::Arc<crate::library::FunctionArtifact>, crate::error::Error> {
+    compile_bitcode(
+        bc,
+        EntryRef::Name(kernel),
+        &constants(on),
+        p,
+        &LoweringInputs::new(),
+        &mut meter(),
+        SPIRV_WORDS,
+    )
+}
+
+/// Every kernel compiles and validates on every committed profile with `has_scene` false, and
+/// `gmm_pointers` with `has_scene` true. Each outcome is printed before any is judged, so one run
+/// names every refusal.
 #[test]
 fn gated_off_members_merged_with_present_ones_compile_on_every_profile() {
     let Some(bc) = assemble() else {
@@ -167,28 +191,56 @@ fn gated_off_members_merged_with_present_ones_compile_on_every_profile() {
     };
     let mut failed = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
-        for kernel in ["gmm_pointers", "gmm_textures", "gmm_samplers"] {
-            for on in [false, true] {
-                let outcome = compile_bitcode(
-                    &bc,
-                    EntryRef::Name(kernel),
-                    &constants(on),
-                    &p,
-                    &LoweringInputs::new(),
-                    &mut meter(),
-                    SPIRV_WORDS,
-                )
+        for (kernel, on) in [
+            ("gmm_pointers", false),
+            ("gmm_pointers", true),
+            ("gmm_textures", false),
+            ("gmm_samplers", false),
+        ] {
+            let outcome = compile(&bc, kernel, on, &p)
                 .map_err(|e| e.to_string())
                 .and_then(|a| link_and_validate(&a, &p).map(|_| ()));
-                let line = format!("{stem}: {kernel}, has_scene {on}: {outcome:?}");
-                eprintln!("{line}");
-                if outcome.is_err() {
-                    failed.push(line);
-                }
+            let line = format!("{stem}: {kernel}, has_scene {on}: {outcome:?}");
+            eprintln!("{line}");
+            if outcome.is_err() {
+                failed.push(line);
             }
         }
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// With `has_scene` true, `gmm_textures` and `gmm_samplers` load a texture or a sampler through
+/// a select of the addresses of two present argument buffers' members, whose roots are two
+/// parameters: `memory::handles::within` takes one parameter (and the null root beside it), so
+/// each is refused as `ArgumentBufferTextures` at that load, on every committed profile.
+#[test]
+fn two_present_argument_buffers_members_merged_are_refused() {
+    let Some(bc) = assemble() else {
+        return;
+    };
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for kernel in ["gmm_textures", "gmm_samplers"] {
+            let Err(e) = compile(&bc, kernel, true, &p) else {
+                panic!("{stem}: {kernel}, has_scene true: compiled");
+            };
+            eprintln!("{stem}: {kernel}, has_scene true: {e}");
+            let crate::error::Error::Unsupported(u) = &e else {
+                panic!("{stem}: {kernel}: {e}");
+            };
+            assert_eq!(
+                u.feature,
+                crate::error::Feature::ArgumentBufferTextures,
+                "{stem}: {kernel}"
+            );
+            assert_eq!(
+                u.needs,
+                crate::error::Needs::NotImplemented,
+                "{stem}: {kernel}"
+            );
+            assert!(u.location.is_some(), "{stem}: {kernel}: {e}");
+        }
+    }
 }
 
 /// The address `bind` gives the `Detail` that `fallback`'s nested member points at: outside
@@ -268,12 +320,17 @@ fn run_pointers(mode: u32) -> Vec<[f32; 4]> {
         .collect()
 }
 
-/// With `has_scene` false, `scene`'s nested address is null wherever the select or the phi takes
-/// it: it equals `fallback`'s nowhere, and nothing is read through it (5), while `fallback`'s is
-/// read (its tint). `out[0]` says whether `picked`, `joined` and `scene`'s address equal
-/// `fallback`'s; `out[3]` and `out[4]` which way the phi's branch went.
+/// With `has_scene` false, `scene`'s nested address loaded by itself is null: it equals
+/// `fallback`'s nowhere (`out[0].z`), and where the phi takes it (`joined`, mode bit 1) nothing is
+/// read through it (5), while `fallback`'s is read (its tint). `picked` is one load through a
+/// select of the two argument buffers' addresses, whose roots are null and `fallback`: on either
+/// side it reads `fallback`'s slot, as every access through one candidate slot and the null root
+/// reads it at the null pointer's offset (Metal leaves a read through the absent `scene`
+/// undefined, and containment keeps it inside the slot), so `picked` is `fallback`'s address in
+/// every mode. `out[0]` says whether `picked`, `joined` and `scene`'s address equal `fallback`'s;
+/// `out[3]` and `out[4]` which way the phi's branch went.
 #[test]
-fn a_gated_off_nested_address_is_null_through_a_select_and_a_phi() {
+fn a_gated_off_nested_address_merges_with_a_present_one() {
     if assemble().is_none() {
         return;
     }
@@ -285,7 +342,7 @@ fn a_gated_off_nested_address_is_null_through_a_select_and_a_phi() {
     );
     assert_eq!(
         run_pointers(1),
-        vec![[0.0, 1.0, 0.0, 0.0], none, tint, nine, other]
+        vec![[1.0, 1.0, 0.0, 0.0], tint, tint, nine, other]
     );
     assert_eq!(
         run_pointers(2),
@@ -293,6 +350,6 @@ fn a_gated_off_nested_address_is_null_through_a_select_and_a_phi() {
     );
     assert_eq!(
         run_pointers(3),
-        vec![[0.0, 0.0, 0.0, 0.0], none, none, then, nine]
+        vec![[1.0, 0.0, 0.0, 0.0], tint, none, then, nine]
     );
 }
