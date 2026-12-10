@@ -814,6 +814,43 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(judged(one, {key: 68.5, again: 88.0}, None), ({}, {}))
         self.assertEqual(judged(four, {key: 71.0}, None), ({}, {}))
 
+    def test_a_flagged_row_is_judged_by_its_pair_alternated_with_the_base_s_build(self):
+        # Round 12dc61d746-1210-0516: the RTX 5080's sampling_deep_512x512x16 out on its first pass over a base stored
+        # from one process. The stored base only flags the row; its verdict is the pair the re-time runs on the card in
+        # one job, the base's carried harness and the tip's alternated C P C P, as many processes of each.
+        row = "sampling_deep_512x512x16"
+        key = results.HARNESS_NEW + row
+        head = f"time {key}: 1.36x its base, against a median of 1.00x over 4 GPUs in the first pass"
+        bases = {leg: {key: 67.1} for leg in "abcd"}
+        times = {leg: {key: 67.1} for leg in "abc"}
+        times["d"] = {key: 91.5}
+        first = results.outliers_to_retime(results.outlier_keys(times, bases))
+        self.assertEqual(results.alone_rows(first["d"]), [row])
+
+        def paired(tip, base):
+            """The legs' times with d's pair: TIP its tip processes, BASE its base build's, by pair."""
+            pairs = {f"{results.HARNESS_ALONE}{row}/{n}/new": value for n, value in enumerate(tip, 1)}
+            pairs.update({f"{getattr(results, 'HARNESS_ALONE_BASE', 'harness-alone-base/')}{row}/{n}/new": value
+                          for n, value in enumerate(base, 1)})
+            return {**times, "d": {**times["d"], **pairs}}
+
+        with self.subTest("a regressed tip over a base not re-timed at its own round fails after its pair"):
+            self.assertEqual(results.time_outliers(paired([90.3, 89.3], [66.0, 68.0]), bases, first), ({"d": [
+                f"{head}; alternated with its base's build on this card, its lowest of 2 processes, 89.3 us, over the "
+                "base build's lowest of 2, 66.0 us, is 1.35x (tip 90.3, 89.3 us; base 66.0, 68.0 us): high in every "
+                "process"]}, {}))
+        with self.subTest("an equal pair passes"):
+            self.assertEqual(results.time_outliers(paired([90.3, 89.3], [90.0, 88.9]), bases, first), ({}, {"d": [
+                f"{head}; alternated with its base's build on this card, its lowest of 2 processes, 89.3 us, over the "
+                "base build's lowest of 2, 88.9 us, is 1.00x (tip 90.3, 89.3 us; base 90.0, 88.9 us): within 1.25 "
+                "times the median, so it passes"]}))
+        with self.subTest("a pair without the base's processes fails"):
+            self.assertEqual(results.time_outliers(paired([90.3, 89.3], []), bases, first), ({"d": [
+                f"{head}; the alternated pair is not whole, 2 tip against 0 base processes: no like-for-like"]}, {}))
+        with self.subTest("a base harness the carry does not hold fails with its own line"):
+            self.assertEqual(results.time_outliers(times, bases, first, {"d"}), ({"d": [
+                f"{head}; base harness not carried: no like-for-like"]}, {}))
+
     def test_the_golden_table_moving_fails_unless_a_commit_since_the_bless_is_its_fix(self):
         # The golden test's two panics, as its captured output prints them.
         changed = ("    tests/golden_hashes.tsv: output changed under an unchanged key: 333 cell(s) "
