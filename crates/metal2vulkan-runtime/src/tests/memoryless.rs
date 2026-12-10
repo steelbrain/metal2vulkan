@@ -38,7 +38,8 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::device::lock;
+    use crate::tests::command::on_device::{each_device, each_device_in_both_time_forms, finished};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, state, target as color_target, Buffers,
     };
@@ -281,6 +282,56 @@ mod on_device {
                 let added = runs() - before;
                 println!("{name}: the {what} command buffer added {added} GPU runs");
                 assert_eq!(added, u64::from(!fails), "{name}: {what}: GPU runs added");
+            }
+        });
+    }
+
+    /// A command buffer a memoryless texture's blit fails (`InvalidResource`) whose fill after it
+    /// ran on the GPU, both its timestamps written and read at its completion, has GPU times of 0,
+    /// as one that ends with an error has; the same command buffer without the failing blit
+    /// completes with positive times. In both of the device's forms of GPU times.
+    #[test]
+    fn every_device_gives_gpu_times_of_0_to_a_command_buffer_a_memoryless_texture_failed() {
+        each_device_in_both_time_forms(Label::MemorylessErrorTimes, |name, _, device| {
+            let make = |d: &TextureDescriptor| {
+                (device.new_texture_for_views(d))
+                    .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
+            };
+            let memoryless = make(&target(StorageMode::Memoryless, 1));
+            let private = make(&target(StorageMode::Private, 1));
+            let len = (SIDE * SIDE * 4) as usize;
+            let mut buffers = Buffers::new(&device);
+            let filled = buffers.of(&device, &vec![0u8; len]);
+            let (whole, at) = ([SIDE, SIDE, 1], TexturePlace::default());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let core = device.core();
+            for (what, fails, value) in [("failed", true, 0x31_u8), ("completed", false, 0x32)] {
+                lock(&core.stamped).clear();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut blit = (command_buffer.blit_command_encoder())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                if fails {
+                    (blit.copy_from_texture(&memoryless, at, whole, &private, at))
+                        .unwrap_or_else(|error| panic!("{name}: the blit: {error}"));
+                }
+                (blit.fill_buffer(&filled, 0..len as u64, value))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: the fill: {error}"));
+                blit.end_encoding();
+                ended(name, what, &command_buffer, fails);
+                let read = lock(&core.stamped).iter().filter(|pair| !pair.own).count();
+                assert_eq!(read, 1, "{name}: {what}: its timestamps read");
+                let (start, end) = (
+                    command_buffer.gpu_start_time(),
+                    command_buffer.gpu_end_time(),
+                );
+                println!("{name}: the {what} command buffer's GPU times: {start} {end}");
+                match fails {
+                    true => assert_eq!((start, end), (0, 0), "{name}: {what}: GPU times"),
+                    false => assert!(
+                        0 < start && start <= end,
+                        "{name}: {what}: GPU times {start} {end}"
+                    ),
+                }
             }
         });
     }
