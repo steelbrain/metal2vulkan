@@ -596,6 +596,80 @@ fn the_cases_own_function_links_and_its_libraries_follow_the_stages() {
     assert_eq!(vertex_case.companion_stage(), None);
 }
 
+/// A kernel case's own row compiles the module the runtime runs for the case's own dispatch. The
+/// kernel (`kernel_dispatch_threads_boundary_barrier`) reads its threadgroup's size beside a
+/// barrier, so it observes its threadgroup partition: the runtime runs a `dispatchThreads` grid
+/// that is not a whole number of its threadgroups on its partial-threadgroups variant (the module
+/// its variant row compiles), and a whole grid on its plain module. So the case's request
+/// ([`kernel_request`]) compiles the variant for a ragged grid and the plain module for a whole
+/// one, on two of the census's profiles.
+#[test]
+fn an_observing_kernel_cases_row_compiles_the_module_its_own_dispatch_runs() {
+    use crate::acceptance::{compile_pipeline, retained, AcceptancePipeline};
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+
+    let fixture = fixtures_dir().join("kernel_dispatch_threads_boundary_barrier.ll");
+    let bitcode = match llvm_assemble(&fixture) {
+        Ok(bitcode) => bitcode,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {fixture:?}: {why}"),
+    };
+    let mut case = map_kernel(&kernel_case()).unwrap();
+    case.entry = "kernel_dispatch_threads_boundary_barrier".into();
+    let threads_per_group = [8, 2, 1];
+    for stem in ["gate-lavapipe", "amd-780m-radv"] {
+        let device = crate::engine::load_device(stem).unwrap();
+        let digest =
+            |request: &PipelineRequest| match compile_pipeline(&[&bitcode], request, &device, None)
+            {
+                Ok(AcceptancePipeline::Compute(pipeline)) => pipeline.content_digest(),
+                other => panic!("{stem}: {request:?} did not compile: {other:?}"),
+            };
+        // The case's request over each grid: the plain module, and the variant row's module.
+        let over = |request: &PipelineRequest, grid: KernelGrid| match request {
+            PipelineRequest::Kernel {
+                function,
+                threads_per_threadgroup,
+                stage_input,
+                ..
+            } => PipelineRequest::Kernel {
+                function: function.clone(),
+                threads_per_threadgroup: *threads_per_threadgroup,
+                stage_input: stage_input.clone(),
+                grid,
+            },
+            other => panic!("{other:?} is no kernel's request"),
+        };
+        for (threads, runs) in [
+            ([10, 3, 1], KernelGrid::Ragged),
+            ([16, 4, 1], KernelGrid::Whole),
+        ] {
+            case.dispatch = Dispatch::Threads {
+                threads,
+                threads_per_group,
+            };
+            let (request, _) = kernel_request(&retained(&bitcode), &[], &case);
+            let (plain, partial) = (
+                digest(&over(&request, KernelGrid::Whole)),
+                digest(&over(&request, KernelGrid::Ragged)),
+            );
+            assert_ne!(plain, partial, "{stem}");
+            let expected = match runs {
+                KernelGrid::Whole => plain,
+                KernelGrid::Ragged => partial,
+            };
+            assert_eq!(
+                digest(&request),
+                expected,
+                "{stem} {threads:?}: not {runs:?}'s module"
+            );
+        }
+    }
+}
+
 #[test]
 fn function_constant_types_map_to_metal_data_types() {
     assert_eq!(ScalarType::F32.metal_data_type(1), Some(DataType::Float));
