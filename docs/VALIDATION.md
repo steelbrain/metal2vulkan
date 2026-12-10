@@ -538,8 +538,13 @@ scripts/linux-gate --cpus N [--slot NAME] [--platform amd64|arm64] \
   ledger's llvmpipe rows hold on, with CI's commands (`scripts/linux-gate-ci-device`), on what the
   container's last step built. So the default command needs a Linux x86-64 host with docker and
   `cargo-nextest`, at `--platform amd64`. Change the scripts with `ci.yml`: the validation test
-  `linux_gate_device_steps` fails while `ci.yml` has a device step that
-  `scripts/linux-gate-ci-device` does not run by its name and in its order.
+  `linux_gate_ci_steps` fails while a Linux step of `ci.yml` is not a step of
+  `scripts/linux-gate-ci` (or, for a device step, of `scripts/linux-gate-ci-device`) by its name
+  and in its order, running `ci.yml`'s commands with only the gate's build share, the crate
+  directory of a binary built in the container, and a build's messages to a file added. The steps
+  that install the runner's tools (`rustup toolchain install`, `apt-get install`) are held to the
+  image instead: `scripts/linux-gate.Dockerfile` installs the toolchain and every package they
+  name.
 - `scripts/qualify-public-cases` (also run by CI) runs the public cases on lavapipe against their
   committed Metal rows, and fails on anything but a match.
 - lavapipe's vector width follows the host (128 bits on arm64, 256 on x86 with AVX2);

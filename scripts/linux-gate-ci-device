@@ -14,10 +14,10 @@
 # Keep it in step with ci.yml: every Linux step there whose commands call
 # scripts/lavapipe-image/lavapipe-image has one `step` here, by its name and in its order, with its
 # commands less its `cargo` ones, which linux-gate-ci runs in its container (a validation test,
-# linux_gate_device_steps, holds the names and the order). The conformance and validation binaries
-# were built in that container's copy of the checkout, whose path they keep as their workspace when
-# no CARGO_MANIFEST_DIR names one (metal2vulkan_devtools::workspace_dir), so each of their runs here
-# names this copy's crate directory there. nextest names it for the archive's tests by itself
+# linux_gate_ci_steps, holds the names, the order and the commands). The conformance and
+# validation binaries were built in that container's copy of the checkout, whose path they keep as
+# their workspace when no CARGO_MANIFEST_DIR names one (metal2vulkan_devtools::workspace_dir), so
+# each of their runs here names this copy's crate directory there. nextest names it for the archive's tests by itself
 # (--workspace-remap).
 set -euo pipefail
 

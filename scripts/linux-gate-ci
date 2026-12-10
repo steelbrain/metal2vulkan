@@ -5,12 +5,15 @@
 # volume, CARGO_BUILD_JOBS set to the share, lavapipe as the only Vulkan ICD, and /scratch, the
 # directory linux-gate shares with the host for the device steps).
 #
-# Keep it in step with ci.yml: every Linux `run:` there that executes on no device has one `step`
-# here, with the same command plus the explicit build share (`-j`, or `--build-jobs` for nextest,
-# whose `-j` is its test-thread count), which ci.yml leaves to Cargo's default on a dedicated
-# runner. Tests run with nextest's default parallelism, as in ci.yml. The steps that execute on a
-# device (their commands call scripts/lavapipe-image/lavapipe-image) run in the lavapipe image, on
-# the host, after this script: scripts/linux-gate-ci-device, on what this script's last step builds.
+# Keep it in step with ci.yml: every Linux `run:` there that executes on no device and installs
+# no tool (the image installs those: scripts/linux-gate.Dockerfile) has one `step` here, by its
+# name and in its order, with the same commands plus the explicit build share (`-j`, or
+# `--build-jobs` for nextest, whose `-j` is its test-thread count), which ci.yml leaves to Cargo's
+# default on a dedicated runner. A validation test, linux_gate_ci_steps, holds the names, the order
+# and the commands. Tests run with nextest's default parallelism, as in ci.yml. The steps that
+# execute on a device (their commands call scripts/lavapipe-image/lavapipe-image) run in the
+# lavapipe image, on the host, after this script: scripts/linux-gate-ci-device, on what this
+# script's last step builds.
 set -euo pipefail
 
 : "${CARGO_BUILD_JOBS:?linux-gate-ci runs inside scripts/linux-gate}"
