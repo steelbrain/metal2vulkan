@@ -176,10 +176,16 @@ mod on_device {
                 assert_eq!(bytes, 0, "{name}: copy {seed}: staging of its own");
             }
             let waited = counters.metrics().upload_waits - waits;
-            assert!(
-                submissions() - before >= calls / per_upload,
-                "{name}: {calls} copies of {call} bytes went in {} submissions",
-                submissions() - before
+            // The call whose copies reach half the region wakes the submit thread and does not
+            // wait for its submission (`Work::upload`), so the last uploads flushed may not be
+            // submitted yet, and a thread that lags takes every upload flushed since its last
+            // pass in one submission. Each submission carries at most the four copies the region
+            // holds at once, and the copies left unflushed take less than half of it: once the
+            // flushed ones are submitted, the copies went in at least `calls / per_upload`.
+            let least = calls / per_upload;
+            wait_until(
+                &format!("{name}: {calls} copies of {call} bytes in at least {least} submissions"),
+                || submissions() - before >= least,
             );
             for (index, target) in targets.iter().enumerate() {
                 let last = calls - 1 - (calls - 1 - index as u64) % 4;
