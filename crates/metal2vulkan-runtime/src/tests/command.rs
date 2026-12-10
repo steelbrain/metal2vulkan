@@ -1987,7 +1987,7 @@ pub(crate) mod on_device {
                 .value(1)
                 .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
             let batch = [vk::SubmitInfo2::default().wait_semaphore_infos(&wait)];
-            let queue = lock(&core.queues.runtime);
+            let queue = lock(&core.queue);
             // SAFETY: the queue is held for the call; the batch only waits.
             unsafe { core.device.queue_submit2(*queue, &batch, gate) }.expect("the gate's batch");
             drop(queue);
@@ -2603,7 +2603,7 @@ pub(crate) mod on_device {
             fill(&command_buffer, &buffer, 3);
             let asking = || (device.core().work.asking).load(std::sync::atomic::Ordering::SeqCst);
             (device.core().work.asking).store(false, std::sync::atomic::Ordering::SeqCst);
-            let (waiting, released) = device.with_runtime_queue(|_| {
+            let (waiting, released) = device.with_present_queue(|_| {
                 command_buffer.commit().expect("a commit");
                 within("the submission's count", asking);
                 let waiting = host_time();

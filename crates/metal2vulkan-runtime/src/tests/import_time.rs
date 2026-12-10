@@ -611,7 +611,7 @@ mod on_device {
             .signal_semaphores(&signals)
             .push_next(&mut timeline_info);
         let start = Instant::now();
-        let queue = lock(&core.queues.runtime);
+        let queue = lock(&core.queue);
         times[4] = start.elapsed().as_nanos();
         let start = Instant::now();
         // SAFETY: the runtime's queue binds sparse memory and is held; each bind lies in the new

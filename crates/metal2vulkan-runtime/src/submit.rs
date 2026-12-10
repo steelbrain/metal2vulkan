@@ -3619,7 +3619,7 @@ fn submit(
         let asked = times::host_time();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (core.work.asking).store(true, Ordering::SeqCst);
-        let mut queue = lock(&core.queues.runtime);
+        let mut queue = lock(&core.queue);
         (core.counters).queue_lock_wait(times::host_time().saturating_sub(asked));
         // A bind of an import over several dma-bufs since the last submission: this one waits for
         // it, and every later command, in this submission and after it, is ordered after that
@@ -3663,7 +3663,7 @@ fn submit(
                     .unwrap_or(earlier);
                 let _ = core.done.wait(core, before);
                 (core.pool).free_idle_now(std::time::Instant::now() + complete::LOSS_POLL);
-                queue = lock(&core.queues.runtime);
+                queue = lock(&core.queue);
                 match calls(core, &queue, &parts, from) {
                     Ok(()) => {}
                     Err((_, result)) if !short_of_memory(result) => ok = Err(lost(result)),
@@ -3676,7 +3676,7 @@ fn submit(
                         }
                         (core.counters).runtime_command_buffers(settles.len() as u64);
                         uploads.extend(settles);
-                        queue = lock(&core.queues.runtime);
+                        queue = lock(&core.queue);
                         if ok.is_ok() {
                             if let Err((_, result)) = calls(core, &queue, &parts, from) {
                                 ok = Err(lost(result));

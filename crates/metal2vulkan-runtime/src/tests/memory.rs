@@ -433,7 +433,7 @@ mod on_device {
             unsafe {
                 device.end_command_buffer(command).expect("an end");
                 self.device
-                    .with_runtime_queue(|queue| device.queue_submit2(queue, &[submit], self.fence))
+                    .with_present_queue(|queue| device.queue_submit2(queue, &[submit], self.fence))
                     .expect("a submit");
                 device
                     .wait_for_fences(&[self.fence], true, u64::MAX)

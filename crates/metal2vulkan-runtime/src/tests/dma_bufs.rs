@@ -314,7 +314,7 @@ mod on_device {
         for _ in 0..submits {
             let commands = [vk::CommandBufferSubmitInfo::default().command_buffer(command)];
             let submit = [vk::SubmitInfo2::default().command_buffer_infos(&commands)];
-            let took = device.with_runtime_queue(|queue| {
+            let took = device.with_present_queue(|queue| {
                 let start = Instant::now();
                 // SAFETY: the command buffer is executable and not pending (the fence waited
                 // for its last submission); the queue is held.

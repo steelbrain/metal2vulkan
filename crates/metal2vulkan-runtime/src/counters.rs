@@ -2949,9 +2949,9 @@ pub struct Metrics {
     /// The nanoseconds of [`host_time`](crate::host_time) the submit thread waited for the
     /// runtime's queue lock before a submission's `vkQueueSubmit2` calls, in total: one wait a
     /// submission, whose calls then hold the lock. A sparse bind of an import takes the lock too.
-    /// Where the queue family has one queue, the lock is also
-    /// [`Device::with_present_queue`](crate::Device::with_present_queue)'s, so a wait here is
-    /// also the submit thread's wait behind the consumer's presents.
+    /// The lock is also [`Device::with_present_queue`](crate::Device::with_present_queue)'s, on
+    /// every device, so a wait here is also the submit thread's wait behind the consumer's
+    /// presents.
     pub queue_lock_wait_nanos: u64,
     /// The longest such wait, in nanoseconds; a maximum since the device was made, so the
     /// difference of two reads does not apply to it.

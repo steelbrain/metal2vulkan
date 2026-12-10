@@ -1,5 +1,5 @@
 //! The device: one `VkDevice` for every command queue, every guest process and the compositor;
-//! its queues, its memory blocks, its threads, quiesce and teardown.
+//! its queue, its memory blocks, its threads, quiesce and teardown.
 
 use crate::arrays::Arrays;
 use crate::block::{Block, Claim};
@@ -250,12 +250,15 @@ pub(crate) struct Core {
     pub(crate) instance: Instance,
     pub(crate) physical: vk::PhysicalDevice,
     pub(crate) device: ash::Device,
-    /// The family of the runtime's queues, which ownership transfers name as the device's own.
+    /// The family of the device's queue, which ownership transfers name as the device's own.
     pub(crate) family: u32,
     extensions: Vec<CString>,
     /// The consumer's features enabled.
     consumer_features: Vec<ConsumerFeature>,
-    pub(crate) queues: Queues,
+    /// The device's one queue, the first of `family`, behind the lock that Vulkan's external
+    /// synchronization of a queue needs: the runtime's submissions and binds hold it for their
+    /// calls, and the consumer's presents for theirs ([`Device::with_present_queue`]).
+    pub(crate) queue: Mutex<vk::Queue>,
     pub(crate) memory_types: floor::MemoryTypes,
     /// The flushes and invalidates of Shared memory where its type is not host-coherent: the
     /// device's atom, and the command buffers in flight that may write Shared memory
@@ -539,14 +542,6 @@ const HALTED_IDLE: u8 = 2;
 /// A stop ended at its deadline.
 const HALTED_LATE: u8 = 3;
 
-/// The device's queues, each behind the lock that Vulkan's external synchronization of a queue
-/// needs. Where the family has a second queue, presenting has it to itself; where it has one, the
-/// presenting queue is the runtime's own queue and its lock.
-pub(crate) struct Queues {
-    pub(crate) runtime: Arc<Mutex<vk::Queue>>,
-    present: Arc<Mutex<vk::Queue>>,
-}
-
 /// No Metal counterpart: what [`Device::new`] takes besides the physical device.
 #[non_exhaustive]
 #[derive(Clone, Default)]
@@ -655,11 +650,11 @@ impl Device {
     /// Checks the floor ([`PhysicalDevice::check`]), then makes one `VkDevice` with the floor's
     /// features and extensions, each of the optional features and extensions the device has, and
     /// each of the consumer's extensions ([`DeviceOptions::extensions`]) the device offers with the
-    /// features the consumer needs, and chooses its memory types on it. It takes one queue of the
-    /// floor's queue family for the runtime and, where that family has a second queue, a queue for
-    /// presenting; where it has one, presenting shares the runtime's queue and its lock. It makes
-    /// one allocation of each memory class for blocks, then starts the block-maker thread, the
-    /// submit thread and the completion thread. The block-maker thread's first work, after the call
+    /// features the consumer needs, and chooses its memory types on it. It takes one queue, of the
+    /// floor's queue family, on every device: the runtime submits on it and the consumer presents
+    /// on it, under one lock ([`Device::with_present_queue`]). It makes one allocation of each
+    /// memory class for blocks, then starts the block-maker thread, the submit thread and the
+    /// completion thread. The block-maker thread's first work, after the call
     /// returns, is the runtime's fixed-size internals: the zero source (64 KiB) and the parameter
     /// ring's first block (2 MiB). A call that needs one before it is made waits for that make,
     /// counted in [`Metrics::maker_waits`](crate::Metrics::maker_waits); where the make failed,
@@ -714,13 +709,12 @@ impl Device {
         let family = capabilities.queue_family;
         // SAFETY: as above.
         let families = unsafe { vk_instance.get_physical_device_queue_family_properties(raw) };
-        // The family's second queue, where it has one, is for presenting.
-        let count = families[family as usize].queue_count.min(2);
-
-        let priorities = [1.0_f32; 2];
+        // One queue on every device, however many the family offers: the consumer presents on
+        // the queue the runtime renders on.
+        let priorities = [1.0_f32];
         let queue_info = vk::DeviceQueueCreateInfo::default()
             .queue_family_index(family)
-            .queue_priorities(&priorities[..count as usize]);
+            .queue_priorities(&priorities);
         // Every structure of the floor's features goes in the chain: a structure added to
         // `floor::Features` fails to compile here until it is chained.
         // SAFETY: as for the floor check.
@@ -899,7 +893,7 @@ impl Device {
         // fragment's own pixel through its input attachment, set 3 (`crate::render_pass`).
         let inputs = !capabilities.feedback_loop;
         // SAFETY: the device was made from `raw` with `capabilities.features`, the family is its
-        // queues' family, its push limit holds the window, and its limits the second-plane array
+        // queue's family, its push limit holds the window, and its limits the second-plane array
         // where `planes`.
         let made = unsafe {
             objects(
@@ -918,14 +912,8 @@ impl Device {
             }
         };
 
-        // SAFETY: the device was made with `count` queues of `family`.
-        let runtime = Arc::new(Mutex::new(unsafe { device.get_device_queue(family, 0) }));
-        let present = if count == 2 {
-            // SAFETY: as above.
-            Arc::new(Mutex::new(unsafe { device.get_device_queue(family, 1) }))
-        } else {
-            Arc::clone(&runtime)
-        };
+        // SAFETY: the device was made with one queue of `family`.
+        let queue = Mutex::new(unsafe { device.get_device_queue(family, 0) });
         let unified_memory = matches!(
             properties.properties.device_type,
             vk::PhysicalDeviceType::INTEGRATED_GPU | vk::PhysicalDeviceType::CPU
@@ -1050,7 +1038,7 @@ impl Device {
             family,
             extensions,
             consumer_features,
-            queues: Queues { runtime, present },
+            queue,
             memory_types,
             coherence: crate::coherence::Coherence::of(&capabilities.memory, memory_types, atom),
             device_local,
@@ -1340,22 +1328,25 @@ impl Device {
     }
 
     /// No Metal counterpart: runs `f` with the presenting queue, holding its lock for the call.
-    /// Where the family has one queue, that lock is the one every submission of the runtime takes,
-    /// so `f` and the runtime never submit at once.
+    /// On every device the presenting queue is the runtime's own, the device's one queue, and its
+    /// lock is the one every submission of the runtime takes: `f` and the runtime never submit at
+    /// once, and `f` holds the runtime's submissions for its length, counted in
+    /// [`Metrics::queue_lock_wait_nanos`](crate::Metrics::queue_lock_wait_nanos).
     ///
     /// The queue is externally synchronized only inside `f`, so the Vulkan calls `f` makes with it
     /// keep no handle past its return. `f` waits for nothing that needs a thread of the runtime's
-    /// or the lock `f` holds. A wait for work already submitted to the queue ends
+    /// or the lock `f` holds: not for a command buffer committed and not yet scheduled, whose
+    /// submission waits for the lock. A wait for work already submitted to the queue ends
     /// (`vkQueueWaitIdle` included: no batch the runtime submits waits on a signal that only a
-    /// later submission gives), and where the family has one queue it holds every submission of
-    /// the runtime for its length. A present in `f` waits only on semaphores whose signal is
-    /// already submitted: the command buffer that presents the image
+    /// later submission gives). A present in `f` waits only on semaphores whose signal is already
+    /// submitted: the command buffer that presents the image
     /// ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)) is
     /// scheduled
     /// ([`CommandBuffer::wait_until_scheduled`](crate::CommandBuffer::wait_until_scheduled) has
-    /// returned for it, or `f` runs in its scheduled handler).
+    /// returned for it, or `f` runs in its scheduled handler). A present that blocks holds the
+    /// runtime's submissions while it blocks.
     pub fn with_present_queue<R>(&self, f: impl FnOnce(vk::Queue) -> R) -> R {
-        let queue = lock(&self.shared.core.queues.present);
+        let queue = lock(&self.shared.core.queue);
         f(*queue)
     }
 
@@ -1610,12 +1601,6 @@ impl Device {
         claim
             .and_then(|claim| claim.block())
             .ok_or(Error::NoSuchBlock(id))
-    }
-
-    /// For the device tests: runs `f` with the runtime's queue under its lock.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn with_runtime_queue<R>(&self, f: impl FnOnce(vk::Queue) -> R) -> R {
-        f(*lock(&self.shared.core.queues.runtime))
     }
 }
 
@@ -2215,10 +2200,8 @@ impl Core {
     pub(crate) fn wait_idle(&self) {
         complete::wait_through(self, || {
             // `vkDeviceWaitIdle` needs every queue of the device externally synchronized.
-            let _runtime = lock(&self.queues.runtime);
-            let _present = (!Arc::ptr_eq(&self.queues.runtime, &self.queues.present))
-                .then(|| lock(&self.queues.present));
-            // SAFETY: every queue is held.
+            let _queue = lock(&self.queue);
+            // SAFETY: the device's one queue is held.
             unsafe { self.device.device_wait_idle() }
         });
     }
@@ -2233,7 +2216,8 @@ pub struct RawDevice<'a> {
     pub physical_device: vk::PhysicalDevice,
     /// The device's function table.
     pub device: &'a ash::Device,
-    /// The family of the runtime's queue and of the presenting queue.
+    /// The family of the device's one queue, which the runtime submits on and the consumer
+    /// presents on.
     pub queue_family_index: u32,
 }
 

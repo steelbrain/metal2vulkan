@@ -78,10 +78,10 @@ them over this crate's items:
   directory for a loader or a driver, reads no variable and names no driver: the consumer loads
   each driver's library and keeps it loaded while the instance lives.
 - `Device::new` checks a physical device against the floor and makes one `VkDevice`. Every
-  command queue, every guest process and the compositor share it. It takes the floor's queue
-  family, the first that does graphics and compute: one queue for the runtime, and a second for
-  presenting where the family has one. Where it has one queue, presenting shares the runtime's
-  queue and its lock. `DeviceOptions` carries what the consumer adds: its `BlockMappings` hook,
+  command queue, every guest process and the compositor share it. It takes one queue of the
+  floor's queue family, the first that does graphics and compute, on every device: the runtime
+  submits on it and the consumer presents on it, under one lock (see "Presenting").
+  `DeviceOptions` carries what the consumer adds: its `BlockMappings` hook,
   and the device extensions it uses beyond the floor's. Each `DeviceExtension` names one and,
   with `DeviceExtension::with_features`, its feature structure: the members the consumer needs,
   and a test of the device's answer. The device enables it where it lists the extension and its
@@ -97,7 +97,7 @@ them over this crate's items:
   It may state the most host memory the runtime holds for it, `host_memory_limit` (see "Memory
   blocks and buffers"); `None`, the default, is no limit.
 - `Device::raw` gives the instance, physical device, device and queue family handles, and
-  `Device::with_present_queue` runs the consumer's presents on the presenting queue under its lock
+  `Device::with_present_queue` runs the consumer's presents on the runtime's queue under its lock
   (see "Presenting"). The runtime keeps owning every handle.
 - `Device::has_unified_memory` is true where Vulkan's device type is integrated or CPU.
 - `Device::programmable_sample_positions_supported` answers `programmableSamplePositionsSupported`:
@@ -211,8 +211,8 @@ first-use waits, kernels lowered, kernels read from the cache directory, upload 
 and the draws and dispatches whose push bytes the command buffer already held), and times in
 nanoseconds, in total and longest: among them each `vkQueueSubmit2` call's time inside the
 driver (`submit_call_nanos`, with the calls over 100 ms counted) and the submit thread's wait
-for the queue's lock before a submission's calls (`queue_lock_wait_nanos`), which on a family of
-one queue is also the wait behind the consumer's presents (`Device::with_present_queue`);
+for the queue's lock before a submission's calls (`queue_lock_wait_nanos`), which is also the
+wait behind the consumer's presents (`Device::with_present_queue`);
 a pipeline make's two sides, the time inside `vkCreateComputePipelines` and
 `vkCreateGraphicsPipelines` (`pipeline_creation_nanos`) and inside the translator's calls, its
 lowerings from AIR to SPIR-V and its links and plans (`translation_nanos`);
@@ -7390,6 +7390,15 @@ renders into the swapchain's images. Nothing is exported, imported or copied.
   presents, is `Refusal::DrawableNotAcquired`; of a texture not over a swapchain's image,
   `Refusal::NotDrawable`. A command buffer dropped uncommitted leaves its drawable acquired. That
   the semaphore is unsignalled with no signal or wait pending is the call's safety contract.
+- The presenting queue is the runtime's own, the device's one queue, on every device:
+  `Device::with_present_queue` runs the consumer's call with it under the lock every submission of
+  the runtime takes. The consumer's presents and the runtime's submissions never reach the queue
+  at once, and the runtime's submissions wait while the call runs, a wait counted in
+  `Metrics::queue_lock_wait_nanos`; a present that blocks holds them while it blocks. Inside the
+  call the consumer waits for nothing that needs a thread of the runtime's or the lock, such as a
+  command buffer committed and not yet scheduled. A wait for work already submitted to the queue
+  ends, `vkQueueWaitIdle` included: no batch the runtime submits waits on a signal that only a
+  later submission gives.
 - The consumer's order: one drawable texture per swapchain image; then each frame the acquire and
   its fence, `drawable_acquired`, the encoders into the texture, `present_drawable` with the
   image's semaphore, `commit`, `wait_until_scheduled`, and, where the status is not `Error`,
