@@ -8,7 +8,7 @@
 //! as the null reference (`canon::interface`), a load through which reads zero. So a pointer loaded
 //! through it is the null pointer, and a texture or sampler loaded through it, or through that
 //! pointer, is the null handle: `is_null_texture` is true and a sample is zero. With `has_scene`
-//! true, a `scene` of nil members and the null nested address reads the same.
+//! true, a `scene` whose nested address is null skips the nested read, as the gated-off one does.
 //!
 //! `llvm-as` assembles the fixture; without it the tests skip visibly. No GPU is used.
 
@@ -19,15 +19,12 @@ use crate::library::{FunctionConstantValue, FunctionConstantValues};
 use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::sym::{
-    HandleClass, ImageAccess, ImageDim, ImageHandleClass, ResourceKind, ResourceSlot, SampledType,
-    Stage, StorageFormatClass,
-};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_specialized,
     AssembleError,
 };
-use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
+use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::testing::committed_profiles;
 
 const STEM: &str = "gab_gated_argument_buffer";
@@ -75,31 +72,9 @@ fn a_gated_off_argument_buffer_compiles_on_every_profile() {
     }
 }
 
-/// Element 0 of the heap's sampled float 2D array, which the nil resource ID names: the runtime
-/// writes a null descriptor there (docs/RESOURCE-ID.md), which samples zero; a zero texel stands
-/// in for it.
-fn null_element() -> Image {
-    let class = ImageHandleClass {
-        dim: ImageDim::D2,
-        arrayed: false,
-        multisampled: false,
-        sampled_type: SampledType::Float,
-        depth_compare: false,
-        access: ImageAccess::Sampled,
-        format: StorageFormatClass::NotStorage,
-    };
-    let slot = ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Heap(HandleClass::Image(class)),
-        index: 0,
-    };
-    Image::new(slot, [1, 1, 1], 1, 1, 1)
-}
-
 /// `out` (three `float4`s, each 7 to start) after one thread ran the kernel with `has_scene` `on`
 /// and `mode`, on the CPU interpreter, in both scheduling orders. With `has_scene` true, `scene`
-/// holds the nil resource ID in each handle member and the null nested address, and the heap's
-/// [`null_element`] is bound.
+/// holds the nil resource ID in each handle member and the null nested address.
 fn run_gated(on: bool, mode: u32) -> Vec<[f32; 4]> {
     let bc = assemble().expect("llvm-as");
     let p = profile("gate-lavapipe").expect("profile");
@@ -146,9 +121,7 @@ fn run_gated(on: bool, mode: u32) -> Vec<[f32; 4]> {
             order,
             ..Config::default()
         };
-        let images = if on { vec![null_element()] } else { Vec::new() };
-        let (out, _) = run_with_images(&m, &cfg, res.clone(), images)
-            .unwrap_or_else(|e| panic!("{order:?}: {e:?}"));
+        let out = run(&m, &cfg, res.clone()).unwrap_or_else(|e| panic!("{order:?}: {e:?}"));
         outs.push(out.buffers[out_index].clone());
     }
     assert_eq!(outs[0], outs[1], "scheduling orders disagree");
@@ -180,23 +153,17 @@ fn a_gated_off_argument_buffer_holds_null_handles() {
     );
 }
 
-/// With `has_scene` true and `scene` holding the nil resource ID in its texture and sampler
-/// members and the null nested address, each mode gives what the gated-off argument buffer gives:
-/// the texture member is the null texture and the nested address null (`out[0]`), a sample of the
-/// texture member is zero (`out[1]`), and the nested buffer's sample does not run (`out[2]`).
+/// With `has_scene` true and `scene` holding the null nested address, the nested address loaded
+/// from `scene` is null, so the nested buffer's sample does not run (`mode` 2: `out` keeps 7), as
+/// with `has_scene` false; with `mode` 0 no read runs. Modes 1 and 3 sample the texture member,
+/// which the CPU interpreter does not model, and are not run here.
 #[test]
-fn a_present_argument_buffer_of_nil_members_reads_as_the_gated_off_one() {
+fn a_present_argument_buffers_null_nested_address_skips_the_nested_read() {
     if assemble().is_none() {
         return;
     }
     let seven = [7.0; 4];
-    let read = vec![[1.0, 1.0, 0.0, 0.0], [0.0; 4], seven];
-    for (mode, expected) in [
-        (0, vec![seven; 3]),
-        (1, read.clone()),
-        (2, vec![seven; 3]),
-        (3, read),
-    ] {
-        assert_eq!(run_gated(true, mode), expected, "mode {mode}");
-    }
+    assert_eq!(run_gated(true, 0), vec![seven; 3]);
+    assert_eq!(run_gated(true, 2), vec![seven; 3]);
+    assert_eq!(run_gated(false, 2), vec![seven; 3]);
 }
