@@ -53,7 +53,8 @@ fn releases_under_work_in_flight_stay_flat() {
 
 /// The runtime's row `two_queues` passes its check: every command buffer a queue commits beside
 /// another queue's backlog completes, and each that waits for a signal of the other's ends after
-/// its signaller.
+/// its signaller. Each part counts its backlog's gaps with a run of the other queue's in them and
+/// without, and records the percentiles of each kind it has a gap of.
 #[test]
 fn two_queues_complete_each_waiter_after_its_signaller() {
     let device = rt::system_default(None).unwrap();
@@ -61,6 +62,23 @@ fn two_queues_complete_each_waiter_after_its_signaller() {
         .expect("a row of the runtime's own")
         .unwrap_or_else(|why| panic!("{why}"));
     println!("two_queues: {}", report.lines.join("; "));
+    let count = |key: &str| (report.metrics.iter()).find(|(name, _)| *name == key);
+    let timed = |key: &str| report.times.iter().any(|(name, _)| *name == key);
+    for part in ["a_gap", "wait_a_gap"] {
+        let mut gaps = 0;
+        for kind in ["no_b", "with_b"] {
+            let (_, n) = count(&format!("{part}_{kind}_count")).expect("a count of each kind");
+            for p in ["p50", "p90"] {
+                assert_eq!(
+                    timed(&format!("{part}_{kind}_{p}")),
+                    *n > 0,
+                    "{part}_{kind}_{p}"
+                );
+            }
+            gaps += n;
+        }
+        assert!(gaps > 0, "{part}: no gap of A's");
+    }
 }
 
 /// The runtime's row `slow_reuse` counts what the matrix holds it to on every card: its three

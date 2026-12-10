@@ -390,10 +390,17 @@ and no pair joins it without the planner's ruling.
 
 Every cache has a test that fills it past its capacity and records its gauge.
 
-Seven kinds of harness record are parked (`PARKED_RECORDS` in `scripts/matrix/results.py`): the
+Eight kinds of harness record are parked (`PARKED_RECORDS` in `scripts/matrix/results.py`): the
 rows' GPU times and their median runs (below), the quartiles, mean and mix of the rows' own
 instructions (below), a second process's records (`harness-again-`), the return row's time, a
-harness set's first-use times (below), and a re-timed row's first reading (`harness-first/`). A
+harness set's first-use times (below), a re-timed row's first reading (`harness-first/`), and the
+two-queue row's gaps with a run of its other queue's in them and its counts of gaps
+(`TWO_QUEUE_GAPS`). That row splits its backlog's gaps by the GPU times recorded, not by the order
+of the commits: a gap that a run of the other queue's falls in, at least in part, takes one of
+two levels, so its percentiles (`harness-new/two_queues/a_gap_with_b_p50` and `_p90`,
+`wait_a_gap_with_b_p50` and `_p90`) move between processes on unchanged code, and each part's
+counts of gaps with such a run and without (`..._count`) follow timing; a gap with none
+(`a_gap_no_b_p50` and its kin) is a time judged as any harness row's. A
 parked gauge's change between `@100` and `@200`, a parked count's change against the base, or a
 parked time's cross-GPU outlier, is named on the leg's line and fails no leg, and a parked time's
 outlier is never timed once more; a parked gauge's `@drop` still fails.
@@ -417,7 +424,12 @@ before them warms the driver for them; that process's device records are kept as
 sample is a fresh object's on a device that has gone that way once: the harness makes a warm-up of
 the row's kind first (a buffer of the same length, kept; a compute state of another kernel, with
 its dispatch; a render state of another fragment function), so what a device pays once, which a
-guest that keeps its device pays once in its life, stays out of the sample. A row whose size
+guest that keeps its device pays once in its life, stays out of the sample. The compute state row
+records the warm-up's time (`harness-<runtime>/create_state/device_first`) and two of its parts
+apart, its creation call (`device_first_call`) and its dispatch's time from just before its commit
+to its GPU start on the runtime's host clock (`device_first_commit_to_gpu_start`), and beside the
+first's time (`first`) its creation call (`first_call`) and its commit to GPU start
+(`first_commit_to_gpu_start`): each a key of its own, judged by the `time` rule. A row whose size
 follows the device (`long_4cb`) is sized by the first run, and the later runs (the creation
 process, the second process and a retime's) are given that size (the harness's `--size`); each run
 records it as

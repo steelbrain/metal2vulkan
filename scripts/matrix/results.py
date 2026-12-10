@@ -115,7 +115,9 @@ FIRST_READING = "harness-first/"
 #: mean and mix of a row's own instructions (OWN_SPREAD); a second process's records on the same
 #: card at the same commit (HARNESS_AGAIN), which measure the spread between processes; the return
 #: row's time (`harness-new/returns_to_fixed/took`), recorded and bounded by nothing; a harness
-#: set's first-use times (FIRST_USE_TIMES); and a re-timed row's first reading (FIRST_READING).
+#: set's first-use times (FIRST_USE_TIMES); a re-timed row's first reading (FIRST_READING); and the
+#: two-queue row's gaps with a run of the other queue's in them and its counts of gaps
+#: (TWO_QUEUE_GAPS).
 #: Beside a row's own instructions per timed run (`harness-<runtime>/<row>/own_per_run`, the p50,
 #: which the instructions gate holds), the same runs' 25th and 75th percentiles and their mean
 #: (`instructions harness-p25-`, `harness-p75-`, `harness-mean-<runtime>/<row>/own_per_run`), and
@@ -130,8 +132,17 @@ OWN_SPREAD = ("harness-p25-", "harness-p75-", "harness-mean-", "harness-mix-")
 #: nothing: the count beside them is held exactly (EQUAL_METRICS), and a make that grows slower at
 #: the same count passes.
 FIRST_USE_TIMES = ("harness-new/authored/first_use_wait_", "harness-new/described/first_use_wait_")
+#: The two-queue row's gaps of its backlog (queue A) with a run of the other queue's (queue B) in
+#: them, read from the GPU times recorded, `harness-new/two_queues/a_gap_with_b_p50` and `_p90`, and
+#: in its signalled part `wait_a_gap_with_b_p50` and `_p90`: a gap that holds a run of B's takes
+#: one of two levels, so its percentiles move between processes on unchanged code. With them, each
+#: part's counts of its gaps with a run of B's in them and without (`..._count`), which timing
+#: decides. Recorded and shown, judged by nothing. The gaps without a run of B's in them
+#: (`a_gap_no_b_p50` and its kin) are judged as any harness row's time.
+TWO_QUEUE_GAPS = tuple(f"harness-new/two_queues/{part}a_gap_{kind}"
+                       for part in ("", "wait_") for kind in ("with_b", "no_b_count"))
 PARKED_RECORDS = ("harness-gpu-", "harness-p50-", *OWN_SPREAD, HARNESS_AGAIN,
-                  "harness-new/returns_to_fixed/took", *FIRST_USE_TIMES, FIRST_READING)
+                  "harness-new/returns_to_fixed/took", *FIRST_USE_TIMES, FIRST_READING, *TWO_QUEUE_GAPS)
 #: The return row's most Private bytes (RETURN_MOST): at most RETURN_BOUND on every card, the
 #: highest H1 and H2 read (518,848,512) and one unit more, and within one unit, RETURN_UNIT (the
 #: Private class's block, 16 MiB), of the card's own base either way.

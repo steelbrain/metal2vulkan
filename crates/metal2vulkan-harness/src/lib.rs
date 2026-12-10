@@ -53,6 +53,14 @@
 //! way once: a warm-up of the row's kind comes first, made and used as the first is and kept
 //! until the first is done (a buffer of the same length, a state of another kernel or fragment
 //! function), timed as the row's `device_first` ([`run::CreateReport::device_first_us`]).
+//! `create_state` records two parts of its warm-up's time and one of its first's, each a key of
+//! its own: the warm-up's creation call alone (`device_first_call`, beside the first's
+//! `first_call`), and for the warm-up and the first, the time from just before the dispatch's
+//! `commit` to its `GPUStartTime` (`device_first_commit_to_gpu_start`,
+//! `first_commit_to_gpu_start`), both read on the runtime's host clock
+//! ([`ComputeDevice::host_time`]), on which the runtime places its GPU timestamps by its
+//! calibration of the GPU's clock against the host's. A commit to GPU start below 0, a GPU start
+//! the clocks placed before the commit, is shown on the row's line and recorded as nothing.
 //!
 //! ```sh
 //! cargo run --release -p metal2vulkan-harness -- --runtime new[,new...] [--runs 200] \
@@ -182,12 +190,21 @@
 //! records no time: what textures released while three command buffers keep the GPU running
 //! leave waiting, read with that work in flight, is to stay flat from its 100th iteration to its
 //! 200th. `two_queues` records one queue's commit-to-completed times beside another queue's
-//! backlog (`b_p50`, `b_p90`, `b_max`), that backlog's GPU run (`a_run`) and GPU idle before
-//! each of its command buffers (`a_gap_p50`, `a_gap_p90`) and a command buffer (`a_per_cb`), and, with each of the backlog's
-//! signalling at its tail and a waiter on the other queue committed right after it, how long after
-//! the signaller's GPU end the waiter starts (`wait_p50`, `wait_p90`) and the backlog's GPU idle
-//! then (`wait_a_gap_p50`, `wait_a_gap_p90`, `wait_a_per_cb`), judged as `export_submit_cost`'s are; its check is
-//! that every command buffer completes, each waiter after its signaller.
+//! backlog (`b_p50`, `b_p90`, `b_max`), that backlog's GPU run (`a_run`) and its GPU time a command
+//! buffer (`a_per_cb`), and, with each of the backlog's signalling at its tail and a waiter on the
+//! other queue committed right after it, how long after the signaller's GPU end the waiter starts
+//! (`wait_p50`, `wait_p90`) and the backlog's GPU time a command buffer then (`wait_a_per_cb`),
+//! judged as `export_submit_cost`'s are. Each part also records the backlog's gaps, the GPU idle
+//! between two of its command buffers less the other queue's runs within it, split by the GPU
+//! times recorded, not by the order of the commits: a gap with no run of the other queue's in it
+//! (`a_gap_no_b_p50`, `a_gap_no_b_p90`; `wait_a_gap_no_b_p50`, `wait_a_gap_no_b_p90`), judged as
+//! the times above, and a gap that one of the other queue's runs falls in, at least in part
+//! (`a_gap_with_b_p50`, `a_gap_with_b_p90`; `wait_a_gap_with_b_p50`, `wait_a_gap_with_b_p90`),
+//! with each kind's count (`a_gap_no_b_count`, `a_gap_with_b_count`, `wait_a_gap_no_b_count`,
+//! `wait_a_gap_with_b_count`). A kind with no gap in a part records its count, 0, and no
+//! percentile. The matrix records the gaps with a run of the other queue's and the counts, and
+//! judges them by nothing. The row's check is that every command buffer completes, each waiter
+//! after its signaller.
 //! `churn_all_day` and `churn_rest` make and release every object kind of their group together
 //! in each iteration, 1,200 or more, and record no time: they print the device's gauges, read
 //! once it settled and went quiet, its idle memory freed and no free in flight, after the 100th

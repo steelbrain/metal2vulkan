@@ -1,8 +1,9 @@
 //! Every authored workload's first run matches its CPU reference on the runtime, or the runtime
 //! refuses it with a typed refusal, which the test prints; every creation workload's buffers
 //! start zero, and its pipeline states are made, the first with its VkPipeline made within its
-//! timed first, on the device the cfg names (docs/VALIDATION.md). Every gauge reads zero once the
-//! device is dropped.
+//! timed first, a compute state's warm-up's creation and its warm-up's and first's commit to GPU
+//! start recorded apart, on the device the cfg names (docs/VALIDATION.md). Every gauge reads zero
+//! once the device is dropped.
 #![cfg(any(m2v_gpu, m2v_cpu_icd))]
 
 use metal2vulkan_harness::run::{Harness, Runs, Session};
@@ -54,6 +55,14 @@ fn every_workload(session: &mut dyn Session) {
                 assert!(report.first_us.is_some(), "{name}");
                 let compute = matches!(create.makes, authored::Makes::States { .. });
                 assert_eq!(report.one_thread_first_us.is_some(), compute, "{name}");
+                // A compute state's warm-up's creation, and its warm-up's and first's commit to
+                // GPU start, each recorded apart.
+                let parts = [
+                    report.device_first_create_us,
+                    report.device_first_to_gpu_us,
+                    report.first_to_gpu_us,
+                ];
+                assert_eq!(parts.map(|part| part.is_some()), [compute; 3], "{name}");
                 // The first state's timed work holds its VkPipeline's compile:
                 // in the creation, or at its one dispatch. (The warm-up's kernel is one the
                 // authored workloads made already here.)

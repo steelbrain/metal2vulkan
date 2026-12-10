@@ -545,17 +545,21 @@ fn print_create(runtime: &str, create: &Create, report: &CreateReport, store: &s
                 format!("; first {us:.1} us, its creation alone; store {store}")
             }
             (Some(us), Some(create), _, _) => format!(
-                "; first {us:.1} us with one dispatch of {}, its creation {create:.1} us; store {store}",
-                size(FIRST_THREADGROUP)
+                "; first {us:.1} us with one dispatch of {}, its creation {create:.1} us{}; store {store}",
+                size(FIRST_THREADGROUP),
+                to_gpu_shown(report.first_to_gpu_us),
             ),
             (None, Some(first), Some(again), _) => {
                 format!("; first take {first:.1} us, the next {again:.1} us")
             }
             _ => String::new(),
         },
-        report
-            .device_first_us
-            .map_or(String::new(), |us| format!("; its warm-up {us:.1} us")),
+        report.device_first_us.map_or(String::new(), |us| format!(
+            "; its warm-up {us:.1} us{}{}",
+            (report.device_first_create_us)
+                .map_or(String::new(), |create| format!(", its creation {create:.1} us")),
+            to_gpu_shown(report.device_first_to_gpu_us),
+        )),
         report.one_thread_first_us.map_or(String::new(), |us| format!(
             "; another content's first with one dispatch of 1x1x1 {us:.1} us"
         )),
@@ -589,6 +593,13 @@ fn print_create(runtime: &str, create: &Create, report: &CreateReport, store: &s
     }
 }
 
+/// A first's commit to GPU start on its row's line, where it has one.
+fn to_gpu_shown(us: Option<f64>) -> String {
+    us.map_or(String::new(), |us| {
+        format!(", its commit to GPU start {us:.1} us")
+    })
+}
+
 /// The records of `report`'s firsts, after its row's time: its warm-up's, a state's first and
 /// another content's first, or a buffer's first take and the next.
 fn first_records(runtime: &str, create: &Create, report: &CreateReport) -> Vec<String> {
@@ -599,8 +610,17 @@ fn first_records(runtime: &str, create: &Create, report: &CreateReport) -> Vec<S
             "M2V-MATRIX time harness-{runtime}/{name}/{key} {us:.3}"
         ));
     };
+    // A commit to GPU start that the clocks placed before the commit is shown on the row's line
+    // and is no record: a record holds no negative time.
+    let to_gpu = |us: Option<f64>| us.filter(|us| *us >= 0.0);
     if let Some(us) = report.device_first_us {
         time("device_first", us);
+    }
+    if let Some(us) = report.device_first_create_us {
+        time("device_first_call", us);
+    }
+    if let Some(us) = to_gpu(report.device_first_to_gpu_us) {
+        time("device_first_commit_to_gpu_start", us);
     }
     if let Some(us) = report.first_us {
         time("first", us);
@@ -610,6 +630,9 @@ fn first_records(runtime: &str, create: &Create, report: &CreateReport) -> Vec<S
         (report.first_us, report.first_create_us, &create.makes)
     {
         time("first_call", call);
+    }
+    if let Some(us) = to_gpu(report.first_to_gpu_us) {
+        time("first_commit_to_gpu_start", us);
     }
     if let Some(us) = report.one_thread_first_us {
         time("first_one_thread", us);
