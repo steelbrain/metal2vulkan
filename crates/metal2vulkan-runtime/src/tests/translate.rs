@@ -24,11 +24,16 @@
 //! dispatch that `prepare_dispatch` prepared with its own arguments finds its pipeline made by the
 //! call, and what the runtime records and submits is the same with the calls and without.
 //!
+//! The harness's `row_tail` kernel holds the quad exchange's ballot and two shuffles where the
+//! device binds its kernel buffers and its compute stage runs the ballot and shuffle classes, and
+//! none elsewhere, and every word it stores is the program's.
+//!
 //! `llvm-as` assembles the kernels; without it a test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_with, finished, within};
+    use crate::tests::labels::Label;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
     use crate::StageInKind;
     use crate::{
@@ -258,7 +263,7 @@ mod on_device {
         let Some(descriptor) = descriptor("a1_bool_from_float") else {
             return;
         };
-        each_device("compute_translated", |name, _, device| {
+        each_device(Label::ComputeTranslated, |name, _, device| {
             let mut bits = Vec::new();
             let mut halves = Vec::new();
             for i in 0..WIDE as usize {
@@ -413,7 +418,7 @@ mod on_device {
         let Some(descriptor) = descriptor("icb_replay_grid_template") else {
             return;
         };
-        each_device("compute_observer", |name, _, device| {
+        each_device(Label::ComputeObserver, |name, _, device| {
             let raw = device.raw();
             // SAFETY: the physical device is the instance's.
             let limits = unsafe {
@@ -665,7 +670,7 @@ mod on_device {
         let Some(descriptor) = descriptor("icb_replay_grid_template") else {
             return;
         };
-        each_device("compute_prepare", |name, _, device| {
+        each_device(Label::ComputePrepare, |name, _, device| {
             let raw = device.raw();
             // SAFETY: the physical device is the instance's.
             let shared = unsafe {
@@ -824,7 +829,7 @@ mod on_device {
             );
             make
         };
-        each_device("variant_makes", |name, _, device| {
+        each_device(Label::VariantMakes, |name, _, device| {
             let counters = device.counters();
             let from = next(&counters);
             let tiles = state(name, &device, &tiling);
@@ -907,7 +912,7 @@ mod on_device {
         // Another content of the same kernel: a required size is part of a content's key.
         let mut required = descriptor.clone();
         required.required_threads_per_threadgroup = Some([GROUP, 1, 1]);
-        each_device("compute_answered_early", |name, _, device| {
+        each_device(Label::ComputeAnsweredEarly, |name, _, device| {
             let counters = device.counters();
             let mut buffers = Buffers::new(&device, 64 * 1024);
             let slots: Vec<Buffer> = (0..3).map(|_| buffers.buffer(8 * 1024)).collect();
@@ -1065,7 +1070,7 @@ mod on_device {
             sized
         };
         let (prepared_first, at_once) = (sized(GROUP), sized(GROUP / 2));
-        each_device("compute_finish_and_prepare", |name, _, device| {
+        each_device(Label::ComputeFinishAndPrepare, |name, _, device| {
             let counters = device.counters();
             // The pipelines made, and the makes the finish and the preparation counted.
             let moved = |before: &Metrics, after: &Metrics| {
@@ -1153,7 +1158,7 @@ mod on_device {
         let Some(descriptor) = descriptor("a1_bool_from_float") else {
             return;
         };
-        each_device("compute_make_times", |name, _, device| {
+        each_device(Label::ComputeMakeTimes, |name, _, device| {
             crate::tests::blit::on_device::settled(&device);
             let counters = device.counters();
             let before = counters.metrics();
@@ -1202,7 +1207,7 @@ mod on_device {
         let Some(descriptor) = descriptor("icb_replay_grid_template") else {
             return;
         };
-        each_device("compute_dispatch_variant", |name, _, device| {
+        each_device(Label::ComputeDispatchVariant, |name, _, device| {
             let raw = device.raw();
             // SAFETY: the physical device is the instance's.
             let shared = unsafe {
@@ -1341,7 +1346,7 @@ mod on_device {
         let Some(descriptor) = descriptor("icb_replay_grid_template") else {
             return;
         };
-        each_device("compute_variant_made", |name, _, device| {
+        each_device(Label::ComputeVariantMade, |name, _, device| {
             let state = state(name, &device, &descriptor);
             let dispatch = Dispatch::Threadgroups([2, 1, 1]);
             let lengths = |x: u32| [(0, (4 * x).next_multiple_of(16))];
@@ -1387,7 +1392,7 @@ mod on_device {
         let Some(descriptor) = descriptor_of("gsm2_simd_products", "simd_float_products") else {
             return;
         };
-        each_device("compute_prepare_simd", |name, _, device| {
+        each_device(Label::ComputePrepareSimd, |name, _, device| {
             let state = match device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
             {
@@ -1513,7 +1518,7 @@ mod on_device {
         let Some(descriptor) = descriptor("icb_replay_grid_template") else {
             return;
         };
-        each_device("compute_prepare_recorded", |name, instance, device| {
+        each_device(Label::ComputePrepareRecorded, |name, instance, device| {
             let devices = devices_of_the_cfgs_kind(instance);
             let (_, physical) = (devices.iter())
                 .find(|(other, _)| other == name)
@@ -1555,7 +1560,7 @@ mod on_device {
         };
         const THREADS: u32 = 4096;
         const SHAPE: u32 = 32;
-        each_device("compute_precise", |name, _, device| {
+        each_device(Label::ComputePrecise, |name, _, device| {
             let fast = state(name, &device, &fast);
             assert!(
                 fast.precision_notes()
@@ -1694,7 +1699,7 @@ mod on_device {
             return;
         };
         const GROUPS: u32 = 3;
-        each_device("compute_simd", |name, _, device| {
+        each_device(Label::ComputeSimd, |name, _, device| {
             let raw = device.raw();
             let mut vulkan13 = vk::PhysicalDeviceVulkan13Properties::default();
             let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut vulkan13);
@@ -1821,7 +1826,7 @@ mod on_device {
             return;
         };
         const GROUPS: u32 = 2;
-        each_device("compute_quads", |name, _, device| {
+        each_device(Label::ComputeQuads, |name, _, device| {
             let (min, max, quad_free) = quad_sizes(&device);
             let state = device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
@@ -2024,7 +2029,7 @@ attributes #1 = { convergent nounwind willreturn }
             .map(|i| (i ^ 0x5bd1_e995).wrapping_mul(0x9e37_79b9).rotate_left(13))
             .collect();
         let want = wps_uint(K, 32, &input);
-        each_device("compute_wps_ragged", |name, _, device| {
+        each_device(Label::ComputeWpsRagged, |name, _, device| {
             let state = state(name, &device, &descriptor);
             let partial = (state.inner.compiled.variant_kernel(Which::Partial, |_| {
                 panic!("{name}: the partial-threadgroups variant is refused")
@@ -2130,15 +2135,27 @@ attributes #1 = { convergent nounwind willreturn }
         const THREADS: u32 = 3 * PARTIAL_SIZE + 40;
         const SPAN: u32 = 4 * PARTIAL_SIZE;
         const FILL: u32 = 0xEEEE_EEEE;
-        for (entry, k, s, prepare) in [
-            ("wps_uint_k24_s32", 24, 32, false),
-            ("wps_uint_k8_s48", 8, 48, true),
+        for (entry, k, s, prepare, label) in [
+            (
+                "wps_uint_k24_s32",
+                24,
+                32,
+                false,
+                Label::ComputeWpsPartialSimdgroupsK24S32,
+            ),
+            (
+                "wps_uint_k8_s48",
+                8,
+                48,
+                true,
+                Label::ComputeWpsPartialSimdgroupsK8S48,
+            ),
         ] {
             let Some(descriptor) = descriptor_of("wps_shuffles", entry) else {
                 return;
             };
             let input = wps_input(THREADS * k as u32);
-            each_device("compute_wps_partial_simdgroups", |name, _, device| {
+            each_device(label, |name, _, device| {
                 let state = state(name, &device, &descriptor);
                 let partial = (state.inner.compiled.variant_kernel(Which::Partial, |_| {
                     panic!("{name}: the partial-threadgroups variant is refused")
@@ -2228,7 +2245,7 @@ attributes #1 = { convergent nounwind willreturn }
         };
         let input = wps_input(THREADS * K as u32);
         each_device(
-            "compute_wps_partial_simdgroups_racing",
+            Label::ComputeWpsPartialSimdgroupsRacing,
             |name, _, device| {
                 let state = state(name, &device, &descriptor);
                 let partial = (state.inner.compiled.variant_kernel(Which::Partial, |_| {
@@ -2295,41 +2312,44 @@ attributes #1 = { convergent nounwind willreturn }
         ) else {
             return;
         };
-        each_device("compute_wps_partial_simdgroups_freed", |name, _, device| {
-            device.core().kernels.set_cap(1);
-            let counters = device.counters();
-            let gauges = || {
-                let gauges = counters.gauges();
-                (gauges.kernels, gauges.kernel_variants)
-            };
-            let (kernels, variants) = gauges();
-            let first = state(name, &device, &one);
-            let count = 4 * PARTIAL_SIZE as usize * 24;
-            let mut buffers = Buffers::new(&device, 8 * count as u64 + (1 << 16));
-            let source = buffers.buffer(4 * count as u64);
-            let out = buffers.buffer(4 * count as u64);
-            write(&source, 0, &le_bytes(&wps_input(THREADS * 24)));
-            let lowered = || counters.metrics().translations_at_encode;
-            let before = lowered();
-            dispatch_ragged(name, &device, &first, (&source, &out), THREADS);
-            let at_dispatch = lowered() - before;
-            let (first_kernels, first_variants) = gauges();
-            let second = state(name, &device, &two);
-            let (both_kernels, both_variants) = gauges();
-            assert_eq!(both_kernels, first_kernels + 1, "{name}: two kernels");
-            drop(first);
-            let freed = (
-                both_kernels - (first_kernels - kernels),
-                both_variants - (first_variants - variants),
-            );
-            within("the first content freed", || gauges() == freed);
-            drop(second);
-            println!(
+        each_device(
+            Label::ComputeWpsPartialSimdgroupsFreed,
+            |name, _, device| {
+                device.core().kernels.set_cap(1);
+                let counters = device.counters();
+                let gauges = || {
+                    let gauges = counters.gauges();
+                    (gauges.kernels, gauges.kernel_variants)
+                };
+                let (kernels, variants) = gauges();
+                let first = state(name, &device, &one);
+                let count = 4 * PARTIAL_SIZE as usize * 24;
+                let mut buffers = Buffers::new(&device, 8 * count as u64 + (1 << 16));
+                let source = buffers.buffer(4 * count as u64);
+                let out = buffers.buffer(4 * count as u64);
+                write(&source, 0, &le_bytes(&wps_input(THREADS * 24)));
+                let lowered = || counters.metrics().translations_at_encode;
+                let before = lowered();
+                dispatch_ragged(name, &device, &first, (&source, &out), THREADS);
+                let at_dispatch = lowered() - before;
+                let (first_kernels, first_variants) = gauges();
+                let second = state(name, &device, &two);
+                let (both_kernels, both_variants) = gauges();
+                assert_eq!(both_kernels, first_kernels + 1, "{name}: two kernels");
+                drop(first);
+                let freed = (
+                    both_kernels - (first_kernels - kernels),
+                    both_variants - (first_variants - variants),
+                );
+                within("the first content freed", || gauges() == freed);
+                drop(second);
+                println!(
                 "{name}: the first content's {} VkPipelines went with its state, {at_dispatch} \
                  variant lowered at its dispatch",
                 first_variants - variants
             );
-        });
+            },
+        );
     }
 
     /// [`QUAD_EDGE`] over `dispatchThreads` grids that are not whole threadgroups: in threadgroups
@@ -2366,7 +2386,7 @@ attributes #1 = { convergent nounwind willreturn }
         ));
         const FILL: u32 = 0xEEEE_EEEE;
         const PAST: u32 = 8;
-        each_device("compute_quad_edge", |name, _, device| {
+        each_device(Label::ComputeQuadEdge, |name, _, device| {
             let (min, max, quad_free) = quad_sizes(&device);
             let state = state(name, &device, &descriptor);
             let compiled = &state.inner.compiled;
@@ -2486,7 +2506,7 @@ attributes #1 = { convergent nounwind willreturn }
             return;
         };
         const GROUPS: u32 = 2;
-        each_device("compute_simd_shape", |name, _, device| {
+        each_device(Label::ComputeSimdShape, |name, _, device| {
             let state = state(name, &device, &descriptor);
             let queue = device.new_command_queue(4).expect("a queue");
             let mut ran = Vec::new();
@@ -2550,7 +2570,7 @@ attributes #1 = { convergent nounwind willreturn }
         let Some(descriptor) = descriptor("unit_axes_walk") else {
             return;
         };
-        each_device("compute_unit_axes", |name, _, device| {
+        each_device(Label::ComputeUnitAxes, |name, _, device| {
             let state = state(name, &device, &descriptor);
             let queue = device.new_command_queue(4).expect("a queue");
             for rows in [8, 10] {
@@ -2929,7 +2949,7 @@ attributes #1 = { convergent nounwind willreturn }
                 Err(error) => unread.push(format!("{file}: {error:?}")),
             }
         }
-        each_device("compute_variant_answers", |name, _, device| {
+        each_device(Label::ComputeVariantAnswers, |name, _, device| {
             let translator = device.translator();
             let budget = Budget::standard();
             let entries = StageEntries::new();
@@ -4088,7 +4108,7 @@ attributes #1 = { convergent nounwind willreturn }
         else {
             return;
         };
-        each_device("compute_vector_words", |name, _, device| {
+        each_device(Label::ComputeVectorWords, |name, _, device| {
             let before = inputs();
             let (phased, aligned) = (
                 state(name, &device, &phased),
@@ -4190,7 +4210,7 @@ attributes #1 = { convergent nounwind willreturn }
         else {
             return;
         };
-        each_device("word-bound variants", |name, _, device| {
+        each_device(Label::WordBoundVariants, |name, _, device| {
             device.core().kernels.set_cap(2);
             let counters = device.counters();
             let entries = || counters.gauges().kernel_entries;
@@ -4375,7 +4395,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         let function =
             FunctionDescriptor::new(library.function("nil_read_kernel").expect("the kernel"));
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(function));
-        each_device("compute_nil_read", |name, _, device| {
+        each_device(Label::ComputeNilRead, |name, _, device| {
             let state = state(name, &device, &descriptor);
             let mut buffers = Buffers::new(&device, 4096);
             let out = buffers.buffer(128 * 4);
@@ -4424,7 +4444,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
                 size: [1, 19, 4],
             },
         ];
-        each_device("compute_stage_in_region", |name, _, device| {
+        each_device(Label::ComputeStageInRegion, |name, _, device| {
             let state = state(name, &device, &descriptor);
             let mut buffers = Buffers::new(&device, 4096);
             // An element, 8 bytes, a thread, and a spare one past the grid.
@@ -4549,7 +4569,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             (StepFunction::ThreadPositionInGridXIndexed, 3, 1, 8),
             (StepFunction::Constant, 0, 3, 8),
         ];
-        each_device("compute_stage_in_steps", |name, _, device| {
+        each_device(Label::ComputeStageInSteps, |name, _, device| {
             let mut buffers = Buffers::new(&device, 8192);
             let source = buffers.buffer(OFFSET + 40 * u64::from(ELEMENTS));
             let bytes: Vec<u8> = (0..ELEMENTS)
@@ -4618,8 +4638,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
     /// the one an earlier bind of the slot set: after a bind at stride 40, `set_buffer` of the
     /// buffer and offset the slot holds, `set_buffer_offset` and `set_bytes` each have every
     /// thread read the element at the bind offset. Metal documents no answer for a plain bind of
-    /// such a slot; this holds the runtime's own. Before the compute encoder pushed a bound stride,
-    /// the state was `Gap::StageIn` of `DynamicStride`.
+    /// such a slot; this holds the runtime's own.
     #[test]
     fn every_device_fetches_a_dynamic_stride_layout_at_the_stride_each_bind_gives() {
         let Some(plain) = descriptor_of("kernel_stage_in", "stage_in_fetch") else {
@@ -4636,7 +4655,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         let first: fn(u32) -> Option<u32> = |_| Some(0);
         let second: fn(u32) -> Option<u32> = |_| Some(1);
         let alone: fn(u32) -> Option<u32> = |x| (x == 0).then_some(0);
-        each_device("compute_stage_in_dynamic_stride", |name, _, device| {
+        each_device(Label::ComputeStageInDynamicStride, |name, _, device| {
             let mut buffers = Buffers::new(&device, 8192);
             let source = buffers.buffer(OFFSET + 40 * u64::from(ELEMENTS));
             let bytes: Vec<u8> = (0..ELEMENTS)
@@ -4768,8 +4787,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
     /// (`IndirectRegion`) at its call. A thread-position layout of `MTLBufferLayoutStrideDynamic`,
     /// whose stride the encoder pushes from the bind, a constant step of such a layout, which reads
     /// no stride, and an attribute the kernel does not read (a fifth, at buffer 3, of a dynamic
-    /// layout), which nothing fetches, each make their state. Before the encoder pushed a bound
-    /// stride, the first was `Gap::StageIn` of `DynamicStride` at the state's creation.
+    /// layout), which nothing fetches, each make their state.
     #[test]
     fn every_device_refuses_each_unbuilt_stage_in_form_by_its_kind() {
         let Some(plain) = descriptor_of("kernel_stage_in", "stage_in_fetch") else {
@@ -4785,7 +4803,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             let attribute = StageInputAttributeDescriptor::new(AttributeFormat::Float, 0, 3);
             input.attributes.insert(4, attribute);
         }
-        each_device("compute_stage_in_unbuilt", |name, _, device| {
+        each_device(Label::ComputeStageInUnbuilt, |name, _, device| {
             let made = |descriptor: &ComputePipelineDescriptor| {
                 device.new_compute_pipeline_state(descriptor, crate::tests::no_constexpr_samplers)
             };
@@ -4880,55 +4898,60 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
                 &neighbour_words,
             ),
         ];
-        each_device("compute_stage_in_partial_threadgroup", |name, _, device| {
-            let queue = device.new_command_queue(4).expect("a queue");
-            let mut buffers = Buffers::new(&device, 1 << 17);
-            let mut failed = Vec::new();
-            for (kernel, descriptor, bytes, per, expected) in kernels {
-                let label = format!("{name}: {kernel}");
-                let state = state(&label, &device, descriptor);
-                let source = buffers.buffer(bytes.len() as u64);
-                write(&source, 0, bytes);
-                // A thread's words for every invocation of the threadgroup, and one past it.
-                let count = per * 1025;
-                let out = buffers.buffer(4 * count as u64);
-                write(&out, 0, &le_bytes(&vec![FILL; count]));
-                let before = device.counters().metrics();
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
-                encoder.set_buffer(Some(&source), 0, 1).expect("a buffer");
-                encoder.set_stage_in_region(Region {
-                    origin: [ORIGIN, 0, 0],
-                    size: [1024, 1, 1],
-                });
-                let dispatched = encoder.dispatch_threads([THREADS, 1, 1], [1024, 1, 1]);
-                encoder.end_encoding();
-                if let Err(error) = dispatched {
-                    println!("{label}: the dispatch: {error:?}");
-                    failed.push(label);
-                    continue;
+        each_device(
+            Label::ComputeStageInPartialThreadgroup,
+            |name, _, device| {
+                let queue = device.new_command_queue(4).expect("a queue");
+                let mut buffers = Buffers::new(&device, 1 << 17);
+                let mut failed = Vec::new();
+                for (kernel, descriptor, bytes, per, expected) in kernels {
+                    let label = format!("{name}: {kernel}");
+                    let state = state(&label, &device, descriptor);
+                    let source = buffers.buffer(bytes.len() as u64);
+                    write(&source, 0, bytes);
+                    // A thread's words for every invocation of the threadgroup, and one past it.
+                    let count = per * 1025;
+                    let out = buffers.buffer(4 * count as u64);
+                    write(&out, 0, &le_bytes(&vec![FILL; count]));
+                    let before = device.counters().metrics();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = command_buffer
+                        .compute_command_encoder(DispatchType::Serial)
+                        .expect("an encoder");
+                    encoder.set_compute_pipeline_state(&state).expect("a state");
+                    encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
+                    encoder.set_buffer(Some(&source), 0, 1).expect("a buffer");
+                    encoder.set_stage_in_region(Region {
+                        origin: [ORIGIN, 0, 0],
+                        size: [1024, 1, 1],
+                    });
+                    let dispatched = encoder.dispatch_threads([THREADS, 1, 1], [1024, 1, 1]);
+                    encoder.end_encoding();
+                    if let Err(error) = dispatched {
+                        println!("{label}: the dispatch: {error:?}");
+                        failed.push(label);
+                        continue;
+                    }
+                    command_buffer.commit().expect("a commit");
+                    finished(&label, &command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{label}");
+                    let mut want: Vec<u32> = (0..THREADS).flat_map(expected).collect();
+                    want.resize(count, FILL);
+                    assert_eq!(words(&out, 0, count), want, "{label}: the words written");
+                    let ragged = device.counters().metrics().partial_variant_ragged_grids
+                        - before.partial_variant_ragged_grids;
+                    assert_eq!(
+                        ragged,
+                        u64::from(kernel == "stage_in_neighbour"),
+                        "{label}: ragged grids on the partial-threadgroups variant"
+                    );
+                    println!(
+                        "{label}: 25 threads of a threadgroup of 1,024 answered Metal's words"
+                    );
                 }
-                command_buffer.commit().expect("a commit");
-                finished(&label, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{label}");
-                let mut want: Vec<u32> = (0..THREADS).flat_map(expected).collect();
-                want.resize(count, FILL);
-                assert_eq!(words(&out, 0, count), want, "{label}: the words written");
-                let ragged = device.counters().metrics().partial_variant_ragged_grids
-                    - before.partial_variant_ragged_grids;
-                assert_eq!(
-                    ragged,
-                    u64::from(kernel == "stage_in_neighbour"),
-                    "{label}: ragged grids on the partial-threadgroups variant"
-                );
-                println!("{label}: 25 threads of a threadgroup of 1,024 answered Metal's words");
-            }
-            assert!(failed.is_empty(), "refused: {failed:?}");
-        });
+                assert!(failed.is_empty(), "refused: {failed:?}");
+            },
+        );
     }
 
     /// The kernel `entry` of the harness fixture (`fixtures/public/harness/workloads.ll`, our
@@ -4964,7 +4987,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         let Some(descriptor) = harness_kernel("row_cells") else {
             return;
         };
-        each_device("compute_row_cells", |name, _, device| {
+        each_device(Label::ComputeRowCells, |name, _, device| {
             let made = device.counters().metrics();
             let state = state(name, &device, &descriptor);
             let created = device.counters().metrics();
@@ -5053,6 +5076,196 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         });
     }
 
+    /// What a module holds of the quad exchange (the translator's `lower::access::quad`): its
+    /// `OpGroupNonUniformBallot`s and `OpGroupNonUniformShuffle`s, and its stores into buffer
+    /// memory (through a pointer of the `StorageBuffer` or `PhysicalStorageBuffer` class), of a
+    /// 4-component vector (`wide`) and of a 32-bit scalar (`words`).
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct QuadStores {
+        ballots: usize,
+        shuffles: usize,
+        wide: usize,
+        words: usize,
+    }
+
+    /// [`QuadStores`] of the SPIR-V module `words`, walked instruction by instruction: a store's
+    /// class and width are its pointer operand's type, which the instruction that made the
+    /// pointer names as its result type.
+    fn quad_stores(words: &[u32]) -> QuadStores {
+        use std::collections::{HashMap, HashSet};
+        // The opcodes and storage classes of the SPIR-V grammar this walk reads.
+        const TYPE_INT: u32 = 21;
+        const TYPE_FLOAT: u32 = 22;
+        const TYPE_VECTOR: u32 = 23;
+        const TYPE_POINTER: u32 = 32;
+        const STORE: u32 = 62;
+        const BALLOT: u32 = 339;
+        const SHUFFLE: u32 = 345;
+        // What makes a pointer: OpVariable, OpAccessChain, OpInBoundsAccessChain,
+        // OpPtrAccessChain, OpInBoundsPtrAccessChain, OpCopyObject, OpConvertUToPtr, OpBitcast,
+        // OpSelect and OpPhi, each with its result type first and its result second.
+        const POINTER_MAKERS: [u32; 10] = [59, 65, 66, 67, 70, 83, 120, 124, 169, 245];
+        const STORAGE_BUFFER: u32 = 12;
+        const PHYSICAL_STORAGE_BUFFER: u32 = 5349;
+        let mut scalars = HashSet::new();
+        let mut vectors = HashSet::new();
+        let mut pointers = HashMap::new();
+        let mut typed = HashMap::new();
+        let mut stored = Vec::new();
+        let mut found = QuadStores::default();
+        let mut at = 5;
+        while at < words.len() {
+            let n = (words[at] >> 16) as usize;
+            assert!(
+                n > 0 && at + n <= words.len(),
+                "an instruction at word {at}"
+            );
+            let i = &words[at..at + n];
+            match i[0] & 0xffff {
+                TYPE_INT | TYPE_FLOAT if i[2] == 32 => {
+                    scalars.insert(i[1]);
+                }
+                TYPE_VECTOR if i[3] == 4 => {
+                    vectors.insert(i[1]);
+                }
+                TYPE_POINTER => {
+                    pointers.insert(i[1], (i[2], i[3]));
+                }
+                STORE => stored.push(i[1]),
+                BALLOT => found.ballots += 1,
+                SHUFFLE => found.shuffles += 1,
+                op if POINTER_MAKERS.contains(&op) && n >= 3 => {
+                    typed.insert(i[2], i[1]);
+                }
+                _ => {}
+            }
+            at += n;
+        }
+        for pointer in stored {
+            let class = (typed.get(&pointer)).and_then(|ty| pointers.get(ty));
+            let Some(&(class, pointee)) = class else {
+                continue;
+            };
+            if class != STORAGE_BUFFER && class != PHYSICAL_STORAGE_BUFFER {
+                continue;
+            }
+            if vectors.contains(&pointee) {
+                found.wide += 1;
+            } else if scalars.contains(&pointee) {
+                found.words += 1;
+            }
+        }
+        found
+    }
+
+    /// The harness fixture's `row_tail` (the cost job's `row_tail` rows run it): thread `g` of rows
+    /// of `w` `float`s, `d = ceil(w / 4)` threads a row, reads `source[g]`, a `float4`, and writes
+    /// the lanes of it that the row holds at element `row * w + 4 (g % d)` of `destination`: four
+    /// stores at consecutive words, which the translator stores as one quad
+    /// (`lower::access::quad`), and the row's last thread's one to three.
+    ///
+    /// On every device the module of the state's main pipeline, the one its every dispatch here
+    /// runs (each grid a whole number of threadgroups), holds the quad exchange (one ballot and
+    /// two shuffles, and a second 16-byte store) where the device binds its kernel buffers
+    /// (`DeviceProfile::binds_kernel_buffers`) and its compute stage runs the basic, ballot and
+    /// shuffle classes (`subgroupSupportedStages` and `subgroupSupportedOperations`, as the
+    /// translator's gate reads them), and none elsewhere; in both, the quad's aligned 16-byte
+    /// store and its four word stores beside the tail's four. Each device prints `QXCARD <device>
+    /// binds <b> exchanges <e> ballots <n> shuffles <m> wide <v> words <w>`, `exchanges` the
+    /// subgroup classes' answer. Then, over 832 threads (64 rows) of rows of 49, 50, 51 and 52
+    /// floats, `destination` bound at offset 0, 4, 8 and 12 (so rows start at every residue of 16
+    /// bytes, a row of 52 at offset 0 always at a multiple of 16, and each row's last thread holds
+    /// one to four), every word of `destination` is the program's, and none past its rows is
+    /// written.
+    #[test]
+    fn every_device_stores_the_row_tail_kernels_quads_as_its_queries_choose() {
+        use metal2vulkan::device::OpBits;
+
+        const FILL: u32 = 0xEEEE_EEEE;
+        const ROWS: u32 = 64;
+        const SLACK: usize = 16;
+        let Some(descriptor) = harness_kernel("row_tail") else {
+            return;
+        };
+        each_device(Label::ComputeRowTailExchange, |name, _, device| {
+            let state = state(name, &device, &descriptor);
+            let profile = device.core().translator.profile();
+            let binds = profile.binds_kernel_buffers();
+            let kernel = profile.subgroups().kernel;
+            let classes = OpBits::BASIC.union(OpBits::BALLOT).union(OpBits::SHUFFLE);
+            let exchanges = kernel.supported && kernel.ops.contains(classes);
+            let words_of = state.module_words().expect("a module at the stage bound");
+            let found = quad_stores(&words_of);
+            println!(
+                "QXCARD {name} binds {binds} exchanges {exchanges} ballots {} shuffles {} wide {} \
+                 words {}",
+                found.ballots, found.shuffles, found.wide, found.words
+            );
+            let exchanged = usize::from(binds && exchanges);
+            let want = QuadStores {
+                ballots: exchanged,
+                shuffles: 2 * exchanged,
+                wide: 1 + exchanged,
+                words: 4 + 4,
+            };
+            assert_eq!(found, want, "{name}: the module's quad");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut buffers = Buffers::new(&device, 1 << 20);
+            for w in [49u32, 50, 51, 52] {
+                let d = w.div_ceil(4);
+                let threads = ROWS * d;
+                let lanes = |g: u32| -> [u32; 4] {
+                    std::array::from_fn(|l| (((4 * g + l as u32) as f32) + 0.5).to_bits())
+                };
+                let input: Vec<u32> = (0..threads).flat_map(lanes).collect();
+                for offset in [0u64, 4, 8, 12] {
+                    let label = format!("{name}: rows of {w} at offset {offset}");
+                    let count = (offset / 4) as usize + (ROWS * w) as usize + SLACK;
+                    let source = buffers.buffer(16 * u64::from(threads));
+                    let out = buffers.buffer(4 * count as u64);
+                    write(&source, 0, &le_bytes(&input));
+                    write(&out, 0, &le_bytes(&vec![FILL; count]));
+                    let mut want = vec![FILL; count];
+                    for g in 0..threads {
+                        let (row, col) = (g / d, (g % d) << 2);
+                        let at = (offset / 4) as usize + (row * w + col) as usize;
+                        let held = (w - col).min(4) as usize;
+                        want[at..at + held].copy_from_slice(&lanes(g)[..held]);
+                    }
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = command_buffer
+                        .compute_command_encoder(DispatchType::Serial)
+                        .expect("an encoder");
+                    encoder.set_compute_pipeline_state(&state).expect("a state");
+                    encoder.set_buffer(Some(&source), 0, 0).expect("a buffer");
+                    encoder.set_buffer(Some(&out), offset, 1).expect("a buffer");
+                    (encoder.set_bytes(&le_bytes(&[w, d]), 2)).expect("the shape");
+                    (encoder.dispatch_threads([threads, 1, 1], [64, 1, 1]))
+                        .unwrap_or_else(|error| panic!("{label}: {error}"));
+                    encoder.end_encoding();
+                    command_buffer.commit().expect("a commit");
+                    finished(&label, &command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{label}");
+                    let got = words(&out, 0, count);
+                    let wrong: Vec<usize> = (got.iter().zip(&want).enumerate())
+                        .filter(|(_, (got, want))| got != want)
+                        .map(|(at, _)| at)
+                        .collect();
+                    assert!(
+                        wrong.is_empty(),
+                        "{label}: {} words wrong, the first at word {:?}",
+                        wrong.len(),
+                        wrong.first()
+                    );
+                }
+            }
+            println!(
+                "{name}: row_tail's words checked in rows of 49, 50, 51 and 52 at offsets 0, 4, 8 \
+                 and 12"
+            );
+        });
+    }
+
     /// The harness fixture's `row_barrier` holds no threadgroup memory and observes its
     /// threadgroup partition through `threadgroup_barrier(mem_flags::mem_device)`: each thread
     /// stores `((y << 16) | x) + 1` to its cell, then, past the barrier, copies the word of its
@@ -5076,7 +5289,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             return;
         };
         const FILL: u32 = 0xEEEE_EEEE;
-        each_device("compute_row_barrier", |name, _, device| {
+        each_device(Label::ComputeRowBarrier, |name, _, device| {
             let made = device.counters().metrics();
             let state = state(name, &device, &descriptor);
             let created = device.counters().metrics();
@@ -5217,7 +5430,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             return;
         };
         const FILL: u32 = 0xEEEE_EEEE;
-        each_device("compute_row_barrier_across_waves", |name, _, device| {
+        each_device(Label::ComputeRowBarrierAcrossWaves, |name, _, device| {
             let state = state(name, &device, &descriptor);
             let queue = device.new_command_queue(4).expect("a queue");
             let grids = [
@@ -5286,7 +5499,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         ) else {
             return;
         };
-        each_device("compute_declared_bound", |name, _, device| {
+        each_device(Label::ComputeDeclaredBound, |name, _, device| {
             let counters = device.counters();
             let before = counters.metrics();
             let unbounded = state(name, &device, &plain);
@@ -5372,7 +5585,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         );
         function.specialized = true;
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(function));
-        each_device("compute_absent_read", |name, _, device| {
+        each_device(Label::ComputeAbsentRead, |name, _, device| {
             let state = state(name, &device, &descriptor);
             let mut buffers = Buffers::new(&device, 4096);
             let out = buffers.buffer(32);
@@ -5419,7 +5632,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         else {
             return;
         };
-        each_device("compute_misaligned_binds", |name, _, device| {
+        each_device(Label::ComputeMisalignedBinds, |name, _, device| {
             let before = inputs();
             let (phased, aligned) = (
                 state(name, &device, &phased),
@@ -5527,7 +5740,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             last - 8,
             last - 5,
         ];
-        each_device("compute_to_2_gib", |name, _, device| {
+        each_device(Label::ComputeTo2Gib, |name, _, device| {
             let block = match device.take_block(MemoryClass::Shared, LEN) {
                 Ok(block) => block,
                 Err(
@@ -5699,7 +5912,7 @@ declare void @air.wg.barrier(i32, i32)
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device("compute_float_arena_at_the_limit", |name, _, device| {
+        each_device(Label::ComputeFloatArenaAtTheLimit, |name, _, device| {
             let limit = device.core().limits.max_shared_memory;
             let n = limit / 4;
             let StageSource::Function(function) = &descriptor.kernel else {
@@ -5805,7 +6018,7 @@ declare void @air.wg.barrier(i32, i32)
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device("compute_float_arena_reader", |name, _, device| {
+        each_device(Label::ComputeFloatArenaReader, |name, _, device| {
             let limit = device.core().limits.max_shared_memory;
             let n = limit / 4;
             let state = state(name, &device, &descriptor);
@@ -5967,7 +6180,7 @@ declare void @air.wg.barrier(i32, i32)
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device("compute_both_flags", |name, _, device| {
+        each_device(Label::ComputeBothFlags, |name, _, device| {
             let state = state(name, &device, &descriptor);
             let queue = device.new_command_queue(4).expect("a queue");
             for (groups, size) in [(8, 256), (4, 1024)] {
@@ -6127,7 +6340,7 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i32, i
         let stored: Vec<u32> = (0..threads)
             .map(|g| g.wrapping_mul(2_654_435_761) ^ 0x5A5A_5A5A)
             .collect();
-        each_device("compute_fence_last", |name, _, device| {
+        each_device(Label::ComputeFenceLast, |name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             for (entry, descriptor) in &kernels {
                 let state = state(name, &device, descriptor);
@@ -6357,9 +6570,9 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
                  both slots' memory in 64 threads"
             );
         };
-        each_device("compute_addressed_and_viewed", body);
+        each_device(Label::ComputeAddressedAndViewed, body);
         each_device_with(
-            "compute_addressed_and_viewed_address_form",
+            Label::ComputeAddressedAndViewedAddressForm,
             address_form,
             |n, i, d| {
                 assert!(
@@ -6370,7 +6583,7 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
             },
         );
         each_device_with(
-            "compute_addressed_and_viewed_without_int64_atomics",
+            Label::ComputeAddressedAndViewedWithoutInt64Atomics,
             without_int64_atomics,
             |n, i, d| {
                 let features = &d.translator().profile().enabled().features;
@@ -6495,7 +6708,7 @@ $REGION_META!4 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
     fn every_device_runs_an_observer_on_its_plain_module_where_the_vote_word_passes_the_limit() {
         use crate::pipeline::Which;
 
-        each_device("compute_vote_word_at_the_limit", |name, _, device| {
+        each_device(Label::ComputeVoteWordAtTheLimit, |name, _, device| {
             let limit = device.core().limits.max_shared_memory;
             let answers = vote_answers();
             let want: Vec<u32> = (0..256).map(|g| answers[g % 64]).collect();
@@ -6751,7 +6964,7 @@ $REGION_META!3 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
     fn every_device_runs_a_1024_thread_observers_ragged_grid_in_the_limit_less_its_vote_word() {
         use crate::pipeline::{Which, VOTE_BYTES};
 
-        each_device("compute_scan_at_the_told_limit", |name, _, device| {
+        each_device(Label::ComputeScanAtTheToldLimit, |name, _, device| {
             let limit = device.core().limits.max_shared_memory;
             let metal = limit.min(32 * 1024);
             let room = device.max_threadgroup_memory_length();
@@ -6938,7 +7151,7 @@ declare void @air.wg.barrier(i32, i32)
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device("compute_length_past_the_answer", |name, _, device| {
+        each_device(Label::ComputeLengthPastTheAnswer, |name, _, device| {
             let limit = device.core().limits.max_shared_memory;
             let length = limit.min(32 * 1024);
             let answer = device.max_threadgroup_memory_length();
@@ -7052,7 +7265,7 @@ declare i32 @air.get_height_texture_2d(ptr addrspace(1), i32)
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device("compute_argument_texture_masked", |name, _, device| {
+        each_device(Label::ComputeArgumentTextureMasked, |name, _, device| {
             let _grant = device
                 .grant_indices(IndexClass::Texture, 1, 8)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -7143,7 +7356,7 @@ declare i32 @air.get_height_texture_2d(ptr addrspace(1), i32)
         let Some(descriptor) = descriptor(FIXTURE) else {
             return;
         };
-        each_device("compute_threadgroup_start", |name, _, device| {
+        each_device(Label::ComputeThreadgroupStart, |name, _, device| {
             let state = state(name, &device, &descriptor);
             let multiples = state.inner.compiled.whole.interface.multiples.clone();
             let queue = device.new_command_queue(4).expect("a queue");
@@ -7212,7 +7425,7 @@ declare i32 @air.get_height_texture_2d(ptr addrspace(1), i32)
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(examples.function("colored_vertex").expect("the function")),
         ));
-        each_device("refused compute names", |name, _, device| {
+        each_device(Label::RefusedComputeNames, |name, _, device| {
             let got = device
                 .new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![0; samplers.len()]));
             match got {

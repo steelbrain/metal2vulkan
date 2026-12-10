@@ -33,6 +33,7 @@ mod on_device {
     use crate::tests::compute::on_device::words;
     use crate::tests::draw::on_device::{examples, pass, run, state as render_state, target};
     use crate::tests::draw::on_device::{vertices, Buffers};
+    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineDescriptor,
         ComputePipelineState, Device, DispatchType, FunctionDescriptor, IndexClass, Library,
@@ -263,7 +264,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
         let Some(library) = library(LEVEL_WRITE) else {
             return;
         };
-        each_device("storage_levels", |name, _, device| {
+        each_device(Label::StorageLevels, |name, _, device| {
             let state = state(name, &device, &library);
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -297,7 +298,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
         let (Some(writes), Some(counts)) = (library(LEVEL_WRITE), library(LEVEL_COUNT)) else {
             return;
         };
-        each_device("storage_levels_counted", |name, _, device| {
+        each_device(Label::StorageLevelsCounted, |name, _, device| {
             let counters = device.counters();
             let pushed = || counters.metrics().level_field_commands;
             let writes = state(name, &device, &writes);
@@ -340,7 +341,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
         let Some(library) = library(LEVEL_WRITE) else {
             return;
         };
-        each_device("storage_levels_dropped", |name, _, device| {
+        each_device(Label::StorageLevelsDropped, |name, _, device| {
             let state = state(name, &device, &library);
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -372,7 +373,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
         let Some(library) = library(LEVEL_WRITE) else {
             return;
         };
-        each_device("storage_levels_rebind", |name, _, device| {
+        each_device(Label::StorageLevelsRebind, |name, _, device| {
             let counters = device.counters();
             let views = || counters.metrics().image_view_creates.count;
             let runs = || counters.gauges().level_elements;
@@ -442,7 +443,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
         )));
         descriptor.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("storage_levels_draw", |name, _, device| {
+        each_device(Label::StorageLevelsDraw, |name, _, device| {
             let counters = device.counters();
             let pushed = || counters.metrics().level_field_commands;
             let state = render_state(name, &device, &descriptor);
@@ -487,7 +488,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
         let Some(library) = library(LEVEL_WRITE) else {
             return;
         };
-        each_device("storage_levels_full", |name, _, device| {
+        each_device(Label::StorageLevelsFull, |name, _, device| {
             let counters = device.counters();
             let runs = || counters.gauges().level_elements;
             let state = state(name, &device, &library);

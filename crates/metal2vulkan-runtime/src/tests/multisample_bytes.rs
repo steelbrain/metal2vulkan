@@ -36,6 +36,10 @@
 //! conversion is the device's own, so a sample the copy leaves may hold either, each read exactly;
 //! Metal's own code for this clear is not recorded.
 //!
+//! Also: [`every_device_draws_through_its_state_after_a_sample_copy_in_its_command_buffer`], a
+//! render encoder after a copy in, in the same Vulkan command buffer, draws through the state the
+//! encoder before the copy drew with last, not through the copy's own pipeline.
+//!
 //! Each row's two copies count 2 in `Metrics::sample_copies`, and a stencil row's copy in counts
 //! 8 in `Metrics::stencil_bit_draws` on a device without `VK_EXT_shader_stencil_export` (the
 //! stencil drawn by bits) and none on one with it; the test prints the form each device took.
@@ -43,10 +47,14 @@
 //! `llvm-as` assembles the fixture; without it the test skips visibly.
 
 use crate::tests::command::on_device::each_device;
-use crate::tests::draw::on_device::{run, Buffers};
+use crate::tests::draw::on_device::{
+    descriptor, examples, pass, read as texels_of, run, state, target, texels, vertices, Buffers,
+    BLACK, GREEN,
+};
+use crate::tests::labels::Label;
 use crate::{
     BlitOption, Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
-    DispatchType, FunctionDescriptor, IndexClass, Library, LoadAction, PixelFormat,
+    DispatchType, FunctionDescriptor, IndexClass, Library, LoadAction, PixelFormat, PrimitiveType,
     RenderPassDescriptor, StageSource, StorageMode, StoreAction, TextureDescriptor, TexturePlace,
     TextureType, TextureUsage,
 };
@@ -444,7 +452,7 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
 
 /// Runs `rows` on each device, each texture at an index of its own: every row the device makes a
 /// texture of, each printing what it read, and then checks each.
-fn each_device_runs(test: &str, rows: &[Row]) {
+fn each_device_runs(test: Label, rows: &[Row]) {
     let Some(library) = library() else {
         return;
     };
@@ -474,11 +482,102 @@ fn each_device_runs(test: &str, rows: &[Row]) {
 
 #[test]
 fn every_device_copies_bytes_into_and_out_of_each_sample_of_a_depth_or_stencil_texture() {
-    each_device_runs("multisample_bytes", &ROWS);
+    each_device_runs(Label::MultisampleBytes, &ROWS);
 }
 
 #[test]
 fn every_device_reads_the_clear_of_a_multisample_16_bit_depth_alone_and_outside_a_region_copied_in()
 {
-    each_device_runs("multisample_bytes_depth16_part", &DEPTH16_PART);
+    each_device_runs(Label::MultisampleBytesDepth16Part, &DEPTH16_PART);
+}
+
+/// Two render encoders draw the examples' top half in green through one state, each into a target
+/// of its own, with a 4-sample `Depth16Unorm` copy in between in the same command buffer: the copy
+/// binds the runtime's own graphics pipeline, so the second encoder's draw binds its state's again
+/// and draws as the first did, both targets green above and black below. A draw the second
+/// encoder takes through the copy's pipeline renders nothing of its colour, and the validation
+/// layer reports its formats.
+#[test]
+fn every_device_draws_through_its_state_after_a_sample_copy_in_its_command_buffer() {
+    let Some(library) = examples() else {
+        return;
+    };
+    let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+    let row = whole(PixelFormat::Depth16Unorm, 4, SIDE);
+    each_device(Label::DrawAfterSampleCopy, |name, _, device| {
+        if !device.supports_texture_sample_count(row.samples) {
+            println!("{name}: not run: the device makes no texture of 4 samples");
+            return;
+        }
+        let _textures = (device.grant_indices(IndexClass::Texture, 4096, 1))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let state = state(name, &device, &d);
+        let mut buffers = Buffers::new(&device);
+        let (positions, colors) = vertices(&device, &mut buffers);
+        let source = buffers.of(&device, &row.input());
+        let mut td = TextureDescriptor::new(TextureType::Type2DMultisample, row.format, SIDE, SIDE);
+        td.sample_count = row.samples;
+        td.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+        td.storage_mode = StorageMode::Private;
+        let depth =
+            (device.new_texture(&td, Some(4096))).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let targets = [(); 2].map(|()| {
+            target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            )
+        });
+        let before = device.counters().metrics();
+        let queue = device.new_command_queue(4).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let ok = |result: Result<(), crate::Error>, step: &str| {
+            result.unwrap_or_else(|error| panic!("{name}: {step}: {error}"))
+        };
+        let drawn = |color: &crate::Texture| {
+            let mut e = (command_buffer.render_command_encoder(&pass(color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            ok(e.set_render_pipeline_state(&state), "the state");
+            ok(e.set_vertex_buffer(Some(&positions), 0, 0), "the positions");
+            ok(e.set_vertex_buffer(Some(&colors), 0, 1), "the colours");
+            ok(
+                e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0),
+                "the draw",
+            );
+            e.end_encoding();
+        };
+        drawn(&targets[0]);
+        let mut blit = (command_buffer.blit_command_encoder())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let at = TexturePlace {
+            slice: 0,
+            level: 0,
+            origin: [0; 3],
+        };
+        ok(
+            blit.copy_from_buffer_with_options(
+                &source,
+                row.layout(),
+                [SIDE, SIDE, 1],
+                &depth,
+                at,
+                row.option(),
+            ),
+            "the copy in",
+        );
+        blit.end_encoding();
+        drawn(&targets[1]);
+        run(name, &command_buffer);
+        let after = device.counters().metrics();
+        assert_eq!(
+            after.sample_copies - before.sample_copies,
+            1,
+            "{name}: the copy in"
+        );
+        let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
+        for (at, color) in targets.iter().enumerate() {
+            assert_eq!(texels_of(color, 4), want, "{name}: target {at}'s texels");
+        }
+        println!("{name}: both encoders drew through their state, a sample copy between them");
+    });
 }

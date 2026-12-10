@@ -23,8 +23,10 @@
 //! its class and primitive restart, the depth test, write and compare, the stencil test,
 //! operations, masks and reference, depth bias and blend constants; a pass's sample positions are
 //! the dynamic state of the pipelines made for them. Vertex buffer strides are the descriptor's,
-//! so the content's: they are baked, and a layout whose stride is set per bind
-//! (`MTLBufferLayoutStrideDynamic`), which the replay streams' never are, is refused. A draw under
+//! so the content's, and baked, but where a layout's stride is set per bind
+//! (`MTLBufferLayoutStrideDynamic`): a content with such a fixed-function binding takes every
+//! binding's stride as dynamic state (`VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE`, Vulkan 1.3),
+//! which each draw binds from its slot, and a pulled layout reads the stride a draw pushes. A draw under
 //! the depth clip mode `Clamp` or the triangle fill mode `Lines` takes a `VkPipeline` of its class
 //! made for that raster state, by the first such draw of the content, which waits for it, as a
 //! draw of a class not made yet does: Metal sets both per encoder and compiles nothing for them.
@@ -224,7 +226,7 @@ pub(crate) struct OffsetLayout {
 impl OffsetLayout {
     pub(crate) fn new(
         fields: &[(DrawPlace, usize, FieldValue)],
-        bindings: &[(u32, u32)],
+        bindings: &[DrawBinding],
         buffers: &[(usize, u32, Access)],
     ) -> Self {
         let mut uses: Vec<_> = fields
@@ -246,15 +248,12 @@ impl OffsetLayout {
                 };
                 (slot < BUFFER_SLOTS).then_some((Self::index(table, slot), used))
             })
-            .chain(
-                bindings
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(binding, &(_, slot))| {
-                        (slot < BUFFER_SLOTS)
-                            .then_some((Self::index(VERTEX, slot), OffsetUse::Vertex(binding)))
-                    }),
-            )
+            .chain(bindings.iter().enumerate().filter_map(
+                |(binding, &DrawBinding { index: slot, .. })| {
+                    (slot < BUFFER_SLOTS)
+                        .then_some((Self::index(VERTEX, slot), OffsetUse::Vertex(binding)))
+                },
+            ))
             .collect();
         uses.sort_unstable_by_key(|&(slot, _)| slot);
         let mut starts = [0; OFFSET_SLOTS + 1];
@@ -289,6 +288,30 @@ impl OffsetLayout {
     pub(crate) fn writes(&self, dirty: [u32; TABLES]) -> bool {
         (dirty.iter().zip(&self.writable)).any(|(&dirty, &writable)| dirty & writable != 0)
     }
+}
+
+/// A fixed-function vertex binding of a content.
+#[derive(Clone, Copy)]
+pub(crate) struct DrawBinding {
+    /// Its Vulkan binding.
+    pub(crate) binding: u32,
+    /// The vertex buffer index it reads.
+    pub(crate) index: u32,
+    /// Its stride.
+    pub(crate) stride: BindingStride,
+}
+
+/// Where a fixed-function vertex binding's stride comes from.
+#[derive(Clone, Copy)]
+pub(crate) enum BindingStride {
+    /// The descriptor's, which the content's pipelines bake, or, where the content's strides are
+    /// dynamic state ([`Draws::strides`]), which each draw binds.
+    Static(u32),
+    /// The bind's (`MTLBufferLayoutStrideDynamic`), which each draw binds as dynamic state, held
+    /// to what Vulkan's vertex input fetches at: a multiple of `alignment`, the largest component
+    /// size of an attribute the binding holds (of the whole format for a packed one), and 0 or at
+    /// least `end`, where its attributes end.
+    PerBind { alignment: u32, end: u32 },
 }
 
 /// What a draw of a content supplies, from the translator.
@@ -352,8 +375,14 @@ pub(crate) struct Draws {
     /// of the bound texture's run of level elements, which a draw's checks hold first. Empty for
     /// every other content.
     pub(crate) levels: Vec<(usize, u32)>,
-    /// Each fixed-function vertex binding: its binding and the vertex buffer index it reads.
-    pub(crate) bindings: Vec<(u32, u32)>,
+    /// Each fixed-function vertex binding: its binding, the vertex buffer index it reads, and its
+    /// stride.
+    pub(crate) bindings: Vec<DrawBinding>,
+    /// Whether a binding's stride is set per bind (`MTLBufferLayoutStrideDynamic`): the
+    /// content's pipelines take every binding's stride as dynamic state
+    /// (`VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE`), and each draw binds its vertex buffers
+    /// with their strides (`vkCmdBindVertexBuffers2`).
+    pub(crate) strides: bool,
     /// Whether a function reads through an address that is not one of its slots.
     pub(crate) reads_unbound: bool,
     /// Whether a function may read, sample or gather a `float` colour texture through a handle
@@ -376,6 +405,10 @@ pub(crate) struct Draws {
     /// than its slots (`PipelineInterface::unbound_storage_textures`): an argument buffer's
     /// `access::write` or `access::read_write` texture, a resource ID.
     pub(crate) unbound_storage: bool,
+    /// Whether a function may reach a resource through something other than its slots, for any
+    /// use (`PipelineInterface::reaches_unbound_handles`): a command buffer that draws it holds
+    /// every release committed after it until it retires (`crate::command::Unbound`).
+    pub(crate) reaches_unbound: bool,
     /// Whether a function writes memory (`PipelineInterface::writes_memory`).
     pub(crate) writes_memory: bool,
     /// The bytes of the push range the functions read, from 0.
@@ -978,6 +1011,10 @@ pub(crate) fn stage_infos<'a>(
 /// states them.
 struct Fixed {
     bindings: Vec<vk::VertexInputBindingDescription>,
+    /// Whether a binding's stride is set per bind: every binding's stride is dynamic state
+    /// (`VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE`, core in Vulkan 1.3), which each draw binds
+    /// ([`Draws::strides`]).
+    strides: bool,
     /// Each instance-rate binding's divisor other than 1, a per-instance step rate the translator
     /// states only where device creation enabled the step-rate feature.
     divisors: Vec<vk::VertexInputBindingDivisorDescriptionKHR>,
@@ -1368,7 +1405,7 @@ fn draws(
             // The pulled attributes and their layouts' strides of a post-tessellation function and
             // of a state made for indirect command buffers, which pulls every attribute: the
             // content's own descriptor, whose projection link checked. A stride set per bind is
-            // refused at its push field below.
+            // the bind's, which a draw pushes (its push field below).
             RuntimeFact::VertexFetch { .. } | RuntimeFact::VertexBufferStride { .. } => {}
             // A colour attachment the fragment function reads, through the element its push field
             // names (`FieldValue::FetchedColor`); one read through an input attachment or a storage
@@ -1563,17 +1600,19 @@ fn draws(
                     constexprs.push((place, sampler));
                     FieldValue::ConstexprSampler(place)
                 }
-                // A pulled layout's stride, the descriptor's: one the content fixes. A stride set
-                // per bind (`MTLBufferLayoutStrideDynamic`) is a push field the encoder does not
-                // fill, nor a command's token.
+                // A pulled layout's stride: the descriptor's, which the content fixes, or one set
+                // per bind (`MTLBufferLayoutStrideDynamic`), which a draw pushes from the slot's
+                // binding.
                 PushField::VertexBufferStride(layout) => {
                     let stride = (pipeline.vertex_input.pulled.iter())
                         .find(|pulled| pulled.buffer_index == layout)
                         .map(|pulled| pulled.stride);
                     match stride {
                         Some(VertexStride::Static(stride)) => FieldValue::Word(stride),
-                        Some(_) => return Err(draw_input(DrawInputCause::DynamicStride)),
-                        None => return Err(draw_input(DrawInputCause::PushField)),
+                        Some(VertexStride::PerBind) if at == VERTEX => {
+                            FieldValue::VertexStride(layout)
+                        }
+                        _ => return Err(draw_input(DrawInputCause::PushField)),
                     }
                 }
                 PushField::SlotBounds(SlotRef {
@@ -1657,8 +1696,16 @@ fn draws(
         return Err(draw_input(DrawInputCause::PushBytes));
     }
     let bindings = (pipeline.vertex_input.bindings.iter())
-        .map(|binding| (binding.binding, binding.buffer_index))
+        .map(|binding| DrawBinding {
+            binding: binding.binding,
+            index: binding.buffer_index,
+            stride: match binding.stride {
+                VertexStride::Static(stride) => BindingStride::Static(stride),
+                VertexStride::PerBind => per_bind(pipeline, binding.binding),
+            },
+        })
         .collect::<Vec<_>>();
+    let strides = (bindings.iter()).any(|b| matches!(b.stride, BindingStride::PerBind { .. }));
     let divided = (pipeline.vertex_input.bindings.iter()).any(|binding| binding.divisor != 1);
     // Only a fragment stage states them.
     let mut own_pixel: Vec<u32> = (pipeline.stages.iter())
@@ -1696,12 +1743,14 @@ fn draws(
         bicubic,
         levels,
         bindings,
+        strides,
         reads_unbound: translated.reads_unbound_resources,
         handle_float_images: translated.handle_float_images,
         planes: reads_second_planes(&pipeline.layout.sets),
         inputs: reads_input_attachments(&pipeline.layout.sets),
         writes_unbound: translated.writes_unbound_resources,
         unbound_storage: translated.unbound_storage_textures,
+        reaches_unbound: translated.reaches_unbound_handles,
         writes_memory: translated.writes_memory,
         push_len,
         fields,
@@ -1717,6 +1766,23 @@ fn draws(
         stencil_bit,
     };
     Ok((draws, (numbered, constexprs)))
+}
+
+/// The stride source of `pipeline`'s fixed-function vertex binding `binding`, whose stride is set
+/// per bind: the largest vertex alignment of the attributes it holds, and where they end.
+fn per_bind(pipeline: &RenderPipeline, binding: u32) -> BindingStride {
+    let (mut alignment, mut end) = (1, 0);
+    for attribute in (pipeline.vertex_input.attributes.iter()).filter(|a| a.binding == binding) {
+        // Every fixed-function format has a block and a vertex alignment: link takes no other.
+        let block = attribute.format.block();
+        let size = block.map_or(0, |block| block.size);
+        let aligned = block
+            .and_then(|block| block.vertex_alignment())
+            .unwrap_or(1);
+        alignment = alignment.max(aligned);
+        end = end.max(attribute.offset.saturating_add(size));
+    }
+    BindingStride::PerBind { alignment, end }
 }
 
 /// What the descriptor asks that the runtime does not build. Its tessellation state is not
@@ -1781,13 +1847,24 @@ fn unbuilt(
         RenderPipelineKind::Tessellation
     } else if synthesized {
         RenderPipelineKind::SynthesizedStages
-    } else if !(g.dynamic_states.iter()).all(|state| DYNAMIC.contains(&dynamic(*state))) {
+    } else if !(g.dynamic_states.iter()).all(|state| {
+        let state = dynamic(*state);
+        DYNAMIC.contains(&state)
+            || (state == vk::DynamicState::VERTEX_INPUT_BINDING_STRIDE
+                && per_bind_strides(pipeline))
+    }) {
         RenderPipelineKind::DynamicState
     } else if unenabled {
         RenderPipelineKind::DeviceFeature
     } else {
         return None;
     })
+}
+
+/// Whether a fixed-function vertex binding of `pipeline` takes its stride per bind
+/// (`MTLBufferLayoutStrideDynamic`): its pipelines take the binding strides as dynamic state.
+fn per_bind_strides(pipeline: &RenderPipeline) -> bool {
+    (pipeline.vertex_input.bindings.iter()).any(|binding| binding.stride == VertexStride::PerBind)
 }
 
 /// The ash form of a translator dynamic state, as the pipeline holds it: the viewport and the
@@ -1820,7 +1897,8 @@ impl Fixed {
         let bindings = (pipeline.vertex_input.bindings.iter())
             .map(|binding| vk::VertexInputBindingDescription {
                 binding: binding.binding,
-                // A stride set per bind is dynamic state (`VERTEX_INPUT_BINDING_STRIDE`).
+                // A stride set per bind is dynamic state (`VERTEX_INPUT_BINDING_STRIDE`), which
+                // ignores every binding's stride here.
                 stride: match binding.stride {
                     VertexStride::Static(stride) => stride,
                     VertexStride::PerBind => 0,
@@ -1879,6 +1957,7 @@ impl Fixed {
         };
         Fixed {
             bindings,
+            strides: per_bind_strides(pipeline),
             divisors,
             attributes,
             patch_control_points: g.tessellation.map_or(0, |t| t.patch_control_points),
@@ -2876,6 +2955,11 @@ impl RenderCompiled {
                 raster
                     .positions
                     .then_some(vk::DynamicState::SAMPLE_LOCATIONS_EXT),
+            )
+            .chain(
+                fixed
+                    .strides
+                    .then_some(vk::DynamicState::VERTEX_INPUT_BINDING_STRIDE),
             )
             .collect();
         let dynamic_states = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&states);

@@ -53,6 +53,14 @@
 //! way once: a warm-up of the row's kind comes first, made and used as the first is and kept
 //! until the first is done (a buffer of the same length, a state of another kernel or fragment
 //! function), timed as the row's `device_first` ([`run::CreateReport::device_first_us`]).
+//! `create_state` records two parts of its warm-up's time and one of its first's, each a key of
+//! its own: the warm-up's creation call alone (`device_first_call`, beside the first's
+//! `first_call`), and for the warm-up and the first, the time from just before the dispatch's
+//! `commit` to its `GPUStartTime` (`device_first_commit_to_gpu_start`,
+//! `first_commit_to_gpu_start`), both read on the runtime's host clock
+//! ([`ComputeDevice::host_time`]), on which the runtime places its GPU timestamps by its
+//! calibration of the GPU's clock against the host's. A commit to GPU start below 0, a GPU start
+//! the clocks placed before the commit, is shown on the row's line and recorded as nothing.
 //!
 //! ```sh
 //! cargo run --release -p metal2vulkan-harness -- --runtime new[,new...] [--runs 200] \
@@ -98,6 +106,7 @@
 //!
 //! ```text
 //! M2V-MATRIX time harness-<runtime>/<workload> <steady us>
+//! M2V-MATRIX time harness-p50-<runtime>/<workload> <its median run's us>
 //! M2V-MATRIX time harness-gpu-<runtime>/<workload> <GPU us at the 50th percentile>
 //! M2V-MATRIX gauge harness-<runtime>/<workload>/<gauge>@100 <value>
 //! M2V-MATRIX gauge harness-<runtime>/<workload>/<gauge>@200 <value>
@@ -115,8 +124,11 @@
 //! in flight, each from just before its first `commit` to its last completed handler. The GPU time (the table's `steady` column, and the
 //! `harness-gpu-` record: a run's GPU time at the 50th percentile, on the matrix time's scale,
 //! for a plan workload whose runs wrote one) is a diagnostic and decides no row. A creation workload's time is the steady time of its creation
-//! calls. A workload the device sizes ([`plan::Scaled`]) prints the size it ran at on a line of
-//! its own and as its `M2V-MATRIX size harness-<runtime>/<workload> <size>` record, and its matrix
+//! calls. Beside each steady time, a latency from idle's and a creation workload's included, the
+//! `harness-p50-` record is the median of the same runs ([`run::median`]), on the same scale,
+//! which decides no row either: one well above the steady time says the runs took two levels.
+//! A workload the device sizes ([`plan::Scaled`]) prints the size it ran at on a line of its own
+//! and as its `M2V-MATRIX size harness-<runtime>/<workload> <size>` record, and its matrix
 //! time is that time scaled to its base size, so its row keeps one scale whatever size it ran at.
 //! The first runtime that runs it sizes it, and the others in the process run it at that size;
 //! `--size NAME=N` gives the size instead, timing no base, so a runtime timed in another process
@@ -151,32 +163,72 @@
 //! calls with no Metal counterpart that measure what a runtime does beside a program's Metal
 //! calls ([`authored::OwnRow`]), each on a device of its own on the session's GPU, each checked
 //! before it reports ([`Device::own_row`]). A runtime without the row prints `not compared` on its
-//! line. A row prints its lines under its name and its times as
-//! `M2V-MATRIX time harness-<runtime>/<row>/<what> <us>`; one whose check failed prints
+//! line. A row prints its lines under its name, its times as
+//! `M2V-MATRIX time harness-<runtime>/<row>/<what> <us>` and its counts as
+//! `M2V-MATRIX metric harness-<runtime>/<row>/<what> <n>`; one whose check failed prints
 //! `M2V-FAILED harness-<runtime>/<row>`, which fails the matrix's leg. `idle_frees` and
-//! `idle_frees_under_commits` hold the idle age's bound as their check, absolute: a free that
-//! began 25 ms or more past its allocation's idle age fails the row, and they record no time.
+//! `idle_frees_under_commits` hold the idle rule's bounds as their check, absolute: with no
+//! commits, the first free is to begin within 25 ms past the quiet second after the last take,
+//! none before it, every free the quiet second's; with a commit every 2 ms, each free is to begin
+//! from the 1,023rd to the 1,036th commit after its allocation was read idle, every free passed
+//! over. They record no time; their counts are their frees (`frees`), those passed over
+//! (`passed_over_frees`) and those of the quiet second (`quiet_frees`), which the matrix holds
+//! equal to the base's. `slow_reuse` takes long Private lengths again each 300 ms frame, then each
+//! frame with a command buffer in flight for 1.2 s, and records no time; its counts are the long
+//! Private allocations made (`makes`), the idle allocations freed (`frees`) and the Private
+//! allocations made again within a second of a free (`remade`), which the matrix holds at 3, 0
+//! and 0 on every card. `returns_to_fixed` releases at once the textures and Private blocks of the
+//! runtime's own test of an idle device's return to no Private memory, and holds as its check that
+//! the device comes back within a minute, a guard against a device that never comes back and no
+//! bound on how soon; it records how soon (`took`), and the Private allocations' bytes before the release,
+//! once the block-maker thread made the class's reserve (`most_bytes`). The matrix holds
+//! `most_bytes` to at most 535,625,728 bytes on every card and to within one 16 MiB unit of the
+//! card's base either way; `took` is recorded and judged by nothing.
 //! `export_submit_cost` records a submission's median time with no export and with 64 live
 //! (`none` and `exports_64`), which the matrix judges as it judges a time of one runtime: as a
 //! cross-GPU outlier against the leg's base. `releases_under_work` holds its check alone, and
 //! records no time: what textures released while three command buffers keep the GPU running
 //! leave waiting, read with that work in flight, is to stay flat from its 100th iteration to its
 //! 200th. `two_queues` records one queue's commit-to-completed times beside another queue's
-//! backlog (`b_p50`, `b_p90`, `b_max`), that backlog's GPU run (`a_run`) and GPU idle before
-//! each of its command buffers (`a_gap_p50`, `a_gap_p90`) and a command buffer (`a_per_cb`), and, with each of the backlog's
-//! signalling at its tail and a waiter on the other queue committed right after it, how long after
-//! the signaller's GPU end the waiter starts (`wait_p50`, `wait_p90`) and the backlog's GPU idle
-//! then (`wait_a_gap_p50`, `wait_a_gap_p90`, `wait_a_per_cb`), judged as `export_submit_cost`'s are; its check is
-//! that every command buffer completes, each waiter after its signaller.
+//! backlog (`b_p50`, `b_p90`, `b_max`), that backlog's GPU run (`a_run`) and its GPU time a command
+//! buffer (`a_per_cb`), and, with each of the backlog's signalling at its tail and a waiter on the
+//! other queue committed right after it, how long after the signaller's GPU end the waiter starts
+//! (`wait_p50`, `wait_p90`) and the backlog's GPU time a command buffer then (`wait_a_per_cb`),
+//! judged as `export_submit_cost`'s are. Each part also records the backlog's gaps, the GPU idle
+//! between two of its command buffers less the other queue's runs within it, split by the GPU
+//! times recorded, not by the order of the commits: a gap with no run of the other queue's in it
+//! (`a_gap_no_b_p50`, `a_gap_no_b_p90`; `wait_a_gap_no_b_p50`, `wait_a_gap_no_b_p90`), judged as
+//! the times above, and a gap that one of the other queue's runs falls in, at least in part
+//! (`a_gap_with_b_p50`, `a_gap_with_b_p90`; `wait_a_gap_with_b_p50`, `wait_a_gap_with_b_p90`),
+//! with each kind's count (`a_gap_no_b_count`, `a_gap_with_b_count`, `wait_a_gap_no_b_count`,
+//! `wait_a_gap_with_b_count`). A kind with no gap in a part records its count, 0, and no
+//! percentile. The matrix records the gaps with a run of the other queue's and the counts, and
+//! judges them by nothing. The row's check is that every command buffer completes, each waiter
+//! after its signaller.
 //! `churn_all_day` and `churn_rest` make and release every object kind of their group together
-//! in each of 200 iterations, and record no time: they print the device's gauges, read once it
-//! settled after the 100th and the 200th iterations and after their device dropped, as
-//! `M2V-MATRIX gauge harness-<runtime>/<row>/<gauge>@100`, `@200` and `@drop`, which the matrix
-//! judges as it judges every gauge: still from `@100` to `@200`, and 0 at `@drop`. Their gauges are
-//! the harness's and eleven its workloads' records leave out: imports, exports, surface imports and
+//! in each iteration, 1,200 or more, and record no time: they print the device's gauges, read
+//! once it settled and went quiet, its idle memory freed and no free in flight, after the 100th
+//! and the 200th iterations, with what it holds then by state; once it settled with no quiet wait at two busy
+//! reads, the first after the first iteration past 1,280 of the device's events since the quiet
+//! read after the 200th (its 1,024 idle events and a margin of 256), the second as many
+//! iterations past the first or after the 1,200th, the later; and after their device dropped, as
+//! `M2V-MATRIX gauge harness-<runtime>/<row>/<gauge>@100`, `@200`, `@busy1`, `@busy2` and
+//! `@drop`, which the matrix judges as it judges every gauge: still from `@100` to `@200` and
+//! from `@busy1` to `@busy2`, and 0 at `@drop`. The busy reads leave out the memory pool's
+//! allocations (`blocks`), which an idle one's free moves at a time no read fixes, and which,
+//! read with no wait, count memory given back and waiting for the block-maker thread; the rows
+//! print, as no record, the most of them after each iteration over each half of the span between
+//! and what made it up. Their gauges are the harness's and those its workloads' records leave
+//! out: the pool's allocations in use (`allocations_in_use`), the parameter ring's blocks
+//! (`ring_blocks`), imports, exports, surface imports and
 //! buffers, plane stand-ins, shadows, stage entries, resolve images, textures copied over,
-//! occlusion pools and indirect command buffers; and the bytes of the preprocess regions
-//! executions of indirect command buffers hold, 0 once their command buffers completed.
+//! occlusion pools and indirect command buffers; the bytes of the preprocess regions executions
+//! of indirect command buffers hold, 0 once their command buffers completed; and what the device
+//! holds back for later: memory given back and not yet freed (`unfreed_bytes`, which a read
+//! waits to see 0, the row failing where it does not within the wait), command buffers committed and not yet scheduled
+//! (`unsubmitted_command_buffers`), the releases behind such a one
+//! (`releases_behind_unsubmitted`), and released textures over a Managed buffer whose images wait
+//! for their copy back (`managed_overs_released`).
 
 use std::ptr::NonNull;
 
@@ -405,6 +457,12 @@ pub trait ComputeDevice: Device {
 
     /// `newSamplerStateWithDescriptor:` of `sampler`.
     fn new_sampler_state(&self, sampler: plan::SamplerPlan) -> Result<Self::SamplerState>;
+
+    /// The host clock that its command buffers' [`CommandBuffer::gpu_start_time`] and
+    /// [`CommandBuffer::gpu_end_time`] count, read now, in seconds, so that a time the harness
+    /// reads on the CPU and a command buffer's GPU times compare. No Metal call: a Metal program
+    /// reads the host time the same times count.
+    fn host_time(&self) -> f64;
 }
 
 /// `MTLTexture`.

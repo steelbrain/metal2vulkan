@@ -276,6 +276,7 @@ pub(crate) mod on_device {
         each_device, each_device_in_both_forms, finished, within, Busy,
     };
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, CommandBufferError, Device, DeviceLoss, DeviceOptions, Error, ImportHandle,
@@ -291,8 +292,8 @@ pub(crate) mod on_device {
     use std::time::{Duration, Instant};
 
     /// The runtime's own allocations besides the pool's, which the block-maker thread makes as
-    /// its first work: the zero source, the parameter ring's first block and the staging region.
-    const INTERNALS: u32 = 3;
+    /// its first work: the zero source and the parameter ring's first block.
+    const INTERNALS: u32 = 2;
 
     /// Waits up to 120 s for `done` on `device`. A timeout's message says what the device did
     /// during the wait: its submissions, the command buffers that completed with GPU times,
@@ -378,7 +379,7 @@ pub(crate) mod on_device {
     /// command buffer completed, the submit side holds none.
     #[test]
     fn every_device_s_stall_readings_name_a_command_buffer_held_for_an_event() {
-        each_device("stall_readings", |name, _, device| {
+        each_device(Label::StallReadings, |name, _, device| {
             let core = device.core();
             let event = device.new_shared_event().expect("a shared event");
             let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
@@ -433,8 +434,11 @@ pub(crate) mod on_device {
             result: vk::Result::ERROR_DEVICE_LOST,
             fault: None,
         };
-        for in_flight in [false, true] {
-            each_device("release_after_loss", |name, _, device| {
+        for (in_flight, label) in [
+            (false, Label::ReleaseAfterLoss),
+            (true, Label::ReleaseAfterLossInFlight),
+        ] {
+            each_device(label, |name, _, device| {
                 let Some(alignment) = (device.core().imports.host.as_ref()).map(|(_, at)| *at)
                 else {
                     println!("release after a loss: {name}: imports no host memory; not run");
@@ -489,23 +493,30 @@ pub(crate) mod on_device {
     }
 
     /// A loss while an import's release waits for other work does not keep the release from
-    /// running: host memory imported into a Shared block nothing uses, given back while a fill of
-    /// another block is in flight behind busy work, so its release waits for the fill's
-    /// submission to complete. At the loss, once the busy work is let go, the device's idle wait
-    /// covers the fill: the fill ends DeviceLost in flight, and what waited for its progress value
-    /// goes, the release among it. The completion side's mark of that value is printed.
+    /// running: host memory imported into a Shared block nothing uses, given back while a command
+    /// buffer that fills another block and may reach past what it keeps (a read through a
+    /// `gpuAddress` stored in memory, `ab_address`) is in flight behind busy work, so its release
+    /// waits for that submission to complete. At the loss, once the busy work is let go, the
+    /// device's idle wait covers the fill: the fill ends DeviceLost in flight, and what waited for
+    /// its progress value goes, the release among it. The completion side's mark of that value is
+    /// printed.
     #[test]
     fn every_device_runs_a_release_waiting_on_other_work_after_a_loss() {
+        use crate::tests::argument_tier::on_device::{library, reach_by_address, state};
         let loss = DeviceLoss {
             call: "vkQueuePresentKHR",
             result: vk::Result::ERROR_DEVICE_LOST,
             fault: None,
         };
-        each_device("release_behind_other_work", |name, _, device| {
+        let Some(pointers) = library("ab_pointers") else {
+            return;
+        };
+        each_device(Label::ReleaseBehindOtherWork, |name, _, device| {
             let Some(alignment) = (device.core().imports.host.as_ref()).map(|(_, at)| *at) else {
                 println!("release after a loss: {name}: imports no host memory; not run");
                 return;
             };
+            let read = state(name, &device, &pointers, "ab_address");
             let other = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
             let target = (device.new_buffer(other.id, 0, 4096, None)).expect("a buffer");
             let busy = Busy::new(&device);
@@ -514,6 +525,7 @@ pub(crate) mod on_device {
             let mut encoder = filled.blit_command_encoder().expect("an encoder");
             encoder.fill_buffer(&target, 0..4096, 0x5a).expect("a fill");
             encoder.end_encoding();
+            let read_out = reach_by_address(name, &device, &read, &filled);
             let before = device.counters().metrics().submissions;
             filled.commit().expect("a commit");
             within("the fill's submission", || {
@@ -549,7 +561,7 @@ pub(crate) mod on_device {
                 marked,
                 device.core().done.completed()
             );
-            drop((busy, filled, queue, target, other, device));
+            drop((busy, filled, read_out, read, queue, target, other, device));
             free(mapping);
         });
     }
@@ -564,7 +576,7 @@ pub(crate) mod on_device {
     /// release. A device that does not import host memory refuses it typed.
     #[test]
     fn every_device_imports_host_memory_and_releases_it_after_the_free() {
-        each_device("import_host_memory", |name, _, device| {
+        each_device(Label::ImportHostMemory, |name, _, device| {
             let counters = device.counters();
             let Some((_, alignment)) = device.core().imports.host.as_ref() else {
                 let (pointer, mapping) = host_memory(64 << 10, 4096);
@@ -674,7 +686,7 @@ pub(crate) mod on_device {
     /// import host memory has nothing to show.
     #[test]
     fn every_device_releases_an_import_under_a_managed_buffer_dropped_before_any_commit() {
-        each_device_in_both_forms("import_managed_drop", |name, _, device| {
+        each_device_in_both_forms(Label::ImportManagedDrop, |name, _, device| {
             let counters = device.counters();
             let Some((_, alignment)) = device.core().imports.host.as_ref() else {
                 println!("import: {name}: imports no host memory");
@@ -733,7 +745,7 @@ pub(crate) mod on_device {
     /// over an imported block, in `Metrics::over_copies_imported`.
     #[test]
     fn every_device_makes_a_texture_over_an_imported_buffer() {
-        each_device("import_texture", |name, _, device| {
+        each_device(Label::ImportTexture, |name, _, device| {
             const WIDTH: u32 = 64;
             const HEIGHT: u32 = 8;
             let Some((_, alignment)) = device.core().imports.host.as_ref() else {
@@ -916,7 +928,7 @@ pub(crate) mod on_device {
     #[cfg(unix)]
     #[test]
     fn every_device_allocates_shared_memory_after_an_import_of_a_shared_file_mapping() {
-        each_device("import_shared_file", |name, _, device| {
+        each_device(Label::ImportSharedFile, |name, _, device| {
             let counters = device.counters();
             let alignment = match device.core().imports.host.as_ref() {
                 Some((_, alignment)) => *alignment,
@@ -1147,10 +1159,11 @@ pub(crate) mod on_device {
     fn every_device_under_the_view_refuses_a_dma_buf_and_keeps_the_pointer_rule() {
         use crate::import::{dma_buf_type, host_type};
         use crate::tests::command::on_device::each_device_under_the_view;
+        use crate::tests::labels::Label;
         use std::os::fd::AsRawFd;
         const LEN: u64 = 64 << 10;
         let dma_buf_ext = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
-        each_device_under_the_view("import_coherence", |name, _, device, memory| {
+        each_device_under_the_view(Label::ImportCoherence, |name, _, device, memory| {
             assert!(
                 device.core().coherence.is_some(),
                 "{name}: a coherence state"
@@ -1274,7 +1287,7 @@ pub(crate) mod on_device {
         use crate::import::dma_buf_type;
         use std::os::fd::AsRawFd;
         use vk::MemoryPropertyFlags as F;
-        each_device("dma_buf_rule", |name, _, device| {
+        each_device(Label::DmaBufRule, |name, _, device| {
             const LEN: u64 = 64 << 10;
             let Some((fd, _memfd)) = dma_buf(LEN) else {
                 println!("dma-buf rule: {name}: no /dev/udmabuf here");
@@ -1358,7 +1371,7 @@ pub(crate) mod on_device {
     fn every_device_imports_a_dma_buf_by_the_rule_and_each_side_reads_the_other_s_write() {
         use crate::import::dma_buf_type;
         use std::os::fd::AsRawFd;
-        each_device("import_dma_buf", |name, _, device| {
+        each_device(Label::ImportDmaBuf, |name, _, device| {
             const LEN: u64 = 64 << 10;
             let Some((fd, memfd)) = dma_buf(LEN) else {
                 println!("import: {name}: no /dev/udmabuf here; the dma-buf import not run");

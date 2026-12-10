@@ -223,9 +223,9 @@ pub enum ToolingRequirement {
     /// rate map, and its render pass descriptor has no field for one, so no call of it makes one.
     RasterizationRateMap,
     /// A vertex buffer bound at the stride its draw sets, a dynamic layout stride
-    /// (`executor_contract::case_requirements`). The runtime's render encoder does not build
-    /// `setVertexBuffer:offset:attributeStride:atIndex:`, a known gap its README states, which is
-    /// its guard.
+    /// (`executor_contract::case_requirements`). The runtime builds such a layout
+    /// (`RenderCommandEncoder::set_vertex_buffer_with_attribute_stride`), and the engine's
+    /// candidate does not yet bind a vertex buffer with the stride form, which is its guard.
     DynamicVertexStride,
     /// An indirect command buffer of compute commands a case holds
     /// (`executor_contract::case_requirements`). The runtime builds no compute command:

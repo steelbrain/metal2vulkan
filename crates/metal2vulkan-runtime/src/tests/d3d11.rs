@@ -46,6 +46,7 @@
 mod on_device {
     use crate::d3d11::import_query;
     use crate::tests::command::on_device::each_device;
+    use crate::tests::labels::Label;
     use crate::{
         D3d11Plane, Error, ImportHandle, Limit, PixelFormat, Refusal, TextureDescriptor,
         TextureType,
@@ -59,7 +60,7 @@ mod on_device {
 
     #[test]
     fn every_device_refuses_a_d3d11_surface_typed() {
-        each_device("import_d3d11_surface_refusals", |name, _, device| {
+        each_device(Label::ImportD3d11SurfaceRefusals, |name, _, device| {
             // A handle the calls borrow and never read: the test's own executable's.
             let file = std::env::current_exe()
                 .and_then(std::fs::File::open)
@@ -167,6 +168,7 @@ mod on_device {
         use crate::tests::command::on_device::{
             behind_busy, each_device, finished, on_each_device, within,
         };
+        use crate::tests::labels::Label;
         use crate::texture::TextureObject;
         use crate::{
             Buffer, BufferLayout, CommandBuffer, CommandBufferStatus, D3d11Plane, Device, Error,
@@ -432,7 +434,7 @@ mod on_device {
 
         #[test]
         fn every_device_reads_and_writes_direct3d_11_planes_in_place() {
-            each_device("import_d3d11_surface", |name, _, device| {
+            each_device(Label::ImportD3d11Surface, |name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -548,7 +550,7 @@ mod on_device {
         /// (`VK_KHRONOS_VALIDATION_VALIDATE_SYNC`), whose messages fail it as any other does.
         #[test]
         fn every_device_reads_direct3d_11_planes_twice_back_to_back() {
-            each_device("import_d3d11_surface_back_to_back", |name, _, device| {
+            each_device(Label::ImportD3d11SurfaceBackToBack, |name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -603,7 +605,7 @@ mod on_device {
         /// builder's (`plane_parts`).
         #[test]
         fn every_device_hands_direct3d_11_planes_over_in_each_part_of_a_group_sent_apart() {
-            each_device("import_d3d11_surface_apart", |name, _, device| {
+            each_device(Label::ImportD3d11SurfaceApart, |name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -724,7 +726,7 @@ mod on_device {
         #[test]
         fn every_device_reads_what_direct3d_11_drew_through_a_commit_ahead_of_external_writes_done()
         {
-            each_device("import_d3d11_surface_commit_first", |name, _, device| {
+            each_device(Label::ImportD3d11SurfaceCommitFirst, |name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -786,7 +788,7 @@ mod on_device {
         /// (job m3-max-76170) nor one from the undefined layout (job m3-max-76174).
         #[test]
         fn every_device_acquires_a_direct3d_11_plane_from_the_general_layout_first_included() {
-            each_device("import_d3d11_surface_first_use", |name, _, device| {
+            each_device(Label::ImportD3d11SurfaceFirstUse, |name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -897,7 +899,7 @@ mod on_device {
         fn every_device_times_back_to_back_reads_of_direct3d_11_planes() {
             let instance = crate::tests::validation::bare(&[]);
             on_each_device(
-                "import_d3d11_surface_read_time",
+                Label::ImportD3d11SurfaceReadTime,
                 &instance,
                 |name, _, device| {
                     let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
@@ -951,7 +953,7 @@ mod on_device {
         /// `SurfacePixelFormat`. The lists are printed.
         #[test]
         fn every_device_lists_a_direct3d_11_plane_s_formats_and_no_third() {
-            each_device("import_d3d11_surface_views", |name, _, device| {
+            each_device(Label::ImportD3d11SurfaceViews, |name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -1081,7 +1083,7 @@ mod on_device {
         /// does not, the uses ask no storage and the import is made.
         #[test]
         fn every_device_makes_a_direct3d_11_plane_of_the_usage_its_bind_flags_give() {
-            each_device("import_d3d11_surface_usage", |name, _, device| {
+            each_device(Label::ImportD3d11SurfaceUsage, |name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -1207,7 +1209,7 @@ mod on_device {
         /// the next, the gauges the same at rounds 100 and 200.
         #[test]
         fn every_device_frees_direct3d_11_planes_at_the_surface_drop() {
-            each_device("import_d3d11_surface_drop", |name, _, device| {
+            each_device(Label::ImportD3d11SurfaceDrop, |name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -1543,7 +1545,7 @@ mod on_device {
             let Some(library) = library() else {
                 return;
             };
-            each_device("real_size_d3d11", |name, _, device| {
+            each_device(Label::RealSizeD3d11, |name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));

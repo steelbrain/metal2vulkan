@@ -45,6 +45,7 @@ fn plan(scope: GroupScope, op: GroupOp, form: Form, konst: Option<u32>) -> Group
         quad_instructions: true,
         quad_swaps: true,
         helpers: false,
+        nans: true,
     }
 }
 

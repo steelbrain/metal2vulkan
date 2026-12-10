@@ -6,9 +6,9 @@ a GPU. `--dir <directory>` does the same for `crates/metal2vulkan-validation/fix
 TOOLCHAIN of its own: `reflection/` holds the reflection fixtures, `stage_bound/` the
 stage-bound fixture, `unmatched_varyings/` the conformance case `unmatched-varyings`'s,
 `half_word_outputs/` the conformance cases `shared-exponent-draw-*`'s, `own_pixel_tail/` the
-own-pixel reads of fragment functions that push more than one field and `constant_views/` the
-constant-space reads that decide a kernel's uniform views, which the translator's fixture sweeps
-do not read.
+own-pixel reads of fragment functions that push more than one field, `constant_views/` the
+constant-space reads that decide a kernel's uniform views and `debug_info/` one source compiled
+with and without full debug info, which the translator's fixture sweeps do not read.
 
 | Output | Produced by | Committed |
 |---|---|---|
@@ -35,7 +35,16 @@ compiles. It compiles with the compiler's default fast math unless it has the li
 `air.compile.fast_math_disable`, the plain MSL names reach the precise `air` symbols, and no float
 operation carries a fast-math flag, so a lane whose input is a NaN, an infinity, or a signed zero
 asks a defined question (under `nnan` or `ninf` such an operand or result is poison, and under
-`nsz` either zero is correct). No other value is accepted.
+`nsz` either zero is correct). No other value is accepted. It compiles without debug info unless it
+has the line `// metal-debug-info: full`, which passes `-g` to both compiles: the module then
+describes the source's functions, types and locals, with calls to LLVM's debug markers
+(`llvm.dbg.*`) whose operands are metadata. Debug info records three host paths, and flags that go
+with `-g` replace each: the working directory, the compile unit's (the source comes from stdin, so
+its file is `<stdin>` there), as `.` (`-fdebug-compilation-dir=.`), and the Metal toolchain's
+headers and the SDK as `/metal-toolchain` and `/macosx-sdk` (`-fdebug-prefix-map`, from the
+toolchain directory of `xcrun -f metal`, its symbolic links resolved, and `xcrun --show-sdk-path`).
+So no host path reaches the output, and a run gives the same text from any directory. No other
+value is accepted.
 
 Every source compiles for a stated macOS deployment target: the version of a line
 `// metal-macos-min: <version>` (a fixture whose framework headers spell their ABI by deployment
@@ -118,9 +127,11 @@ Moving the pin to a newer major is a regeneration like any other toolchain chang
 sound once every gate's `llvm-as` is at least that major.
 
 **The `.air` companion.** A run refreshes a `<name>.air` the fixture directory already holds and
-writes none where there is none. `engine/` holds seven and `reflection/` one, which tests read as
-Apple AIR bitcode and a run keeps in step with their text; for every other fixture the `.air` is
-an intermediate of the run and stays in its scratch directory.
+writes none where there is none. `engine/` holds seven, `reflection/` one and `debug_info/` two,
+which tests read as Apple AIR bitcode and a run keeps in step with their text (`debug_info/`'s, so
+its tests read the debug markers as Apple's compiler writes them on every host, where `llvm-as`
+writes LLVM's debug records instead); for every other fixture the `.air` is an intermediate of the
+run and stays in its scratch directory.
 
 Putting one beside them is a decision, not a side effect of a run. `xcrun metallib` resolves each
 shared `air.*` symbol to one definition for the whole link, and which deployment target that

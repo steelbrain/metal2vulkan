@@ -35,8 +35,8 @@
 use metal2vulkan_harness::authored::{Create, Makes, Own, FIRST_THREADGROUP};
 use metal2vulkan_harness::plan::Plan;
 use metal2vulkan_harness::run::{
-    count_instructions, matrix_time, percentile, run_each, steady, CreateReport, Harness, Report,
-    Runs, Session, Warmup, FROM_IDLE,
+    count_instructions, matrix_median, matrix_time, median, percentile, run_each, steady,
+    CreateReport, Harness, Report, Runs, Session, Warmup, FROM_IDLE,
 };
 use metal2vulkan_harness::{authored, description, rt, Error, Failed, Result, Storage, Waits};
 use std::path::{Path, PathBuf};
@@ -410,6 +410,9 @@ fn run_all(args: &Args) -> Result<bool> {
                     for (key, us) in &report.times {
                         println!("M2V-MATRIX time harness-{runtime}/{name}/{key} {us:.3}");
                     }
+                    for (key, count) in &report.metrics {
+                        println!("M2V-MATRIX metric harness-{runtime}/{name}/{key} {count}");
+                    }
                     for (point, values) in &report.gauges {
                         for (gauge, value) in values {
                             println!(
@@ -472,15 +475,19 @@ fn warmup(warmup: &Warmup) -> String {
 }
 
 /// The matrix lines of a workload's gauges at the timed runs they were read after, and of its
-/// [`steady`] time where it has one.
+/// [`steady`] time and its median run ([`median`]) where it has them: `harness-<runtime>/<name>`,
+/// the time the matrix judges, and `harness-p50-<runtime>/<name>` beside it.
 fn matrix(
     runtime: &str,
     name: &str,
-    time: Option<f64>,
+    (time, middle): (Option<f64>, Option<f64>),
     gauges: &[(u32, Vec<(&'static str, u64)>)],
 ) {
     if let Some(time) = time {
         println!("M2V-MATRIX time harness-{runtime}/{name} {time:.3}");
+    }
+    if let Some(us) = middle {
+        println!("M2V-MATRIX time harness-p50-{runtime}/{name} {us:.3}");
     }
     for (point, values) in gauges {
         for (gauge, value) in values {
@@ -538,17 +545,21 @@ fn print_create(runtime: &str, create: &Create, report: &CreateReport, store: &s
                 format!("; first {us:.1} us, its creation alone; store {store}")
             }
             (Some(us), Some(create), _, _) => format!(
-                "; first {us:.1} us with one dispatch of {}, its creation {create:.1} us; store {store}",
-                size(FIRST_THREADGROUP)
+                "; first {us:.1} us with one dispatch of {}, its creation {create:.1} us{}; store {store}",
+                size(FIRST_THREADGROUP),
+                to_gpu_shown(report.first_to_gpu_us),
             ),
             (None, Some(first), Some(again), _) => {
                 format!("; first take {first:.1} us, the next {again:.1} us")
             }
             _ => String::new(),
         },
-        report
-            .device_first_us
-            .map_or(String::new(), |us| format!("; its warm-up {us:.1} us")),
+        report.device_first_us.map_or(String::new(), |us| format!(
+            "; its warm-up {us:.1} us{}{}",
+            (report.device_first_create_us)
+                .map_or(String::new(), |create| format!(", its creation {create:.1} us")),
+            to_gpu_shown(report.device_first_to_gpu_us),
+        )),
         report.one_thread_first_us.map_or(String::new(), |us| format!(
             "; another content's first with one dispatch of 1x1x1 {us:.1} us"
         )),
@@ -574,48 +585,65 @@ fn print_create(runtime: &str, create: &Create, report: &CreateReport, store: &s
     matrix(
         runtime,
         create.name,
-        steady(&report.create_us),
+        (steady(&report.create_us), median(&report.create_us)),
         &report.gauges,
     );
+    for line in first_records(runtime, create, report) {
+        println!("{line}");
+    }
+}
+
+/// A first's commit to GPU start on its row's line, where it has one.
+fn to_gpu_shown(us: Option<f64>) -> String {
+    us.map_or(String::new(), |us| {
+        format!(", its commit to GPU start {us:.1} us")
+    })
+}
+
+/// The records of `report`'s firsts, after its row's time: its warm-up's, a state's first and
+/// another content's first, or a buffer's first take and the next.
+fn first_records(runtime: &str, create: &Create, report: &CreateReport) -> Vec<String> {
+    let name = create.name;
+    let mut lines = Vec::new();
+    let mut time = |key: &str, us: f64| {
+        lines.push(format!(
+            "M2V-MATRIX time harness-{runtime}/{name}/{key} {us:.3}"
+        ));
+    };
+    // A commit to GPU start that the clocks placed before the commit is shown on the row's line
+    // and is no record: a record holds no negative time.
+    let to_gpu = |us: Option<f64>| us.filter(|us| *us >= 0.0);
     if let Some(us) = report.device_first_us {
-        println!(
-            "M2V-MATRIX time harness-{runtime}/{}/device_first {us:.3}",
-            create.name
-        );
+        time("device_first", us);
+    }
+    if let Some(us) = report.device_first_create_us {
+        time("device_first_call", us);
+    }
+    if let Some(us) = to_gpu(report.device_first_to_gpu_us) {
+        time("device_first_commit_to_gpu_start", us);
     }
     if let Some(us) = report.first_us {
-        println!(
-            "M2V-MATRIX time harness-{runtime}/{}/first {us:.3}",
-            create.name
-        );
+        time("first", us);
     }
     // A compute state's first sample holds its first dispatch; the creation call alone beside it.
     if let (Some(_), Some(call), Makes::States { .. }) =
         (report.first_us, report.first_create_us, &create.makes)
     {
-        println!(
-            "M2V-MATRIX time harness-{runtime}/{}/first_call {call:.3}",
-            create.name
-        );
+        time("first_call", call);
+    }
+    if let Some(us) = to_gpu(report.first_to_gpu_us) {
+        time("first_commit_to_gpu_start", us);
     }
     if let Some(us) = report.one_thread_first_us {
-        println!(
-            "M2V-MATRIX time harness-{runtime}/{}/first_one_thread {us:.3}",
-            create.name
-        );
+        time("first_one_thread", us);
     }
     if let (None, Some(first), Some(again)) =
         (report.first_us, report.first_create_us, report.again_us)
     {
-        println!(
-            "M2V-MATRIX time harness-{runtime}/{}/first_take {first:.3}",
-            create.name
-        );
-        println!(
-            "M2V-MATRIX time harness-{runtime}/{}/next_take {again:.3}",
-            create.name
-        );
+        time("first_take", first);
+        time("next_take", again);
     }
+    lines
 }
 
 /// Each of `plan`'s buffers' storage mode and length and each of its textures' storage mode, in
@@ -694,10 +722,12 @@ fn print(runtime: &str, name: &str, report: &Report) {
     } else {
         "a run's last command buffer's commit-to-complete time"
     };
-    let time = matrix_time(report);
+    let (time, middle) = (matrix_time(report), matrix_median(report));
+    let shown = |time: Option<f64>| time.map_or("-".to_owned(), |us| format!("{us:.1}"));
     println!(
-        "{name:<17} {runtime:<8} matrix time {} us: {judged}; wall p50 {} us",
-        time.map_or("-".to_owned(), |us| format!("{us:.1}")),
+        "{name:<17} {runtime:<8} matrix time {} us: {judged}, its median run {} us; wall p50 {} us",
+        shown(time),
+        shown(middle),
         us(&report.wall_us, 50),
     );
     // A run's GPU time at the 50th percentile, beside the matrix time and on its scale; none for
@@ -713,7 +743,7 @@ fn print(runtime: &str, name: &str, report: &Report) {
         );
     }
     match report.scaled_to {
-        None => matrix(runtime, name, time, &report.gauges),
+        None => matrix(runtime, name, (time, middle), &report.gauges),
         Some(scaled) => {
             let from = scaled.base_us.map_or_else(
                 || "as given".to_owned(),
@@ -724,7 +754,8 @@ fn print(runtime: &str, name: &str, report: &Report) {
                 scaled.size, scaled.base
             );
             println!("M2V-MATRIX size harness-{runtime}/{name} {}", scaled.size);
-            matrix(runtime, name, time.map(|us| us * at_base), &report.gauges);
+            let based = |time: Option<f64>| time.map(|us| us * at_base);
+            matrix(runtime, name, (based(time), based(middle)), &report.gauges);
         }
     }
     if !report.throughput_us.is_empty() {
@@ -736,14 +767,21 @@ fn print(runtime: &str, name: &str, report: &Report) {
         if let Some(us) = idle {
             println!("M2V-MATRIX time harness-{runtime}/{name}{FROM_IDLE} {us:.3}");
         }
+        if let Some(us) = median(&report.from_idle_us) {
+            println!("M2V-MATRIX time harness-p50-{runtime}/{name}{FROM_IDLE} {us:.3}");
+        }
     }
     for (count, value) in &report.counts {
         println!("M2V-MATRIX metric harness-{runtime}/{name}/{count}_per_run {value}");
     }
     // User-space instructions per timed run at the 50th percentile, where the kernel offered the
     // counter: the whole process's, the runtime's own threads' with the harness's where the
-    // runtime names its threads, and the rest, the threads a driver started for itself. None for a
-    // row the device sizes, whose work follows the size.
+    // runtime names its threads (with their quartiles, mean and mix, `own_records`), and the rest,
+    // the threads a driver started for itself. None for a row the device sizes, whose work
+    // follows the size. What counted the runtime's own is named for every row it counted.
+    if let Some(counter) = &report.own_counter {
+        println!("{name:<17} {runtime:<8} own instructions: {counter}");
+    }
     if report.scaled_to.is_none() {
         let p50 = |mut values: Vec<u64>| {
             values.sort_unstable();
@@ -756,8 +794,10 @@ fn print(runtime: &str, name: &str, report: &Report) {
             let others = (report.instructions.iter().zip(&report.own_instructions))
                 .map(|(whole, own)| whole.saturating_sub(*own))
                 .collect();
-            if let (Some(own), Some(others)) = (p50(report.own_instructions.clone()), p50(others)) {
-                println!("M2V-MATRIX instructions harness-{runtime}/{name}/own_per_run {own}");
+            if let Some(others) = p50(others) {
+                for line in own_records(runtime, name, &report.own_instructions) {
+                    println!("{line}");
+                }
                 println!(
                     "M2V-MATRIX instructions harness-{runtime}/{name}/others_per_run {others}"
                 );
@@ -766,10 +806,51 @@ fn print(runtime: &str, name: &str, report: &Report) {
     }
 }
 
+/// The records of a row's own instructions, `own` (one count a timed run), none where no run was
+/// counted: the count at the 50th percentile, `harness-<runtime>/<row>/own_per_run`, which the
+/// matrix's instructions gate holds; beside it the counts at the 25th and 75th percentiles and
+/// their mean, rounded, under `harness-p25-`, `harness-p75-` and `harness-mean-`; and where the
+/// 25th and 75th differ by more than 1%, the runs below the midpoint between them and the runs
+/// from it, `harness-mix-<runtime>/<row>/own_runs_below` and `own_runs_above`: the mix of a row
+/// whose runs took two levels, which one percentile cannot show. Each percentile is the sorted
+/// counts' entry at that fraction of their number, rounded down, as the 50th's always was.
+fn own_records(runtime: &str, name: &str, own: &[u64]) -> Vec<String> {
+    let mut sorted = own.to_vec();
+    sorted.sort_unstable();
+    let at = |percent: usize| sorted.get(sorted.len() * percent / 100).copied();
+    let (Some(p25), Some(p50), Some(p75)) = (at(25), at(50), at(75)) else {
+        return Vec::new();
+    };
+    let runs = sorted.len() as u128;
+    let mean = (sorted.iter().map(|&count| u128::from(count)).sum::<u128>() + runs / 2) / runs;
+    let mut lines = vec![
+        format!("M2V-MATRIX instructions harness-{runtime}/{name}/own_per_run {p50}"),
+        format!("M2V-MATRIX instructions harness-p25-{runtime}/{name}/own_per_run {p25}"),
+        format!("M2V-MATRIX instructions harness-p75-{runtime}/{name}/own_per_run {p75}"),
+        format!("M2V-MATRIX instructions harness-mean-{runtime}/{name}/own_per_run {mean}"),
+    ];
+    if u128::from(p75 - p25) * 100 > u128::from(p25) {
+        // Below the midpoint: twice the count under the two quartiles' sum.
+        let middle = u128::from(p25) + u128::from(p75);
+        let below = (sorted.iter())
+            .filter(|&&count| 2 * u128::from(count) < middle)
+            .count();
+        let above = sorted.len() - below;
+        lines.push(format!(
+            "M2V-MATRIX metric harness-mix-{runtime}/{name}/own_runs_below {below}"
+        ));
+        lines.push(format!(
+            "M2V-MATRIX metric harness-mix-{runtime}/{name}/own_runs_above {above}"
+        ));
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{names, parse, storages, workloads};
+    use super::{first_records, names, own_records, parse, storages, workloads};
     use metal2vulkan_harness::authored;
+    use metal2vulkan_harness::run::CreateReport;
 
     /// The workloads, creation rows and rows of a runtime's own that ARGS select, by name.
     fn selected(args: &[&str]) -> (Vec<String>, Vec<&'static str>, Vec<&'static str>) {
@@ -849,5 +930,103 @@ mod tests {
             .expect("the arguments");
             assert!(workloads(&args).is_err(), "{flag}");
         }
+    }
+
+    /// A row's own instructions give their 50th percentile as the row's record, and beside it,
+    /// parked, their 25th and 75th percentiles and their mean; where the 25th and 75th differ by
+    /// more than 1%, the runs below and from the midpoint between them are counted, the mix of a
+    /// row whose runs took two levels. No run counted, no record.
+    #[test]
+    fn a_rows_own_instructions_give_their_quartiles_mean_and_mix() {
+        // Two levels: 9 runs at 49,900 and 11 at 53,200, in no order.
+        let two: Vec<u64> = (0..20)
+            .map(|run| {
+                if run % 2 == 0 && run < 18 {
+                    49_900
+                } else {
+                    53_200
+                }
+            })
+            .collect();
+        assert_eq!(
+            own_records("new", "frame", &two),
+            [
+                "M2V-MATRIX instructions harness-new/frame/own_per_run 53200",
+                "M2V-MATRIX instructions harness-p25-new/frame/own_per_run 49900",
+                "M2V-MATRIX instructions harness-p75-new/frame/own_per_run 53200",
+                "M2V-MATRIX instructions harness-mean-new/frame/own_per_run 51715",
+                "M2V-MATRIX metric harness-mix-new/frame/own_runs_below 9",
+                "M2V-MATRIX metric harness-mix-new/frame/own_runs_above 11",
+            ]
+        );
+        // One level, its quartiles within 1% of each other: no mix.
+        let one: Vec<u64> = (0..20).rev().map(|run| 50_000 + run * 5).collect();
+        assert_eq!(
+            own_records("new", "frame_5cb", &one),
+            [
+                "M2V-MATRIX instructions harness-new/frame_5cb/own_per_run 50050",
+                "M2V-MATRIX instructions harness-p25-new/frame_5cb/own_per_run 50025",
+                "M2V-MATRIX instructions harness-p75-new/frame_5cb/own_per_run 50075",
+                "M2V-MATRIX instructions harness-mean-new/frame_5cb/own_per_run 50048",
+            ]
+        );
+        assert!(own_records("new", "frame", &[]).is_empty());
+    }
+
+    /// A compute state row records its warm-up's creation call and the commit to GPU start of its
+    /// warm-up and of its first, each a key of its own beside the firsts they are parts of; a
+    /// commit to GPU start the clocks placed below 0 is no record; a buffer row records none.
+    #[test]
+    fn a_state_rows_firsts_record_their_creation_and_commit_to_gpu_start_apart() {
+        let create = |name: &str| {
+            (authored::CREATES.iter())
+                .find(|create| create.name == name)
+                .expect(name)
+        };
+        let mut report = CreateReport {
+            device_first_us: Some(800.0),
+            device_first_create_us: Some(500.0),
+            device_first_to_gpu_us: Some(120.5),
+            first_us: Some(900.0),
+            first_create_us: Some(600.0),
+            first_to_gpu_us: Some(130.25),
+            one_thread_first_us: Some(700.0),
+            ..CreateReport::default()
+        };
+        let state = create("create_state");
+        assert_eq!(
+            first_records("new", state, &report),
+            [
+                "M2V-MATRIX time harness-new/create_state/device_first 800.000",
+                "M2V-MATRIX time harness-new/create_state/device_first_call 500.000",
+                "M2V-MATRIX time harness-new/create_state/device_first_commit_to_gpu_start 120.500",
+                "M2V-MATRIX time harness-new/create_state/first 900.000",
+                "M2V-MATRIX time harness-new/create_state/first_call 600.000",
+                "M2V-MATRIX time harness-new/create_state/first_commit_to_gpu_start 130.250",
+                "M2V-MATRIX time harness-new/create_state/first_one_thread 700.000",
+            ]
+        );
+        report.first_to_gpu_us = Some(-2.0);
+        let records = first_records("new", state, &report);
+        assert!(!records
+            .iter()
+            .any(|line| line.contains("/first_commit_to_gpu_start ")));
+        assert!(records
+            .iter()
+            .any(|line| line.contains("/device_first_commit_to_gpu_start ")));
+        let buffer = CreateReport {
+            device_first_us: Some(40.0),
+            first_create_us: Some(30.0),
+            again_us: Some(20.0),
+            ..CreateReport::default()
+        };
+        assert_eq!(
+            first_records("new", create("create_4KiB"), &buffer),
+            [
+                "M2V-MATRIX time harness-new/create_4KiB/device_first 40.000",
+                "M2V-MATRIX time harness-new/create_4KiB/first_take 30.000",
+                "M2V-MATRIX time harness-new/create_4KiB/next_take 20.000",
+            ]
+        );
     }
 }

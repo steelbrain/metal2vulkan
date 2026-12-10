@@ -29,6 +29,7 @@ mod on_device {
     use crate::tests::draw::on_device::{descriptor, examples, library, pass, run, state};
     use crate::tests::draw::on_device::{floats, Buffers};
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::labels::Label;
     use crate::tests::layouts::{moves, Recording};
     use crate::texture::TextureObject;
     use crate::{
@@ -372,7 +373,7 @@ mod on_device {
         if examples().is_none() {
             return;
         }
-        each_device("imported aliases", |name, _, device| {
+        each_device(Label::ImportedAliases, |name, _, device| {
             let Some(reader) = reader(name, &device) else {
                 return;
             };
@@ -640,7 +641,7 @@ mod on_device {
             return;
         }
         let _recording = Recording::start();
-        each_device("own image moves", |name, _, device| {
+        each_device(Label::OwnImageMoves, |name, _, device| {
             let Some(reader) = reader(name, &device) else {
                 return;
             };

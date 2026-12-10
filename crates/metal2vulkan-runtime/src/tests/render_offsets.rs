@@ -1,4 +1,7 @@
-use super::{update_offset, DrawPlace, FieldValue, OffsetLayout, OffsetUse, FRAGMENT, VERTEX};
+use super::{
+    update_offset, BindingStride, DrawBinding, DrawPlace, FieldValue, OffsetLayout, OffsetUse,
+    FRAGMENT, VERTEX,
+};
 use crate::hazard::Access;
 
 #[test]
@@ -14,7 +17,11 @@ fn indexes_offset_uses_by_stage_and_slot() {
             (DrawPlace::Push(20), FRAGMENT, FieldValue::BufferBounds(3)),
             (DrawPlace::Push(28), VERTEX, FieldValue::Word(42)),
         ],
-        &[(7, 4), (1, 3)],
+        &[(7, 4), (1, 3)].map(|(binding, index)| DrawBinding {
+            binding,
+            index,
+            stride: BindingStride::Static(16),
+        }),
         &[(FRAGMENT, 3, Access::Read), (VERTEX, 4, Access::Write)],
     );
     assert!(matches!(layout.uses(VERTEX, 4), [OffsetUse::Vertex(0)]));
@@ -56,6 +63,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, library, pass, run, state, target, Buffers,
     };
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, CommandBuffer, ComputePipelineDescriptor, Device, DispatchType,
         Error, IndexBuffer, IndexClass, MemoryClass, Refusal, TextureDescriptor, TexturePlace,
@@ -141,7 +149,7 @@ mod on_device {
         ) else {
             return;
         };
-        each_device_in_both_forms("draw_offsets", |name, _, device| {
+        each_device_in_both_forms(Label::DrawOffsets, |name, _, device| {
             let exercise = || -> Result<(), Box<dyn std::error::Error>> {
                 let format = PixelFormat::RGBA8Unorm;
                 let mut desc = descriptor(&examples, "colored_fragment", format);

@@ -208,6 +208,7 @@ mod on_device {
     use crate::counters::{OverCause, OverCopyKind};
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, CommandQueue, Device, IndexClass, MemoryClass, PixelFormat, Texture,
@@ -349,7 +350,7 @@ mod on_device {
 
     #[test]
     fn every_device_counts_each_textures_copies_under_its_cause() {
-        each_device("over causes", |name, _, device| {
+        each_device(Label::OverCauses, |name, _, device| {
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let pitch = ROW.next_multiple_of(answer);

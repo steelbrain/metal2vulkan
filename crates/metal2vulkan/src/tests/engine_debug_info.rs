@@ -8,15 +8,37 @@
 //! up to metadata numbering, the same compiler's output without them. Both spellings compile to
 //! the same words on every committed profile, and so do the linked-function fixtures with line
 //! tables added to their modules. `llvm-as` assembles them; a missing tool skips visibly.
+//!
+//! Full debug info (`xcrun metal -g`) also describes the source's types and locals: each local
+//! gets a call to a debug marker, `llvm.dbg.declare` for one kept in memory and `llvm.dbg.value`
+//! for one kept in registers, whose operands are metadata, the first naming the local's value or
+//! address from the function's own metadata (`LocalAsMetadata`). Decode drops those calls, which
+//! execute nothing. The owned fixtures `debug_info/debug_locals` and `debug_info/debug_locals_g`
+//! (its source and the line that compiles it with `-g`) hold a kernel and a vertex and fragment
+//! pair, each with a local array kept in memory; the `-g` module gives the same stage modules,
+//! word for word, as the module without debug info, as Apple's compiler wrote it (the committed
+//! `.air`, whose calls the decoded bodies no longer hold) and as `llvm-as` writes its text (the
+//! `.ll`, whose markers LLVM's reader turns into debug records).
 
+use std::path::PathBuf;
+
+use crate::air::ir::{Callee, InstKind};
 use crate::budget::SPIRV_WORDS;
-use crate::library::FunctionConstantValues;
+use crate::device::Device;
+use crate::library::{FunctionConstantValues, Library};
 use crate::lower::select::LowerInputs;
+use crate::metal::PixelFormat;
 use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, meter, AssembleError, Scratch,
+    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, meter, AssembleError,
+    Scratch,
 };
-use crate::spirv::testing::committed_profiles;
+use crate::pipeline::{
+    ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor,
+    RenderPipelineDescriptor, StageModule, StageSource,
+};
+use crate::spirv::testing::{committed_descriptions, committed_profiles};
+use crate::Budget;
 
 /// `kernel void fill(device float *out [[buffer(0)]], uint id [[thread_position_in_grid]])
 /// { out[id] = float(id) * 0.5f; }` compiled with `-gline-tables-only -frecord-sources`.
@@ -255,5 +277,139 @@ fn linked_visible_functions_with_line_tables_compile_to_the_same_words() {
             words(&caller, &functions),
             "{stem}"
         );
+    }
+}
+
+/// The owned fixtures of full debug info, under the fixtures directory.
+fn debug_info_dir() -> PathBuf {
+    fixtures_dir().join("debug_info")
+}
+
+/// The plain fixture's stem; the `-g` one is this with `_g`.
+const LOCALS: &str = "debug_locals";
+
+/// `debug_info/<stem>.<extension>` as text.
+fn debug_info_text(stem: &str, extension: &str) -> String {
+    let path = debug_info_dir().join(format!("{stem}.{extension}"));
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The `-g` fixture's source is the plain one's followed by the line that compiles it with `-g`,
+/// so the two modules are one program.
+#[test]
+fn the_debug_fixture_is_the_plain_source_compiled_with_g() {
+    assert_eq!(
+        debug_info_text(&format!("{LOCALS}_g"), "metal"),
+        debug_info_text(LOCALS, "metal") + "// metal-debug-info: full\n"
+    );
+}
+
+/// The plain and the `-g` module in each spelling at hand: Apple's bitcode, committed (`.air`),
+/// and `llvm-as` of the review text (`.ll`), skipped visibly without the tool.
+fn locals_spellings() -> Vec<(&'static str, Vec<u8>, Vec<u8>)> {
+    let read = |stem: &str| {
+        let path = debug_info_dir().join(format!("{stem}.air"));
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let debug = format!("{LOCALS}_g");
+    let mut out = vec![("xcrun metal", read(LOCALS), read(&debug))];
+    let assembled = |stem: &str| llvm_assemble(&debug_info_dir().join(format!("{stem}.ll")));
+    match (assembled(LOCALS), assembled(&debug)) {
+        (Ok(plain), Ok(debug)) => out.push(("llvm-as", plain, debug)),
+        (Err(AssembleError::Missing(why)), _) | (_, Err(AssembleError::Missing(why))) => {
+            eprintln!("SKIPPED llvm-as: {why}")
+        }
+        (Err(e), _) | (_, Err(e)) => panic!("llvm-as rejected a debug_info fixture: {e:?}"),
+    }
+    out
+}
+
+/// The `-g` text carries the markers the test is about: Apple's typed text the calls of both
+/// debug markers, and `llvm-dis`'s text the debug records LLVM's reader made of them.
+#[test]
+fn the_debug_fixture_carries_both_debug_markers() {
+    let debug = format!("{LOCALS}_g");
+    let typed = debug_info_text(&debug, "air.ll");
+    for call in ["call void @llvm.dbg.declare(", "call void @llvm.dbg.value("] {
+        assert!(typed.contains(call), "{debug}.air.ll has no {call}");
+    }
+    let records = debug_info_text(&debug, "ll");
+    for record in ["#dbg_declare(", "#dbg_value("] {
+        assert!(records.contains(record), "{debug}.ll has no {record}");
+    }
+    let plain = debug_info_text(LOCALS, "air.ll") + &debug_info_text(LOCALS, "ll");
+    for debug in ["llvm.dbg", "#dbg_", "!DI"] {
+        assert!(!plain.contains(debug), "{LOCALS} carries {debug}");
+    }
+}
+
+/// Apple's `-g` bitcode declares both debug markers, and no decoded body calls either: decode
+/// dropped every call.
+#[test]
+fn decode_drops_every_debug_marker_call() {
+    let (_, _, debug) = locals_spellings().swap_remove(0);
+    let decoded = crate::air::decode(&debug, &mut meter()).expect("decode");
+    let module = &decoded.module;
+    let parts = module.parts();
+    let markers: Vec<_> = parts
+        .funcs
+        .iter()
+        .filter(|(_, f)| {
+            let name = module.symbols().get(f.name).unwrap_or_default();
+            name == b"llvm.dbg.declare" || name == b"llvm.dbg.value"
+        })
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(markers.len(), 2, "the module declares both markers");
+    for (_, f) in parts.funcs.iter() {
+        let Some(body) = &f.body else { continue };
+        for inst in body.insts.values() {
+            if let InstKind::Call(call) = &inst.kind {
+                if let Callee::Direct(f) | Callee::UnknownIntrinsic(f) = call.callee {
+                    assert!(!markers.contains(&f), "a call to a debug marker was kept");
+                }
+            }
+        }
+    }
+}
+
+/// The stage modules of `dbg_gather`'s compute pipeline and of the render pipeline of
+/// `dbg_corner` and `dbg_tint` over one `RGBA8Unorm` attachment, on `dev`.
+fn locals_stages(bitcode: &[u8], dev: &Device) -> Vec<StageModule> {
+    let b = Budget::default();
+    let lib = Library::from_air(bitcode).expect("library");
+    let function = |name: &str| FunctionDescriptor::new(lib.function(name).expect(name));
+    let kernel = ComputePipelineDescriptor::new(StageSource::Function(function("dbg_gather")));
+    let mut render = RenderPipelineDescriptor::new(StageSource::Function(function("dbg_corner")));
+    render.fragment = Some(StageSource::Function(function("dbg_tint")));
+    render.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+    let mut stages = vec![
+        dev.compile_compute_pipeline(&kernel, &b)
+            .expect("kernel")
+            .stage,
+    ];
+    stages.extend(
+        dev.compile_render_pipeline(&render, &b)
+            .expect("render")
+            .stages,
+    );
+    stages
+}
+
+/// The kernel and the render pair compiled from the `-g` module give, on every committed profile
+/// and in each spelling, the stage modules of the plain module: the same SPIR-V word for word,
+/// entry points, specialization constants and notes.
+#[test]
+fn a_module_with_full_debug_info_compiles_to_the_same_stage_modules() {
+    let descriptions = committed_descriptions().expect("profiles");
+    assert!(!descriptions.is_empty());
+    for (what, plain, debug) in locals_spellings() {
+        assert_ne!(plain, debug, "{what}: the debug info reaches the bitcode");
+        for (stem, desc) in descriptions {
+            let dev = Device::from_queries(desc.clone()).unwrap_or_else(|e| panic!("{stem}: {e}"));
+            let plain = locals_stages(&plain, &dev);
+            assert_eq!(plain.len(), 3, "{what} on {stem}");
+            assert_eq!(locals_stages(&debug, &dev), plain, "{what} on {stem}");
+        }
     }
 }

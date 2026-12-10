@@ -2021,6 +2021,20 @@ pub enum RenderStep {
         stride: u64,
         index: u32,
     },
+    /// `setVertexBuffers:offsets:attributeStrides:withRange:`: each buffer with its offset and its
+    /// stride, from `first`; a binding no dynamic layout reads takes `MTLAttributeStrideStatic`,
+    /// as the header asks.
+    VertexBuffersWithStrides {
+        buffers: Vec<(Handle, u64, u64)>,
+        first: u32,
+    },
+    /// `setVertexBufferOffset:attributeStride:atIndex:`: a new offset and a new stride for the
+    /// buffer already bound at `index`.
+    VertexBufferOffsetWithStride {
+        offset: u64,
+        stride: u64,
+        index: u32,
+    },
 }
 
 impl RenderStep {
@@ -2132,6 +2146,10 @@ impl RenderStep {
             RenderStep::DrawIndexedPatches { .. } => "drawIndexedPatches",
             RenderStep::VertexBufferWithStride { .. } => "setVertexBufferAttributeStride",
             RenderStep::VertexBytesWithStride { .. } => "setVertexBytesAttributeStride",
+            RenderStep::VertexBuffersWithStrides { .. } => "setVertexBuffersAttributeStrides",
+            RenderStep::VertexBufferOffsetWithStride { .. } => {
+                "setVertexBufferOffsetAttributeStride"
+            }
         }
     }
 
@@ -2471,6 +2489,23 @@ impl RenderStep {
                 index,
             } => {
                 bytes.extend(inline);
+                bytes.extend(stride.to_le_bytes());
+                bytes.extend(index.to_le_bytes());
+            }
+            RenderStep::VertexBuffersWithStrides { buffers, first } => {
+                bytes.extend((buffers.len() as u32).to_le_bytes());
+                for (_, offset, stride) in buffers {
+                    bytes.extend(offset.to_le_bytes());
+                    bytes.extend(stride.to_le_bytes());
+                }
+                bytes.extend(first.to_le_bytes());
+            }
+            RenderStep::VertexBufferOffsetWithStride {
+                offset,
+                stride,
+                index,
+            } => {
+                bytes.extend(offset.to_le_bytes());
                 bytes.extend(stride.to_le_bytes());
                 bytes.extend(index.to_le_bytes());
             }
@@ -3355,7 +3390,18 @@ mod tests {
                 stride: 4,
                 index: 0,
             },
-            RenderStep::VertexBytesWithStride { .. } => return None,
+            RenderStep::VertexBytesWithStride { .. } => RenderStep::VertexBuffersWithStrides {
+                buffers: vec![(handle(), 0, 4)],
+                first: 0,
+            },
+            RenderStep::VertexBuffersWithStrides { .. } => {
+                RenderStep::VertexBufferOffsetWithStride {
+                    offset: 0,
+                    stride: 4,
+                    index: 0,
+                }
+            }
+            RenderStep::VertexBufferOffsetWithStride { .. } => return None,
         })
     }
 

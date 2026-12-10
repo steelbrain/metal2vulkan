@@ -3398,6 +3398,7 @@ fn stage_interface(
         reads_unbound_resources: unbound.reads,
         writes_unbound_resources: unbound.writes,
         unbound_storage_textures: unbound.storage_textures,
+        reaches_unbound_handles: unbound.handles,
         numbered_samplers,
         own_pixel_textures,
         in_place_colors: (plan.families.fragment.in_place_colors.keys().copied()).collect(),

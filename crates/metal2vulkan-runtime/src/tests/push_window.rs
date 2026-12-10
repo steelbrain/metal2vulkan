@@ -29,6 +29,7 @@
 mod on_device {
     use crate::pipeline::{FieldValue, Place};
     use crate::tests::command::on_device::{each_device_with, finished, push_window_128, Options};
+    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DeviceOptions, DispatchType, FunctionDescriptor, Library,
         MemoryClass, StageSource,
@@ -128,9 +129,9 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
             eprintln!("SKIPPED: {why}");
             return;
         }
-        let arms: [(&str, Options); 2] = [
-            ("push_window", DeviceOptions::default),
-            ("push_window_128", push_window_128),
+        let arms: [(Label, Options); 2] = [
+            (Label::PushWindow, DeviceOptions::default),
+            (Label::PushWindow128, push_window_128),
         ];
         for (test, options) in arms {
             each_device_with(test, options, |name, _, device| {
@@ -154,9 +155,9 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
             eprintln!("SKIPPED: {why}");
             return;
         }
-        let arms: [(&str, Options); 2] = [
-            ("push_window_rebound", DeviceOptions::default),
-            ("push_window_128_rebound", push_window_128),
+        let arms: [(Label, Options); 2] = [
+            (Label::PushWindowRebound, DeviceOptions::default),
+            (Label::PushWindow128Rebound, push_window_128),
         ];
         for (test, options) in arms {
             each_device_with(test, options, |name, _, device| {

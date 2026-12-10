@@ -262,7 +262,7 @@ fn emulating(stem: &str) -> DeviceProfile {
 /// vote, arithmetic, ballot, shuffle, relative shuffle and quad operations (the shape of a
 /// software rasterizer's subgroups): its vertex and fragment functions take the
 /// `PartialFragment` tier, its kernels emulate their simdgroups.
-fn narrow_graphics() -> DeviceProfile {
+pub(super) fn narrow_graphics() -> DeviceProfile {
     use crate::vk::{ShaderStageFlags as S, SubgroupFeatureFlags as O};
     let mut desc = crate::pipeline::testing::description("runtime-floor").expect("description");
     desc.subgroup.size = 4;

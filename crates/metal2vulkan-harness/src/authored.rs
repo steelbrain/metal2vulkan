@@ -312,16 +312,55 @@ pub struct Own {
 /// names it as not compared there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnRow {
-    /// Idle memory freed at its idle age, alone: Shared blocks of [`MemoryClass::block_len`]
-    /// bytes, each in an allocation of its own, given back far enough apart that no free waits
-    /// for another, each freed within 25 ms of its idle age (10% of it), as the runtime counts
-    /// each free's idle time at its start. A free that began later fails the row.
+    /// Idle memory freed once the device is quiet: four Shared blocks of
+    /// [`MemoryClass::block_len`] bytes, each in an allocation of its own, given back at once
+    /// after the row's last take, with no commit and no take after it. The runtime frees
+    /// everything idle, each class's reserve included, once the device has had nothing in flight
+    /// and no event for a second; the row reads its idle bytes every millisecond, and the first
+    /// free is to begin within 25 ms past that second after the last take, and none before it,
+    /// and every free is to be the quiet second's. Its counts ([`OwnReport::metrics`]) are the
+    /// frees, `frees`, those passed over, `passed_over_frees`, and those of the quiet second,
+    /// `quiet_frees`.
     ///
     /// [`MemoryClass::block_len`]: metal2vulkan_runtime::MemoryClass::block_len
+    /// [`OwnReport::metrics`]: crate::run::OwnReport::metrics
     IdleFrees,
-    /// [`IdleFrees`](Self::IdleFrees) while command buffers are committed every 2 ms, the
-    /// second block given back once the first's free ended.
+    /// Idle memory passed over while the program runs: two Shared blocks as
+    /// [`IdleFrees`](Self::IdleFrees)', the first given back 500 ms into a command buffer
+    /// committed every 2 ms throughout, so the device is never quiet, and the second once the
+    /// first's free ended. The runtime frees an idle allocation once 250 ms and 1,024 of the
+    /// device's events (its takes, its copies' spans of staging and its commits) have passed
+    /// since it went idle; the row reads its Shared idle bytes after each commit, and each free
+    /// is to begin from the 1,023rd to the 1,036th commit after the read that found its
+    /// allocation idle, and to be passed over. Its counts are
+    /// [`IdleFrees`](Self::IdleFrees)'.
     IdleFreesUnderCommits,
+    /// Long lengths taken again at a slow program's pace: each frame takes two `Private` blocks of
+    /// 18 MiB and 192 KiB and of 40 MiB, fills them, makes a 2,304 by 2,304 `RGBA8Unorm` `Private`
+    /// texture, commits, waits, and releases all three, each longer than the 16 MiB unit so each
+    /// lies in an allocation of its own length. Ten frames are 300 ms apart, past the idle age,
+    /// with nothing in flight between them; three more each commit after their release a command
+    /// buffer that waits at an event the row signals 1.2 s later, past the quiet second. A few of
+    /// the device's events a frame never reach the runtime's 1,024, and work in flight keeps the
+    /// device from quiet, so each length is made once and nothing is freed. Its counts are the long
+    /// `Private` allocations made (`makes`, of `Metrics::private_makes_by_len`), the idle
+    /// allocations freed (`frees`) and the `Private` allocations made again within a second of a
+    /// free (`remade`); the matrix holds them at 3, 0 and 0 on every card.
+    SlowReuse,
+    /// An idle device's way back to no Private memory: 160 2D `RGBA8Unorm` textures of Metal's
+    /// default descriptor at indices, of sides 64 to 2,048 texels and every fortieth longer than
+    /// a block, and 65 `Private` blocks, 64 KiB to 4 MiB and one a byte longer than a unit, all
+    /// released at once with no call after; then the device's Private allocations, idle and
+    /// reserve bytes and texture blocks held, read every millisecond, are to come to none, as
+    /// the quiet second frees everything idle, the class's reserve included, within a minute, or
+    /// the row fails: the minute guards against a device that never comes back and is no bound
+    /// on how soon. Its time, `took`, is from the last release to the read that found them back, in
+    /// microseconds; its count, `most_bytes`, the Private allocations' bytes before the release,
+    /// read once the block-maker thread made the class's reserve after the takes, so it does not
+    /// follow how far that thread had got when the last take returned. The matrix holds
+    /// `most_bytes` to at most 535,625,728 bytes on every card and to within one 16 MiB unit of
+    /// the card's base either way; `took` is recorded and judged by nothing.
+    ReturnsToFixed,
     /// What live exports cost a submission: one small command buffer submitted on the
     /// presenting queue and waited for, with no export and with 64 live (the consumer's cap of
     /// surface caches), in rounds that take turns; the medians of each kind, in microseconds,
@@ -355,7 +394,7 @@ pub enum OwnRow {
     /// each of B's to end after its signaller, or the row fails.
     TwoQueues,
     /// The kinds a long-running VM makes and releases all day, made and released together in each
-    /// of 200 iterations: a host memory import with a buffer over it, an exported block with a
+    /// iteration, 1,200 or more: a host memory import with a buffer over it, an exported block with a
     /// buffer over it, a video surface of each decoder route the device exports (a dma-buf at the
     /// VA-API layout, the host's opaque handle at NVIDIA's), as the replay player's video
     /// surfaces are made, with a view of each plane at an index, its buffer and plane 0 kept past
@@ -366,12 +405,17 @@ pub enum OwnRow {
     /// into, then reads through a texture after a memory barrier, a Private one (an attachment
     /// view, and a shadow on a device without the attachment feedback loop) and one over a Shared
     /// buffer (a shadow where the device's linear image takes it in place, an image of no feedback
-    /// usage). Its gauges ([`OwnReport::gauges`]) are read settled after the 100th and the 200th
-    /// iterations, and after its device drops.
+    /// usage). Its gauges ([`OwnReport::gauges`]) are read settled and quiet, the device's idle
+    /// memory freed, after the 100th and the 200th iterations; settled with no quiet wait at two
+    /// busy reads, the first after the first iteration past 1,280 of the device's events since the
+    /// quiet read after the 200th (its 1,024 idle events and a margin of 256), the second as many
+    /// iterations past it or after the 1,200th, the later, the pool's allocations in use and the
+    /// ring's blocks among them and its allocations left out; and after its device drops.
     ///
     /// [`OwnReport::gauges`]: crate::run::OwnReport::gauges
     ChurnAllDay,
-    /// The other kinds a program makes, made and released together in each of 200 iterations: a
+    /// The other kinds a program makes, made and released together in each iteration, as
+    /// [`ChurnAllDay`](Self::ChurnAllDay)'s are: a
     /// compute pipeline state of one of 40 contents in turn, more than the device keeps stage
     /// entries for; a pass that draws under a `Counting` visibility mode into a target of 4
     /// samples and resolves it into a texture over a Shared buffer (a resolve image, where the
@@ -386,7 +430,7 @@ pub enum OwnRow {
 }
 
 /// The rows of one runtime's own.
-pub const OWN_ROWS: [Own; 7] = [
+pub const OWN_ROWS: [Own; 9] = [
     Own {
         name: "idle_frees",
         row: OwnRow::IdleFrees,
@@ -394,6 +438,14 @@ pub const OWN_ROWS: [Own; 7] = [
     Own {
         name: "idle_frees_under_commits",
         row: OwnRow::IdleFreesUnderCommits,
+    },
+    Own {
+        name: "slow_reuse",
+        row: OwnRow::SlowReuse,
+    },
+    Own {
+        name: "returns_to_fixed",
+        row: OwnRow::ReturnsToFixed,
     },
     Own {
         name: "export_submit_cost",

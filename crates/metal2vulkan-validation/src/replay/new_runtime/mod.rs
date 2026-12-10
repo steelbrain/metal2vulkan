@@ -1100,6 +1100,7 @@ fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
         ("lod_clamp_variants", gauges.lod_clamp_variants),
         ("spilled_bytes", gauges.spilled_bytes),
         ("managed_spilled_bytes", gauges.managed_spilled_bytes),
+        ("host_bytes", gauges.host_bytes),
         ("shared_allocation_bytes", gauges.shared_allocation_bytes),
         ("private_allocation_bytes", gauges.private_allocation_bytes),
         ("shared_idle_bytes", gauges.shared_idle_bytes),
@@ -1366,13 +1367,17 @@ impl NewRuntime {
     }
 
     /// How a Managed buffer of `call` plays: as a Shared buffer for a one-copy stream, the
-    /// runtime's Managed buffer for a two-copy one; refused where the player was not told.
+    /// runtime's Managed buffer for a two-copy one; refused where neither the stream's
+    /// `m2v.deviceIdentity` record nor `--managed` told the player, the refusal saying which
+    /// `--managed` form a recording device of each kind takes.
     fn managed_form(&mut self, call: &Call) -> Result<ManagedCopies, PlayError> {
         let copies = self.managed.ok_or_else(|| {
             refuse(
                 call,
-                "a Managed buffer, and the stream's Managed form (one copy or two: the \
-                 recording device's hasUnifiedMemory) was not given",
+                "a Managed buffer, and the stream has no m2v.deviceIdentity record to say how \
+                 the recording device kept one: play it with --managed one-copy where that \
+                 device had unified memory (hasUnifiedMemory), --managed two-copy where it had \
+                 not",
             )
         })?;
         self.managed_buffers += 1;
@@ -3480,6 +3485,7 @@ impl Backend for NewRuntime {
             ("buffer_sets_held", metrics.buffer_sets_held),
             ("segment_end_barriers", metrics.segment_end_barriers),
             ("upload_barriers", metrics.upload_barriers),
+            ("submit_barriers", metrics.submit_barriers),
             ("other_barriers", metrics.other_barriers),
             ("bytes_copied", metrics.bytes_copied),
             ("heap_moves", metrics.heap_moves),
@@ -3495,7 +3501,26 @@ impl Backend for NewRuntime {
             ("over_copy_bytes_imported", metrics.over_copy_bytes_imported),
             ("over_copy_bytes_private", metrics.over_copy_bytes_private),
             ("over_copy_bytes_shared", metrics.over_copy_bytes_shared),
+            ("managed_over_releases", metrics.managed_over_releases),
+            (
+                "managed_over_release_copies",
+                metrics.managed_over_release_copies,
+            ),
             ("rendering_interrupts", metrics.rendering_interrupts),
+            (
+                "renderings_before_first_draw",
+                metrics.renderings_before_first_draw,
+            ),
+            ("renderings_not_begun", metrics.renderings_not_begun),
+            ("repeated_state_sets", metrics.repeated_state_sets),
+            (
+                "over_copies_before_clears",
+                metrics.over_copies_before_clears,
+            ),
+            (
+                "over_copy_bytes_before_clears",
+                metrics.over_copy_bytes_before_clears,
+            ),
             ("over_copies_host_memory", metrics.over_copies_host_memory),
             (
                 "over_copy_bytes_host_memory",

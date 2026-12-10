@@ -60,6 +60,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, run, state, Buffers,
     };
+    use crate::tests::labels::Label;
     use crate::texture::{Backing, SurfaceImage, TextureObject};
     use crate::{
         BufferLayout, ColorAttachmentDescriptor, CommandQueue, Device, Error, FunctionDescriptor,
@@ -255,7 +256,7 @@ mod on_device {
         let Some(library) = examples() else {
             return;
         };
-        each_device("d3d11_reads", |name, _, device| {
+        each_device(Label::D3d11Reads, |name, _, device| {
             let looped = device.core().feedback_loop;
             // An index for each case's view: a plane in each form.
             (device.grant_indices(IndexClass::Texture, 4096, 4))
@@ -424,7 +425,7 @@ mod on_device {
         let Some(library) = examples() else {
             return;
         };
-        each_device("d3d11_copy_split", |name, _, device| {
+        each_device(Label::D3d11CopySplit, |name, _, device| {
             let plane = &PLANES[0];
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -536,7 +537,7 @@ mod on_device {
         let Some(library) = examples() else {
             return;
         };
-        each_device("d3d11_rendered_since", |name, _, device| {
+        each_device(Label::D3d11RenderedSince, |name, _, device| {
             let looped = device.core().feedback_loop;
             let plane = &PLANES[0];
             (device.grant_indices(IndexClass::Texture, 4096, 2))
@@ -704,7 +705,7 @@ mod on_device {
         let Some(library) = examples() else {
             return;
         };
-        each_device("d3d11_partial_reads", |name, _, device| {
+        each_device(Label::D3d11PartialReads, |name, _, device| {
             let plane = &PLANES[0];
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -813,7 +814,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("opt_vertex"));
         d.fragment = Some(function("opt_read_tinted"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(plane.view));
-        each_device("d3d11_tail_own_pixel", |name, _, device| {
+        each_device(Label::D3d11TailOwnPixel, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut buffers = Buffers::new(&device);

@@ -157,6 +157,7 @@ impl Printer<'_> {
                     self.out.push('}');
                 }
                 Md::Debug => self.out.push_str("debug"),
+                Md::Local => self.out.push_str("local"),
             }
             self.out.push('\n');
         }

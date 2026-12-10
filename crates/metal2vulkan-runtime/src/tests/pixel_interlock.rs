@@ -16,6 +16,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, run, target, Buffers, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::{Error, FunctionDescriptor, PixelFormat, PrimitiveType, StageSource, TextureUsage};
     use metal2vulkan::device::VkFeature;
     use metal2vulkan::error::Feature;
@@ -35,7 +36,7 @@ mod on_device {
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
             groups.function("rog_buffer").expect("the function"),
         )));
-        each_device("pixel_interlock", |name, _, device| {
+        each_device(Label::PixelInterlock, |name, _, device| {
             // The translator's profile has the feature only where device creation enabled its
             // extension.
             let listed = (device.extensions().iter())

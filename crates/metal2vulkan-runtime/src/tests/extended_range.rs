@@ -40,6 +40,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
         HeapRange, HostBytes, IndexClass, Library, MemoryClass, PixelFormat, Region, Resource,
@@ -255,7 +256,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("extended-range kernels", |name, _, device| {
+        each_device(Label::ExtendedRangeKernels, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))
@@ -407,7 +408,7 @@ mod on_device {
         let Some(library) = library_at(&fixtures_dir().join("examples/heap_samples.ll")) else {
             return;
         };
-        each_device("extended-range argument buffer", |name, _, device| {
+        each_device(Label::ExtendedRangeArgumentBuffer, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))
@@ -518,7 +519,7 @@ mod on_device {
         let Some(library) = library_at(&fixtures_dir().join("examples/heap_samples.ll")) else {
             return;
         };
-        each_device("two-plane handle edge", |name, _, device| {
+        each_device(Label::TwoPlaneHandleEdge, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))
@@ -669,7 +670,7 @@ mod on_device {
         let Some(heap) = library_at(&fixtures_dir().join("examples/heap_samples.ll")) else {
             return;
         };
-        each_device("two-plane kernels", |name, _, device| {
+        each_device(Label::TwoPlaneKernels, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 5))
@@ -980,7 +981,7 @@ mod on_device {
         const SIDE: u32 = 8;
         let outputs = outputs();
         let clear = [0.25, -0.25, 1.175_490_196_078_431_4, 0.75];
-        each_device("extended-range targets", |name, _, device| {
+        each_device(Label::ExtendedRangeTargets, |name, _, device| {
             for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR] {
                 let unit = match format {
                     PixelFormat::BGR10XR => 4,

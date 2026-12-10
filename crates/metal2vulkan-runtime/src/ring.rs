@@ -26,13 +26,15 @@
 //! meet it then wait for it. The runtime never reads the ring back.
 //!
 //! The idle rule ([`Ring::due`]) frees a block past the first on the block-maker thread once every
-//! chunk of it has been free for the idle age (`crate::memory::IDLE_AGE_NANOS`, 250 ms), where the
-//! ring, at its fewest free chunks since the block fell idle, kept more than a block's chunks free
-//! without it, so neither a take in that time nor the next would have asked for a block. The first
-//! block is kept for the device's life, and so is a block that holds a chunk kept for it (below).
-//! So the blocks a burst made go once the takes fall back, down to what the takes since need and
-//! a block's chunks ahead of them; an idle ring keeps its first block and the one ahead of it, and
-//! a ring in steady use frees no block it would make again.
+//! chunk of it has been free for the runtime's idle age and idle events since
+//! (`crate::memory::idle_due`), where the ring, at its fewest free chunks since the block fell
+//! idle, kept more than a block's chunks free without it, so neither a take in that time nor the
+//! next would have asked for a block. The first block is kept for the device's life, and so is a
+//! block that holds a chunk kept for it (below). So the blocks a burst made go once the takes fall
+//! back, down to what the takes since need and a block's chunks ahead of them; a ring in steady
+//! use frees no block it would make again. Once the device is quiet (`crate::memory::QUIET_NANOS`)
+//! every idle block past the first goes, and the ring keeps its first block alone until its next
+//! take asks for the next.
 //!
 //! One chunk, taken at the first ask and kept for the device's life, is the nil buffer
 //! ([`Ring::nil`]): 64 KiB of zeros, at a multiple of 16 like every chunk, so it meets any buffer
@@ -58,7 +60,7 @@ use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::fault::RangeKind;
 use crate::floor;
-use crate::memory::{self, Internal, Mapping};
+use crate::memory::{self, Due, Internal, Mapping, Pass, Stamp, Wake};
 use ash::vk;
 use std::ptr::NonNull;
 use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
@@ -141,7 +143,7 @@ struct RingBlock {
 /// A block's idle time ([`RingBlock::idle`]).
 #[derive(Clone, Copy)]
 struct Idle {
-    since: u64,
+    since: Stamp,
     low: usize,
 }
 
@@ -232,6 +234,7 @@ impl Ring {
         self.changed.notify_all();
         let (block, address, host) = made?;
         let chunk = state.add(block, address, host, self.chunk_align);
+        core.counters.rise(Gauge::RingBlocks);
         state.taken();
         Ok(chunk)
     }
@@ -246,7 +249,8 @@ impl Ring {
         self.changed.notify_all();
         let (block, address, host) = made?;
         let first = state.add(block, address, host, self.chunk_align);
-        state.give(vec![first], crate::host_time());
+        core.counters.rise(Gauge::RingBlocks);
+        state.give(vec![first], core.pool.stamp());
         Ok(())
     }
 
@@ -312,7 +316,7 @@ impl Ring {
     /// Takes back a retired command buffer's chunks. Where a block past the first has every chunk
     /// free then, the block-maker thread is woken to weigh it ([`due`](Self::due)).
     fn give_back(&self, core: &Core, chunks: Vec<Chunk>) {
-        let now = crate::host_time();
+        let now = core.pool.stamp();
         let mut state = lock(&self.state);
         let idle = state.give(chunks, now);
         if state.next != Next::Unasked {
@@ -324,30 +328,39 @@ impl Ring {
         }
     }
 
-    /// On the block-maker thread, the idle rule (the module docs): the last block past the first
-    /// whose chunks have all been free for the idle age ([`memory::IDLE_AGE_NANOS`]) at `now`,
-    /// where the ring at its fewest free chunks since kept more than a block's chunks free without
-    /// it, taken out of the ring to free; else the host time when one such block will be due where
-    /// nothing changes (`Err`). `None` where no block past the first meets it, or a block is being
-    /// made. A block that does not meet it now meets it in this idle time no more: the ring's
-    /// fewest free chunks since only fall.
-    pub(crate) fn due(&self, now: u64) -> Option<Result<memory::Loose, u64>> {
+    /// On the idle rule's pass `pass` (the module docs): the last block past the first whose
+    /// chunks have all been free since a time the pass finds due ([`memory::idle_due`]), whatever
+    /// that time for a call short of memory, where the ring at its fewest free chunks since kept
+    /// more than a block's chunks free without it, taken out of the ring to free; once the device
+    /// is quiet, the last idle block past the first, however few chunks the ring kept free. Else
+    /// when one such block will be due where nothing changes (`Err`). `None` where no block past
+    /// the first meets it, or a block is being made. A block that does not meet the fewest free
+    /// chunks now meets it in this idle time no more: the ring's fewest free chunks since only
+    /// fall.
+    pub(crate) fn due(&self, pass: Pass) -> Option<Result<memory::Loose, Wake>> {
         let mut state = lock(&self.state);
         if state.next != Next::Unasked {
             return None;
         }
-        let mut wake: Option<u64> = None;
+        let mut wake = None;
         let mut gone = None;
         for (index, block) in state.blocks.iter().enumerate().skip(1).rev() {
-            let Some(idle) = block.idle.filter(|idle| idle.low > block.chunks + SPARE) else {
+            let Some(idle) = block.idle else {
                 continue;
             };
-            match memory::idle_due(idle.since, now) {
-                None => {
+            if pass != Pass::Quiet && idle.low <= block.chunks + SPARE {
+                continue;
+            }
+            let due = match pass {
+                Pass::At(now) => memory::idle_due(idle.since, now),
+                Pass::Short | Pass::Quiet => Due::Now,
+            };
+            match due {
+                Due::Now => {
                     gone = Some(index);
                     break;
                 }
-                Some(at) => wake = Some(wake.map_or(at, |wake| wake.min(at))),
+                due => wake = Some(Wake::of(due).min(wake.unwrap_or_default())),
             }
         }
         match gone {
@@ -462,7 +475,7 @@ impl State {
     /// Takes back `chunks` at `now`, one give-back: each block that then has every chunk free is
     /// idle from `now`, with the chunks the ring has free once all are back. True where such a
     /// block is past the first.
-    fn give(&mut self, chunks: Vec<Chunk>, now: u64) -> bool {
+    fn give(&mut self, chunks: Vec<Chunk>, now: Stamp) -> bool {
         let mut idle = Vec::new();
         for chunk in chunks {
             let Some(index) = (self.blocks.iter()).position(|block| block.buffer == chunk.buffer)

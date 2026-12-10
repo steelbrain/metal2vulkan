@@ -25,6 +25,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, DispatchType, Error, FunctionDescriptor,
@@ -253,7 +254,7 @@ declare void @air.write_texture_2d.s.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32
         let Some(library) = library() else {
             return;
         };
-        each_device("read_write_tier", |name, _, device| {
+        each_device(Label::ReadWriteTier, |name, _, device| {
             assert_eq!(
                 device.read_write_texture_support(),
                 ReadWriteTextureTier::Tier2,
@@ -418,7 +419,7 @@ declare void @air.write_texture_2d.s.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32
         let Some(library) = library() else {
             return;
         };
-        each_device("read_write_beyond", |name, _, device| {
+        each_device(Label::ReadWriteBeyond, |name, _, device| {
             let function = library.function("rw_tier_f").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),

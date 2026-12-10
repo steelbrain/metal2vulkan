@@ -17,7 +17,8 @@
 #   lavapipe-image nextest [--write DIR]... [--env NAME=VALUE]... ARCHIVE FILTERS [ARG]...
 #       Run the tests of the nextest archive ARCHIVE that FILTERS holds (a filterset a line, as
 #       only_in.py prints them) in the image, with LP_NUM_THREADS=1, each --env and --write as for
-#       `run`, and nextest's ARGs.
+#       `run`, and nextest's ARGs. Each test binary runs under ./runner.py, so a test that nextest
+#       terminates at its slow-timeout prints every thread's stack, with its output, first.
 #   lavapipe-image replay [--env NAME=VALUE]... CONFORMANCE
 #       Run the conformance suite's replay leg (CONFORMANCE replay --cpu) in the image, with
 #       LP_NUM_THREADS=1 and each --env as for `run`.
@@ -307,7 +308,9 @@ nextest)
         done < <(needs_udmabuf test)
         filters=$kept
     fi
-    run --read "$archive" --read "$filters" --env LP_NUM_THREADS=1 ${options[@]+"${options[@]}"} -- bash -c '
+    run --read "$archive" --read "$filters" --env LP_NUM_THREADS=1 \
+        --env "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=python3 -I $here/runner.py" \
+        ${options[@]+"${options[@]}"} -- bash -c '
         archive=$1 filters=$2 root=$3
         shift 3
         sets=()

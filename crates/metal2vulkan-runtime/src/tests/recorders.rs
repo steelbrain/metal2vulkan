@@ -11,6 +11,7 @@ mod on_device {
     use crate::hazard::Access;
     use crate::record::{self, Recorder, IDLE_MAX, WARM};
     use crate::tests::command::on_device::each_device;
+    use crate::tests::labels::Label;
 
     /// A resource id each recorder marks, so its hazard table holds 4,096 marks.
     const ID: u32 = 4095;
@@ -41,7 +42,7 @@ mod on_device {
     /// records into the released ones too, and their give-back leaves the same split.
     #[test]
     fn a_burst_s_recorders_past_the_warm_ones_release_their_memory() {
-        each_device("recorders_burst", |name, _, device| {
+        each_device(Label::RecordersBurst, |name, _, device| {
             let core = device.core();
             core.pool.await_internals();
             let cold = IDLE_MAX - WARM;

@@ -14,6 +14,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::place_id;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
@@ -179,7 +180,7 @@ mod on_device {
             Err(error) => panic!("the heap level kernels: {error:?}"),
         };
         let mut wrong = Vec::new();
-        each_device("heap texture levels", |name, _, device| {
+        each_device(Label::HeapTextureLevels, |name, _, device| {
             let state = |kernel: &str| {
                 let function = library.function(kernel).expect("the kernel");
                 let descriptor = ComputePipelineDescriptor::new(StageSource::Function(

@@ -275,6 +275,8 @@ impl<'a> Verifier<'a> {
                 Md::Value(c) => self.p.consts.contains(*c),
                 Md::Node { ops, .. } => ops.iter().flatten().all(|&m| self.p.metadata.contains(m)),
                 Md::Debug => true,
+                // Only a function's own metadata holds one (see `Md::Local`).
+                Md::Local => false,
             };
             if !ok {
                 return Err(module_err(VerifyError::MalformedMetadata));

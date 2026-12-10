@@ -27,6 +27,7 @@ mod on_device {
     use crate::counters::OverCause;
     use crate::tests::command::on_device::each_device_in_both_forms;
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, Device, Error, IndexClass, MemoryClass, PixelFormat, Refusal, Texture,
@@ -156,7 +157,7 @@ mod on_device {
 
     #[test]
     fn every_device_makes_a_texture_over_a_buffer_in_the_form_it_answered() {
-        each_device_in_both_forms("copy cause", |name, _, device| {
+        each_device_in_both_forms(Label::CopyCause, |name, _, device| {
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 32)).expect("a grant");
             let mut index = first;

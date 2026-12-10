@@ -1,9 +1,12 @@
 # The runtime's user-space instructions per timed run that each frame and burst row
 # (results.WALL_ROWS) is held to by the instructions gate (results.STORED_INSTRUCTIONS): its own
 # threads' and the harness's thread's count (`own_per_run`, the threads a driver starts for itself
-# left out), the p50 over a row's timed runs. One count per row in the `all` column where every leg's count lies within 3%
-# of the others', else one per driver family (a GPU leg id's vendor). A count only ratchets down:
-# a landing that lowers it by more than 1% stores the lower one, and nothing raises it without a
-# ruling. A row with no count here is named and not gated until the counts of a matrix run are
-# stored.
-row                              all
+# left out), the p50 over a row's timed runs. Optimised-build counts only: the round's carried
+# release harness, as the matrix's harness items run it; a debug build's counts are no count here.
+# One count per card and row, the card a column of its PCI vendor:device (results.card_of), stored
+# for a row whose counts at one commit lie within 1% of each other on every card
+# (results.INSTRUCTIONS_BAND); a row they spread wider is named with its spread in
+# docs/VALIDATION.md and not gated. A count only ratchets down: a landing that lowers it by more
+# than 1% stores the lower one, at a named pin on the planner's word, and nothing raises it without
+# a ruling. A row or card with no count here is named and not gated.
+row

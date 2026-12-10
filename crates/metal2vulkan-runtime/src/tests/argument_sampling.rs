@@ -16,6 +16,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
         FunctionDescriptor, IndexClass, Library, MemoryClass, NumberedSampler, PixelFormat, Region,
@@ -174,7 +175,7 @@ mod on_device {
         let Some(library) = library("examples/heap_samples.ll") else {
             return;
         };
-        each_device("argument_sampling", |name, _, device| {
+        each_device(Label::ArgumentSampling, |name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1),
                 (IndexClass::Sampler, SLOT_SAMPLER),
@@ -264,11 +265,12 @@ mod on_device {
         use crate::tests::command::on_device::shared_event;
         use crate::tests::compute::on_device::step;
         use crate::tests::gpu_span::on_device::{dispatches_for, long, words, WORDS};
+        use crate::tests::labels::Label;
         use crate::HeapRange;
         let Some(library) = library("examples/heap_samples.ll") else {
             return;
         };
-        each_device("argument_sampling_released", |name, _, device| {
+        each_device(Label::ArgumentSamplingReleased, |name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1, 6),
                 (IndexClass::Sampler, SLOT_SAMPLER, 2),
@@ -455,7 +457,7 @@ mod on_device {
         let Some(library) = library("engine/sampler_table.ll") else {
             return;
         };
-        each_device("argument_sampling", |name, _, device| {
+        each_device(Label::ArgumentSamplingConstexprTable, |name, _, device| {
             let _grants = [(IndexClass::Texture, 1, 1), (IndexClass::Sampler, 1, 4)].map(
                 |(class, first, count)| {
                     (device.grant_indices(class, first, count))
@@ -546,7 +548,7 @@ mod on_device {
         let Some(library) = library("engine/tail_argument_samplers.ll") else {
             return;
         };
-        each_device("argument_sampling", |name, _, device| {
+        each_device(Label::ArgumentSamplingOwnSampler, |name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1),
                 (IndexClass::Sampler, SLOT_SAMPLER),
@@ -703,7 +705,7 @@ mod on_device {
         ];
         let uv = normalized_grid(WIDTH, HEIGHT);
         let count = uv.len();
-        each_device("argument_sampling", |name, _, device| {
+        each_device(Label::ArgumentSamplingAlike, |name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1, 1),
                 (IndexClass::Sampler, SLOT_SAMPLER, 4),

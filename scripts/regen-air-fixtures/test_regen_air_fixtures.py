@@ -36,8 +36,8 @@ NEW_RECORD = "metal: Fake metal version 2.0; macosx-sdk: 100.0 (100A1)"
 # One fake for every tool, reached through symlinks: the invoked name picks the tool, and a
 # VERSION file next to an LLVM tool's link gives its version. xcrun's bitcode is the source
 # text, and its typed text is that behind a `; typed` line, followed by the module's target triple
-# and toolchain metadata; either ends with a `; flags` line naming the language-standard, fast-math, and
-# deployment-target flags the compile received, if any.
+# and toolchain metadata; either ends with a `; flags` line naming the language-standard, fast-math,
+# debug-info, and deployment-target flags the compile received, if any.
 FAKE = r"""#!/bin/sh
 metal="${FAKE_METAL:-1.0}"; sdk="${FAKE_SDK:-99.0}"; build="${FAKE_SDK_BUILD:-99A1}"
 target="${FAKE_HOST_MACOS:-99.0}"
@@ -45,7 +45,8 @@ case "$(basename "$0")" in
   xcrun)
     [ "$1" = -sdk ] && shift 2
     case "$1" in
-      -f) echo "/fake/$2"; exit 0 ;;
+      -f) echo "$(dirname "$0")/../toolchain/usr/bin/$2"; exit 0 ;;
+      --show-sdk-path) echo /fake/sdk; exit 0 ;;
       --show-sdk-version) echo "$sdk"; exit 0 ;;
       --show-sdk-build-version) echo "$build"; exit 0 ;;
     esac
@@ -56,7 +57,7 @@ case "$(basename "$0")" in
         -o) out="$2"; shift ;;
         -S) typed=1 ;;
         -mmacosx-version-min=*) flags="$flags $1"; target="${1#*=}" ;;
-        -std=*|-fno-fast-math) flags="$flags $1" ;;
+        -std=*|-fno-fast-math|-g|-fdebug-compilation-dir=*|-fdebug-prefix-map=*) flags="$flags $1" ;;
         -*) ;;
         *) input="$1" ;;
       esac
@@ -111,6 +112,9 @@ class RegenAirFixturesTests(unittest.TestCase):
                 raise unittest.SkipTest(f"{utility} is not on PATH")
             (cls.bin / utility).symlink_to(found)
         (cls.bin / "xcrun").symlink_to(fake)
+        # The fake Metal toolchain's directory, which `xcrun -f` names a tool in.
+        cls.metal_toolchain = cls.tools / "toolchain"
+        (cls.metal_toolchain / "usr/bin").mkdir(parents=True)
         cls.newer = cls.llvm("newer", f"{NEWER}.1.2")
         cls.pinned = cls.llvm("pinned", f"{PIN}.1.8")
         cls.patch = cls.llvm("patch", f"{PIN}.1.9")
@@ -184,6 +188,7 @@ class RegenAirFixturesTests(unittest.TestCase):
             "// metal-std: macos-metal2.2\n// metal-fast-math: off\nkernel\n")
         (self.fixtures / "targeted.metal").write_text(
             "// metal-std: metal4.0\n// metal-macos-min: 26.2\nkernel\n")
+        (self.fixtures / "debug.metal").write_text("kernel\n// metal-debug-info: full\n")
         result = self.run_script([self.pinned])
         self.assertEqual(result.returncode, 0, result.stderr)
         files = self.committed()
@@ -193,7 +198,10 @@ class RegenAirFixturesTests(unittest.TestCase):
         for name, flags in (("kernel", pinned), ("legacy", " -std=macos-metal2.2" + pinned),
                             ("precise", " -fno-fast-math" + pinned),
                             ("both", " -std=macos-metal2.2 -fno-fast-math" + pinned),
-                            ("targeted", " -std=metal4.0 -mmacosx-version-min=26.2")):
+                            ("targeted", " -std=metal4.0 -mmacosx-version-min=26.2"),
+                            ("debug", " -g -fdebug-compilation-dir=. -fdebug-prefix-map="
+                             f"{self.metal_toolchain.resolve()}=/metal-toolchain "
+                             "-fdebug-prefix-map=/fake/sdk=/macosx-sdk" + pinned)):
             for suffix in (".ll", ".air.ll"):
                 with self.subTest(fixture=name + suffix):
                     self.assertEqual(files[name + suffix].splitlines()[-1], "; flags" + flags)
@@ -294,6 +302,16 @@ class RegenAirFixturesTests(unittest.TestCase):
                 result = self.run_script([self.pinned], *args)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("kernel.metal: metal-fast-math must be off, not on", result.stderr)
+                self.assertEqual(self.committed(), {})
+
+    def test_a_debug_info_value_other_than_full_is_refused(self):
+        (self.fixtures / "kernel.metal").write_text("// metal-debug-info: lines\nkernel\n")
+        for args in ((), ("--check",)):
+            with self.subTest(args=args):
+                result = self.run_script([self.pinned], *args)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("kernel.metal: metal-debug-info must be full, not lines",
+                              result.stderr)
                 self.assertEqual(self.committed(), {})
 
     def test_a_deployment_target_that_is_not_a_dotted_version_is_refused(self):

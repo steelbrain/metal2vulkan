@@ -33,6 +33,23 @@
 //! Metal does not define, reaches one: a defined program's unit lies wholly inside the range. A
 //! memory without such units takes the four stores.
 //!
+//! **The exchange** (`exchanged`). Where the first word's offset is not a multiple of 16, a lane's
+//! four words are the last of one unit and the first of the next, and the next unit's other words
+//! are its neighbour's (subgroup lane `L + 1`) where the neighbour stores the 16 bytes after it. In
+//! a kernel whose slot is a descriptor view, where the IR proves the exchange safe ([`exchangeable`])
+//! and the device runs the ballot and shuffle classes in its compute stage, the lane stores that
+//! unit as one 16-byte store, of its own words and the neighbour's first ones, read by a shuffle;
+//! the neighbour then stores only its words the unit does not hold, unless it stores the unit after
+//! it in turn. Both lanes' 16 bytes must be in range, and the neighbour must execute the quad with
+//! the lane (the ballot of the lanes executing it); a lane without such a neighbour (the last lane
+//! of a subgroup, one whose neighbour takes another way or stores elsewhere) stores those words by
+//! themselves. Each word is stored once, by one of the two lanes, with the value its own lane's
+//! store gives it. The other lane's store of a word is ordered with nothing the word's own lane
+//! does, so the IR must show that no other access, fence or barrier of the invocation can observe
+//! the difference: the slot reached by no other argument, the quad's block in no cycle, and no
+//! other access of the slot, and no fence, on a path through it. A device without those subgroup
+//! classes, and a slot at its device address, take the four stores.
+//!
 //! **Addresses**. A pointer's byte offset from its base pointer, modulo 2^32, as the access family
 //! computes every offset: GEP indices (each scaled by the datalayout's size of what it steps over,
 //! struct fields at their offsets), read through `zext`, `sext` and `trunc` between `i32` and
@@ -49,18 +66,23 @@ use crate::air::ir::{
 };
 use crate::air::Entry;
 use crate::budget::Meter;
+use crate::device::subgroup::OpBits;
 use crate::error::{Error, InternalError, InternalKind};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::lower::strategy::Strategy;
 use crate::memory::leaf::{self, k32, Path, Units, WordMem, WordOps};
+use crate::memory::provenance::Root;
+use crate::pipeline::sym::Stage;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
-use crate::spirv::ir::{BinOp as SBinOp, Type as SType};
+use crate::spirv::ir::{
+    BinOp as SBinOp, ConstBits, Constant, IoDir, MemAccess, ShuffleOp, Type as SType, UnOp,
+};
 
-use super::emit::{access, fat_part, prepare};
+use super::emit::{access, fat_part, prepare, Mem, Prepared};
 use super::{Access, AccessStrategy};
 
 /// How far an address or index is followed through the instructions that compute it.
@@ -75,18 +97,28 @@ fn invariant(what: &'static str) -> Error {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quad {
     pub stores: [Access; 4],
+    /// Whether the kernel's IR and the device let the quad's lanes exchange their words
+    /// ([`exchangeable`]): where its slot is a descriptor view, a lane whose words are not one
+    /// 16-byte unit stores the unit they share with its neighbour's (the module doc's exchange).
+    pub exchange: bool,
 }
 
 impl Quad {
-    /// An upper estimate of the SPIR-V words it emits: the four stores, and the 16-byte store under
-    /// its test.
+    /// An upper estimate of the SPIR-V words it emits: the four stores, the 16-byte store under
+    /// its test, and the exchange's lanes, unit and four tests.
     pub(super) fn words(&self) -> u32 {
+        let exchange = if self.exchange { 320 } else { 0 };
         self.stores
             .iter()
             .map(Access::words)
-            .fold(96, u32::saturating_add)
+            .fold(96 + exchange, u32::saturating_add)
     }
 }
+
+/// The subgroup operation classes the exchange's instructions need in the compute stage: the
+/// subgroup's lane and size (`BASIC`), the ballot of the lanes executing it (`BALLOT`), and the
+/// reads of a neighbour's values by its lane (`SHUFFLE`).
+const EXCHANGE_OPS: OpBits = OpBits::BASIC.union(OpBits::BALLOT).union(OpBits::SHUFFLE);
 
 /// An integer value's terms modulo 2^32: a constant plus multiples of values (none of them zero).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -610,7 +642,7 @@ pub fn plan(
     strategy: &mut [Option<Strategy>],
     m: &mut Meter,
 ) -> Result<(), Error> {
-    let mut quads: Vec<[(InstId, u32); 4]> = Vec::new();
+    let mut quads: Vec<(BlockId, [(InstId, u32); 4])> = Vec::new();
     {
         let shapes = Shapes {
             e: cx.entry,
@@ -618,7 +650,7 @@ pub fn plan(
             layouts: &cx.memory.layouts,
         };
         let selected: &[Option<Strategy>] = strategy;
-        for (_, block) in body.blocks.iter() {
+        for (b, block) in body.blocks.iter() {
             let mut run: Vec<(InstId, Address)> = Vec::new();
             for id in block.inst_ids() {
                 m.tick(1)?;
@@ -636,7 +668,7 @@ pub fn plan(
                         let window = run.get(run.len().saturating_sub(4)..).unwrap_or(&[]);
                         if let Some(q) = quad_of(window) {
                             m.reserve(&mut quads, 1)?;
-                            quads.push(q);
+                            quads.push((b, q));
                             run.clear();
                         }
                     }
@@ -646,7 +678,7 @@ pub fn plan(
             }
         }
     }
-    for q in quads {
+    for (b, q) in quads {
         let mut stores = Vec::with_capacity(4);
         for (id, _) in &q {
             let a = joinable(cx, strategy, *id).ok_or_else(|| invariant("a quad's store"))?;
@@ -660,6 +692,11 @@ pub fn plan(
             continue;
         }
         let slot = first.targets.first().map(|t| t.slot);
+        let ids = q.map(|(id, _)| id);
+        let exchange = match slot {
+            Some(slot) => exchangeable(cx, body, (b, &ids), slot, m)?,
+            None => false,
+        };
         let stores: [Access; 4] = stores
             .try_into()
             .map_err(|_| invariant("a quad of four stores"))?;
@@ -687,6 +724,7 @@ pub fn plan(
             .ok_or_else(|| invariant("a store's strategy"))? =
             Some(Strategy::Access(AccessStrategy::Quad(Box::new(Quad {
                 stores,
+                exchange,
             }))));
         if let Some(slot) = slot {
             let vec4 = Units {
@@ -699,6 +737,178 @@ pub fn plan(
         }
     }
     Ok(())
+}
+
+/// Whether the quad of stores `ids` in block `q`, reaching memory-plan slot `slot`, may exchange its
+/// words with its lanes' (the module doc's exchange), decided from the kernel's IR and the device's
+/// subgroup query alone:
+///
+/// - the function is a kernel, and the device runs [`EXCHANGE_OPS`] in its compute stage
+///   (`subgroupSupportedStages`, `subgroupSupportedOperations`);
+/// - the slot is a plain buffer argument that Metal's compiler declares unaliased
+///   (`air-buffer-no-alias`), no atomic reaches, and whose address neither escapes nor comes back
+///   through a pointer of another root (`SlotPlan::wide`), so no access but through the slot
+///   reaches its memory;
+/// - `q` is in no cycle, so each invocation runs the quad at most once;
+/// - no other load, store, atomic or call reaches the slot on a path through `q` (in `q`, or in a
+///   block that reaches `q` or that `q` reaches), so each word the quad stores is stored at most
+///   once per invocation and read by none;
+/// - no fence, barrier, ordered atomic or call that is not an intrinsic stands on such a path:
+///   one orders an invocation's own stores, and a lane's words stored by its neighbour are not.
+fn exchangeable(
+    cx: &SelectCx<'_>,
+    body: &Body,
+    (q, ids): (BlockId, &[InstId; 4]),
+    slot: usize,
+    m: &mut Meter,
+) -> Result<bool, Error> {
+    let kernel = cx.profile.subgroups().kernel;
+    if cx.stage != Stage::Kernel || !kernel.supported || !kernel.ops.contains(EXCHANGE_OPS) {
+        return Ok(false);
+    }
+    let Some(plan) = cx.memory.slots.get(slot) else {
+        return Ok(false);
+    };
+    if plan.element.is_some()
+        || plan.argument_buffer
+        || plan.atomic
+        || plan.guest_base
+        || plan.wide.read
+        || plan.wide.write
+        || !super::unaliased(cx.entry, plan.param)
+    {
+        return Ok(false);
+    }
+    let root = Root::Param(plan.param);
+    let after = reached(&cx.entry.cfg, q, true, m)?;
+    let before = reached(&cx.entry.cfg, q, false, m)?;
+    let on_path = |b: BlockId| {
+        b == q
+            || after.get(b.index()).copied().unwrap_or(true)
+            || before.get(b.index()).copied().unwrap_or(true)
+    };
+    let mut clear = !after.get(q.index()).copied().unwrap_or(true);
+    for (b, _) in body.blocks.iter() {
+        if !clear {
+            break;
+        }
+        m.tick(1)?;
+        if !on_path(b) {
+            continue;
+        }
+        for (id, inst) in body.block_insts(b) {
+            if ids.contains(&id) {
+                continue;
+            }
+            if orders(&inst.kind) || reaches_root(cx, &inst.kind, root) {
+                clear = false;
+                break;
+            }
+        }
+    }
+    m.release(crate::budget::vec_bytes(&after));
+    m.release(crate::budget::vec_bytes(&before));
+    Ok(clear)
+}
+
+/// The blocks reached from `q` by one or more edges, forward (its successors) or backward (its
+/// predecessors), by block index: `q` itself only where it is in a cycle.
+fn reached(
+    cfg: &crate::air::graph::Cfg<BlockId>,
+    q: BlockId,
+    forward: bool,
+    m: &mut Meter,
+) -> Result<Vec<bool>, Error> {
+    let n = cfg.node_count();
+    let mut seen = Vec::new();
+    m.reserve(&mut seen, n)?;
+    seen.resize(n, false);
+    let mut stack: Vec<BlockId> = Vec::new();
+    let next = |b: BlockId, stack: &mut Vec<BlockId>, m: &mut Meter| -> Result<(), Error> {
+        match forward {
+            true => {
+                m.grow(stack, cfg.successors(b).len())?;
+                stack.extend(cfg.successors(b));
+            }
+            false => {
+                m.grow(stack, cfg.predecessors(b).len())?;
+                stack.extend(cfg.predecessors(b));
+            }
+        }
+        Ok(())
+    };
+    next(q, &mut stack, m)?;
+    while let Some(b) = stack.pop() {
+        m.tick(1)?;
+        match seen.get_mut(b.index()) {
+            Some(s) if !*s => *s = true,
+            _ => continue,
+        }
+        next(b, &mut stack, m)?;
+    }
+    m.release(crate::budget::vec_bytes(&stack));
+    Ok(seen)
+}
+
+/// Whether `kind` orders memory or may run what this module does not see: a fence, a barrier, an
+/// atomic of an order other than relaxed, or a call to a function that is not an intrinsic.
+fn orders(kind: &InstKind) -> bool {
+    use crate::air::intrinsics::{AirIntrinsic, MemoryOrder};
+    use crate::air::ir::{Callee, Ordering};
+    let ordered = |a: &crate::air::ir::Atomic| {
+        !matches!(a.ordering, Ordering::Unordered | Ordering::Monotonic)
+    };
+    match kind {
+        InstKind::Fence(_) => true,
+        InstKind::Load {
+            atomic: Some(a), ..
+        }
+        | InstKind::Store {
+            atomic: Some(a), ..
+        }
+        | InstKind::AtomicRmw { atomic: a, .. } => ordered(a),
+        InstKind::CmpXchg {
+            success, failure, ..
+        } => ordered(success) || !matches!(failure, Ordering::Unordered | Ordering::Monotonic),
+        InstKind::Call(call) => match &call.callee {
+            Callee::Air {
+                op: AirIntrinsic::Sync(_),
+                ..
+            } => true,
+            Callee::Air {
+                op: AirIntrinsic::Atomic(a),
+                ..
+            } => {
+                a.order != MemoryOrder::Relaxed
+                    || a.failure.is_some_and(|f| f != MemoryOrder::Relaxed)
+            }
+            Callee::Air { .. } | Callee::Llvm { .. } => false,
+            _ => true,
+        },
+        _ => false,
+    }
+}
+
+/// Whether `kind` is a load, store, atomic or call with an operand that may point into `root`.
+fn reaches_root(cx: &SelectCx<'_>, kind: &InstKind, root: Root) -> bool {
+    if !matches!(
+        kind,
+        InstKind::Load { .. }
+            | InstKind::Store { .. }
+            | InstKind::AtomicRmw { .. }
+            | InstKind::CmpXchg { .. }
+            | InstKind::Call(_)
+    ) {
+        return false;
+    }
+    let mut reaches = false;
+    kind.for_each_value(|v| {
+        reaches |= cx
+            .memory
+            .roots_of(v)
+            .is_some_and(|roots| roots.contains(&root));
+    });
+    reaches
 }
 
 /// The four of `window`, in address order with their offsets, where they are a quad: one base and
@@ -783,12 +993,185 @@ pub(super) fn emit<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, q: &Qu
         mem.write_sixteen(fb, at.off, x)?;
         Ok(ArmEnd::FallThrough(Vec::new()))
     });
+    // The exchange is the descriptor view's form alone: a slot at its device address keeps the four
+    // stores.
+    let exchange = q.exchange && matches!(at.mem, Mem::View(_));
     let otherwise: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
-        four(cx, fb, q, &values)?;
+        match exchange {
+            true => exchanged(cx, fb, q, (&values, &words), at)?,
+            false => four(cx, fb, q, &values)?,
+        }
         Ok(ArmEnd::FallThrough(Vec::new()))
     });
     fb.if_(cx, c, then, Some(otherwise))?;
     Ok(())
+}
+
+/// The exchange of quad `q`, whose words `words` (of `values`) are at byte offset `at.off` of its
+/// slot's descriptor view, in the arm where that offset is not a multiple of 16 or the 16 bytes are
+/// not in range (the module doc's exchange).
+///
+/// Lane `L`'s words start `s` words past a unit, `s = (off >> 2) & 3`: the first `4 - s` are the
+/// last of that unit and the other `s` the first of the next. Where its neighbour `N`, subgroup
+/// lane `L + 1`, executes the quad with it (the ballot of the lanes executing it has `N`'s bit,
+/// which also holds `N` inside the subgroup), with its 16 bytes at `off + 16`, and both lanes' 16
+/// bytes are in range, `L` stores that next unit as one: its own last `s` words and `N`'s first
+/// `4 - s`, which `N` then does not store. `L` reads `N`'s offset (1 where its bytes are not in
+/// range, which no lane's `off + 16` is) and first three words by one shuffle, and whether lane
+/// `L - 1` stored `L`'s first words by another. Each word no unit holds is stored by itself, as
+/// selected. A lane reads only a lane the ballot names, its own where the neighbour is not one, so
+/// no shuffle reads an invocation outside its tangle.
+fn exchanged<'c>(
+    cx: &mut EmitCx<'c>,
+    fb: &mut FunctionBuilder<'_>,
+    q: &Quad,
+    (values, words): (&[SValue], &[SValue]),
+    at: Prepared,
+) -> BResult<()> {
+    let [w0, w1, w2, w3] = words else {
+        return Err(cx.fail("a quad's store of other than four words"));
+    };
+    let u32_ = fb.module().ty(SType::Int {
+        width: 32,
+        signed: false,
+    })?;
+    let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
+    let lane = subgroup_builtin(fb, crate::spv::BuiltIn::SubgroupLocalInvocationId, u32_)?;
+    let size = subgroup_builtin(fb, crate::spv::BuiltIn::SubgroupSize, u32_)?;
+    let t = true_(fb)?;
+    let ballot = fb.group_ballot(t)?;
+    let one = k32(fb, 1)?;
+    let zero = k32(fb, 0)?;
+    // The neighbour above where it is in the subgroup and executes this, else the lane itself.
+    let up = leaf::u32_op(fb, SBinOp::IAdd, lane, one)?;
+    let inside = fb.binary(SBinOp::ULessThan, up, size)?;
+    let up_at = fb.select(inside, up, lane)?;
+    let up_bit = live(fb, ballot, up_at)?;
+    let up_live = fb.binary(SBinOp::LogicalAnd, inside, up_bit)?;
+    let above = fb.select(up_live, up, lane)?;
+    // The neighbour below where it executes this, else the lane itself.
+    let has_below = fb.binary(SBinOp::INotEqual, lane, zero)?;
+    let down = leaf::u32_op(fb, SBinOp::ISub, lane, one)?;
+    let down_at = fb.select(has_below, down, lane)?;
+    let down_bit = live(fb, ballot, down_at)?;
+    let down_live = fb.binary(SBinOp::LogicalAnd, has_below, down_bit)?;
+    let below = fb.select(down_live, down, lane)?;
+    // Each lane's key: its offset where its 16 bytes are in range, else 1.
+    let key = match at.inb {
+        Some(inb) => fb.select(inb, at.off, one)?,
+        None => at.off,
+    };
+    let mine = fb.composite_construct(uvec4, &[key, *w0, *w1, *w2])?;
+    let theirs = fb.group_shuffle(ShuffleOp::Shuffle, mine, above)?;
+    let their_key = fb.composite_extract(theirs, &[0])?;
+    let k16 = k32(fb, 16)?;
+    let next = leaf::u32_op(fb, SBinOp::IAdd, at.off, k16)?;
+    let follows = fb.binary(SBinOp::IEqual, their_key, next)?;
+    let k15 = k32(fb, 15)?;
+    let within = leaf::u32_op(fb, SBinOp::BitwiseAnd, at.off, k15)?;
+    let past = fb.binary(SBinOp::INotEqual, within, zero)?;
+    let k3 = k32(fb, 3)?;
+    let low = leaf::u32_op(fb, SBinOp::BitwiseAnd, at.off, k3)?;
+    let words_at = fb.binary(SBinOp::IEqual, low, zero)?;
+    let mut joins = up_live;
+    for c in [follows, past, words_at] {
+        joins = fb.binary(SBinOp::LogicalAnd, joins, c)?;
+    }
+    if let Some(inb) = at.inb {
+        joins = fb.binary(SBinOp::LogicalAnd, joins, inb)?;
+    }
+    let joined = fb.select(joins, one, zero)?;
+    let from_below = fb.group_shuffle(ShuffleOp::Shuffle, joined, below)?;
+    let stored_below = fb.binary(SBinOp::INotEqual, from_below, zero)?;
+    let covered = fb.binary(SBinOp::LogicalAnd, down_live, stored_below)?;
+    // `s`, and the unit the lane stores: its last `s` words, then its neighbour's first `4 - s`.
+    let k2 = k32(fb, 2)?;
+    let shifted = leaf::u32_op(fb, SBinOp::ShiftRightLogical, at.off, k2)?;
+    let s = leaf::u32_op(fb, SBinOp::BitwiseAnd, shifted, k3)?;
+    let mut n = Vec::with_capacity(3);
+    for i in 1..4 {
+        n.push(fb.composite_extract(theirs, &[i])?);
+    }
+    let [n0, n1, n2] = n[..] else {
+        return Err(cx.fail("a neighbour of other than three words"));
+    };
+    let unit = [(*w3, *w2, *w1), (n0, *w3, *w2), (n1, n0, *w3), (n2, n1, n0)];
+    let store: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, _| {
+        let one = k32(fb, 1)?;
+        let two = k32(fb, 2)?;
+        let s1 = fb.binary(SBinOp::IEqual, s, one)?;
+        let s2 = fb.binary(SBinOp::IEqual, s, two)?;
+        let mut parts = Vec::with_capacity(4);
+        for (at1, at2, at3) in unit {
+            let other = fb.select(s2, at2, at3)?;
+            parts.push(fb.select(s1, at1, other)?);
+        }
+        let u32_ = fb.module().ty(SType::Int {
+            width: 32,
+            signed: false,
+        })?;
+        let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
+        let x = fb.composite_construct(uvec4, &parts)?;
+        let keep = k32(fb, !15)?;
+        let start = leaf::u32_op(fb, SBinOp::BitwiseAnd, at.off, keep)?;
+        let k16 = k32(fb, 16)?;
+        let base = leaf::u32_op(fb, SBinOp::IAdd, start, k16)?;
+        let mut mem = at.mem;
+        mem.write_sixteen(fb, base, x)?;
+        Ok(ArmEnd::FallThrough(Vec::new()))
+    });
+    fb.if_(cx, joins, store, None)?;
+    // Word `i` is its unit's last where `s + i < 4`, stored by the lane below where it joined, and
+    // the next unit's first otherwise, stored by this lane where it joined.
+    for (i, (a, v)) in q.stores.iter().zip(values).enumerate() {
+        let left = k32(fb, 4 - i as u32)?;
+        let head = fb.binary(SBinOp::ULessThan, s, left)?;
+        let held = fb.select(head, covered, joins)?;
+        let free = fb.unary(UnOp::LogicalNot, held)?;
+        let v = *v;
+        let word: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+            access(cx, fb, a, Some(v))?;
+            Ok(ArmEnd::FallThrough(Vec::new()))
+        });
+        fb.if_(cx, free, word, None)?;
+    }
+    Ok(())
+}
+
+/// The `u32` subgroup builtin `b`'s value.
+fn subgroup_builtin(
+    fb: &mut FunctionBuilder<'_>,
+    b: crate::spv::BuiltIn,
+    u32_: crate::spirv::ids::TypeId,
+) -> BResult<SValue> {
+    let g = fb.module().builtin(b, IoDir::Input, u32_)?;
+    let p = fb.module().global_value(g)?;
+    fb.load(p, MemAccess::default())
+}
+
+/// Whether subgroup lane `lane` has its bit in `ballot` (a `uvec4` ballot): word `lane >> 5`'s bit
+/// `lane & 31`.
+fn live(fb: &mut FunctionBuilder<'_>, ballot: SValue, lane: SValue) -> BResult<SValue> {
+    let k5 = k32(fb, 5)?;
+    let k31 = k32(fb, 31)?;
+    let at = leaf::u32_op(fb, SBinOp::ShiftRightLogical, lane, k5)?;
+    let word = fb.vector_extract_dynamic(ballot, at)?;
+    let bit = leaf::u32_op(fb, SBinOp::BitwiseAnd, lane, k31)?;
+    let moved = leaf::u32_op(fb, SBinOp::ShiftRightLogical, word, bit)?;
+    let one = k32(fb, 1)?;
+    let set = leaf::u32_op(fb, SBinOp::BitwiseAnd, moved, one)?;
+    let zero = k32(fb, 0)?;
+    fb.binary(SBinOp::INotEqual, set, zero)
+}
+
+/// The `bool` constant `true`.
+fn true_(fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+    let b = fb.module().ty(SType::Bool)?;
+    let c = fb.module().constant(Constant::Scalar {
+        ty: b,
+        bits: ConstBits(1),
+    })?;
+    fb.module().const_value(c)
 }
 
 /// The four stores of `q` as selected, of `values`.

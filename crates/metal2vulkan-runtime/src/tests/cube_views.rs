@@ -28,6 +28,7 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::{floats, Buffers};
+    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, Error, FunctionDescriptor, Gap, IndexClass,
         Library, NumberedSampler, PixelFormat, Region, StageSource, StorageMode, TextureDescriptor,
@@ -72,7 +73,7 @@ mod on_device {
         let Some(library) = library("tvc_samples.ll") else {
             return;
         };
-        each_device("cube view of a 2D array", |name, _, device| {
+        each_device(Label::CubeViewOfA2dArray, |name, _, device| {
             let function = library.function("tvc_cube").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),
@@ -237,7 +238,7 @@ mod on_device {
         let Some(library) = library("unk_cube_grad_lod.ll") else {
             return;
         };
-        each_device("cube array", |name, _, device| {
+        each_device(Label::CubeArray, |name, _, device| {
             let enabled = &device.core().translator.profile().enabled().features;
             assert!(
                 enabled.contains(&VkFeature::ImageCubeArray),
@@ -373,7 +374,7 @@ mod on_device {
             return;
         };
         const W: u32 = 2;
-        each_device("storage cubes", |name, _, device| {
+        each_device(Label::StorageCubes, |name, _, device| {
             let function = library.function("cube_face_writes").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),
@@ -515,7 +516,7 @@ mod on_device {
 
     #[test]
     fn every_device_gives_a_square_2d_array_the_same_memory_with_or_without_cube_compatibility() {
-        each_device("cube-compatible memory", |name, _, device| {
+        each_device(Label::CubeCompatibleMemory, |name, _, device| {
             let core = device.core();
             let (mut compared, mut skipped) = (0, Vec::new());
             for (kind, format, usage, list) in kinds() {

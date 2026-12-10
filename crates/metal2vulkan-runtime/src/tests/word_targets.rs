@@ -102,6 +102,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, read, run, state, Buffers, BLUE, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::tests::linear_view_atomics::on_device::lacks;
     use crate::texture::{linear_losses, TextureObject};
     use crate::{
@@ -444,7 +445,7 @@ mod on_device {
                 fills.function(name).expect("the function"),
             ))
         };
-        each_device("word targets", |name, _, device| {
+        each_device(Label::WordTargets, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let queue = device.new_command_queue(4).expect("a queue");
@@ -548,7 +549,7 @@ mod on_device {
             return;
         };
         const CLEAR: [f64; 4] = [0.25, 0.5, 0.125, 0.5];
-        each_device("word target reads", |name, _, device| {
+        each_device(Label::WordTargetReads, |name, _, device| {
             let looped = device.core().feedback_loop;
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -626,7 +627,7 @@ mod on_device {
                 fills.function(name).expect("the function"),
             ))
         };
-        each_device("word target refusals", |name, _, device| {
+        each_device(Label::WordTargetRefusals, |name, _, device| {
             let profile = device.core().translator.profile();
             for (pf, _) in FORMATS {
                 let Some(word) = WordAttachment::of(pf, profile) else {
@@ -712,7 +713,7 @@ mod on_device {
     #[test]
     fn every_device_places_a_word_target_by_its_heap_answer() {
         const CLEAR: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
-        each_device("word heap targets", |name, _, device| {
+        each_device(Label::WordHeapTargets, |name, _, device| {
             let profile = device.core().translator.profile();
             let queue = device.new_command_queue(4).expect("a queue");
             for (pf, unit) in FORMATS {
@@ -807,7 +808,7 @@ mod on_device {
     #[test]
     fn every_device_makes_a_word_target_where_the_extended_attachment_image_is_refused() {
         const CLEAR: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
-        let label = "word targets without the extended image";
+        let label = Label::WordTargetsWithoutTheExtendedImage;
         each_device(label, |name, _, device| {
             (device.core().extended_attachment_refused)
                 .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -840,7 +841,7 @@ mod on_device {
                 println!("{label}: {what}: made through {word:?}, cleared to Metal's word");
             }
         });
-        served(label);
+        served(label.name());
     }
 
     /// The bytes of the `SIDE` by `SIDE` texture of `unit` bytes a texel that `buffer` holds from
@@ -877,7 +878,7 @@ mod on_device {
                 fills.function(name).expect("the function"),
             ))
         };
-        let label = "word targets over a buffer";
+        let label = Label::WordTargetsOverABuffer;
         each_device(label, |name, _, device| {
             let core = device.core();
             let profile = core.translator.profile();
@@ -1049,6 +1050,6 @@ mod on_device {
             }
             (core.linear_attachments_dropped).store(false, Relaxed);
         });
-        served(label);
+        served(label.name());
     }
 }

@@ -816,20 +816,23 @@ fn judged_counts() -> Counters {
         ("passes", 3),
         ("barriers", 5),
         ("texture_clear_barriers", 1),
+        ("submit_barriers", 2),
         ("texture_clears", 2),
         ("texture_clear_bytes", 100),
         ("bytes_copied", 7),
         ("blocks_made", 9),
+        ("rendering_interrupts", 4),
     ])
 }
 
 /// The matrix's judged metrics of a play on the runtime are the play's executed totals, one
 /// record each under the stream's first segment's stem (whitespace made `_`) and its range: the
-/// barriers less the one after each upload's clears, the clears and their bytes, a counter the
+/// barriers recorded at the program's calls (all less the one after each upload's clears and the
+/// submit thread's), the submit thread's apart, the clears and their bytes, a counter the
 /// backend does not report as 0, and no other
 /// counter (here `blocks_made`). A play through a last frame names it.
 #[test]
-fn the_judged_metrics_total_the_play_less_the_zeroing_barrier() {
+fn the_judged_metrics_total_the_play_with_the_submit_thread_s_barriers_apart() {
     let first = std::path::Path::new("streams/a b.0000.m2vr");
     let mut kept = Kept {
         per_commit: judged_counts(),
@@ -841,11 +844,18 @@ fn the_judged_metrics_total_the_play_less_the_zeroing_barrier() {
     let whole = [
         "M2V-MATRIX metric replay-rt/a_b/whole/submissions 2",
         "M2V-MATRIX metric replay-rt/a_b/whole/passes 6",
-        "M2V-MATRIX metric replay-rt/a_b/whole/barriers 8",
+        "M2V-MATRIX metric replay-rt/a_b/whole/encode_barriers 4",
+        "M2V-MATRIX metric replay-rt/a_b/whole/submit_barriers 4",
         "M2V-MATRIX metric replay-rt/a_b/whole/bytes_copied 14",
         "M2V-MATRIX metric replay-rt/a_b/whole/pipelines_created 0",
         "M2V-MATRIX metric replay-rt/a_b/whole/new_textures_zeroed 4",
         "M2V-MATRIX metric replay-rt/a_b/whole/new_texture_zeroed_bytes 200",
+        "M2V-MATRIX metric replay-rt/a_b/whole/rendering_interrupts 8",
+        "M2V-MATRIX metric replay-rt/a_b/whole/renderings_before_first_draw 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/renderings_not_begun 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/repeated_state_sets 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/over_copies_before_clears 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/over_copy_bytes_before_clears 0",
     ];
     assert_eq!(records, whole);
     let mut kept = Kept {
@@ -860,8 +870,11 @@ fn the_judged_metrics_total_the_play_less_the_zeroing_barrier() {
         "M2V-MATRIX metric replay-rt/a_b/through-0/submissions 1"
     );
     assert_eq!(
-        records[2],
-        "M2V-MATRIX metric replay-rt/a_b/through-0/barriers 4"
+        records[2..4],
+        [
+            "M2V-MATRIX metric replay-rt/a_b/through-0/encode_barriers 2",
+            "M2V-MATRIX metric replay-rt/a_b/through-0/submit_barriers 2",
+        ]
     );
 }
 

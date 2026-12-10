@@ -3120,8 +3120,8 @@ entry:
             bytes_b64: "AAAAAA==".into(),
         };
         // The engine candidate runs a kernel's stage inputs and its stage-in region through the
-        // runtime; only a layout of a dynamic stride stops it (the runtime's `Gap::StageIn` of
-        // `DynamicStride`).
+        // runtime; only a layout of a dynamic stride stops it (`DynamicStageInStride`: the
+        // candidate does not yet bind a slot with the stride form).
         let mut staged = kernel.clone();
         staged.kernel_stage_inputs = vec![input(false)];
         assert!(case_requirements(&staged).is_empty());

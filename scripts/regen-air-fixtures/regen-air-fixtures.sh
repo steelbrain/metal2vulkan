@@ -13,7 +13,8 @@
 # and records the toolchain in TOOLCHAIN. A source line `// metal-std: <standard>` passes
 # `-std=<standard>` to both compiles, a line `// metal-fast-math: off` passes `-fno-fast-math`
 # (the module then records `air.compile.fast_math_disable` and its float operations carry no
-# fast-math flags), and a line `// metal-macos-min: <version>` passes
+# fast-math flags), a line `// metal-debug-info: full` passes `-g` (full debug info, the host
+# paths it records replaced), and a line `// metal-macos-min: <version>` passes
 # `-mmacosx-version-min=<version>` (a fixture whose framework headers spell their ABI by deployment
 # target, such as MetalPerformancePrimitives' 26.2 tensor-op names); a source without one compiles
 # for the pinned deployment target (default_macos_min below). A line
@@ -185,12 +186,19 @@ if [[ ${#sources[@]} -eq 0 ]]; then
   exit 1
 fi
 
+# Prints the Metal toolchain's directory (`Metal.xctoolchain`, holding `usr/bin/metal`), its
+# symbolic links resolved: the compiler records its headers' paths so (`/private/var/run/...`
+# where xcrun names `/var/run/...`).
+metal_toolchain() {
+  (cd "$(dirname "$(xcrun -sdk macosx -f metal)")/../.." && pwd -P)
+}
+
 # Sets `flags` to the compile flags the source $1's directives select, `renames` to its
 # `air-rename` pairs (declared, intrinsic, ...), `by_value` to its `air-by-value-buffer` argument
 # names, and `macos_min` to the deployment target it compiles for (`macos_min_from` saying what
 # selected it), or fails naming a bad directive.
 directive_flags() {
-  local source="$1" name std fast_math from to rest arg
+  local source="$1" name std fast_math debug_info toolchain sdk from to rest arg
   name="$(basename "$source" .metal)"
   flags=()
   renames=()
@@ -228,6 +236,23 @@ directive_flags() {
     "") ;;
     off) flags+=("-fno-fast-math") ;;
     *) echo "$name.metal: metal-fast-math must be off, not $fast_math" >&2; exit 1 ;;
+  esac
+  # An optional `// metal-debug-info: full` line compiles with full debug info (`-g`: a fixture of
+  # the debug markers and metadata a module that describes its locals carries). Debug info records
+  # three host paths, each replaced: the working directory, the compile unit's (the source comes
+  # from stdin, so its file is `<stdin>` there), as `.` (`-fdebug-compilation-dir`), and the Metal
+  # toolchain's headers and the SDK as `/metal-toolchain` and `/macosx-sdk`
+  # (`-fdebug-prefix-map`). So no host path reaches the output, and a run gives the same text
+  # from any directory. No other value is accepted.
+  debug_info="$(sed -n 's|^// metal-debug-info: *\([A-Za-z0-9.-]*\) *$|\1|p' "$source" | head -n 1)"
+  case "$debug_info" in
+    "") ;;
+    full)
+      toolchain="$(metal_toolchain)"
+      sdk="$(xcrun -sdk macosx --show-sdk-path)"
+      flags+=("-g" "-fdebug-compilation-dir=." "-fdebug-prefix-map=$toolchain=/metal-toolchain"
+        "-fdebug-prefix-map=$sdk=/macosx-sdk") ;;
+    *) echo "$name.metal: metal-debug-info must be full, not $debug_info" >&2; exit 1 ;;
   esac
   # An optional `// metal-macos-min: <version>` line sets the deployment target, a dotted
   # version such as 26.2; the pinned default_macos_min applies otherwise.

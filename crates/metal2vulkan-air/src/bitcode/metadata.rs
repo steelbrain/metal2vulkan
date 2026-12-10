@@ -6,8 +6,12 @@
 //! block (LLVM writes metadata reachable from only one function there): its ids continue after
 //! the module's, it is decoded into a separate arena with that base, and it is dropped with the
 //! function once its attachments are typed. Debug-info records are kept as [`Md::Debug`]
-//! leaves only so numbering stays aligned with the bitcode. Instruction attachment kinds are
-//! resolved from the two stable LLVM kind names the IR keeps (`llvm.loop`, `range`).
+//! leaves only so numbering stays aligned with the bitcode. In a function's block a `VALUE` may
+//! name one of the function's arguments or instructions (`LocalAsMetadata`, the location a debug
+//! marker names), kept as an [`Md::Local`] leaf: the function says whether the value is its own
+//! and of the type the record gives, and an instruction its body has not reached yet is listed
+//! ([`MdCx::ahead`]) for the function to check once its body is read. Instruction attachment
+//! kinds are resolved from the two stable LLVM kind names the IR keeps (`llvm.loop`, `range`).
 //!
 //! The module's `METADATA` block may also hold the records older LLVM writers wrote there (Apple's
 //! AIR 1.8 among them), each read as LLVM's `MetadataLoader` reads it
@@ -46,7 +50,7 @@ use super::types::grow;
 use crate::budget::Meter;
 use crate::error::BitcodeError;
 use crate::error::{Error, Feature, Limit};
-use crate::ir::{Arena, ConstId, Md, MdId, NamedMd, Symbols};
+use crate::ir::{Arena, ConstId, Md, MdId, NamedMd, Symbols, TypeId};
 
 /// The attachment kinds the IR keeps, by their module-local kind id.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -100,6 +104,10 @@ pub(crate) struct MdCx<'c> {
     pub ids: MdIds,
     /// The module's kinds, for a module block; `None` in a function's.
     pub kinds: Option<&'c mut KindTable>,
+    /// In a function's block, the values it names ahead of their definitions
+    /// ([`MdValue::Ahead`]), for the function to check once its body is read; `None` in the
+    /// module's.
+    pub ahead: Option<&'c mut Vec<(u32, TypeId)>>,
 }
 
 /// What a `METADATA_VALUE` operand resolves to.
@@ -107,8 +115,13 @@ pub(crate) struct MdCx<'c> {
 pub(crate) enum MdValue {
     /// A constant of the requested type.
     Const(ConstId),
-    /// A function-local argument or instruction (`LocalAsMetadata`), which the IR does not model.
+    /// A function-local argument or instruction of the requested type (`LocalAsMetadata`), which
+    /// the IR does not model ([`Md::Local`]).
     Local,
+    /// A function-local value the body has not defined yet, by value id and requested type: LLVM
+    /// writes a function's metadata before its instructions, so a debug marker's location is
+    /// one. The function checks that an instruction of that type defines it.
+    Ahead(u32, TypeId),
     /// No value of that type.
     Bad,
 }
@@ -190,7 +203,7 @@ pub(crate) fn decode(
                             OperandType::Value => {
                                 let c = match value(ty, v) {
                                     MdValue::Const(c) => c,
-                                    MdValue::Local => {
+                                    MdValue::Local | MdValue::Ahead(..) => {
                                         return Err(s.unsupported(Feature::BitcodeRecord {
                                             block: B,
                                             code,
@@ -267,7 +280,16 @@ pub(crate) fn decode(
                 let v = s.op(B, code, 1)?;
                 match value(ty, v) {
                     MdValue::Const(c) => push(s, cx, Md::Value(c), m),
-                    MdValue::Local => Err(s.unsupported(Feature::BitcodeRecord { block: B, code })),
+                    MdValue::Local => push(s, cx, Md::Local, m),
+                    MdValue::Ahead(id, want) => {
+                        let ahead = cx
+                            .ahead
+                            .as_deref_mut()
+                            .ok_or_else(|| s.err(BitcodeError::BadValueRef))?;
+                        grow(m, ahead)?;
+                        ahead.push((id, want));
+                        push(s, cx, Md::Local, m)
+                    }
                     MdValue::Bad => Err(s.err(BitcodeError::BadValueRef)),
                 }
             }

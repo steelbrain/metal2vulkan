@@ -188,6 +188,7 @@ fn a_copy_between_levels_whose_places_stop_at_different_edges_is_a_gap() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         BlitCommandEncoder, Block, Buffer, BufferLayout, CommandBuffer, CommandQueue, Device,
         Error, Gap, HostBytes, IndexClass, MemoryClass, PixelFormat, Region, StorageMode, Texture,
@@ -442,7 +443,7 @@ mod on_device {
 
     #[test]
     fn every_device_copies_a_level_smaller_than_a_block_at_the_block_s_size() {
-        each_device("small_levels", |name, _, device| {
+        each_device(Label::SmallLevels, |name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
             // The textures, 19 a format, take an index each from one grant.

@@ -58,7 +58,7 @@ order, and a lower one never overrides a higher one.
    limit and memory-type queries. Product code holds no vendor, device or driver ID, and no
    runtime policy switch. A test enforces this for `metal2vulkan-runtime`. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for sixteen only: 16-bit floats, storage-image reads without a format, 64-bit
+   second form, for seventeen only: 16-bit floats, storage-image reads without a format, 64-bit
    atomics, 64-bit floats, SIMD groups (the subgroup size range with its stages and operations,
    and maximal reconvergence), unified memory (decided by
    Vulkan's physical device type alone: one copy of a Managed buffer on an integrated or CPU
@@ -159,7 +159,19 @@ order, and a lower one never overrides a higher one.
    an 8-bit sRGB format's to the codes of the sRGB transfer in `f64`; a device that renders the
    format renders it in its own; the mutable flag's cost on such a texture's sampled reads,
    unmeasured, and the sRGB clear's codes, which Metal's twelve-bit table may store otherwise, are
-   recorded as a known gap), and Shared memory's host
+   recorded as a known gap), the quad exchange (ruled 12-09; a device whose compute stage runs the
+   subgroup ballot and shuffle classes, `subgroupSupportedStages` holding compute and
+   `subgroupSupportedOperations` holding `BALLOT` and `SHUFFLE`, stores the four word stores of one
+   block at consecutive words of a kernel's bound buffer whose first word's offset is not a
+   multiple of 16, where the kernel's IR proves it safe (the argument declared unaliased, its
+   address not escaping, the block in no cycle, and no other access of the buffer and no fence or
+   barrier on a path through the block), as one aligned 16-byte store of the unit each lane shares
+   with its subgroup neighbour, the neighbour's words read by a shuffle, and a lane without such a
+   neighbour, one whose neighbour is not active, not at the next 16 bytes or not in range, stores
+   its words by themselves; a device without those classes keeps the four word stores; the ballot,
+   the two shuffles and the tests each such quad adds, 192 of the stage bound's weight among them,
+   are recorded as a known gap, as is the word stores' cost on a device without those classes), and
+   Shared memory's host
    coherence (decided by the host-coherent flag of the memory type
    Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one
    first: a device whose type has it makes no flush or invalidate call; on a device whose type is

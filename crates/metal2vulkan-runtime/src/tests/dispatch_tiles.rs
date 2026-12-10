@@ -14,6 +14,7 @@
 mod on_device {
     use crate::pipeline::Form;
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputeCommandEncoder, ComputePipelineDescriptor, ComputePipelineState, Device,
         DispatchType, FunctionDescriptor, HostBytes, IndexClass, Library, MemoryClass, PixelFormat,
@@ -328,7 +329,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("dispatch tiles", |name, _, device| {
+        each_device(Label::DispatchTiles, |name, _, device| {
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
             let copy = pipeline(name, &device, &library, "tiles_copy");
@@ -367,7 +368,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("dispatch tiles variant", |name, _, device| {
+        each_device(Label::DispatchTilesVariant, |name, _, device| {
             let counters = device.counters();
             let before = counters.metrics();
             let state = pipeline(name, &device, &library, "tiles_mark");
@@ -430,7 +431,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("dispatch tiles required", |name, _, device| {
+        each_device(Label::DispatchTilesRequired, |name, _, device| {
             let function = library.function("tiles_mark").expect("the function");
             let mut descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),

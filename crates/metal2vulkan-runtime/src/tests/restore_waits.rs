@@ -15,6 +15,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, Device, ExportHandle, IndexClass, MemoryClass, Metrics, PixelFormat,
@@ -148,7 +149,7 @@ mod on_device {
 
     #[test]
     fn each_device_counts_a_restoring_makes_waits() {
-        each_device("restore_waits", |name, _, device| {
+        each_device(Label::RestoreWaits, |name, _, device| {
             let Some(over) = Over::new("restore_waits", name, &device, 3) else {
                 return;
             };
@@ -193,7 +194,7 @@ mod on_device {
 
     #[test]
     fn each_device_counts_a_restoring_make_behind_shared_memory() {
-        each_device("restore_waits_shared", |name, _, device| {
+        each_device(Label::RestoreWaitsShared, |name, _, device| {
             let Some(over) = Over::new("restore_waits_shared", name, &device, 2) else {
                 return;
             };

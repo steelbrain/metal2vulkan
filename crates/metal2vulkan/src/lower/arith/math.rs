@@ -1063,9 +1063,8 @@ impl FloatFn {
     /// bits and computes the remainder in integers (`libm::fmod`);
     /// `fmin`, `fmax`, `min3`, `max3`, `clamp`, `saturate` and `median3`, the device's `NMin`,
     /// `NMax` and `NClamp`, whose comparison of a denormal is within `PrecisionNote::NativeMinMax`'s
-    /// bound; `round`,
-    /// whose every denormal operand rounds to a zero, its sign the note's
-    /// (`PrecisionNote::NativeTranscendentals`); and the device's instructions for Metal's
+    /// bound; `round`, whose every denormal operand rounds to `+0`, Metal's zero, whether or not
+    /// the device flushes it; and the device's instructions for Metal's
     /// functions: `fabs`, `sign`, `fract` and `fast::sqrt` ([`FloatFn::native_instruction`]), the
     /// trigonometric, hyperbolic and arc families in both modes, `sinpi`, `cospi`, and `tanpi`,
     /// the exponentials and logarithms, and `pow`, `powr` and `atan2` with their special cases
@@ -1148,15 +1147,6 @@ impl FloatFn {
             self,
             FloatFn::FastSqrt | FloatFn::Abs | FloatFn::Sign | FloatFn::Fract | FloatFn::FastFract
         )
-    }
-
-    /// Whether the lowering composes the function of the device's instructions on every device,
-    /// Metal's own instruction left aside: `round`, half away from zero from the device's `Trunc`
-    /// (`GLSL.std.450 Round` leaves the direction to the device), whose zero is `-0` for a
-    /// negative operand that rounds to it (C99's), where Metal answers `+0`
-    /// (`PrecisionNote::NativeTranscendentals`).
-    pub fn composed_on_every_device(self) -> bool {
-        self == FloatFn::Round
     }
 
     /// Whether a `half` call on form `f` answers a zero remainder of a nonzero dividend with its
@@ -1393,9 +1383,18 @@ fn float_fn_core(
         F::Rint => g1(fb, GlslOp::RoundEven),
         F::Round => {
             // Metal's definition, halfway cases away from zero, which `GLSL.std.450 Round` leaves
-            // to the device: t = trunc(x); |x - t| >= 0.5 ? t + (x < 0 ? -1 : 1) : t. `x - t` is
-            // exact. A zero is the device's `Trunc`'s, `-0` below zero (C99's), where Metal
-            // answers `+0`.
+            // to the device: t = trunc(x); t + (|x - t| >= 0.5 ? (x < 0 ? -1 : 1) : +0). `x - t`
+            // and the sum are exact. Adding `+0` where no step is taken makes a zero result `+0`,
+            // Metal's answer for every operand that rounds to a zero: the M3 answers `+0` for
+            // `round` of `-0`, `-0.3` and the value just above `-0.5`, in `float` and `half`,
+            // scalar and vector (case a5cb5181), where the device's `Trunc` keeps the operand's
+            // sign. It leaves every nonzero `t` as it is. The sum is decorated `NoContraction`
+            // whatever the call's flags: without it Vulkan assumes `AllowTransform` and lets the
+            // device rearrange the add (fold `t + 0` to `t`, or move it into the select's arms),
+            // which drops the `+0`, and `SignedZeroInfNanPreserve` does not change which
+            // rearrangements are valid. With it, the zero is IEEE's `+0` where the entry declares
+            // that mode at the operand's width; elsewhere its sign is the device's, under
+            // `PrecisionNote::DeviceSignedZeroInfNan`.
             let t = g1(fb, GlslOp::Trunc)?;
             let d = bin(fb, BinOp::FSub, a, t)?;
             let d = glsl(fb, GlslOp::FAbs, &[d])?;
@@ -1405,8 +1404,8 @@ fn float_fn_core(
             let neg = bin(fb, BinOp::FOrdLessThan, a, z)?;
             let (m1, p1) = (fsplat(fb, f, -1.0)?, fsplat(fb, f, 1.0)?);
             let step = fb.select(neg, m1, p1)?;
-            let away = bin(fb, BinOp::FAdd, t, step)?;
-            fb.select(up, away, t)
+            let step = fb.select(up, step, z)?;
+            fb.binary_no_contraction(BinOp::FAdd, t, step)
         }
         F::Fract => fract_below_one(fb, f, a),
         F::FastFract => g1(fb, GlslOp::Fract),

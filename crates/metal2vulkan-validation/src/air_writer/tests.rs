@@ -395,6 +395,7 @@ impl Render<'_> {
             Md::String(s) => format!("!{:?}", self.sym(*s)),
             Md::Value(c) => self.konst(*c),
             Md::Debug => "debug".into(),
+            Md::Local => "local".into(),
             Md::Node { distinct, ops } => {
                 stack.push(id);
                 let o: Vec<_> = ops

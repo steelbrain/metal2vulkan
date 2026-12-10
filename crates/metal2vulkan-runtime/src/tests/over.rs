@@ -20,6 +20,7 @@
 mod on_device {
     use crate::device::Core;
     use crate::tests::command::on_device::{each_device, each_device_in_both_forms, finished};
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, ClearColor, Error, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat, Refusal,
@@ -103,7 +104,7 @@ mod on_device {
 
     #[test]
     fn every_device_holds_a_texture_over_a_buffer_in_place() {
-        each_device_in_both_forms("over", |name, _, device| {
+        each_device_in_both_forms(Label::Over, |name, _, device| {
             let mut answers = Vec::new();
             for (pf, texel) in FORMATS {
                 let answer = (device.minimum_linear_texture_alignment(pf))
@@ -365,7 +366,7 @@ mod on_device {
         const TAIL: u64 = 65_536;
         const SENTINEL: u8 = 0xC3;
         const RED: [u8; 4] = [255, 0, 0, 255];
-        each_device("over reach", |name, _, device| {
+        each_device(Label::OverReach, |name, _, device| {
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let pitch = SIDE_ROW.next_multiple_of(answer);

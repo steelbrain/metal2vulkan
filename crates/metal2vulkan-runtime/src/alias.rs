@@ -49,6 +49,12 @@
 //! that read one of the placement's links before the use ends first, so the move never goes ahead
 //! of that read; inside a rendering nothing ends, and the check goes at the head of the segment
 //! the pass is in. Then the segment's writes apply, in their order.
+//!
+//! A segment whose submission the submit thread withdraws, its calls having failed for want of
+//! memory (`CommandBufferError::OutOfMemory`), never runs, though its writes applied as it was
+//! staged: the moves its commands record in place go instead in a command buffer of the
+//! runtime's at its place in the submission (`crate::submit`), so every texture the staging marks
+//! moved is in its home layout. The bytes of each are then undefined.
 
 use crate::command::DeviceLoss;
 use crate::counters::Metric;
@@ -56,7 +62,7 @@ use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::hazard::{Access, HeapId};
 use crate::memory::BlockId;
-use crate::record::{memory_barrier, Reach, Recorder};
+use crate::record::{end_own, memory_barrier, next_own, Reach, Recorder};
 use ash::vk;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, DefaultHasher};
@@ -476,16 +482,21 @@ impl Marks {
                 mark.read = segment + 1;
             }
         }
+        part.moves.extend_from_slice(&moves);
         moves
     }
 }
 
 /// A segment's part: the checks at its head, each with whether a write added it (else a first
-/// read of an unmoved texture), and its writes of linked placements, in order.
+/// read of an unmoved texture), its writes of linked placements, in order, and the moves its
+/// commands record in place ([`Marks::used`]), which the runtime records in its stead where the
+/// segment never runs (`crate::submit`'s withdrawal, `CommandBufferError::OutOfMemory`): its
+/// writes applied as it was staged.
 #[derive(Default)]
 pub(crate) struct Aliased {
     checks: Vec<(Arc<Placement>, bool)>,
     writes: Vec<Arc<Placement>>,
+    pub(crate) moves: Vec<vk::ImageMemoryBarrier2<'static>>,
 }
 
 impl Aliased {
@@ -524,7 +535,10 @@ impl Aliased {
 /// As the submit thread stages a segment whose part is `part`: the moves its checks find owed (a
 /// write's where its texture is stale, any where its texture is unmoved), recorded into a command
 /// buffer of `recorder` that goes ahead of the segment's, each counted (`Metrics::heap_moves`);
-/// then its writes, applied in order. `None` where nothing is owed.
+/// then its writes, applied in order. `None` where nothing is owed. It records under the work lock
+/// (`WorkState::step`), which the block-maker thread's pass takes to answer a free of idle memory
+/// (`Pool::free_idle_now`), so a call of the recording that fails for want of memory is not made
+/// again ([`retried`](crate::record::retried)): it is a loss, as any other failed call.
 ///
 /// Err: the Vulkan call that failed, which loses the device.
 pub(crate) fn stage(
@@ -558,7 +572,7 @@ pub(crate) fn stage(
         Some(recorder) => recorder,
         None => recorder.insert(core.recorders.take(device).map_err(lost)?),
     };
-    let command = recorder.next(device).map_err(lost)?;
+    let command = next_own(core, recorder).map_err(lost)?;
     let earlier = [memory_barrier(Reach::Commands)];
     let dependency = vk::DependencyInfo::default()
         .memory_barriers(&earlier)
@@ -566,11 +580,8 @@ pub(crate) fn stage(
     // SAFETY: the command buffer is recording, and only the submit thread has it; the command
     // buffer it leads keeps each texture until it retires; a move from undefined names no layout
     // the image must be in.
-    unsafe {
-        device.cmd_pipeline_barrier2(command, &dependency);
-        device.end_command_buffer(command)
-    }
-    .map_err(DeviceLoss::of("vkEndCommandBuffer"))?;
+    unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
+    end_own(core, command).map_err(DeviceLoss::of("vkEndCommandBuffer"))?;
     core.counters.count(Metric::OtherBarriers);
     for _ in &moves {
         core.counters.count(Metric::HeapMoves);

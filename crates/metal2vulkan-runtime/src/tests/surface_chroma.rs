@@ -62,6 +62,7 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::labels::Label;
     use crate::tests::surface::on_device::{bytes_of, fill, import, shared, Other, OPAQUE};
     use crate::texture::TextureObject;
     use crate::{
@@ -614,7 +615,7 @@ mod on_device {
             Err(error) => panic!("the surface chroma kernels: {error:?}\n{}", module()),
         };
         let mut misses = Vec::new();
-        each_device("surface chroma", |name, instance, device| {
+        each_device(Label::SurfaceChroma, |name, instance, device| {
             let physical = (devices_of_the_cfgs_kind(instance).into_iter())
                 .map(|(_, physical)| physical)
                 .find(|physical| physical.raw() == device.raw().physical_device)
@@ -805,7 +806,7 @@ mod on_device {
     /// (the module docs): a per-card record. It asserts nothing.
     #[test]
     fn every_device_prints_the_linear_layouts_its_alignment_answer_reads() {
-        each_device("linear pitch", |name, _, device| {
+        each_device(Label::LinearPitch, |name, _, device| {
             for (format, texel, width) in PITCHES {
                 let answer = (device.minimum_linear_texture_alignment(format))
                     .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));

@@ -9,6 +9,10 @@
 //!   buffer past bytes of zero: the first covers the top half of clip space in its tint, and the
 //!   second, whose first edge factor is 0, is culled. The pass is one submission, its barrier and
 //!   its pass, and makes no pipeline and copies no byte of the runtime's own.
+//! - the same patches with their control points copied into the bound vertex buffer by a blit
+//!   earlier in the command buffer: the fetch reads the copied bytes, the pass's first barrier
+//!   ordering the copy before it, and the state reads, writes and reaches nothing past its bound
+//!   slots.
 //! - the same patches of a post-tessellation function whose fields pass its push window (16 more
 //!   buffer arguments, written here): its parameter block survives the control stage's placement
 //!   of the vertex stage, and every buffer's address and bounds reach the function from it.
@@ -23,7 +27,7 @@
 //!   (`drawPatches` with one, `drawIndexedPatches` without). What the runtime does not build is a
 //!   gap: a per-instance factor step and an enabled factor scale.
 //! - the user-space instructions a patch draw retires against a plain draw's, printed per draw
-//!   where the kernel offers the counter (Linux), with the build profile and the validation
+//!   in an optimised build where the kernel offers the counter (Linux), under the validation
 //!   layer the device tests load: a patch draw that changes nothing records what a plain draw
 //!   records.
 //! - the owned fixture `engine/tess_draw_bases.ll`'s `draw_bases_after_tessellation`, its state's
@@ -38,6 +42,8 @@
 //!   without a patch index buffer, direct and indirect, each patch reads its control points
 //!   through the control-point index buffer, its patch index through the patch index buffer, and
 //!   its factors at its position.
+//! - the patches of `tess_triangle_points` with their control points' layout at
+//!   `MTLBufferLayoutStrideDynamic`: each control point is fetched at the stride its bind set.
 //!
 //! `llvm-as` assembles the fixtures; without it a device test skips visibly.
 
@@ -51,6 +57,7 @@ mod on_device {
         descriptor, examples, floats, library, pass, read, run, state, target, texels, vertices,
         Buffers, BLACK, BLUE, GREEN, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap,
         Library, PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, RenderPipelineDescriptor,
@@ -428,7 +435,7 @@ BUFFER_META"#;
             return;
         };
         let d = patches(&libraries);
-        each_device("draw_patches", |name, _, device| {
+        each_device(Label::DrawPatches, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (points, tints, factors) = patch_buffers(&device, &mut buffers);
@@ -474,6 +481,73 @@ BUFFER_META"#;
         });
     }
 
+    /// [`every_device_draws_patches_from_their_factors`]'s patches with their control points
+    /// copied by a blit, earlier in the same command buffer, into the vertex buffer the draw
+    /// binds, which held bytes of zero: the draw fetches the copied control points, and the
+    /// patches draw as that test's (control points of zero would cover no pixel). The state's
+    /// functions read, write and reach nothing past their bound slots, since the control-point
+    /// fetch reads only its stage-in buffers: the copy reaches the fetch through the bound vertex
+    /// buffer alone. What orders the copy before the fetch is the pass's first barrier, which runs
+    /// the pass after every earlier command of its command buffer whatever its state's facts and
+    /// slots (`crate::render_encoder`): the pass records one, and the texels go wrong only
+    /// without it.
+    #[test]
+    fn every_device_fetches_control_points_a_blit_wrote_before_the_pass() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        let d = patches(&libraries);
+        each_device(Label::DrawPatchesCopiedPoints, |name, _, device| {
+            let state = state(name, &device, &d);
+            let draws = &state.inner.compiled.draws;
+            assert_eq!(
+                (
+                    draws.reads_unbound,
+                    draws.writes_unbound,
+                    draws.unbound_storage,
+                    draws.reaches_unbound,
+                ),
+                (false, false, false, false),
+                "{name}: unbound reads, writes, storage textures and reach"
+            );
+            let mut buffers = Buffers::new(&device);
+            let (staged, tints, factors) = patch_buffers(&device, &mut buffers);
+            let points = buffers.of(&device, &vec![0; staged.length() as usize]);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = (command_buffer.blit_command_encoder()).expect("a blit encoder");
+            (blit.copy_from_buffer_to_buffer(&staged, 0, &points, 0, staged.length()))
+                .unwrap_or_else(|error| panic!("{name}: the copy: {error}"));
+            blit.end_encoding();
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            draw(encoder.set_vertex_buffer(Some(&points), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&tints), 0, 1));
+            draw(encoder.set_tessellation_factor_buffer(Some(&factors), 8, 0));
+            draw(encoder.draw_patches(3, 0, 2, None, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            assert_eq!(
+                after.pass_start_barriers - before.pass_start_barriers,
+                1,
+                "{name}: the pass's first barrier, after the copy"
+            );
+            let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
+            assert_eq!(read(&color, 4), want, "{name}: the texels");
+            println!("{name}: control points a blit copied before the pass fetched");
+        });
+    }
+
     /// A control point's attribute on a layout of the `Constant` step function (rate 0) reads the
     /// layout's one element at the attribute's offset for every control point of every patch, as
     /// Metal reads it (an Apple M3 Max reads element 0 for each control point): [`patches`] with
@@ -501,7 +575,7 @@ BUFFER_META"#;
             .iter()
             .flat_map(|h| [FIVE.to_le_bytes(), [0; 2], h.to_le_bytes(), [0; 2]].concat())
             .collect();
-        each_device("draw_patches_constant_points", |name, _, device| {
+        each_device(Label::DrawPatchesConstantPoints, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (points, tints, factors) = patch_buffers(&device, &mut buffers);
@@ -530,6 +604,56 @@ BUFFER_META"#;
         });
     }
 
+    /// [`patches`] with its control points' layout at `MTLBufferLayoutStrideDynamic`: the
+    /// post-tessellation function fetches them at the stride their bind set, which a patch draw
+    /// pushes. Bound at 24 by `set_vertex_buffer_with_attribute_stride`, the patches draw as
+    /// [`every_device_draws_patches_from_their_factors`]'s; bound by `set_vertex_buffer`, at a
+    /// stride of 0, every control point reads the first, and the patches cover no pixel.
+    #[test]
+    fn every_device_fetches_control_points_at_the_stride_their_bind_set() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        let mut d = patches(&libraries);
+        let v = d.vertex_descriptor.as_mut().expect("a vertex descriptor");
+        let mut points = VertexBufferLayoutDescriptor::new(None);
+        points.step_function = VertexStepFunction::PerPatchControlPoint;
+        v.layouts.insert(0, points);
+        each_device(Label::DrawPatchesBoundStride, |name, _, device| {
+            let state = state(name, &device, &d);
+            for stride in [24, 0] {
+                let mut buffers = Buffers::new(&device);
+                let (points, tints, factors) = patch_buffers(&device, &mut buffers);
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let queue = device.new_command_queue(4).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let draw =
+                    |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+                draw(encoder.set_render_pipeline_state(&state));
+                draw(match stride {
+                    0 => encoder.set_vertex_buffer(Some(&points), 0, 0),
+                    _ => {
+                        encoder.set_vertex_buffer_with_attribute_stride(Some(&points), 0, stride, 0)
+                    }
+                });
+                draw(encoder.set_vertex_buffer(Some(&tints), 0, 1));
+                draw(encoder.set_tessellation_factor_buffer(Some(&factors), 8, 0));
+                draw(encoder.draw_patches(3, 0, 2, None, 1, 0));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let want = texels(|_, y| if y < 4 && stride == 24 { GREEN } else { BLACK });
+                assert_eq!(read(&color, 4), want, "{name}: stride {stride}: the texels");
+            }
+            println!("{name}: control points fetched at the stride their bind set, 24 and 0");
+        });
+    }
+
     /// `drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:`
     /// reads `MTLDrawPatchIndirectArguments` (two patches from patch 0, one instance, base
     /// instance 0), 4 bytes into its buffer, as `vkCmdDrawIndirect`'s command, the patch count
@@ -541,7 +665,7 @@ BUFFER_META"#;
             return;
         };
         let d = patches(&libraries);
-        each_device("draw_patches_indirect", |name, _, device| {
+        each_device(Label::DrawPatchesIndirect, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (points, tints, factors) = patch_buffers(&device, &mut buffers);
@@ -599,7 +723,7 @@ BUFFER_META"#;
         // One in half precision.
         const ONE: u16 = 0x3c00;
         let (count, instances, base) = (2u32, 2u32, 3u32);
-        each_device("draw_patches_base_instance", |name, _, device| {
+        each_device(Label::DrawPatchesBaseInstance, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let factors = buffers.of(
@@ -680,7 +804,7 @@ BUFFER_META"#;
         t.partition_mode = TessellationPartitionMode::Integer;
         t.max_tessellation_factor = 16;
         d.tessellation = Some(t);
-        each_device("draw_patches_primitive_ids", |name, _, device| {
+        each_device(Label::DrawPatchesPrimitiveIds, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let factor_bytes: Vec<u8> = (0..4).flat_map(|_| factors([FOUR; 3], FOUR)).collect();
@@ -775,7 +899,7 @@ BUFFER_META"#;
         d.tessellation = Some(t);
         // The patch index of each position past the buffer's first word.
         let pids = |p: u32| [9, 3, 0][p as usize];
-        each_device("draw_patches_primitive_ids_indexed", |name, _, device| {
+        each_device(Label::DrawPatchesPrimitiveIdsIndexed, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let factor_bytes: Vec<u8> = (0..4).flat_map(|_| factors([FOUR; 3], FOUR)).collect();
@@ -926,7 +1050,7 @@ BUFFER_META"#;
             }
             slots
         };
-        each_device("draw_indexed_patches", |name, _, device| {
+        each_device(Label::DrawIndexedPatches, |name, _, device| {
             let mut buffers = Buffers::new(&device);
             let factor_bytes: Vec<u8> = (0..8u32)
                 .flat_map(|p| match culled(p) {
@@ -1059,7 +1183,7 @@ BUFFER_META"#;
         d.vertex = StageSource::Function(FunctionDescriptor::new(
             wide.function("tess_wide_points").expect("the function"),
         ));
-        each_device("draw_patches_spilled", |name, _, device| {
+        each_device(Label::DrawPatchesSpilled, |name, _, device| {
             let state = state(name, &device, &d);
             let draws = &state.inner.compiled.draws;
             let spilled: Vec<FieldValue> = (draws.fields.iter())
@@ -1152,9 +1276,9 @@ BUFFER_META"#;
                 Err(error) => panic!("the wide fragment {width}: {error:?}"),
             }
         }
-        let arms: [(&str, Options); 2] = [
-            ("draw_patches_full_range", DeviceOptions::default),
-            ("draw_patches_full_range_128", push_window_128),
+        let arms: [(Label, Options); 2] = [
+            (Label::DrawPatchesFullRange, DeviceOptions::default),
+            (Label::DrawPatchesFullRange128, push_window_128),
         ];
         for (test, options) in arms {
             each_device_with(test, options, |name, _, device| {
@@ -1278,7 +1402,7 @@ BUFFER_META"#;
         tessellation(&mut scaled).factor_scale_enabled = true;
         tessellation(&mut indexed).control_point_index_type =
             TessellationControlPointIndexType::UInt16;
-        each_device("draw_patches_refused", |name, _, device| {
+        each_device(Label::DrawPatchesRefused, |name, _, device| {
             for (case, d) in [("a per-instance step", &per_instance), ("a scale", &scaled)] {
                 let got = device.new_render_pipeline_state(d, crate::tests::no_constexpr_samplers);
                 assert!(
@@ -1412,13 +1536,12 @@ BUFFER_META"#;
 
     /// The user-space instructions a draw retires on the encoding thread, per draw of 512 in one
     /// encoder that change nothing between them: a plain draw of two buffers' triangle, and a
-    /// patch draw of two buffers' patches and their factors. Printed per draw with the build
-    /// profile, under the validation layer the device tests load, where the kernel offers the
-    /// counter (Linux). A patch draw records what a plain draw records, so it is held within a
-    /// quarter of one.
+    /// patch draw of two buffers' patches and their factors. Printed per draw, under the
+    /// validation layer the device tests load, in an optimised build where the kernel offers the
+    /// counter (Linux; `crate::tests::budget`). A patch draw records what a plain draw records, so
+    /// it is held within a quarter of one.
     #[test]
     fn every_device_counts_a_patch_draw_s_instructions() {
-        use metal2vulkan_devtools::instructions::InstructionCounter;
         const DRAWS: u32 = 512;
         let Some(libraries) = libraries() else {
             return;
@@ -1428,9 +1551,9 @@ BUFFER_META"#;
         };
         let d = patches(&libraries);
         let plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("draw_patches_instructions", |name, _, device| {
-            let Ok(mut counter) = InstructionCounter::new() else {
-                println!("{name}: no instruction counter here");
+        let test = Label::DrawPatchesInstructions;
+        each_device(test, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
             let patch_state = state(name, &device, &d);
@@ -1476,16 +1599,12 @@ BUFFER_META"#;
                 run(name, &command_buffer);
                 per_draw.push(counted / u64::from(DRAWS));
             }
-            let profile = if cfg!(debug_assertions) {
-                "debug"
-            } else {
-                "release"
-            };
             println!(
-                "{name}: user-space instructions a draw ({profile} build, validation layer \
-                 loaded): {} a plain draw, {} a patch draw",
+                "{name}: user-space instructions a draw (validation layer loaded): {} a plain \
+                 draw, {} a patch draw",
                 per_draw[0], per_draw[1]
             );
+            crate::tests::budget::measured(test.name(), name);
             assert!(
                 per_draw[1] * 4 <= per_draw[0] * 5,
                 "{name}: a patch draw records what a plain draw records ({} against {})",

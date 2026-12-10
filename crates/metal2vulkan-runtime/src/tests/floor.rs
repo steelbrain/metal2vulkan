@@ -2621,8 +2621,9 @@ fn every_device_the_loader_lists_is_above_the_floor() {
 #[test]
 fn a_device_with_no_cached_coherent_type_opens_where_the_floor_chooses_its_types() {
     use crate::tests::command::on_device::each_device_under_the_view;
+    use crate::tests::labels::Label;
 
-    each_device_under_the_view("floor", |name, _, device, memory| {
+    each_device_under_the_view(Label::Floor, |name, _, device, memory| {
         let types = device.memory_types();
         let shared = memory.memory_types_as_slice()[types.shared as usize];
         assert!(

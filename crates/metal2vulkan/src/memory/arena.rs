@@ -1,4 +1,4 @@
-//! Threadgroup and private arenas with exact sizes.
+//! Threadgroup and private arenas.
 //!
 //! An arena is one `u32` array, and a pointer into it is a `u32` byte offset, so `phi`, `select`,
 //! and GEP arithmetic are plain integer operations. Leaves are word-composed (`memory::leaf`) on
@@ -16,19 +16,36 @@
 //!   plan offsets. Sub-word stores are a plain read-modify-write (the memory is the invocation's
 //!   own).
 //!
-//! **Sizes are exact**: an arena's containment domain is the byte end of its last object (for the
-//! threadgroup arena with regions, of its last specialized region), with no sink word. The `u32`
-//! array rounds that up to whole words and to at least [`MIN_ARENA_BYTES`], the widest leaf, so a
-//! contained load, which reads at offset 0, stays inside the array; a 32768-byte threadgroup
-//! allocation is a 32768-byte array and fits `maxComputeSharedMemorySize = 32768`.
+//! **Sizes.** A private or payload arena's containment domain is the byte end of its last object,
+//! with no sink word; its `u32` array rounds that up to whole words and to at least
+//! [`MIN_ARENA_BYTES`], the widest leaf, so a contained load, which reads at offset 0, stays inside
+//! the array.
+//!
+//! **The threadgroup arena's end and sink** ([`sink_at`]). Its layout is Metal's, offset for offset:
+//! the objects, then each region where the previous one ends, 16-aligned (a region of length 0
+//! where the next starts). Its end, the containment domain, is Metal's size (the last object's or
+//! the last specialized region's end) rounded up to [`END_ALIGN`], 64 bytes, as Metal on Apple
+//! silicon keeps a kernel's threadgroup memory without shader validation. Past the end lies the
+//! **sink**, [`SINK_BYTES`] (or [`FLOAT_SINK_BYTES`] in an arena of `float` words): every access
+//! whose offset the IR does not prove inside the end is clamped there, `umin(off, end)`, so a
+//! store past the end meets the sink and a load past it, which also takes `select(in bounds, v,
+//! 0)`, reads 0, Metal's own answer there (`lower::access::local`). The sink is never read as
+//! data, and an access the end holds keeps its offset. The array takes the arena's end and the
+//! sink, within the bytes the entry's limit leaves it beside its other workgroup memory
+//! ([`TgShape::room`]): where the arena ends within one sink of that limit (a 32768-byte arena on a
+//! device of `maxComputeSharedMemorySize = 32768`), the array ends at the room, and an access is
+//! clamped to the array's last bytes of its width instead ([`clamp_bound`]), so a store past the
+//! end may change the arena's last bytes (at most one sink's); a load past the
+//! end still reads 0. 32768 is a multiple of 64, so the rounding adds nothing there. A typed
+//! threadgroup object outside the arena that some access indexes at a run-time offset is flat
+//! with a sink leaf of its own (`memory::plan::FlatShared`), counted in the room.
 //!
 //! **A kernel's arena of `float` words** ([`TgWords::Floats`], on a profile whose
 //! `ThreadgroupMemory` is `Native`, `Device::from_queries`'): where every access of a kernel's
 //! arena is a whole, aligned `float` word, a scalar or a vector of them (`lower::access::local`),
-//! the array is of `float`, `N` long, `N` the arena's whole words (at least [`FLOAT_LEAST`]), and
-//! an access of `lanes` lanes reads or writes them at the words from `off / 4`. Nothing contains
-//! it: an access past the arena is undefined, as in Metal. The array is the arena's own words, so
-//! its threadgroup memory is Metal's static length and lengths, as for any arena.
+//! the array is of `float`, its end's and its sink's words long, and an access of `lanes` lanes
+//! reads or writes them at the words from `off / 4`, the offset clamped to the sink as any
+//! threadgroup access is.
 //!
 //! A kernel's explicit imageblock is the arena's last region: `width · height` cells of
 //! `cell_bytes`, its extent the specialization constants `SpecKey::ImageblockWidth` and
@@ -80,10 +97,20 @@ pub const MIN_ARENA_BYTES: u64 = 32;
 /// Metal aligns every `[[threadgroup(n)]]` region, and its length, to 16 bytes.
 pub const REGION_ALIGN: u64 = 16;
 
-/// The least length of an arena of `float` words ([`TgWords::Floats`]): Metal's 16 bytes
-/// ([`REGION_ALIGN`]), the grain of its threadgroup memory, so an arena whose lengths are 0 is
-/// still an array.
-pub const FLOAT_LEAST: u64 = REGION_ALIGN / 4;
+/// The grain of a kernel's threadgroup memory on Apple silicon, as Metal keeps it without shader
+/// validation: the threadgroup arguments' total rounded up to 64 bytes. A write up to there reads
+/// back, and past it is dropped and reads 0 (the oracle recordings m3-max-95599 and m3-max-95616,
+/// Apple M3 Max, macOS 27.0.1, build 26A434: totals of 16 to 32768 bytes kept 64 to 32768, each
+/// the total rounded up to 64). The threadgroup arena's end is rounded the same way ([`sink_at`]).
+pub const END_ALIGN: u64 = 64;
+
+/// The sink of a threadgroup arena of composed words: the widest leaf ([`MIN_ARENA_BYTES`]), so
+/// an access clamped to the sink stays inside the array.
+pub const SINK_BYTES: u64 = MIN_ARENA_BYTES;
+
+/// The sink of an arena of `float` words ([`TgWords::Floats`]): a `float4`, the widest access of
+/// one.
+pub const FLOAT_SINK_BYTES: u64 = 16;
 
 /// What the threadgroup accesses selection has seen say of the arena's words.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -131,6 +158,14 @@ pub struct TgShape {
     pub fragment: Option<usize>,
     /// Whether the arena's words are `float`s (the module docs).
     pub words: TgWords,
+    /// The bytes of workgroup memory the arena's array may take: the entry's limit less the
+    /// entry wrapper's words, the payload sharing the limit, the typed threadgroup objects and the
+    /// vote word (`lower::access::local::choose_words`). The sink lies inside it ([`sink_at`]).
+    pub room: u64,
+    /// The stage and words per lane of the emulated simdgroups' exchange, whose scratch beside the
+    /// arena takes `words · ⌈N / 32⌉ · 32` words of the room for a threadgroup of `N` threads
+    /// (`lower::simd::workgroup::declare`); `None` for none.
+    pub scratch: Option<(Stage, u32)>,
 }
 
 impl TgShape {
@@ -143,6 +178,8 @@ impl TgShape {
             tile: false,
             fragment: None,
             words: TgWords::Unseen,
+            room: u64::from(u32::MAX),
+            scratch: None,
         }
     }
 
@@ -297,6 +334,10 @@ pub struct ArenaDecl {
     /// whose element 0 is the arena's word 0 (a value of the function that emits the access,
     /// `lower::emit::EmitCx::arena_slot`). `None` for any other arena, and in the declaration.
     pub slot: Option<Value>,
+    /// A threadgroup arena's array bytes: its end (`size`) and the sink after it, within the
+    /// device's limit (`sink_at`); an access the IR does not prove in range is clamped below them
+    /// ([`clamp_bound`]). `None` for any other arena, a fragment function's tile memory among them.
+    pub array: Option<ConstId>,
 }
 
 /// The declared threadgroup arena and the byte offset of each region: `(parameter, offset)` in
@@ -371,12 +412,6 @@ fn array(
     variable(mb, class, ty, zeroed)
 }
 
-/// The length of an arena of `float` words of `words` whole words: its words, and never under
-/// [`FLOAT_LEAST`].
-pub fn float_len(words: u64) -> u64 {
-    words.max(FLOAT_LEAST)
-}
-
 /// The `Workgroup` `float` array of `len` (a constant) words: an arena of `float` words,
 /// null-initialized where it is `zeroed`.
 fn float_array(mb: &mut ModuleBuilder, len: ConstId, zeroed: bool) -> BResult<GlobalId> {
@@ -394,109 +429,208 @@ fn static_words(bytes: u64) -> u64 {
     bytes.max(MIN_ARENA_BYTES).div_ceil(4)
 }
 
+/// A `u32` of the threadgroup arena's declaration: a plain constant where every operand is one,
+/// else an `OpSpecConstantOp`.
+#[derive(Clone, Copy)]
+enum Word {
+    Plain(u64),
+    Spec(ConstId),
+}
+
+impl Word {
+    fn id(self, mb: &mut ModuleBuilder) -> BResult<ConstId> {
+        match self {
+            Word::Plain(v) => konst(mb, v),
+            Word::Spec(c) => Ok(c),
+        }
+    }
+
+    /// `fold(self, v)` where both are plain, else the `OpSpecConstantOp` `op` of them.
+    fn op(
+        self,
+        mb: &mut ModuleBuilder,
+        op: SpecOp,
+        fold: fn(u64, u64) -> u64,
+        v: Word,
+    ) -> BResult<Word> {
+        if let (Word::Plain(a), Word::Plain(b)) = (self, v) {
+            return Ok(Word::Plain(fold(a, b)));
+        }
+        let u32_ = u32_ty(mb)?;
+        let (a, b) = (self.id(mb)?, v.id(mb)?);
+        Ok(Word::Spec(mb.spec_op(op, u32_, &[a, b])?))
+    }
+
+    fn add(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
+        self.op(mb, SpecOp::IAdd, u64::saturating_add, v)
+    }
+
+    fn and(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
+        self.op(mb, SpecOp::BitwiseAnd, |a, b| a & b, v)
+    }
+
+    /// `self - v`, which the arena's words never take below 0: a plain difference, or in `u32`'s
+    /// wrapping arithmetic `self + v · (2^32 - 1)`.
+    fn sub(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
+        match (self, v) {
+            (Word::Plain(a), Word::Plain(b)) => Ok(Word::Plain(a.saturating_sub(b))),
+            (_, Word::Plain(0)) => Ok(self),
+            (_, Word::Plain(b)) => self.add(mb, Word::Plain((1u64 << 32) - (b & 0xFFFF_FFFF))),
+            (_, Word::Spec(_)) => {
+                let negated = v.op(
+                    mb,
+                    SpecOp::IMul,
+                    |a, b| a.wrapping_mul(b),
+                    Word::Plain(0xFFFF_FFFF),
+                )?;
+                self.add(mb, negated)
+            }
+        }
+    }
+
+    /// The lesser of `self` and `v`.
+    fn min(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
+        if let (Word::Plain(a), Word::Plain(b)) = (self, v) {
+            return Ok(Word::Plain(a.min(b)));
+        }
+        let (u32_, bool_) = (u32_ty(mb)?, mb.ty(Type::Bool)?);
+        let (a, b) = (self.id(mb)?, v.id(mb)?);
+        let less = mb.spec_op(SpecOp::ULessThan, bool_, &[a, b])?;
+        Ok(Word::Spec(mb.spec_op(
+            SpecOp::Select,
+            u32_,
+            &[less, a, b],
+        )?))
+    }
+}
+
+/// Where the threadgroup arena of Metal's `size` bytes ends, and the bytes of its array, for an
+/// arena that may take `room` bytes and a sink of `sink` bytes:
+///
+/// - **the end**, the arena's containment domain, is `size` rounded up to [`END_ALIGN`], as
+///   Metal on Apple silicon keeps it, and never past `room`;
+/// - **the array** is the end and the sink after it, `end + sink`, and never past `room`. Where the
+///   end leaves no sink before `room` (an arena that ends within one sink of the device's limit),
+///   the array is `room`: an access clamped there ([`clamp_bound`]) meets the arena's last bytes,
+///   so a store past the end may change them (a load past the end still reads 0,
+///   `lower::access::local`). `room` is at least Metal's `size` wherever the binder specializes it,
+///   so the array holds every byte of the arena. Both are multiples of 4: `room` and the rounded
+///   end are.
+fn sink_at(mb: &mut ModuleBuilder, size: Word, room: Word, sink: u64) -> BResult<(Word, Word)> {
+    let rounded = size
+        .add(mb, Word::Plain(END_ALIGN - 1))?
+        .and(mb, Word::Plain(!(END_ALIGN - 1) & u64::from(u32::MAX)))?;
+    let end = rounded.min(mb, room)?;
+    let array = end.add(mb, Word::Plain(sink))?.min(mb, room)?;
+    Ok((end, array))
+}
+
+/// The bound a `bytes`-byte access of a threadgroup arena whose end is `end` and whose array takes
+/// `array` bytes is clamped to (`umin(off, bound)`, `lower::access::local::sunk`): the end, where
+/// the sink after it holds the access, else `array - bytes`, the arena's last `bytes` bytes. An
+/// access the end holds keeps its offset (it lies at or below `end - bytes`, below both), and a
+/// clamped one stays inside the array. A plain constant where `end` and `array` are.
+pub fn clamp_bound(
+    mb: &mut ModuleBuilder,
+    end: ConstId,
+    array: ConstId,
+    bytes: u64,
+) -> BResult<ConstId> {
+    let word = |mb: &mut ModuleBuilder, c: ConstId| match mb.consts().scalar_bits(c) {
+        Some(ConstBits(v)) => Word::Plain(v),
+        None => Word::Spec(c),
+    };
+    let (end, array) = (word(mb, end), word(mb, array));
+    let last = array.sub(mb, Word::Plain(bytes))?;
+    end.min(mb, last)?.id(mb)
+}
+
 /// Declare the threadgroup arena of `shape`. Without regions its length is a plain constant. With
 /// regions, region `i` starts at `off_i`: `off_0` is the static size rounded up to 16, and
 /// `off_{i+1} = (off_i + len_i + 15) & ~15` with `len_i` the specialization constant
 /// `SpecKey::TgLength(n_i)` (default 0: the binder always specializes it). The imageblock is one
 /// more region after them, of length `width · height · cell_bytes` from its specialization
-/// constants (default 0 by 0). The size is the last region's end, and the array's length `max(size
-/// / 4, MIN_ARENA_BYTES / 4)`, all `OpSpecConstantOp`s. An arena of `float` words
-/// ([`TgWords::Floats`]) is a `float` array of its whole words, at least [`FLOAT_LEAST`]
-/// ([`float_len`]). A `zeroed` arena's array has a null initializer: the program's threadgroup
-/// memory, its tile's memory and its imageblock among it, reads zero until it is written.
+/// constants (default 0 by 0). Metal's size is the last region's end; the arena's end, its sink and
+/// its array follow from it ([`sink_at`]), all `OpSpecConstantOp`s where a region is. The array is
+/// of `u32`s, or of `float`s for an arena of `float` words ([`TgWords::Floats`]), with a sink of
+/// [`SINK_BYTES`] or [`FLOAT_SINK_BYTES`]. A `zeroed` arena's array has a null initializer: the
+/// program's threadgroup memory, its tile's memory and its imageblock among it, reads zero until
+/// it is written.
 pub fn declare_threadgroup(
     mb: &mut ModuleBuilder,
     shape: &TgShape,
     zeroed: bool,
 ) -> BResult<TgDecl> {
     let u32_ = u32_ty(mb)?;
-    if shape.regions.is_empty() && shape.imageblock.is_none() {
-        let size = konst(mb, shape.static_size)?;
-        let (global, floats) = if shape.words == TgWords::Floats {
-            let len = konst(mb, float_len(shape.static_size.div_ceil(4)))?;
-            (float_array(mb, len, zeroed)?, true)
-        } else {
-            let words = konst(mb, static_words(shape.static_size))?;
-            (array(mb, StorageClass::Workgroup, words, zeroed)?, false)
-        };
-        return Ok(TgDecl {
-            decl: ArenaDecl {
-                arena: Arena::Threadgroup,
-                global: Some(global),
-                size,
-                tile_base: None,
-                floats,
-                slot: None,
-            },
-            regions: Vec::new(),
-            imageblock: None,
-            fragment: None,
-        });
-    }
     // Its tile's memory in the pass's buffer: no `Workgroup` variable.
     if let Some(coord) = shape.fragment {
         return declare_fragment(mb, shape, coord);
     }
-    let base = shape
-        .static_size
-        .checked_next_multiple_of(REGION_ALIGN)
-        .unwrap_or(u64::MAX);
-    let mut off = konst(mb, base)?;
-    let fifteen = konst(mb, REGION_ALIGN - 1)?;
-    let mask = konst(mb, u64::from(!(REGION_ALIGN as u32 - 1)))?;
     let mut regions = Vec::with_capacity(shape.regions.len());
-    if shape.tile {
-        // The tile's threadgroup memory, each region where the encoder placed it.
-        for &(param, index) in &shape.regions {
-            regions.push((param, tile_offset(mb, index)?));
-        }
-        let tile = tile_length(mb)?;
-        off = mb.spec_op(SpecOp::IAdd, u32_, &[off, tile])?;
+    let mut imageblock = None;
+    let size = if shape.regions.is_empty() && shape.imageblock.is_none() {
+        Word::Plain(shape.static_size)
     } else {
-        for &(param, index) in &shape.regions {
-            regions.push((param, off));
-            let len = crate::lower::dispatch::threadgroup_length(mb, index, 0)?;
-            let end = mb.spec_op(SpecOp::IAdd, u32_, &[off, len])?;
-            let end = mb.spec_op(SpecOp::IAdd, u32_, &[end, fifteen])?;
-            off = mb.spec_op(SpecOp::BitwiseAnd, u32_, &[end, mask])?;
+        let base = shape
+            .static_size
+            .checked_next_multiple_of(REGION_ALIGN)
+            .unwrap_or(u64::MAX);
+        let mut off = konst(mb, base)?;
+        let fifteen = konst(mb, REGION_ALIGN - 1)?;
+        let mask = konst(mb, u64::from(!(REGION_ALIGN as u32 - 1)))?;
+        if shape.tile {
+            // The tile's threadgroup memory, each region where the encoder placed it.
+            for &(param, index) in &shape.regions {
+                regions.push((param, tile_offset(mb, index)?));
+            }
+            let tile = tile_length(mb)?;
+            off = mb.spec_op(SpecOp::IAdd, u32_, &[off, tile])?;
+        } else {
+            for &(param, index) in &shape.regions {
+                regions.push((param, off));
+                let len = crate::lower::dispatch::threadgroup_length(mb, index, 0)?;
+                let end = mb.spec_op(SpecOp::IAdd, u32_, &[off, len])?;
+                let end = mb.spec_op(SpecOp::IAdd, u32_, &[end, fifteen])?;
+                off = mb.spec_op(SpecOp::BitwiseAnd, u32_, &[end, mask])?;
+            }
         }
-    }
-    let imageblock = match shape.imageblock {
-        Some(cell_bytes) => {
-            let at = off;
+        if let Some(cell_bytes) = shape.imageblock {
+            imageblock = Some(off);
             let len = crate::lower::access::imageblock::region_length(mb, cell_bytes)?;
             let end = mb.spec_op(SpecOp::IAdd, u32_, &[off, len])?;
             let end = mb.spec_op(SpecOp::IAdd, u32_, &[end, fifteen])?;
             off = mb.spec_op(SpecOp::BitwiseAnd, u32_, &[end, mask])?;
-            Some(at)
         }
-        None => None,
+        Word::Spec(off)
     };
-    let size = off;
-    let two = konst(mb, 2)?;
-    let (global, floats) = if shape.words == TgWords::Floats {
-        // The regions end on 16 bytes, so `words` is the arena's whole words: the array is
-        // `max(words, FLOAT_LEAST)` long ([`float_len`]).
-        let words = mb.spec_op(SpecOp::ShiftRightLogical, u32_, &[size, two])?;
-        let least = konst(mb, FLOAT_LEAST)?;
-        let bool_ = mb.ty(Type::Bool)?;
-        let small = mb.spec_op(SpecOp::ULessThan, bool_, &[words, least])?;
-        let len = mb.spec_op(SpecOp::Select, u32_, &[small, least, words])?;
-        (float_array(mb, len, zeroed)?, true)
-    } else {
-        // The composed form's words, made in this order so its module is the same word for word.
-        let min = konst(mb, MIN_ARENA_BYTES / 4)?;
-        let words = mb.spec_op(SpecOp::ShiftRightLogical, u32_, &[size, two])?;
-        let bool_ = mb.ty(Type::Bool)?;
-        let small = mb.spec_op(SpecOp::ULessThan, bool_, &[words, min])?;
-        let words = mb.spec_op(SpecOp::Select, u32_, &[small, min, words])?;
-        (array(mb, StorageClass::Workgroup, words, zeroed)?, false)
+    let floats = shape.words == TgWords::Floats;
+    let room = match shape.scratch {
+        Some((stage, words)) => {
+            let scratch = crate::lower::simd::workgroup::scratch_bytes(mb, stage, words)?;
+            Word::Plain(shape.room).sub(mb, Word::Spec(scratch))?
+        }
+        None => Word::Plain(shape.room),
+    };
+    let sink_bytes = if floats { FLOAT_SINK_BYTES } else { SINK_BYTES };
+    let (end, array_bytes) = sink_at(mb, size, room, sink_bytes)?;
+    let len = match array_bytes {
+        Word::Plain(b) => Word::Plain(b / 4),
+        Word::Spec(b) => {
+            let two = konst(mb, 2)?;
+            Word::Spec(mb.spec_op(SpecOp::ShiftRightLogical, u32_, &[b, two])?)
+        }
+    }
+    .id(mb)?;
+    let global = match floats {
+        true => float_array(mb, len, zeroed)?,
+        false => array(mb, StorageClass::Workgroup, len, zeroed)?,
     };
     Ok(TgDecl {
         decl: ArenaDecl {
             arena: Arena::Threadgroup,
             global: Some(global),
-            size,
+            size: end.id(mb)?,
+            array: Some(array_bytes.id(mb)?),
             tile_base: None,
             floats,
             slot: None,
@@ -532,6 +666,7 @@ fn declare_fragment(mb: &mut ModuleBuilder, shape: &TgShape, coord: usize) -> BR
             tile_base: None,
             floats: false,
             slot: None,
+            array: None,
         },
         regions,
         imageblock: None,
@@ -579,6 +714,7 @@ pub fn declare_payload(mb: &mut ModuleBuilder, size: u64) -> BResult<ArenaDecl> 
         tile_base: None,
         floats: false,
         slot: None,
+        array: None,
     })
 }
 
@@ -600,6 +736,7 @@ pub fn declare_private(mb: &mut ModuleBuilder, size: u64, device: bool) -> BResu
         tile_base: None,
         floats: false,
         slot: None,
+        array: None,
     })
 }
 
@@ -742,6 +879,8 @@ mod tests {
             tile: false,
             fragment: None,
             words: TgWords::Unseen,
+            room: 32768,
+            scratch: None,
         };
         let check = |s: TgShape| s.check(workgroup_limit(Stage::Kernel, &limits));
         assert_eq!(check(shape(32768, &[])), Ok(()));
@@ -765,6 +904,54 @@ mod tests {
         assert_eq!(static_words(6), 8);
         assert_eq!(static_words(33), 9);
         assert_eq!(static_words(32768), 8192);
+    }
+
+    /// The threadgroup arena's end is Metal's size rounded up to 64 within the room, and its array
+    /// the end and the sink within the room; an access is clamped to the end where the sink holds
+    /// it, else to the array's last bytes of its width, and an access in range keeps its offset.
+    #[test]
+    fn the_sink_lies_past_the_rounded_end_unless_the_room_ends_first() {
+        let mut mb = ModuleBuilder::new();
+        let plain = |w: Word| match w {
+            Word::Plain(v) => v,
+            Word::Spec(_) => panic!("a plain size made a specialization constant"),
+        };
+        // (size, room, sink) -> (end, array bytes)
+        for ((size, room, sink), want) in [
+            ((544, 32768, 16), (576, 592)),
+            ((544, 32768, 32), (576, 608)),
+            ((576, 32768, 16), (576, 592)),
+            ((0, 32768, 16), (0, 16)),
+            ((16, 32768, 32), (64, 96)),
+            ((32768, 49152, 16), (32768, 32784)),
+            ((32768, 32768, 16), (32768, 32768)),
+            ((32752, 32768, 32), (32768, 32768)),
+            ((32704, 32768, 32), (32704, 32736)),
+            ((32720, 32768, 32), (32768, 32768)),
+        ] {
+            let (end, array) =
+                sink_at(&mut mb, Word::Plain(size), Word::Plain(room), sink).expect("plain words");
+            assert_eq!(
+                (plain(end), plain(array)),
+                want,
+                "size {size}, room {room}, sink {sink}"
+            );
+        }
+        // (end, array, bytes) -> bound
+        for ((end, array, bytes), want) in [
+            ((576, 592, 4), 576),
+            ((576, 592, 16), 576),
+            ((32768, 32784, 16), 32768),
+            ((32768, 32768, 4), 32764),
+            ((32768, 32768, 16), 32752),
+            ((32704, 32736, 32), 32704),
+        ] {
+            let (e, a) = (konst(&mut mb, end).unwrap(), konst(&mut mb, array).unwrap());
+            let bound = clamp_bound(&mut mb, e, a, bytes).expect("plain words");
+            let got = mb.consts().scalar_bits(bound).map(|ConstBits(v)| v);
+            assert_eq!(got, Some(want), "end {end}, array {array}, bytes {bytes}");
+            assert!(want <= end && want + bytes <= array);
+        }
     }
 
     /// An object function's arena shares `maxTaskSharedMemorySize` with its wrapper's mesh grid (12

@@ -846,6 +846,10 @@ pub(crate) struct Interface {
     /// is not one of its bound slots (`PipelineInterface::unbound_storage_textures`): an
     /// argument buffer's `access::write` or `access::read_write` texture, a resource ID.
     pub(crate) unbound_storage: bool,
+    /// Whether the kernel may reach a resource through something other than its bound slots, for
+    /// any use (`PipelineInterface::reaches_unbound_handles`): a command buffer that dispatches it
+    /// holds every release committed after it until it retires (`crate::command::Unbound`).
+    pub(crate) reaches_unbound: bool,
     /// Whether the kernel writes memory another invocation or a later command can read
     /// (`PipelineInterface::writes_memory`): a dispatch of a kernel without it records nothing.
     pub(crate) has_effects: bool,
@@ -1056,6 +1060,12 @@ pub(crate) enum FieldValue {
     /// `MTLBufferLayoutStrideDynamic` there fetches at (the translator's
     /// `PushField::StageInStride`).
     StageInStride(u32),
+    /// A `u32`: the low 32 bits of the stride the vertex buffer at the slot was bound with
+    /// (`setVertexBuffer:offset:attributeStride:atIndex:` and its forms), 0 for a plain bind and
+    /// where nothing is bound, which a vertex function's pulled layout of
+    /// `MTLBufferLayoutStrideDynamic` there fetches at (the translator's
+    /// `PushField::VertexBufferStride`).
+    VertexStride(u32),
     /// A `u32` the content fixes: a post-tessellation vertex function's pulled layout's stride,
     /// the descriptor's.
     Word(u32),
@@ -2192,6 +2202,7 @@ pub(crate) fn interface(
         planes: reads_second_planes(&pipeline.layout.sets),
         writes_unbound: translated.writes_unbound_resources,
         unbound_storage: translated.unbound_storage_textures,
+        reaches_unbound: translated.reaches_unbound_handles,
         has_effects: translated.writes_memory,
         push_len,
         block_len,

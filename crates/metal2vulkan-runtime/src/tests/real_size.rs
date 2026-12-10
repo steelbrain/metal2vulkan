@@ -77,6 +77,7 @@ fn the_agreed_pattern_names_its_texel_and_its_complement_differs_in_every_channe
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, CommandBuffer, CommandQueue, ComputePipelineDescriptor,
         ComputePipelineState, Device, DispatchType, Error, FunctionDescriptor, IndexClass, Library,
@@ -661,7 +662,7 @@ declare <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32>)
         let Some(library) = library() else {
             return;
         };
-        each_device("real_size_planes", |name, _, device| {
+        each_device(Label::RealSizePlanes, |name, _, device| {
             let readers = Readers::new(name, &device, &library);
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 4))

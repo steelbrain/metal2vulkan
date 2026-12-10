@@ -1,5 +1,14 @@
-//! Render command encoders: one dynamic rendering a Metal render encoder, begun as the encoder is
-//! made and ended as it ends, and the draws recorded into it.
+//! Render command encoders: one dynamic rendering a Metal render encoder, begun at the encoder's
+//! first command that needs it and ended as it ends, and the draws recorded into it.
+//!
+//! The rendering begins at the first draw, a visibility result mode's end (its query is inside
+//! it), or the encoder's end where the pass owes one: a load action that clears, a resolve, or an
+//! open mode's query. Work an encoder records outside the rendering before then (a move to the
+//! feedback layout, a copy into a shadow or of a texture over a buffer, an execution's count
+//! kernel) goes ahead of it, ending nothing, but where it reads or writes an image the
+//! rendering's load clears or its end resolves into, for which the rendering begins first. An
+//! encoder that owes none and draws nothing records no rendering: its loads keep the texels and
+//! its stores store them, which no rendering changes (`Metrics::renderings_not_begun`).
 //!
 //! The pass orders itself as a blit's copy does. Its first barrier runs it after every earlier
 //! command, makes their writes visible to it, and moves each attachment whose home is
@@ -100,7 +109,7 @@
 use crate::alias;
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::coherence::Range;
-use crate::command::{Building, CommandBuffer};
+use crate::command::{Building, CommandBuffer, Unbound};
 use crate::counters::{Gauge, Metric};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
@@ -126,8 +135,8 @@ use crate::pass::{
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
 use crate::render::{
-    DrawPlace, Draws, OffsetLayout, OffsetUse, Raster, RenderPipelineState, FRAGMENT, MESH, OBJECT,
-    TABLES, VERTEX,
+    BindingStride, DrawBinding, DrawPlace, Draws, OffsetLayout, OffsetUse, Raster,
+    RenderPipelineState, FRAGMENT, MESH, OBJECT, TABLES, VERTEX,
 };
 use crate::ring::{Placed, CHUNK};
 use crate::sampler::SamplerState;
@@ -240,8 +249,14 @@ const MAX_VIEWPORTS: usize = 16;
 
 /// The dynamic state a draw records before it: the viewport and scissor, the cull mode, the
 /// front face, the depth test, the stencil references, the blend constants, the depth bias, the
-/// stencil test and the pass's sample locations, where it sets its own. A setter marks its state
-/// only where the value it sets differs from the one it replaces, and a draw records of the depth
+/// stencil test and the pass's sample locations, where it sets its own. Two setters mark their
+/// state only where the value they set differs from the one it replaces: `set_depth_stencil_state`,
+/// its depth and stencil tests each apart, and `set_depth_bias`. The others mark theirs at every
+/// call, and the next draw records it again; each counts a value equal to the one it replaces
+/// ([`Metrics::repeated_state_sets`](crate::Metrics::repeated_state_sets)): `set_viewport`,
+/// `set_viewports`, `set_scissor_rect`, `set_scissor_rects`, `set_cull_mode`,
+/// `set_front_facing_winding`, `set_stencil_reference_value`,
+/// `set_stencil_front_back_reference_value` and `set_blend_color`. A draw records of the depth
 /// and stencil tests only the fields that differ from the ones the encoder last recorded.
 const VIEWPORT: u32 = 1;
 const CULL: u32 = 2;
@@ -325,8 +340,10 @@ impl Shadowed {
 struct Facts {
     /// The facts are the bound pipeline state's and resources'.
     held: bool,
-    /// The fixed-function vertex buffers the vertex descriptor reads: binding, buffer, offset.
-    vertex: Vec<(u32, vk::Buffer, u64)>,
+    /// The fixed-function vertex buffers the vertex descriptor reads: binding, buffer, offset and
+    /// stride, which a draw binds as dynamic state where the content's strides are
+    /// ([`Draws::strides`]).
+    vertex: Vec<(u32, vk::Buffer, u64, u64)>,
     /// A texture the draw reads is of an image the pass renders, or the fragment function reads
     /// a colour attachment (`Draws::fetched`).
     attachments: bool,
@@ -353,7 +370,9 @@ impl Facts {
     /// which hold an 8-bit sRGB texture's UNORM twin ([`RenderPipelineState::for_draws`]).
     ///
     /// Err: [`Refusal::VertexBufferOffset`]; [`Refusal::NoBufferAtIndex`] for a vertex buffer the
-    /// vertex descriptor reads that is not bound; [`Gap::SwizzledReadWrite`];
+    /// vertex descriptor reads that is not bound; [`Gap::Draw`] of [`DrawKind::VertexStride`] for
+    /// a stride set per bind that fixed-function vertex input does not fetch at, `max_stride`
+    /// the device's `maxVertexInputBindingStride`; [`Gap::SwizzledReadWrite`];
     /// [`Refusal::TextureUsageAtSlot`];
     /// [`Gap::BicubicTexels`]; [`Gap::StorageElement`]; [`Limit::LevelElements`].
     fn find(
@@ -362,18 +381,38 @@ impl Facts {
         tables: &[Tables; TABLES],
         pass: &Pass,
         declared: &Declarations,
-        srgb: [u128; 2],
+        (srgb, max_stride): ([u128; 2], u32),
     ) -> Result<(), Error> {
         self.vertex.clear();
-        for &(binding, index) in &draws.bindings {
+        for &DrawBinding {
+            binding,
+            index,
+            stride,
+        } in &draws.bindings
+        {
             let (buffer, offset) = match tables[VERTEX].buffers.get(index as usize) {
-                Some(Bound::Buffer { buffer, offset }) => vertex_range(index, buffer, *offset)?,
-                Some(Bound::Bytes(placed, _)) => (placed.buffer, placed.offset),
+                Some(Bound::Buffer { buffer, offset, .. }) => vertex_range(index, buffer, *offset)?,
+                Some(Bound::Bytes(placed, ..)) => (placed.buffer, placed.offset),
                 Some(Bound::Empty) | None => {
                     return Err(Error::Refused(Refusal::NoBufferAtIndex { index }))
                 }
             };
-            self.vertex.push((binding, buffer, offset));
+            let stride = match stride {
+                BindingStride::Static(stride) => u64::from(stride),
+                BindingStride::PerBind { alignment, end } => {
+                    let bound = tables[VERTEX].stride(index);
+                    let fetched = bound <= u64::from(max_stride)
+                        && bound.is_multiple_of(u64::from(alignment))
+                        && (bound == 0 || bound >= u64::from(end));
+                    if !fetched {
+                        return Err(Error::Unsupported(Gap::Draw {
+                            kind: DrawKind::VertexStride,
+                        }));
+                    }
+                    bound
+                }
+            };
+            self.vertex.push((binding, buffer, offset, stride));
         }
         for &(table, slot) in &draws.storage_reads {
             if tables[table].texture(slot).is_some_and(|t| t.swizzled()) {
@@ -462,7 +501,7 @@ impl Facts {
         self.managed = (draws.buffers.iter())
             .any(|&(table, slot, _)| tables[table].buffer(slot).is_some_and(copied))
             || (draws.bindings.iter())
-                .any(|&(_, index)| tables[VERTEX].buffer(index).is_some_and(copied))
+                .any(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index).is_some_and(copied))
             || (draws.textures.iter()).any(|&(table, slot, access)| {
                 access.writes()
                     && (tables[table].texture(slot)).is_some_and(|t| t.managed_over().is_some())
@@ -564,7 +603,9 @@ fn update_offset(bound: &mut u64, offset: u64, dirty: &mut u32, slot: usize) {
     }
 }
 
-/// What a buffer slot holds.
+/// What a buffer slot holds. A binding carries the stride its call bound it with, the
+/// `attributeStride` (0 for a plain bind, as plain Metal reads a vertex layout of
+/// `MTLBufferLayoutStrideDynamic` bound so), which such a layout at the slot fetches at.
 #[derive(Clone, Default)]
 enum Bound {
     #[default]
@@ -572,9 +613,10 @@ enum Bound {
     Buffer {
         buffer: Lent<Buffer>,
         offset: u64,
+        stride: u64,
     },
-    /// A `set_*_bytes` copy in the parameter ring, and its length.
-    Bytes(Placed, u32),
+    /// A `set_*_bytes` copy in the parameter ring, its length, and its stride.
+    Bytes(Placed, u32, u64),
 }
 
 /// One function's argument tables: their objects borrowed from what the command buffer keeps
@@ -623,6 +665,14 @@ impl Tables {
         }
     }
 
+    /// The stride buffer slot `slot`'s binding carries, 0 where nothing is bound.
+    fn stride(&self, slot: u32) -> u64 {
+        match self.buffers.get(slot as usize) {
+            Some(Bound::Buffer { stride, .. } | Bound::Bytes(_, _, stride)) => *stride,
+            Some(Bound::Empty) | None => 0,
+        }
+    }
+
     /// The texture bound at `slot`, where one is.
     fn texture(&self, slot: u32) -> Option<&Arc<TextureInner>> {
         self.textures.get(slot as usize)?.as_deref()
@@ -632,8 +682,10 @@ impl Tables {
     /// where none is bound.
     fn address(&self, slot: u32, nil: u64) -> u64 {
         match self.buffers.get(slot as usize) {
-            Some(Bound::Buffer { buffer, offset }) => buffer.gpu_address().wrapping_add(*offset),
-            Some(Bound::Bytes(placed, _)) => placed.address,
+            Some(Bound::Buffer { buffer, offset, .. }) => {
+                buffer.gpu_address().wrapping_add(*offset)
+            }
+            Some(Bound::Bytes(placed, ..)) => placed.address,
             Some(Bound::Empty) | None => nil,
         }
     }
@@ -643,10 +695,10 @@ impl Tables {
     /// bound.
     fn bounds(&self, slot: u32) -> [u8; 8] {
         match self.buffers.get(slot as usize) {
-            Some(Bound::Buffer { buffer, offset }) => {
+            Some(Bound::Buffer { buffer, offset, .. }) => {
                 crate::encoder::bounds(buffer.length(), *offset)
             }
-            Some(Bound::Bytes(_, length)) => crate::encoder::bounds(u64::from(*length), 0),
+            Some(Bound::Bytes(_, length, _)) => crate::encoder::bounds(u64::from(*length), 0),
             Some(Bound::Empty) | None => [0; 8],
         }
     }
@@ -658,7 +710,7 @@ fn update_offsets(
     layout: &OffsetLayout,
     dirty: [u32; TABLES],
     tables: &[Tables; TABLES],
-    vertex: &mut [(u32, vk::Buffer, u64)],
+    vertex: &mut [(u32, vk::Buffer, u64, u64)],
     push: &mut [u8],
 ) -> bool {
     for (stage, mut slots) in dirty.into_iter().enumerate() {
@@ -666,7 +718,7 @@ fn update_offsets(
         while slots != 0 {
             let slot = slots.trailing_zeros();
             slots &= slots - 1;
-            let Bound::Buffer { buffer, offset } = &table.buffers[slot as usize] else {
+            let Bound::Buffer { buffer, offset, .. } = &table.buffers[slot as usize] else {
                 return false;
             };
             for &used in layout.uses(stage, slot) {
@@ -850,7 +902,9 @@ struct Depths {
 /// [`memory_barrier`](Self::memory_barrier).
 ///
 /// Built: a render pipeline state, the vertex and fragment functions' buffers, bytes, textures
-/// and sampler states, up to 16 viewports and scissor rectangles, the cull mode, the front-facing
+/// and sampler states, the stride a vertex buffer's or bytes' bind sets for a vertex layout of
+/// `MTLBufferLayoutStrideDynamic` (a fixed-function draw at a stride Vulkan's vertex input does not
+/// take is [`DrawKind::VertexStride`]), up to 16 viewports and scissor rectangles, the cull mode, the front-facing
 /// winding, the depth clip mode, the triangle fill modes `Fill` and `Lines`, a depth-stencil
 /// state's depth and stencil tests, the depth bias and its clamp, the stencil references, the
 /// blend color, the line width (lines drawn at 1 alone: a draw of lines at another width is
@@ -861,8 +915,8 @@ struct Depths {
 /// indirect command buffer's indexed triangle draws, `useResource:`, `useHeap:`, and every
 /// visibility result mode, an `Accumulate` pass's written as a `Reset` pass's are
 /// ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)). Not built,
-/// and so not methods: the store action options setters, tile functions, the `setVertexBuffer:offset:attributeStride:atIndex:` family,
-/// and `setTessellationFactorScale:` (read by a pipeline that enables the scale, which is
+/// and so not methods: the store action options setters, tile functions, and
+/// `setTessellationFactorScale:` (read by a pipeline that enables the scale, which is
 /// refused). A draw of what the runtime does not build is [`Gap::Draw`], naming its
 /// [`DrawKind`].
 ///
@@ -874,7 +928,7 @@ pub struct RenderCommandEncoder {
     /// own: every use is while the encoder is open, and so while `building` holds that handle.
     core: Uncounted<Core>,
     /// What the command buffer records, held while the encoder is open.
-    building: Option<Building>,
+    building: Option<Box<Building>>,
     /// The checked pass, for its second barrier and to begin its rendering again.
     pass: Pass,
     /// The command buffer the pass records into.
@@ -972,6 +1026,13 @@ pub struct RenderCommandEncoder {
     drew: bool,
     /// A draw of the pass recorded: what the pass cleared may hold more than its clear colour.
     pass_drew: bool,
+    /// The pass's rendering began ([`rendering`](Self::rendering)): at the encoder's first command
+    /// that records into it, or at its end where it owes one; until then nothing ends it.
+    begun: bool,
+    /// A copy back the encoder's work took left the pass's attachments and resolve textures
+    /// behind their next write, which marks them written again
+    /// ([`written_again`](Self::written_again)).
+    took_back: bool,
     /// A memory barrier after draws that wrote no memory, which the next draw that reads an
     /// attachment pays.
     owed: bool,
@@ -1008,9 +1069,9 @@ pub struct RenderCommandEncoder {
 }
 
 impl CommandBuffer {
-    /// `renderCommandEncoderWithDescriptor:`: begins `descriptor`'s pass, one
-    /// `vkCmdBeginRendering` between the pass's first barrier and its commands. The command
-    /// buffer keeps each attachment's texture, and the visibility result buffer, until it
+    /// `renderCommandEncoderWithDescriptor:`: begins `descriptor`'s pass, its first barrier, and
+    /// one `vkCmdBeginRendering` at its first command that needs it (the module's docs). The
+    /// command buffer keeps each attachment's texture, and the visibility result buffer, until it
     /// retires. A pass that resolves into a texture of `Memoryless` storage runs, and its command
     /// buffer fails with
     /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource), as
@@ -1089,6 +1150,8 @@ impl CommandBuffer {
                     wrote: false,
                     drew: false,
                     pass_drew: false,
+                    begun: false,
+                    took_back: false,
                     owed: false,
                     moved: Vec::new(),
                     shadowed: Vec::new(),
@@ -1114,8 +1177,21 @@ impl CommandBuffer {
     }
 }
 
-/// Checks `descriptor` and records its pass's first barrier, where it has one, and its
-/// `vkCmdBeginRendering`; the visibility result buffer borrowed.
+/// How the begin of a pass of Vulkan render area `reach` reaches its attachment `t`
+/// (`crate::over`): whole where the pass's load writes it whole before anything reads it,
+/// `Clear` or `DontCare` over its level, where one in an image of its own over a buffer takes no
+/// copy in.
+fn reached(t: &Target, reach: [u32; 2]) -> Reached<'_> {
+    let texture = TextureObject::object(&t.texture);
+    match t.writes_whole(reach) {
+        true => Reached::Whole(texture),
+        false => Reached::Texture(texture),
+    }
+}
+
+/// Checks `descriptor` and records its pass's first barrier, where it has one; the visibility
+/// result buffer borrowed. The rendering begins later, at the encoder's first command that needs
+/// it ([`RenderCommandEncoder::rendering`]).
 fn begin(
     building: &mut Building,
     core: &Arc<Core>,
@@ -1135,14 +1211,9 @@ fn begin(
             .flatten()
     };
     let overs = || {
-        (pass.targets().map(|t| &t.texture))
-            .chain(resolves().map(|r| &r.texture))
-            .map(|texture| {
-                (
-                    Reached::Texture(TextureObject::object(texture)),
-                    Access::ReadWrite,
-                )
-            })
+        (pass.targets().map(|t| reached(t, pass.reach)))
+            .chain(resolves().map(|r| Reached::Texture(TextureObject::object(&r.texture))))
+            .map(|reached| (reached, Access::ReadWrite))
     };
     // Each attachment's texture, and its view, which the texture evicts only once no command
     // buffer keeps it. A stencil target that `targets` skips shares the depth target's view.
@@ -1177,7 +1248,12 @@ fn begin(
             .map(|texture| (TextureObject::object(texture).placement(), Access::Write));
         building.places(places)?;
     }
-    building.overs_before(overs(), false)?;
+    // Of the copies in the begin records, those into an image its load writes whole, counted
+    // (`Metrics::over_copies_before_clears`): none, `Reached::Whole` taking none.
+    let whole = |image: vk::Image| {
+        (pass.targets()).any(|t| t.attachment.image == image && t.writes_whole(pass.reach))
+    };
+    building.overs_before_pass(overs(), whole)?;
     let opens = building.opens_command_buffer();
     let command = building.ordered_command()?;
     // The attachments and resolve textures the pass writes, marked after `ordered_command`, which
@@ -1274,10 +1350,6 @@ fn begin(
         }
         building.count(Metric::OtherBarriers);
     }
-    // SAFETY: the command buffer records outside any render pass and keeps each attachment's
-    // texture until it retires; each attachment, and each stand-in, is in the layout the pass
-    // names.
-    unsafe { pass.begin(device, command, false) };
     Ok((pass, command, visibility))
 }
 
@@ -1333,7 +1405,7 @@ impl RenderCommandEncoder {
             self.set_base(lent);
             return Ok(());
         };
-        let building = (self.building.as_ref())
+        let building = (self.building.as_deref())
             .expect("an encoder holds its command buffer's recording until it ends");
         let (drawn, failed) = match state.for_pass(&building.device, (lacked, arrays), &self.pass) {
             Ok(made) => (made, None),
@@ -1484,7 +1556,7 @@ impl RenderCommandEncoder {
             let FieldValue::BufferAddress { slot, mask } = value else {
                 continue;
             };
-            if let Some(Bound::Buffer { buffer, offset }) =
+            if let Some(Bound::Buffer { buffer, offset, .. }) =
                 self.tables[table].buffers.get(slot as usize)
             {
                 let at = buffer.gpu_address().wrapping_add(*offset);
@@ -1500,7 +1572,7 @@ impl RenderCommandEncoder {
         let drawn = match (words, srgb, chroma.any()) {
             (0, [0, 0], false) => base,
             _ => {
-                let device = &(self.building.as_ref())
+                let device = &(self.building.as_deref())
                     .expect("an encoder holds its command buffer's recording until it ends")
                     .device;
                 let made = base.for_draws(device, (words, srgb, chroma))?;
@@ -1529,7 +1601,9 @@ impl RenderCommandEncoder {
     /// `setVertexBuffer:offset:atIndex:` (`setVertexBuffers:offsets:withRange:` is a loop of it).
     /// `None` unbinds the slot. The slot serves the vertex function's buffer argument of its index
     /// and the vertex descriptor's layout of its index alike. The command buffer keeps the buffer,
-    /// and so its block, until it retires.
+    /// and so its block, until it retires. A layout of `MTLBufferLayoutStrideDynamic` at the slot
+    /// reads a stride of 0 after it, as an M3 Max reads one (the conformance suite's
+    /// `vertex-stride-plain-binds` case).
     ///
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Refusal::OtherDevice`] for
     /// another device's buffer.
@@ -1539,7 +1613,37 @@ impl RenderCommandEncoder {
         offset: u64,
         index: u32,
     ) -> Result<(), Error> {
-        self.set_buffer(VERTEX, buffer, offset, index)
+        self.set_buffer(VERTEX, buffer, offset, 0, index)
+    }
+
+    /// `setVertexBuffer:offset:attributeStride:atIndex:`
+    /// (`setVertexBuffers:offsets:attributeStrides:withRange:` is a loop of it): `buffer` bound as
+    /// [`set_vertex_buffer`](Self::set_vertex_buffer) binds it, with `stride`, at which the vertex
+    /// descriptor's layout of `MTLBufferLayoutStrideDynamic` whose buffer index is `index` fetches
+    /// its elements at each later draw. A layout of a stride of its own fetches at that stride
+    /// whatever the bind's, as an M3 Max fetches it (the conformance suite's `vertex-stride-*`
+    /// cases, recorded with Metal's API validation off: the validation layer stops a draw after
+    /// this call on such a layout, and one at `MTLAttributeStrideStatic` on a layout of
+    /// `MTLBufferLayoutStrideDynamic`, and the runtime draws both as plain Metal does).
+    ///
+    /// A state made for indirect command buffers fetches its attributes in its shader, at the
+    /// stride's low 32 bits: every stride reads as Metal reads it, `MTLAttributeStrideStatic`
+    /// (`u64::MAX`) the element at the bind offset and zeros past it. Any other state fetches
+    /// through fixed-function vertex input, which takes the stride as its binding's: a draw at a
+    /// stride past the device's `maxVertexInputBindingStride` (`MTLAttributeStrideStatic` among
+    /// them), not a multiple of the alignment the layout's attribute formats take, or nonzero and
+    /// below the end of the layout's last attribute is [`Gap::Draw`] of
+    /// [`DrawKind::VertexStride`], where Metal draws it.
+    ///
+    /// Err: as [`set_vertex_buffer`](Self::set_vertex_buffer).
+    pub fn set_vertex_buffer_with_attribute_stride(
+        &mut self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_buffer(VERTEX, buffer, offset, stride, index)
     }
 
     /// `setFragmentBuffer:offset:atIndex:` (`setFragmentBuffers:offsets:withRange:` is a loop of
@@ -1552,14 +1656,17 @@ impl RenderCommandEncoder {
         offset: u64,
         index: u32,
     ) -> Result<(), Error> {
-        self.set_buffer(FRAGMENT, buffer, offset, index)
+        self.set_buffer(FRAGMENT, buffer, offset, 0, index)
     }
 
+    /// Binds `buffer` at `offset` with `stride` at slot `index` of `table`
+    /// ([`set_vertex_buffer_with_attribute_stride`](Self::set_vertex_buffer_with_attribute_stride)).
     fn set_buffer(
         &mut self,
         table: usize,
         buffer: Option<&Buffer>,
         offset: u64,
+        stride: u64,
         index: u32,
     ) -> Result<(), Error> {
         let slot = slot(index)?;
@@ -1568,10 +1675,16 @@ impl RenderCommandEncoder {
                 if let Bound::Buffer {
                     buffer: held,
                     offset: at,
+                    stride: kept,
                 } = &mut self.tables[table].buffers[slot]
                 {
                     if held.address() == buffer.address() {
                         update_offset(at, offset, &mut self.dirty_offsets[table], slot);
+                        // Another stride changes what a draw binds and pushes for the slot.
+                        if *kept != stride {
+                            *kept = stride;
+                            self.changed();
+                        }
                         return Ok(());
                     }
                 }
@@ -1584,6 +1697,7 @@ impl RenderCommandEncoder {
                     // buffer commits.
                     buffer: unsafe { building.lend_buffer(buffer) },
                     offset,
+                    stride,
                 }
             }
             None => Bound::Empty,
@@ -1593,26 +1707,60 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
-    /// `setVertexBufferOffset:atIndex:`.
+    /// `setVertexBufferOffset:atIndex:`. A layout of `MTLBufferLayoutStrideDynamic` at the slot
+    /// reads a stride of 0 after it, as after [`set_vertex_buffer`](Self::set_vertex_buffer).
     ///
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Refusal::NoBufferAtIndex`]
     /// where no buffer is bound there.
     pub fn set_vertex_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error> {
-        self.set_buffer_offset(VERTEX, offset, index)
+        self.set_buffer_offset(VERTEX, offset, 0, index)
+    }
+
+    /// `setVertexBufferOffset:attributeStride:atIndex:`: the buffer bound at `index` moved to
+    /// `offset`, as [`set_vertex_buffer_offset`](Self::set_vertex_buffer_offset) moves it, with
+    /// `stride` in place of the slot's, read as
+    /// [`set_vertex_buffer_with_attribute_stride`](Self::set_vertex_buffer_with_attribute_stride)
+    /// reads it.
+    ///
+    /// Err: as [`set_vertex_buffer_offset`](Self::set_vertex_buffer_offset).
+    pub fn set_vertex_buffer_offset_with_attribute_stride(
+        &mut self,
+        offset: u64,
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_buffer_offset(VERTEX, offset, stride, index)
     }
 
     /// `setFragmentBufferOffset:atIndex:`.
     ///
     /// Err: as [`set_vertex_buffer_offset`](Self::set_vertex_buffer_offset).
     pub fn set_fragment_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error> {
-        self.set_buffer_offset(FRAGMENT, offset, index)
+        self.set_buffer_offset(FRAGMENT, offset, 0, index)
     }
 
-    fn set_buffer_offset(&mut self, table: usize, offset: u64, index: u32) -> Result<(), Error> {
+    /// Moves the buffer bound at slot `index` of `table` to `offset`, with `stride`
+    /// ([`set_vertex_buffer_offset_with_attribute_stride`](Self::set_vertex_buffer_offset_with_attribute_stride)).
+    fn set_buffer_offset(
+        &mut self,
+        table: usize,
+        offset: u64,
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
         let slot = slot(index)?;
         match &mut self.tables[table].buffers[slot] {
-            Bound::Buffer { offset: bound, .. } => {
+            Bound::Buffer {
+                offset: bound,
+                stride: kept,
+                ..
+            } => {
                 update_offset(bound, offset, &mut self.dirty_offsets[table], slot);
+                // Another stride changes what a draw binds and pushes for the slot.
+                if *kept != stride {
+                    *kept = stride;
+                    self.changed();
+                }
                 Ok(())
             }
             _ => Err(Error::Refused(Refusal::NoBufferAtIndex { index })),
@@ -1621,14 +1769,30 @@ impl RenderCommandEncoder {
 
     /// `setVertexBytes:length:atIndex:`: the bytes are copied into the parameter ring now, as
     /// Metal copies them, and the slot is the copy, for the vertex function's argument and the
-    /// vertex descriptor's layout alike.
+    /// vertex descriptor's layout alike. A layout of `MTLBufferLayoutStrideDynamic` at the slot
+    /// reads a stride of 0 after it, as after [`set_vertex_buffer`](Self::set_vertex_buffer).
     ///
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Limit::BytesLength`] past one
     /// ring chunk (64 KiB; Metal documents the call for data under 4 KB);
     /// [`Limit::MemoryAllocations`] where the ring's next block would take the device past its
     /// allocation count; [`Error::Vulkan`] where the ring cannot grow.
     pub fn set_vertex_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
-        self.set_bytes(VERTEX, bytes, index)
+        self.set_bytes(VERTEX, bytes, 0, index)
+    }
+
+    /// `setVertexBytes:length:attributeStride:atIndex:`: the bytes copied and bound as
+    /// [`set_vertex_bytes`](Self::set_vertex_bytes) copies and binds them, with `stride`, read as
+    /// [`set_vertex_buffer_with_attribute_stride`](Self::set_vertex_buffer_with_attribute_stride)
+    /// reads it.
+    ///
+    /// Err: as [`set_vertex_bytes`](Self::set_vertex_bytes).
+    pub fn set_vertex_bytes_with_attribute_stride(
+        &mut self,
+        bytes: &[u8],
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_bytes(VERTEX, bytes, stride, index)
     }
 
     /// `setFragmentBytes:length:atIndex:`, as [`set_vertex_bytes`](Self::set_vertex_bytes) for
@@ -1636,10 +1800,18 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`set_vertex_bytes`](Self::set_vertex_bytes).
     pub fn set_fragment_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
-        self.set_bytes(FRAGMENT, bytes, index)
+        self.set_bytes(FRAGMENT, bytes, 0, index)
     }
 
-    fn set_bytes(&mut self, table: usize, bytes: &[u8], index: u32) -> Result<(), Error> {
+    /// Copies `bytes` and binds the copy with `stride` at slot `index` of `table`
+    /// ([`set_vertex_bytes_with_attribute_stride`](Self::set_vertex_bytes_with_attribute_stride)).
+    fn set_bytes(
+        &mut self,
+        table: usize,
+        bytes: &[u8],
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
         let slot = slot(index)?;
         if bytes.len() as u64 > CHUNK {
             return Err(Error::Limit(Limit::BytesLength {
@@ -1649,7 +1821,7 @@ impl RenderCommandEncoder {
         }
         let placed = self.building().write_ring_placed(bytes)?;
         // At most one chunk, 64 KiB.
-        self.tables[table].buffers[slot] = Bound::Bytes(placed, bytes.len() as u32);
+        self.tables[table].buffers[slot] = Bound::Bytes(placed, bytes.len() as u32, stride);
         self.changed();
         Ok(())
     }
@@ -1804,14 +1976,14 @@ impl RenderCommandEncoder {
         offset: u64,
         index: u32,
     ) -> Result<(), Error> {
-        self.set_buffer(OBJECT, buffer, offset, index)
+        self.set_buffer(OBJECT, buffer, offset, 0, index)
     }
 
     /// `setObjectBufferOffset:atIndex:`.
     ///
     /// Err: as [`set_vertex_buffer_offset`](Self::set_vertex_buffer_offset).
     pub fn set_object_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error> {
-        self.set_buffer_offset(OBJECT, offset, index)
+        self.set_buffer_offset(OBJECT, offset, 0, index)
     }
 
     /// `setObjectBytes:length:atIndex:`, as [`set_vertex_bytes`](Self::set_vertex_bytes) for a
@@ -1819,7 +1991,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`set_vertex_bytes`](Self::set_vertex_bytes).
     pub fn set_object_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
-        self.set_bytes(OBJECT, bytes, index)
+        self.set_bytes(OBJECT, bytes, 0, index)
     }
 
     /// `setObjectTexture:atIndex:` (`setObjectTextures:withRange:` is a loop of it), as
@@ -1877,14 +2049,14 @@ impl RenderCommandEncoder {
         offset: u64,
         index: u32,
     ) -> Result<(), Error> {
-        self.set_buffer(MESH, buffer, offset, index)
+        self.set_buffer(MESH, buffer, offset, 0, index)
     }
 
     /// `setMeshBufferOffset:atIndex:`.
     ///
     /// Err: as [`set_vertex_buffer_offset`](Self::set_vertex_buffer_offset).
     pub fn set_mesh_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error> {
-        self.set_buffer_offset(MESH, offset, index)
+        self.set_buffer_offset(MESH, offset, 0, index)
     }
 
     /// `setMeshBytes:length:atIndex:`, as [`set_vertex_bytes`](Self::set_vertex_bytes) for a
@@ -1892,7 +2064,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`set_vertex_bytes`](Self::set_vertex_bytes).
     pub fn set_mesh_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
-        self.set_bytes(MESH, bytes, index)
+        self.set_bytes(MESH, bytes, 0, index)
     }
 
     /// `setMeshTexture:atIndex:` (`setMeshTextures:withRange:` is a loop of it), as
@@ -2013,6 +2185,9 @@ impl RenderCommandEncoder {
     /// render area.
     pub fn set_viewport(&mut self, viewport: Viewport) -> Result<(), Error> {
         let v = self.checked(viewport)?;
+        if self.viewport_count == 1 && self.viewports[0] == v {
+            self.building().count(Metric::RepeatedStateSets);
+        }
         self.viewports[0] = v;
         self.viewports_set(1);
         Ok(())
@@ -2114,19 +2289,29 @@ impl RenderCommandEncoder {
     /// which Metal's validation stops, is cut to it, as plain Metal cuts it; the pass's load and
     /// store reach past it to 32-pixel rounding (`RenderPassDescriptor::render_target_width`).
     pub fn set_scissor_rect(&mut self, rect: ScissorRect) {
-        self.scissors[0] = self.cut(rect);
+        let cut = self.cut(rect);
+        if self.scissor_count == 1 && self.scissors[0] == cut {
+            self.building().count(Metric::RepeatedStateSets);
+        }
+        self.scissors[0] = cut;
         self.scissor_count = 1;
         self.dirty |= VIEWPORT;
     }
 
     /// `setCullMode:`. Metal's default culls nothing.
     pub fn set_cull_mode(&mut self, mode: CullMode) {
+        if mode == self.cull_mode {
+            self.building().count(Metric::RepeatedStateSets);
+        }
         self.cull_mode = mode;
         self.dirty |= CULL;
     }
 
     /// `setFrontFacingWinding:`. Metal's default is clockwise.
     pub fn set_front_facing_winding(&mut self, winding: Winding) {
+        if winding == self.winding {
+            self.building().count(Metric::RepeatedStateSets);
+        }
         self.winding = winding;
         self.dirty |= FRONT;
     }
@@ -2165,13 +2350,21 @@ impl RenderCommandEncoder {
 
     /// `setStencilFrontReferenceValue:backReferenceValue:`, each saturated to 255.
     pub fn set_stencil_front_back_reference_value(&mut self, front: u32, back: u32) {
-        self.stencil_reference = [front.min(255), back.min(255)];
+        let reference = [front.min(255), back.min(255)];
+        if reference == self.stencil_reference {
+            self.building().count(Metric::RepeatedStateSets);
+        }
+        self.stencil_reference = reference;
         self.dirty |= REFERENCE;
     }
 
     /// `setBlendColorRed:green:blue:alpha:`. Metal's default is zero.
     pub fn set_blend_color(&mut self, red: f32, green: f32, blue: f32, alpha: f32) {
-        self.blend_color = [red, green, blue, alpha];
+        let color = [red, green, blue, alpha];
+        if color == self.blend_color {
+            self.building().count(Metric::RepeatedStateSets);
+        }
+        self.blend_color = color;
         self.dirty |= BLEND;
     }
 
@@ -2296,8 +2489,12 @@ impl RenderCommandEncoder {
         offset: u64,
     ) -> Result<(), Error> {
         if mode == VisibilityResultMode::Disabled {
-            // SAFETY: the command buffer is inside the pass's rendering and keeps the query's pool
-            // until it retires.
+            // A mode's query ends inside the rendering, begun for it where no draw began it.
+            if self.results.open() {
+                self.rendering();
+            }
+            // SAFETY: the command buffer is inside the pass's rendering where a segment is open,
+            // and keeps the query's pool until it retires.
             unsafe { self.results.end(&self.core.device, self.command) };
             return Ok(());
         }
@@ -2329,6 +2526,9 @@ impl RenderCommandEncoder {
             self.results_owed()?;
         }
         let query = self.building().take_query()?;
+        if self.results.open() {
+            self.rendering();
+        }
         // SAFETY: as above.
         unsafe { self.results.end(&self.core.device, self.command) };
         self.results
@@ -2343,7 +2543,8 @@ impl RenderCommandEncoder {
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
     fn results_owed(&mut self) -> Result<(), Error> {
-        let (Some(buffer), Some(building)) = (&self.visibility, self.building.as_mut()) else {
+        let (Some(buffer), Some(building)) = (&self.visibility, self.building.as_deref_mut())
+        else {
             return Ok(());
         };
         let written = [(Reached::Buffer(buffer.span()), Access::Write)];
@@ -2354,10 +2555,14 @@ impl RenderCommandEncoder {
             return Ok(());
         }
         self.shadows_written();
-        self.interrupt(|building, _| {
+        let took = !copies.back.is_empty() || !backs.is_empty();
+        let loaded = self.copies_load(&copies, &backs);
+        self.interrupt(loaded, |building, _| {
             building.record_overs(copies)?;
             building.managed_backs(backs)
-        })
+        })?;
+        self.took_back |= took;
+        Ok(())
     }
 
     /// After the pass's rendering ends: each visibility result copied into the buffer, written
@@ -2432,6 +2637,10 @@ impl RenderCommandEncoder {
         for (at, viewport) in checked.iter_mut().zip(viewports) {
             *at = self.checked(*viewport)?;
         }
+        let count = viewports.len();
+        if self.viewport_count == count && checked[..count] == self.viewports[..count] {
+            self.building().count(Metric::RepeatedStateSets);
+        }
         self.viewports = checked;
         self.viewports_set(viewports.len());
         Ok(())
@@ -2448,10 +2657,16 @@ impl RenderCommandEncoder {
                 kind: DrawKind::Viewports,
             }));
         }
-        for (at, rect) in rects.iter().enumerate() {
-            self.scissors[at] = self.cut(*rect);
+        let mut cut = self.scissors;
+        for (at, rect) in cut.iter_mut().zip(rects) {
+            *at = self.cut(*rect);
         }
-        self.scissor_count = rects.len();
+        let count = rects.len();
+        if self.scissor_count == count && cut[..count] == self.scissors[..count] {
+            self.building().count(Metric::RepeatedStateSets);
+        }
+        self.scissors = cut;
+        self.scissor_count = count;
         self.dirty |= VIEWPORT;
         Ok(())
     }
@@ -2550,7 +2765,7 @@ impl RenderCommandEncoder {
     /// Err: [`Error::Vulkan`] where the device makes no pool for set 3.
     fn inputs_written(&mut self) -> Result<(), Error> {
         let core = &*self.core;
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         if self.inputs.is_none() {
             let set = building.input_set(core)?;
@@ -2594,7 +2809,7 @@ impl RenderCommandEncoder {
     /// [`Metrics::attachment_in_place_reads`](crate::Metrics::attachment_in_place_reads).
     fn in_place_ordered(&mut self) {
         let core = &*self.core;
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         if self.in_place_owed {
             let barrier = [vk::MemoryBarrier2::default()
@@ -2626,11 +2841,49 @@ impl RenderCommandEncoder {
         }
     }
 
+    /// Where a copy back the encoder's work took before or inside its rendering left the pass's
+    /// attachments and resolve textures behind (`took_back`), the command that writes them next
+    /// marks them written again ([`attachments_written`](Self::attachments_written)): a draw that
+    /// rasterizes, the rendering's begin where its load clears an attachment or does not care
+    /// for one, and its end where it resolves. An encoder whose work writes none of them after
+    /// the copy back owes none again: its images are as the copy back left its buffers.
+    fn written_again(&mut self) {
+        if self.took_back {
+            self.took_back = false;
+            self.attachments_written();
+        }
+    }
+
+    /// After copies back the encoder's work took, at the next command that writes the pass's
+    /// attachments ([`written_again`](Self::written_again)): the rendering writes its attachments
+    /// and resolve textures again, so each over a buffer in an image of its own is ahead of its
+    /// buffer once more and owes its copy back at the segment's end (`crate::over`), as the pass's
+    /// begin marked it, and each over a Managed buffer's device copy owes its copy back again. A
+    /// copy back that took one leaves it so no longer.
+    fn attachments_written(&mut self) {
+        let pass = &self.pass;
+        let building = (self.building.as_deref_mut())
+            .expect("an encoder holds its command buffer's recording until it ends");
+        let resolves = || (pass.resolving.then(|| pass.resolves()).into_iter()).flatten();
+        let textures =
+            || (pass.targets().map(|t| &t.texture)).chain(resolves().map(|r| &r.texture));
+        let reached = textures().map(|texture| {
+            (
+                Reached::Texture(TextureObject::object(texture)),
+                Access::ReadWrite,
+            )
+        });
+        building.overs_after(reached, false);
+        for texture in textures() {
+            building.wrote_texture_managed(texture);
+        }
+    }
+
     /// Ends the rendering, records one global memory barrier and begins the rendering again: the
     /// encoder's draws so far are ordered before its later ones.
     fn ordered(&mut self) -> Result<(), Error> {
         (self.drew, self.owed, self.in_place_owed) = (false, false, false);
-        self.interrupt(|building, _| {
+        self.interrupt(false, |building, _| {
             let command = building.ordered_command()?;
             building.barrier(command, Reach::Commands, Metric::OtherBarriers);
             Ok(())
@@ -2639,9 +2892,15 @@ impl RenderCommandEncoder {
 
     /// Moves each image of `moves` whole to the feedback layout: the rendering ends, one barrier
     /// orders every earlier command before every later one and moves them, and the rendering
-    /// begins again with their attachments in that layout.
+    /// begins again with their attachments in that layout. Before the rendering began, the moves
+    /// go before it, but where the pass's load clears a moved image: the rendering begins first,
+    /// in the layouts the pass named, so the barrier orders the clear before the reads.
     fn feedback_moves(&mut self, moves: Vec<Move>) -> Result<(), Error> {
         let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+        // Before its attachments' layouts change below, which the next begin names.
+        if (moves.iter()).any(|m| self.pass.clears(m.moved.image)) {
+            self.rendering();
+        }
         let mut images = Vec::new();
         for m in &moves {
             let Moved {
@@ -2663,7 +2922,7 @@ impl RenderCommandEncoder {
         self.moved.extend(moves.into_iter().map(|m| m.moved));
         self.push_filled = false;
         (self.drew, self.owed) = (false, false);
-        self.interrupt(|building, core| {
+        self.interrupt(false, |building, core| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
             // SAFETY: the command buffer records outside any rendering; each range is in the
@@ -2687,8 +2946,10 @@ impl RenderCommandEncoder {
     /// shadow and each texture's view of it made where none is yet: the rendering ends, one
     /// barrier orders every earlier command before the copies and moves what they copy to the
     /// transfer layouts, the copies are recorded, one region of one copy each, sharing no texel,
-    /// one barrier moves it all back, and the rendering begins again. Where the shadows hold every
-    /// read up to date, nothing is recorded. The copies' bytes count by read and by when they come
+    /// one barrier moves it all back, and the rendering begins again; before the rendering began,
+    /// the copies go before it, but where one copies a level and layer the pass's load clears,
+    /// for which the rendering begins first. Where the shadows hold every read up to date,
+    /// nothing is recorded. The copies' bytes count by read and by when they come
     /// (`crate::shadow::Copied`).
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a texture with no view of a shadow;
@@ -2758,6 +3019,9 @@ impl RenderCommandEncoder {
         let mut clears = Vec::new();
         let (mut count, mut copied_bytes) = (0, Copied::default());
         let (untouched, render_area) = (!self.pass_drew, self.pass.area);
+        // A copy of a level and layer the pass's load clears, before the rendering began, takes
+        // the clear: the rendering begins first.
+        let mut loaded = false;
         for (s, plan) in self.shadowed.iter().zip(&planned) {
             if plan.is_empty() {
                 continue;
@@ -2784,6 +3048,7 @@ impl RenderCommandEncoder {
             let sources = shadow::ranges(&copied);
             let (rendered, rest) = shadow::parted(&sources, s.rendered);
             if rendered {
+                loaded |= !self.begun && self.pass.clears(s.image);
                 let at = range((level, [layer, layer + 1]));
                 away.push(layout_barrier(s.image, at, s.layout, source));
                 back.push(layout_barrier(s.image, at, source, s.layout));
@@ -2808,7 +3073,7 @@ impl RenderCommandEncoder {
             }
             copies.push((s.image, s.shadow, regions));
         }
-        self.interrupt(|building, core| {
+        self.interrupt(loaded, |building, core| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
             let device = &core.device;
@@ -3613,7 +3878,7 @@ impl RenderCommandEncoder {
             && (draws.usages.iter())
                 .any(|&(table, slot, _)| self.tables[table].memoryless >> slot & 1 == 1)
         {
-            (self.building.as_mut())
+            (self.building.as_deref_mut())
                 .expect("an encoder holds its command buffer's recording until it ends")
                 .invalid_resource();
             return Ok(());
@@ -3672,12 +3937,18 @@ impl RenderCommandEncoder {
         let compiled = &state.inner.compiled;
         let draws = &compiled.draws;
         if !self.facts.held {
-            self.facts
-                .find(draws, &self.tables, &self.pass, &self.declared, self.srgb)?;
+            let max_stride = self.core.limits.max_vertex_stride;
+            (self.facts).find(
+                draws,
+                &self.tables,
+                &self.pass,
+                &self.declared,
+                (self.srgb, max_stride),
+            )?;
             // The Shared memory its bound slots write, once for the facts: the bindings are the
             // same until they change, which finds the facts again (`crate::coherence`).
             if self.facts.host {
-                if let Some(held) = (self.building.as_mut()).and_then(Building::coherence) {
+                if let Some(held) = (self.building.as_deref_mut()).and_then(Building::coherence) {
                     for range in shared_writes(draws, &self.tables, held.atom) {
                         held.wrote(Some(range));
                     }
@@ -3712,7 +3983,7 @@ impl RenderCommandEncoder {
                 match value {
                     FieldValue::BufferAddress { slot, mask } => {
                         match self.tables[table].buffers.get(slot as usize) {
-                            Some(Bound::Buffer { buffer, offset }) if !executes => {
+                            Some(Bound::Buffer { buffer, offset, .. }) if !executes => {
                                 check_alignment(slot, mask, buffer, *offset)?
                             }
                             Some(Bound::Buffer { .. } | Bound::Bytes(..)) => {}
@@ -3779,9 +4050,11 @@ impl RenderCommandEncoder {
         let pipeline = compiled.pipeline(topology, self.raster, words, own_inputs)?;
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
+        let reaches_unbound = draws.reaches_unbound;
+        let strides = draws.strides;
         let planes = draws.planes;
         let inputs = draws.inputs && own_inputs;
-        let building = (self.building.as_ref())
+        let building = (self.building.as_deref())
             .expect("an encoder holds its command buffer's recording until it ends");
         // An execution's shape and its preprocess region, before anything is recorded.
         let execution = match (call, kinds) {
@@ -3854,6 +4127,14 @@ impl RenderCommandEncoder {
         if inputs {
             self.inputs_written()?;
         }
+        // The rendering begins at the encoder's first draw, after what that draw records outside
+        // it first.
+        self.rendering();
+        // The draw writes the pass's attachments, where it rasterizes: an execution's commands
+        // may each set a pipeline of their own.
+        if !discards || commands {
+            self.written_again();
+        }
         // What the draw renders of each image a draw of the pass reads through its shadow, the
         // bounds of the scissors it records (none where it hides its points), and whether it may
         // write the image other than as its attachment (`crate::shadow`). A pass whose draws read
@@ -3886,13 +4167,22 @@ impl RenderCommandEncoder {
             && (commands
                 || (self.pipeline.as_ref())
                     .is_some_and(|state| state.inner.compiled.draws.reads_unbound));
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         if unslotted {
             building.count(Metric::UnslottedAttachmentReads);
         }
         if self.facts.host {
             building.wrote_host();
+        }
+        // A state whose functions may reach a resource no encoder call named, and an execution
+        // of an indirect command buffer's commands, hold every release committed after this
+        // command buffer until it retires.
+        if reaches_unbound {
+            building.reaches_unbound(Unbound::Pipeline);
+        }
+        if commands {
+            building.reaches_unbound(Unbound::IndirectCommands);
         }
         // The command buffer keeps the index buffer, the arguments' buffer and a patch draw's
         // index buffers until it retires, as it keeps a buffer bound to a slot: the GPU reads them
@@ -3917,7 +4207,7 @@ impl RenderCommandEncoder {
         }
         self.wrote |= writes_memory;
         (self.drew, self.pass_drew) = (true, true);
-        let (bind, first) = building.bind_graphics(pipeline);
+        let (bind, first) = building.bind_graphics(pipeline, strides);
         // Set 2 before the first draw of the command buffer whose pipeline reads it.
         if planes {
             let point = vk::PipelineBindPoint::GRAPHICS;
@@ -4063,7 +4353,7 @@ impl RenderCommandEncoder {
         }
         let core = &*self.core;
         let device = &core.device;
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         // SAFETY: as above; the push bytes lie in the layout's one push range, of `PUSH_STAGES`;
         // every vertex binding the pipeline reads is bound inside its buffer, the ones the
@@ -4072,9 +4362,24 @@ impl RenderCommandEncoder {
         // layout and the preprocess region, which holds the shape's bytes at their alignment,
         // until it retires (below).
         unsafe {
-            for &(binding, buffer, offset) in &self.facts.vertex {
-                if building.vertex_needed(binding, buffer, offset) {
-                    device.cmd_bind_vertex_buffers(command, binding, &[buffer], &[offset]);
+            // A content whose strides are dynamic state binds each buffer with its stride
+            // (`vkCmdBindVertexBuffers2`), its pipeline holding none.
+            for &(binding, buffer, offset, stride) in &self.facts.vertex {
+                let stride = strides.then_some(stride);
+                if building.vertex_needed(binding, buffer, offset, stride) {
+                    match stride {
+                        Some(stride) => device.cmd_bind_vertex_buffers2(
+                            command,
+                            binding,
+                            &[buffer],
+                            &[offset],
+                            None,
+                            Some(&[stride]),
+                        ),
+                        None => {
+                            device.cmd_bind_vertex_buffers(command, binding, &[buffer], &[offset])
+                        }
+                    }
                 }
             }
             building.push_draw(core, command, &self.push);
@@ -4477,7 +4782,7 @@ impl RenderCommandEncoder {
         block[at(ExecutionCounts::PART_AT)..][..4].copy_from_slice(&part.to_le_bytes());
         (self.drew, self.owed) = (false, false);
         let mut counts = 0;
-        self.interrupt(|building, core| {
+        self.interrupt(false, |building, core| {
             let placed = building.write_ring_placed(&block)?;
             counts = placed.address + u64::from(ExecutionCounts::COUNTS_AT);
             let command = building.ordered_command()?;
@@ -4780,7 +5085,7 @@ impl RenderCommandEncoder {
                 self.in_place = found.in_place;
                 self.push_filled = false;
                 if found.reads {
-                    (self.building.as_mut())
+                    (self.building.as_deref_mut())
                         .expect("an encoder holds its command buffer's recording until it ends")
                         .count(Metric::AttachmentLoopReads);
                 }
@@ -4798,10 +5103,10 @@ impl RenderCommandEncoder {
         let factors = (self.factors.as_ref())
             .filter(|_| draws.patches && !commands)
             .map(|(buffer, _)| &**buffer);
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let vertex_reads = (draws.bindings.iter())
-            .filter_map(|&(_, index)| tables[VERTEX].buffer(index))
+            .filter_map(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index))
             .chain(index.into_iter().flatten().map(BufferObject::object))
             .chain(factors);
         let copies = match overs {
@@ -4839,10 +5144,13 @@ impl RenderCommandEncoder {
         }
         if !copies.is_empty() || !backs.is_empty() {
             self.shadows_written();
-            self.interrupt(|building, _| {
+            let took = !copies.back.is_empty() || !backs.is_empty();
+            let loaded = self.copies_load(&copies, &backs);
+            self.interrupt(loaded, |building, _| {
                 building.record_overs(copies)?;
                 building.managed_backs(backs)
             })?;
+            self.took_back |= took;
         }
         self.overs_after(commands);
         Ok(())
@@ -4879,7 +5187,7 @@ impl RenderCommandEncoder {
         if uses.is_empty() {
             return Ok(());
         }
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let mut moves = building.aliases(&uses, true)?;
         drop(uses);
@@ -4895,7 +5203,7 @@ impl RenderCommandEncoder {
         }
         self.shadows_written();
         let command = self.command;
-        self.interrupt(|building, core| {
+        self.interrupt(false, |building, core| {
             // SAFETY: the rendering ended, and the command buffer keeps each texture it uses
             // until it retires.
             unsafe {
@@ -4955,7 +5263,10 @@ impl RenderCommandEncoder {
             .map(|(buffer, _)| &**buffer);
         (draws.buffers.iter())
             .filter_map(|&(table, slot, _)| tables[table].buffer(slot))
-            .chain((draws.bindings.iter()).filter_map(|&(_, index)| tables[VERTEX].buffer(index)))
+            .chain(
+                (draws.bindings.iter())
+                    .filter_map(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index)),
+            )
             .chain(index.into_iter().flatten().map(BufferObject::object))
             .chain(factors)
             .any(managed)
@@ -4969,7 +5280,7 @@ impl RenderCommandEncoder {
             return;
         };
         let draws = &state.inner.compiled.draws;
-        (self.building.as_mut())
+        (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends")
             .overs_after(
                 slots(draws, &self.tables, &self.declared.each, true, true),
@@ -5126,25 +5437,80 @@ impl RenderCommandEncoder {
             })
     }
 
+    /// Begins the pass's rendering, with its load actions, where it has not begun: at the
+    /// encoder's first draw, the first command that records into it, at a visibility result
+    /// mode's end, whose query the rendering holds, before work recorded outside it that reads
+    /// what its load clears ([`interrupt`](Self::interrupt)), and at the encoder's end where it
+    /// owes one. Until then the encoder's work records ahead of it, and an encoder that owes none
+    /// records none (`Metrics::renderings_not_begun`).
+    fn rendering(&mut self) {
+        if self.begun {
+            return;
+        }
+        self.begun = true;
+        // SAFETY: the command buffer records outside any rendering, which the encoder's begin
+        // left so, and keeps each attachment's texture until it retires; each attachment, and
+        // each stand-in, is in the layout the pass names, the begin's first barrier or a move to
+        // the feedback layout having moved it.
+        unsafe { self.pass.begin(&self.core.device, self.command, false) };
+        // Its load writes what it clears or does not care for.
+        if self.pass.loads_write() {
+            self.written_again();
+        }
+    }
+
+    /// Whether `copies` and `backs`, before the rendering began, reach an image the rendering's
+    /// begin or end writes: an attachment its load clears, or a resolve texture.
+    fn copies_load(&self, copies: &over::Copies, backs: &[over::Back]) -> bool {
+        if self.begun {
+            return false;
+        }
+        let images = (copies.back.iter())
+            .chain(&copies.into)
+            .chain(backs.iter().map(|(_, copy, _)| copy))
+            .map(|copy| copy.image);
+        let pass = &self.pass;
+        let resolves =
+            |image| pass.resolving && pass.resolves().any(|r| r.attachment.image == image);
+        let mut images = images;
+        images.any(|image| pass.clears(image) || resolves(image))
+    }
+
     /// Ends the pass's rendering, has `record` record into the command buffer, and begins the
     /// rendering again, loading what it stored; the rendering's draws since it began are
     /// unwritten again. Counted in
-    /// [`Metrics::rendering_interrupts`](crate::Metrics::rendering_interrupts).
+    /// [`Metrics::rendering_interrupts`](crate::Metrics::rendering_interrupts). Before the
+    /// rendering began there is nothing to end: `record` records ahead of it, but where what it
+    /// records reads or writes what the rendering's begin or end writes (`loaded`: an image the
+    /// pass's load clears, or one it resolves into), for which the rendering begins first.
     fn interrupt(
         &mut self,
+        loaded: bool,
         record: impl FnOnce(&mut Building, &Core) -> Result<(), Error>,
     ) -> Result<(), Error> {
         debug_assert!(
             !self.results.counting(),
             "no command ends the rendering while a visibility result's query counts the draws"
         );
-        let building = (self.building.as_mut())
+        if !self.begun {
+            if !loaded {
+                let building = (self.building.as_deref_mut())
+                    .expect("an encoder holds its command buffer's recording until it ends");
+                return record(building, &self.core);
+            }
+            self.rendering();
+        }
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let core = &*self.core;
         // SAFETY: the command buffer is inside the pass's rendering, which nothing else records
         // into while the encoder holds it.
         unsafe { self.pass.end(&core.device, self.command) };
         building.count(Metric::RenderingInterrupts);
+        // A rendering that holds no draw: the encoder's first draw is still to come.
+        if !self.pass_drew {
+            building.count(Metric::RenderingsBeforeFirstDraw);
+        }
         let recorded = record(building, core);
         // SAFETY: the command buffer records outside any rendering and keeps each attachment's
         // texture until it retires; each attachment stays in the layout the pass renders it in,
@@ -5156,15 +5522,32 @@ impl RenderCommandEncoder {
     }
 
     /// `endEncoding`: ends the pass, one `vkCmdEndRendering`, the copies of its visibility
-    /// results, and the pass's second barrier, owed where no attachment moves home.
+    /// results, and the pass's second barrier, owed where no attachment moves home. A pass that
+    /// drew nothing begins its rendering here where its load clears an attachment, it resolves, or
+    /// a visibility result mode's query is open, and else records none
+    /// (`Metrics::renderings_not_begun`): loads and stores alone change nothing Metal defines.
     pub fn end_encoding(mut self) {
         self.end();
     }
 
     fn end(&mut self) {
+        if self.building.is_none() {
+            return;
+        }
+        let owes = self.pass.clears_any() || self.pass.resolving || self.results.open();
+        if !self.begun && owes {
+            self.rendering();
+        }
+        // The rendering's end resolves into the resolve textures.
+        if self.pass.resolving {
+            self.written_again();
+        }
         let Some(mut building) = self.building.take() else {
             return;
         };
+        if !self.begun {
+            building.count(Metric::RenderingsNotBegun);
+        }
         let core = &*self.core;
         let later = [memory_barrier(Reach::Commands)];
         let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
@@ -5195,11 +5578,14 @@ impl RenderCommandEncoder {
                 .map(|s| s.barrier(attachment, out)),
         );
         let device = &core.device;
-        // SAFETY: the command buffer is inside the pass's rendering, which nothing else records
-        // into while the encoder holds it, and keeps the query's pool until it retires.
-        unsafe {
-            self.results.end(device, self.command);
-            self.pass.end(device, self.command);
+        if self.begun {
+            // SAFETY: the command buffer is inside the pass's rendering, which nothing else
+            // records into while the encoder holds it, and keeps the query's pool until it
+            // retires.
+            unsafe {
+                self.results.end(device, self.command);
+                self.pass.end(device, self.command);
+            }
         }
         self.copy_results(&mut building);
         if self.pass.resolving {
@@ -5532,6 +5918,13 @@ fn fill_push(
                 bytes[at..at + 4].copy_from_slice(&index.to_le_bytes());
             }
             FieldValue::Word(word) => bytes[at..at + 4].copy_from_slice(&word.to_le_bytes()),
+            // The bind's stride, its low 32 bits, as the pulled fetch reads it:
+            // `MTLAttributeStrideStatic` as 2^32 - 1, which reads the element at the bind offset
+            // and zeros past it, as plain Metal reads it.
+            FieldValue::VertexStride(slot) => {
+                let stride = tables.stride(slot) as u32;
+                bytes[at..at + 4].copy_from_slice(&stride.to_le_bytes());
+            }
             FieldValue::TessellationFactors => {
                 bytes[at..at + 8].copy_from_slice(&factors.to_le_bytes());
             }

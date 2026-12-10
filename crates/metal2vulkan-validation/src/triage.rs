@@ -154,6 +154,11 @@ pub enum AuditTarget {
     TileFunctions,
     /// Object and mesh functions ([`StructuralTriage::mesh_draw`]).
     MeshDraws,
+    /// Modules that call a barrier, `air.wg.barrier` or `air.simdgroup.barrier`, in either AIR
+    /// form (the two-operand AIR 2.8 call or the three-operand AIR 2.9 one share the symbol), by
+    /// their calls ([`StructuralTriage::air_calls`]). A fence (`air.atomic.fence`) is not a
+    /// barrier.
+    Barriers,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -290,6 +295,10 @@ pub fn select_cached_audit_target_after(
         }
         AuditTarget::TileFunctions => "json_extract(t.result_json, '$.tile_function') = 1",
         AuditTarget::MeshDraws => "json_type(t.result_json, '$.mesh_draw') = 'object'",
+        AuditTarget::Barriers => {
+            "EXISTS (SELECT 1 FROM json_each(t.result_json, '$.air_calls') c \
+             WHERE c.key IN ('air.wg.barrier', 'air.simdgroup.barrier'))"
+        }
     };
     let sql = format!(
         "SELECT s.air_sha256 FROM sources s JOIN triage_analysis t USING (air_sha256) \
@@ -1140,7 +1149,7 @@ entry:
         connection
             .execute_batch(
                 "CREATE TABLE sources (air_sha256 TEXT PRIMARY KEY, stage TEXT NOT NULL);\n\
-                 INSERT INTO sources VALUES ('device', 'Kernel'), ('ray', 'Kernel'), ('visible', 'Kernel'), ('command-call', 'Kernel'), ('command-resource', 'Kernel'), ('imageblock', 'Fragment'), ('pipelines', 'Kernel'), ('tile', 'Kernel'), ('rate-map', 'Kernel'), ('sample-rate', 'Fragment'), ('ulong', 'Kernel'), ('varyings', 'Fragment'), ('linked', 'Kernel'), ('mesh', 'Mesh');",
+                 INSERT INTO sources VALUES ('device', 'Kernel'), ('ray', 'Kernel'), ('visible', 'Kernel'), ('command-call', 'Kernel'), ('command-resource', 'Kernel'), ('imageblock', 'Fragment'), ('pipelines', 'Kernel'), ('tile', 'Kernel'), ('rate-map', 'Kernel'), ('sample-rate', 'Fragment'), ('ulong', 'Kernel'), ('varyings', 'Fragment'), ('linked', 'Kernel'), ('mesh', 'Mesh'), ('barrier-2-8', 'Kernel'), ('barrier-2-9', 'Kernel'), ('fence', 'Kernel');",
             )
             .unwrap();
         drop(connection);
@@ -1270,6 +1279,23 @@ entry:
         assert!(visible.linked_functions.is_empty() && varyings.linked_functions.is_empty());
         let mesh = classify(&entry_of("engine/mesh_draws.ll", "mesh_draws_mesh")).unwrap();
         assert!(mesh.mesh_draw.is_some() && tile.mesh_draw.is_none());
+        // Barriers of both AIR forms, a two-operand AIR 2.8 module and a three-operand AIR 2.9
+        // one: described by their calls, whatever their requirements. A fence alone is not one.
+        let barrier_2_8 = classify(&entry_of(
+            "engine/a4_simdgroup_barrier_skipped.ll",
+            "a4_simdgroup_barrier_skipped",
+        ))
+        .unwrap();
+        let barrier_2_9 =
+            classify(&entry_of("engine/a27_memory_order.ll", "a27_memory_order")).unwrap();
+        let fence = classify(&entry_of("engine/a4_device_fence.ll", "a4_device_fence")).unwrap();
+        assert!(barrier_2_8.air_calls.contains_key("air.simdgroup.barrier"));
+        assert!(barrier_2_9.air_calls.contains_key("air.wg.barrier"));
+        assert!(fence.air_calls.contains_key("air.atomic.fence"));
+        assert!(!fence
+            .air_calls
+            .keys()
+            .any(|call| call.ends_with(".barrier")));
         write_cached(
             &index,
             [
@@ -1287,9 +1313,16 @@ entry:
                 ("varyings", &varyings),
                 ("linked", &linked),
                 ("mesh", &mesh),
+                ("barrier-2-8", &barrier_2_8),
+                ("barrier-2-9", &barrier_2_9),
+                ("fence", &fence),
             ],
         )
         .unwrap();
+        assert_eq!(
+            select_cached_audit_target_after(&index, AuditTarget::Barriers, None, 10).unwrap(),
+            ["barrier-2-8", "barrier-2-9"]
+        );
         assert_eq!(
             select_cached_audit_target_after(&index, AuditTarget::MeshDraws, None, 10).unwrap(),
             ["mesh"]

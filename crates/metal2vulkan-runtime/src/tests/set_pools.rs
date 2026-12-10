@@ -26,6 +26,7 @@ mod on_device {
     use crate::bound::{FREE_POOLS, POOL_SETS, RUN_SETS};
     use crate::tests::command::on_device::{each_device, within, Arena};
     use crate::tests::draw::on_device::{examples, run};
+    use crate::tests::labels::Label;
     use crate::tests::real_size::on_device::kernel;
     use crate::{Buffer, CommandBuffer, CommandQueue, ComputePipelineState, Device, DispatchType};
     use std::sync::Barrier;
@@ -131,7 +132,7 @@ mod on_device {
 
     #[test]
     fn every_device_shares_its_set_pools_and_keeps_at_most_seventeen() {
-        each_device("set_pools", |name, _, device| {
+        each_device(Label::SetPools, |name, _, device| {
             let Some(state) = state(name, &device) else {
                 return;
             };
@@ -198,7 +199,7 @@ mod on_device {
 
     #[test]
     fn every_device_takes_sets_from_two_threads_at_once() {
-        each_device("set_pools_threads", |name, _, device| {
+        each_device(Label::SetPoolsThreads, |name, _, device| {
             let Some(state) = state(name, &device) else {
                 return;
             };
@@ -263,7 +264,7 @@ mod on_device {
     /// pools alive read the same after iterations 100 and 200, and none once the device is gone.
     #[test]
     fn every_device_s_set_pools_hold_flat_across_an_encode_and_retire_loop() {
-        each_device("set_pools_loop", |name, _, device| {
+        each_device(Label::SetPoolsLoop, |name, _, device| {
             let Some(state) = state(name, &device) else {
                 return;
             };

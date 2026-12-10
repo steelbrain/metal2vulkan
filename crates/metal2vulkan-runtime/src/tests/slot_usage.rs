@@ -40,6 +40,7 @@ pub(crate) mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, run, state, target, Buffers, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{
         BufferLayout, ComputePipelineDescriptor, Device, DispatchType, Error, FunctionDescriptor,
@@ -152,7 +153,7 @@ pub(crate) mod on_device {
         let sample_down = kernel(&workloads, "sample_down");
         let depth_read = kernel(&depths, "depth_fill_read");
         let first_texel = descriptor(&examples, "first_texel_fragment", PixelFormat::RGBA8Unorm);
-        each_device("slot_usage", |name, _, device| {
+        each_device(Label::SlotUsage, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 16))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 1))

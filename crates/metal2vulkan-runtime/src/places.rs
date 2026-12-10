@@ -7,9 +7,9 @@
 //! in the order they were taken; where none fits, the next such block comes from the pool. A
 //! longer one takes a block of its own length from the pool, which holds no other place, not even
 //! in the bytes past it, so its memory goes back with it. A place is free again once its resource
-//! is freed, after every command buffer and upload that used it retired. One empty block of the
-//! block length is kept for the next place; another block that empties goes back to the pool,
-//! whose free ranges its bytes join.
+//! is freed, after every command buffer and upload that used it retired. A block that empties goes
+//! back to the pool, whose free ranges its bytes join: the pool's idle rule keeps it for the next
+//! take while the device is in use (`crate::memory::idle_due`).
 //! A place's bytes are what its last resource left; a new texture's move home zeroes its image
 //! ([`crate::texture::Zero`]), unless the place answers that its bytes read zero: a place in a
 //! block the pool handed out zeroed, past every place the block held before.
@@ -21,7 +21,7 @@
 
 use crate::counters::{Gauge, Site};
 use crate::device::{lock, Core};
-use crate::error::Error;
+use crate::error::{Error, Limit};
 use crate::memory::{BlockId, Memory, MemoryClass, SPARSE};
 use std::sync::Mutex;
 
@@ -148,8 +148,17 @@ impl Places {
                 }
             }
             drop(blocks);
-            let memory =
-                core.take_memory(MemoryClass::Private, len.max(BLOCK_LEN), Site::TextureBlock)?;
+            let taken =
+                core.take_memory(MemoryClass::Private, len.max(BLOCK_LEN), Site::TextureBlock);
+            let memory = match taken {
+                Ok(memory) => memory,
+                // Its spill, which would hold no place, refused by the consumer's host-memory
+                // limit: no place, as for a block that spilled.
+                Err(Error::Limit(Limit::HostMemory { .. })) => {
+                    return Err(Error::out_of_device_memory());
+                }
+                Err(error) => return Err(error),
+            };
             // A block that spilled out of device-local memory holds no place: textures then take
             // memory of their own, and a Managed buffer's device copy a Private block of its own.
             if memory.spilled() {
@@ -168,8 +177,7 @@ impl Places {
         }
     }
 
-    /// Frees `place`. Where its block empties and is longer than the block length, or another
-    /// block of the set of that length is empty, the block goes back to the pool.
+    /// Frees `place`. Where its block empties, the block goes back to the pool.
     pub(crate) fn release(&self, core: &Core, place: Place) {
         let mut blocks = lock(&self.blocks);
         let Some(index) = (blocks.iter()).position(|block| block.memory.id == place.block) else {
@@ -180,10 +188,7 @@ impl Places {
         let block = &mut blocks[index];
         block.free.give(place.offset, place.len);
         block.count(core, place.len, false);
-        let standard = |block: &PlaceBlock| block.memory.len == BLOCK_LEN;
-        let empty = |block: &PlaceBlock| block.live == 0 && standard(block);
-        let surplus = !standard(block) || blocks.iter().filter(|block| empty(block)).count() > 1;
-        if blocks[index].live == 0 && surplus {
+        if block.live == 0 {
             let emptied = blocks.remove(index);
             drop(blocks);
             (core.counters).fall_by(Gauge::TextureBlockHeldBytes, emptied.memory.len);
@@ -195,6 +200,19 @@ impl Places {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn blocks(&self) -> usize {
         lock(&self.blocks).len()
+    }
+
+    /// For the device tests: `place`'s memory, as its block's allocation and the place's offset
+    /// there, which a block given back to the pool and taken again keeps where its range is the
+    /// same; `None` where its block is not in the set.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn memory_of(&self, place: Place) -> Option<(crate::AllocationId, u64)> {
+        let blocks = lock(&self.blocks);
+        let block = blocks.iter().find(|block| block.memory.id == place.block)?;
+        Some((
+            block.memory.info().allocation,
+            block.memory.base() + place.offset,
+        ))
     }
 }
 

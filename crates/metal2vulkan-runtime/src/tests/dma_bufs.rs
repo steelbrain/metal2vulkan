@@ -56,6 +56,7 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished, on_each_device};
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, CommandQueue, Device, DispatchType, Error, ImportHandle, Limit, MemoryClass,
     };
@@ -199,7 +200,7 @@ mod on_device {
     /// are refused with nothing imported. A device without the granule refuses the call typed.
     #[test]
     fn every_device_imports_dma_bufs_behind_one_buffer_or_refuses_typed() {
-        each_device("import_dma_bufs", |name, _, device| {
+        each_device(Label::ImportDmaBufs, |name, _, device| {
             let counters = device.counters();
             let Some(granule) = device.dma_buf_granule() else {
                 let memfd = memfd(64 << 10);
@@ -313,7 +314,7 @@ mod on_device {
         for _ in 0..submits {
             let commands = [vk::CommandBufferSubmitInfo::default().command_buffer(command)];
             let submit = [vk::SubmitInfo2::default().command_buffer_infos(&commands)];
-            let took = device.with_runtime_queue(|queue| {
+            let took = device.with_present_queue(|queue| {
                 let start = Instant::now();
                 // SAFETY: the command buffer is executable and not pending (the fence waited
                 // for its last submission); the queue is held.
@@ -363,7 +364,7 @@ mod on_device {
         const SUBMITS: usize = 1000;
         const ROUNDS: usize = 3;
         let instance = crate::tests::validation::bare(&[]);
-        on_each_device("dma_bufs_submit_cost", &instance, |name, _, device| {
+        on_each_device(Label::DmaBufsSubmitCost, &instance, |name, _, device| {
             let Some(granule) = device.dma_buf_granule() else {
                 println!("dma_bufs: {name}: no granule; not timed");
                 return;

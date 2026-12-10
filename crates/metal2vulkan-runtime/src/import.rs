@@ -355,7 +355,7 @@ impl Sparse {
         buffer: vk::Buffer,
         binds: &[vk::SparseMemoryBind],
     ) -> Result<u64, Error> {
-        let queue = lock(&core.queues.runtime);
+        let queue = lock(&core.queue);
         let timeline = match self.timeline.get() {
             Some(&timeline) => timeline,
             None => {

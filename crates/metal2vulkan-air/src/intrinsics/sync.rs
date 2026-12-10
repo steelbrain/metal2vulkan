@@ -9,16 +9,19 @@
 //! language version, and AIR 2.8 drops the operand, so the 2-operand form is a `seq_cst` barrier.
 //! Which form a declaration has is read from its type.
 //!
-//! The scopes differ by form. In AIR 2.8 a barrier's scope operand is both its **execution** and
-//! its memory scope, read from the operand, never from the name: AIR also spells a
-//! threadgroup-wide barrier through `air.simdgroup.barrier`. In AIR 2.9 the operand is MSL 4.1's
-//! `thread_scope` argument, the **memory** scope alone (the threads that observe the ordered
-//! accesses: MSL §6.10.1), and the name is the execution scope: `threadgroup_barrier`
+//! In both forms the name is the **execution** scope and the scope operand the **memory** scope
+//! alone (the threads that observe the ordered accesses: MSL §6.10.1): `threadgroup_barrier`
 //! (`air.wg.barrier`) synchronizes the threadgroup and `simdgroup_barrier`
-//! (`air.simdgroup.barrier`) the simdgroup whatever scope they are given (Apple's compiler writes
-//! `threadgroup_barrier(..., thread_scope_simdgroup)` as `air.wg.barrier` with scope 4). Metal's
-//! headers pass the name's own scope in every language before MSL 4.1, so the two readings agree on
-//! every barrier those spell. A value outside the modeled enumerations leaves the call unknown.
+//! (`air.simdgroup.barrier`) the simdgroup, whatever scope they are given. Metal's `metal_compute`
+//! header calls each name's builtin with the scope as its last argument, and which scope it passes
+//! depends on the language: before MSL 3.2 `simdgroup_barrier(flags)` passes the threadgroup's
+//! (`__METAL_MEMORY_SCOPE_THREADGROUP__`, 1), so its AIR 2.8 form is `air.simdgroup.barrier(flags,
+//! 1)`, a simdgroup barrier whose ordering the threadgroup observes; from MSL 3.2 both barriers
+//! take a `thread_scope` argument, defaulting to the name's own, and pass any of its four values
+//! (thread 0, threadgroup 1, device 2, simdgroup 4: Apple's compiler writes
+//! `threadgroup_barrier(..., thread_scope_simdgroup)` as `air.wg.barrier` with scope 4, in AIR 2.8
+//! and 2.9 alike). An AIR 2.8 scope outside those four, or any value outside the modeled
+//! enumerations, leaves the call unknown.
 //!
 //! In a kernel of Metal's OpenCL mode an `air.wg.barrier`'s flags are OpenCL C's
 //! `cl_mem_fence_flags`, not Metal's mask ([`MemFlags::from_cl_mem_fence_flags`]): decode reads
@@ -71,14 +74,23 @@ impl MemFlags {
     }
 }
 
-/// Which intrinsic a barrier was spelled with: its execution scope in the AIR 2.9 form (in the
-/// AIR 2.8 form that is the `scope` operand).
+/// Which intrinsic a barrier was spelled with: its execution scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BarrierName {
     /// `air.wg.barrier`.
     Threadgroup,
     /// `air.simdgroup.barrier`.
     Simdgroup,
+}
+
+impl BarrierName {
+    /// The execution scope of a barrier of this name.
+    fn scope(self) -> ThreadScope {
+        match self {
+            BarrierName::Threadgroup => ThreadScope::Threadgroup,
+            BarrierName::Simdgroup => ThreadScope::Simdgroup,
+        }
+    }
 }
 
 /// A decoded barrier or fence.
@@ -94,9 +106,9 @@ pub enum Sync {
         /// The AIR 2.9 form's `memory_order` immediate; `None` for the AIR 2.8 form, which has
         /// no such operand and orders as `seq_cst` ([`Sync::barrier_order`]).
         order: Option<MemoryOrder>,
-        /// The execution scope: the operand in the AIR 2.8 form, the name's in the AIR 2.9 form.
+        /// The execution scope: the name's.
         scope: ThreadScope,
-        /// The memory scope: the operand in either form (in the AIR 2.8 form, also `scope`).
+        /// The memory scope: the scope operand.
         memory: ThreadScope,
     },
     /// A memory fence (`atomic_thread_fence`).
@@ -175,28 +187,31 @@ impl Sync {
     }
 
     /// Read the flags, order, and scopes. `Ok(None)`: a value outside the enumerations, or an AIR
-    /// 2.8 barrier's scope other than threadgroup or simdgroup.
+    /// 2.8 barrier's scope outside `thread_scope`'s four (the module docs).
     pub(super) fn bind(self, imm: &Immediates<'_>) -> Result<Option<Sync>, IntrinsicError> {
         let Some(flags) = MemFlags::from_raw(imm.get(0)?) else {
             return Ok(None);
         };
         Ok(match self {
+            // The AIR 2.8 form: the memory scope follows the flags.
             Sync::Barrier {
                 name, order: None, ..
             } => match ThreadScope::from_raw(imm.get(1)?) {
-                Some(scope @ (ThreadScope::Threadgroup | ThreadScope::Simdgroup)) => {
-                    Some(Sync::Barrier {
-                        name,
-                        flags,
-                        order: None,
-                        scope,
-                        memory: scope,
-                    })
-                }
+                Some(
+                    memory @ (ThreadScope::Thread
+                    | ThreadScope::Threadgroup
+                    | ThreadScope::Device
+                    | ThreadScope::Simdgroup),
+                ) => Some(Sync::Barrier {
+                    name,
+                    flags,
+                    order: None,
+                    scope: name.scope(),
+                    memory,
+                }),
                 _ => None,
             },
-            // The AIR 2.9 form: the order sits between the flags and the memory scope, and the
-            // execution scope is the name's.
+            // The AIR 2.9 form: the order sits between the flags and the memory scope.
             Sync::Barrier {
                 name,
                 order: Some(_),
@@ -209,10 +224,7 @@ impl Sync {
                     name,
                     flags,
                     order: Some(order),
-                    scope: match name {
-                        BarrierName::Threadgroup => ThreadScope::Threadgroup,
-                        BarrierName::Simdgroup => ThreadScope::Simdgroup,
-                    },
+                    scope: name.scope(),
                     memory,
                 }),
                 _ => None,

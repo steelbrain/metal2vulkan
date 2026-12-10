@@ -24,6 +24,7 @@
 
 use crate::tests::command::on_device::{each_device, finished};
 use crate::tests::draw::on_device::Buffers;
+use crate::tests::labels::Label;
 use crate::tests::layouts::{image_copies, Recording};
 use crate::texture::TextureObject;
 use crate::{
@@ -474,7 +475,7 @@ fn every_device_copies_both_aspects_of_a_depth_and_stencil_texture() {
         Err(error) => panic!("depth_fill.ll: {error:?}"),
     };
     let _recording = Recording::start();
-    each_device("depth_stencil_copy", |name, _, device| {
+    each_device(Label::DepthStencilCopy, |name, _, device| {
         let first = IndexClass::Texture.range().start;
         let _grant = (device.grant_indices(IndexClass::Texture, first, 4))
             .unwrap_or_else(|error| panic!("{name}: {error}"));

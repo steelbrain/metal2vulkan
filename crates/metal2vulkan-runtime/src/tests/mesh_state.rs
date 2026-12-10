@@ -28,6 +28,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, library, pass, read, run, state, target, Buffers, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, DrawKind, Error, FunctionDescriptor, Gap,
         LoadAction, MeshPipelineDescriptor, PixelFormat, PrimitiveType, Refusal,
@@ -87,7 +88,7 @@ mod on_device {
             "mesh_pipeline_limits_mesh",
             "mesh_pipeline_limits_mesh_alone",
         );
-        each_device("mesh_state", |name, _, device| {
+        each_device(Label::MeshState, |name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let held = device.core().translator.profile().limits().mesh;
@@ -175,7 +176,7 @@ mod on_device {
         let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
             return;
         };
-        each_device("mesh_state_drawn", |name, _, device| {
+        each_device(Label::MeshStateDrawn, |name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             for (object, mesh) in [
@@ -335,7 +336,7 @@ mod on_device {
                 ],
             ),
         ];
-        each_device("mesh_draw", |name, _, device| {
+        each_device(Label::MeshDraw, |name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -543,7 +544,7 @@ mod on_device {
         let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
             return;
         };
-        each_device("mesh_depth_range", |name, _, device| {
+        each_device(Label::MeshDepthRange, |name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let mut d = MeshPipelineDescriptor::new(function(&draws, "mesh_draws_grid"));
@@ -622,7 +623,7 @@ mod on_device {
             return;
         };
         const GROUPS: u32 = 4_194_305;
-        each_device("mesh_pieces", |name, _, device| {
+        each_device(Label::MeshPieces, |name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let held = device.core().translator.profile().limits().mesh;
@@ -732,7 +733,7 @@ mod on_device {
         let Some(vertex) = examples() else {
             return;
         };
-        each_device("mesh_costs", |name, _, device| {
+        each_device(Label::MeshCosts, |name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let queue = device.new_command_queue(4).expect("a queue");

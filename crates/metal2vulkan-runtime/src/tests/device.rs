@@ -92,9 +92,9 @@ fn capture_replay_reaches_the_floor_only_from_the_reported_feature() {
 /// others under `m2v_gpu`; the legs pick one with `VK_DRIVER_FILES` and `MESA_VK_DEVICE_SELECT`).
 /// Its queue family does graphics and compute, its memory types have the flags the floor asks of
 /// each, and a block of each class and the ring's nil buffer and zero range lie at multiples of 16
-/// in the device address space; the presenting queue is the family's second queue where it has one and the runtime's
-/// own where it has one, and it runs a submission from another thread. Dropped before its instance
-/// or after, the device is torn down with every gauge at zero.
+/// in the device address space; the presenting queue is the runtime's own, the family's first,
+/// however many queues the family offers, and it runs a submission from another thread. Dropped
+/// before its instance or after, the device is torn down with every gauge at zero.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
@@ -136,12 +136,14 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
             raw.queue_family_index,
             family.queue_flags.as_raw()
         );
-        let own = family.queue_count >= 2;
-        // SAFETY: the device was made with this family's first queue, and its second where `own`.
-        let expected = unsafe {
-            raw.device
-                .get_device_queue(raw.queue_family_index, u32::from(own))
-        };
+        // How many queues the family offers, for the leg's log: the presenting queue is the
+        // family's first wherever it offers one or more.
+        println!(
+            "{name}: queue family {} offers {} queues",
+            raw.queue_family_index, family.queue_count
+        );
+        // SAFETY: the device was made with this family's first queue.
+        let expected = unsafe { raw.device.get_device_queue(raw.queue_family_index, 0) };
         // The memory types are the device's, with the flags the floor asks of each.
         let memory_types = device.memory_types();
         // SAFETY: as above.
@@ -257,7 +259,11 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
         })
         .join()
         .expect("the presenting thread");
-        assert_eq!(submitted, expected, "{name}: the presenting queue");
+        assert_eq!(
+            submitted, expected,
+            "{name}: the presenting queue is the runtime's, the family's first of {}",
+            family.queue_count
+        );
         // Set 1's two default samplers, and nothing else.
         assert_eq!(counters.gauges().device_samplers, 2, "{name}");
 
@@ -277,12 +283,16 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
             ("level_elements", gauges.level_elements),
             ("kernel_variants", gauges.kernel_variants),
         ] {
-            println!("M2V-MATRIX gauge device_teardown/{kind}@drop {value}");
+            println!(
+                "M2V-MATRIX gauge {}/{kind}@drop {value}",
+                crate::tests::labels::Label::DeviceTeardown
+            );
         }
         assert_eq!(gauges, Gauges::default(), "{name}: gauges after teardown");
         println!(
-            "device: {name} opened; presenting on {} queue; memory types {:?}; unified memory {}",
-            if own { "its own" } else { "the runtime's" },
+            "device: {name} opened; presenting on the runtime's queue, the first of {} in its \
+             family; memory types {:?}; unified memory {}",
+            family.queue_count,
             memory_types,
             properties.device_type == vk::PhysicalDeviceType::INTEGRATED_GPU
                 || properties.device_type == vk::PhysicalDeviceType::CPU
@@ -312,12 +322,13 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
 #[test]
 fn every_device_hands_out_no_block_at_an_address_off_16() {
     use crate::tests::command::on_device::each_device_with;
+    use crate::tests::labels::Label;
     use crate::{Error, Limit, MemoryClass};
     let placed_off = || DeviceOptions {
         placed_past: 4,
         ..DeviceOptions::default()
     };
-    each_device_with("placed_off_16", placed_off, |name, _, device| {
+    each_device_with(Label::PlacedOff16, placed_off, |name, _, device| {
         for class in [MemoryClass::Private, MemoryClass::Shared] {
             match device.take_block(class, 64 << 10) {
                 Ok(block) => {

@@ -1139,8 +1139,11 @@ pub enum Refusal {
     ResolveTexture,
     /// A resolve of a render pass color attachment of an integer pixel format.
     ///
-    /// Basis: metal-documented (Metal's validation asserts that an integer color format "cannot
-    /// be a MSAA resolve target", and plain Metal writes values no sample holds).
+    /// Basis: metal-measured (on an Apple M3 Max, macOS 27.0.1, Metal's API validation asserts
+    /// that `MTLPixelFormatRGBA32Uint` "cannot be a MSAA resolve target" at 4 samples, and plain
+    /// Metal writes values no sample holds: the conformance probe `msaa_32bit_formats`,
+    /// `int-resolve`; `MTLRenderPass.h` names no resolve of an integer color format, and the other
+    /// integer formats and sample counts are unmeasured).
     ResolveFormat {
         /// The attachment's pixel format.
         pixel_format: PixelFormat,
@@ -1975,7 +1978,9 @@ pub enum IndirectCommandsKind {
     Tokens,
     /// An execution whose pipeline state reads what a command cannot carry: a buffer slot the
     /// command binds placed outside the push constants (in a parameter block), a fixed-function
-    /// vertex binding, or a draw that must be at base instance 0.
+    /// vertex binding, the stride of a vertex buffer layout of `MTLBufferLayoutStrideDynamic`
+    /// (a command's records hold no stride, as an indirect command buffer's descriptor states no
+    /// `supportDynamicAttributeStride`), or a draw that must be at base instance 0.
     DrawInput,
 }
 
@@ -2005,7 +2010,9 @@ pub enum RenderPipelineKind {
     SynthesizedStages,
     /// A specialization the draw would set, beside the sample and amplification counts.
     Specialization,
-    /// Dynamic state the translator asks for beyond what Vulkan 1.3 leaves dynamic.
+    /// Dynamic state the translator asks for that the runtime's render pipelines do not take:
+    /// they take the state Vulkan 1.3 lets a draw set and, where a vertex buffer layout's stride
+    /// is set per bind, the vertex binding stride (`VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE`).
     DynamicState,
     /// A Vulkan feature or extension the translator's pipeline needs (its `Requirements`) that
     /// device creation does not enable.
@@ -2053,11 +2060,6 @@ pub enum DrawInputCause {
     /// push constants (the parameter block's address, the stencil bit) placed in the parameter
     /// block. Metal's counterpart is the draw's state the parameter stands for.
     PushField,
-    /// The stride of a vertex buffer layout of `MTLBufferLayoutStrideDynamic` that the vertex
-    /// function fetches in the shader, a push field the encoder does not fill: a state made for
-    /// indirect command buffers (`supportIndirectCommandBuffers`) fetches every `[[stage_in]]`
-    /// attribute so. Metal's counterpart is `setVertexBuffer:offset:attributeStride:atIndex:`.
-    DynamicStride,
     /// A `constexpr sampler` the state does not hold: one Metal's numbering of the stage's
     /// samplers does not list, a constexpr sampler field that names a sampler of another kind, or
     /// one whose use the translator states no device sampler for. Metal's counterpart is the
@@ -2287,6 +2289,19 @@ pub enum DrawKind {
     /// so does an indirect draw of a state without an object function, whose launcher reads the
     /// counts on the GPU.
     IndirectObjectGrid,
+    /// A draw through a pipeline state whose vertex descriptor's layout of
+    /// `MTLBufferLayoutStrideDynamic` is fetched by fixed-function vertex input, at a stride its
+    /// bind set
+    /// ([`RenderCommandEncoder::set_vertex_buffer_with_attribute_stride`](crate::RenderCommandEncoder::set_vertex_buffer_with_attribute_stride))
+    /// that Vulkan's vertex input does not fetch at: past the device's
+    /// `maxVertexInputBindingStride` (`MTLAttributeStrideStatic` among them,
+    /// `VUID-vkCmdBindVertexBuffers2-pStrides-03362`), not a multiple of the component size of an
+    /// attribute the layout holds (of the whole format for a packed one,
+    /// `VUID-vkCmdDraw-format-10390` and `-10389`), or other than 0 and below where an attribute
+    /// ends (`VUID-vkCmdBindVertexBuffers2-pStrides-06209`). Metal draws at every such stride,
+    /// reading the bytes it reaches (`vertex-stride-*-misaligned`), and a state made for indirect
+    /// command buffers, which fetches every attribute in the shader, draws at them too.
+    VertexStride,
 }
 
 /// What a render pass asks that the runtime does not build ([`Gap::RenderPass`]).
@@ -2848,13 +2863,34 @@ pub enum Limit {
     /// memory, each staging buffer of [`Texture::replace_region`](crate::Texture::replace_region)
     /// and [`Texture::get_bytes`](crate::Texture::get_bytes), the parameter ring's blocks and the
     /// zero source count one while they live ([`Gauges::blocks`](crate::Gauges::blocks)). Vulkan
-    /// leaves an allocation past the count undefined, so the runtime counts its own. Metal has no
-    /// counterpart: its allocations are bounded by memory alone.
+    /// leaves an allocation past the count undefined, so the runtime counts its own. An idle
+    /// allocation of the pool counts too: a block's allocation, or a texture's own, that meets the
+    /// count is refused only where the count is still reached once the pool has freed its idle
+    /// allocations whose work completed. Metal has no counterpart: its allocations are bounded by
+    /// memory alone.
     ///
     /// Basis: device (the device's `maxMemoryAllocationCount`).
     MemoryAllocations {
         /// The most allocations the device holds at once.
         max: u32,
+    },
+    /// An allocation that would take the bytes the runtime holds in host memory past the
+    /// consumer's limit, refused before the driver is called: an allocation of the pool's Shared
+    /// memory, or one of Private memory spilling out of the Private memory type, a block's or a
+    /// texture's own ([`Gauges::host_bytes`](crate::Gauges::host_bytes),
+    /// [`DeviceOptions::host_memory_limit`](crate::DeviceOptions::host_memory_limit)). It is
+    /// refused only where the limit is still passed once the pool has freed its idle allocations
+    /// whose work completed; a Private allocation meets it only once its own type is out of
+    /// device memory. Metal has no counterpart: its allocations are bounded by memory alone.
+    ///
+    /// Basis: ours (the consumer's host-memory limit, a contract value it gives the device).
+    HostMemory {
+        /// The consumer's limit, in bytes.
+        limit: u64,
+        /// The bytes the runtime held in host memory as the allocation was refused.
+        held: u64,
+        /// The bytes the allocation would have added.
+        len: u64,
     },
     /// A take that no free range fits made an allocation that the consumer's
     /// [`BlockMappings::map`](crate::BlockMappings::map) did not map: the runtime freed it, and
@@ -3866,6 +3902,11 @@ impl fmt::Display for Limit {
             Limit::MemoryAllocations { max } => {
                 write!(f, "the device holds {max} memory allocations already")
             }
+            Limit::HostMemory { limit, held, len } => write!(
+                f,
+                "the runtime holds {held} bytes of host memory, and {len} more would pass the \
+                 consumer's limit of {limit}"
+            ),
             Limit::AllocationNotMapped { class, len } => write!(
                 f,
                 "the consumer did not map the {class:?} allocation made for a block of {len} bytes"

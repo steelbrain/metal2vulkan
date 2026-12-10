@@ -26,7 +26,9 @@
 //! and `simd_is_helper_thread`, which no kernel thread is.
 //!
 //! A kernel observes it **through its simdgroups alone** when every observation is a simdgroup's:
-//! a barrier of simdgroup execution scope, a fence or an atomic of simdgroup scope, a simdgroup or
+//! a barrier the kernel executes at simdgroup scope (a simdgroup barrier whose memory scope is no
+//! wider than the simdgroup; one whose memory scope reaches past it is the workgroup barrier,
+//! `lower::sync::barrier::workgroup_scope`), a fence or an atomic of simdgroup scope, a simdgroup or
 //! quad function (`simd_*`, `quad_*`), `is_uniform`, the simdgroup size, and the builtins
 //! `thread_index_in_simdgroup`, `thread_index_in_quadgroup` and `threads_per_simdgroup`. Such a
 //! kernel computes the same in any partition that keeps its threadgroups, and with them their
@@ -39,6 +41,7 @@ use crate::air;
 use crate::air::abi::{Builtin, ParamRole, Stage as AbiStage};
 use crate::air::intrinsics::{AirIntrinsic, Fragment, Sync, ThreadScope};
 use crate::air::ir::{AddrSpace, Callee, InstKind, Type, Value};
+use crate::lower::sync::barrier::workgroup_scope;
 
 /// How a kernel observes its threadgroup partition (see the module).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -170,10 +173,12 @@ fn observes(callee: &Callee) -> Partition {
         _ => Partition::Oblivious,
     };
     match op {
-        AirIntrinsic::Sync(Sync::Barrier { scope, .. }) => match scope {
-            ThreadScope::Simdgroup => Partition::Simdgroups,
-            _ => Partition::Observed,
-        },
+        AirIntrinsic::Sync(Sync::Barrier { scope, memory, .. }) => {
+            match workgroup_scope(*scope, *memory) {
+                ThreadScope::Simdgroup => Partition::Simdgroups,
+                _ => Partition::Observed,
+            }
+        }
         AirIntrinsic::Sync(Sync::Fence { scope, .. }) => scoped(*scope),
         AirIntrinsic::Atomic(a) => scoped(a.scope),
         AirIntrinsic::Group(_) | AirIntrinsic::IsUniform(_) | AirIntrinsic::SimdgroupSize(_) => {

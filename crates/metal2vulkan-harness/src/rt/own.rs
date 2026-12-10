@@ -1,17 +1,34 @@
 //! The runtime's rows of its own ([`OwnRow`]), each on a device of its own on the session's
 //! GPU, so that nothing an earlier workload left in the session's device runs beside it.
 //!
-//! The idle rows read the runtime's count of each idle free by the allocation's idle time when
-//! the free began (`Metrics::idle_frees_by_age`), whose second bucket, 250 to 275 ms, holds a
-//! free that began within 25 ms of the idle age (250 ms). A small block held to the end keeps the
-//! class's first allocation live. The class keeps one wholly free unit, its reserve: the last idle
-//! unit allocation in the order made, which the idle rule never frees. So each block of a unit is
-//! taken once the block-maker thread has made the class's wholly free unit ahead of need
-//! (`Gauges::shared_reserve_bytes`), and the row waits for the one it makes after the last: every
-//! unit given back was made before the reserve, and is weighed, and freed, at its own idle age.
-//! Each block is given back with no free running: far enough apart without commits, and with them
-//! once every free before it ended. A free in any other bucket fails the row: one that began 25 ms
-//! or more past its idle age, or one before it.
+//! The idle rows hold the runtime's idle rule: an idle allocation is freed once 250 ms and 1,024
+//! of the device's events (its takes of blocks, its copies' spans of staging and its command
+//! buffers committed) have passed since it went idle, or once the device is quiet, with nothing
+//! in flight and no event for a second, when everything idle goes, each class's reserve
+//! included. A free's start is read from the idle bytes (`Gauges::shared_idle_bytes`,
+//! `Gauges::private_idle_bytes`), which fall as the block-maker thread takes an allocation out of
+//! the pool to free it; an allocation going idle raises them. A small block held to the end keeps
+//! the Shared class's first allocation live, and each unit block is taken once the block-maker
+//! thread has made the class's wholly free unit ahead of need (`Gauges::shared_reserve_bytes`),
+//! so each lies in an allocation of its own. Without commits, the row's frees are the quiet
+//! second's: the first is to begin within 25 ms of a second after the row's last take, and none
+//! before it. With a commit every 2 ms the device is never quiet, and each free is to begin once
+//! 1,024 commits have passed since its allocation went idle, within 12 commits more. Each row's
+//! counts are its frees and those of each cause (`Metrics::idle_frees_by_cause`).
+//!
+//! The slow-reuse row takes long lengths again at a slow program's pace: two Private blocks and a
+//! Private texture, each longer than the 16 MiB unit so each makes an allocation of its own
+//! length, made and released each 300 ms frame, past the idle age but a few events a frame, then
+//! each frame with a command buffer held in flight at an event's wait for longer than the quiet
+//! second. Its counts are the long Private allocations made (`Metrics::private_makes_by_len`), the
+//! idle allocations freed and the Private allocations made again within a second of a free
+//! (`Metrics::private_remade_after_frees`); the matrix holds them at 3, 0 and 0.
+//!
+//! The return row makes the mix of the runtime's own test of an idle device's return to no
+//! Private memory (`every_device_returns_to_no_private_memory_once_quiet` in its places tests)
+//! through the API, releases it all, and times the return: the test proves the device comes back,
+//! and the row records how soon. The xorshift sequence that sizes the textures and blocks is the
+//! test's, so the two make the same work.
 //!
 //! The export row times `vkQueueSubmit2` of one command buffer that records a global memory
 //! barrier, on the presenting queue, waited for by a fence before the next, in rounds that take
@@ -22,10 +39,13 @@
 //! a release that waits for more than the work committed before it is freed only as the GPU idles,
 //! so a read at idle would not see it wait.
 //!
-//! The two-queue row sizes queue A's command buffers by one fill's GPU run, the least of three
+//! The two-queue row sizes queue A's command buffers by one fill's GPU run, the least of five
 //! on a queue of its own, and times queue B's from just before its commit to its completed
 //! handler. A's thread commits while its queue has room for a command buffer, so its backlog
-//! stays full throughout.
+//! stays full throughout. A's gaps, the GPU idle between two of its command buffers less B's
+//! runs within it, are split by the GPU times recorded: those where one of B's runs falls in the
+//! gap, at least in part, and those where none does ([`a_gaps`]); each kind has its percentiles
+//! and its count.
 
 use super::{churn, error};
 use crate::authored::OwnRow;
@@ -39,18 +59,26 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// `Metrics::idle_frees_by_age`'s buckets, in milliseconds of idle time when the free began.
-const AGES: [&str; 6] = [
-    "<250", "250-275", "275-350", "350-500", "500-1000", ">=1000",
-];
+/// The matrix's names of the idle rows' counts beside `frees`: those of each cause of
+/// `Metrics::idle_frees_by_cause` the rows hold.
+const CAUSE_COUNTS: [&str; 2] = ["passed_over_frees", "quiet_frees"];
 
-/// The bucket of a free that began within 25 ms of its idle age.
-const ON_TIME: usize = 1;
+/// The runtime's quiet time: a device with nothing in flight and no event for this long frees
+/// everything idle.
+const QUIET: Duration = Duration::from_secs(1);
 
-/// How far apart the idle row without commits gives its blocks back: past a free's length on
-/// every device measured (an allocation of 16 MiB on the NVIDIA cards in Thunderbolt enclosures,
-/// about 18 ms at 1.1 ms a MiB), so no free waits for another.
-const APART: Duration = Duration::from_millis(150);
+/// How far past [`QUIET`] after its last take the idle row without commits allows its first
+/// free to begin, and how far before it, for the runtime's clock against the row's.
+const ON_TIME: Duration = Duration::from_millis(25);
+const EARLY: Duration = Duration::from_millis(2);
+
+/// The runtime's idle events: an idle allocation is passed over, and freed, once this many of
+/// the device's events have passed since it went idle, as well as 250 ms.
+pub(super) const IDLE_EVENTS: u64 = 1024;
+
+/// How many commits past [`IDLE_EVENTS`] the idle row with commits allows a free to begin: about
+/// 25 ms of them.
+const LATE_COMMITS: u64 = 12;
 
 /// When the idle row with commits gives its first block back, after its commits began.
 const FIRST_AFTER: Duration = Duration::from_millis(500);
@@ -58,8 +86,34 @@ const FIRST_AFTER: Duration = Duration::from_millis(500);
 /// How often the idle row with commits commits a command buffer.
 const COMMIT_EVERY: Duration = Duration::from_millis(2);
 
-/// The longest an idle row waits for its frees.
+/// The longest a row waits for a unit made ahead of need, a block given back, or the idle row
+/// without commits for its frees past [`QUIET`].
 const WAIT: Duration = Duration::from_secs(10);
+
+/// The longest the idle row with commits waits for its frees: two frees of [`IDLE_EVENTS`]
+/// commits each at [`COMMIT_EVERY`] take about 5 s, and more where a sleep is longer.
+const COMMITS_WAIT: Duration = Duration::from_secs(60);
+
+/// The slow-reuse row's long lengths: two Private blocks and the side of a square `RGBA8Unorm`
+/// Private texture, each longer than the 16 MiB unit (the texture 20.25 MiB).
+const SLOW_LENS: [u64; 2] = [18 * (1 << 20) + 192 * 1024, 40 << 20];
+const SLOW_SIDE: u32 = 2304;
+
+/// The slow-reuse row's frames: those with nothing in flight between them, each this long past
+/// its release, past the idle age; then those with a command buffer held in flight at an event's
+/// wait for [`HELD_FOR`], past [`QUIET`].
+const SLOW_FRAMES: u32 = 10;
+const SLOW_FRAME: Duration = Duration::from_millis(300);
+const HELD_FRAMES: u32 = 3;
+const HELD_FOR: Duration = Duration::from_millis(1200);
+
+/// The textures the return row makes, and the Private blocks it takes beside its long one.
+const RETURN_TEXTURES: u32 = 160;
+const RETURN_BLOCKS: u32 = 64;
+
+/// The longest the return row waits for the device to come back to its fixed Private memory: the
+/// guard of its check against a device that never comes back, no bound on how soon.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// The exports live in the export row's second kind of round: the consumer's cap of surface
 /// caches.
@@ -120,8 +174,10 @@ pub(super) fn run(physical: &rt::PhysicalDevice, row: OwnRow) -> Result<OwnRepor
     let device = rt::Device::new(physical, rt::DeviceOptions::default()).map_err(error)?;
     let counters = device.counters();
     let mut report = match row {
-        OwnRow::IdleFrees => idle_frees(&device, false),
-        OwnRow::IdleFreesUnderCommits => idle_frees(&device, true),
+        OwnRow::IdleFrees => idle_frees(&device),
+        OwnRow::IdleFreesUnderCommits => idle_frees_under_commits(&device),
+        OwnRow::SlowReuse => slow_reuse(&device),
+        OwnRow::ReturnsToFixed => returns_to_fixed(&device),
         OwnRow::ExportSubmitCost => export_submit_cost(&device),
         OwnRow::ReleasesUnderWork => releases_under_work(&device),
         OwnRow::TwoQueues => two_queues(&device),
@@ -163,69 +219,170 @@ fn two_queues(device: &rt::Device) -> Result<OwnReport> {
     let unrelated = two_queue_part(device, &long, &small, fills, false)?;
     let signalled = two_queue_part(device, &long, &small, fills, true)?;
     drop((long, block, small, small_block));
+    Ok(two_queues_report(fills, &unrelated, &signalled))
+}
+
+/// The keys of a part's gaps ([`Gaps`]): for those without a B, then those with one, their 50th
+/// and 90th percentiles, times, and their count, a metric.
+type GapKeys = [[&'static str; 3]; 2];
+
+/// The unrelated part's gap keys, and the signalled part's.
+const GAPS: GapKeys = [
+    ["a_gap_no_b_p50", "a_gap_no_b_p90", "a_gap_no_b_count"],
+    ["a_gap_with_b_p50", "a_gap_with_b_p90", "a_gap_with_b_count"],
+];
+const WAIT_GAPS: GapKeys = [
+    [
+        "wait_a_gap_no_b_p50",
+        "wait_a_gap_no_b_p90",
+        "wait_a_gap_no_b_count",
+    ],
+    [
+        "wait_a_gap_with_b_p50",
+        "wait_a_gap_with_b_p90",
+        "wait_a_gap_with_b_count",
+    ],
+];
+
+/// The two-queue row's report of its two parts, `unrelated` and `signalled`, A's command buffers
+/// `fills` fills each.
+pub(crate) fn two_queues_report(fills: u64, unrelated: &Part, signalled: &Part) -> OwnReport {
     let at = |values: &[f64], p| crate::run::percentile(values, p).unwrap_or(0.0);
-    let times = vec![
+    let mut times = vec![
         ("b_p50", at(&unrelated.b, 50)),
         ("b_p90", at(&unrelated.b, 90)),
         ("b_max", at(&unrelated.b, 100)),
         ("a_run", at(&unrelated.a_run, 50)),
-        ("a_gap_p50", at(&unrelated.a_gap, 50)),
-        ("a_gap_p90", at(&unrelated.a_gap, 90)),
+    ];
+    let mut metrics = Vec::new();
+    gap_records(&unrelated.a_gap, GAPS, &mut times, &mut metrics);
+    times.extend([
         ("a_per_cb", unrelated.a_per_cb),
         ("wait_p50", at(&signalled.after, 50)),
         ("wait_p90", at(&signalled.after, 90)),
-        ("wait_a_gap_p50", at(&signalled.a_gap, 50)),
-        ("wait_a_gap_p90", at(&signalled.a_gap, 90)),
-        ("wait_a_per_cb", signalled.a_per_cb),
-    ];
+    ]);
+    gap_records(&signalled.a_gap, WAIT_GAPS, &mut times, &mut metrics);
+    times.push(("wait_a_per_cb", signalled.a_per_cb));
     let ms = |us: f64| us / 1000.0;
     let lines = vec![
         format!(
             "B every {FRAME:?} beside A's backlog of {BACKLOG}, {fills} fills each, {:.1} ms \
              on the GPU at p50: B committed to completed p50 {:.1} ms, p90 {:.1} ms, max \
-             {:.1} ms; A's GPU idle before each of its p50 {:.1} us, p90 {:.1} us, its GPU time \
-             a command buffer {:.1} us; {} held for room",
+             {:.1} ms; A's GPU idle between two of its: {}; its GPU time a command buffer \
+             {:.1} us; {} held for room",
             ms(at(&unrelated.a_run, 50)),
             ms(at(&unrelated.b, 50)),
             ms(at(&unrelated.b, 90)),
             ms(at(&unrelated.b, 100)),
-            at(&unrelated.a_gap, 50),
-            at(&unrelated.a_gap, 90),
+            gaps_shown(&unrelated.a_gap),
             unrelated.a_per_cb,
             unrelated.held,
         ),
         format!(
             "each of A's signalling at its tail, a waiter on B committed right after it: B's \
              GPU start after the signaller's GPU end p50 {:.1} us, p90 {:.1} us; A's GPU idle \
-             before each of its p50 {:.1} us, p90 {:.1} us, its GPU time a command buffer {:.1} \
-             us; B committed to completed p50 {:.1} ms; {} held for room",
+             between two of its: {}; its GPU time a command buffer {:.1} us; B committed to \
+             completed p50 {:.1} ms; {} held for room",
             at(&signalled.after, 50),
             at(&signalled.after, 90),
-            at(&signalled.a_gap, 50),
-            at(&signalled.a_gap, 90),
+            gaps_shown(&signalled.a_gap),
             signalled.a_per_cb,
             ms(at(&signalled.b, 50)),
             signalled.held,
         ),
     ];
-    Ok(OwnReport {
+    OwnReport {
         lines,
         times,
+        metrics,
         gauges: Vec::new(),
-    })
+    }
+}
+
+/// `gaps`' records under `keys` ([`GapKeys`]) into `times` and `metrics`: for those without a B,
+/// then those with one, the 50th and 90th percentiles where there is a gap of the kind, and the
+/// count.
+fn gap_records(
+    gaps: &Gaps,
+    keys: GapKeys,
+    times: &mut Vec<(&'static str, f64)>,
+    metrics: &mut Vec<(&'static str, u64)>,
+) {
+    for (values, [p50, p90, count]) in [&gaps.no_b, &gaps.with_b].into_iter().zip(keys) {
+        let at = |p| crate::run::percentile(values, p);
+        if let (Some(at50), Some(at90)) = (at(50), at(90)) {
+            times.extend([(p50, at50), (p90, at90)]);
+        }
+        metrics.push((count, values.len() as u64));
+    }
+}
+
+/// `gaps` on the row's line: each kind's count, and its 50th and 90th percentiles where it has a
+/// gap.
+fn gaps_shown(gaps: &Gaps) -> String {
+    let kind = |values: &[f64], what: &str| {
+        let at = |p| crate::run::percentile(values, p);
+        match (at(50), at(90)) {
+            (Some(at50), Some(at90)) => {
+                format!(
+                    "{} {what}, p50 {at50:.1} us, p90 {at90:.1} us",
+                    values.len()
+                )
+            }
+            _ => format!("0 {what}"),
+        }
+    };
+    format!(
+        "{}; {}",
+        kind(gaps.no_b.as_slice(), "gaps with no run of B's in them"),
+        kind(gaps.with_b.as_slice(), "with one")
+    )
 }
 
 /// What a part of the two-queue row measured, in microseconds: each of B's command buffers'
 /// commit to completed, each GPU start of B's after the GPU end of the signaller it waited for,
-/// each of A's GPU runs and the GPU idle before each of A's, from the end of A's before it, less
-/// B's runs between them; and the command buffers held for room during it.
-struct Part {
-    b: Vec<f64>,
-    after: Vec<f64>,
-    a_run: Vec<f64>,
-    a_gap: Vec<f64>,
-    a_per_cb: f64,
-    held: u64,
+/// each of A's GPU runs and A's gaps ([`a_gaps`]); and the command buffers held for room during
+/// it.
+pub(crate) struct Part {
+    pub(crate) b: Vec<f64>,
+    pub(crate) after: Vec<f64>,
+    pub(crate) a_run: Vec<f64>,
+    pub(crate) a_gap: Gaps,
+    pub(crate) a_per_cb: f64,
+    pub(crate) held: u64,
+}
+
+/// A's gaps in a part of the two-queue row ([`a_gaps`]), in microseconds: those with no run of
+/// B's command buffers in them, and those with one.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Gaps {
+    pub(crate) no_b: Vec<f64>,
+    pub(crate) with_b: Vec<f64>,
+}
+
+/// A's gaps, from `a`, A's command buffers' GPU runs in commit order, and `b`, B's, each its
+/// `GPUStartTime` and `GPUEndTime` in nanoseconds of the runtime's host clock: the GPU idle from
+/// the end of each of A's to the start of the next, less B's runs within it, in microseconds. A
+/// gap holds a B where the recorded times put one of B's runs in it, at least in part: the run
+/// started before the gap's end and ended after its start. Submission order decides nothing: a
+/// B committed between two of A's whose run the GPU placed elsewhere leaves the gap without one.
+pub(crate) fn a_gaps(a: &[(u64, u64)], b: &[(u64, u64)]) -> Gaps {
+    let mut gaps = Gaps::default();
+    for pair in a.windows(2) {
+        let (from, to) = (pair[0].1, pair[1].0);
+        let in_gap = (b.iter()).filter(|&&(start, end)| start < to && end > from);
+        let (mut met, mut within) = (false, 0);
+        for &(start, end) in in_gap {
+            met = true;
+            within += end.min(to) - start.max(from);
+        }
+        let idle = (to as f64 - from as f64 - within as f64) / 1000.0;
+        match met {
+            true => gaps.with_b.push(idle),
+            false => gaps.no_b.push(idle),
+        }
+    }
+    gaps
 }
 
 /// One part of the two-queue row: queue A keeps [`BACKLOG`] command buffers of `fills` fills of
@@ -357,6 +514,15 @@ fn two_queue_part(
         }
         _ => 0.0,
     };
+    let run = |command_buffer: &rt::CommandBuffer| {
+        (
+            command_buffer.gpu_start_time(),
+            command_buffer.gpu_end_time(),
+        )
+    };
+    let b_runs: Vec<(u64, u64)> = (frames.iter())
+        .map(|(command_buffer, ..)| run(command_buffer))
+        .collect();
     Ok(Part {
         a_per_cb,
         b: (done.iter())
@@ -370,17 +536,7 @@ fn two_queue_part(
                     .saturating_sub(command_buffer.gpu_start_time()) as f64)
             })
             .collect(),
-        // The GPU idle between two of A's: their gap less B's runs within it.
-        a_gap: (of_a.windows(2))
-            .map(|pair| {
-                let (from, to) = (pair[0].gpu_end_time(), pair[1].gpu_start_time());
-                let within = (frames.iter()).map(|(command_buffer, ..)| {
-                    let start = command_buffer.gpu_start_time().max(from);
-                    command_buffer.gpu_end_time().min(to).saturating_sub(start)
-                });
-                gap(&pair[0], &pair[1]) - us(within.sum::<u64>() as f64)
-            })
-            .collect(),
+        a_gap: a_gaps(&of_a.iter().map(run).collect::<Vec<_>>(), &b_runs),
         held: held() - before,
     })
 }
@@ -548,106 +704,413 @@ fn releases_under_work(device: &rt::Device) -> Result<OwnReport> {
     Ok(OwnReport {
         lines: vec![line],
         times: Vec::new(),
+        metrics: Vec::new(),
         gauges: Vec::new(),
     })
 }
 
-/// The idle row (the module's docs): four Shared blocks, each taken in a unit made ahead of need,
-/// given back [`APART`], or with `commits` two, while a command buffer is committed every
-/// [`COMMIT_EVERY`], the first [`FIRST_AFTER`] in and the second once the first's free ended.
-fn idle_frees(device: &rt::Device, commits: bool) -> Result<OwnReport> {
+/// The idle row without commits (the module's docs): four Shared unit blocks, each taken in a
+/// unit made ahead of need, given back at once after the last take, with no event after it. The
+/// idle bytes, read every millisecond, are to fall first, as the quiet second's frees begin,
+/// within [`ON_TIME`] past [`QUIET`] after the last take and not before it, and then to come to
+/// none, every free the quiet second's.
+fn idle_frees(device: &rt::Device) -> Result<OwnReport> {
     let shared = rt::MemoryClass::Shared;
     let counters = device.counters();
-    // Until the class holds a wholly free unit the block-maker thread made ahead of need.
-    let made_ahead = || {
-        let since = Instant::now();
-        while counters.gauges().shared_reserve_bytes == 0 {
-            if since.elapsed() > WAIT {
-                return Err(format!("no Shared unit made ahead in {WAIT:?}"));
-            }
-            thread::sleep(Duration::from_millis(1));
-        }
-        Ok(())
-    };
     let small = device.take_block(shared, 1).map_err(error)?;
-    let count = if commits { 2 } else { 4 };
     let mut blocks = Vec::new();
-    for _ in 0..count {
-        made_ahead()?;
+    for _ in 0..4 {
+        made_ahead(&counters, shared)?;
         blocks.push(
             device
                 .take_block(shared, shared.block_len())
                 .map_err(error)?,
         );
     }
+    let last = Instant::now();
     // The unit made after the last take is the reserve, made after every unit given back.
-    made_ahead()?;
-    let queue = device.new_command_queue(1).map_err(error)?;
+    made_ahead(&counters, shared)?;
     let before = counters.metrics();
-    let freed = || counters.metrics().allocations_freed - before.allocations_freed;
-    let started = Instant::now();
-    let (mut given, mut last, mut committed) = (0u64, None::<Instant>, 0u64);
-    while freed() < count {
-        if started.elapsed() > WAIT {
-            return Err(
-                format!("{} of {count} idle allocations freed in {WAIT:?}", freed()).into(),
-            );
-        }
-        let next = match commits {
-            false => last.is_none_or(|at| at.elapsed() >= APART),
-            true => match given {
-                0 => started.elapsed() >= FIRST_AFTER,
-                _ => freed() == given,
-            },
-        };
-        // A block is given back by its release alone: a dropped one would be given back too.
-        if next && !blocks.is_empty() {
-            device.release_block(blocks.remove(0)).map_err(error)?;
-            given += 1;
-            last = Some(Instant::now());
-        }
-        if commits {
-            queue
-                .command_buffer()
-                .and_then(|command_buffer| command_buffer.commit())
-                .map_err(error)?;
-            committed += 1;
-            thread::sleep(COMMIT_EVERY);
-        } else {
-            thread::sleep(Duration::from_millis(1));
-        }
+    // A block is given back by its release alone: a dropped one would be given back too.
+    for block in blocks {
+        device.release_block(block).map_err(error)?;
     }
-    let after = counters.metrics();
+    let idle = || {
+        let gauges = counters.gauges();
+        gauges.shared_idle_bytes + gauges.private_idle_bytes
+    };
+    let (mut was, mut first) = (idle(), None);
+    let after = loop {
+        let now = idle();
+        if first.is_none() && now < was {
+            first = Some(last.elapsed());
+        }
+        was = now;
+        // Every free ended: each is counted by cause as it begins, and freed as it ends.
+        let metrics = counters.metrics();
+        let freed = metrics.allocations_freed - before.allocations_freed;
+        if now == 0 && freed == by_cause(&before, &metrics).iter().sum::<u64>() {
+            break metrics;
+        }
+        if last.elapsed() > QUIET + WAIT {
+            return Err(format!(
+                "{now} idle bytes {:?} after the last take, {freed} freed",
+                last.elapsed()
+            )
+            .into());
+        }
+        thread::sleep(Duration::from_millis(1));
+    };
     device.release_block(small).map_err(error)?;
     let frees = after.allocations_freed - before.allocations_freed;
-    let by_age: Vec<u64> = (after.idle_frees_by_age.iter())
-        .zip(&before.idle_frees_by_age)
-        .map(|(after, before)| after - before)
-        .collect();
-    let shown = (AGES.iter().zip(&by_age))
-        .map(|(age, count)| format!("{age} {count}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let during = match commits {
-        true => format!(" while {committed} command buffers were committed"),
-        false => String::new(),
-    };
-    let line = format!("{frees} frees{during}, by ms idle when each began: {shown}");
-    let late: u64 = by_age[ON_TIME + 1..].iter().sum();
-    if late > 0 {
+    let [passed_over, quiet, short, spilled] = by_cause(&before, &after);
+    let first = first.ok_or("the idle bytes came to none with no fall read")?;
+    let line = format!(
+        "{frees} frees with no commits, the first begun {:.1} ms after the last take; passed \
+         over {passed_over}, quiet {quiet}, short of memory {short}, spilled {spilled}",
+        first.as_secs_f64() * 1e3
+    );
+    if first + EARLY < QUIET || first > QUIET + ON_TIME {
         return Err(format!(
-            "{late} of {frees} frees began 25 ms or more past the idle age: {line}"
+            "the first free began outside {ON_TIME:?} past the quiet second: {line}"
         )
         .into());
     }
-    if by_age[ON_TIME] != frees {
-        return Err(format!("not every free began within 25 ms of the idle age: {line}").into());
+    if quiet != frees {
+        return Err(format!("not every free was the quiet second's: {line}").into());
     }
     Ok(OwnReport {
         lines: vec![line],
         times: Vec::new(),
+        metrics: idle_counts(frees, passed_over, quiet),
         gauges: Vec::new(),
     })
+}
+
+/// The idle row with commits (the module's docs): two Shared unit blocks, each taken in a unit
+/// made ahead of need, while a command buffer is committed every [`COMMIT_EVERY`], the first
+/// given back [`FIRST_AFTER`] in and the second once the first's free ended. The Shared idle
+/// bytes, read after each commit, rise as a block's allocation goes idle and fall as its free
+/// begins, which is to come [`IDLE_EVENTS`] commits after the rise, less one for where the rise
+/// lies between two reads, to at most [`LATE_COMMITS`] more; every free passed over.
+fn idle_frees_under_commits(device: &rt::Device) -> Result<OwnReport> {
+    let shared = rt::MemoryClass::Shared;
+    let counters = device.counters();
+    let small = device.take_block(shared, 1).map_err(error)?;
+    let mut blocks = VecDeque::new();
+    for _ in 0..2 {
+        made_ahead(&counters, shared)?;
+        blocks.push_back(
+            device
+                .take_block(shared, shared.block_len())
+                .map_err(error)?,
+        );
+    }
+    made_ahead(&counters, shared)?;
+    let queue = device.new_command_queue(1).map_err(error)?;
+    let before = counters.metrics();
+    let freed = || counters.metrics().allocations_freed - before.allocations_freed;
+    let idle = || counters.gauges().shared_idle_bytes;
+    let started = Instant::now();
+    // Each block given back: the commits when its allocation was read idle and when its free
+    // was read begun.
+    let mut given: Vec<(Option<u64>, Option<u64>)> = Vec::new();
+    let (mut committed, mut was) = (0u64, idle());
+    while freed() < 2 {
+        if started.elapsed() > COMMITS_WAIT {
+            return Err(format!(
+                "{} of 2 idle allocations freed in {COMMITS_WAIT:?}",
+                freed()
+            )
+            .into());
+        }
+        let next = match given.len() {
+            0 => started.elapsed() >= FIRST_AFTER,
+            count => freed() == count as u64,
+        };
+        if let Some(block) = next.then(|| blocks.pop_front()).flatten() {
+            device.release_block(block).map_err(error)?;
+            given.push((None, None));
+        }
+        queue
+            .command_buffer()
+            .and_then(|command_buffer| command_buffer.commit())
+            .map_err(error)?;
+        committed += 1;
+        thread::sleep(COMMIT_EVERY);
+        let now = idle();
+        if let Some((rose, fell)) = given.last_mut() {
+            if rose.is_none() && now > was {
+                *rose = Some(committed);
+            } else if rose.is_some() && fell.is_none() && now < was {
+                *fell = Some(committed);
+            }
+        }
+        was = now;
+    }
+    let after = counters.metrics();
+    device.release_block(small).map_err(error)?;
+    let frees = after.allocations_freed - before.allocations_freed;
+    let [passed_over, quiet, short, spilled] = by_cause(&before, &after);
+    let waits: Vec<Option<u64>> = (given.iter())
+        .map(|&(rose, fell)| Some(fell? - rose?))
+        .collect();
+    let line = format!(
+        "{frees} frees while {committed} command buffers were committed, each begun {waits:?} \
+         commits after its allocation went idle; passed over {passed_over}, quiet {quiet}, short \
+         of memory {short}, spilled {spilled}"
+    );
+    let bounds = IDLE_EVENTS - 1..=IDLE_EVENTS + LATE_COMMITS;
+    if !waits
+        .iter()
+        .all(|wait| wait.is_some_and(|wait| bounds.contains(&wait)))
+    {
+        return Err(format!(
+            "a free did not begin {bounds:?} commits after its allocation went idle: {line}"
+        )
+        .into());
+    }
+    if passed_over != frees {
+        return Err(format!("not every free was passed over: {line}").into());
+    }
+    Ok(OwnReport {
+        lines: vec![line],
+        times: Vec::new(),
+        metrics: idle_counts(frees, passed_over, quiet),
+        gauges: Vec::new(),
+    })
+}
+
+/// The slow-reuse row (the module's docs): each frame takes [`SLOW_LENS`]' Private blocks, fills
+/// each, makes a Private texture of [`SLOW_SIDE`], commits and waits, releases them all and waits
+/// until they are given back; then the first [`SLOW_FRAMES`] wait [`SLOW_FRAME`], and the last
+/// [`HELD_FRAMES`] commit a command buffer that waits at an event that the row signals
+/// [`HELD_FOR`] later, and wait for it.
+fn slow_reuse(device: &rt::Device) -> Result<OwnReport> {
+    let private = rt::MemoryClass::Private;
+    let counters = device.counters();
+    // A take first, an event, so the device is in use, and the class's reserve made after it,
+    // so the counts hold the row's frames alone.
+    let small = device.take_block(private, 1).map_err(error)?;
+    made_ahead(&counters, private)?;
+    let queue = device.new_command_queue(1).map_err(error)?;
+    let event = device.new_shared_event().map_err(error)?;
+    // An index for each frame's texture: a texture shaders may read takes one.
+    let class = rt::IndexClass::Texture;
+    let first = class.range().start;
+    let _grant = (device.grant_indices(class, first, SLOW_FRAMES + HELD_FRAMES)).map_err(error)?;
+    let mut descriptor = rt::TextureDescriptor::new(
+        rt::TextureType::Type2D,
+        rt::PixelFormat::RGBA8Unorm,
+        SLOW_SIDE,
+        SLOW_SIDE,
+    );
+    descriptor.storage_mode = rt::StorageMode::Private;
+    let (taken, textures) = {
+        let gauges = counters.gauges();
+        (gauges.private_take_bytes, gauges.textures)
+    };
+    let before = counters.metrics();
+    for frame in 0..SLOW_FRAMES + HELD_FRAMES {
+        let command_buffer = queue.command_buffer().map_err(error)?;
+        let mut kept = Vec::with_capacity(SLOW_LENS.len());
+        for len in SLOW_LENS {
+            let block = device.take_block(private, len).map_err(error)?;
+            let buffer = (device.new_buffer(block.id, 0, len, None)).map_err(error)?;
+            fill(&command_buffer, &buffer, len, 1)?;
+            kept.push((buffer, block));
+        }
+        let texture = (device.new_texture(&descriptor, Some(first + frame))).map_err(error)?;
+        command_buffer.commit().map_err(error)?;
+        command_buffer.wait_until_completed().map_err(error)?;
+        drop(texture);
+        for (buffer, block) in kept {
+            drop(buffer);
+            device.release_block(block).map_err(error)?;
+        }
+        given_back(&counters, taken, textures)?;
+        if frame < SLOW_FRAMES {
+            thread::sleep(SLOW_FRAME);
+            continue;
+        }
+        let value = u64::from(frame + 1);
+        let held = queue.command_buffer().map_err(error)?;
+        (held.encode_wait_for_event(event.as_event(), value)).map_err(error)?;
+        held.commit().map_err(error)?;
+        thread::sleep(HELD_FOR);
+        event.set_signaled_value(value);
+        held.wait_until_completed().map_err(error)?;
+    }
+    let after = counters.metrics();
+    device.release_block(small).map_err(error)?;
+    let long = |metrics: &rt::Metrics| -> u64 {
+        (metrics.private_makes_by_len[1..].iter())
+            .map(|bucket| bucket.count)
+            .sum()
+    };
+    let makes = long(&after) - long(&before);
+    let frees = after.allocations_freed - before.allocations_freed;
+    let remade = after.private_remade_after_frees - before.private_remade_after_frees;
+    let line = format!(
+        "{makes} long Private allocations made, {frees} idle allocations freed and {remade} \
+         Private allocations made again within a second of a free, over {SLOW_FRAMES} frames \
+         {SLOW_FRAME:?} apart and {HELD_FRAMES} with a command buffer in flight for {HELD_FOR:?}"
+    );
+    Ok(OwnReport {
+        lines: vec![line],
+        times: Vec::new(),
+        metrics: vec![("makes", makes), ("frees", frees), ("remade", remade)],
+        gauges: Vec::new(),
+    })
+}
+
+/// Waits, at most [`WAIT`], until the slow-reuse row's frame is given back: its blocks
+/// (`Gauges::private_take_bytes` back at `taken`), its texture freed (`Gauges::textures` back at
+/// `textures`) and the texture's block given back (`Gauges::texture_block_held_bytes` at 0).
+fn given_back(counters: &rt::Counters, taken: u64, textures: u64) -> Result<()> {
+    let since = Instant::now();
+    loop {
+        let gauges = counters.gauges();
+        let now = (
+            gauges.private_take_bytes,
+            gauges.textures,
+            gauges.texture_block_held_bytes,
+        );
+        if now == (taken, textures, 0) {
+            return Ok(());
+        }
+        if since.elapsed() > WAIT {
+            return Err(format!(
+                "a frame not given back in {WAIT:?}: Private blocks taken, textures and texture \
+                 blocks held {now:?}, against ({taken}, {textures}, 0)"
+            )
+            .into());
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// The idle frees from `before` to `after` by cause (`Metrics::idle_frees_by_cause`): passed
+/// over, quiet, short of memory and spilled.
+fn by_cause(before: &rt::Metrics, after: &rt::Metrics) -> [u64; 4] {
+    let (before, after) = (before.idle_frees_by_cause, after.idle_frees_by_cause);
+    [
+        after.passed_over - before.passed_over,
+        after.quiet - before.quiet,
+        after.short_of_memory - before.short_of_memory,
+        after.spilled - before.spilled,
+    ]
+}
+
+/// The return row (the module's docs): the textures and blocks of the runtime's own test of the
+/// same return, made through the API, its count of Private bytes read once the class holds its
+/// reserve again, all released, then the device's Private memory read every millisecond, at most
+/// [`PATIENCE`], until it holds no Private allocation, the reserve included, and no texture
+/// block: the quiet second's frees.
+fn returns_to_fixed(device: &rt::Device) -> Result<OwnReport> {
+    let private = rt::MemoryClass::Private;
+    let unit = private.block_len();
+    let counters = device.counters();
+    let class = rt::IndexClass::Texture;
+    let first = class.range().start;
+    let _grant = (device.grant_indices(class, first, RETURN_TEXTURES)).map_err(error)?;
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let mut textures = Vec::with_capacity(RETURN_TEXTURES as usize);
+    for index in 0..RETURN_TEXTURES {
+        // Sides of 64 to 2,048 texels, and every fortieth longer than a block.
+        let (width, height) = match index % 40 {
+            0 => (4096, 1025 + (next() % 1024) as u32),
+            _ => (64 << (next() % 6), 64 << (next() % 6)),
+        };
+        let descriptor = rt::TextureDescriptor::new(
+            rt::TextureType::Type2D,
+            rt::PixelFormat::RGBA8Unorm,
+            width,
+            height,
+        );
+        textures.push((device.new_texture(&descriptor, Some(first + index))).map_err(error)?);
+    }
+    let mut blocks = Vec::with_capacity(RETURN_BLOCKS as usize + 1);
+    for _ in 0..RETURN_BLOCKS {
+        let len = (64 << 10) << (next() % 7);
+        blocks.push((device.take_block(private, len)).map_err(error)?);
+    }
+    blocks.push((device.take_block(private, unit + 1)).map_err(error)?);
+    // Read once the block-maker thread made the class's reserve after the takes, so the count
+    // holds it whether the thread had made it by the last take's return or not.
+    made_ahead(&counters, private)?;
+    let most = counters.gauges().private_allocation_bytes;
+    drop(textures);
+    for block in blocks {
+        device.release_block(block).map_err(error)?;
+    }
+    let released = Instant::now();
+    // The allocations, the idle ones, the reserve, and the texture blocks held: none once quiet.
+    let fixed = [0; 4];
+    let read = || {
+        let gauges = counters.gauges();
+        [
+            gauges.private_allocation_bytes,
+            gauges.private_idle_bytes,
+            gauges.private_reserve_bytes,
+            gauges.texture_block_held_bytes,
+        ]
+    };
+    let mut now = read();
+    while now != fixed && released.elapsed() < PATIENCE {
+        thread::sleep(Duration::from_millis(1));
+        now = read();
+    }
+    let took = released.elapsed();
+    let [allocations, idle, reserve, held] = now;
+    let line = format!(
+        "{most} bytes of Private allocations at the most, the reserve made after the takes among \
+         them; {took:?} after the release: \
+         allocations {allocations}, idle {idle}, reserve {reserve}, texture blocks held {held} bytes"
+    );
+    if now != fixed {
+        return Err(format!("not back to no Private memory in {PATIENCE:?}: {line}").into());
+    }
+    Ok(OwnReport {
+        lines: vec![line],
+        times: vec![("took", took.as_secs_f64() * 1e6)],
+        metrics: vec![("most_bytes", most)],
+        gauges: Vec::new(),
+    })
+}
+
+/// Waits, at most [`WAIT`], until `class` holds a wholly free unit, its reserve
+/// (`Gauges::shared_reserve_bytes`, `Gauges::private_reserve_bytes`): the block-maker thread
+/// makes one ahead of need while the class holds none, and makes none while it holds one.
+fn made_ahead(counters: &rt::Counters, class: rt::MemoryClass) -> Result<()> {
+    let reserve = || {
+        let gauges = counters.gauges();
+        match class {
+            rt::MemoryClass::Shared => gauges.shared_reserve_bytes,
+            rt::MemoryClass::Private => gauges.private_reserve_bytes,
+        }
+    };
+    let since = Instant::now();
+    while reserve() == 0 {
+        if since.elapsed() > WAIT {
+            return Err(format!("no {class:?} unit made ahead in {WAIT:?}").into());
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    Ok(())
+}
+
+/// An idle row's counts: its `frees`, then those passed over and those of the quiet second, by
+/// their names in [`CAUSE_COUNTS`].
+pub(crate) fn idle_counts(frees: u64, passed_over: u64, quiet: u64) -> Vec<(&'static str, u64)> {
+    let causes = CAUSE_COUNTS.iter().copied().zip([passed_over, quiet]);
+    std::iter::once(("frees", frees)).chain(causes).collect()
 }
 
 /// The export row (the module's docs).
@@ -672,6 +1135,7 @@ fn export_submit_cost(device: &rt::Device) -> Result<OwnReport> {
         return Ok(OwnReport {
             lines: vec!["exports no handle: nothing timed".to_owned()],
             times: Vec::new(),
+            metrics: Vec::new(),
             gauges: Vec::new(),
         });
     };
@@ -738,6 +1202,7 @@ fn export_submit_cost(device: &rt::Device) -> Result<OwnReport> {
             "{handle:?}: a submit takes {none:.3} us with no export and {live:.3} us with {EXPORTS} live"
         )],
         times: vec![("none", none), ("exports_64", live)],
+        metrics: Vec::new(),
         gauges: Vec::new(),
     })
 }

@@ -1,6 +1,8 @@
 mod ahead;
 mod alias;
 mod aliased_encoders;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod allocation_retries;
 mod alpha_test;
 mod argument_sampling;
 mod argument_tier;
@@ -14,6 +16,8 @@ mod bind_without_index;
 mod blit;
 mod blit_options;
 mod border;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod budget;
 mod buffer_accesses;
 mod cache;
 mod choice;
@@ -51,6 +55,10 @@ mod export;
 pub(crate) mod exported_overs;
 mod extended_range;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod failed_records;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod failed_submits;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod failed_waits;
 mod fault;
 mod feature_enables;
@@ -71,6 +79,9 @@ mod heap_atomics;
 mod heap_levels;
 mod held_loop_reads;
 mod host_in_place;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod host_limit;
+mod idle;
 mod image_reads;
 mod imageblock;
 mod import;
@@ -89,6 +100,7 @@ mod kernel_map;
 mod kernel_variants;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod kernels;
+pub(crate) mod labels;
 mod large;
 mod later_cells;
 mod layered;
@@ -135,9 +147,11 @@ mod opencl_swizzles;
 mod opengl_mode;
 mod over;
 mod over_aliases;
+mod over_attachment_backs;
 mod over_causes;
 mod over_reads;
 mod pass;
+mod pass_counts;
 mod patch;
 mod pixel_format_info;
 mod pixel_interlock;
@@ -176,6 +190,7 @@ mod sampling;
 mod set_pools;
 mod shadow;
 mod signed_zeros;
+mod simd_nan;
 mod sites;
 mod slot_usage;
 mod small_levels;
@@ -210,6 +225,7 @@ mod unattached_colors;
 mod upload;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod validation;
+mod vertex_strides;
 mod view;
 mod view_loop_reads;
 mod viewports;

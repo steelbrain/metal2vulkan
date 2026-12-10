@@ -1,14 +1,18 @@
 //! Recording: a command pool and the command buffers allocated from it, recycled from one Metal
 //! command buffer (or upload) to the next once its work has completed.
 
+use crate::command::DeviceLoss;
+use crate::complete;
 use crate::counters::{Counters, Metric};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::hazard::Hazards;
 use crate::reaper::{Free, Job};
+use crate::submit::short_of_memory;
 use crate::times::{self, Pair};
 use ash::vk;
 use std::sync::Mutex;
+use std::time::Instant;
 
 /// The most idle pools the device keeps; one given back past them is destroyed.
 pub(crate) const IDLE_MAX: usize = 64;
@@ -20,7 +24,7 @@ pub(crate) const IDLE_MAX: usize = 64;
 pub(crate) const WARM: usize = 48;
 
 /// A command pool and the command buffers allocated from it so far, the first `used` of them
-/// recording or recorded, and the hazard sets of the Metal command buffer recording with it,
+/// recording, recorded, or spent by a failed begin ([`next`](Recorder::next)), and the hazard sets of the Metal command buffer recording with it,
 /// recycled with it so their table is not made again for each command buffer.
 pub(crate) struct Recorder {
     pool: vk::CommandPool,
@@ -30,7 +34,10 @@ pub(crate) struct Recorder {
 }
 
 impl Recorder {
-    /// The next command buffer, begun for one submission.
+    /// The next command buffer, begun for one submission. One whose begin fails is spent until a
+    /// reset of the pool puts every command buffer of it in its initial state: Vulkan 1.4
+    /// (section 6.4) states no state for a command buffer whose `vkBeginCommandBuffer` failed, so
+    /// it is not begun again before that reset.
     pub(crate) fn next(&mut self, device: &ash::Device) -> Result<vk::CommandBuffer, Error> {
         if self.used == self.buffers.len() {
             let info = vk::CommandBufferAllocateInfo::default()
@@ -43,14 +50,83 @@ impl Recorder {
             self.buffers.push(buffer);
         }
         let buffer = self.buffers[self.used];
+        self.used += 1;
         let begin = vk::CommandBufferBeginInfo::default()
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-        // SAFETY: the buffer is in its initial state: allocated now or reset with its pool.
+        // SAFETY: the buffer is in its initial state: allocated now or reset with its pool, and
+        // never begun since.
         unsafe { device.begin_command_buffer(buffer, &begin) }
             .map_err(Error::vulkan("vkBeginCommandBuffer"))?;
-        self.used += 1;
         Ok(buffer)
     }
+}
+
+/// The next command buffer of `recorder`, begun ([`Recorder::next`]), for a command buffer of
+/// the runtime's own on the submit thread: an upload's (`crate::submit::Upload`), or the moves a
+/// segment's checks found owed (`crate::alias::stage`). For the device tests, the begin fails as
+/// `vkBeginCommandBuffer` out of device memory in place of the driver's calls while
+/// `Core::fail_record_begins` takes one.
+pub(crate) fn next_own(core: &Core, recorder: &mut Recorder) -> Result<vk::CommandBuffer, Error> {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if fails(&core.fail_record_begins) {
+        return Err(Error::Vulkan {
+            call: "vkBeginCommandBuffer",
+            result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+        });
+    }
+    recorder.next(&core.device)
+}
+
+/// Ends `command`, recording, a command buffer of the runtime's own on the submit thread
+/// ([`next_own`]). A failed end leaves it invalid (Vulkan 1.4, `vkEndCommandBuffer`): only a reset
+/// of its pool makes it usable again. For the device tests, the end fails out of device memory in
+/// place of the driver's call while `Core::fail_record_ends` takes one.
+pub(crate) fn end_own(core: &Core, command: vk::CommandBuffer) -> Result<(), vk::Result> {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if fails(&core.fail_record_ends) {
+        return Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY);
+    }
+    // SAFETY: the command buffer is recording, and only the submit thread has it.
+    unsafe { core.device.end_command_buffer(command) }
+}
+
+/// Runs `record`, a recording of the runtime's own on the submit thread that begins and ends its
+/// command buffer ([`next_own`], [`end_own`]): an upload's begin, a hand-over of memory another
+/// API shares, the moves of heap textures from undefined that a withdrawn command buffer made.
+/// Where a Vulkan call of it answers out of host or device memory, the block-maker thread frees
+/// every idle allocation now, as ahead of a submission's retry (`Pool::free_idle_now`, waiting at
+/// most [`complete::LOSS_POLL`] for it), and `record` runs once more ([`Metric::RecordRetries`]),
+/// from a new begin: a run that fails leaves its command buffer unused, a recorder it took given
+/// back or holding it spent (a command buffer whose end failed is invalid, Vulkan 1.4,
+/// `vkEndCommandBuffer`), and counts nothing of what it recorded. What the runtime marked before
+/// the recording (a texture's move, a making owed) is not undone: the second run records the same
+/// commands. A failure of that run, or any other failed result, is the loss of its call. The
+/// caller holds no work lock: the block-maker thread's pass that answers the free takes it, so
+/// under it the free could only wait out its deadline (the moves a segment's checks find owed,
+/// which `crate::alias::stage` records under it, are therefore not made again).
+pub(crate) fn retried<T>(
+    core: &Core,
+    mut record: impl FnMut() -> Result<T, Error>,
+) -> Result<T, DeviceLoss> {
+    let recorded = match record() {
+        Err(Error::Vulkan { result, .. }) if short_of_memory(result) => {
+            core.counters.count(Metric::RecordRetries);
+            (core.pool).free_idle_now(Instant::now() + complete::LOSS_POLL);
+            record()
+        }
+        recorded => recorded,
+    };
+    recorded.map_err(|error| match error {
+        Error::Vulkan { call, result } => DeviceLoss::of(call)(result),
+        error => unreachable!("a recording fails only in a Vulkan call: {error}"),
+    })
+}
+
+/// For the device tests: whether `left`, a count of recording calls still to fail, takes one.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+fn fails(left: &std::sync::atomic::AtomicU32) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    (left.try_update(Relaxed, Relaxed, |left| left.checked_sub(1))).is_ok()
 }
 
 /// What a barrier orders, and what it makes earlier writes visible to.

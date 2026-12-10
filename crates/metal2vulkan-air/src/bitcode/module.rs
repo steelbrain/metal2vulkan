@@ -1090,6 +1090,7 @@ impl<'a> ModuleDecoder<'a> {
             named: named_md,
             ids: self.md_ids,
             kinds: Some(&mut self.kinds),
+            ahead: None,
         };
         metadata::decode(s, &mut cx, &value, &operand_type, &global_object, m)?;
         self.md_ids = cx.ids;

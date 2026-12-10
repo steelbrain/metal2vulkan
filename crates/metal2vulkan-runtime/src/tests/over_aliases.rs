@@ -32,6 +32,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, ClearColor, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
@@ -490,7 +491,7 @@ mod on_device {
     #[test]
     fn a_texture_over_a_buffer_in_place_writes_only_its_texels() {
         let library = examples();
-        each_device("over aliases", |name, _, device| {
+        each_device(Label::OverAliases, |name, _, device| {
             let pipelines = library.as_ref().map(|l| pipelines(name, &device, l));
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");

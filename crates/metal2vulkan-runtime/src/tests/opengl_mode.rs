@@ -31,6 +31,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{library, read, run, state, target, Buffers, SIDE};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor,
         IndexClass, Library, LoadAction, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
@@ -142,7 +143,7 @@ mod on_device {
         let gl = descriptor(&library, functions, true);
         let mut attached = descriptor(&library, functions, false);
         attached.depth_format = Some(PixelFormat::Depth32Float);
-        each_device("opengl_mode_depth", |name, _, device| {
+        each_device(Label::OpenglModeDepth, |name, _, device| {
             let unattached = state(name, &device, &gl);
             let attached = state(name, &device, &attached);
             let mut d =
@@ -194,7 +195,7 @@ mod on_device {
         let Some(library) = examples() else {
             return;
         };
-        each_device("opengl_mode_void_refused", |name, _, device| {
+        each_device(Label::OpenglModeVoidRefused, |name, _, device| {
             refuses_the_void_vertex_function(name, &device, &library);
             println!("{name}: a rasterizing void vertex function refused without OpenGL mode");
         });
@@ -209,7 +210,7 @@ mod on_device {
         let Some(library) = examples() else {
             return;
         };
-        each_device("opengl_mode_void", |name, _, device| {
+        each_device(Label::OpenglModeVoid, |name, _, device| {
             let tint = tint(name, &device);
             let mut buffers = Buffers::new(&device);
             for fragment in [None, Some("inputless_fragment")] {

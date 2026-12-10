@@ -13,6 +13,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, shared_event, within, PATIENCE};
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         ClearColor, CommandBuffer, CommandQueue, Device, IndexClass, LoadAction, PixelFormat,
@@ -75,7 +76,7 @@ mod on_device {
     /// face alone, and one layered view), and a second round of the same passes makes none.
     #[test]
     fn every_device_keeps_a_cubes_faces_and_its_layered_view() {
-        each_device("attachment_views_cube", |name, _, device| {
+        each_device(Label::AttachmentViewsCube, |name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
             let before = counters.gauges().attachment_views;
@@ -109,7 +110,7 @@ mod on_device {
     /// a view rendered again after its eviction evicts the held one, now idle.
     #[test]
     fn every_device_bounds_an_arrays_views_and_keeps_a_held_one_until_it_retires() {
-        each_device("attachment_views_array", |name, _, device| {
+        each_device(Label::AttachmentViewsArray, |name, _, device| {
             const SLICES: u32 = 4;
             const BOUND: usize = 5;
             let queue = device.new_command_queue(4).expect("a queue");

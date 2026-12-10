@@ -92,6 +92,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, pass, run, state, target, Buffers, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         ClearColor, CullMode, DepthStencilDescriptor, Device, Error, Gap, IndexClass, LoadAction,
@@ -222,7 +223,7 @@ mod on_device {
     /// The module's walks: none for a pass that resolves nothing, as its encoder begins and ends.
     #[test]
     fn every_device_walks_no_resolve_for_a_pass_that_resolves_nothing() {
-        each_device("resolve_walks", |name, _, device| {
+        each_device(Label::ResolveWalks, |name, _, device| {
             let queue = device.new_command_queue(1).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let encode = |d: &crate::RenderPassDescriptor| {
@@ -268,7 +269,7 @@ mod on_device {
         };
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.raster_sample_count = 4;
-        each_device("resolve_color", |name, _, device| {
+        each_device(Label::ResolveColor, |name, _, device| {
             let four_state = state(name, &device, &d);
             let samples = four(name, &device, PixelFormat::RGBA8Unorm)
                 .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
@@ -420,7 +421,7 @@ mod on_device {
         };
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.raster_sample_count = 4;
-        each_device("resolve_written", |name, _, device| {
+        each_device(Label::ResolveWritten, |name, _, device| {
             let four_state = state(name, &device, &d);
             let mut td = TextureDescriptor::new(
                 TextureType::Type2DMultisample,
@@ -474,7 +475,7 @@ mod on_device {
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.raster_sample_count = 4;
         d.depth_format = Some(PixelFormat::Depth32Float);
-        each_device("resolve_depth", |name, _, device| {
+        each_device(Label::ResolveDepth, |name, _, device| {
             let four_state = state(name, &device, &d);
             let mut writes = DepthStencilDescriptor::default();
             writes.depth_write_enabled = true;
@@ -615,7 +616,7 @@ mod on_device {
     /// `RenderTarget` usage: a depth one.
     #[test]
     fn every_device_resolves_into_a_texture_of_shader_read_usage() {
-        each_device("resolve_usage", |name, _, device| {
+        each_device(Label::ResolveUsage, |name, _, device| {
             let samples = four(name, &device, PixelFormat::BGRA8UnormSRGB)
                 .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
             for usage in [
@@ -684,7 +685,7 @@ mod on_device {
     #[test]
     fn every_device_resolves_a_loaded_pass_beside_depth_and_stencil_into_a_shader_read_texture() {
         const WALK: u32 = 900;
-        each_device("resolve_usage_walk", |name, _, device| {
+        each_device(Label::ResolveUsageWalk, |name, _, device| {
             let color = four_of(name, &device, PixelFormat::BGRA8UnormSRGB, WALK)
                 .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
             let Ok(depth) = four_of(name, &device, PixelFormat::Depth32FloatStencil8, WALK) else {
@@ -753,7 +754,7 @@ mod on_device {
         let Some(library) = examples() else {
             return;
         };
-        each_device_in_both_forms("resolve_over", |name, _, device| {
+        each_device_in_both_forms(Label::ResolveOver, |name, _, device| {
             let format = PixelFormat::BGRA8UnormSRGB;
             let color = four_of(name, &device, format, WALK)
                 .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
@@ -1115,7 +1116,7 @@ mod on_device {
     /// A 3D resolve texture is `TextureType` at plane 0 and at 3.
     #[test]
     fn every_device_resolves_into_a_2d_texture_at_a_depth_plane_as_at_plane_0() {
-        each_device("resolve_plane", |name, _, device| {
+        each_device(Label::ResolvePlane, |name, _, device| {
             let color = four(name, &device, PixelFormat::RGBA8Unorm)
                 .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
             let depth = four(name, &device, PixelFormat::Depth32Float)
@@ -1253,7 +1254,7 @@ mod on_device {
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         storing.raster_sample_count = 4;
         storing.rasterization_enabled = false;
-        each_device("memoryless", |name, _, device| {
+        each_device(Label::Memoryless, |name, _, device| {
             let plain = state(name, &device, &plain);
             let storing = state(name, &device, &storing);
             let mut td = TextureDescriptor::new(

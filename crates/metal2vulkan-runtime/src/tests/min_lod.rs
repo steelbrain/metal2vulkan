@@ -17,6 +17,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, run, target, Buffers, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::{
         Error, FunctionDescriptor, HostBytes, IndexClass, PixelFormat, PrimitiveType, Region,
         SamplerDescriptor, SamplerMipFilter, StageSource, StorageMode, TextureDescriptor,
@@ -51,7 +52,7 @@ mod on_device {
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
             sampling.function("sample_min_lod").expect("the function"),
         )));
-        each_device("min_lod", |name, _, device| {
+        each_device(Label::MinLod, |name, _, device| {
             let core = device.core();
             let on = (core.translator.profile().enabled().features)
                 .contains(&VkFeature::ShaderResourceMinLod);

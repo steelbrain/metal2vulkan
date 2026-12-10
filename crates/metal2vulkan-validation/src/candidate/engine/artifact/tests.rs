@@ -136,6 +136,9 @@ fn the_runtime_sources_are_the_committed_ones() {
         ("metal2vulkan/src/lower/mesh/mod.rs", "compile-time translation, reached only from the compile-time part of lower/dispatch.rs (plan_kernel's mesh wrapper builtins) and as the parent of its work-buffer layout (lower/mesh/work.rs, an input); what it produces is in the pipeline the artifact digests"),
         ("metal2vulkan/src/lower/push.rs", "the push window's lowering, reached only from device/derive.rs, which reads `LEAST_BYTES`, Vulkan's least maxPushConstantsSize, to refuse a description below it before any pipeline exists, and from device/profile.rs, whose `push_window` reads `MOST_BYTES` to cap the device's window; what the lowering makes of the window is in the pipeline the artifact digests"),
         ("metal2vulkan/src/lower/select.rs", compile),
+        // memory/arena.rs's declare_threadgroup takes the emulated simdgroups' scratch bytes
+        // (`scratch_bytes`) to cap the arena's array.
+        ("metal2vulkan/src/lower/simd/workgroup.rs", compile),
         ("metal2vulkan/src/memory/abi_index.rs", compile),
         ("metal2vulkan/src/memory/contain.rs", "the containment encoding, a function of the device profile (the venue's profile key holds it), shared by compile and the vertex layout"),
         ("metal2vulkan/src/memory/leaf.rs", compile),

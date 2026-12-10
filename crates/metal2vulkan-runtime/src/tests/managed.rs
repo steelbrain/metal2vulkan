@@ -189,6 +189,7 @@ pub(crate) mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, pass, state as render_state, target, vertices, Buffers,
     };
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Block, BlockId, Buffer, BufferLayout, BytesPlace, CommandBuffer, CommandBufferStatus,
@@ -283,7 +284,7 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_copies_a_managed_buffer_s_changed_ranges() {
-        each_device_in_both_forms("managed", |name, _, device| {
+        each_device_in_both_forms(Label::Managed, |name, _, device| {
             let core = device.core();
             let copied = !core.unified_memory();
             let counters = device.counters();
@@ -431,7 +432,7 @@ pub(crate) mod on_device {
         const AT: u64 = 4099;
         const LENGTH: u64 = 1000;
         const COPIED: u64 = 600;
-        each_device_in_both_forms("managed placed", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedPlaced, |name, _, device| {
             let cpu = (device.take_block(MemoryClass::Shared, 2 * BLOCK))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let first: Vec<u8> = (0..LENGTH).map(|i| (i * 7 % 251 + 1) as u8).collect();
@@ -685,7 +686,7 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_keeps_metal_s_two_copy_rule_for_a_managed_buffer() {
-        each_device_in_both_forms("managed two copies", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedTwoCopyRule, |name, _, device| {
             two_copy_rule(name, &device, |_| {});
         });
     }
@@ -699,7 +700,7 @@ pub(crate) mod on_device {
     /// GPU.
     #[test]
     fn every_device_takes_a_managed_buffer_s_bytes_at_the_commit() {
-        each_device_in_both_forms("managed at commit", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedAtCommit, |name, _, device| {
             let copied = !device.core().unified_memory();
             let counters = device.counters();
             let mut arena = Arena::new(&device);
@@ -762,7 +763,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_bounds_what_managed_buffers_gone_left_for_a_commit() {
         use crate::capture::SWEEP_FLOOR;
-        each_device_in_both_forms("managed buffers gone", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedBuffersGone, |name, _, device| {
             let most = if device.core().unified_memory() {
                 0
             } else {
@@ -803,7 +804,7 @@ pub(crate) mod on_device {
     /// its `didModifyRange:` and that commit has its GPU read the last bytes it wrote.
     #[test]
     fn every_device_takes_a_named_range_at_the_first_commit_that_names_its_buffer() {
-        each_device_in_both_forms("managed first naming commit", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedFirstNamingCommit, |name, _, device| {
             let copied = !device.core().unified_memory();
             let mut arena = Arena::new(&device);
             let (zero, other, out) = (arena.buffer(), arena.buffer(), arena.buffer());
@@ -850,7 +851,7 @@ pub(crate) mod on_device {
     /// where it does not.
     #[test]
     fn every_device_records_a_copy_in_only_for_a_range_named_since_the_last() {
-        each_device_in_both_forms("managed copy-in per range", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedCopyInPerRange, |name, _, device| {
             let copied = u64::from(!device.core().unified_memory());
             let counters = device.counters();
             let mut arena = Arena::new(&device);
@@ -987,7 +988,7 @@ pub(crate) mod on_device {
     /// reads, `use_resource` alone, and an indirect dispatch's arguments.
     #[test]
     fn every_device_takes_a_named_range_at_a_commit_whose_compute_encoder_names_its_buffer() {
-        each_device_in_both_forms("managed named by compute", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedNamedByCompute, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (zero, out) = (arena.buffer(), arena.buffer());
             let state = add(&device);
@@ -1057,7 +1058,7 @@ pub(crate) mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device_in_both_forms("managed named by a render encoder", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedNamedByARenderEncoder, |name, _, device| {
             let state = render_state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -1152,7 +1153,7 @@ pub(crate) mod on_device {
     /// [`takes_at_naming_commit`] for each way a blit encoder names a buffer ([`BlitWay`]).
     #[test]
     fn every_device_takes_a_named_range_at_a_commit_whose_blit_encoder_names_its_buffer() {
-        each_device_in_both_forms("managed named by a blit encoder", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedNamedByABlitEncoder, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (source, out) = (arena.buffer(), arena.buffer());
             write(&source, 0, &arguments());
@@ -1220,7 +1221,7 @@ pub(crate) mod on_device {
     /// with it pending.
     #[test]
     fn every_device_keeps_the_bytes_taken_last_for_a_buffer_no_encoder_names() {
-        each_device_in_both_forms("managed never named", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedNeverNamed, |name, _, device| {
             let copied = !device.has_unified_memory();
             let counters = device.counters();
             let mut arena = Arena::new(&device);
@@ -1282,7 +1283,7 @@ pub(crate) mod on_device {
     /// zeros elsewhere where the device keeps a copy, the new bytes throughout where it does not.
     #[test]
     fn every_device_takes_a_narrow_named_range_and_nothing_past_it() {
-        each_device_in_both_forms("managed narrow name", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedNarrowName, |name, _, device| {
             let copied = !device.has_unified_memory();
             let counters = device.counters();
             let mut arena = Arena::new(&device);
@@ -1338,7 +1339,7 @@ pub(crate) mod on_device {
     /// and reads it.
     #[test]
     fn every_device_takes_a_named_range_at_a_commit_that_names_a_texture_over_its_buffer() {
-        each_device_in_both_forms("managed named through a texture", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedNamedThroughATexture, |name, _, device| {
             let copied = !device.has_unified_memory();
             let counters = device.counters();
             let cpu = (device.take_block(MemoryClass::Shared, 1))
@@ -1391,7 +1392,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_s_commit_looks_up_only_the_managed_buffers_with_a_copy_it_names() {
         use crate::kept::Handle;
-        each_device_in_both_forms("managed names looked up", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedNamesLookedUp, |name, _, device| {
             let copied = !device.has_unified_memory();
             let take = || {
                 (device.take_block(MemoryClass::Shared, 1))
@@ -1470,7 +1471,7 @@ pub(crate) mod on_device {
     /// The capturing command buffer is still held when the reader completes.
     #[test]
     fn every_device_reads_bytes_named_before_its_commit_while_the_capturing_one_waits() {
-        each_device_in_both_forms("managed capture held", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedCaptureHeld, |name, _, device| {
             let copied = !device.core().unified_memory();
             let mut arena = Arena::new(&device);
             let (zero, out, scratch) = (arena.buffer(), arena.buffer(), arena.buffer());
@@ -1541,7 +1542,7 @@ pub(crate) mod on_device {
     /// reads.
     #[test]
     fn every_device_keeps_a_copy_in_behind_its_queue_s_older_command_buffers() {
-        each_device_in_both_forms("managed capture order", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedCaptureOrder, |name, _, device| {
             let copied = !device.core().unified_memory();
             let mut arena = Arena::new(&device);
             let (zero, out) = (arena.buffer(), arena.buffer());
@@ -1690,7 +1691,7 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_takes_nothing_at_a_commit_with_no_commands() {
-        each_device_in_both_forms("managed empty commit", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedEmptyCommit, |name, _, device| {
             empty_commit_takes_named_ranges(name, &device, false, |_, _| {});
         });
     }
@@ -1699,7 +1700,7 @@ pub(crate) mod on_device {
     /// declares the Managed buffer by `use_resource` and dispatches nothing.
     #[test]
     fn every_device_takes_named_ranges_at_a_commit_that_only_declares_the_buffer() {
-        each_device_in_both_forms("managed declared commit", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedDeclaredCommit, |name, _, device| {
             empty_commit_takes_named_ranges(name, &device, true, |command_buffer, managed| {
                 let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
                     .expect("an encoder");
@@ -1714,7 +1715,7 @@ pub(crate) mod on_device {
     /// Managed buffer, is of a kernel that writes no memory, and so records nothing.
     #[test]
     fn every_device_takes_named_ranges_at_a_commit_whose_dispatch_has_no_effects() {
-        each_device_in_both_forms("managed quiet commit", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedQuietCommit, |name, _, device| {
             let quiet = quiet_step(&device);
             let before = device.counters().metrics().dispatches_without_effects;
             empty_commit_takes_named_ranges(name, &device, true, |command_buffer, managed| {
@@ -1781,7 +1782,7 @@ pub(crate) mod on_device {
     /// time on the host.
     #[test]
     fn every_device_copies_a_long_named_range_with_no_staging() {
-        each_device_in_both_forms("managed long range", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedLongRange, |name, _, device| {
             if device.core().unified_memory() {
                 println!("managed long range: {name}: no device copy");
                 return;
@@ -1839,7 +1840,7 @@ pub(crate) mod on_device {
         use crate::tests::import::on_device::{memfd, udmabuf};
         use crate::{ImportHandle, Limit};
         use std::os::unix::fs::FileExt;
-        each_device_in_both_forms("managed over a dma-buf", |name, _, device| {
+        each_device_in_both_forms(Label::ManagedOverADmaBuf, |name, _, device| {
             const LEN: u64 = 64 << 10;
             let copied = !device.core().unified_memory();
             let memfd = memfd(LEN);
@@ -1945,7 +1946,7 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_copies_a_managed_texture_s_named_regions() {
-        each_device("managed texture", |name, _, device| {
+        each_device(Label::ManagedTexture, |name, _, device| {
             let cpu = (device.take_block(MemoryClass::Shared, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             // Level 0's rows packed at 0, level 1's 128-byte rows 256 apart after it.
@@ -2106,7 +2107,7 @@ pub(crate) mod on_device {
     /// device copy, on every device.
     #[test]
     fn every_device_keeps_the_bytes_a_managed_texture_s_upload_reads_until_it_retires() {
-        each_device("managed texture upload hold", |name, _, device| {
+        each_device(Label::ManagedTextureUploadHold, |name, _, device| {
             let cpu = (device.take_block(MemoryClass::Shared, NAMED))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let read = cpu.id;
@@ -2239,7 +2240,7 @@ pub(crate) mod on_device {
     /// wrote before the commit). A3 is in A's
     /// group held when B1 is submitted, A4 held for room in no group. The form, A's submissions
     /// in flight and group held as B1 commits, and the order they ran in are printed.
-    fn over_read_from_two_queues(test: &str, reader: u32, managed: bool) {
+    fn over_read_from_two_queues(test: Label, reader: u32, managed: bool) {
         let body = |name: &str, _: &crate::Instance, device: Device| {
             let cpu = (device.take_block(MemoryClass::Shared, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2294,21 +2295,21 @@ pub(crate) mod on_device {
     /// A's to read the texture.
     #[test]
     fn every_device_reads_a_managed_texture_over_on_a_queue_passing_a_group_that_reads_it() {
-        over_read_from_two_queues("managed over passing a group", 3, true);
+        over_read_from_two_queues(Label::ManagedOverPassingAGroup, 3, true);
     }
 
     /// [`over_read_from_two_queues`] with A3, in A's group held when B1 passes it, over a Shared
     /// buffer: each submission copies the texture in for its own commands (`crate::over`).
     #[test]
     fn every_device_reads_a_shared_texture_over_on_a_queue_passing_a_group_that_reads_it() {
-        over_read_from_two_queues("shared over passing a group", 3, false);
+        over_read_from_two_queues(Label::SharedOverPassingAGroup, 3, false);
     }
 
     /// [`over_read_from_two_queues`] with A4, held for room in no group when B1 passes it, the
     /// first of A's to read the texture.
     #[test]
     fn every_device_reads_a_managed_texture_over_on_a_queue_passing_one_held_for_room() {
-        over_read_from_two_queues("managed over passing one held for room", 4, true);
+        over_read_from_two_queues(Label::ManagedOverPassingOneHeldForRoom, 4, true);
     }
 
     /// A copy in a texture over a Managed buffer in an image of its own owes ([`over_texture`])
@@ -2320,7 +2321,7 @@ pub(crate) mod on_device {
     /// leaves the named row undefined for it, `MTLBuffer.h` `didModifyRange:`); C reads the new
     /// bytes in every row. With `held`, [`UNSEEN_JOINS`] command buffers join the queue's group
     /// held first, so R is held for room in no group when C commits; else R is in the group held.
-    fn over_read_before_a_capture(test: &str, held: bool) {
+    fn over_read_before_a_capture(test: Label, held: bool) {
         each_device_in_both_forms(test, |name, _, device| {
             let counters = device.counters();
             let cpu = (device.take_block(MemoryClass::Shared, 1))
@@ -2385,13 +2386,13 @@ pub(crate) mod on_device {
     /// [`over_read_before_a_capture`] with R in the group held when C commits.
     #[test]
     fn every_device_reads_a_managed_texture_over_in_a_group_ahead_of_a_later_capture() {
-        over_read_before_a_capture("managed over before a capture", false);
+        over_read_before_a_capture(Label::ManagedOverBeforeACapture, false);
     }
 
     /// [`over_read_before_a_capture`] with R held for room in no group when C commits.
     #[test]
     fn every_device_reads_a_managed_texture_over_held_for_room_ahead_of_a_later_capture() {
-        over_read_before_a_capture("managed over held before a capture", true);
+        over_read_before_a_capture(Label::ManagedOverHeldBeforeACapture, true);
     }
 
     /// Encodes a copy of `from`'s bytes, packed, into the texture's texels.
@@ -2427,7 +2428,7 @@ pub(crate) mod on_device {
     /// leads its own group, so W's group goes first (`crate::capture::Captured::names_written`):
     /// W's submission is counted before R is scheduled, while the busy work still holds the GPU.
     /// Held for room, or with one copy, nothing goes before the busy work ends.
-    fn over_write_before_a_capture(test: &str, held: bool) {
+    fn over_write_before_a_capture(test: Label, held: bool) {
         each_device_in_both_forms(test, |name, _, device| {
             let counters = device.counters();
             let cpu = (device.take_block(MemoryClass::Shared, 1))
@@ -2511,13 +2512,13 @@ pub(crate) mod on_device {
     /// [`over_write_before_a_capture`] with W in the group held when R commits.
     #[test]
     fn every_device_keeps_a_managed_texture_over_s_write_in_a_group_outside_a_later_capture() {
-        over_write_before_a_capture("managed over written before a capture", false);
+        over_write_before_a_capture(Label::ManagedOverWrittenBeforeACapture, false);
     }
 
     /// [`over_write_before_a_capture`] with W held for room in no group when R commits.
     #[test]
     fn every_device_keeps_a_managed_texture_over_s_write_held_for_room_outside_a_later_capture() {
-        over_write_before_a_capture("managed over written held before a capture", true);
+        over_write_before_a_capture(Label::ManagedOverWrittenHeldBeforeACapture, true);
     }
 
     /// A write of a texture over a Managed buffer in an image of its own ([`over_texture`]) by A3,
@@ -2529,7 +2530,7 @@ pub(crate) mod on_device {
     /// buffer once all completed, taking the copy back A3 owes, reads A3's bytes there too.
     #[test]
     fn every_device_keeps_a_managed_texture_over_s_write_held_behind_a_passing_capture() {
-        let test = "managed over written behind a passing capture";
+        let test = Label::ManagedOverWrittenBehindAPassingCapture;
         each_device_in_both_forms(test, |name, _, device| {
             let cpu = (device.take_block(MemoryClass::Shared, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2654,7 +2655,7 @@ pub(crate) mod on_device {
     /// else W's pattern in the texture's rows; L reads W's pattern there; both read the buffer's
     /// bytes outside them. The form, the copies R recorded as it was encoded, those made as R and
     /// W went, and what R and L read are printed.
-    fn over_read_in_commit_order(test: &str, writer_first: bool, other_queue: bool) {
+    fn over_read_in_commit_order(test: Label, writer_first: bool, other_queue: bool) {
         each_device_in_both_forms(test, |name, _, device| {
             let counters = device.counters();
             let cpu = (device.take_block(MemoryClass::Shared, 1))
@@ -2740,17 +2741,13 @@ pub(crate) mod on_device {
     /// [`over_read_in_commit_order`] with W encoded first and R committed first.
     #[test]
     fn every_device_reads_a_managed_buffer_ahead_of_a_write_over_it_encoded_before_it() {
-        over_read_in_commit_order(
-            "managed read ahead of a write encoded before it",
-            true,
-            false,
-        );
+        over_read_in_commit_order(Label::ManagedReadAheadOfAWriteEncodedBeforeIt, true, false);
     }
 
     /// [`over_read_in_commit_order`] with R encoded first and W committed first.
     #[test]
     fn every_device_reads_a_managed_buffer_after_a_write_over_it_encoded_after_it() {
-        over_read_in_commit_order("managed read after a write encoded after it", false, false);
+        over_read_in_commit_order(Label::ManagedReadAfterAWriteEncodedAfterIt, false, false);
     }
 
     /// [`over_read_in_commit_order`] with R encoded first on another queue and committed once W
@@ -2758,7 +2755,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_a_managed_buffer_on_another_queue_after_a_completed_write_over_it() {
         over_read_in_commit_order(
-            "managed read on another queue after a completed write",
+            Label::ManagedReadOnAnotherQueueAfterACompletedWrite,
             false,
             true,
         );
@@ -2773,7 +2770,7 @@ pub(crate) mod on_device {
     /// both. The form and what W and R read are printed.
     #[test]
     fn every_device_reads_a_managed_buffer_s_fill_after_a_signal_through_a_texture_over_it() {
-        let test = "managed fill after a signal";
+        let test = Label::ManagedFillAfterASignal;
         each_device_in_both_forms(test, |name, _, device| {
             let cpu = (device.take_block(MemoryClass::Shared, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2829,7 +2826,7 @@ pub(crate) mod on_device {
     /// and what the copy read are printed.
     #[test]
     fn every_device_keeps_a_copy_back_owed_past_a_copy_that_could_not_begin() {
-        let test = "managed copy back past a failed begin";
+        let test = Label::ManagedCopyBackPastAFailedBegin;
         each_device_in_both_forms(test, |name, _, device| {
             let cpu = (device.take_block(MemoryClass::Shared, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

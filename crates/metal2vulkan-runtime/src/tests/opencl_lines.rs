@@ -17,6 +17,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::tests::opencl_mode::{
         floats, floats_buffer, kernel_list, library, state, words_buffer,
     };
@@ -181,7 +182,7 @@ declare void @air.write_texture_1d.v4f32(ptr addrspace(1), i32, <4 x float>, i32
         let Some(library) = library(&lines()) else {
             return;
         };
-        each_device("opencl_lines", |name, _, device| {
+        each_device(Label::OpenclLines, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let state = state(&device, &library, "__entry_ol");

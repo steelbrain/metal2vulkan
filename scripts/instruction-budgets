@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# The instruction-budget gate: the runtime's device tests that hold a count of instructions to a
+# bar, run in an optimised build, failing unless each one measured.
+#
+#   scripts/instruction-budgets [NEXTEST_ARGS...]
+#
+# It runs `cargo nextest run --release -p metal2vulkan-runtime --all-features` over the budget
+# tests with their output shown. The device cfg (`--cfg m2v_cpu_icd` on lavapipe, `--cfg m2v_gpu`
+# on a card), its target directory and the Vulkan ICD come from RUSTFLAGS, CARGO_TARGET_DIR and
+# VK_DRIVER_FILES, as for the other device tests. NEXTEST_ARGS, where given, replace
+# `--release -p metal2vulkan-runtime --all-features`: for one, `--archive-file X --workspace-remap
+# DIR` for an archive of a release build. The lock budget's tests (`--cfg m2v_gpu` alone) count the
+# event M2V_LOCK_EVENT names (crates/metal2vulkan-runtime/src/tests/locks.rs).
+#
+# A budget test measures only in an optimised build, with its counter open: otherwise it prints
+# `INSTRUCTIONS-NOT-MEASURED <name>: <why>` and passes. Having measured, it prints
+# `INSTRUCTIONS-MEASURED <test> <name>: optimised build` and holds its bar. The gate passes only
+# when nextest passes, no line says not measured or SKIPPED, and every test it ran printed a
+# measured line (nextest indents a test's output, so the lines are read past leading blanks). Its
+# last line is `INSTRUCTIONS-GATE PASS: ...` or `INSTRUCTIONS-GATE FAIL: ...`, with the counts,
+# and it exits 0 only on PASS. A new budget test joins the list below in the commit that adds it.
+set -uo pipefail
+
+tests=(
+  every_device_dispatches_twelve_slots_within_the_instruction_budget
+  every_device_dispatches_after_its_own_set_bytes_within_the_instruction_budget
+  every_device_counts_no_instructions_for_a_stage_in_region_a_kernel_does_not_read
+  every_device_counts_a_patch_draw_s_instructions
+  every_device_draws_stream_shaped_encoders_within_the_instruction_budget
+  every_device_draws_and_dispatches_past_kept_textures_over_buffers_at_no_cost
+  every_device_writes_past_many_written_buffers_at_no_cost
+  every_gpu_adds_no_locked_instruction_per_dispatch
+  every_gpu_adds_no_locked_instruction_per_draw
+  every_gpu_adds_no_locked_instruction_per_bind
+)
+filter="package(metal2vulkan-runtime) & test(/::($(IFS='|'; echo "${tests[*]}"))\$/)"
+args=("$@")
+[ ${#args[@]} -gt 0 ] || args=(--release -p metal2vulkan-runtime --all-features)
+
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+cargo nextest run "${args[@]}" --no-fail-fast --success-output immediate -E "$filter" 2>&1 \
+  | tee "$out"
+status=${PIPESTATUS[0]}
+
+ran=$(sed -n 's/^ *Summary .* \([0-9][0-9]*\) tests\{0,1\} run.*/\1/p' "$out" | tail -n 1)
+ran=${ran:-0}
+measured=$(sed -n 's/^[[:space:]]*INSTRUCTIONS-MEASURED \([^[:space:]]*\) .*/\1/p' "$out" | sort -u | wc -l)
+unmeasured=$(grep -ac '^[[:space:]]*INSTRUCTIONS-NOT-MEASURED ' "$out")
+skipped=$(grep -ac '^[[:space:]]*SKIPPED' "$out")
+verdict=PASS
+if [ "$status" -ne 0 ] || [ "$ran" -eq 0 ] || [ "$measured" -ne "$ran" ] \
+  || [ "$unmeasured" -ne 0 ] || [ "$skipped" -ne 0 ]; then
+  verdict=FAIL
+fi
+echo "INSTRUCTIONS-GATE $verdict: $measured of $ran tests measured, $unmeasured not-measured" \
+  "lines, $skipped skipped, nextest exit $status"
+[ "$verdict" = PASS ]

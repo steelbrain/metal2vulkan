@@ -36,6 +36,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{library, pass, run, state, Buffers};
+    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, CullMode, Device, Error, FunctionDescriptor, IndexClass,
         Library, NumberedSampler, PixelFormat, PrecisionNote, PrimitiveType, Region,
@@ -222,7 +223,7 @@ mod on_device {
             return;
         };
         let pixels = (WIDTH * HEIGHT) as usize;
-        each_device("lost_writes_early_tests", |name, _, device| {
+        each_device(Label::LostWritesEarlyTests, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, TEXTURES, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             for samples in [1, 4] {
@@ -266,7 +267,7 @@ mod on_device {
             return;
         };
         let d = descriptor(&library, "lw_cover", "lw_dropped", 1);
-        each_device("lost_writes_discard", |name, _, device| {
+        each_device(Label::LostWritesDiscard, |name, _, device| {
             for (class, first, count) in [
                 (IndexClass::Texture, TEXTURES, 2),
                 (IndexClass::Sampler, 1, 4),
@@ -365,7 +366,7 @@ mod on_device {
             return;
         };
         let d = descriptor(&library, "lw_half", "lw_count", 4);
-        each_device("lost_writes_per_sample", |name, _, device| {
+        each_device(Label::LostWritesPerSample, |name, _, device| {
             let state = state(name, &device, &d);
             assert!(
                 state

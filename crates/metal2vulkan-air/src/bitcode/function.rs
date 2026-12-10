@@ -48,18 +48,23 @@
 //! declaration is classified once when its module record is read, and each call binds its immediate
 //! operands. A declaration whose own type is not the intrinsic's signature binds no call:
 //! [`IntrinsicError::DeclaredSignatureMismatch`] names that declaration, at the function whose
-//! body calls it, so the report says which spelling of the operation was read and where. Calls to the markers `llvm.lifetime.*`, `llvm.assume`, and
-//! `llvm.experimental.noalias.scope.decl` are dropped: their operands are read and checked (the
-//! last one's `metadata` operand must name metadata), they take a record number, which
-//! attachments refer to, but no instruction. So is a call of the one inline assembly MSL accepts,
-//! `asm sideeffect "", ""` of type `void ()`, which assembles to nothing (`executes_nothing`); a
-//! call of any other inline assembly stays an indirect call through its constant. Metadata
-//! operands of any other call are refused.
+//! body calls it, so the report says which spelling of the operation was read and where. Calls
+//! to the markers `llvm.lifetime.*`, `llvm.assume`, `llvm.experimental.noalias.scope.decl`, and
+//! the debug markers `llvm.dbg.value` and `llvm.dbg.declare` are dropped: their operands are read
+//! and checked (each `metadata` operand must name module or function metadata), they take a
+//! record number, which attachments refer to, but no instruction. So is a call of the one inline
+//! assembly MSL accepts, `asm sideeffect "", ""` of type `void ()`, which assembles to nothing
+//! (`executes_nothing`); a call of any other inline assembly stays an indirect call through its
+//! constant. Metadata operands of any other call are refused.
 //!
 //! # Metadata
 //!
 //! A function's own `METADATA` block is decoded with the module-half decoder into a scratch
-//! arena whose ids continue after the module's. Attachments keep only `!llvm.loop` (as
+//! arena whose ids continue after the module's. A `METADATA_VALUE` there may name one of the
+//! function's arguments or instructions (`LocalAsMetadata`, a debug marker's location), kept as
+//! [`Md::Local`] with its type checked; LLVM writes the block before the instructions, so an
+//! instruction it names is checked once the body is read, as a forward reference is: a value no
+//! instruction of that type defines is `BadValueRef`. Attachments keep only `!llvm.loop` (as
 //! [`LoopHints`], on terminators) and `!range` (as [`RangeMd`], on loads and calls); every other
 //! kind is dropped. `USELIST` blocks are skipped: use-list order is an optimizer hint with no
 //! semantics (a deviation, which lists no `USELIST` disposition; `llvm-as` writes them by default).
@@ -184,6 +189,7 @@ pub(crate) fn decode(
         declared: None,
         block_start: 0,
         forward: Vec::new(),
+        md_ahead: Vec::new(),
         local_md: Arena::new(),
         bb_names: Vec::new(),
         param_names: Vec::new(),
@@ -237,6 +243,9 @@ struct FnDecoder {
     block_start: u32,
     /// Forward references: `(value id, expected type)`, by placeholder index.
     forward: Vec<(u32, TypeId)>,
+    /// The values the function's metadata named before the body defined them, `(value id,
+    /// expected type)`: each must be an instruction of that type ([`MdValue::Ahead`]).
+    md_ahead: Vec<(u32, TypeId)>,
     /// The function's own metadata, ids from the module's metadata count.
     local_md: Arena<MdId, Md>,
     bb_names: Vec<(u32, Sym)>,
@@ -374,13 +383,18 @@ impl FnDecoder {
         let FnDecoder {
             local,
             module_count,
+            next,
             local_md,
+            md_ahead,
             ..
         } = self;
-        let (local, module_count) = (&*local, *module_count);
+        let (local, module_count, next) = (&*local, *module_count, *next);
         let consts = &*cx.consts;
         let types = &*cx.types;
         let (bc_types, values) = (cx.bc_types, cx.values);
+        // `METADATA_VALUE: [type, value id]`, the value absolute. A function-local argument or
+        // instruction is `LocalAsMetadata`, which the IR does not model; one the body defines
+        // later (LLVM writes the block before the instructions) is checked by `finish`.
         let value = |ty: u64, id: u64| -> MdValue {
             let Some(want) = bc_types.ty(ty) else {
                 return MdValue::Bad;
@@ -388,10 +402,13 @@ impl FnDecoder {
             let Ok(id) = u32::try_from(id) else {
                 return MdValue::Bad;
             };
+            if id >= next {
+                return MdValue::Ahead(id, want);
+            }
             match lookup(values, consts, module_count, local, id) {
                 Some((Value::Const(c), t)) if t == want => MdValue::Const(c),
-                Some((Value::Const(_), _)) | None => MdValue::Bad,
-                Some(_) => MdValue::Local,
+                Some((Value::Arg(_) | Value::Inst(_), t)) if t == want => MdValue::Local,
+                _ => MdValue::Bad,
             }
         };
         let operand_type = |ty: u64| operand_type(bc_types, types, ty);
@@ -402,6 +419,7 @@ impl FnDecoder {
             named: &mut named,
             ids: cx.md_ids,
             kinds: None,
+            ahead: Some(md_ahead),
         };
         metadata::decode(s, &mut mcx, &value, &operand_type, &|_| false, m)?;
         if !named.is_empty() {
@@ -1497,8 +1515,9 @@ impl FnDecoder {
         for &p in params.iter() {
             m.tick(1)?;
             match cx.types.get(p) {
-                // A dropped marker's metadata operand (`noalias.scope.decl`) is checked to name
-                // metadata and not kept.
+                // A dropped marker's metadata operand (`noalias.scope.decl`'s scope, a debug
+                // marker's location, variable and expression) is checked to name metadata and
+                // not kept.
                 Some(Type::Metadata) if dropped => self.metadata_operand(s, cx, r)?,
                 Some(Type::Label | Type::Metadata) => {
                     return Err(s.unsupported(Feature::Instruction { code }))
@@ -1731,6 +1750,17 @@ impl FnDecoder {
         }
         if failed {
             return Err(bad_ref());
+        }
+        // A value the metadata named ahead must be an instruction of the type it gave, as LLVM's
+        // reader requires of a forward reference.
+        for &(id, ty) in &self.md_ahead {
+            m.tick(1)?;
+            let defined = id
+                .checked_sub(self.module_count)
+                .and_then(|l| self.local.get(l as usize));
+            if !matches!(defined, Some(&(Value::Inst(_), t)) if t == ty) {
+                return Err(bad_ref());
+            }
         }
         for &(bb, name) in &self.bb_names {
             if let Some(b) = self.blocks.get_mut(bb as usize) {

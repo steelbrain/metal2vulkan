@@ -22,6 +22,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, readable, run, state, Buffers, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, FunctionDescriptor, HostBytes, IndexClass, PixelFormat,
         PrimitiveType, Region, RenderCommandEncoder, RenderPipelineDescriptor, Resource,
@@ -60,7 +61,7 @@ mod on_device {
         let mut held = RenderPipelineDescriptor::new(function("rd_entry_vertex"));
         held.fragment = Some(function("rd_entry_fragment"));
         held.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("held_loop_reads", |name, _, device| {
+        each_device(Label::HeldLoopReads, |name, _, device| {
             let looped = device.core().feedback_loop;
             println!("{name}: feedback loop {looped}");
             let _grants = [
@@ -199,7 +200,7 @@ mod on_device {
         let mut held = RenderPipelineDescriptor::new(function("rd_entry_vertex"));
         held.fragment = Some(function("rd_entry_fragment"));
         held.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("held_read_walks", |name, _, device| {
+        each_device(Label::HeldReadWalks, |name, _, device| {
             let _grants = [
                 (IndexClass::Texture, TEXTURE, 1),
                 (IndexClass::Sampler, SAMPLER, 1),

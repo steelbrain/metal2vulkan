@@ -17,6 +17,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
         PrecisionNote, StageSource,
@@ -60,7 +61,7 @@ mod on_device {
                 Some(h::quads_once),
             ),
         ];
-        each_device("half_simd_reductions", |name, _, device| {
+        each_device(Label::HalfSimdReductions, |name, _, device| {
             let kernel = device.core().translator.profile().subgroups().kernel;
             for (entry, n, words, want, once) in cases {
                 let function = library.function(entry).expect("the kernel");

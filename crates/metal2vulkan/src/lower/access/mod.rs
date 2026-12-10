@@ -61,9 +61,11 @@
 //!
 //! **Dynamic roots** ([`dynamic`]): pointers loaded from memory (buffers and pointer cells that do
 //! not forward) or made from integers, pointers whose address escapes, and every pointer sharing a
-//! root component with them, are wide fat pointers `u64vec2(root, offset)` resolved through the
-//! root table's resident set and accessed by device address, contained, with root-0 accesses
-//! counted under isolation; a stored or converted pointer is its guest address.
+//! root component with them, are wide pointers: the `u64` device address of the byte each names,
+//! which is also its Metal address. An access through one is at that address as given, with no
+//! root table, search, bounds check or count, apart from the null floor (an access under 64 KiB
+//! loads the zero range and stores nothing) and a speculative load, which is its slot's access;
+//! a stored or converted pointer is its Metal address.
 //!
 //! **Handles** ([`handle`]): texture and sampler values with static candidates are `u32` handle
 //! indices (`memory::handles`); a `select`, `phi`, `freeze`, or cast of them is integer arithmetic,
@@ -1395,6 +1397,21 @@ fn address_alignment(cx: &SelectCx<'_>, plan: &SlotPlan) -> Option<u32> {
 /// reached through no other argument: every buffer argument of the AIR it emits carries it.
 const BUFFER_NO_ALIAS: &[u8] = b"air-buffer-no-alias";
 
+/// Whether parameter `param` of `e`'s function carries [`BUFFER_NO_ALIAS`]: the memory of the
+/// buffer argument it is is reached through no other argument.
+pub(super) fn unaliased(e: &crate::air::Entry, param: u32) -> bool {
+    let module = &e.module;
+    module
+        .func(e.func)
+        .and_then(|f| f.params.get(param as usize))
+        .is_some_and(|p| {
+            p.attrs
+                .strings
+                .iter()
+                .any(|&(key, _)| module.symbols().get(key) == Some(BUFFER_NO_ALIAS))
+        })
+}
+
 /// The memory-plan slots whose memory nothing in the module writes, among those read through a
 /// storage view (`lowering`) or, under the identity domains, through their device address: a
 /// plain buffer argument the AIR declares unaliased ([`BUFFER_NO_ALIAS`]) that no store or atomic
@@ -1409,18 +1426,10 @@ fn unwritten_slots(
     lowering: &[Option<SlotLowering>],
     sources: &[SlotRef],
 ) -> BTreeSet<usize> {
-    let module = &cx.entry.module;
-    let Some(func) = module.func(cx.entry.func) else {
+    if cx.entry.module.func(cx.entry.func).is_none() {
         return BTreeSet::new();
-    };
-    let unaliased = |param: u32| {
-        func.params.get(param as usize).is_some_and(|p| {
-            p.attrs
-                .strings
-                .iter()
-                .any(|&(key, _)| module.symbols().get(key) == Some(BUFFER_NO_ALIAS))
-        })
-    };
+    }
+    let unaliased = |param: u32| unaliased(cx.entry, param);
     cx.memory
         .slots
         .iter()

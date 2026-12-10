@@ -11,6 +11,7 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::Buffers;
+    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, IndexClass, Library,
         PixelFormat, Resource, ResourceUsage, StageSource, StorageMode, TextureDescriptor,
@@ -107,7 +108,7 @@ declare i32 @air.get_array_size_texture_cube_array(ptr addrspace(1))
                 2,
             ),
         ];
-        each_device("query_only_textures", |name, _, device| {
+        each_device(Label::QueryOnlyTextures, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, FIRST, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut buffers = Buffers::new(&device);

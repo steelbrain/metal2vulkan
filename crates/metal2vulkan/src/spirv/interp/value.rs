@@ -6,7 +6,7 @@ use crate::pipeline::sym::SpecKey;
 use crate::spirv::ids::{ConstId, TypeId, Value};
 use crate::spirv::ir::{ConstKind, Constant, StorageClass, Type, TypedModule};
 
-use super::{malformed, IResult, InterpError, Unmodelled};
+use super::{malformed, IResult, InterpError, TrapKind, Unmodelled};
 
 /// A runtime value. Scalars hold their bits zero-extended from their width (`bool` is 0 or 1);
 /// vectors, matrices (by column), arrays, and structs hold their parts.
@@ -15,12 +15,22 @@ pub(super) enum Val {
     S(u64),
     C(Box<[Val]>),
     P(Ptr),
+    /// A scalar (or a vector's component) SPIR-V calls poison (section 2.2.6, "Poison"): only an
+    /// instruction whose text says it makes one does (`group`'s `FMin` and `FMax` reductions of
+    /// NaN values alone). It moves as a value moves, through a phi, a composite's construction,
+    /// extraction, insertion or shuffle, a call's arguments and its return, and an `OpSelect`,
+    /// whose object it is (an unselected one is dropped, a selected one is the result); any other
+    /// use reads it ([`Val::s`], [`Val::comps`], [`Val::parts`], [`Val::ptr`]: arithmetic, a
+    /// comparison, a conversion, a store, a branch, an index, a pointer) and traps
+    /// [`TrapKind::Poison`].
+    Poison,
 }
 
 impl Val {
     pub(super) fn s(&self) -> IResult<u64> {
         match self {
             Val::S(x) => Ok(*x),
+            Val::Poison => Err(TrapKind::Poison.err()),
             _ => Err(malformed("expected a scalar value")),
         }
     }
@@ -28,6 +38,7 @@ impl Val {
     pub(super) fn parts(&self) -> IResult<&[Val]> {
         match self {
             Val::C(p) => Ok(p),
+            Val::Poison => Err(TrapKind::Poison.err()),
             _ => Err(malformed("expected a composite value")),
         }
     }
@@ -35,6 +46,7 @@ impl Val {
     pub(super) fn ptr(&self) -> IResult<Ptr> {
         match self {
             Val::P(p) => Ok(*p),
+            Val::Poison => Err(TrapKind::Poison.err()),
             _ => Err(malformed("expected a pointer value")),
         }
     }
@@ -44,6 +56,17 @@ impl Val {
         match self {
             Val::S(x) => Ok(vec![*x]),
             Val::C(p) => p.iter().map(Val::s).collect(),
+            Val::Poison => Err(TrapKind::Poison.err()),
+            Val::P(_) => Err(malformed("expected a numeric value")),
+        }
+    }
+
+    /// The components of a scalar (itself) or a vector, as values, so a poison component moves
+    /// without being read.
+    pub(super) fn lanes(&self) -> IResult<Vec<Val>> {
+        match self {
+            Val::S(_) | Val::Poison => Ok(vec![self.clone()]),
+            Val::C(p) => Ok(p.to_vec()),
             Val::P(_) => Err(malformed("expected a numeric value")),
         }
     }

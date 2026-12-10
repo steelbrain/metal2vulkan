@@ -636,6 +636,7 @@ mod on_device {
     #[test]
     fn every_device_reads_replace_region_bytes_in_place_once() {
         use crate::tests::command::on_device::each_device;
+        use crate::tests::labels::Label;
         use crate::HostBytes;
         use std::alloc::Layout;
         // Five texels of four bytes in each of three rows, the rows 32 bytes apart.
@@ -643,7 +644,7 @@ mod on_device {
         const USED: usize = 20;
         const ROWS: usize = 3;
         const LEN: usize = (ROWS - 1) * ROW + USED;
-        each_device("host_bytes", |name, _, device| {
+        each_device(Label::HostBytes, |name, _, device| {
             let mut d = descriptor(TextureType::Type2D, PixelFormat::RGBA8Unorm, [8, 4, 1]);
             d.storage_mode = StorageMode::Shared;
             // No shader usage, and no index of its own (a colour render target takes one at
@@ -696,7 +697,8 @@ mod on_device {
     /// wrote and gave back: a mipmapped colour texture, an array, a 3D texture, a depth texture
     /// and a block-compressed one where the device makes it, each new texture Shared and Private.
     /// The written texture reads its bytes back first, in every subresource, and the new one
-    /// takes its place; the device counts one clear for each new texture, of its image's bytes.
+    /// takes its memory, the place's block given back to the pool and taken again with the idle
+    /// clock held; the device counts one clear for each new texture, of its image's bytes.
     /// The device's first texture reads zero too, by one clear of the runtime's, on every device:
     /// no device enables `VK_EXT_zero_initialize_device_memory`.
     #[test]
@@ -714,6 +716,8 @@ mod on_device {
             let device = Device::new(&physical, DeviceOptions::default())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let counters = device.counters();
+            // The given-back block stays in the pool: no idle free while the clock is held.
+            let _clock = device.core().pool.hold_idle_clock();
             let _grant = device
                 .grant_indices(IndexClass::Texture, 4096, 2)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -917,7 +921,7 @@ mod on_device {
                     for image in images(&old) {
                         assert!(image.iter().all(|&byte| byte == OLD), "{name}: {format:?}");
                     }
-                    let place = old.place();
+                    let place = old.placed_memory();
                     drop(old);
                     within("the written texture's place freed", || {
                         counters.gauges().textures == textures
@@ -927,9 +931,9 @@ mod on_device {
                     let new = (device.new_texture(&d, Some(4097)))
                         .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
                     assert_eq!(
-                        new.place(),
+                        new.placed_memory(),
                         place,
-                        "{name}: {format:?} {storage:?}: its place"
+                        "{name}: {format:?} {storage:?}: its memory"
                     );
                     for (at, image) in images(&new).iter().enumerate() {
                         assert!(
@@ -963,9 +967,10 @@ mod on_device {
 
     /// An upload that zeroes two new textures by their clears records one barrier after the
     /// clears, whatever it zeroes (`Metrics::texture_clear_barriers`, also counted in
-    /// `barriers`). Two textures made in the places two written ones gave back once their
-    /// upload completed, which every device clears, are moved home in the upload of the one
-    /// submission after them: it counts two clears and one such barrier, and both read zero.
+    /// `barriers`). Two textures made in the memory two written ones gave back once their
+    /// upload completed (the idle clock held, so it stays in the pool), which every device
+    /// clears, are moved home in the upload of the one submission after them: it counts two
+    /// clears and one such barrier, and both read zero.
     #[test]
     fn every_device_counts_one_zeroing_barrier_for_an_upload_that_clears_two_textures() {
         use crate::tests::command::on_device::{finished, within};
@@ -982,6 +987,8 @@ mod on_device {
             let device = Device::new(&physical, DeviceOptions::default())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let counters = device.counters();
+            // The given-back block stays in the pool: no idle free while the clock is held.
+            let _clock = device.core().pool.hold_idle_clock();
             let _grant = device
                 .grant_indices(IndexClass::Texture, 4096, 2)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1043,7 +1050,7 @@ mod on_device {
                     texture
                 })
                 .collect();
-            let places: Vec<_> = written.iter().map(TextureObject::place).collect();
+            let places: Vec<_> = written.iter().map(TextureObject::placed_memory).collect();
             // The upload of the writes holds the textures until a submission carries it and
             // completes: the blit that reads them back.
             assert!(
@@ -1063,8 +1070,8 @@ mod on_device {
                 .collect();
             for texture in &new {
                 assert!(
-                    places.contains(&texture.place()),
-                    "{name}: a new texture in a place a written one gave back"
+                    places.contains(&texture.placed_memory()),
+                    "{name}: a new texture in the memory a written one gave back"
                 );
             }
             assert!(

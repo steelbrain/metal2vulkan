@@ -32,6 +32,7 @@ use crate::tests::command::on_device::{each_device, finished};
 use crate::tests::draw::on_device::{
     descriptor, examples, floats, library, state, vertices, Buffers, GREEN,
 };
+use crate::tests::labels::Label;
 use crate::tests::layouts::{rendered, Recording};
 use crate::texture::TextureObject;
 use crate::{
@@ -545,7 +546,7 @@ fn every_device_renders_into_one_depth_plane_of_a_3d_texture_and_keeps_the_other
         return;
     };
     let _recording = Recording::start();
-    each_device("depth_planes", |name, _, device| {
+    each_device(Label::DepthPlanes, |name, _, device| {
         let at = IndexClass::Sampler.range().start;
         let _samplers = (device.grant_indices(IndexClass::Sampler, at, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));

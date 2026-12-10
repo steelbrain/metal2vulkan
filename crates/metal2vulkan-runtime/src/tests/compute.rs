@@ -7,7 +7,8 @@
 //! counts reach the device's counters only at their encoder's end, on a GPU the lock budget of
 //! dispatches (`crate::tests::locks`), a dispatch's instructions unchanged under a stage-in region
 //! its kernel does not read, a dispatch of four textures and eight buffers within its instruction
-//! budget and, past a dispatch of one buffer, within its buffer form's bar, and Metal's refusals.
+//! budget and, past a dispatch of one buffer, within its buffer form's bar, a dispatch with its own
+//! `set_bytes` before it within the address form's instruction budget, and Metal's refusals.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -15,6 +16,7 @@ pub(crate) mod on_device {
     use crate::pipeline::{Constant, Field, FieldValue, Interface, Memory, OwnMemory, Place};
     use crate::tests::command::on_device::{each_device, finished, shared_event, Arena, PATIENCE};
     use crate::tests::kernels;
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, CommandBuffer, ComputeCommandEncoder, ComputePipelineState, Device, DispatchType,
         Error, Gap, HeapRange, Limit, LoadAction, MemoryClass, PixelFormat, Refusal, RefusalBasis,
@@ -56,6 +58,7 @@ pub(crate) mod on_device {
             planes: false,
             writes_unbound: false,
             unbound_storage: false,
+            reaches_unbound: false,
             has_effects: true,
             push_len,
             block_len: 0,
@@ -207,7 +210,7 @@ pub(crate) mod on_device {
     /// A dispatch reads bound buffers and `set_bytes` data by address and writes a bound buffer.
     #[test]
     fn every_device_dispatches_over_bound_buffers_and_set_bytes() {
-        each_device("compute_bound", |name, _, device| {
+        each_device(Label::ComputeBound, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, o) = (arena.buffer(), arena.buffer());
             write_words(&a, |index| index);
@@ -238,16 +241,15 @@ pub(crate) mod on_device {
     /// (`add`) retires on the encoding thread, with no region set, with `set_stage_in_region`
     /// called before each, and the setter's own, called as often with no dispatch between: the
     /// second less the third is the first, within 2% and 16 instructions, so such a kernel pays
-    /// nothing for a region it does not read. Printed per dispatch where the kernel offers the
-    /// counter (Linux).
+    /// nothing for a region it does not read. Printed per dispatch, and held, in an optimised
+    /// build where the kernel offers the counter (Linux; `crate::tests::budget`).
     #[test]
     fn every_device_counts_no_instructions_for_a_stage_in_region_a_kernel_does_not_read() {
         use crate::Region;
-        use metal2vulkan_devtools::instructions::InstructionCounter;
         const DISPATCHES: u32 = 512;
-        each_device("compute_stage_in_instructions", |name, _, device| {
-            let Ok(mut counter) = InstructionCounter::new() else {
-                println!("{name}: no instruction counter here");
+        let test = Label::ComputeStageInInstructions;
+        each_device(test, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
             let mut arena = Arena::new(&device);
@@ -297,6 +299,7 @@ pub(crate) mod on_device {
                 "{name}: user-space instructions a dispatch: {plain} with no stage-in region, \
                  {with_region} with one set before each, of which the setter alone {setter}"
             );
+            crate::tests::budget::measured(test.name(), name);
             let paid = with_region.saturating_sub(setter);
             assert!(
                 paid.abs_diff(plain) <= (plain / 50).max(16),
@@ -374,28 +377,27 @@ pub(crate) mod on_device {
 
     /// The most user-space instructions a dispatch of [`slots_kernel`]'s four textures and eight
     /// buffers may retire on the encoding thread, its slots set once before the dispatches, on a
-    /// device opened without the validation layer, its count the runtime's and the driver's:
-    /// lavapipe's 73 450 (Mesa 26.2.6) plus a tenth (`copy_over`'s bound of a draw past kept
-    /// textures). In the test build lavapipe measures 73 445 on Mesa 26.2.6 and 73 625 on Mesa
-    /// 26.2.4, and the cards fewer: an RTX 5080 Laptop GPU 59 244, an RTX 2080 58 374, an Iris Xe
-    /// 57 456 and an RX 7900 XTX 56 457. It is the bar on the work every dispatch pays whatever
-    /// its slots, which the difference the next two hold cancels.
-    const DISPATCH_INSTRUCTIONS: u64 = 80_795;
+    /// device opened without the validation layer, its count the runtime's and the driver's, in an
+    /// optimised build: the most measured, an RTX 5080 Laptop GPU's 6 197 (NVIDIA 615.71.09), plus
+    /// a tenth (`copy_over`'s bound of a draw past kept textures). The rest measured fewer: an RTX
+    /// 3090 6 156 and an RTX 2080 at most 5 721 (NVIDIA 620.70.06), an Iris Xe 4 404 (ANV on Mesa
+    /// 26.2.6), a Radeon 780M, an RX 7900 XTX and an RX 550 3 625 each (RADV on Mesa 26.2.6) and
+    /// lavapipe 3 155 (Mesa 26.2.4). It is the bar on the work every dispatch pays whatever its
+    /// slots, which the difference the next two hold cancels.
+    const DISPATCH_INSTRUCTIONS: u64 = 6_816;
 
     /// The most user-space instructions a dispatch of four textures and eight buffers may retire
     /// past a dispatch of one buffer, each with its slots set once, on a device that binds a
-    /// kernel's buffers (`DeviceProfile::binds_kernel_buffers`): the most measured in the test
-    /// build, the RTX 2080's 28 299 (58 374 less 30 075, NVIDIA 620.70.06), plus a tenth. The rest
-    /// of the form measured less: an RTX 5080 Laptop GPU 28 289 (59 244 less 30 955, NVIDIA
-    /// 615.71.09), an RX 7900 XTX 28 008 (56 457 less 28 449, RADV on Mesa 26.2.6) and an Iris Xe
-    /// 28 001 (57 456 less 29 455, ANV on Mesa 26.2.6).
-    const BOUND_SLOTS_INSTRUCTIONS: u64 = 31_128;
+    /// kernel's buffers (`DeviceProfile::binds_kernel_buffers`), in an optimised build: the most
+    /// measured, an RTX 2080's 1 843 (5 721 less 3 878, NVIDIA 620.70.06), plus a tenth. The rest
+    /// of the form measured less: the RTX 5080 Laptop GPU 1 775 (6 197 less 4 422), an RTX 3090
+    /// 1 763 (6 156 less 4 393), an Iris Xe 1 565 (4 403 less 2 838), and a Radeon 780M, an RX
+    /// 7900 XTX and an RX 550 1 543 each (3 625 less 2 082).
+    const BOUND_SLOTS_INSTRUCTIONS: u64 = 2_027;
 
-    /// The same on a device that reaches a kernel's buffers at their addresses: the most measured
-    /// in the test build, lavapipe's 44 171 on Mesa 26.2.6 (73 445 less 29 274), plus a tenth.
-    /// Lavapipe on Mesa 26.2.4 measures 44 107 (73 625 less 29 518), each the same at 256-bit and
-    /// 128-bit vectors.
-    const ADDRESS_SLOTS_INSTRUCTIONS: u64 = 48_588;
+    /// The same on a device that reaches a kernel's buffers at their addresses, in an optimised
+    /// build: lavapipe's 1 423 on Mesa 26.2.4 (3 155 less 1 732), plus a tenth.
+    const ADDRESS_SLOTS_INSTRUCTIONS: u64 = 1_565;
 
     /// The user-space instructions a dispatch retires on the encoding thread, 512 dispatches in
     /// one encoder after its slots are set once, of a kernel of four textures and eight buffers and
@@ -408,12 +410,14 @@ pub(crate) mod on_device {
     /// every dispatch for each slot shows in the difference, which the driver's cost of a dispatch
     /// of any slots leaves out. The one-buffer kernel takes none of the four textures, so the
     /// difference holds the textures' work too, which a reference of the same four would cancel.
-    /// Printed per dispatch, and held, where the kernel offers the counter (Linux).
+    /// Printed per dispatch, and held, in an optimised build where the kernel offers the counter
+    /// (Linux; `crate::tests::budget`).
     ///
-    /// The three bars are counts of the test build, at opt-level 0 on the dated nightly
-    /// `rust-toolchain.toml` pins, so they guard growth in the work's structure, not the product's
-    /// cost: a release build of the same test on lavapipe (Mesa 26.2.4) retires 3 126 for the
-    /// twelve slots and 1 703 for the one buffer, 1 423 past it (about 129 a slot). A toolchain
+    /// The three bars are counts of an optimised build on the dated nightly
+    /// `rust-toolchain.toml` pins. Lavapipe, RADV and ANV measured the same in every run, within
+    /// two instructions, and lavapipe the same in two fresh builds whose locks held serde 1.0.229
+    /// and 1.0.230. NVIDIA's drivers did too but for an RTX 2080, which read either 5 555 to
+    /// 5 558 and 1 762 to 1 765, or 5 720 to 5 721 and 1 843, from one run to another. A toolchain
     /// bump measures the bars again, on lavapipe and on a card of the bound form, in the commit
     /// that moves the pin.
     #[test]
@@ -422,7 +426,6 @@ pub(crate) mod on_device {
             ComputePipelineDescriptor, FunctionDescriptor, IndexClass, Library, StageSource,
             Texture,
         };
-        use metal2vulkan_devtools::instructions::InstructionCounter;
         use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
         const DISPATCHES: u32 = 512;
         // Four textures and eight buffers, then one buffer.
@@ -441,11 +444,10 @@ pub(crate) mod on_device {
                 Err(error) => panic!("{textures} textures and {buffers} buffers: {error:?}"),
             }
         }
-        let test = "compute_twelve_slots_instructions";
-        let instance = crate::tests::validation::unlayered(test);
+        let test = Label::ComputeTwelveSlotsInstructions;
+        let instance = crate::tests::validation::unlayered(test.name());
         crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
-            let Ok(mut counter) = InstructionCounter::new() else {
-                println!("{name}: no instruction counter here");
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 4))
@@ -511,6 +513,7 @@ pub(crate) mod on_device {
                  textures and eight buffers (the budget {DISPATCH_INSTRUCTIONS}), {one} of one \
                  buffer, {more} more for the eleven slots in the {form} form (the bar {bar})"
             );
+            crate::tests::budget::measured(test.name(), name);
             assert!(
                 more <= bar,
                 "{name}: a dispatch of twelve slots {more} instructions past one of one buffer, \
@@ -522,6 +525,141 @@ pub(crate) mod on_device {
             );
             drop((queue, textures, buffers));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A kernel written for this test, as AIR text (no MSL source), the compute harness's
+    /// `lcg_step`: `words[index] = words[index] * 1664525 + increment`, `words` a device buffer at
+    /// slot 0 and `increment` a constant-space `uint` at slot 1.
+    const LCG_STEP: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+define void @lcg_step(ptr addrspace(1) noundef "air-buffer-no-alias" %words, ptr addrspace(2) noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %increment, i32 noundef %index) {
+entry:
+  %w = zext i32 %index to i64
+  %p = getelementptr inbounds i32, ptr addrspace(1) %words, i64 %w
+  %v = load i32, ptr addrspace(1) %p, align 4
+  %m = mul i32 %v, 1664525
+  %i = load i32, ptr addrspace(2) %increment, align 4
+  %s = add i32 %m, %i
+  store i32 %s, ptr addrspace(1) %p, align 4
+  ret void
+}
+
+!air.kernel = !{!0}
+!air.version = !{!1}
+!air.language_version = !{!2}
+!0 = !{ptr @lcg_step, !3, !4}
+!1 = !{i32 2, i32 8, i32 0}
+!2 = !{!"Metal", i32 4, i32 0, i32 0}
+!3 = !{}
+!4 = !{!5, !6, !7}
+!5 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"words"}
+!6 = !{i32 1, !"air.buffer", !"air.buffer_size", i32 4, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"increment"}
+!7 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"index"}
+"#;
+
+    /// The most user-space instructions a dispatch of [`LCG_STEP`] with its own `set_bytes` of
+    /// the four-byte increment before it may retire on the encoding thread, the call's and the
+    /// dispatch's together, on a device that reaches a kernel's buffers at their addresses, opened
+    /// without the validation layer, in an optimised build: lavapipe's 2 523 on Mesa 26.2.4,
+    /// measured at the runtime of d899f5bd24, plus a tenth. The cards measured each bind a
+    /// kernel's buffers, the form [`BOUND_SET_BYTES_INSTRUCTIONS`] holds.
+    const ADDRESS_SET_BYTES_INSTRUCTIONS: u64 = 2_775;
+
+    /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`):
+    /// the most measured, an Iris Xe's 14 955 (ANV on Mesa 26.2.6, Linux), measured at the runtime
+    /// of 3312511ae1, plus a tenth, rounded up. The rest measured fewer at that runtime: an RTX
+    /// 3090 13 653 and an RTX 2080 11 673 (NVIDIA 620.70.06), an RTX 5080 Laptop GPU 13 570
+    /// (NVIDIA 615.71.09), and an RX 550 4 363, a Radeon 780M 4 249 and an RX 7900 XTX 4 245
+    /// (RADV on Mesa 26.2.6).
+    const BOUND_SET_BYTES_INSTRUCTIONS: u64 = 16_451;
+
+    /// The user-space instructions a dispatch retires on the encoding thread with its own
+    /// `set_bytes` before it, 512 such pairs in one serial encoder of one threadgroup of
+    /// [`LCG_STEP`] each, the increment a new four bytes at every pair, as the compute harness's
+    /// `dispatch_chain` records them: at most [`ADDRESS_SET_BYTES_INSTRUCTIONS`] on a device that
+    /// reaches a kernel's buffers at their addresses, and at most [`BOUND_SET_BYTES_INSTRUCTIONS`]
+    /// on a device that binds them. The words end as the 513 steps leave them.
+    /// Printed per dispatch, and held, in an optimised build where the kernel offers the counter
+    /// (Linux; `crate::tests::budget`).
+    #[test]
+    fn every_device_dispatches_after_its_own_set_bytes_within_the_instruction_budget() {
+        use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
+        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+        const DISPATCHES: u32 = 512;
+        let increment = |step: u32| 1_013_904_223u32.wrapping_add(step);
+        let library = match llvm_assemble_text(LCG_STEP) {
+            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("lcg_step: {error:?}"),
+        };
+        let test = Label::ComputeSetBytesInstructions;
+        let instance = crate::tests::validation::unlayered(test.name());
+        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            let mut arena = Arena::new(&device);
+            let words_buffer = arena.buffer();
+            write_words(&words_buffer, |index| index);
+            let function = library.function("lcg_step").expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            let state = device
+                .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer
+                .compute_command_encoder(DispatchType::Serial)
+                .expect("an encoder");
+            encoder.set_compute_pipeline_state(&state).expect("a state");
+            (encoder.set_buffer(Some(&words_buffer), 0, 0)).expect("a buffer");
+            let step = |encoder: &mut ComputeCommandEncoder, k: u32| {
+                (encoder.set_bytes(&increment(k).to_le_bytes(), 1))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (encoder.dispatch_threadgroups([1, 1, 1], [WORDS as u32, 1, 1]))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            // One pair first, so the counted ones find their facts made.
+            step(&mut encoder, 0);
+            let ((), counted) = (counter.measure(|| {
+                for k in 1..=DISPATCHES {
+                    step(&mut encoder, k);
+                }
+            }))
+            .expect("a count");
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let expected: Vec<u32> = (0..WORDS as u32)
+                .map(|word| {
+                    (0..=DISPATCHES).fold(word, |word, k| {
+                        word.wrapping_mul(1_664_525).wrapping_add(increment(k))
+                    })
+                })
+                .collect();
+            assert_eq!(words(&words_buffer), expected, "{name}");
+            let per_dispatch = counted / u64::from(DISPATCHES);
+            let (form, bar) = if device.translator().profile().binds_kernel_buffers() {
+                ("bound", BOUND_SET_BYTES_INSTRUCTIONS)
+            } else {
+                ("address", ADDRESS_SET_BYTES_INSTRUCTIONS)
+            };
+            println!(
+                "{name}: user-space instructions a dispatch with its own set_bytes before it: \
+                 {per_dispatch} in the {form} form (the bar {bar})"
+            );
+            crate::tests::budget::measured(test.name(), name);
+            assert!(
+                per_dispatch <= bar,
+                "{name}: a dispatch with its own set_bytes {per_dispatch} instructions, over the \
+                 {form} form's {bar}"
+            );
         });
     }
 
@@ -537,7 +675,7 @@ pub(crate) mod on_device {
     /// refused too (`PipelineInner::variant`).
     #[test]
     fn every_device_refuses_a_bound_address_off_its_alignment() {
-        each_device("compute_misaligned_address", |name, _, device| {
+        each_device(Label::ComputeMisalignedAddress, |name, _, device| {
             let mut arena = Arena::new(&device);
             let queue = device.new_command_queue(4).expect("a queue");
             let mut refusals = 0;
@@ -623,7 +761,7 @@ pub(crate) mod on_device {
     /// (`Metrics::segment_end_barriers`). The values show the order held.
     #[test]
     fn every_device_places_barriers_at_hazards_only() {
-        each_device("compute_barriers", |name, _, device| {
+        each_device(Label::ComputeBarriers, |name, _, device| {
             let mut arena = Arena::new(&device);
             let state = step(&device);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -743,7 +881,7 @@ pub(crate) mod on_device {
     /// go.
     #[test]
     fn every_device_orders_a_heap_s_resources_as_one() {
-        each_device("compute_heap_ids", |name, _, device| {
+        each_device(Label::ComputeHeapIds, |name, _, device| {
             let state = step(&device);
             let queue = device.new_command_queue(4).expect("a queue");
             let block = (device.take_block(MemoryClass::Shared, 8192)).expect("a Shared block");
@@ -840,7 +978,7 @@ pub(crate) mod on_device {
     /// another buffer. A barrier with several causes counts once.
     #[test]
     fn every_device_counts_each_dispatch_barrier_in_one_source() {
-        each_device("compute_barrier_sources", |name, _, device| {
+        each_device(Label::ComputeBarrierSources, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (add, step) = (add(&device), step(&device));
             let fields = vec![region(), address(0, Place::Push(32))];
@@ -963,7 +1101,7 @@ pub(crate) mod on_device {
     /// after another, so the values cannot show the order; the count by source does.
     #[test]
     fn every_device_records_an_unbound_write_s_barrier_after_it() {
-        each_device("compute_unbound_write", |name, _, device| {
+        each_device(Label::ComputeUnboundWrite, |name, _, device| {
             let mut arena = Arena::new(&device);
             let step = step(&device);
             let fields = vec![region(), address(0, Place::Push(32))];
@@ -1006,7 +1144,7 @@ pub(crate) mod on_device {
     /// the count by source does.
     #[test]
     fn every_device_orders_a_write_after_an_unbound_read() {
-        each_device("compute_unbound_read", |name, _, device| {
+        each_device(Label::ComputeUnboundRead, |name, _, device| {
             let mut arena = Arena::new(&device);
             let step = step(&device);
             let fields = vec![region(), address(0, Place::Push(32))];
@@ -1050,7 +1188,7 @@ pub(crate) mod on_device {
     /// barrier, and no dispatch barrier counts in any source.
     #[test]
     fn every_device_takes_no_barrier_for_a_read_only_dispatch_after_an_unbound_read() {
-        each_device("compute_unbound_read_then_read", |name, _, device| {
+        each_device(Label::ComputeUnboundReadThenRead, |name, _, device| {
             let mut arena = Arena::new(&device);
             let fields = || vec![region(), address(0, Place::Push(32))];
             let mut wild = interface(vec![(0, Access::ReadWrite)], fields(), 40);
@@ -1088,7 +1226,7 @@ pub(crate) mod on_device {
     /// the 1,999 pushes held.
     #[test]
     fn every_device_counts_an_encoders_dispatches_at_its_end() {
-        each_device("compute_counts", |name, _, device| {
+        each_device(Label::ComputeCounts, |name, _, device| {
             let mut arena = Arena::new(&device);
             let state = step(&device);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -1143,10 +1281,10 @@ pub(crate) mod on_device {
     #[cfg(m2v_gpu)]
     fn every_gpu_adds_no_locked_instruction_per_dispatch() {
         use crate::tests::locks::Locks;
-        let Some(locks) = Locks::open("compute_locks", "dispatch") else {
+        let Some(locks) = Locks::open(Label::ComputeLocks, "dispatch") else {
             return;
         };
-        locks.each_device("compute_locks", |name, _, device| {
+        locks.each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let state = step(&device);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -1173,7 +1311,7 @@ pub(crate) mod on_device {
     /// five more go in a block in the parameter ring.
     #[test]
     fn every_device_reads_parameters_past_the_push_window_from_the_ring() {
-        each_device("compute_ring", |name, _, device| {
+        each_device(Label::ComputeRing, |name, _, device| {
             let mut fields = vec![region()];
             for slot in 0..11 {
                 fields.push(address(slot, Place::Push(40 + 8 * slot)));
@@ -1223,7 +1361,7 @@ pub(crate) mod on_device {
     /// buffer still reads its writes.
     #[test]
     fn every_device_reaches_the_host_only_after_shared_writes_and_signals() {
-        each_device("compute_host_reach", |name, _, device| {
+        each_device(Label::ComputeHostReach, |name, _, device| {
             let mut arena = Arena::new(&device);
             let counters = device.counters();
             let (add, step) = (add(&device), step(&device));
@@ -1340,7 +1478,7 @@ pub(crate) mod on_device {
     /// grid from them.
     #[test]
     fn every_device_dispatches_indirectly() {
-        each_device("compute_indirect", |name, _, device| {
+        each_device(Label::ComputeIndirect, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b, o, arguments) = (
                 arena.buffer(),
@@ -1384,7 +1522,7 @@ pub(crate) mod on_device {
     /// starts at, are read where they lie.
     #[test]
     fn every_device_reads_indirect_arguments_only_at_a_multiple_of_4_of_their_block() {
-        each_device("compute_indirect_place", |name, _, device| {
+        each_device(Label::ComputeIndirectPlace, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b, o) = (arena.buffer(), arena.buffer(), arena.buffer());
             write_words(&a, |index| index);
@@ -1438,7 +1576,7 @@ pub(crate) mod on_device {
     /// offset whose end overflows. The arguments in the buffer's last 12 bytes, at 244, dispatch.
     #[test]
     fn every_device_refuses_an_indirect_dispatch_off_4_or_past_the_buffer_s_end() {
-        each_device("compute_indirect_offset", |name, _, device| {
+        each_device(Label::ComputeIndirectOffset, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b, o, arguments) = (
                 arena.buffer(),
@@ -1514,7 +1652,7 @@ pub(crate) mod on_device {
     /// a third with no buffer bound owes no bind, and each is counted.
     #[test]
     fn every_device_records_nothing_for_a_dispatch_of_a_kernel_without_effects() {
-        each_device("compute_without_effects", |name, _, device| {
+        each_device(Label::ComputeWithoutEffects, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (x, arguments) = (arena.buffer(), arena.buffer());
             write_words(&x, |index| index);
@@ -1558,7 +1696,7 @@ pub(crate) mod on_device {
     /// indirect dispatch, which conflicts with neither, reads them.
     #[test]
     fn every_device_orders_an_indirect_dispatch_after_the_write_of_its_arguments() {
-        each_device("compute_indirect_after_write", |name, _, device| {
+        each_device(Label::ComputeIndirectAfterWrite, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b, arguments, c, o) = (
                 arena.buffer(),
@@ -1625,7 +1763,7 @@ pub(crate) mod on_device {
     /// What Metal refuses in an encoder, and the limits the device sets.
     #[test]
     fn every_device_refuses_what_metal_refuses_in_an_encoder() {
-        each_device("compute_refusals", |name, _, device| {
+        each_device(Label::ComputeRefusals, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let state = add(&device);

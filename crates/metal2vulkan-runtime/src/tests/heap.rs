@@ -14,6 +14,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         DispatchType, Error, HeapRange, IndexClass, MemoryClass, PixelFormat, Refusal, Region,
@@ -36,7 +37,7 @@ mod on_device {
 
     #[test]
     fn every_device_places_heap_textures_at_the_consumer_s_offsets() {
-        each_device("heap", |name, _, device| {
+        each_device(Label::Heap, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
@@ -164,7 +165,7 @@ mod on_device {
     /// refusal is the indexed texture's: a placement off the image's alignment.
     #[test]
     fn every_device_places_a_texture_for_views_in_a_heap() {
-        each_device("heap_views", |name, _, device| {
+        each_device(Label::HeapViews, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
@@ -264,7 +265,7 @@ mod on_device {
 
     #[test]
     fn every_device_holds_a_used_heap_until_its_command_buffer_retires() {
-        each_device("use_heap", |name, _, device| {
+        each_device(Label::UseHeap, |name, _, device| {
             let block = (device.take_block(MemoryClass::Private, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let id = block.id;

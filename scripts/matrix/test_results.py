@@ -6,6 +6,7 @@ The job output below is nextest's own layout (0.9.140 and 0.9.151 print it alike
 the summary, then each test's captured output, indented, after a header naming the test.
 """
 
+import copy
 import subprocess
 import unittest
 from pathlib import Path
@@ -59,6 +60,47 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(suite["problems"], [])
         self.assertEqual(legs["1002:744c"]["device"]["driverInfo"], "Mesa 26.2.6")
 
+    def test_keep_passes_a_passing_test_s_records_alone_and_a_failing_test_s_output_whole(self):
+        # A passing test's other output lines, as nextest prints them under NEXTEST_OUT.
+        raw = NEXTEST.replace("  stdout ───\n    M2V-MATRIX metric compute/submissions 3\n",
+                              "  stdout ───\n    running 1 test\n    LOCKS a line of its own\n"
+                              "    M2V-MATRIX metric compute/submissions 3\n")
+        kept = subprocess.run(["awk", results.KEEP], input=raw, capture_output=True, text=True,
+                              check=True).stdout
+        self.assertNotIn("running 1 test", kept)
+        self.assertNotIn("LOCKS a line of its own", kept)
+        self.assertIn("    test tests::breaks ... FAILED\n", kept)
+        self.assertTrue(kept.startswith(raw[:raw.index("Summary")]), kept)
+        self.assertEqual(kept.count("M2V-MATRIX "), raw.count("M2V-MATRIX "))
+        before, after = results.parse_suite(raw.splitlines()), results.parse_suite(kept.splitlines())
+        for field in ("run", "passed", "failed", "records", "problems"):
+            self.assertEqual(after[field], before[field], field)
+
+    def test_keep_passes_a_passing_test_s_card_lines(self):
+        # A device test's line naming the form its device took (the exchange's QXCARD, the NaN
+        # test's NANCARD, NANEMU and NANQUAD) is that path's evidence on a card: kept where the test
+        # passes, and only a line that opens with the word.
+        lines = ("    QXCARD RTX binds true exchanges true ballots 1 shuffles 2 wide 2 words 8\n"
+                 "    NANCARD RTX tier Direct f32 ok f16 ok\n"
+                 "    NANEMU RTX f32 ok f16 skipped\n"
+                 "    NANQUAD RTX f32 ok f16 ok\n")
+        raw = NEXTEST.replace("  stdout ───\n    M2V-MATRIX metric compute/submissions 3\n",
+                              "  stdout ───\n    running 1 test\n" + lines
+                              + "    not a QXCARD line\n    M2V-MATRIX metric compute/submissions 3\n")
+        kept = subprocess.run(["awk", results.KEEP], input=raw, capture_output=True, text=True,
+                              check=True).stdout
+        for line in lines.splitlines(keepends=True):
+            self.assertIn(line, kept)
+        self.assertNotIn("not a QXCARD line", kept)
+        self.assertNotIn("running 1 test", kept)
+        self.assertEqual(results.parse_suite(kept.splitlines())["problems"], [])
+
+    def test_nextest_out_asks_for_every_test_s_output_after_the_summary_and_nothing_else(self):
+        # KEEP reads a passing test's records after the summary line: final output, of both kinds.
+        # The runs that take it name their own --no-fail-fast; nextest refuses an option given twice.
+        self.assertEqual(sorted(results.NEXTEST_OUT.split()),
+                         sorted(["--success-output", "final", "--failure-output", "final"]))
+
     def test_output_goes_to_the_leg_and_suite_it_came_in(self):
         text = job(("1002:744c", "rt", 0, "    M2V-MATRIX metric a/x 1"),
                    ("10de:1e87", "rt", 0, "    M2V-MATRIX metric a/x 2"))
@@ -86,6 +128,29 @@ class ParseTests(unittest.TestCase):
         ])
         self.assertEqual(len(suite["problems"]), 6, suite["problems"])
         self.assertEqual(suite["records"]["metric"], {"a/z": 1})
+
+    def test_a_line_that_opens_as_a_record_and_is_not_one_fails_its_leg(self):
+        # A label with a space in it splits the key, so the line has too many fields; a key with
+        # no `/` names no test. Neither is skipped.
+        lines = [
+            "    M2V-MATRIX gauge texture atomics/buffers@drop 0",
+            "    M2V-MATRIX metric texture_atomics 0",
+            "    M2V-MATRIX metric",
+            "    M2V-MATRIX gauge texture_atomics/buffers@drop 0",
+        ]
+        suite = results.parse_suite(lines)
+        self.assertEqual(suite["problems"], [
+            "record line 'M2V-MATRIX gauge texture atomics/buffers@drop 0': "
+            "not M2V-MATRIX <kind> <test>/<name> <value>",
+            "record metric texture_atomics: the key is not <test>/<name>",
+            "record line 'M2V-MATRIX metric': not M2V-MATRIX <kind> <test>/<name> <value>",
+        ])
+        self.assertEqual(suite["records"]["gauge"], {"texture_atomics/buffers@drop": 0})
+        leg = results.parse_job(job(("lavapipe", "rt", 0, "\n".join(lines))))["lavapipe"]
+        records, _ = results.leg_records(leg)
+        self.assertEqual(len(results.leg_problems(leg, records, None)), 3)
+        clean = results.parse_job(job(("lavapipe", "rt", 0, lines[-1])))["lavapipe"]
+        self.assertEqual(results.leg_problems(clean, results.leg_records(clean)[0], None), [])
 
 
 def leg_of(records, code=0):
@@ -136,9 +201,263 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.problems(recs(metric={key: 5, "a/passes": 2}), base),
                          [f"metric {key}: 4 -> 5"])
         self.assertEqual(self.problems(recs(metric={"a/passes": 2}), base),
-                         [f"metric {key}: 4 -> none: the play did not finish its range"])
+                         [f"metric {key}: 4 -> none: recorded at the base and not now (a play that did "
+                          "not finish its range, a row whose check failed)"])
         self.assertEqual(self.problems(recs(metric={key: 4}), base), [])
         self.assertEqual(self.problems(recs(metric={key: 9}), None), [])
+
+    def test_a_play_s_submissions_hold_a_band_of_its_base_either_way(self):
+        # Grouping command buffers into submissions waits on completions by design (the runtime's
+        # room), so two plays of one stream at one commit on one card differ by a few: 70,525 and
+        # 70,526 on the RTX 5080. A play's submissions fail only past 0.1% of the base's either
+        # way; its other judged totals stay equal.
+        key, barriers = "replay-rt/s/whole/submissions", "replay-rt/s/whole/barriers"
+        base = recs(metric={key: 70_525, barriers: 710_876})
+        for now in (70_525, 70_526, 70_525 - 70, 70_525 + 70):
+            self.assertEqual(self.problems(recs(metric={key: now, barriers: 710_876}), base), [], now)
+        for now in (70_525 + 71, 70_525 - 71):
+            self.assertEqual(self.problems(recs(metric={key: now, barriers: 710_876}), base),
+                             [f"metric {key}: 70525 -> {now} ({(now / 70_525 - 1) * 100:+.3f}%): past the "
+                              "0.1% band either way"], now)
+        self.assertEqual(self.problems(recs(metric={key: 70_525, barriers: 710_879}), base),
+                         [f"metric {barriers}: 710876 -> 710879"])
+        # Still a judged total: a play that lacks it fails.
+        self.assertEqual(self.problems(recs(metric={barriers: 710_876}), base),
+                         [f"metric {key}: 70525 -> none: recorded at the base and not now (a play that did "
+                          "not finish its range, a row whose check failed)"])
+        # A harness count named so is no play's.
+        self.assertEqual(self.problems(recs(metric={"a/submissions": 2}), recs(metric={"a/submissions": 1})),
+                         ["metric a/submissions: 1 -> 2"])
+
+    # A play's barriers in two parts: those recorded at the program's calls (encode_barriers) and the
+    # submit thread's (submit_barriers). One barrier can land in either by timing: the RTX 3090 read
+    # 510,600 and 10,004 on one stream at one round, 510,601 and 10,003 at the next, the sum
+    # 520,604 at both. And the submit thread's own count follows how its barriers group by
+    # submission: the RTX 5080 read submit_barriers 25,916, 25,917 and 25,909 on one stream at one
+    # commit, encode_barriers 684,962 at each. The sum is held within 0.01% of its base's, each part
+    # within the 0.1% band of its base's.
+    ENCODE, SUBMIT = "replay-rt/s/whole/encode_barriers", "replay-rt/s/whole/submit_barriers"
+    SUM = "replay-rt/s/whole/encode_barriers + submit_barriers"
+    # The RTX 5080's base: the sum 710,878, its band 71.
+    RTX_5080 = (684_962, 25_916)
+    # The Iris's sum, 313,181, its band 31.
+    IRIS = (300_000, 13_181)
+
+    def barrier_problems(self, encode, submit, base=(510_600, 10_004)):
+        return self.problems(recs(metric={self.ENCODE: encode, self.SUBMIT: submit}),
+                             recs(metric={self.ENCODE: base[0], self.SUBMIT: base[1]}))
+
+    def test_a_barrier_that_moves_between_a_play_s_two_parts_passes(self):
+        self.assertEqual(self.barrier_problems(510_601, 10_003), [])
+        self.assertEqual(self.barrier_problems(510_599, 10_005), [])
+        # Up to each part's band: 10 of the submit thread's 10,004.
+        self.assertEqual(self.barrier_problems(510_610, 9_994), [])
+
+    # The end of a sum's failure line: the submit thread's sites whose barriers group by
+    # submission, so a reader of the failed leg need not search for them.
+    SITES = ("; five submit-thread sites group their barriers by submission, which timing decides (submit.rs): "
+             "take_uploads' moves home, each submission's upload end, order_fills, the over copies' sides and the "
+             "hand-overs")
+
+    def sum_line(self, base, now, band):
+        """The failure line of a sum that moved from BASE's to NOW's parts, BAND barriers its band."""
+        was, total = sum(base), sum(now)
+        return (f"metric {self.SUM}: {was} -> {total} ({total - was:+d}, {(total / was - 1) * 100:+.3f}%; "
+                f"encode_barriers {base[0]} -> {now[0]}, submit_barriers {base[1]} -> {now[1]}): past the 0.01% "
+                f"band ({band}) either way{self.SITES}")
+
+    def test_a_play_s_barrier_sum_passes_within_a_hundredth_of_a_percent_of_its_base_s(self):
+        encode, submit = self.RTX_5080
+        # The RTX 5080's 25,909 beside its base's 25,916, and moves of up to 71 of 710,878 either way.
+        for now in ((encode, 25_909), (encode, submit + 7), (encode + 71, submit), (encode - 71, submit),
+                    (encode + 60, submit + 11), (encode - 60, submit - 11)):
+            self.assertEqual(self.barrier_problems(*now, base=self.RTX_5080), [], now)
+        # 31 of the Iris's 313,181.
+        for now in ((300_031, 13_181), (299_969, 13_181)):
+            self.assertEqual(self.barrier_problems(*now, base=self.IRIS), [], now)
+
+    def test_a_play_s_barrier_sum_past_its_band_fails_and_names_the_sites(self):
+        encode, submit = self.RTX_5080
+        # 72 of 710,878, either way, through either part.
+        for now in ((encode + 72, submit), (encode - 72, submit), (encode + 50, submit + 22),
+                    (encode - 50, submit - 22)):
+            self.assertEqual(self.barrier_problems(*now, base=self.RTX_5080),
+                             [self.sum_line(self.RTX_5080, now, 71)], now)
+        # 32 of the Iris's 313,181.
+        self.assertEqual(self.barrier_problems(300_032, 13_181, base=self.IRIS),
+                         [self.sum_line(self.IRIS, (300_032, 13_181), 31)])
+        # The Iris's move at one pin, 1,105 of 313,181 (0.35%), fails on the sum and on its part.
+        self.assertEqual(self.barrier_problems(301_105, 13_181, base=self.IRIS),
+                         [f"metric {self.ENCODE}: 300000 -> 301105 (+0.368%): past the 0.1% band either way",
+                          self.sum_line(self.IRIS, (301_105, 13_181), 31)])
+        # 0.35% of the RTX 5080's 710,878.
+        self.assertEqual(self.barrier_problems(encode + 2_488, submit, base=self.RTX_5080),
+                         [f"metric {self.ENCODE}: 684962 -> 687450 (+0.363%): past the 0.1% band either way",
+                          self.sum_line(self.RTX_5080, (encode + 2_488, submit), 71)])
+        # A sum below 10,000 has a band of 0: any barrier added or dropped fails it.
+        self.assertEqual(self.barrier_problems(4_001, 5_000, base=(4_000, 5_000)),
+                         [self.sum_line((4_000, 5_000), (4_001, 5_000), 0)])
+
+    def test_a_part_that_moves_past_the_band_fails_the_play_though_its_sum_holds(self):
+        # 11 of the submit thread's 10,004 is past its 0.1% band; 11 of the 510,600 is inside.
+        self.assertEqual(self.barrier_problems(510_611, 9_993),
+                         [f"metric {self.SUBMIT}: 10004 -> 9993 (-0.110%): past the 0.1% band either way"])
+        self.assertEqual(self.barrier_problems(511_200, 9_404),
+                         [f"metric {self.ENCODE}: 510600 -> 511200 (+0.118%): past the 0.1% band either way",
+                          f"metric {self.SUBMIT}: 10004 -> 9404 (-5.998%): past the 0.1% band either way"])
+
+    def test_a_base_without_submit_barriers_holds_encode_barriers_exact(self):
+        # A base stored before the submit thread's barriers were counted has no sum to judge: its
+        # encode_barriers are held exact, as every other judged total of a play is.
+        base = recs(metric={self.ENCODE: 510_600})
+        for submit in (10_003, 10_004):
+            self.assertEqual(self.problems(recs(metric={self.ENCODE: 510_601, self.SUBMIT: submit}), base),
+                             [f"metric {self.ENCODE}: 510600 -> 510601"], submit)
+        self.assertEqual(self.problems(recs(metric={self.ENCODE: 510_600, self.SUBMIT: 10_003}), base), [])
+        # A leg that lacks submit_barriers fails for it, and its encode_barriers are held exact.
+        both = recs(metric={self.ENCODE: 510_600, self.SUBMIT: 10_004})
+        self.assertEqual(self.problems(recs(metric={self.ENCODE: 510_601}), both),
+                         [f"metric {self.ENCODE}: 510600 -> 510601",
+                          f"metric {self.SUBMIT}: 10004 -> none: recorded at the base and not now (a play that "
+                          "did not finish its range, a row whose check failed)"])
+
+    def test_the_round_shows_a_play_s_barrier_sum_and_both_parts_beside_the_base_s(self):
+        now = {self.ENCODE: 510_601, self.SUBMIT: 10_003}
+        # The sum's delta from its base's, every time, in barriers and in percent, and its band.
+        self.assertEqual(results.play_band_lines(now, {self.ENCODE: 510_600, self.SUBMIT: 10_004}),
+                         [f"{self.SUM} 520604, base 520604 (+0, +0.000%), band 0.01% (52) either way; "
+                          "encode_barriers 510601, base 510600 (+0.000%); submit_barriers 10003, base 10004 "
+                          "(-0.010%); each part band 0.1% either way"])
+        encode, submit = self.RTX_5080
+        self.assertEqual(results.play_band_lines({self.ENCODE: encode, self.SUBMIT: 25_909},
+                                                 {self.ENCODE: encode, self.SUBMIT: submit}),
+                         [f"{self.SUM} 710871, base 710878 (-7, -0.001%), band 0.01% (71) either way; "
+                          "encode_barriers 684962, base 684962 (+0.000%); submit_barriers 25909, base 25916 "
+                          "(-0.027%); each part band 0.1% either way"])
+        self.assertEqual(results.play_band_lines(now, {self.ENCODE: 510_600}),
+                         [f"{self.SUM} 520604, no base of the sum; encode_barriers 510601, base 510600 (+0.000%), "
+                          "held exact; submit_barriers 10003, no base, band 0.1% either way"])
+        self.assertEqual(results.play_band_lines(now, {}),
+                         [f"{self.SUM} 520604, no base of the sum; encode_barriers 510601, no base, held exact; "
+                          "submit_barriers 10003, no base, band 0.1% either way"])
+        # A leg with one part alone shows a banded part as before, and an exact one not at all.
+        self.assertEqual(results.play_band_lines({self.SUBMIT: 10_003}, {self.SUBMIT: 10_004}),
+                         [f"{self.SUBMIT} 10003, base 10004 (-0.010%), band 0.1% either way"])
+        self.assertEqual(results.play_band_lines({self.ENCODE: 510_601}, {self.ENCODE: 510_600}), [])
+
+    def test_the_round_shows_each_banded_play_count_beside_its_base_s(self):
+        key = "replay-rt/s/whole/submissions"
+        self.assertEqual(results.play_band_lines({key: 70_526, "replay-rt/s/whole/passes": 9}, {key: 70_525}),
+                         [f"{key} 70526, base 70525 (+0.001%), band 0.1% either way"])
+        self.assertEqual(results.play_band_lines({key: 70_526}, {}),
+                         [f"{key} 70526, no base, band 0.1% either way"])
+        self.assertEqual(results.play_band_lines({}, {key: 70_525}), [])
+
+    def test_an_idle_row_s_counts_fail_on_any_change_and_where_the_leg_lacks_them(self):
+        # Their frees, a number each row makes, those passed over and those of the quiet second.
+        frees, quiet = "harness-new/idle_frees_under_commits/frees", "harness-new/idle_frees/quiet_frees"
+        base = recs(metric={frees: 2, quiet: 5})
+        self.assertEqual(self.problems(recs(metric={frees: 2, quiet: 5}), base), [])
+        self.assertEqual(self.problems(recs(metric={frees: 1, quiet: 5}), base), [f"metric {frees}: 2 -> 1"])
+        self.assertEqual(self.problems(recs(metric={frees: 2, quiet: 6}), base), [f"metric {quiet}: 5 -> 6"])
+        self.assertEqual(self.problems(recs(metric={frees: 2}), base), [
+            f"metric {quiet}: 5 -> none: recorded at the base and not now (a play that did not finish its "
+            "range, a row whose check failed)"])
+
+    def test_the_slow_reuse_row_s_counts_hold_their_values_on_every_card(self):
+        # Its long makes, one a length, no free and no make again after one: with or without a base.
+        makes, frees, remade = (f"harness-new/slow_reuse/{count}" for count in ("makes", "frees", "remade"))
+        held = recs(metric={makes: 3, frees: 0, remade: 0})
+        self.assertEqual(self.problems(held, None), [])
+        self.assertEqual(self.problems(held, held), [])
+        self.assertEqual(self.problems(recs(metric={makes: 6, frees: 3, remade: 3}), None),
+                         [f"metric {makes}: 6, held at 3 on every card",
+                          f"metric {frees}: 3, held at 0 on every card",
+                          f"metric {remade}: 3, held at 0 on every card"])
+        # Against a base that broke them too, each says so once; and a base's lower count is no bar.
+        self.assertEqual(self.problems(recs(metric={makes: 4, frees: 0, remade: 0}),
+                                       recs(metric={makes: 5, frees: 1, remade: 0})),
+                         [f"metric {makes}: 4, held at 3 on every card"])
+        # A leg whose base has them and that does not fails.
+        self.assertEqual(self.problems(recs(metric={makes: 3, frees: 0}), held), [
+            f"metric {remade}: 0 -> none: recorded at the base and not now (a play that did not finish its "
+            "range, a row whose check failed)"])
+
+    def test_a_set_s_first_use_count_fails_on_any_change_and_where_the_leg_lacks_it(self):
+        # How many first uses waited: 10 in each of the authored set's processes on all 8 cards in
+        # rounds ee1007a53b and d899f5bd24, so held equal to the base's either way.
+        for name in ("authored", "described"):
+            key = f"harness-new/{name}/first_use_waits"
+            base = recs(metric={key: 10, "a/passes": 2})
+            self.assertEqual(self.problems(recs(metric={key: 10, "a/passes": 2}), base), [])
+            self.assertEqual(self.problems(recs(metric={key: 9, "a/passes": 2}), base), [f"metric {key}: 10 -> 9"])
+            self.assertEqual(self.problems(recs(metric={key: 11, "a/passes": 2}), base),
+                             [f"metric {key}: 10 -> 11"])
+            self.assertEqual(self.problems(recs(metric={"a/passes": 2}), base), [
+                f"metric {key}: 10 -> none: recorded at the base and not now (a play that did not finish its "
+                "range, a row whose check failed)"])
+
+    def test_a_set_s_first_use_times_are_parked_and_retime_nothing(self):
+        # Ten cold driver compiles on the encoding thread: two processes of one commit on one card
+        # read 25,841 and 16,975 us (the Radeon 780M, round ee1007a53b), so the times are shown and
+        # judged by nothing; the count above is held exactly.
+        for name in ("authored", "described"):
+            total, longest = (f"harness-new/{name}/first_use_wait_{figure}" for figure in ("total", "longest"))
+            self.assertTrue(total.startswith(results.PARKED_RECORDS), total)
+            self.assertTrue(longest.startswith(results.PARKED_RECORDS), longest)
+            self.assertFalse(f"harness-new/{name}/first_use_waits".startswith(results.PARKED_RECORDS))
+            bases = {leg: {total: 16209.2, longest: 2165.1} for leg in "abcd"}
+            times = {leg: dict(bases[leg]) for leg in "abc"}
+            times["d"] = {total: 25840.8, longest: 2753.1}
+            failing, parked = results.time_outliers(times, bases)
+            self.assertEqual((failing, [len(lines) for lines in parked.values()]), ({}, [2]))
+            found = results.outlier_keys(times, bases)
+            self.assertEqual(results.outliers_to_retime(found), {})
+            self.assertEqual(results.alone_rows(found["d"]), [])
+
+    def test_a_parked_metric_is_compared_with_nothing(self):
+        # A second process's counts are recorded and judged by nothing, its return row's among them.
+        again, most = "harness-again-new/frame/passes_per_run", "harness-again-new/returns_to_fixed/most_bytes"
+        base = recs(metric={again: 4, most: 100})
+        self.assertEqual(self.problems(recs(metric={again: 9, most: 900}), base), [])
+
+    def test_a_row_s_own_quartiles_mean_and_mix_are_parked(self):
+        # Beside a row's own count, which the instructions gate holds, its runs' 25th and 75th
+        # percentiles, their mean and, where they took two levels, the runs on each side of the
+        # midpoint: recorded, judged by nothing.
+        own = [f"harness-{p}new/frame/own_per_run" for p in ("p25-", "p75-", "mean-")]
+        mix = ["harness-mix-new/frame/own_runs_below", "harness-mix-new/frame/own_runs_above"]
+        for key in own + mix:
+            self.assertTrue(key.startswith(results.PARKED_RECORDS), key)
+        self.assertEqual(self.problems(recs(metric={key: 11 for key in mix}), recs(metric={key: 9 for key in mix})), [])
+        self.assertFalse("harness-new/frame/own_per_run".startswith(results.PARKED_RECORDS))
+
+    def test_the_return_row_s_most_bytes_holds_its_bound_and_one_unit_of_its_base(self):
+        most, unit, bound = "harness-new/returns_to_fixed/most_bytes", 16 << 20, 535_625_728
+        self.assertEqual(self.problems(recs(metric={most: bound}), None), [])
+        self.assertEqual(self.problems(recs(metric={most: bound + 1}), None),
+                         [f"metric {most}: {bound + 1} past its bound {bound}"])
+        base = recs(metric={most: 484_507_648})
+        for now in (484_507_648, 484_507_648 + unit, 484_507_648 - unit):
+            self.assertEqual(self.problems(recs(metric={most: now}), base), [], now)
+        for now in (484_507_648 + unit + 1, 484_507_648 + 2 * unit, 484_507_648 - 2 * unit):
+            self.assertEqual(self.problems(recs(metric={most: now}), base),
+                             [f"metric {most}: 484507648 -> {now}: moved more than one 16 MiB unit"], now)
+        self.assertEqual(self.problems(recs(metric={most: bound + unit}), recs(metric={most: bound - unit})),
+                         [f"metric {most}: {bound + unit} past its bound {bound}",
+                          f"metric {most}: {bound - unit} -> {bound + unit}: moved more than one 16 MiB unit"])
+        # Its time stays recorded and unjudged.
+        self.assertTrue("harness-new/returns_to_fixed/took".startswith(results.PARKED_RECORDS))
+        self.assertFalse(most.startswith(results.PARKED_RECORDS))
+
+    def test_the_round_shows_each_card_s_most_bytes_beside_its_base_s(self):
+        most = "harness-new/returns_to_fixed/most_bytes"
+        self.assertEqual(results.most_bytes_line({most: 518_848_512}, {most: 502_071_296}, "a" * 40),
+                         "returns_to_fixed most_bytes 518848512, base 502071296 at aaaaaaaaaa (bound 535625728)")
+        self.assertEqual(results.most_bytes_line({most: 518_848_512}, {}, None),
+                         "returns_to_fixed most_bytes 518848512, no base (bound 535625728)")
+        self.assertEqual(results.most_bytes_line({}, {most: 1}, "a" * 40),
+                         "returns_to_fixed most_bytes: not recorded")
 
     def test_the_harness_s_instructions_are_not_compared_to_the_base(self):
         # The instructions gate judges them (harness_budget); a driver's threads swing the whole count.
@@ -172,6 +491,29 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.problems(recs(gauge=rose), None), [
             "gauge harness-new/creates/device/blocks: 1 live at device drop",
             "gauge harness-new/long_4cb/blocks: 8 at iteration 100, 9 at 200"])
+
+    def test_a_churn_row_s_busy_reads_are_held_as_its_quiet_reads_are(self):
+        # Its busy reads, past the idle events with no quiet wait: each gauge, the allocations in
+        # use and the ring's blocks among them, holds still, falling as well as rising; a pair is
+        # judged apart from the other.
+        row = "harness-new/churn_all_day"
+        held = {f"{row}/blocks@100": 7, f"{row}/blocks@200": 7,
+                f"{row}/allocations_in_use@busy1": 2, f"{row}/allocations_in_use@busy2": 2,
+                f"{row}/ring_blocks@busy1": 1, f"{row}/ring_blocks@busy2": 1}
+        self.assertEqual(self.problems(recs(gauge=held), None), [])
+        rose = dict(held, **{f"{row}/allocations_in_use@busy2": 3, f"{row}/ring_blocks@busy2": 2})
+        self.assertEqual(self.problems(recs(gauge=rose), None), [
+            f"gauge {row}/allocations_in_use: 2 at busy1, 3 at busy2",
+            f"gauge {row}/ring_blocks: 1 at busy1, 2 at busy2"])
+        fell = dict(held, **{f"{row}/allocations_in_use@busy2": 1})
+        self.assertEqual(self.problems(recs(gauge=fell), None), [
+            f"gauge {row}/allocations_in_use: 2 at busy1, 1 at busy2"])
+        # @busy1 is never compared with @200, nor @busy2 read alone.
+        self.assertEqual(self.problems(recs(gauge={f"{row}/blocks@200": 7,
+                                                   f"{row}/ring_blocks@busy1": 1,
+                                                   f"{row}/allocations_in_use@busy2": 5}),
+                                       None), [])
+        self.assertEqual(results.GAUGE_POINTS, ("100", "200", "busy1", "busy2", "drop"))
 
     def test_a_plays_excess_at_frames_100_and_200_is_held_flat_as_the_harness_s_gauges(self):
         play = {"replay-rt/s/textures_excess@100": 4, "replay-rt/s/textures_excess@200": 5,
@@ -212,17 +554,132 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(failing, {})
         self.assertEqual(list(parked), ["d"])
 
-    def test_a_warm_first_use_outlier_is_parked_and_a_cold_one_fails(self):
-        # The harness's second run on the cache its first wrote keeps its first-use records warm.
-        cold = "harness-new/authored/first_use_wait_total"
-        warm = "harness-new-warm/authored/first_use_wait_total"
-        bases = {leg: {cold: 5000, warm: 400} for leg in "abcd"}
-        times = {leg: {cold: 5000, warm: 400} for leg in "abc"}
-        times["d"] = {cold: 20000, warm: 4000}
+    def test_a_row_s_median_run_is_parked_and_its_time_still_judged(self):
+        # A row's median run beside its time: its outlier is named, its time's still fails, and
+        # the median retimes nothing.
+        row, median = "harness-new/frame", results.HARNESS_P50 + "new/frame"
+        bases = {leg: {row: 100.0, median: 110.0} for leg in "abcd"}
+        times = {leg: {row: 100.0, median: 110.0} for leg in "abc"}
+        times["d"] = {row: 100.0, median: 400.0}
+        failing, parked = results.time_outliers(times, bases)
+        self.assertEqual((failing, list(parked)), ({}, ["d"]))
+        self.assertEqual([median in line for line in parked["d"]], [True])
+        self.assertEqual(results.outliers_to_retime(results.outlier_keys(times, bases)), {})
+        times["d"] = {row: 150.0, median: 165.0}
+        failing, parked = results.time_outliers(times, bases)
+        self.assertEqual([row + ":" in line for line in failing["d"]], [True])
+        self.assertEqual([median in line for line in parked["d"]], [True])
+        # A second process's median takes a parked key of its own.
+        out = subprocess.run(["sed", results.AGAIN_KEEP], input=f"M2V-MATRIX time {median} 110.0\n",
+                             capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(out[2], "harness-again-p50-new/frame")
+        self.assertTrue(out[2].startswith(results.PARKED_RECORDS))
+
+    def test_a_row_whose_median_run_is_past_twice_its_time_took_two_levels(self):
+        times = {"harness-new/frame": 100.0, "harness-p50-new/frame": 201.0,
+                 "harness-new/alu": 100.0, "harness-p50-new/alu": 200.0,
+                 "harness-new/frame_from_idle": 50.0, "harness-p50-new/frame_from_idle": 120.0,
+                 "harness-new/bandwidth": 80.0,
+                 "harness-gpu-new/alu": 10.0, "harness-again-new/alu": 10.0,
+                 "harness-again-p50-new/alu": 900.0}
+        self.assertEqual(results.two_level_rows(times),
+                         [("frame", 100.0, 201.0), ("frame_from_idle", 50.0, 120.0)])
+        self.assertEqual(results.two_level_line(times),
+                         "two-level rows: 2: frame (steady 100.0 us, median 201.0 us); "
+                         "frame_from_idle (steady 50.0 us, median 120.0 us)")
+        self.assertEqual(results.two_level_line({"harness-new/alu": 100.0, "harness-p50-new/alu": 120.0}),
+                         "two-level rows: 0")
+
+    def test_a_second_process_s_outlier_is_parked_and_the_first_s_fails(self):
+        # The second harness process on the same card measures the spread between processes.
+        first = "harness-new/create_state/first"
+        again = results.HARNESS_AGAIN + "new/create_state/first"
+        bases = {leg: {first: 5000, again: 5000} for leg in "abcd"}
+        times = {leg: {first: 5000, again: 5000} for leg in "abc"}
+        times["d"] = {first: 20000, again: 20000}
         failing, parked = results.time_outliers(times, bases)
         self.assertEqual((list(failing), list(parked)), (["d"], ["d"]))
-        self.assertEqual([cold in line for line in failing["d"]], [True])
-        self.assertEqual([warm in line for line in parked["d"]], [True])
+        self.assertEqual([first in line for line in failing["d"]], [True])
+        self.assertEqual([again in line for line in parked["d"]], [True])
+        # A parked row's outlier retimes nothing.
+        found = results.outlier_keys({**times, "d": {again: 20000}}, bases)
+        self.assertEqual(results.outliers_to_retime(found), {})
+        self.assertEqual(results.alone_rows(found["d"]), [])
+
+    def test_two_queues_gaps_with_a_b_are_reported_and_fail_nothing(self):
+        # The two-queue row's gaps with a run of the other queue's in them take two levels: each
+        # half's percentiles of them, and both halves' counts of gaps with and without one, are
+        # recorded and reported, and their moves fail nothing and re-time nothing.
+        row = results.HARNESS_NEW + "two_queues/"
+        with_b = [f"{row}{half}a_gap_with_b_{figure}" for half in ("", "wait_") for figure in ("p50", "p90")]
+        counts = [f"{row}{half}a_gap_{kind}_count" for half in ("", "wait_") for kind in ("no_b", "with_b")]
+        for key in with_b + counts:
+            self.assertTrue(key.startswith(results.PARKED_RECORDS), key)
+        bases = {leg: {key: 160.0 for key in with_b} for leg in "abcd"}
+        times = {leg: dict(bases[leg]) for leg in "abc"}
+        times["d"] = {key: 360.0 for key in with_b}
+        failing, parked = results.time_outliers(times, bases)
+        self.assertEqual((failing, sorted(results.failing_time_keys(parked["d"]))), ({}, sorted(with_b)))
+        self.assertEqual(results.outliers_to_retime(results.outlier_keys(times, bases)), {})
+        self.assertEqual(self.problems(recs(metric={key: 40 for key in counts}), recs(metric={key: 9 for key in counts})),
+                         [])
+
+    def test_two_queues_gaps_without_a_b_fail_as_any_harness_row_s_time(self):
+        row = results.HARNESS_NEW + "two_queues/"
+        for key in (f"{row}a_gap_no_b_p50", f"{row}a_gap_no_b_p90", f"{row}wait_a_gap_no_b_p50",
+                    f"{row}wait_a_gap_no_b_p90"):
+            self.assertFalse(key.startswith(results.PARKED_RECORDS), key)
+            # The gaps with a B beside it move as far and are parked; this key alone fails, and is re-timed.
+            with_b = key.replace("no_b", "with_b")
+            bases = {leg: {key: 20.0, with_b: 160.0} for leg in "abcd"}
+            times = {leg: dict(bases[leg]) for leg in "abc"}
+            times["d"] = {key: 30.0, with_b: 240.0}
+            failing, parked = results.time_outliers(times, bases)
+            self.assertEqual(results.failing_time_keys(failing["d"]), [key])
+            self.assertEqual(results.failing_time_keys(parked["d"]), [with_b])
+            found = results.outlier_keys(times, bases)
+            self.assertEqual(results.alone_rows(results.outliers_to_retime(found)["d"]),
+                             [key[len(results.HARNESS_NEW):]])
+
+    def test_the_state_row_s_firsts_creation_and_commit_to_gpu_start_are_judged_apart(self):
+        row = results.HARNESS_NEW + "create_state/"
+        keys = [row + name for name in ("device_first", "device_first_call", "device_first_commit_to_gpu_start",
+                                        "first", "first_call", "first_commit_to_gpu_start")]
+        for key in keys:
+            self.assertFalse(key.startswith(results.PARKED_RECORDS), key)
+        bases = {leg: {key: 1000.0 for key in keys} for leg in "abcd"}
+        for moved in keys:
+            times = {leg: dict(bases[leg]) for leg in "abcd"}
+            times["d"][moved] = 2000.0
+            failing, parked = results.time_outliers(times, bases)
+            self.assertEqual((results.failing_time_keys(failing["d"]), parked), ([moved], {}), moved)
+
+    def test_a_retime_decides_its_rows_and_their_first_readings_stay_marked(self):
+        alu, bandwidth = (f"{results.HARNESS_NEW}{row}" for row in ("alu", "bandwidth"))
+        alone = f"{results.HARNESS_ALONE}alu/1/new"
+        times = {alu: 150.0, bandwidth: 100.0}
+        again = {alu: 101.0, bandwidth: 99.0, alone: 100.0}
+        folded = results.fold_retime(times, again, {alu: (1.5, 1.0, 4)})
+        self.assertEqual(folded, {alu: 101.0, bandwidth: 100.0, alone: 100.0,
+                                  results.FIRST_READING + "alu": 150.0})
+        self.assertEqual(times, {alu: 150.0, bandwidth: 100.0})
+        # The mark is parked and never judged on its own; it counts from the stored records.
+        self.assertTrue((results.FIRST_READING + "alu").startswith(results.PARKED_RECORDS))
+        bases = {leg: {alu: 100.0, bandwidth: 100.0} for leg in "abcd"}
+        legs = {leg: {alu: 100.0, bandwidth: 100.0, results.FIRST_READING + "alu": 900.0} for leg in "abc"}
+        legs["d"] = folded
+        self.assertEqual(results.outlier_keys(legs, bases), {})
+
+    def test_the_second_process_s_records_take_keys_of_their_own(self):
+        lines = ["M2V-MATRIX time harness-new/alu 9.5", "M2V-MATRIX time harness-gpu-new/alu 8.0",
+                 "M2V-MATRIX gauge harness-new/device/blocks@drop 0", "M2V-FAILED harness-new/alu"]
+        out = subprocess.run(["sed", results.AGAIN_KEEP], input="\n".join(lines) + "\n", capture_output=True,
+                             text=True, check=True).stdout.splitlines()
+        self.assertEqual(out, ["M2V-MATRIX time harness-again-new/alu 9.5",
+                               "M2V-MATRIX time harness-again-gpu-new/alu 8.0",
+                               "M2V-MATRIX gauge harness-again-new/device/blocks@drop 0",
+                               "M2V-FAILED harness-new/alu"])
+        self.assertTrue(all(line.split()[2].startswith(results.PARKED_RECORDS) for line in out[:3]))
 
     def test_a_harness_row_s_outlier_in_one_pass_fails_only_where_a_second_pass_agrees(self):
         alu, frame, bandwidth = (f"{results.HARNESS_NEW}{row}" for row in ("alu", "frame", "bandwidth"))
@@ -235,8 +692,10 @@ class RuleTests(unittest.TestCase):
         # Only a harness row's outlier is timed once more; another fails at once, as before.
         first = results.outliers_to_retime(found)
         self.assertEqual(first, {"d": found["d"]})
-        # The second pass: alu again, frame back with the others, bandwidth new.
-        times["d"].update({frame: 100, bandwidth: 150})
+        # The second pass: alu again, frame back with the others, bandwidth new; the re-time printed
+        # alu and frame, so their first readings stay marked (fold_retime).
+        times["d"].update({frame: 100, bandwidth: 150, results.FIRST_READING + "alu": 150,
+                           results.FIRST_READING + "frame": 150})
         failing, parked = results.time_outliers(times, bases, first)
         self.assertEqual(failing, {
             "c": ["time loop/gpu: 1.50x its base, against a median of 1.00x over 4 GPUs"],
@@ -252,6 +711,30 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(sorted(results.time_outliers(times, bases)[0]["d"]),
                          [f"time {key}: 1.50x its base, against a median of 1.00x over 4 GPUs" for key in (alu, bandwidth)])
 
+    def test_a_key_the_retime_did_not_print_is_not_re_timed_and_never_a_second_pass(self):
+        # The RX 7900 XTX, round d899f5bd24: the re-time printed no line for one of the leg's
+        # first-pass outliers, and its one reading was counted as both passes ("its lowest of 2
+        # processes ... samples 2753.1, 2753.1 us"). A key the re-time did not print, a harness
+        # row's or another, has its first pass alone, which decides it as one pass does.
+        printed, unprinted = (f"{results.HARNESS_NEW}{row}" for row in ("draw_2000", "create_private_16MiB/next_take"))
+        bases = {leg: {printed: 100.0, unprinted: 100.0, "loop/gpu": 100.0} for leg in "abcd"}
+        times = {leg: dict(bases[leg]) for leg in "abcd"}
+        times["d"].update({printed: 150.0, unprinted: 150.0, "loop/gpu": 150.0})
+        first = results.outliers_to_retime(results.outlier_keys(times, bases))
+        self.assertEqual(sorted(first["d"]), [unprinted, printed, "loop/gpu"])
+        times["d"] = results.fold_retime(times["d"], {printed: 151.0}, first["d"])
+        failing, parked = results.time_outliers(times, bases, first)
+        self.assertEqual(parked, {})
+        self.assertEqual(failing, {"d": [
+            f"time {unprinted}: 1.50x its base, against a median of 1.00x over 4 GPUs; not re-timed: the re-time "
+            "printed no reading of it, so this one pass decides it",
+            f"time {printed}: 1.51x its base, against a median of 1.00x over 4 GPUs, and 1.50x against 1.00x in the "
+            "first pass: both passes agree; its lowest of 2 processes, 150.0 us, over the base's lowest of 1, "
+            "100.0 us, is 1.50x (samples 150.0, 151.0 us): high in every process",
+            "time loop/gpu: 1.50x its base, against a median of 1.00x over 4 GPUs; not re-timed: the re-time printed "
+            "no reading of it, so this one pass decides it"]})
+        self.assertFalse(any("both passes agree" in line for line in failing["d"] if printed not in line))
+
     def test_a_harness_row_out_in_both_passes_is_judged_by_its_lowest_level(self):
         # An RTX 3090 on a 20 Gb/s Thunderbolt 3 link, round 6b535f55c9: about 37 or about 80 us a
         # process, two passes both high, the alone runs low.
@@ -265,7 +748,7 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(results.alone_rows(first["d"]), [row])
         # The alone runs' keys judge nothing on their own, whatever their spread across GPUs.
         times = {leg: {**values, **{name: 9.0 for name in alone}} for leg, values in times.items()}
-        times["d"].update({key: 81.2, alone[0]: 37.9, alone[1]: 80.6})
+        times["d"].update({key: 81.2, alone[0]: 37.9, alone[1]: 80.6, results.FIRST_READING + row: 81.4})
         failing, parked = results.time_outliers(times, bases, first)
         self.assertEqual(failing, {})
         self.assertEqual(parked, {"d": [
@@ -313,15 +796,249 @@ class RuleTests(unittest.TestCase):
     def test_a_changed_harness_leaves_its_own_counts_uncompared(self):
         base = recs(metric={"harness-new/authored/pipelines_created": 8, "rt/submissions": 3})
         now = recs(metric={"harness-new/authored/pipelines_created": 10, "rt/submissions": 4})
-        self.assertEqual(self.problems(now, results.base_records(base, True)),
+        self.assertEqual(self.problems(now, results.base_records(base, True, True)),
                          ["metric harness-new/authored/pipelines_created: 8 -> 10",
                           "metric rt/submissions: 3 -> 4"])
-        self.assertEqual(self.problems(now, results.base_records(base, False)),
+        self.assertEqual(self.problems(now, results.base_records(base, False, True)),
                          ["metric rt/submissions: 3 -> 4"])
+
+    def test_a_base_from_another_node_compares_no_count_or_time(self):
+        base = recs(metric={"rt/submissions": 3}, gauge={"rt/buffers@drop": 0},
+                    instructions={"instruction_counter/per_1000_iterations": 2000}, time={"rt/wait": 10.0})
+        now = recs(metric={"rt/submissions": 4}, gauge={"rt/buffers@drop": 0},
+                   instructions={"instruction_counter/per_1000_iterations": 2100}, time={"rt/wait": 30.0})
+        self.assertEqual(self.problems(now, results.base_records(base, True, True)),
+                         ["metric rt/submissions: 3 -> 4",
+                          "instructions instruction_counter/per_1000_iterations: 2000 -> 2100 (+5.0%)"])
+        other = results.base_records(base, True, False)
+        self.assertEqual((other["instructions"], other["time"]), ({}, {}))
+        self.assertEqual(self.problems(now, other), ["metric rt/submissions: 3 -> 4"])
+
+    def test_record_problems_leave_a_failed_suite_to_its_own_line(self):
+        leg = leg_of(recs(gauge={"l/b@drop": 1}), code=100)
+        leg["suites"]["rt"]["problems"] = ["record metric a/x: recorded twice"]
+        records = results.leg_records(leg)[0]
+        rules = ["record metric a/x: recorded twice", "gauge l/b: 1 live at device drop"]
+        self.assertEqual(results.record_problems(leg, records, None), rules)
+        self.assertEqual(results.leg_problems(leg, records, None), ["suite rt exited 100"] + rules)
+
+    def test_a_suite_whose_tests_ran_and_printed_no_record_is_a_problem(self):
+        leg = leg_of(recs())
+        leg["suites"]["rt"]["run"] = 1247
+        self.assertEqual(results.records_missing(leg), ["suite rt: 1247 tests ran and printed no record"])
+        # One record, or one record the test said it did not count, is a record printed.
+        leg["suites"]["rt"]["records"] = recs(gauge={"l/b@drop": 0})
+        self.assertEqual(results.records_missing(leg), [])
+        leg["suites"]["rt"].update(records=recs(), uncounted=["lock_budget/draw"])
+        self.assertEqual(results.records_missing(leg), [])
+        # A suite that ran no test (a play's records alone) is not held to it.
+        play = leg_of(recs())
+        play["suites"]["rt"]["run"] = 0
+        self.assertEqual(results.records_missing(play), [])
+        # The harness command's, marked as run, is: each of its rows prints records.
+        play["suites"]["rt"]["ran"] = True
+        self.assertEqual(results.records_missing(play), ["suite rt: ran and printed no record"])
 
     def test_time_needs_three_gpus(self):
         bases = {"a": {"t": 100}, "b": {"t": 100}}
         self.assertEqual(results.time_outliers({"a": {"t": 100}, "b": {"t": 300}}, bases), ({}, {}))
+
+
+def harness_doc(key, node, row, first=None, again=None, suites=("harness", "harness-again")):
+    """A stored document of one leg, 1002:1900, whose SUITES ran on NODE under the harness KEY, holding ROW's
+    time from its first pass (FIRST) and its second process (AGAIN), where given."""
+    times = {"harness": {f"harness-new/{row}": first}, "harness-again": {f"harness-again-new/{row}": again}}
+    return {results.HARNESS_KEY: key, "legs": {"1002:1900": {"suites": {
+        name: {"node": node, "records": {"time": {k: v for k, v in times.get(name, {}).items() if v is not None}}}
+        for name in suites}}}}
+
+
+class TimeSampleTests(unittest.TestCase):
+    ROW = "two_queues/wait_a_gap_p50"
+    KEY = results.HARNESS_NEW + ROW
+    TIP, BASE = "3312511ae1" + "0" * 30, "d899f5bd24" + "0" * 30
+    # The Hawk Point's samples of the key at round CH and its base, as main read them by hand on 12-09.
+    TIMES = {KEY: 349.674, results.FIRST_READING + ROW: 367.819, results.HARNESS_AGAIN + "new/" + ROW: 358.853,
+             f"{results.HARNESS_ALONE}{ROW}/1/new": 372.448, f"{results.HARNESS_ALONE}{ROW}/2/new": 349.986,
+             results.HARNESS_NEW + "frame": 90.0}
+
+    def ancestors(self):
+        """The commit's stored ancestors, nearest first: one nearer than the base under another key, the base, one
+        holding no harness suite, then four that hold it (another key, another node), the last past the three."""
+        return [("a1" * 20, harness_doc("old", "n1", self.ROW, 150.0, 151.0)),
+                (self.BASE, harness_doc("k", "n1", self.ROW, 159.262, 366.871)),
+                ("c3" * 20, harness_doc("k", "n1", self.ROW, suites=("play",))),
+                ("ee1007a53b" + "0" * 30, harness_doc("k", "n1", self.ROW, 349.835, 349.935)),
+                ("b0b4b97310" + "0" * 30, harness_doc("old", "n1", self.ROW, 352.067, 356.258)),
+                ("5de3a79cfe" + "0" * 30, harness_doc("k", "n2", self.ROW, 349.916)),
+                ("f6" * 20, harness_doc("k", "n1", self.ROW, 1.0, 1.0))]
+
+    def test_a_failing_key_shows_every_sample_by_pass_at_the_commit_its_base_and_three_before_it(self):
+        lines = results.time_sample_lines("1002:1900", self.KEY, self.TIP, self.TIMES, self.BASE, self.ancestors(),
+                                          "k", "n1")
+        self.assertEqual(lines, [
+            f"time {self.KEY}: its samples by pass, in us",
+            "  3312511ae1, this commit: 367.8 (first), 358.9 (again), 349.7 (re-time), 372.4 (alone 1), "
+            "350.0 (alone 2)",
+            "  d899f5bd24, its base: 159.3 (first), 366.9 (again)",
+            "  ee1007a53b, earlier: 349.8 (first), 349.9 (again)",
+            "  b0b4b97310, earlier: 352.1 (first), 356.3 (again); under another harness key",
+            "  5de3a79cfe, earlier: 349.9 (first); on another node"])
+        self.assertEqual(len(lines), 3 + results.EARLIER_COMMITS)
+        # A commit with no sample of the key says so; a leg with no base shows the nearest stored commits.
+        lines = results.time_sample_lines("1002:1900", results.HARNESS_NEW + "gone", self.TIP, self.TIMES, None,
+                                          self.ancestors()[2:], "k", "n1")
+        self.assertEqual(lines[1:], ["  3312511ae1, this commit: none recorded", "  no base",
+                                     "  ee1007a53b, earlier: none recorded",
+                                     "  b0b4b97310, earlier: none recorded; under another harness key",
+                                     "  5de3a79cfe, earlier: none recorded; on another node"])
+
+    def test_a_row_the_retime_did_not_time_takes_its_own_reading_as_its_first(self):
+        again = results.HARNESS_AGAIN + "new/frame"
+        self.assertEqual(results.time_samples({results.HARNESS_NEW + "frame": 90.0, again: 95.0},
+                                              results.HARNESS_NEW + "frame"), [("first", 90.0), ("again", 95.0)])
+        self.assertEqual(results.time_samples(self.TIMES, self.KEY),
+                         [("first", 367.819), ("again", 358.853), ("re-time", 349.674), ("alone 1", 372.448),
+                          ("alone 2", 349.986)])
+        # A key that is no harness row's time on the runtime has its one reading.
+        self.assertEqual(results.time_samples({"loop/gpu": 5.0}, "loop/gpu"), [("recorded", 5.0)])
+        self.assertEqual(results.time_samples({}, self.KEY), [])
+
+    def test_only_a_failing_key_shows_its_samples_and_no_verdict_moves(self):
+        # Four legs; d's frame row took two levels (high in both passes, low alone: levels, no verdict) and its wait
+        # row is high in every process (it fails).
+        frame, wait = results.HARNESS_NEW + "frame", self.KEY
+        alone = {name: [f"{results.HARNESS_ALONE}{row}/{pair}/new" for pair in (1, 2)]
+                 for name, row in (("frame", "frame"), ("wait", self.ROW))}
+        bases = {leg: {frame: 38.8, wait: 159.3} for leg in "abcd"}
+        times = {leg: {frame: 38.8, wait: 159.3} for leg in "abcd"}
+        times["d"].update({frame: 81.4, wait: 367.8})
+        first = results.outliers_to_retime(results.outlier_keys(times, bases))
+        self.assertEqual(sorted(first["d"]), [frame, wait])
+        times["d"].update({frame: 81.2, alone["frame"][0]: 37.9, alone["frame"][1]: 80.6,
+                           results.FIRST_READING + "frame": 81.4, wait: 349.7, alone["wait"][0]: 372.4,
+                           alone["wait"][1]: 350.0, results.FIRST_READING + self.ROW: 367.8})
+        inputs = copy.deepcopy((times, bases, first))
+        failing, parked = results.time_outliers(times, bases, first)
+        self.assertEqual([line.split(":")[0] for line in parked["d"]], [f"time {frame}"])
+        self.assertTrue(parked["d"][0].endswith("levels, no verdict"))
+        self.assertEqual(results.failing_time_keys(failing["d"]), [wait])
+        shown = [results.time_sample_lines("d", key, self.TIP, times["d"], self.BASE, [], "k", "n1")
+                 for key in results.failing_time_keys(failing["d"])]
+        self.assertEqual([lines[0] for lines in shown], [f"time {wait}: its samples by pass, in us"])
+        self.assertEqual(results.time_outliers(times, bases, first), (failing, parked))
+        self.assertEqual((times, bases, first), inputs)
+
+
+def listing(files):
+    """A `git ls-tree -r` listing of FILES, {path from the crate's root: object}."""
+    return "".join(f"100644 blob {obj}\t{path}\n" for path, obj in files.items())
+
+
+class HarnessKeyTests(unittest.TestCase):
+    CRATE = {"Cargo.toml": "a1", "src/run.rs": "b2", "src/tests.rs": "c3", "tests/rt.rs": "d4",
+             "tests/common/mod.rs": "e5"}
+
+    def key(self, changed=None):
+        return results.harness_key(listing({**self.CRATE, **(changed or {})}))
+
+    def test_the_crate_s_tests_leave_the_key_alone(self):
+        self.assertEqual(self.key({"src/tests.rs": "f6", "tests/rt.rs": "f7", "tests/new.rs": "f8"}), self.key())
+
+    def test_any_other_file_changes_the_key(self):
+        for changed in ({"src/run.rs": "f6"}, {"Cargo.toml": "f6"}, {"src/tests/mod.rs": "f6"},
+                        {"src/rt/tests.rs": "f6"}, {"benches/tests.rs": "f6"}, {"tests.rs": "f6"}):
+            self.assertNotEqual(self.key(changed), self.key(), changed)
+
+    def test_the_key_follows_the_files_not_the_listing_s_order(self):
+        lines = listing(self.CRATE).splitlines(keepends=True)
+        self.assertEqual(results.harness_key("".join(reversed(lines))), self.key())
+
+    def test_no_crate_has_no_key_and_a_document_from_before_the_key_matches_none(self):
+        self.assertIsNone(results.harness_key(""))
+        old = {"harness_tree": "0" * 40, "legs": {}}
+        self.assertNotEqual(old.get(results.HARNESS_KEY), self.key())
+        with self.assertRaises(ValueError):
+            results.harness_key("not a listing line\n")
+
+
+def stored(key=None, **legs):
+    """A stored document of LEGS ({leg: suite names}) under the harness KEY."""
+    doc = {"legs": {leg: {"suites": {name: {"records": recs()} for name in names}} for leg, names in legs.items()}}
+    if key is not None:
+        doc[results.HARNESS_KEY] = key
+    return doc
+
+
+class SuiteBaseTests(unittest.TestCase):
+    LEG = "1002:744c"
+
+    def bases(self, ancestors, suites=("rt", "harness"), key="k", any_key=False):
+        found = results.suite_bases(self.LEG, list(suites), ancestors, key, any_key)
+        return {name: sha for name, (sha, _) in found.items()}
+
+    def test_a_later_record_without_the_harness_suite_does_not_hide_its_base(self):
+        ancestors = [("c3", stored("k", **{self.LEG: ["rt"]})),
+                     ("c2", stored("k", **{self.LEG: ["rt", "harness"]}))]
+        self.assertEqual(self.bases(ancestors), {"rt": "c3", "harness": "c2"})
+
+    def test_each_suite_takes_the_nearest_record_holding_the_leg_in_it(self):
+        ancestors = [("c4", stored("k", other=["rt", "harness"])),
+                     ("c3", stored("k", **{self.LEG: ["harness"]})),
+                     ("c2", stored("k", **{self.LEG: ["rt"]})),
+                     ("c1", stored("k", **{self.LEG: ["rt", "harness"]}))]
+        self.assertEqual(self.bases(ancestors), {"rt": "c2", "harness": "c3"})
+        self.assertEqual(self.bases(ancestors[:1]), {})
+
+    def test_a_harness_suite_takes_its_base_under_the_same_key_alone(self):
+        ancestors = [("c3", stored("other", **{self.LEG: ["rt", "harness", "harness-again"]})),
+                     ("c2", {"harness_tree": "k", **stored(**{self.LEG: ["harness"]})}),
+                     ("c1", stored("k", **{self.LEG: ["harness", "harness-again"]}))]
+        self.assertEqual(self.bases(ancestors, ("rt", "harness", "harness-again")),
+                         {"rt": "c3", "harness": "c1", "harness-again": "c1"})
+        self.assertEqual(self.bases(ancestors, key="new"), {"rt": "c3"})
+        self.assertEqual(self.bases(ancestors, key=None), {"rt": "c3"})
+        self.assertEqual(self.bases(ancestors, key="new", any_key=True), {"rt": "c3", "harness": "c3"})
+
+
+class UnjudgedTests(unittest.TestCase):
+    A, B = "a" * 40, "b" * 40
+
+    def test_a_round_s_unjudged_harness_times_have_one_of_three_reasons(self):
+        self.assertEqual(results.UNJUDGED,
+                         ("harness key changed", "fewer than 3 legs with a base", "first round"))
+        key, fewer, first = results.UNJUDGED
+        # (legs with a time base, legs with a harness base under this key, under any key): the reason.
+        for counts, reason in (((3, 3, 3), None), ((5, 8, 8), None), ((0, 0, 0), first),
+                               ((0, 0, 8), key), ((1, 2, 8), key), ((2, 2, 2), fewer),
+                               ((0, 1, 2), fewer), ((2, 8, 8), fewer)):
+            self.assertEqual(results.unjudged_reason(*counts), reason, counts)
+
+    def test_a_commit_s_verdict_is_judged_where_any_of_its_rounds_judged(self):
+        key, fewer, first = results.UNJUDGED
+        field = results.HARNESS_VERDICTS
+        self.assertIsNone(results.commit_verdict({"legs": {}}))
+        self.assertEqual(results.commit_verdict({field: {"r1": first}}), first)
+        self.assertEqual(results.commit_verdict({field: {"r1": key, "r2": results.JUDGED}}), results.JUDGED)
+        self.assertEqual(results.commit_verdict({field: {"r1": results.JUDGED, "r2": fewer}}), results.JUDGED)
+        self.assertEqual(results.commit_verdict({field: {"r2": key, "r1": fewer}}), fewer)
+
+    def test_the_base_round_is_the_nearest_ancestor_whose_rounds_ran_the_harness(self):
+        key, fewer, _ = results.UNJUDGED
+        field = results.HARNESS_VERDICTS
+        ancestors = [("c3", {"legs": {}}), ("c2", {field: {"r": key}}), ("c1", {field: {"r": results.JUDGED}})]
+        self.assertEqual(results.verdict_base(ancestors), ("c2", key))
+        self.assertEqual(results.verdict_base(ancestors[2:]), ("c1", results.JUDGED))
+        self.assertIsNone(results.verdict_base(ancestors[:1]))
+
+    def test_two_unjudged_pin_rounds_in_a_row_fail(self):
+        key, fewer, _ = results.UNJUDGED
+        self.assertEqual(results.two_unjudged((self.A, key), (self.B, fewer)),
+                         "two unjudged pin rounds in a row: aaaaaaaaaa harness key changed, "
+                         "bbbbbbbbbb fewer than 3 legs with a base")
+        for base, this in ((None, (self.B, key)), ((self.A, results.JUDGED), (self.B, key)),
+                           ((self.A, key), (self.B, results.JUDGED)), ((self.A, key), (self.B, None))):
+            self.assertIsNone(results.two_unjudged(base, this), (base, this))
 
 
 class HarnessBudgetTests(unittest.TestCase):
@@ -390,7 +1107,7 @@ class HarnessBudgetTests(unittest.TestCase):
         # judges nothing: the runtime's own count is the one gated.
         with mock.patch.object(results, "STORED_INSTRUCTIONS", {}):
             self.assertEqual(self.budget("10de:1e87", counted), ([], [gate.format(61000, "none stored")]))
-        with mock.patch.object(results, "STORED_INSTRUCTIONS", {"all": {"frame": 60000}}):
+        with mock.patch.object(results, "STORED_INSTRUCTIONS", {"10de:1e87": {"frame": 60000}}):
             # Within 1.03 times the stored count: nothing to say.
             self.assertEqual(self.budget("10de:1e87", counted), ([], []))
             over = dict(counted, **{"harness-new/frame/own_per_run": 61900})
@@ -404,36 +1121,51 @@ class HarnessBudgetTests(unittest.TestCase):
             no_own = {key: value for key, value in counted.items() if "own" not in key and "others" not in key}
             self.assertEqual(self.budget("10de:1e87", no_own)[0], [
                 "harness budget frame: instructions new 161000 per run, but no count of its own threads"])
-        # A driver family's count before every leg's.
-        with mock.patch.object(results, "STORED_INSTRUCTIONS", {"all": {"frame": 60000},
-                                                                "1002": {"frame": 70000}}):
+        # One count per card: another card's count, of its vendor or not, is none of this one's.
+        with mock.patch.object(results, "STORED_INSTRUCTIONS", {"10de:2204": {"frame": 60000},
+                                                                "1002:744c": {"frame": 70000}}):
             self.assertEqual(results.stored_count("1002:744c", "frame"), 70000)
             self.assertEqual(results.stored_count("10de:2204", "frame"), 60000)
+            self.assertIsNone(results.stored_count("10de:1e87", "frame"))
+            self.assertIsNone(results.stored_count("1002:15bf", "frame"))
         # A leg with no counts (Windows, or a refused counter) has no gate.
         self.assertEqual(self.budget("8086:3e9b", {}), ([], []))
 
-    def test_the_stored_counts_table_reads_per_family_and_row(self):
-        text = "# a comment\nrow  all  1002\nframe  61253  -\nburst_160  -  90000\n"
-        self.assertEqual(results.read_counts(text), {"all": {"frame": 61253}, "1002": {"burst_160": 90000}})
-        for family, rows in results.STORED_INSTRUCTIONS.items():
-            self.assertRegex(family, r"^(all|[0-9a-f]{4})$")
-            self.assertTrue(all(row.startswith(results.WALL_ROWS) for row in rows), family)
+    def test_the_stored_counts_table_reads_per_card_and_row(self):
+        text = "# a comment\nrow  10de:2204  1002:744c\nframe  61253  -\nburst_160  -  90000\n"
+        self.assertEqual(results.read_counts(text), {"10de:2204": {"frame": 61253},
+                                                     "1002:744c": {"burst_160": 90000}})
+        for card, rows in results.STORED_INSTRUCTIONS.items():
+            self.assertRegex(card, r"^[0-9a-f]{4}:[0-9a-f]{4}$")
+            self.assertTrue(all(row.startswith(results.WALL_ROWS) for row in rows), card)
+        # The table says its counts are an optimised build's, and one per card.
+        header = (Path(results.__file__).with_name("instructions.tsv")).read_text()
+        self.assertIn("Optimised-build counts only", header)
+        self.assertIn("One count per card and row", header)
 
     def test_an_extra_leg_takes_its_card_s_stored_counts(self):
         extra = results.extra_leg_id("1002:744c", "node-b")
         self.assertEqual(results.card_of(extra), "1002:744c")
         self.assertEqual(results.card_of("1002:744c"), "1002:744c")
-        with mock.patch.object(results, "STORED_INSTRUCTIONS", {"1002": {"frame": 70000}}):
+        with mock.patch.object(results, "STORED_INSTRUCTIONS", {"1002:744c": {"frame": 70000}}):
             self.assertEqual(results.stored_count(extra, "frame"), 70000)
 
     def test_the_verdict_line_names_the_suites_records_base_and_problems(self):
         leg = dict(verdict="fail", device="AMD Radeon RX 7900 XTX", driver="radv", node="n",
                    suites={"harness": dict(exit=0, run=0, passed=0)}, records={"time": {"harness-new/frame": 1.0}},
-                   base="0123456789abc", jobs=["m3-max-1"], problems=["harness budget frame: past"],
+                   base={"harness": "0123456789abc"}, jobs=["m3-max-1"], problems=["harness budget frame: past"],
                    parked=["a parked line"])
         self.assertEqual(results.verdict_line("1002:744c", leg),
                          "FAIL 1002:744c  AMD Radeon RX 7900 XTX radv on n: harness exit 0; 1 records; base "
                          "0123456789; jobs m3-max-1 | harness budget frame: past | parked: 1 (a parked line)")
+        leg.update(verdict="pass", base={}, problems=[], parked=[])
+        self.assertEqual(results.verdict_line("1002:744c", leg),
+                         "PASS 1002:744c  AMD Radeon RX 7900 XTX radv on n: harness exit 0; 1 records; no base; "
+                         "jobs m3-max-1")
+        leg.update(base={"rt": "aaaaaaaaaaaa", "harness": "aaaaaaaaaaaa"})
+        self.assertIn("; base aaaaaaaaaa; ", results.verdict_line("1002:744c", leg))
+        leg.update(base={"rt": "bbbbbbbbbbbb", "harness": "aaaaaaaaaaaa"})
+        self.assertIn("; base bbbbbbbbbb (rt), aaaaaaaaaa (harness); ", results.verdict_line("1002:744c", leg))
 
 
 if __name__ == "__main__":

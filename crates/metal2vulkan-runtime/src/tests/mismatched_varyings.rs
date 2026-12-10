@@ -19,6 +19,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{pass, read, run, state, target, SIDE};
+    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, Error, FunctionDescriptor, Library, PixelFormat, PrimitiveType,
         RenderPipelineDescriptor, StageSource, TextureUsage,
@@ -247,7 +248,7 @@ define <4 x {t}> @fs({ty} %v) {{
                 pipelines.push((case, c, d, want(c, written, read)));
             }
         }
-        each_device("mismatched_varyings", |name, _, device| {
+        each_device(Label::MismatchedVaryings, |name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let mut misses = Vec::new();
             for (case, c, d, want) in &pipelines {

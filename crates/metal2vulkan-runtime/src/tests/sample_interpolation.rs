@@ -9,6 +9,7 @@
 
 use crate::tests::command::on_device::each_device;
 use crate::tests::draw::on_device::library;
+use crate::tests::labels::Label;
 use crate::{
     ColorAttachmentDescriptor, FunctionDescriptor, PixelFormat, RenderPipelineDescriptor,
     StageSource,
@@ -25,7 +26,7 @@ fn every_device_counts_the_render_states_that_interpolate_at_a_sample() {
             library.function(name).expect("the function"),
         ))
     };
-    each_device("sample_interpolation", |name, _, device| {
+    each_device(Label::SampleInterpolation, |name, _, device| {
         for (fragment, want) in [("pm_center", 0), ("pm_sample_id", 1)] {
             let what = format!("{name}: {fragment}");
             let mut d = RenderPipelineDescriptor::new(function("pm_place"));

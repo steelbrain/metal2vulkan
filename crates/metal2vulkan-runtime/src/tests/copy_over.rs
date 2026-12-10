@@ -22,6 +22,14 @@
 //!   kernel wrote such a texture, a didModifyRange over its whole range, committed alone in its
 //!   submission, copies it in alone (no copy back, whose bytes the capture overwrites); one over
 //!   part of its range copies it back first, its texels standing around that part.
+//! - The images a Managed buffer keeps for its released textures stay bounded: 200 textures over
+//!   ranges no two of which meet, each written and released with no reader of the device copy,
+//!   every second one released while its write waits unsubmitted behind an event wait, leave the
+//!   device's live textures the same at rounds 100 and 200; a texture released while its write
+//!   waits so is released only once the write was submitted, and the next submission, reading
+//!   nothing of the buffer, takes its copy back and keeps none; a texture written only by a
+//!   command buffer dropped uncommitted owes nothing, and its release frees its image while the
+//!   buffer lives.
 //! - A kernel that declares a Managed buffer read-write and never touches it owes the texture over
 //!   its device copy no copy: the compiled interface's uses decide, not the declaration.
 //! - Over a Shared buffer, what a draw or a dispatch reaches decides, read at the command, the
@@ -40,7 +48,7 @@
 //!   - 512 such textures, bound once and unbound in the command buffer before its draws, cost the
 //!     draws and dispatches that bind none of them nothing: user-space instructions a draw and a
 //!     dispatch within a tenth of those of a command buffer that keeps none, the textures alive in
-//!     both, printed where the kernel offers the counter (Linux).
+//!     both, measured in an optimised build where the kernel offers the counter (Linux).
 //!
 //! `llvm-as` assembles the kernels and the draws' functions; without it those tests skip visibly.
 
@@ -51,6 +59,7 @@ mod on_device {
     };
     use crate::tests::compute::on_device::{add, step, WORDS};
     use crate::tests::draw::on_device as draw;
+    use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT};
     use crate::texture::TextureObject;
     use crate::{
@@ -184,7 +193,7 @@ mod on_device {
 
     #[test]
     fn every_device_copies_a_texture_over_a_shared_buffer_once_a_submission() {
-        each_device("over shared", |name, _, device| {
+        each_device(Label::OverShared, |name, _, device| {
             let pitch = pitch(&device);
             let cpu = (device.take_block(MemoryClass::Shared, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -297,7 +306,7 @@ mod on_device {
 
     #[test]
     fn every_device_copies_a_texture_over_a_managed_buffer_at_its_events() {
-        each_device_in_both_forms("over managed", |name, _, device| {
+        each_device_in_both_forms(Label::OverManaged, |name, _, device| {
             if device.core().unified_memory() {
                 println!("over managed: {name}: no device copy, the Shared rule");
                 return;
@@ -500,6 +509,269 @@ mod on_device {
         });
     }
 
+    /// The images a Managed buffer keeps for its released textures over its device copy stay
+    /// bounded under a steady churn with no reader of the device copy: 200 rounds, each making a
+    /// texture over a range of the buffer no other round's meets, writing it by a blit in a
+    /// command buffer that runs to completion, and releasing it; on every second round the
+    /// texture is released while the blit's segment waits unsubmitted behind an event wait, set
+    /// after the release. An entry is kept only after a
+    /// submitted write, and every submission takes the released ones' copies back, so after each
+    /// round's release the buffer keeps the one released since the last submission
+    /// (`Gauges::managed_overs_released` at most 1), and the device's live textures are the same
+    /// at rounds 100 and 200, once the frees in flight have run. One more submission, which reads
+    /// nothing of the buffer, makes the last one's copy back, counted in `Metrics::over_copies`,
+    /// and keeps none. A texture written and released, then its buffer released before any
+    /// submission, goes uncopied with the buffer. Each of the 201 releases owes a copy back
+    /// (`Metrics::managed_over_releases`), and 200 copies are made for them
+    /// (`Metrics::managed_over_release_copies`), none for the last.
+    #[test]
+    fn every_device_bounds_the_released_textures_a_managed_buffer_keeps() {
+        each_device_in_both_forms(Label::OverManagedReleased, |name, _, device| {
+            if device.core().unified_memory() {
+                println!("over managed released: {name}: no device copy, the Shared rule");
+                return;
+            }
+            const ROUNDS: u32 = 200;
+            let pitch = pitch(&device);
+            let stride = (pitch * u64::from(HEIGHT)).next_multiple_of(256);
+            let len = stride * u64::from(ROUNDS);
+            let cpu = (device.take_block(MemoryClass::Shared, len))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, len, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            (device.grant_indices(IndexClass::Texture, 4096, ROUNDS)).expect("a grant");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let written = plain(name, &device, &texels(0x5A));
+            let scratch = plain(name, &device, &texels(0));
+            let event = device.new_shared_event().expect("a shared event");
+            let textures = || device.counters().gauges().textures;
+            let kept = || device.counters().gauges().managed_overs_released;
+            let released = || {
+                let m = device.counters().metrics();
+                (m.managed_over_releases, m.managed_over_release_copies)
+            };
+            let start = released();
+            let base = textures();
+            let mut at = Vec::new();
+            for round in 1..=ROUNDS {
+                let offset = u64::from(round - 1) * stride;
+                let texture =
+                    (buffer.new_texture(&descriptor(), Some(4095 + round), offset, pitch))
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert!(
+                    texture.managed_over().is_some(),
+                    "{name}: over the device copy"
+                );
+                match round % 2 {
+                    0 => {
+                        let value = u64::from(round / 2);
+                        let held = queue.command_buffer().expect("a command buffer");
+                        (held.encode_wait_for_event(event.as_event(), value)).expect("a wait");
+                        blit(&held, &written, &texture);
+                        held.commit().expect("a commit");
+                        drop(texture);
+                        event.set_signaled_value(value);
+                        finished(name, &held);
+                        assert_eq!(held.error(), None, "{name}: round {round}");
+                    }
+                    _ => {
+                        run(name, &queue, |cb| blit(cb, &written, &texture));
+                        drop(texture);
+                    }
+                }
+                assert!(
+                    kept() <= 1,
+                    "{name}: round {round}: {} released textures kept, past the one released \
+                     since the last submission",
+                    kept()
+                );
+                if round == 100 || round == ROUNDS {
+                    // The frees of the images let go of so far run off the test's thread.
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while textures() > base + 1 && Instant::now() < deadline {
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    at.push(textures());
+                }
+            }
+            println!("over managed released: {name}: live textures at rounds 100 and 200 {at:?}");
+            assert_eq!(
+                at[0], at[1],
+                "{name}: the live textures at rounds 100 and 200"
+            );
+            assert!(
+                at[1] <= base + 1,
+                "{name}: {} live textures past the {base} before the rounds",
+                at[1]
+            );
+            // The last one's copy back goes with a submission that reads nothing of the buffer.
+            wait_until("the last texture kept for its copy back", || kept() == 1);
+            let before = copies(&device);
+            run(name, &queue, |cb| blit(cb, &written, &scratch));
+            assert_eq!(copies(&device) - before, 1, "{name}: the last copy back");
+            assert_eq!(kept(), 0, "{name}: none kept once it went");
+            // Released, then its buffer released first: it goes uncopied with the buffer.
+            let texture = (buffer.new_texture(&descriptor(), Some(4096), 0, pitch))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            run(name, &queue, |cb| blit(cb, &written, &texture));
+            drop(texture);
+            assert_eq!(kept(), 1, "{name}: kept for its copy back");
+            let before = copies(&device);
+            drop(buffer);
+            assert_eq!(kept(), 0, "{name}: dropped with its buffer");
+            run(name, &queue, |cb| blit(cb, &written, &scratch));
+            assert_eq!(copies(&device), before, "{name}: nothing copied back");
+            let end = released();
+            let counted = (end.0 - start.0, end.1 - start.1);
+            println!(
+                "over managed released: {name}: releases owing a copy back, copies {counted:?}"
+            );
+            assert_eq!(
+                counted,
+                (u64::from(ROUNDS) + 1, u64::from(ROUNDS)),
+                "{name}: the releases owing a copy back, and the copies made for them"
+            );
+            drop((written, scratch, event, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// A texture over a Managed buffer's device copy in an image of its own, written by a blit
+    /// of a committed command buffer whose segment waits unsubmitted behind an event wait, and
+    /// released then: the segment holds the texture, so nothing is released while it waits,
+    /// and a submission of another queue meanwhile copies nothing back. Once the event is set and
+    /// the command buffer completed, the texture is released owing its copy back
+    /// (`Gauges::managed_overs_released` 1), and of two submissions after, neither reading the
+    /// buffer, the first makes that copy, once, and keeps none, and the image goes.
+    #[test]
+    fn every_device_takes_back_a_texture_released_while_its_write_waits_unsubmitted() {
+        each_device_in_both_forms(Label::OverManagedHeld, |name, _, device| {
+            if device.core().unified_memory() {
+                println!("over managed held: {name}: no device copy, the Shared rule");
+                return;
+            }
+            let pitch = pitch(&device);
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let other = device.new_command_queue(4).expect("a queue");
+            let written = plain(name, &device, &texels(0x7C));
+            let (from, to) = (
+                plain(name, &device, &texels(0x11)),
+                plain(name, &device, &texels(0)),
+            );
+            let gauges = || device.counters().gauges();
+            let kept = || gauges().managed_overs_released;
+            let base = gauges().textures;
+            let texture = (buffer.new_texture(&descriptor(), Some(4096), 0, pitch))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                texture.managed_over().is_some(),
+                "{name}: over the device copy"
+            );
+            // Its first use copies it in.
+            run(name, &queue, |cb| blit(cb, &texture, &to));
+            let before = copies(&device);
+            let event = device.new_shared_event().expect("a shared event");
+            let held = queue.command_buffer().expect("a command buffer");
+            (held.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            blit(&held, &written, &texture);
+            held.commit().expect("a commit");
+            wait_until("the blit's segment held unsubmitted", || {
+                gauges().unsubmitted_command_buffers == 1
+            });
+            drop(texture);
+            run(name, &other, |cb| blit(cb, &from, &to));
+            assert_eq!(kept(), 0, "{name}: nothing released while its write waits");
+            assert_eq!(
+                copies(&device),
+                before,
+                "{name}: nothing copied back while held"
+            );
+            event.set_signaled_value(1);
+            finished(name, &held);
+            assert_eq!(held.error(), None, "{name}");
+            drop(held);
+            wait_until("the texture released for its copy back", || kept() == 1);
+            for _ in 0..2 {
+                run(name, &other, |cb| blit(cb, &from, &to));
+            }
+            assert_eq!(kept(), 0, "{name}: none kept after two submissions");
+            assert_eq!(copies(&device) - before, 1, "{name}: its copy back, once");
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while gauges().textures > base && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(1));
+            }
+            let after = gauges().textures;
+            println!("over managed held: {name}: live textures {base} before, {after} after");
+            assert_eq!(after, base, "{name}: the released texture's image freed");
+            drop((written, from, to, event, buffer, queue, other));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// A texture over a Managed buffer's device copy in an image of its own, written by a blit of
+    /// a command buffer dropped uncommitted, then released while the buffer lives: the write
+    /// never runs, so nothing is owed, nothing is copied back and the image goes.
+    #[test]
+    fn every_device_frees_a_released_texture_whose_writer_was_never_committed() {
+        each_device_in_both_forms(Label::OverManagedUncommitted, |name, _, device| {
+            if device.core().unified_memory() {
+                println!("over managed uncommitted: {name}: no device copy, the Shared rule");
+                return;
+            }
+            let pitch = pitch(&device);
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let written = plain(name, &device, &texels(0x6B));
+            let scratch = plain(name, &device, &texels(0));
+            let texture = (buffer.new_texture(&descriptor(), Some(4096), 0, pitch))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                texture.managed_over().is_some(),
+                "{name}: over the device copy"
+            );
+            // Its first use copies it in; the frees of what that left run first.
+            run(name, &queue, |cb| blit(cb, &texture, &written));
+            let (before, live) = (copies(&device), device.counters().gauges().textures);
+            let uncommitted = queue.command_buffer().expect("a command buffer");
+            blit(&uncommitted, &written, &texture);
+            drop(uncommitted);
+            drop(texture);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while device.counters().gauges().textures >= live && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(1));
+            }
+            let after = device.counters().gauges().textures;
+            println!(
+                "over managed uncommitted: {name}: live textures {live} before, {after} after"
+            );
+            assert_eq!(
+                device.counters().gauges().managed_overs_released,
+                0,
+                "{name}: none kept"
+            );
+            assert!(
+                after < live,
+                "{name}: the released texture's image freed while its buffer lives"
+            );
+            run(name, &queue, |cb| blit(cb, &written, &scratch));
+            assert_eq!(copies(&device), before, "{name}: nothing copied back");
+            drop((written, scratch, buffer, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
     /// A kernel that declares buffer 0 `device uint*` (read-write) and never touches it, and
     /// writes each thread's position into word `gid` of buffer 1.
     const UNTOUCHED: &str = "; Owned synthetic kernel.
@@ -564,7 +836,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device_in_both_forms("modify over managed", |name, _, device| {
+        each_device_in_both_forms(Label::ModifyOverManaged, |name, _, device| {
             if device.core().unified_memory() {
                 println!("modify over managed: {name}: no device copy, the Shared rule");
                 return;
@@ -674,7 +946,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device_in_both_forms("synchronize over managed", |name, _, device| {
+        each_device_in_both_forms(Label::SynchronizeOverManaged, |name, _, device| {
             if device.core().unified_memory() {
                 println!("synchronize over managed: {name}: no device copy, the Shared rule");
                 return;
@@ -795,7 +1067,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device_in_both_forms("over untouched", |name, _, device| {
+        each_device_in_both_forms(Label::OverUntouched, |name, _, device| {
             if device.core().unified_memory() {
                 println!("over untouched: {name}: no device copy, the Shared rule");
                 return;
@@ -880,7 +1152,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             return;
         };
         let d = draw::descriptor(&library, "first_texel_fragment", PixelFormat::RGBA8Unorm);
-        each_device("over reached", |name, _, device| {
+        each_device(Label::OverReached, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let state = draw::state(name, &device, &d);
             let (cpu, buffer, texture) = copied(name, &device, TextureUsage::SHADER_READ);
@@ -988,7 +1260,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         )));
         writing.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("over declared", |name, _, device| {
+        each_device(Label::OverDeclared, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let plain = draw::state(name, &device, &plain);
             let writing = draw::state(name, &device, &writing);
@@ -1088,7 +1360,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         d.rasterization_enabled = false;
-        each_device("over stored", |name, _, device| {
+        each_device(Label::OverStored, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let state = draw::state(name, &device, &d);
             let (cpu, buffer, texture) = copied(name, &device, TextureUsage::SHADER_READ);
@@ -1171,7 +1443,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         unbound.fragment = Some(function("read_argument_fragment"));
         unbound.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("over read", |name, _, device| {
+        each_device(Label::OverRead, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let colored = draw::state(name, &device, &colored);
             let unbound = draw::state(name, &device, &unbound);
@@ -1244,20 +1516,19 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// User-space instructions a draw and a dispatch that bind no texture over a buffer in an
     /// image of their own, in a command buffer that keeps none of them and in one that keeps 512,
     /// bound once and unbound before the draws, the textures alive in both: equal within a
-    /// tenth, as the draws and dispatches look at none of them. Printed where the kernel offers
-    /// the counter (Linux).
+    /// tenth, as the draws and dispatches look at none of them. Printed, and held, in an
+    /// optimised build where the kernel offers the counter (Linux; `crate::tests::budget`).
     #[test]
     fn every_device_draws_and_dispatches_past_kept_textures_over_buffers_at_no_cost() {
-        use metal2vulkan_devtools::instructions::InstructionCounter;
         const KEPT: u32 = 512;
         const COUNTED: u32 = 512;
         let Some(library) = draw::examples() else {
             return;
         };
         let d = draw::descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("over kept", |name, _, device| {
-            let Ok(mut counter) = InstructionCounter::new() else {
-                println!("{name}: no instruction counter here");
+        let test = Label::OverKeptInstructions;
+        each_device(test, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1340,6 +1611,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                  texture over a buffer, {} and {} keeping {KEPT} and binding none",
                 none[0], none[1], keeping[0], keeping[1]
             );
+            crate::tests::budget::measured(test.name(), name);
             for (what, at) in [("draw", 0), ("dispatch", 1)] {
                 assert!(
                     keeping[at] * 10 <= none[at] * 11,
@@ -1358,15 +1630,16 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     }
     /// While a texture over a buffer in an image of its own lives, a dispatch that writes a
     /// buffer costs no more after its segment wrote 4096 other buffers (a fill each) than after
-    /// it wrote none: what a segment wrote is a set, not a list each write searches.
+    /// it wrote none: what a segment wrote is a set, not a list each write searches. Printed,
+    /// and held within a tenth, in an optimised build where the kernel offers the counter (Linux;
+    /// `crate::tests::budget`).
     #[test]
     fn every_device_writes_past_many_written_buffers_at_no_cost() {
-        use metal2vulkan_devtools::instructions::InstructionCounter;
         const WRITTEN: u64 = 4096;
         const COUNTED: u32 = 512;
-        each_device("over written", |name, _, device| {
-            let Ok(mut counter) = InstructionCounter::new() else {
-                println!("{name}: no instruction counter here");
+        let test = Label::OverWrittenInstructions;
+        each_device(test, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1416,6 +1689,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 "{name}: user-space instructions a dispatch while a texture over a buffer lives: \
                  {none} after no write in its segment, {many} after {WRITTEN} buffers written"
             );
+            crate::tests::budget::measured(test.name(), name);
             assert!(
                 many * 10 <= none * 11,
                 "{name}: a dispatch past {WRITTEN} buffers written: {many} instructions against \

@@ -139,6 +139,7 @@ fn a_plane_option_copies_the_aspect_it_names_where_the_format_has_it() {
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{run, target, Buffers, SIDE};
+    use crate::tests::labels::Label;
     use crate::{
         BlitOption, Buffer, BufferLayout, LoadAction, PixelFormat, RenderPassDescriptor,
         StoreAction, TexturePlace, TextureUsage,
@@ -171,7 +172,7 @@ mod on_device {
 
     #[test]
     fn every_device_copies_each_plane_of_a_depth_and_stencil_texture() {
-        each_device("blit_options", |name, _, device| {
+        each_device(Label::BlitOptions, |name, _, device| {
             use BlitOption::{DepthFromDepthStencil as Depth, StencilFromDepthStencil as Stencil};
             let render = TextureUsage::RENDER_TARGET;
             let both = target(&device, PixelFormat::Depth32FloatStencil8, render);

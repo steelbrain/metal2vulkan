@@ -1,15 +1,17 @@
 //! `lower::sync::barrier`: barriers, `air.atomic.fence`, and derivatives.
 //!
 //! - **Barriers** (`air.wg.barrier`, `air.simdgroup.barrier`). The execution scope is the one
-//!   `air::intrinsics::sync` decodes (an AIR 2.8 barrier's scope operand, never its spelling; an
-//!   AIR 2.9 barrier's name): a threadgroup barrier is `OpControlBarrier(Workgroup, …)`, compute
-//!   only (a threadgroup barrier in a render stage is tile shading); a simdgroup barrier is
-//!   `OpControlBarrier(Subgroup, …)` in any stage, and makes the function's simd class cross-lane,
-//!   so the subgroup tier pins 32 lanes. Metal's `mem_flags` order the named memories among the
-//!   threads of the barrier's memory scope: the execution scope for an AIR 2.8 barrier, and for an
-//!   AIR 2.9 one its `thread_scope` operand (`Subgroup`, `Workgroup`, compute only, or `Device`,
-//!   reported to the memory-model family as a fence's is; `thread_scope_thread` orders nothing
-//!   another thread observes, a pure execution barrier). The semantics are the barrier's order with
+//!   `air::intrinsics::sync` decodes, the barrier's name in both AIR forms: a threadgroup barrier
+//!   is `OpControlBarrier(Workgroup, …)`, compute only (a threadgroup barrier in a render stage is
+//!   tile shading); a simdgroup barrier is `OpControlBarrier(Subgroup, …)` in any stage, and makes
+//!   the function's simd class cross-lane, so the subgroup tier pins 32 lanes, except where it is
+//!   the workgroup barrier ([`workgroup_scope`]): in a stage with a workgroup, a simdgroup barrier
+//!   whose memory scope reaches past the simdgroup (the threadgroup's, which MSL before 3.2 gives
+//!   every `simdgroup_barrier`, or the device's) is a threadgroup barrier in every respect here.
+//!   Metal's `mem_flags` order the named memories among the threads of the barrier's memory scope,
+//!   its scope operand in both forms (`Subgroup`, `Workgroup`, compute only, or `Device`, reported
+//!   to the memory-model family as a fence's is; `thread_scope_thread` orders nothing another
+//!   thread observes, a pure execution barrier). The semantics are the barrier's order with
 //!   `UniformMemory` (`mem_device`), `WorkgroupMemory` (`mem_threadgroup`, and
 //!   `mem_threadgroup_imageblock`: a kernel's explicit imageblock is staged in the threadgroup
 //!   arena, and a render stage's is refused), and `ImageMemory` (`mem_texture`); `WorkgroupMemory`
@@ -124,8 +126,8 @@ pub fn semantics(flags: MemFlags, order: MemoryOrder, model: BarrierModel) -> Se
 pub struct Barrier {
     /// `Workgroup` or `Subgroup`: the execution scope.
     pub scope: Scope,
-    /// The memory scope: `scope`, unless an AIR 2.9 barrier's `thread_scope` names another and
-    /// the barrier orders memory.
+    /// The memory scope: the barrier's scope operand where the barrier orders memory, `scope`
+    /// where it orders none.
     pub memory: Scope,
     pub flags: MemFlags,
     /// The barrier's order at the Vulkan order.
@@ -233,6 +235,25 @@ pub fn declare(
     Ok(Declared::default())
 }
 
+/// The execution scope of a barrier of execution scope `scope` and memory scope `memory` in a stage
+/// with a workgroup, as this family lowers it: its own, but the threadgroup's for a simdgroup
+/// barrier whose memory scope reaches past the simdgroup (the threadgroup or the device). Memory
+/// visible past the simdgroup is ordered by the wider barrier, a superset of the simdgroup's
+/// ordering whose execution every invocation of the workgroup reaches (the predicated walk takes
+/// it where part of the workgroup skips it, `simd::divergent`); memory no wider than the simdgroup
+/// takes the simdgroup's own barrier. Every reader of a kernel's barrier scope that describes the
+/// module (its partition, the barrier contract's uniformity, a cooperative slice write) reads this
+/// scope.
+pub(crate) fn workgroup_scope(scope: ThreadScope, memory: ThreadScope) -> ThreadScope {
+    match (scope, memory) {
+        (
+            ThreadScope::Simdgroup,
+            ThreadScope::Threadgroup | ThreadScope::Device | ThreadScope::AllDevices,
+        ) => ThreadScope::Threadgroup,
+        _ => scope,
+    }
+}
+
 /// The class of a function that also uses a simdgroup barrier: cross-lane, which the matrix class
 /// already implies.
 fn with_simdgroup_barrier(c: SimdClass) -> SimdClass {
@@ -312,6 +333,11 @@ fn select_barrier(
     (flags, order): (MemFlags, AirOrder),
     (scope, memory): (ThreadScope, ThreadScope),
 ) -> Result<BarrierStrategy, Error> {
+    // A render stage has no wider barrier: its simdgroup barrier keeps its own scope.
+    let scope = match cx.stage.has_workgroup() {
+        true => workgroup_scope(scope, memory),
+        false => scope,
+    };
     let scope = match scope {
         ThreadScope::Threadgroup if cx.stage.has_workgroup() => Scope::Workgroup,
         ThreadScope::Threadgroup => return Err(tile_shading()),

@@ -5,7 +5,7 @@ use crate::arena;
 use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::coherence::Range;
-use crate::command::{Building, CommandBuffer, Owed};
+use crate::command::{Building, CommandBuffer, Owed, Unbound};
 use crate::counters::{Gauge, Metric};
 use crate::device::Core;
 use crate::error::{
@@ -272,7 +272,7 @@ pub struct ComputeCommandEncoder {
     /// own: every use is while the encoder is open, and so while `building` holds that handle.
     core: Uncounted<Core>,
     /// What the command buffer records, held while the encoder is open.
-    building: Option<Building>,
+    building: Option<Box<Building>>,
     serial: bool,
     /// The state set, and the objects of the argument tables below, borrowed from what the
     /// command buffer keeps (`crate::kept`).
@@ -1578,7 +1578,7 @@ impl ComputeCommandEncoder {
             // The Shared memory its bound slots write, once for the facts: the bindings are the
             // same until they change, which finds the facts again (`crate::coherence`).
             if self.facts.host {
-                if let Some(held) = (self.building.as_mut()).and_then(Building::coherence) {
+                if let Some(held) = (self.building.as_deref_mut()).and_then(Building::coherence) {
                     for range in shared_writes(&self.slots, &self.textures, interface, held.atom) {
                         held.wrote(Some(range));
                     }
@@ -1601,6 +1601,11 @@ impl ComputeCommandEncoder {
             // The dispatch's segment marks what it does and takes the copies back owed to it, in
             // a new one past a signal.
             building.open_segment()?;
+            // A kernel that may reach a resource no encoder call named holds every release
+            // committed after this command buffer until it retires.
+            if interface.reaches_unbound {
+                building.reaches_unbound(Unbound::Pipeline);
+            }
             // Heap textures it writes that an alias's write left stale move from undefined first
             // (`crate::alias`).
             if building.aliased() {
@@ -2015,9 +2020,9 @@ fn threadgroup_length(set: &[(u32, u32)], index: u32) -> u32 {
 }
 
 /// The recording an open encoder holds.
-fn recording(building: &mut Option<Building>) -> &mut Building {
+fn recording(building: &mut Option<Box<Building>>) -> &mut Building {
     building
-        .as_mut()
+        .as_deref_mut()
         .expect("an encoder holds its command buffer's recording until it ends")
 }
 
@@ -2216,6 +2221,7 @@ impl Parameters {
                 }
                 // A compute content has none of these (`pipeline::interface`).
                 FieldValue::Word(_)
+                | FieldValue::VertexStride(_)
                 | FieldValue::TessellationFactors
                 | FieldValue::PatchIndices
                 | FieldValue::ControlPointIndices

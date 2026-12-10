@@ -18,6 +18,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         Block, Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
         Device, DispatchType, ExportHandle, FunctionDescriptor, IndexClass, Library, MemoryClass,
@@ -305,7 +306,7 @@ entry:
             }
             Err(error) => panic!("store_through: {error:?}"),
         };
-        each_device("exported_overs", |name, _, device| {
+        each_device(Label::ExportedOvers, |name, _, device| {
             let Some(handle) = (ExportHandle::ALL.into_iter())
                 .find(|&handle| device.new_exported_block(handle, LEN).is_ok())
             else {

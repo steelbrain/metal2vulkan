@@ -68,10 +68,23 @@ limits only with `--cfg m2v_gpu_hazards` too ([docs/VALIDATION.md](docs/VALIDATI
 validation layer under `metal2vulkan-runtime`'s device tests"). On a machine that has no layer,
 `METAL2VULKAN_TEST_UNVALIDATED=1` runs them without it, and the run says so.
 
+The runtime's instruction budgets, the device tests that hold a count of CPU instructions to a bar
+(`crates/metal2vulkan-runtime/src/tests/budget.rs` names the rule; `scripts/instruction-budgets`
+lists them), are optimised-build figures. In an unoptimised build each prints
+`INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` and passes, measuring nothing. The
+counters are Linux's, so the budgets are measured on Linux alone, with the script, which builds the
+tests with `--release` and fails unless each one measured:
+
+```sh
+RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd scripts/instruction-budgets
+```
+
 CI runs the device tests, the conformance replay and public case qualification on lavapipe in the
 container image `scripts/lavapipe-image` builds from one Arch Linux Archive date, pinned by
 `scripts/lavapipe-image/pin`, and re-recording the conformance ledger's llvmpipe rows on another
-lavapipe moves that pin and the ledger's `# llvmpipe:` line in the same commit.
+lavapipe moves that pin and the ledger's `# llvmpipe:` line in the same commit. There a device test
+that nextest terminates at its slow-timeout (`.config/nextest.toml`) prints every thread's stack
+before it ends, in the log with the test's output (`scripts/lavapipe-image/runner.py`).
 
 To build the command:
 
@@ -107,23 +120,6 @@ Keep each worktree's target directories inside it: Cargo's default `target/`, an
 build fingerprint). kache imports incremental state only between targets inside their worktrees;
 a `CARGO_TARGET_DIR` outside the worktree neither gives nor takes it. `seed-target new` takes such
 a path too (`scripts/seed-target new WORKTREE/target SEED WORKTREE`).
-
-### The matrix
-
-After a landing on `development`, run the matrix on its tip:
-
-```sh
-scripts/matrix/matrix run development     # or a sha; --legs 1002:744c,lavapipe for some legs
-scripts/matrix/matrix show development    # the verdicts already attached to it
-```
-
-It dispatches every leg through potluck at priority 5, waits for them, writes the commit's note
-under `refs/notes/matrix`, and prints one verdict line per leg; it exits 0 only when every leg
-passes. `--dry-run` prints the legs and their nodes and dispatches nothing. Runs never overlap: a
-second one refuses to start. It keeps its state (its own checkout, workspaces, measured job sizes,
-each run's job logs and note) in `~/.cache/metal2vulkan-matrix/`, and reads the lab's builders from
-`~/.config/metal2vulkan/matrix.json` (the script's header has the format).
-[docs/VALIDATION.md](docs/VALIDATION.md) has the legs and the rules.
 
 ## Where tests go
 

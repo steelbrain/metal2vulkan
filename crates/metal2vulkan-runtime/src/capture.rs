@@ -323,17 +323,17 @@ impl Captured {
     /// Managed buffer that one of `wrote`, the textures the group's command buffers wrote, lies
     /// over: it then leads its own group, so the write is submitted, and owes its copy back, before
     /// the copy-in goes ([`CopyIn::backs`]).
-    pub(crate) fn names_written(
+    pub(crate) fn names_written<'a>(
         &self,
         after: u64,
         number: u64,
-        wrote: &[(Arc<TextureInner>, bool)],
+        wrote: impl Iterator<Item = &'a Arc<TextureInner>> + Clone,
     ) -> bool {
         (self.0.iter())
             .filter(|&&(captured, _)| after < captured && captured <= number)
             .flat_map(|(_, copy_in)| &copy_in.modified)
             .any(|modified| {
-                (wrote.iter()).any(|(texture, _)| {
+                wrote.clone().any(|texture| {
                     (texture.managed_over())
                         .is_some_and(|buffer| Weak::as_ptr(&modified.buffer) == Arc::as_ptr(buffer))
                 })
@@ -461,14 +461,16 @@ pub(crate) fn copy_in(core: &Core, named: &[Modified], number: u64) -> Result<Co
                 record::barrier(device, command, Reach::Commands);
                 core.counters.count(Metric::UploadBarriers);
             }
-            false => over::record_side(
-                device,
-                command,
-                &into_copies,
-                true,
-                Metric::UploadBarriers,
-                &core.counters,
-            ),
+            false => {
+                over::record_side(
+                    device,
+                    command,
+                    &into_copies,
+                    true,
+                    Metric::UploadBarriers,
+                    &core.counters,
+                );
+            }
         }
     }
     times::end_own(device, command, stamps);

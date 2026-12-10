@@ -40,6 +40,19 @@
 //! `maxUniformBufferRange` is past 256 MiB, is skipped, visibly. `llvm-as` assembles the function;
 //! without it the test skips visibly.
 //!
+//! A consumer's upload chunk, a Managed buffer of 64 KiB made as a consumer makes its slab (its
+//! device copy, where the device keeps one, holding the consumer's bytes from the make), in the
+//! device's own form, with one copy and with two, and again, a liberty, on the device described
+//! with its `maxStorageBufferRange` raised to `u32::MAX` so that it binds constant-space arguments
+//! as uniform buffers where its other answers allow (lavapipe's 128 MiB range alone keeps it from
+//! them): zeros at the make, a commit naming another buffer, then `setBytes`-like puts at 256-byte
+//! steps, then `didModifyRange:` of the chunk from its start to the end of the last put, then ten
+//! parts, each a command buffer of its own committed once the one before completed, each binding
+//! the chunk at two rising offsets, the last at 5632 and 6400, as two constant-space arguments a
+//! kernel reads at constant offsets (word 11 of the second). Every part reads its puts, as Metal
+//! owes a command buffer committed after the bytes it accesses are noted (`MTLBuffer.h`,
+//! `didModifyRange:`), and no variant is made at a dispatch.
+//!
 //! With no device, on the limits of a device of Vulkan's least `maxUniformBufferRange`, 16384
 //! bytes, a `set_bytes` copy over a copy changes a dispatch's facts (`Bases::copy_changes_facts`)
 //! where a uniform view holds one of the two copies and not the other; on a device whose range is
@@ -88,15 +101,19 @@ fn a_copy_past_the_uniform_range_changes_the_dispatch_facts() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{
+        each_device, each_device_in_both_forms, each_device_in_both_forms_with, finished,
+    };
     use crate::tests::draw::on_device::library;
+    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{
-        Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
-        FunctionDescriptor, Gap, KernelInputKind, Library, MemoryClass, StageSource,
+        Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions,
+        DispatchType, Error, FunctionDescriptor, Gap, KernelInputKind, Library, MemoryClass,
+        StageSource,
     };
     use metal2vulkan::Budget;
-    use metal2vulkan_devtools::fixtures_dir;
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble_text, AssembleError};
 
     /// The bytes of the table `cv_fields` reads: 1,024 `uint4`s, Vulkan's least
     /// `maxUniformBufferRange`.
@@ -218,7 +235,7 @@ mod on_device {
         let Some(fixture) = fixture() else {
             return;
         };
-        each_device("constant_views", |name, _, device| {
+        each_device(Label::ConstantViews, |name, _, device| {
             let translator = device.translator();
             let profile = translator.profile();
             let range = u64::from(profile.limits().max_uniform_buffer_range);
@@ -281,7 +298,7 @@ mod on_device {
             return;
         };
         let offsets = [0, 1024];
-        each_device("constant_views_moved", |name, _, device| {
+        each_device(Label::ConstantViewsMoved, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -320,7 +337,7 @@ mod on_device {
         let Some(fixture) = fixture() else {
             return;
         };
-        each_device("constant_views_word_bound", |name, _, device| {
+        each_device(Label::ConstantViewsWordBound, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -347,7 +364,7 @@ mod on_device {
         let Some(fixture) = fixture() else {
             return;
         };
-        each_device("constant_views_off_alignment", |name, _, device| {
+        each_device(Label::ConstantViewsOffAlignment, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -380,7 +397,7 @@ mod on_device {
         let Some(fixture) = fixture() else {
             return;
         };
-        each_device("constant_views_refused", |name, _, device| {
+        each_device(Label::ConstantViewsRefused, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -423,7 +440,7 @@ mod on_device {
         };
         // A zero table leaves each thread's fold its index.
         let want: Vec<u32> = (0..THREADS).collect();
-        each_device("constant_views_unpadded", |name, _, device| {
+        each_device(Label::ConstantViewsUnpadded, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -474,6 +491,252 @@ mod on_device {
                 );
             }
             println!("{name}: imports off 64 bytes read through a storage view, where made");
+        });
+    }
+
+    /// A kernel written for this test, as AIR text (no MSL source): its two constant-space
+    /// arguments read at constant offsets, `head` at its word 0 and `params` at its words 0 and
+    /// 11, the three words stored at `out[0..3]`.
+    const CHUNK_WORDS: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+define void @chunk_words(ptr addrspace(2) noundef readonly %head, ptr addrspace(2) noundef readonly %params, ptr addrspace(1) %out, i32 %t) {
+entry:
+  %h = load i32, ptr addrspace(2) %head, align 4
+  %w0 = load i32, ptr addrspace(2) %params, align 4
+  %p11 = getelementptr inbounds i32, ptr addrspace(2) %params, i64 11
+  %w11 = load i32, ptr addrspace(2) %p11, align 4
+  store i32 %h, ptr addrspace(1) %out, align 4
+  %q1 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 1
+  store i32 %w0, ptr addrspace(1) %q1, align 4
+  %q2 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 2
+  store i32 %w11, ptr addrspace(1) %q2, align 4
+  ret void
+}
+
+!air.kernel = !{!0}
+!0 = !{ptr @chunk_words, !1, !2}
+!1 = !{}
+!2 = !{!3, !4, !5, !6}
+!3 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"head"}
+!4 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"params"}
+!5 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
+!6 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
+"#;
+
+    /// The upload chunk: a Managed buffer of 64 KiB, a consumer's slab of `setBytes` puts.
+    const CHUNK: u64 = 64 << 10;
+    /// Each part's bind offsets of `head` and `params` in the chunk, one dispatch a part.
+    const PARTS: [(u64, u64); 10] = [
+        (0, 512),
+        (768, 1280),
+        (1792, 2304),
+        (1792, 2304),
+        (1792, 2304),
+        (1792, 2304),
+        (3328, 3840),
+        (4096, 4608),
+        (4864, 5376),
+        (5632, 6400),
+    ];
+    /// The bytes of each put at a part's `head` offset.
+    const HEAD_PUT: u64 = 448;
+    /// The bytes of each put at a part's `params` offset: a 176-byte struct.
+    const PARAMS_PUT: u64 = 176;
+    /// The other puts, of 256 bytes each, between the parts' own.
+    const OTHER_PUTS: [u64; 3] = [2560, 2816, 3072];
+    /// The end of the last put: the chunk's written extent.
+    const WRITTEN: u64 = 6400 + PARAMS_PUT;
+
+    /// The word the puts write at byte `at` of the chunk: never 0.
+    fn put_word(at: u64) -> u32 {
+        0x5a00_0000 | (at / 4) as u32
+    }
+
+    /// Writes `bytes` bytes at byte `at` of `chunk`'s consumer bytes: zeros where `zeros`, else
+    /// the puts' words ([`put_word`]).
+    fn put(chunk: &Buffer, at: u64, bytes: u64, zeros: bool) {
+        let contents = chunk
+            .contents()
+            .expect("the consumer's bytes")
+            .cast::<u32>();
+        for word in (at..at + bytes).step_by(4) {
+            let value = if zeros { 0 } else { put_word(word) };
+            // SAFETY: the word lies in the chunk, and no GPU work reads it meanwhile.
+            unsafe { (contents.as_ptr().add((word / 4) as usize)).write_volatile(value) };
+        }
+    }
+
+    /// The words each of [`PARTS`] read, one command buffer each, committed and completed in
+    /// turn, from a chunk made the way a consumer makes its slab (its consumer bytes at 64 KiB in
+    /// a Shared block, and its device copy, where the device keeps one, at 64 KiB in a Private
+    /// block, the copy holding the consumer's bytes from the make), zeros at the make, one
+    /// commit naming another buffer before the puts, then every put, then `didModifyRange:` of
+    /// the chunk from its start to the end of the last put ([`WRITTEN`]).
+    fn chunk_reads(name: &str, device: &Device, state: &ComputePipelineState) -> Vec<[u32; 3]> {
+        let cpu = (device.take_block(MemoryClass::Shared, 2 * CHUNK))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let copy = match device.has_unified_memory() {
+            true => None,
+            false => Some(
+                (device.take_block(MemoryClass::Private, 2 * CHUNK))
+                    .unwrap_or_else(|error| panic!("{name}: {error}")),
+            ),
+        };
+        let at = copy.as_ref().map(|copy| (copy.id, CHUNK));
+        let chunk = (device.new_managed_buffer((cpu.id, CHUNK), at, CHUNK, CHUNK))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        put(&chunk, 0, CHUNK, true);
+        let queue = device.new_command_queue(1).expect("a queue");
+        let out = shared(name, device, 16 * PARTS.len() as u64);
+        let dispatch = |head: (&Buffer, u64), params: (&Buffer, u64), at: u64| {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            encoder.set_compute_pipeline_state(state).expect("a state");
+            (encoder.set_buffer(Some(head.0), head.1, 0)).expect("head");
+            (encoder.set_buffer(Some(params.0), params.1, 1)).expect("params");
+            (encoder.set_buffer(Some(&out), at, 2)).expect("out");
+            (encoder.dispatch_threads([1, 1, 1], [1, 1, 1]))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+        };
+        // A commit before the puts that names another buffer: it takes the make's copy of the
+        // chunk's first bytes, zeros.
+        let other = shared(name, device, 256);
+        dispatch((&other, 0), (&other, 0), 0);
+        for &(head, params) in &PARTS {
+            put(&chunk, head, HEAD_PUT, false);
+            put(&chunk, params, PARAMS_PUT, false);
+        }
+        for at in OTHER_PUTS {
+            put(&chunk, at, 256, false);
+        }
+        (chunk.did_modify_range(0, WRITTEN)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        for (part, &(head, params)) in PARTS.iter().enumerate() {
+            dispatch((&chunk, head), (&chunk, params), 16 * part as u64);
+        }
+        let contents = out.contents().expect("a Shared buffer").cast::<u32>();
+        (0..PARTS.len())
+            .map(|part| {
+                // SAFETY: the buffer is alive, holds the part's three words, and its work
+                // completed.
+                [0, 1, 2].map(|k| unsafe { contents.as_ptr().add(4 * part + k).read_volatile() })
+            })
+            .collect()
+    }
+
+    /// The words a part reads where its arguments read the puts.
+    fn put_reads((head, params): (u64, u64)) -> [u32; 3] {
+        [put_word(head), put_word(params), put_word(params + 44)]
+    }
+
+    /// The chunk on `device`, its puts noted to their end: every part reads its puts, as Metal
+    /// owes a command buffer committed after `didModifyRange:` of the bytes it accesses
+    /// (`MTLBuffer.h`), and no variant is made at a dispatch.
+    fn chunk_case(name: &str, device: &Device, library: &Library) {
+        let function = library.function("chunk_words").expect("the kernel");
+        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(function),
+        ));
+        let state = (device.new_compute_pipeline_state(&descriptor, no_constexpr_samplers))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let core = device.core();
+        let form = match (core.constant_views, device.has_unified_memory()) {
+            (true, false) => "uniform views, two copies",
+            (true, true) => "uniform views, one copy",
+            (false, false) => "storage, two copies",
+            (false, true) => "storage, one copy",
+        };
+        let metrics = || device.counters().metrics();
+        let before = metrics();
+        let noted = chunk_reads(name, device, &state);
+        let after = metrics();
+        let wrong: Vec<usize> = (0..PARTS.len())
+            .filter(|&part| noted[part] != put_reads(PARTS[part]))
+            .collect();
+        for &part in &wrong {
+            println!(
+                "{name}: {form}: noted to {WRITTEN}: part {part} read {:08x?}, the puts {:08x?}",
+                noted[part],
+                put_reads(PARTS[part])
+            );
+        }
+        assert!(
+            wrong.is_empty(),
+            "{name}: {form}: parts {wrong:?} of a chunk noted to its end read other words"
+        );
+        assert_eq!(
+            after.translations_at_encode, before.translations_at_encode,
+            "{name}: {form}: a variant made at a dispatch"
+        );
+        println!(
+            "{name}: {form}: noted to {WRITTEN}: every part read its puts, word 11 at 6444 {:08x}; \
+             {} bytes captured",
+            noted[9][2],
+            after.managed_bytes_captured - before.managed_bytes_captured
+        );
+    }
+
+    /// The assembled [`CHUNK_WORDS`], or None where `llvm-as` is missing.
+    fn chunk_library() -> Option<Library> {
+        match llvm_assemble_text(CHUNK_WORDS) {
+            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
+            Err(AssembleError::Missing(why)) => {
+                println!("SKIPPED: {why}");
+                None
+            }
+            Err(error) => panic!("chunk_words: {error:?}"),
+        }
+    }
+
+    /// A consumer's upload chunk in the device's own form, with one copy and with two: each part
+    /// a command buffer of its own reads the puts noted before its commit.
+    #[test]
+    fn every_device_reads_a_managed_chunk_s_noted_puts_through_constant_arguments() {
+        let Some(library) = chunk_library() else {
+            return;
+        };
+        each_device_in_both_forms(Label::ConstantViewsManagedChunk, |name, _, device| {
+            chunk_case(name, &device, &library);
+        });
+    }
+
+    /// The options of a device whose translator reads a `maxStorageBufferRange` of
+    /// `u32::MAX` in place of the device's own (`DeviceOptions::described`), which binds a
+    /// kernel's buffer arguments and its constant-space arguments through descriptors
+    /// (`DeviceProfile::binds_constant_buffers`) where the device's other answers allow: a
+    /// device whose range is below 2 GiB, lavapipe's among them, runs the uniform views so.
+    /// Every buffer the test binds is far below the device's own range.
+    fn storage_range_raised() -> DeviceOptions {
+        DeviceOptions {
+            described: Some(|mut description| {
+                description.limits.max_storage_buffer_range = u32::MAX;
+                description
+            }),
+            ..DeviceOptions::default()
+        }
+    }
+
+    /// [`every_device_reads_a_managed_chunk_s_noted_puts_through_constant_arguments`] through
+    /// uniform views. A liberty: the device is described with its `maxStorageBufferRange` raised
+    /// to `u32::MAX` ([`storage_range_raised`]), which no device reports; with it a device whose
+    /// own range alone keeps it from binding constant-space arguments as uniform buffers,
+    /// lavapipe's 128 MiB, binds them so, as a discrete GPU's runtime does.
+    #[test]
+    fn every_device_reads_a_managed_chunk_s_noted_puts_through_uniform_views() {
+        let Some(library) = chunk_library() else {
+            return;
+        };
+        let test = Label::ConstantViewsManagedChunkUniform;
+        each_device_in_both_forms_with(test, storage_range_raised, |name, _, device| {
+            if !binds(name, &device) {
+                return;
+            }
+            chunk_case(name, &device, &library);
         });
     }
 }

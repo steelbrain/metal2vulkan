@@ -545,8 +545,37 @@ impl RtSide<'_> {
                     (encoder.set_fragment_buffer(Some(buffer(*held)?), *offset, index))
                         .map_err(of_rt)
                 }),
+            RenderStep::VertexBufferWithStride {
+                buffer: held,
+                offset,
+                stride,
+                index,
+            } => (encoder.set_vertex_buffer_with_attribute_stride(
+                Some(buffer(*held)?),
+                *offset,
+                *stride,
+                *index,
+            ))
+            .map_err(of_rt),
+            RenderStep::VertexBuffersWithStrides { buffers, first } => {
+                (buffers.iter().zip(*first..)).try_for_each(|((held, offset, stride), index)| {
+                    (encoder.set_vertex_buffer_with_attribute_stride(
+                        Some(buffer(*held)?),
+                        *offset,
+                        *stride,
+                        index,
+                    ))
+                    .map_err(of_rt)
+                })
+            }
             RenderStep::VertexBufferOffset { offset, index } => encoder
                 .set_vertex_buffer_offset(*offset, *index)
+                .map_err(of_rt),
+            RenderStep::VertexBufferOffsetWithStride {
+                offset,
+                stride,
+                index,
+            } => (encoder.set_vertex_buffer_offset_with_attribute_stride(*offset, *stride, *index))
                 .map_err(of_rt),
             RenderStep::FragmentBufferOffset { offset, index } => encoder
                 .set_fragment_buffer_offset(*offset, *index)
@@ -554,6 +583,12 @@ impl RtSide<'_> {
             RenderStep::VertexBytes { bytes, index } => {
                 encoder.set_vertex_bytes(bytes, *index).map_err(of_rt)
             }
+            RenderStep::VertexBytesWithStride {
+                bytes,
+                stride,
+                index,
+            } => (encoder.set_vertex_bytes_with_attribute_stride(bytes, *stride, *index))
+                .map_err(of_rt),
             RenderStep::FragmentBytes { bytes, index } => {
                 encoder.set_fragment_bytes(bytes, *index).map_err(of_rt)
             }

@@ -16,6 +16,7 @@ mod on_device {
     use crate::pipeline::{FieldValue, Place};
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::Buffers;
+    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, Error, FunctionDescriptor, Gap, IndexClass,
         Library, NumberedSampler, PixelFormat, StageSource, Texture, TextureDescriptor,
@@ -68,7 +69,7 @@ mod on_device {
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device("bicubic_texels", |name, _, device| {
+        each_device(Label::BicubicTexels, |name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1, ARMS.len() as u32 + 1),
                 (IndexClass::Sampler, CONSTEXPR, 1),

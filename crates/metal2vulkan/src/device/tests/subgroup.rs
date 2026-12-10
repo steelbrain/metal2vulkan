@@ -705,6 +705,38 @@ fn no_profile_answers_more_than_an_apple_gpu() {
     );
 }
 
+/// `supports32BitFloatFiltering` answers for `R32Float`, `RG32Float` and `RGBA32Float` together
+/// (`MTLDevice.h`): every committed profile answers whether all three filter linearly, and a
+/// description that filters `R32_SFLOAT` and `R32G32_SFLOAT` but not `R32G32B32A32_SFLOAT`
+/// answers no.
+#[test]
+fn float32_filtering_needs_each_32bit_float_format() {
+    let formats = [
+        vk::Format::R32_SFLOAT,
+        vk::Format::R32G32_SFLOAT,
+        vk::Format::R32G32B32A32_SFLOAT,
+    ];
+    let linear = FormatUsage::SampledImageFilterLinear;
+    for (stem, _) in committed_profiles() {
+        let dev = device(&stem);
+        let all = (formats.iter()).all(|&f| dev.profile().supports_format(f, linear));
+        let m = dev.metal_properties();
+        assert_eq!(m.supports_32bit_float_filtering, all, "{stem}");
+    }
+    let mut desc = profile("lavapipe");
+    let whole = Device::from_queries(desc.clone()).expect("lavapipe derives");
+    assert!(whole.metal_properties().supports_32bit_float_filtering);
+    let rgba = (desc.formats.formats)
+        .get_mut(&vk::Format::R32G32B32A32_SFLOAT)
+        .expect("lavapipe lists RGBA32F");
+    rgba.optimal_tiling =
+        (rgba.optimal_tiling).difference(vk::FormatFeatureFlags2::SAMPLED_IMAGE_FILTER_LINEAR);
+    let dev = Device::from_queries(desc).expect("the edited description derives");
+    let filters = formats.map(|f| dev.profile().supports_format(f, linear));
+    assert_eq!(filters, [true, true, false]);
+    assert!(!dev.metal_properties().supports_32bit_float_filtering);
+}
+
 #[test]
 fn metal_properties_report_d3_d4_values() {
     for (stem, _) in committed_profiles() {

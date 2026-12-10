@@ -41,6 +41,7 @@ pub(crate) mod on_device {
         each_device, each_device_in_both_forms, finished, Arena,
     };
     use crate::tests::compute::on_device::step;
+    use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::{
         Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, ComputePipelineState, Device,
@@ -131,7 +132,7 @@ pub(crate) mod on_device {
     /// gaps, "Mesa's Apple-GPU driver"). Only where the Managed buffer has a device copy.
     #[test]
     fn every_device_leaves_a_copy_in_out_of_the_gpu_span_it_goes_ahead_of() {
-        each_device_in_both_forms("copy-in outside the span", |name, _, device| {
+        each_device_in_both_forms(Label::CopyInOutsideTheSpan, |name, _, device| {
             if device.has_unified_memory() {
                 println!("copy-in outside the span: {name}: unified, no copy-in");
                 return;
@@ -182,7 +183,7 @@ pub(crate) mod on_device {
     /// after it.
     #[test]
     fn every_device_starts_a_command_buffer_after_the_one_before_it_ends() {
-        each_device("start after the one before", |name, _, device| {
+        each_device(Label::StartAfterTheOneBefore, |name, _, device| {
             let state = step(&device);
             let buffer = words(&device);
             let queue = device.new_command_queue(4).expect("a queue");

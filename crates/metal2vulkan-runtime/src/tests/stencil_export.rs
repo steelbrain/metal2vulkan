@@ -205,6 +205,7 @@ mod on_device {
     use super::{replacing, STENCIL_FRAGMENTS};
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::{examples, floats, library, Buffers, SIDE};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CompareFunction,
         DepthStencilDescriptor, DepthStencilState, Device, DrawKind, Error, FunctionDescriptor,
@@ -528,7 +529,7 @@ mod on_device {
             (&stencils, "stx_stencil_with_depth"),
             PixelFormat::Depth32FloatStencil8,
         );
-        each_device("stencil_export", |name, _, device| {
+        each_device(Label::StencilExport, |name, _, device| {
             let export = exports(name, &device);
             let make = |d: &RenderPipelineDescriptor| {
                 (device.new_render_pipeline_state(d, crate::tests::no_constexpr_samplers))
@@ -637,7 +638,7 @@ mod on_device {
             return;
         };
         let d = descriptor(&examples, (&ours, "overlap_stencil"), PixelFormat::Stencil8);
-        each_device("stencil_overlap", |name, _, device| {
+        each_device(Label::StencilOverlap, |name, _, device| {
             let export = exports(name, &device);
             let state = (device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -704,7 +705,7 @@ mod on_device {
             PixelFormat::Stencil8,
         );
         colored.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Uint));
-        each_device("stencil_refusals", |name, _, device| {
+        each_device(Label::StencilRefusals, |name, _, device| {
             let export = exports(name, &device);
             let made =
                 device.new_render_pipeline_state(&colored, crate::tests::no_constexpr_samplers);
@@ -815,7 +816,7 @@ mod on_device {
             let (x, y) = (i % SIDE, i / SIDE);
             quadrants[usize::from(y >= SIDE / 2) * 2 + usize::from(x >= SIDE / 2)]
         };
-        each_device("stencil_route", |name, _, device| {
+        each_device(Label::StencilRoute, |name, _, device| {
             let export = exports(name, &device);
             let make = |d: &RenderPipelineDescriptor| {
                 (device.new_render_pipeline_state(d, crate::tests::no_constexpr_samplers))

@@ -8,8 +8,9 @@ use crate::plan::{
 };
 use crate::rt::{self, Ranges};
 use crate::run::{
-    compare_outputs, copy_dispatches, create, matrix_time, parts, percentile, run_each, settled,
-    steady, warm_up, zeroed, CreateReport, Handled, OwnReport, Report, Runs, Session,
+    compare_outputs, copy_dispatches, create, matrix_median, matrix_time, median, parts,
+    percentile, run_each, settled, steady, warm_up, zeroed, CreateReport, Handled, OwnReport,
+    Report, Runs, Session,
 };
 use crate::{Buffer, Device, Failed, GaugeReader, Refused, Result, Storage, Waits};
 use metal2vulkan::metal::TextureUsage;
@@ -1072,6 +1073,103 @@ fn ranges_place_at_the_lowest_free_range_and_merge_what_is_given_back() {
     assert_eq!(free.take(1), None);
 }
 
+/// An idle row's counts are its frees, then those passed over and those of the quiet second,
+/// each under a name the matrix reads as one key part (`[a-z0-9_]`).
+#[test]
+fn an_idle_rows_counts_are_its_frees_then_each_cause_by_a_key_of_its_own() {
+    let counts = rt::idle_counts(5, 2, 3);
+    let names: Vec<&str> = counts.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, ["frees", "passed_over_frees", "quiet_frees"]);
+    let values: Vec<u64> = counts.iter().map(|(_, value)| *value).collect();
+    assert_eq!(values, [5, 2, 3]);
+    assert!(names.iter().all(|name| name
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')));
+}
+
+/// Each of A's gaps in the two-queue row holds a B where the recorded GPU times put one of B's
+/// runs in it, at least in part, and none otherwise: a run of B's that ends as the gap starts, or
+/// lies past every gap, is in none. A gap's idle is its span less B's runs within it.
+#[test]
+fn a_two_queue_gap_holds_a_b_where_the_recorded_times_put_a_run_of_b_in_it() {
+    let ns = |runs: &[(u64, u64)]| -> Vec<(u64, u64)> {
+        (runs.iter())
+            .map(|&(start, end)| (start * 1000, end * 1000))
+            .collect()
+    };
+    // A's gaps: 10 us, 30 us and 5 us.
+    let a = ns(&[(0, 100), (110, 200), (230, 300), (305, 400)]);
+    let b = ns(&[(102, 108), (195, 200), (298, 302), (500, 510)]);
+    assert_eq!(
+        rt::a_gaps(&a, &b),
+        rt::Gaps {
+            no_b: vec![30.0],
+            with_b: vec![4.0, 3.0],
+        }
+    );
+    // No B at all: every gap is without one.
+    assert_eq!(
+        rt::a_gaps(&a, &[]),
+        rt::Gaps {
+            no_b: vec![10.0, 30.0, 5.0],
+            with_b: Vec::new(),
+        }
+    );
+}
+
+/// The two-queue row's report holds each part's gaps without a B and with one apart: the 50th and
+/// 90th percentiles of each kind as times where the part has a gap of it, and the count of each
+/// kind as a metric; no key holds both kinds together.
+#[test]
+fn a_two_queue_report_holds_its_gaps_with_and_without_a_b_apart_with_their_counts() {
+    let part = |no_b: Vec<f64>, with_b: Vec<f64>| rt::Part {
+        b: vec![16_000.0],
+        after: vec![40.0],
+        a_run: vec![20_000.0],
+        a_gap: rt::Gaps { no_b, with_b },
+        a_per_cb: 20_050.0,
+        held: 0,
+    };
+    let unrelated = part(vec![14.0, 10.0, 12.0], vec![450.0, 300.0]);
+    let signalled = part(Vec::new(), vec![350.0, 420.0, 400.0]);
+    let report = rt::two_queues_report(64, &unrelated, &signalled);
+    let time = |key: &str| (report.times.iter()).find(|(name, _)| *name == key);
+    let count = |key: &str| (report.metrics.iter()).find(|(name, _)| *name == key);
+    assert_eq!(time("a_gap_no_b_p50"), Some(&("a_gap_no_b_p50", 12.0)));
+    assert_eq!(time("a_gap_no_b_p90"), Some(&("a_gap_no_b_p90", 14.0)));
+    assert_eq!(time("a_gap_with_b_p50"), Some(&("a_gap_with_b_p50", 300.0)));
+    assert_eq!(time("a_gap_with_b_p90"), Some(&("a_gap_with_b_p90", 450.0)));
+    assert_eq!(count("a_gap_no_b_count"), Some(&("a_gap_no_b_count", 3)));
+    assert_eq!(
+        count("a_gap_with_b_count"),
+        Some(&("a_gap_with_b_count", 2))
+    );
+    // The signalled part had no gap without a B: its count is 0 and it has no percentile.
+    assert_eq!(time("wait_a_gap_no_b_p50"), None);
+    assert_eq!(time("wait_a_gap_no_b_p90"), None);
+    assert_eq!(
+        count("wait_a_gap_no_b_count"),
+        Some(&("wait_a_gap_no_b_count", 0))
+    );
+    assert_eq!(
+        time("wait_a_gap_with_b_p50"),
+        Some(&("wait_a_gap_with_b_p50", 400.0))
+    );
+    assert_eq!(
+        count("wait_a_gap_with_b_count"),
+        Some(&("wait_a_gap_with_b_count", 3))
+    );
+    let keys: Vec<&str> = (report.times.iter().map(|(key, _)| *key))
+        .chain(report.metrics.iter().map(|(key, _)| *key))
+        .collect();
+    for unsplit in ["a_gap_p50", "a_gap_p90", "wait_a_gap_p50", "wait_a_gap_p90"] {
+        assert!(!keys.contains(&unsplit), "{unsplit} holds both kinds");
+    }
+    assert!(keys.iter().all(|key| key
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')));
+}
+
 #[test]
 fn a_time_settles_once_its_last_two_windows_agree_within_three_percent() {
     let ramp: Vec<f64> = (0..20).map(|run| 200.0 - run as f64 * 5.0).collect();
@@ -1163,6 +1261,42 @@ fn a_row_is_judged_by_host_time_never_its_gpu_time() {
     report.wall_us.clear();
     report.commit_us.clear();
     assert_eq!(matrix_time(&report), None, "no host time, no matrix time");
+}
+
+/// A row's median run is taken over the runs its steady time is, and recorded beside it: where
+/// the runs took two levels, the steady time is the lower level's window and the median shows the
+/// higher level; with fewer than the least timed runs there is neither.
+#[test]
+fn a_rows_median_run_is_of_the_runs_its_steady_time_is() {
+    // Thirty runs: the first ten at 100 us, the rest at 300 us.
+    let two_levels: Vec<f64> = (0..30)
+        .map(|run| if run < 10 { 100.0 } else { 300.0 })
+        .collect();
+    assert_eq!(steady(&two_levels), Some(100.0), "the lower window");
+    assert_eq!(median(&two_levels), Some(300.0), "the median run");
+    assert_eq!(
+        median(&two_levels[..4]),
+        None,
+        "fewer than the least timed runs"
+    );
+    let mut report = Report {
+        wall_us: two_levels,
+        ..Report::default()
+    };
+    let both = |report: &Report| (matrix_time(report), matrix_median(report));
+    assert_eq!(both(&report), (Some(100.0), Some(300.0)), "the wall times");
+    report.commit_us = vec![vec![50.0; 30], vec![70.0; 30]];
+    assert_eq!(
+        both(&report),
+        (Some(70.0), Some(70.0)),
+        "the last command buffer's commit-to-complete times"
+    );
+    report.throughput_us = vec![250.0; 30];
+    assert_eq!(
+        both(&report),
+        (Some(250.0), Some(250.0)),
+        "the frames' throughput"
+    );
 }
 
 /// The runtime's known gaps and the device's limits are typed refusals; its other errors are

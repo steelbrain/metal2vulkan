@@ -21,6 +21,7 @@ mod on_device {
     use crate::buffer::BufferObject;
     use crate::tests::command::on_device::{each_device, finished, within};
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, Device, Error, Export, ExportHandle, Gap, HeapRange, IndexClass, Limit,
@@ -186,7 +187,8 @@ mod on_device {
     /// on a device without the foreign queue family `Limit::ExportType`.
     #[test]
     fn every_device_exports_each_offered_handle_and_refuses_the_rest() {
-        each_device("export", |name, instance, device| {
+        let test = Label::Export;
+        each_device(test, |name, instance, device| {
             let counters = device.counters();
             let foreign = enabled(&device, ash::ext::queue_family_foreign::NAME);
             let taken = (device.take_block(MemoryClass::Private, LEN))
@@ -451,7 +453,7 @@ mod on_device {
                     LEN, device.core().memory_type(MemoryClass::Private)
                 );
             }
-            println!("M2V-MATRIX metric export/handles_exported {exported}");
+            println!("M2V-MATRIX metric {test}/handles_exported {exported}");
         });
     }
 
@@ -460,7 +462,8 @@ mod on_device {
     /// and a heap texture in it is `Gap::HeapTexture`.
     #[test]
     fn an_exported_block_holds_no_image() {
-        each_device("export_image", |name, _, device| {
+        let test = Label::ExportImage;
+        each_device(test, |name, _, device| {
             let Some(handle) = (ExportHandle::ALL.into_iter())
                 .find(|&handle| device.new_exported_block(handle, LEN).is_ok())
             else {
@@ -522,7 +525,7 @@ mod on_device {
             assert_eq!(command_buffer.error(), None, "{name}");
             let copies = device.counters().metrics().over_copies - before;
             assert!(copies > 0, "{name}: the copy in, counted");
-            println!("M2V-MATRIX metric export_image/over_copies {copies}");
+            println!("M2V-MATRIX metric {test}/over_copies {copies}");
         });
     }
 
@@ -537,7 +540,7 @@ mod on_device {
         const EXPORTS: usize = 64;
         const SUBMITS: usize = 4;
         const ROUNDS: usize = 2;
-        each_device("export_submits", |name, _, device| {
+        each_device(Label::ExportSubmits, |name, _, device| {
             let Some(handle) = (ExportHandle::ALL.into_iter()).find(|&handle| {
                 device.core().exports.offers(handle)
                     && (!handle.foreign() || enabled(&device, ash::ext::queue_family_foreign::NAME))

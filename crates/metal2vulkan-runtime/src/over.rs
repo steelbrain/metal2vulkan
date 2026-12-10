@@ -30,6 +30,10 @@
 //!   its resources, and at the segment's end, whose end barrier then reaches the host for a
 //!   Shared buffer. A segment's end is a submission's edge, so the next submission's leading copy
 //!   reads what the image held.
+//! - **None before a whole write.** A render pass whose load action writes the texture whole
+//!   before anything reads it (`Clear` or `DontCare` over its one level and slice) takes neither
+//!   copy in: its first use in the segment leans on no leading copy, and a stale image takes no
+//!   copy, the load overwriting what either would bring ([`Reached::Whole`]).
 //! - **Across textures over the same bytes.** Two textures over one buffer whose bytes meet alias,
 //!   as in Metal: a write through one makes the other's image stale, and the other's next use
 //!   takes the first's copy back, then its own copy in. Textures over bytes that do not meet owe
@@ -50,7 +54,7 @@
 //! the segment made.
 
 use crate::copy_out;
-use crate::counters::{Counters, Metric};
+use crate::counters::{Counters, Gauge, Metric};
 use crate::device::lock;
 use crate::hazard::Access;
 use crate::kept::AddressHasher;
@@ -114,6 +118,12 @@ impl Written {
 pub(crate) enum Reached<'a> {
     /// A texture: one in place over a buffer reaches the buffer.
     Texture(&'a Arc<TextureInner>),
+    /// A texture a render pass's load writes whole before anything reads it (`Clear` or
+    /// `DontCare` over its level, the one level and slice of a texture over a buffer): as
+    /// `Texture`, but that one in an image of its own takes no copy in, its image's bytes
+    /// overwritten, and its first use in a segment leans on no leading copy. Its second plane, if
+    /// it has one, is a `Texture`'s.
+    Whole(&'a Arc<TextureInner>),
     /// A buffer, by the bytes of memory it lies in
     /// ([`BufferObject::span`](crate::buffer::BufferObject::span)).
     Buffer(Span),
@@ -237,14 +247,17 @@ impl Overs {
         let mut copies = Copies::default();
         for (reached, _) in reached {
             let spans = match reached {
-                Reached::Texture(texture) => {
-                    [Some(texture), texture.plane_texture()].map(|plane| {
-                        let plane = plane?;
-                        match self.uses(plane, &mut copies) {
-                            true => None,
-                            false => plane.in_place_span(),
-                        }
-                    })
+                Reached::Texture(texture) | Reached::Whole(texture) => {
+                    let whole = matches!(reached, Reached::Whole(_));
+                    [(Some(texture), whole), (texture.plane_texture(), false)].map(
+                        |(plane, whole)| {
+                            let plane = plane?;
+                            match self.uses(plane, whole, &mut copies) {
+                                true => None,
+                                false => plane.in_place_span(),
+                            }
+                        },
+                    )
                 }
                 Reached::Buffer(span) => [Some(span), None],
             };
@@ -266,8 +279,10 @@ impl Overs {
     /// the copy back of each other such texture whose image over bytes this one holds a command
     /// wrote since they last went back, then its copy in where its image is stale, or, at its
     /// first use in the segment, where a command of the segment wrote memory its texels lie in;
-    /// false for any other texture.
-    fn uses(&mut self, texture: &Arc<TextureInner>, copies: &mut Copies) -> bool {
+    /// false for any other texture. Where the command writes its image `whole` before reading it,
+    /// no copy in: the image is up to date once written, and a first use leans on no leading
+    /// copy.
+    fn uses(&mut self, texture: &Arc<TextureInner>, whole: bool, copies: &mut Copies) -> bool {
         if !texture.copied_shared() {
             return false;
         }
@@ -290,7 +305,9 @@ impl Overs {
         if let Some(at) = found {
             let used = &mut self.used[at];
             if used.image_stale {
-                copies.into.push(used.copy);
+                if !whole {
+                    copies.into.push(used.copy);
+                }
                 used.image_stale = false;
             }
             return true;
@@ -301,14 +318,14 @@ impl Overs {
         let wrote = self.unbound
             || self.wrote.meets(copy.memory)
             || (self.backed.iter()).any(|&(span, _)| span.meets(copy.memory));
-        if wrote {
+        if wrote && !whole {
             copies.into.push(copy);
         }
         self.under.insert(copy.memory.block);
         self.used.push(Used {
             texture: id,
             copy,
-            leans: !wrote,
+            leans: !wrote && !whole,
             image_stale: false,
             buffer_stale: false,
         });
@@ -345,7 +362,7 @@ impl Overs {
                 continue;
             }
             let span = match reached {
-                Reached::Texture(texture) => {
+                Reached::Texture(texture) | Reached::Whole(texture) => {
                     let id = texture.id();
                     if texture.copied_shared() {
                         if let Some(at) = self.used.iter().rposition(|used| used.texture == id) {
@@ -445,7 +462,8 @@ pub(crate) unsafe fn record(
 /// one pair of barriers, counted in `cause`, one of the barrier causes. A copy into an image moves
 /// it from the undefined layout, discarding what it held: its one region writes the image's whole
 /// level and slice, of its only aspect, the colour one (`texture::over_texel` refuses any other
-/// texture over a buffer). A copy back moves it from home, which keeps its texels.
+/// texture over a buffer). A copy back moves it from home, which keeps its texels. Answers how
+/// many barriers it recorded: none where `copies` is empty, else the two.
 ///
 /// # Safety
 ///
@@ -457,11 +475,11 @@ pub(crate) unsafe fn record_side(
     into: bool,
     cause: Metric,
     counters: &Counters,
-) {
+) -> u64 {
     use vk::AccessFlags2 as A;
     use vk::PipelineStageFlags2 as S;
     if copies.is_empty() {
-        return;
+        return 0;
     }
     let (layout, access) = match into {
         true => (vk::ImageLayout::TRANSFER_DST_OPTIMAL, A::TRANSFER_WRITE),
@@ -550,6 +568,7 @@ pub(crate) unsafe fn record_side(
     }
     counters.count(cause);
     counters.count(cause);
+    2
 }
 
 /// A copy back a reader of a Managed buffer's device copy takes ([`ManagedOvers::backs`]): the
@@ -579,7 +598,9 @@ struct Entry {
     /// The segments that wrote it and are not yet submitted. The upload that leads a submission
     /// runs before them, so it takes no copy back for their writes; each one's submission makes
     /// the copy back owed to it, unless a later command of its own command buffer took it. One
-    /// whose command buffer is never committed leaves the entry until the buffer is released.
+    /// that never runs (its command buffer never committed, or ended before it was submitted)
+    /// takes its count back (`crate::command::unpend`). Each such segment holds the texture
+    /// (`crate::command::Segment::managed_wrote`), so the count is 0 once the texture is released.
     pending: u32,
     /// The texture is released: the entry lives for its copy back alone, and its id may name a
     /// texture made since, which a lookup by id finds instead.
@@ -622,13 +643,22 @@ impl Entry {
 ///   submission of its own (`crate::capture`), and settled with no copy where the capture's
 ///   ranges cover the texture's whole range and its copy-in goes first in the submission
 ///   ([`backs_before`](ManagedOvers::backs_before)). A texture released while its copy back is owed
-///   leaves its image with the buffer until a reader takes it or the buffer is released, which
-///   drops it uncopied.
-#[derive(Default)]
+///   leaves its image with the buffer for that copy alone: the upload that leads the next
+///   submission takes it, whatever that submission reads, unless a reader took it first, and the
+///   entry goes with it ([`released_backs`](ManagedOvers::released_backs)). The buffer's release
+///   drops it uncopied. So the released entries a buffer keeps are those released since the last
+///   submission, counted in
+///   [`Gauges::managed_overs_released`](crate::Gauges::managed_overs_released). A texture written
+///   only by a command buffer never committed owes nothing for that write: its drop takes the
+///   write's pending count back ([`unpend`](ManagedOvers::unpend)).
 pub(crate) struct ManagedOvers {
     entries: Mutex<Vec<Entry>>,
     /// The entries' count, read without the lock.
     count: AtomicUsize,
+    /// The released entries' count, which the device's gauge holds
+    /// ([`Gauges::managed_overs_released`](crate::Gauges::managed_overs_released)).
+    released: AtomicUsize,
+    counters: Counters,
 }
 
 /// A texture over a buffer no host write reaches in an image of its own, as the submissions keep
@@ -760,6 +790,14 @@ impl PrivateOvers {
     }
 }
 
+impl Drop for ManagedOvers {
+    /// Its released entries go uncopied with it, with the buffer.
+    fn drop(&mut self) {
+        let released = *self.released.get_mut() as u64;
+        self.counters.fall_by(Gauge::ManagedOversReleased, released);
+    }
+}
+
 /// Whether two ranges meet.
 fn meets(a: (u64, u64), b: (u64, u64)) -> bool {
     a.0 < b.1 && b.0 < a.1
@@ -771,9 +809,32 @@ fn meets_any(ranges: &[(u64, u64)], range: (u64, u64)) -> bool {
 }
 
 impl ManagedOvers {
+    /// A buffer's, with no entry, whose released entries count in `counters`.
+    pub(crate) fn new(counters: Counters) -> ManagedOvers {
+        ManagedOvers {
+            entries: Mutex::new(Vec::new()),
+            count: AtomicUsize::new(0),
+            released: AtomicUsize::new(0),
+            counters,
+        }
+    }
+
     /// Whether the buffer has an entry.
     pub(crate) fn any(&self) -> bool {
         self.count.load(Relaxed) > 0
+    }
+
+    /// Notes `entries` as they now stand: their count, and the released ones' in the device's
+    /// gauge. Under the entries' lock, so the gauge moves in the order the entries change.
+    fn counted(&self, entries: &[Entry]) {
+        self.count.store(entries.len(), Relaxed);
+        let released = entries.iter().filter(|entry| entry.released).count();
+        let was = self.released.swap(released, Relaxed);
+        let gauge = Gauge::ManagedOversReleased;
+        match released > was {
+            true => self.counters.rise_by(gauge, (released - was) as u64),
+            false => self.counters.fall_by(gauge, (was - released) as u64),
+        }
     }
 
     /// Keeps texture `texture`'s entry: its image, its copy and its bytes' `range` in the buffer,
@@ -791,19 +852,50 @@ impl ManagedOvers {
             pending: 0,
             released: false,
         });
-        self.count.store(entries.len(), Relaxed);
+        self.counted(&entries);
     }
 
-    /// Texture `texture` is released: its entry goes, but for a copy back owed.
-    pub(crate) fn release(&self, texture: u32) {
+    /// Texture `texture` is released: its entry goes, but for a copy back owed. Answers whether
+    /// it stays for one, which the next submission takes
+    /// ([`released_backs`](Self::released_backs)). Its drop calls this, which comes after every
+    /// write of it was settled or taken back: each segment that wrote it holds it
+    /// (`crate::command::Segment::managed_wrote`) until its submission settles the write
+    /// ([`settle`](Self::settle)) or the write never runs ([`unpend`](Self::unpend)). So no write
+    /// is pending, a released entry stays for a copy back alone, and a released entry is never
+    /// settled.
+    pub(crate) fn release(&self, texture: u32) -> bool {
         let mut entries = lock(&self.entries);
+        let mut stays = false;
         entries.retain_mut(|entry| {
             if entry.of(texture) {
+                debug_assert_eq!(entry.pending, 0, "a released texture's write pending");
                 entry.released = true;
+                stays = entry.back;
             }
-            !entry.released || entry.back || entry.pending > 0
+            !entry.released || entry.back
         });
-        self.count.store(entries.len(), Relaxed);
+        self.counted(&entries);
+        stays
+    }
+
+    /// The upload that leads a submission, whatever the submission reads: each copy back owed by
+    /// a released texture, for a write submitted before, taken into `backs`, and its entry gone.
+    /// Answers whether it took any, the copies writing the buffer's device copy, which the upload
+    /// then keeps. A live texture's copy back waits for a reader ([`backs`](Self::backs)).
+    pub(crate) fn released_backs(&self, backs: &mut Vec<Back>) -> bool {
+        let mut entries = lock(&self.entries);
+        let mut took = false;
+        for entry in entries
+            .iter_mut()
+            .filter(|entry| entry.released && entry.back)
+        {
+            backs.push((entry.texture, entry.copy, Arc::clone(&entry.image)));
+            entry.back = false;
+            took = true;
+        }
+        entries.retain(|entry| !entry.released || entry.back);
+        self.counted(&entries);
+        took
     }
 
     /// A segment not yet submitted wrote texture `texture` for the first time, which its
@@ -837,6 +929,15 @@ impl ManagedOvers {
         }
     }
 
+    /// A segment that wrote texture `texture` never runs: withdrawn from its submission
+    /// (`CommandBufferError::OutOfMemory`), ended before it was submitted, or of a command buffer
+    /// never committed. Its write settles, owing nothing.
+    pub(crate) fn unpend(&self, texture: u32) {
+        if let Some(entry) = lock(&self.entries).iter_mut().find(|e| e.of(texture)) {
+            entry.pending = entry.pending.saturating_sub(1);
+        }
+    }
+
     /// Device work wrote the buffer: each texture owes its copy in.
     pub(crate) fn written(&self) {
         for entry in lock(&self.entries).iter_mut() {
@@ -856,8 +957,8 @@ impl ManagedOvers {
                 entry.back = false;
             }
         }
-        entries.retain(|entry| !entry.released || entry.back || entry.pending > 0);
-        self.count.store(entries.len(), Relaxed);
+        entries.retain(|entry| !entry.released || entry.back);
+        self.counted(&entries);
     }
 
     /// A command of the command buffer that wrote `textures` and reads the device copy after
@@ -905,8 +1006,8 @@ impl ManagedOvers {
                 }
             }
         }
-        entries.retain(|entry| !entry.released || entry.back || entry.pending > 0);
-        self.count.store(entries.len(), Relaxed);
+        entries.retain(|entry| !entry.released || entry.back);
+        self.counted(&entries);
     }
 
     /// A capture copied `ranges` of the consumer's bytes into the device copy (`crate::capture`),

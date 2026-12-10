@@ -9,6 +9,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::labels::Label;
     use crate::{
         ExportHandle, IndexClass, Metrics, PixelFormat, PlaneSpec, SurfaceForm, SurfaceSpec,
         TextureDescriptor, TextureType, TextureUsage,
@@ -36,7 +37,7 @@ mod on_device {
 
     #[test]
     fn every_device_times_a_textures_make_by_part() {
-        each_device("make_parts texture", |name, _, device| {
+        each_device(Label::MakePartsTexture, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut d =
@@ -68,7 +69,7 @@ mod on_device {
 
     #[test]
     fn every_device_times_an_exported_surfaces_make_by_part() {
-        each_device("make_parts surface", |name, _, device| {
+        each_device(Label::MakePartsSurface, |name, _, device| {
             for handle in ExportHandle::ALL {
                 let exports = &device.core().exports;
                 if !exports.offers(handle) || (handle.foreign() && !exports.foreign) {

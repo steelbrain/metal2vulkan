@@ -13,6 +13,8 @@
 //! - zero fills past [`UPLOAD_ENTRIES`] submit it;
 //! - the staging gauge counts the region once a copy made it, and a copy larger than the region's
 //!   staging buffer of its own until the upload that copies through it is gone;
+//! - that staging buffer, given back, counts in the given-back gauge until the block-maker thread
+//!   frees it, which holding the thread's frees delays;
 //! - a copy that finds the region full behind a `get_bytes`'s span sleeps until the read ends:
 //!   once, with no spin, waking at the read's end, and a quiesce ends the sleep;
 //! - a quiesce past its deadline, a `get_bytes`'s copy in flight behind busy work, leaves the
@@ -35,6 +37,7 @@ mod on_device {
         behind_busy, each_device, each_device_in_both_forms, finished, within, Busy, PATIENCE,
     };
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, CommandBuffer, CommandBufferStatus, Device, DeviceOptions, Error,
         Gauges, IndexClass, MemoryClass, PixelFormat, Region, StorageMode, Texture,
@@ -128,8 +131,11 @@ mod on_device {
             assert_eq!(submissions(), before, "{name}: textures made and released");
 
             // Whole-texture copies of 4,000,000 bytes, twice the staging region's length, into four
-            // textures in turn: the region is the only allocation, the textures being placed in
-            // the texture block, and the upload goes each time its copies take half the region.
+            // textures in turn: the copies add no allocation of the pool (the staging region is an
+            // allocation of its own, outside it), and the upload goes each time its copies take
+            // half the region. The ceiling is counted once the four are placed: their texture
+            // blocks are the textures', not the copies', and how many they take is the device's
+            // (four fit one 16 MiB block on lavapipe; a card's padded images take a second).
             let side = 1000;
             let call = u64::from(side * side * 4);
             let calls = 2 * REGION_LEN / call + 3;
@@ -141,7 +147,7 @@ mod on_device {
                         .unwrap_or_else(|error| panic!("{name}: {error}"))
                 })
                 .collect();
-            let ceiling = base + 1;
+            let ceiling = in_use();
             let pattern = |seed: u64| -> Vec<u8> {
                 (0..call)
                     .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed as u8))
@@ -170,10 +176,16 @@ mod on_device {
                 assert_eq!(bytes, 0, "{name}: copy {seed}: staging of its own");
             }
             let waited = counters.metrics().upload_waits - waits;
-            assert!(
-                submissions() - before >= calls / per_upload,
-                "{name}: {calls} copies of {call} bytes went in {} submissions",
-                submissions() - before
+            // The call whose copies reach half the region wakes the submit thread and does not
+            // wait for its submission (`Work::upload`), so the last uploads flushed may not be
+            // submitted yet, and a thread that lags takes every upload flushed since its last
+            // pass in one submission. Each submission carries at most the four copies the region
+            // holds at once, and the copies left unflushed take less than half of it: once the
+            // flushed ones are submitted, the copies went in at least `calls / per_upload`.
+            let least = calls / per_upload;
+            wait_until(
+                &format!("{name}: {calls} copies of {call} bytes in at least {least} submissions"),
+                || submissions() - before >= least,
             );
             for (index, target) in targets.iter().enumerate() {
                 let last = calls - 1 - (calls - 1 - index as u64) % 4;
@@ -472,9 +484,9 @@ mod on_device {
                 .grant_indices(IndexClass::Texture, 4096, 8)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let staged = || counters.gauges().staging_bytes;
-            // The region, which the block-maker thread makes as its first work.
+            // No region before the first copy, which makes it.
             device.core().pool.await_internals();
-            assert_eq!(staged(), REGION_LEN, "{name}: before any copy");
+            assert_eq!(staged(), 0, "{name}: before any copy");
             // A copy of 256 KiB, through the region alone.
             let small = 256;
             let texture = (device.new_texture(&square(small), Some(4096)))
@@ -523,6 +535,71 @@ mod on_device {
         }
     }
 
+    /// Memory given back to the block-maker thread counts in `Gauges::unfreed_bytes` until its
+    /// free: with the thread's frees held, a copy larger than the staging region, then a read
+    /// whose wait takes the upload that copies through it, gives its staging buffer back as that
+    /// upload retires. `staging_bytes` falls at the give-back, and `unfreed_bytes` holds the
+    /// buffer's allocation, at least the copy's bytes, until the frees go on; then it reads 0.
+    #[test]
+    fn every_device_counts_given_back_memory_until_its_free() {
+        each_device(Label::UnfreedStaging, |name, _, device| {
+            let counters = device.counters();
+            let core = device.core();
+            device
+                .grant_indices(IndexClass::Texture, 4096, 1)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            core.pool.await_internals();
+            let unfreed = || counters.gauges().unfreed_bytes;
+            wait_until("nothing given back", || unfreed() == 0);
+            let large = 2304;
+            let big = (device.new_texture(&square(large), Some(4096)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let bytes: Vec<u8> = (0..large * large * 4).map(|i| (i % 251) as u8).collect();
+            let len = bytes.len() as u64;
+            // The frees go on again however the test ends, so the device's teardown never waits on
+            // a held one.
+            struct Held<'a>(&'a crate::submit_calls::SubmitCalls);
+            impl Drop for Held<'_> {
+                fn drop(&mut self) {
+                    self.0.hold_frees(false);
+                }
+            }
+            core.submit_calls.hold_frees(true);
+            let held_frees = Held(&core.submit_calls);
+            big.replace_region(
+                whole(large),
+                0,
+                0,
+                crate::HostBytes::from(&bytes[..]),
+                u64::from(large * 4),
+                len,
+            )
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut texel = [0u8; 4];
+            let one = Region {
+                origin: [0; 3],
+                size: [1, 1, 1],
+            };
+            big.get_bytes(&mut texel, 4, 4, one, 0, 0)
+                .unwrap_or_else(|error| panic!("{name}: get_bytes: {error}"));
+            assert_eq!(texel, bytes[..4], "{name}: the copy's first texel");
+            wait_until("the staging buffer given back", || {
+                counters.gauges().staging_bytes == REGION_LEN
+            });
+            let held = unfreed();
+            println!(
+                "unfreed staging: {name}: {held} bytes given back and held for a {len}-byte copy"
+            );
+            assert!(
+                held >= len,
+                "{name}: {held} bytes given back, under the {len} of the staging buffer"
+            );
+            drop(held_frees);
+            wait_until("the given-back memory freed", || unfreed() == 0);
+            drop(big);
+        });
+    }
+
     /// The uploads are cut at commits: a `replace_region` and a new texture made after a commit
     /// go in the submission that carries the next commit, not in that of the one before, though
     /// the submit thread holds that one at an event wait until after the calls. The first command
@@ -530,7 +607,7 @@ mod on_device {
     /// it, and the new texture's move home completes with the next one's submission.
     #[test]
     fn every_device_puts_a_call_after_a_commit_in_the_next_commit_s_submission() {
-        each_device("upload cut", |name, _, device| {
+        each_device(Label::UploadCut, |name, _, device| {
             let core = device.core();
             device
                 .grant_indices(IndexClass::Texture, 4096, 2)
@@ -622,7 +699,7 @@ mod on_device {
     #[test]
     fn every_device_frees_an_image_its_upload_held_past_its_release_by_the_release_s_mark() {
         use std::sync::mpsc::channel;
-        each_device("upload held image", |name, _, device| {
+        each_device(Label::UploadHeldImage, |name, _, device| {
             let counters = device.counters();
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -715,7 +792,7 @@ mod on_device {
     /// image with a barrier of its own, as command buffer boundaries add no order.
     #[test]
     fn every_device_orders_a_copy_after_a_copy_in_two_uploads_of_one_submission() {
-        each_device("upload copy after copy", |name, _, device| {
+        each_device(Label::UploadCopyAfterCopy, |name, _, device| {
             let core = device.core();
             device
                 .grant_indices(IndexClass::Texture, 4096, 1)
@@ -815,7 +892,7 @@ mod on_device {
     #[test]
     fn every_device_counts_and_times_its_own_command_buffers() {
         use crate::tests::managed::on_device::new_managed;
-        each_device_in_both_forms("own command buffers", |name, _, device| {
+        each_device_in_both_forms(Label::OwnCommandBuffers, |name, _, device| {
             let counters = device.counters();
             let copies = !device.has_unified_memory();
             let timed = cfg!(m2v_cpu_icd);

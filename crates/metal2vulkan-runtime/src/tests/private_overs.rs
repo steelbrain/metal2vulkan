@@ -20,6 +20,7 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_in_both_forms, finished};
     use crate::tests::exported_overs::on_device::STORE_THROUGH;
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, Device, DispatchType,
@@ -224,7 +225,7 @@ mod on_device {
             }
             Err(error) => panic!("store_through: {error:?}"),
         };
-        each_device("private overs", |name, _, device| {
+        each_device(Label::PrivateOvers, |name, _, device| {
             let pitch = pitch(&device);
             let block = (device.take_block(MemoryClass::Private, LEN))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -307,7 +308,7 @@ mod on_device {
 
     #[test]
     fn a_texture_takes_the_shared_rules_where_every_write_is_not_seen() {
-        each_device_in_both_forms("private overs, shared rules", |name, _, device| {
+        each_device_in_both_forms(Label::PrivateOversSharedRules, |name, _, device| {
             let pitch = pitch(&device);
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");

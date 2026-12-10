@@ -16,7 +16,8 @@
 //!   integer, which is the slot's `gpuAddress` plus its offsets.
 //!
 //! A buffer read by address alone stays readable past its block's release until the read retires
-//! (a GPU hazard), and a release under work committed before it waits for that work.
+//! (a GPU hazard), and a release under work committed before it waits for that work, which the
+//! gauges of command buffers held unsubmitted and of the releases behind them count meanwhile.
 //!
 //! The program writes each texture member itself, as the texture's `gpuResourceID`, and each
 //! pointer member as the buffer's `gpu_address` plus the offset an encoder's `setBuffer:offset:`
@@ -27,18 +28,19 @@
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
-        ArgumentBuffersTier, Block, Buffer, ComputePipelineDescriptor, ComputePipelineState,
-        Device, DispatchType, FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat,
-        Region, Resource, ResourceUsage, StageSource, Texture, TextureDescriptor, TextureType,
-        TextureUsage,
+        ArgumentBuffersTier, Block, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue,
+        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
+        IndexClass, Library, MemoryClass, PixelFormat, Region, Resource, ResourceUsage,
+        SharedEvent, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 
     /// The fixture `name`'s library, or None where `llvm-as` is missing.
-    fn library(name: &str) -> Option<Library> {
+    pub(crate) fn library(name: &str) -> Option<Library> {
         match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
             Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
             Err(AssembleError::Missing(why)) => {
@@ -50,7 +52,12 @@ mod on_device {
     }
 
     /// The state of `entry`, each texture read's sampler at index 0.
-    fn state(name: &str, device: &Device, library: &Library, entry: &str) -> ComputePipelineState {
+    pub(crate) fn state(
+        name: &str,
+        device: &Device,
+        library: &Library,
+        entry: &str,
+    ) -> ComputePipelineState {
         let function = library.function(entry).expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
@@ -165,7 +172,7 @@ mod on_device {
         let Some(library) = library("a8r_buffers") else {
             return;
         };
-        each_device("argument_tier_writable", |name, _, device| {
+        each_device(Label::ArgumentTierWritable, |name, _, device| {
             assert_eq!(
                 device.argument_buffers_support(),
                 ArgumentBuffersTier::Tier2,
@@ -234,7 +241,7 @@ mod on_device {
         let Some(library) = library("ab_tier2") else {
             return;
         };
-        each_device("argument_tier_gpu_written", |name, _, device| {
+        each_device(Label::ArgumentTierGpuWritten, |name, _, device| {
             let copy = state(name, &device, &library, "ab_copy");
             let read = state(name, &device, &library, "ab_read");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -277,7 +284,7 @@ mod on_device {
         let Some(library) = library("ab_tier2") else {
             return;
         };
-        each_device("argument_tier_private", |name, _, device| {
+        each_device(Label::ArgumentTierPrivate, |name, _, device| {
             let read = state(name, &device, &library, "ab_read");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -327,7 +334,7 @@ mod on_device {
         let Some(library) = library("ab_tier2") else {
             return;
         };
-        each_device("argument_tier_indexed", |name, _, device| {
+        each_device(Label::ArgumentTierIndexed, |name, _, device| {
             let read = state(name, &device, &library, "ab_indexed");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -421,7 +428,7 @@ mod on_device {
         let Some(library) = library("ab_pointers") else {
             return;
         };
-        each_device("argument_tier_pointer_members", |name, _, device| {
+        each_device(Label::ArgumentTierPointerMembers, |name, _, device| {
             let sum = state(name, &device, &library, "ab_sum");
             let mut shared = Shared::new(&device);
             let a = shared.of(&device, &u32_bytes((0..THREADS).map(|k| 0x1000 + k)));
@@ -451,7 +458,7 @@ mod on_device {
         let Some(library) = library("ab_pointers") else {
             return;
         };
-        each_device("argument_tier_stored_address", |name, _, device| {
+        each_device(Label::ArgumentTierStoredAddress, |name, _, device| {
             let read = state(name, &device, &library, "ab_address");
             let mut shared = Shared::new(&device);
             let read_from = shared.of(
@@ -479,11 +486,12 @@ mod on_device {
     #[test]
     fn every_device_keeps_memory_read_by_address_alone_past_its_release_until_the_read_retires() {
         use crate::tests::command::on_device::shared_event;
+        use crate::tests::labels::Label;
         const LEN: u64 = 17 << 20;
         let Some(library) = library("ab_pointers") else {
             return;
         };
-        each_device("argument_tier_idle_free", |name, _, device| {
+        each_device(Label::ArgumentTierIdleFree, |name, _, device| {
             let read = state(name, &device, &library, "ab_address");
             let block = (device.take_block(MemoryClass::Shared, LEN)).expect("a block of its own");
             let far = (device.new_buffer(block.id, 0, LEN, Some(0))).expect("its buffer");
@@ -518,6 +526,7 @@ mod on_device {
             std::thread::sleep(std::time::Duration::from_nanos(
                 2 * crate::memory::IDLE_AGE_NANOS,
             ));
+            crate::tests::command::on_device::pass_events(&device, crate::memory::IDLE_EVENTS);
             event.set_signaled_value(1);
             finished(name, &command_buffer);
             assert_eq!(device.loss(), None, "{name}: the device");
@@ -535,10 +544,118 @@ mod on_device {
         });
     }
 
-    /// A release under work committed before it waits for that work (`crate::memory::Wait`): a
-    /// command buffer that waits on an event, committed before the last handles of a 17 MiB
-    /// Shared block (an allocation of its own) and of a texture at an index drop, holds both.
-    /// Nothing reads either. Past twice the idle age the allocation is not freed, the
+    /// Records on `queue`, uncommitted, a command buffer that may reach past what it keeps
+    /// (`crate::command::Unbound::Pipeline`): it waits for `event` to reach 1, then
+    /// [`reach_by_address`], whose buffer it returns beside it.
+    fn reaching(
+        name: &str,
+        device: &Device,
+        read: &ComputePipelineState,
+        queue: &CommandQueue,
+        event: &SharedEvent,
+    ) -> (CommandBuffer, Buffer) {
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+        let out = reach_by_address(name, device, read, &command_buffer);
+        (command_buffer, out)
+    }
+
+    /// Encodes in `command_buffer` a dispatch of `read`, `ab_address`'s state, that reads a buffer
+    /// through a `gpuAddress` the CPU wrote, which no encoder call names, so the command buffer
+    /// may reach past what it keeps (`crate::command::Unbound::Pipeline`). Returns the buffer it
+    /// writes, `ab_address`'s answer once it completes ([`read_by_address`]).
+    pub(crate) fn reach_by_address(
+        name: &str,
+        device: &Device,
+        read: &ComputePipelineState,
+        command_buffer: &CommandBuffer,
+    ) -> Buffer {
+        let mut shared = Shared::new(device);
+        let read_from = shared.of(
+            device,
+            &u32_bytes((0..THREADS + 2).map(|k| 0xA000_0000 | k)),
+        );
+        let held = shared.of(device, &(read_from.gpu_address() + 8).to_le_bytes());
+        let out = shared.of(device, &u32_bytes((0..THREADS).map(|_| 0)));
+        let mut encoder =
+            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+        encoder.set_compute_pipeline_state(read).expect("a state");
+        encoder.set_buffer(Some(&held), 0, 0).expect("held");
+        encoder.set_buffer(Some(&out), 0, 1).expect("out");
+        (encoder.dispatch_threadgroups([2, 1, 1], [THREADS / 2, 1, 1]))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        encoder.end_encoding();
+        out
+    }
+
+    /// What [`reaching`]'s command buffer writes, once it completed.
+    fn read_by_address(name: &str, command_buffer: &CommandBuffer, out: &Buffer) {
+        assert_eq!(
+            command_buffer.error(),
+            None,
+            "{name}: the reading command buffer"
+        );
+        let want: Vec<u32> = (0..THREADS).map(|i| 0xA000_0000 | (2 + i)).collect();
+        assert_eq!(
+            words::<u32>(out, THREADS as usize),
+            want,
+            "{name}: the read"
+        );
+    }
+
+    /// Sets an event to 1 as it drops, at a test's end or in its panic, so a command buffer held
+    /// at a wait for that value completes and the device's teardown does not wait for it.
+    struct Unblock<'a>(&'a SharedEvent);
+
+    impl Drop for Unblock<'_> {
+        fn drop(&mut self) {
+            self.0.set_signaled_value(1);
+        }
+    }
+
+    /// A texture at index 1 and a 17 MiB Shared block, an allocation of its own, with that
+    /// allocation's number and length; a command buffer completed after them carries and retires
+    /// what their making left in flight.
+    fn released(name: &str, device: &Device, queue: &CommandQueue) -> (Texture, Block, u32, u64) {
+        const LEN: u64 = 17 << 20;
+        let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 2, 2);
+        d.usage = TextureUsage::SHADER_READ;
+        let texture =
+            (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let block = (device.take_block(MemoryClass::Shared, LEN)).expect("a block of its own");
+        let allocation = block.allocation;
+        let len = (device
+            .core()
+            .pool
+            .allocations(MemoryClass::Shared)
+            .into_iter())
+        .find(|&(id, ..)| id == allocation)
+        .map(|(_, len, ..)| len)
+        .expect("the block's allocation");
+        let settle = queue.command_buffer().expect("a command buffer");
+        settle.commit().expect("a commit");
+        finished(name, &settle);
+        (texture, block, allocation.get(), len)
+    }
+
+    /// Whether the pool still holds Shared allocation `allocation`, once the block-maker thread
+    /// was asked to free every idle allocation whose wait is over and answered.
+    fn kept(name: &str, device: &Device, allocation: u32) -> bool {
+        use crate::tests::command::on_device::PATIENCE;
+        let pool = &device.core().pool;
+        assert!(
+            pool.free_idle_now(std::time::Instant::now() + PATIENCE),
+            "{name}: the block-maker thread's answer"
+        );
+        (pool.allocations(MemoryClass::Shared).iter()).any(|&(id, ..)| id.get() == allocation)
+    }
+
+    /// A release under work committed before it that may reach past what it keeps waits for that
+    /// work (`crate::memory::Wait`): a command buffer that waits on an event and then reads a
+    /// buffer through a stored address ([`reaching`]), committed before the last handles of a
+    /// 17 MiB Shared block (an allocation of its own) and of a texture at an index drop, holds
+    /// both, though it names neither. Past twice the idle age and the idle events the allocation is
+    /// not freed, the
     /// descriptor-slot gauge counts the index and `releases_waiting` counts what waits; once the
     /// event is set and the command buffer retires, the allocation is freed and the gauge no
     /// longer counts the index. The reaper thread is held from before the releases until then, so
@@ -548,21 +665,24 @@ mod on_device {
     #[test]
     fn every_device_holds_a_release_until_the_work_committed_before_it_retires() {
         use crate::tests::command::on_device::{shared_event, within};
-        const LEN: u64 = 17 << 20;
-        each_device("argument_tier_held_release", |name, _, device| {
+        let Some(library) = library("ab_pointers") else {
+            return;
+        };
+        each_device(Label::ArgumentTierHeldRelease, |name, _, device| {
             let counters = device.counters();
+            let read = state(name, &device, &library, "ab_address");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 2, 2);
-            d.usage = TextureUsage::SHADER_READ;
-            let texture =
-                (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
-            let block = (device.take_block(MemoryClass::Shared, LEN)).expect("a block of its own");
+            let queue = device.new_command_queue(2).expect("a queue");
+            let (texture, block, ..) = released(name, &device, &queue);
             let event = shared_event(&device);
-            let queue = device.new_command_queue(1).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            let (command_buffer, out) = reaching(name, &device, &read, &queue, &event);
             command_buffer.commit().expect("a commit");
+            assert_eq!(
+                device.core().pool.unbound_in_flight(),
+                1,
+                "{name}: the command buffer in flight that reaches past what it keeps"
+            );
             // The reaper holds at this job until `resume` drops, at the end or in a panic.
             let (resume, parked) = std::sync::mpsc::channel::<()>();
             (device.core().reaper).give(crate::reaper::Job::Teardown(Box::new(
@@ -575,6 +695,7 @@ mod on_device {
             std::thread::sleep(std::time::Duration::from_nanos(
                 2 * crate::memory::IDLE_AGE_NANOS,
             ));
+            crate::tests::command::on_device::pass_events(&device, crate::memory::IDLE_EVENTS);
             let (held, waiting, slots) = (
                 counters.metrics().allocations_freed,
                 counters.gauges().releases_waiting,
@@ -582,6 +703,7 @@ mod on_device {
             );
             event.set_signaled_value(1);
             finished(name, &command_buffer);
+            read_by_address(name, &command_buffer, &out);
             assert_eq!(held, freed, "{name}: an allocation freed under the work");
             assert!(waiting >= 1, "{name}: {waiting} releases waiting");
             assert_eq!(slots, 1, "{name}: the index under the work");
@@ -602,19 +724,224 @@ mod on_device {
         });
     }
 
+    /// A command buffer committed and held unsubmitted, and the releases behind it, are counted:
+    /// one that waits on an event no one has set and then reads a buffer through a stored address
+    /// ([`reaching`]) is committed, and `Gauges::unsubmitted_command_buffers` reads 1 while it
+    /// waits. The last handles of a texture at an index and of a 17 MiB Shared block then drop:
+    /// the texture's releases wait behind it, which `Gauges::releases_behind_unsubmitted` counts.
+    /// After 100 ms the event is set; once the command buffer retires, both gauges read 0, and
+    /// `Metrics::longest_unsubmitted_nanos` is at least those 100 ms.
+    #[test]
+    fn every_device_counts_a_command_buffer_held_unsubmitted_and_the_releases_behind_it() {
+        use crate::tests::command::on_device::{shared_event, within};
+        let Some(library) = library("ab_pointers") else {
+            return;
+        };
+        each_device(Label::ArgumentTierUnsubmitted, |name, _, device| {
+            let counters = device.counters();
+            let read = state(name, &device, &library, "ab_address");
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(2).expect("a queue");
+            let (texture, block, ..) = released(name, &device, &queue);
+            let event = shared_event(&device);
+            let (command_buffer, out) = reaching(name, &device, &read, &queue, &event);
+            within("nothing unsubmitted before the commit", || {
+                counters.gauges().unsubmitted_command_buffers == 0
+            });
+            command_buffer.commit().expect("a commit");
+            within("the command buffer held unsubmitted", || {
+                counters.gauges().unsubmitted_command_buffers == 1
+            });
+            drop((texture, block));
+            within("the releases behind it", || {
+                counters.gauges().releases_behind_unsubmitted >= 1
+            });
+            let behind = counters.gauges().releases_behind_unsubmitted;
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            event.set_signaled_value(1);
+            finished(name, &command_buffer);
+            read_by_address(name, &command_buffer, &out);
+            within("none held unsubmitted and none behind", || {
+                let gauges = counters.gauges();
+                gauges.unsubmitted_command_buffers == 0 && gauges.releases_behind_unsubmitted == 0
+            });
+            let longest = counters.metrics().longest_unsubmitted_nanos;
+            println!(
+                "{name}: 1 command buffer held unsubmitted, {behind} releases behind it, the \
+                 longest held {longest} ns"
+            );
+            assert!(
+                longest >= 100_000_000,
+                "{name}: the longest held unsubmitted {longest} ns, under the 100 ms it waited"
+            );
+        });
+    }
+
+    /// A release waits for no command buffer in flight that cannot reach what it frees
+    /// (`crate::memory::Wait`). A command buffer that only waits on an event keeps nothing and
+    /// runs no pipeline. It is committed before the last handles drop of a 17 MiB Shared block (an
+    /// allocation of its own) and of a texture at an index. With the event unset, an ask to free
+    /// every idle allocation now frees the block's allocation, and the index is vacated: the
+    /// Shared allocation bytes and the descriptor-slot gauges fall while the command buffer is
+    /// still held, and the reaper then frees the texture's image. Then the event is set and the
+    /// command buffer completes. The block-maker thread's makes ahead of need are held while the
+    /// gauges are compared (`crate::memory::Pool::hold_ahead`), so the Shared bytes move by the
+    /// block's allocation alone.
+    #[test]
+    fn every_device_frees_a_release_under_work_that_cannot_reach_it() {
+        use crate::tests::command::on_device::{shared_event, within};
+        each_device(Label::ArgumentTierUnreachedRelease, |name, _, device| {
+            let counters = device.counters();
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(2).expect("a queue");
+            let (texture, block, allocation, len) = released(name, &device, &queue);
+            let event = shared_event(&device);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            command_buffer.commit().expect("a commit");
+            let unblock = Unblock(&event);
+            assert_eq!(
+                device.core().pool.unbound_in_flight(),
+                0,
+                "{name}: a command buffer in flight that reaches past what it keeps"
+            );
+            let ahead = device.core().pool.hold_ahead();
+            let before = counters.gauges();
+            drop((texture, block));
+            let kept = kept(name, &device, allocation);
+            let after = counters.gauges();
+            let status = command_buffer.status();
+            assert!(
+                !matches!(
+                    status,
+                    CommandBufferStatus::Completed | CommandBufferStatus::Error
+                ),
+                "{name}: the command buffer is held at its wait: {status:?}"
+            );
+            assert!(
+                !kept,
+                "{name}: the block's allocation is freed under work that cannot reach it"
+            );
+            assert_eq!(
+                (after.shared_allocation_bytes, after.descriptor_slots),
+                (
+                    before.shared_allocation_bytes - len,
+                    before.descriptor_slots - 1
+                ),
+                "{name}: the Shared allocation bytes and the descriptor slots under the held work"
+            );
+            drop(ahead);
+            within("the reaper's free of the image", || {
+                let gauges = counters.gauges();
+                gauges.releases_waiting == 0 && gauges.textures < before.textures
+            });
+            drop(unblock);
+            finished(name, &command_buffer);
+            println!("{name}: a release freed under work that cannot reach it");
+        });
+    }
+
+    /// A release waits for the command buffers committed before it that may reach past what they
+    /// keep, and for no other (`crate::memory::Wait`). On one queue a command buffer that only
+    /// waits on an event is committed; on another, after it, one that waits on a second event and
+    /// then reads a buffer through a stored address ([`reaching`]). The last handles of a 17 MiB
+    /// Shared block (an allocation of its own) and of a texture at an index then drop. With both
+    /// events unset, an ask to free every idle allocation now leaves the block's allocation and
+    /// the index: the reading command buffer may reach either. Once the second event is set and
+    /// that command buffer completes, the allocation is freed and the index vacated (the gauges
+    /// fall) while the first is still held at its wait. The reading command buffer's buffers take
+    /// a Shared block in the device's first unit, so the class holds no wholly free unit and the
+    /// block-maker thread would make one ahead of need, beside the test's gauge readings: its
+    /// makes ahead of need are held from before that take until the Shared bytes are compared
+    /// (`crate::memory::Pool::hold_ahead`), so they move by the block's allocation alone.
+    #[test]
+    fn every_device_holds_a_release_for_the_reaching_work_committed_before_it_alone() {
+        use crate::tests::command::on_device::{shared_event, within};
+        let Some(library) = library("ab_pointers") else {
+            return;
+        };
+        each_device(Label::ArgumentTierReachingRelease, |name, _, device| {
+            let counters = device.counters();
+            let read = state(name, &device, &library, "ab_address");
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (first_queue, second_queue) = (
+                device.new_command_queue(1).expect("a queue"),
+                device.new_command_queue(2).expect("a queue"),
+            );
+            let (texture, block, allocation, len) = released(name, &device, &second_queue);
+            let (first_event, second_event) = (shared_event(&device), shared_event(&device));
+            let first = first_queue.command_buffer().expect("a command buffer");
+            (first.encode_wait_for_event(first_event.as_event(), 1)).expect("a wait");
+            first.commit().expect("a commit");
+            let first_unblock = Unblock(&first_event);
+            let ahead = device.core().pool.hold_ahead();
+            let (second, out) = reaching(name, &device, &read, &second_queue, &second_event);
+            second.commit().expect("a commit");
+            let second_unblock = Unblock(&second_event);
+            assert!(
+                !device.core().pool.stocked(MemoryClass::Shared),
+                "{name}: the reading buffers' take left no wholly free Shared unit"
+            );
+            let before = counters.gauges();
+            drop((texture, block));
+            assert!(
+                kept(name, &device, allocation),
+                "{name}: the block's allocation is freed under work that may reach it"
+            );
+            assert_eq!(
+                counters.gauges().descriptor_slots,
+                before.descriptor_slots,
+                "{name}: the index under work that may reach it"
+            );
+            drop(second_unblock);
+            finished(name, &second);
+            read_by_address(name, &second, &out);
+            within("the releases once the reaching work retired", || {
+                !kept(name, &device, allocation)
+                    && counters.gauges().descriptor_slots + 1 == before.descriptor_slots
+            });
+            let after = counters.gauges();
+            let status = first.status();
+            assert!(
+                !matches!(
+                    status,
+                    CommandBufferStatus::Completed | CommandBufferStatus::Error
+                ),
+                "{name}: the first command buffer is held at its wait: {status:?}"
+            );
+            assert_eq!(
+                after.shared_allocation_bytes + len,
+                before.shared_allocation_bytes,
+                "{name}: the Shared allocation bytes under the held work"
+            );
+            drop(ahead);
+            drop(first_unblock);
+            finished(name, &first);
+            println!("{name}: a release held for the reaching work alone");
+        });
+    }
+
     /// A release waits for no command buffer committed after it (`crate::memory::Wait`): a
-    /// texture at an index is released under a command buffer that waits on an event, which is
-    /// then set, and that command buffer completes. A second command buffer, committed after,
-    /// is held between its close and its submission by its scheduled handler, so the last
-    /// submission made is the second's and cannot complete. The release's mark then answers a
-    /// submission already complete, the first's, and the texture goes while the second is held.
-    /// The order is forced: the first goes only once the event is set, the second is committed
-    /// only once the first completed, and both checks run while the second's handler waits.
+    /// texture at an index is released under a command buffer that may reach past what it keeps
+    /// ([`reaching`]), which waits on an event; the event is then set, and that command buffer
+    /// completes. A second such command buffer, committed after, is held between its close and
+    /// its submission by its scheduled handler, so the last submission made is the second's and
+    /// cannot complete. The release's mark then answers a submission already complete, the
+    /// first's, and the texture goes while the second is held. The order is forced: the first
+    /// goes only once the event is set, the second is committed only once the first completed,
+    /// and both checks run while the second's handler waits.
     #[test]
     fn every_device_frees_a_release_whose_own_commits_completed_under_a_later_submission() {
         use crate::tests::command::on_device::{shared_event, within, PATIENCE};
-        each_device("argument_tier_release_before_later", |name, _, device| {
+        let Some(library) = library("ab_pointers") else {
+            return;
+        };
+        each_device(Label::ArgumentTierReleaseBeforeLater, |name, _, device| {
             let (counters, core) = (device.counters(), device.core());
+            let read = state(name, &device, &library, "ab_address");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 2, 2);
@@ -623,10 +950,9 @@ mod on_device {
                 (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
             let event = shared_event(&device);
             let queue = device.new_command_queue(2).expect("a queue");
-            let first = queue.command_buffer().expect("a command buffer");
-            (first.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            let (first, first_out) = reaching(name, &device, &read, &queue, &event);
             first.commit().expect("a commit");
-            let mark = core.pool.commits();
+            let mark = core.pool.unbound_commits();
             let live = counters.gauges().textures;
             drop(texture);
             let waiting = counters.gauges().releases_waiting;
@@ -638,12 +964,12 @@ mod on_device {
             );
             event.set_signaled_value(1);
             finished(name, &first);
+            read_by_address(name, &first, &first_out);
             // The second's scheduled handler holds the submit thread past its close until `go`
             // drops.
             let (entered, inside) = std::sync::mpsc::channel::<()>();
             let (go, held) = std::sync::mpsc::channel::<()>();
-            let second = queue.command_buffer().expect("a command buffer");
-            (second.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            let (second, second_out) = reaching(name, &device, &read, &queue, &event);
             (second.add_scheduled_handler(move |_| {
                 let _ = entered.send(());
                 let _ = held.recv();
@@ -662,6 +988,7 @@ mod on_device {
             });
             drop(go);
             finished(name, &second);
+            read_by_address(name, &second, &second_out);
             println!("{name}: {waiting} releases gone under a later submission");
         });
     }
@@ -675,7 +1002,7 @@ mod on_device {
         let Some(library) = library("ab_pointers") else {
             return;
         };
-        each_device("argument_tier_slot_address", |name, _, device| {
+        each_device(Label::ArgumentTierSlotAddress, |name, _, device| {
             let convert = state(name, &device, &library, "ab_slot_address");
             let mut shared = Shared::new(&device);
             let elements: Vec<u32> = (0..THREADS + 4).map(|k| 0x500 + 7 * k).collect();

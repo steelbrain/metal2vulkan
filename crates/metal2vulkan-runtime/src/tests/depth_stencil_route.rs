@@ -27,6 +27,7 @@
 
 use crate::tests::command::on_device::{each_device, finished};
 use crate::tests::draw::on_device::{floats, state, Buffers};
+use crate::tests::labels::Label;
 use crate::tests::layouts::{image_copies, Recording};
 use crate::texture::TextureObject;
 use crate::{
@@ -391,7 +392,7 @@ fn every_device_samples_a_rendered_depth_and_stencil_view_copied_into_level_0() 
         return;
     };
     let _recording = Recording::start();
-    each_device("depth_stencil_route", |name, _, device| {
+    each_device(Label::DepthStencilRoute, |name, _, device| {
         let first = IndexClass::Texture.range().start;
         let _textures = (device.grant_indices(IndexClass::Texture, first, 3 + LEVELS))
             .unwrap_or_else(|error| panic!("{name}: {error}"));

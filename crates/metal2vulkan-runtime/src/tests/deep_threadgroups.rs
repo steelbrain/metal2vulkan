@@ -19,6 +19,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
         StageSource,
@@ -52,7 +53,7 @@ mod on_device {
             FunctionDescriptor::new(function),
         ));
         let out_len = u64::from(DEPTH * 4);
-        each_device("deep_threadgroups", |name, _, device| {
+        each_device(Label::DeepThreadgroups, |name, _, device| {
             let state = device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -153,7 +154,7 @@ entry:
             ([8, 8, 1], [16, 16, 1]),
             ([4, 4, 4], [8, 8, 8]),
         ];
-        each_device("deep_threadgroups grid_words", |name, _, device| {
+        each_device(Label::DeepThreadgroupsGridWords, |name, _, device| {
             let state = device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -228,7 +229,7 @@ entry:
             ([8, 8, 1], [8, 8, 1]),
             ([4, 4, 4], [4, 4, 4]),
         ];
-        each_device("deep_threadgroups literal sizes", |name, _, device| {
+        each_device(Label::DeepThreadgroupsLiteralSizes, |name, _, device| {
             let state = device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

@@ -127,6 +127,16 @@ cases=(
     # at 4 samples: at a constant offset and sample, which the translator makes at the entry, and at
     # a run-time sample index, read there at every sample.
     ca49fc6d49e58810a2347ee5b738f77c874531a8d76c090d51de8de1f855c56b
+    # AIR 2.8 barriers (engine/a4_simdgroup_barrier_skipped, engine/barrier_memory_scopes): a
+    # simdgroup barrier at the threadgroup's memory scope that one simdgroup skips, and barriers at
+    # device (operand 2) and thread (operand 0) memory scope, each read of another thread's word
+    # ordered by one.
+    5d78b5883f4f17431bf5e8d73340a08568eb6c72e5d757cea846fe7a9ed8169d
+    4b76ae9e291b6e2ed9fc9294409e5d0f5d4a4b72e46c6c224253d22db88729c1
+    3711c7e2052d949b7184098292fae2cf018de4dc09df4db1fc93de3d5e806fc3
+    # round's zeros (engine/round_signed_zeros): +0 for every operand that rounds to a zero, -0
+    # and the negatives above -0.5 included, in float and half, scalar and four wide.
+    a5cb5181314dcb6089363aee7e3533f1487a7a92973c307cc3c415f9b9ccb72a
 )
 
 for case_id in "${cases[@]}"; do

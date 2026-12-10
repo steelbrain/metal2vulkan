@@ -28,6 +28,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device_in_both_forms, each_device_with, finished};
+    use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::tests::texture_buffers::on_device::{
         described, library, no_formatless_texel_buffers, state,
@@ -302,7 +303,7 @@ mod on_device {
         let Some(library) = kernel_library() else {
             return;
         };
-        each_device_in_both_forms("texture buffer views", |name, _, device| {
+        each_device_in_both_forms(Label::TextureBufferViews, |name, _, device| {
             let kernel = state(&device, &library, "tbv_read_int");
             run(name, &device, &kernel, (&r32(), 1));
             run(name, &device, &kernel, (&r16(), 101));
@@ -316,7 +317,7 @@ mod on_device {
             return;
         };
         let edit = described(no_formatless_texel_buffers);
-        each_device_with("texture buffer views as words", edit, |name, _, device| {
+        each_device_with(Label::TextureBufferViewsAsWords, edit, |name, _, device| {
             let kernel = state(&device, &library, "tbv_read_int");
             assert!(
                 run(name, &device, &kernel, (&r16(), 1)),

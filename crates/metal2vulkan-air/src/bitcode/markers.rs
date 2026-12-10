@@ -1,7 +1,8 @@
 //! Marker declarations no use survives.
 //!
 //! Decode drops every call to a marker (`llvm.lifetime.*`, `llvm.assume`,
-//! `llvm.experimental.noalias.scope.decl`: [`DeclClass::Drop`]), so a marker declaration whose
+//! `llvm.experimental.noalias.scope.decl`, `llvm.dbg.value`, `llvm.dbg.declare`:
+//! [`DeclClass::Drop`]), so a marker declaration whose
 //! every use was such a call is left with none. What remains of it is how an LLVM major spells the
 //! marker, not the program: LLVM 22 dropped `lifetime.start`'s size operand, so the declaration's
 //! type depends on the major that assembled the module, and LLVM's reader re-mangles a

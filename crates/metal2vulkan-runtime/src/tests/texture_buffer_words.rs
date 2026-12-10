@@ -45,6 +45,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
         FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat, SamplerAddressMode,
@@ -806,7 +807,7 @@ mod on_device {
             }
             Err(error) => panic!("{name}: {error:?}"),
         };
-        each_device("texture buffer words", |name, _, device| {
+        each_device(Label::TextureBufferWords, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut failed = Vec::new();
@@ -861,7 +862,7 @@ mod on_device {
             }
             Err(error) => panic!("{FIXTURE}: {error:?}"),
         };
-        each_device("texture buffer words, no twin", |name, _, device| {
+        each_device(Label::TextureBufferWordsNoTwin, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let block = (device.take_block(MemoryClass::Shared, 24 << 10)).expect("a block");
@@ -1125,7 +1126,7 @@ mod on_device {
             }
             Err(error) => panic!("{name}: {error:?}"),
         };
-        each_device("texture buffers read and written", |name, _, device| {
+        each_device(Label::TextureBuffersReadAndWritten, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 5))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut failed = Vec::new();
@@ -1264,7 +1265,7 @@ mod on_device {
         const AT: [i32; THREADS] = [0, 1, 2, 3, 4, -1, 7, 1000];
         let texel_of = |t: usize| -> [bool; 4] { std::array::from_fn(|c| (t + 1) >> c & 1 == 1) };
         each_device(
-            "texture buffer read through a sampler",
+            Label::TextureBufferReadThroughASampler,
             |name, _, device| {
                 let _grants = [
                     (IndexClass::Texture, FORMATS.len() as u32),
@@ -1423,7 +1424,7 @@ mod on_device {
             (PixelFormat::R8Unorm, vec![0u8, 51, 102, 204, 255]),
             (PixelFormat::B5G6R5Unorm, b5g6r5),
         ];
-        each_device("texture buffer words draw", |name, _, device| {
+        each_device(Label::TextureBufferWordsDraw, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let state = state(name, &device, &d);
@@ -1534,7 +1535,7 @@ mod on_device {
                 CommandDraw::Patches,
             ),
         ];
-        each_device("texture buffer words shapes", |name, _, device| {
+        each_device(Label::TextureBufferWordsShapes, |name, _, device| {
             let core = device.core();
             let Some(indirect) = core.indirect.as_ref() else {
                 println!("texture buffer words shapes: {name}: no indirect command buffers");

@@ -1,0 +1,390 @@
+//! The consumer's host-memory limit (`DeviceOptions::host_memory_limit`), under a device cfg on
+//! every device of the cfg's kind: the bytes the runtime holds in host memory that count against
+//! it, the pool's Shared allocations and the Private memory spilled out of the Private type
+//! (`Gauges::host_bytes`, their sum once no allocation is being made), stay within it. Each take
+//! below is longer than a unit, so it makes an allocation of its own on the test's thread, unless
+//! it says otherwise; (a) to (d) hold the block-maker thread's makes ahead of need
+//! (`Pool::hold_ahead`), so the charge moves with the test's takes and frees alone, and every test
+//! holds the idle clock (`Pool::hold_idle_clock`), so nothing idle is freed by its age. The charge
+//! the device holds once it settled is `held`.
+//!
+//! - (a) A Shared take one granule past the limit is `Limit::HostMemory` with the limit, `held`
+//!   and its length, before the driver is called: the gauges a make moves are as they were. A
+//!   take to the limit is made, and the charge is the limit; once it is freed, `held` again.
+//! - (b) On the tests' full device (`Core::fail_private`), a Private take that spills one granule
+//!   past the limit is `Limit::HostMemory`; one that spills to the limit is made, not
+//!   device-local. A device whose buffers take no other memory type (lavapipe's one) spills
+//!   nothing, and the test says so.
+//! - (c) With no limit, a Shared take one granule past where (a)'s limit stands is made, its bytes
+//!   counted.
+//! - (d) Shared takes until the limit refuses one: a Private take in its own type before them takes
+//!   none of the charge, the charge never passes the limit, the refusal comes at the take the
+//!   limit no longer holds, and once every block is freed the charge is `held` again.
+//! - (e) The block-maker thread's make ahead of need that the limit refuses is not made, nothing
+//!   marks its class failed, and the thread finishes its pass: it does not try again while the
+//!   charge stands. Once the block that held the charge is given back and freed, the thread makes
+//!   it. Where the device spills (the tests' full device), that block is a spilled Private one, so
+//!   the Shared class sees no take or give-back between its refused make and the one that goes.
+
+use crate::memory::GRANULE;
+use crate::tests::command::on_device::{each_device, each_device_with, within, PATIENCE};
+use crate::tests::labels::Label;
+use crate::{Block, Device, DeviceOptions, Error, Gauges, Limit, MemoryClass};
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::Instant;
+
+/// The limit the tests open their devices with: room for takes of several units past what a
+/// settled device holds.
+const LIMIT: u64 = 256 << 20;
+
+/// The options of a device under [`LIMIT`].
+fn limited() -> DeviceOptions {
+    DeviceOptions {
+        host_memory_limit: Some(LIMIT),
+        ..DeviceOptions::default()
+    }
+}
+
+/// Waits until the device made its internals and holds a wholly free unit of each class, then
+/// has the block-maker thread free every idle allocation but the reserves, so a refused call's own
+/// free of idle memory finds none of the charge to give back.
+fn settle(name: &str, device: &Device) {
+    let core = device.core();
+    core.pool.await_internals();
+    within("a wholly free unit in each class", || {
+        core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
+    });
+    assert!(
+        core.pool.free_idle_now(Instant::now() + PATIENCE),
+        "{name}: the block-maker thread's answer"
+    );
+}
+
+/// The charge, checked against the gauges it is the sum of.
+fn charge(name: &str, device: &Device) -> u64 {
+    let gauges = device.counters().gauges();
+    assert_eq!(
+        gauges.host_bytes,
+        gauges.shared_allocation_bytes + gauges.spilled_bytes,
+        "{name}: the charge is the Shared allocations' bytes and the spilled bytes: {gauges:?}"
+    );
+    gauges.host_bytes
+}
+
+/// The bytes left under the limit at a charge of `held`: a multiple of the granule, of at least
+/// two units.
+fn room(name: &str, held: u64) -> u64 {
+    let unit = MemoryClass::Shared.block_len();
+    assert!(
+        held + 2 * unit <= LIMIT,
+        "{name}: the settled device's charge, {held} bytes, leaves less than two units under the \
+         limit"
+    );
+    assert!(
+        (LIMIT - held).is_multiple_of(GRANULE),
+        "{name}: the settled device's charge, {held} bytes, is not a multiple of the granule"
+    );
+    LIMIT - held
+}
+
+/// The gauges a make of the pool moves, which a refused one leaves as they were. (The device's
+/// count of allocations, which a refused call's free of idle memory may lower, is checked apart.)
+fn made(gauges: &Gauges) -> [u64; 5] {
+    [
+        gauges.host_bytes,
+        gauges.shared_allocation_bytes,
+        gauges.private_allocation_bytes,
+        gauges.spilled_bytes,
+        gauges.allocations_in_use,
+    ]
+}
+
+/// Asserts that a refused or failed take moved none of the gauges a make of the pool moves from
+/// `before`, and made no allocation.
+fn moved_nothing(name: &str, device: &Device, before: &Gauges) {
+    let now = device.counters().gauges();
+    assert_eq!(made(&now), made(before), "{name}: the take moved nothing");
+    assert!(
+        now.blocks <= before.blocks,
+        "{name}: the take made an allocation"
+    );
+}
+
+/// Asserts that `taken`, `what`, is the limit's refusal of `len` bytes at a charge of `held`.
+fn refused(
+    name: &str,
+    device: &Device,
+    what: &str,
+    taken: Result<Block, Error>,
+    held: u64,
+    len: u64,
+) {
+    match taken {
+        Err(Error::Limit(Limit::HostMemory {
+            limit,
+            held: at,
+            len: asked,
+        })) => assert_eq!(
+            (limit, at, asked),
+            (LIMIT, held, len),
+            "{name}: {what}: the refusal's limit, charge and length"
+        ),
+        Err(error) => panic!("{name}: {what}: {error}"),
+        Ok(block) => panic!(
+            "{name}: {what} went: a block of {} bytes, the charge at {} past the limit of {LIMIT}",
+            block.len,
+            device.counters().gauges().host_bytes
+        ),
+    }
+}
+
+/// Takes a block of `class` and `len` bytes.
+fn take(name: &str, device: &Device, class: MemoryClass, len: u64) -> Block {
+    (device.take_block(class, len))
+        .unwrap_or_else(|error| panic!("{name}: a {class:?} take of {len} bytes: {error}"))
+}
+
+/// Gives `blocks` back, then has the block-maker thread free what is idle (the reserves kept)
+/// until the charge is `held` again.
+fn free_back(name: &str, device: &Device, blocks: Vec<Block>, held: u64) {
+    for block in blocks {
+        (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: a release: {error}"));
+    }
+    let pool = &device.core().pool;
+    within("the charge back where it was", || {
+        assert!(
+            pool.free_idle_now(Instant::now() + PATIENCE),
+            "{name}: the block-maker thread's answer"
+        );
+        charge(name, device) == held
+    });
+}
+
+/// (a) A Shared take one granule past the limit is refused with what it met, and moves nothing; a
+/// take to the limit is made; its free gives the charge back.
+#[test]
+fn a_shared_take_past_the_host_limit_is_refused_and_one_to_it_is_made() {
+    each_device_with(Label::HostLimitShared, limited, |name, _, device| {
+        let core = device.core();
+        settle(name, &device);
+        let _ahead = core.pool.hold_ahead();
+        let _clock = core.pool.hold_idle_clock();
+        let held = charge(name, &device);
+        let room = room(name, held);
+        let before = device.counters().gauges();
+        let past = device.take_block(MemoryClass::Shared, room + GRANULE);
+        let what = "a Shared take one granule past the limit";
+        refused(name, &device, what, past, held, room + GRANULE);
+        moved_nothing(name, &device, &before);
+        let at = take(name, &device, MemoryClass::Shared, room);
+        assert_eq!(
+            charge(name, &device),
+            LIMIT,
+            "{name}: the charge at the limit"
+        );
+        println!(
+            "host limit: {name}: a Shared take of {} bytes refused at a charge of {held}, one of \
+             {room} made",
+            room + GRANULE
+        );
+        free_back(name, &device, vec![at], held);
+    });
+}
+
+/// (b) On the tests' full device, a Private take that spills one granule past the limit is
+/// refused; one that spills to the limit is made.
+#[test]
+fn a_spill_past_the_host_limit_is_refused_and_one_to_it_is_made() {
+    each_device_with(Label::HostLimitSpill, limited, |name, _, device| {
+        let core = device.core();
+        settle(name, &device);
+        let _ahead = core.pool.hold_ahead();
+        let _clock = core.pool.hold_idle_clock();
+        let held = charge(name, &device);
+        let room = room(name, held);
+        let before = device.counters().gauges();
+        // Every call of the Private type fails out of device memory from here.
+        core.fail_private.store(u32::MAX, Relaxed);
+        let past = device.take_block(MemoryClass::Private, room + GRANULE);
+        if matches!(&past, Err(error) if error.is_out_of_device_memory()) {
+            core.fail_private.store(0, Relaxed);
+            moved_nothing(name, &device, &before);
+            println!("host limit: {name}: a Private block spills: false");
+            return;
+        }
+        let what = "a Private take that spills one granule past the limit";
+        refused(name, &device, what, past, held, room + GRANULE);
+        moved_nothing(name, &device, &before);
+        let at = take(name, &device, MemoryClass::Private, room);
+        core.fail_private.store(0, Relaxed);
+        assert!(!at.device_local, "{name}: the block at the limit spilled");
+        assert_eq!(
+            charge(name, &device),
+            LIMIT,
+            "{name}: the charge at the limit"
+        );
+        println!(
+            "host limit: {name}: a Private block spills: true; a spill of {} bytes refused at a \
+             charge of {held}, one of {room} made",
+            room + GRANULE
+        );
+        free_back(name, &device, vec![at], held);
+    });
+}
+
+/// (c) With no limit, a take one granule past where (a)'s limit stands is made, and counted.
+#[test]
+fn with_no_host_limit_a_take_past_where_it_would_stand_is_made() {
+    each_device(Label::HostLimitNone, |name, _, device| {
+        let core = device.core();
+        settle(name, &device);
+        let _ahead = core.pool.hold_ahead();
+        let _clock = core.pool.hold_idle_clock();
+        let held = charge(name, &device);
+        let len = room(name, held) + GRANULE;
+        let block = take(name, &device, MemoryClass::Shared, len);
+        assert_eq!(
+            charge(name, &device),
+            held + len,
+            "{name}: the take counted"
+        );
+        println!("host limit: {name}: no limit: a Shared take of {len} bytes made at {held}");
+        free_back(name, &device, vec![block], held);
+    });
+}
+
+/// (d) Shared takes until the limit refuses one: the charge stays within the limit, a Private take
+/// in its own type takes none of it, and every free gives it back.
+#[test]
+fn the_host_charge_stays_within_the_limit_and_comes_back_once_freed() {
+    each_device_with(Label::HostLimitFill, limited, |name, _, device| {
+        let core = device.core();
+        settle(name, &device);
+        let _ahead = core.pool.hold_ahead();
+        let _clock = core.pool.hold_idle_clock();
+        let held = charge(name, &device);
+        let len = 2 * MemoryClass::Shared.block_len();
+        let holds = room(name, held) / len;
+        let private = take(name, &device, MemoryClass::Private, len);
+        if private.device_local {
+            assert_eq!(
+                charge(name, &device),
+                held,
+                "{name}: a Private block in its own type takes no charge"
+            );
+        }
+        let start = charge(name, &device);
+        let mut blocks = vec![private];
+        let mut shared = 0;
+        let refusal = loop {
+            match device.take_block(MemoryClass::Shared, len) {
+                Ok(block) => {
+                    blocks.push(block);
+                    shared += 1;
+                    let now = charge(name, &device);
+                    assert!(
+                        now <= LIMIT,
+                        "{name}: {shared} Shared takes of {len} bytes from a charge of {start} \
+                         took it to {now}, past the limit of {LIMIT}"
+                    );
+                }
+                Err(error) => break error,
+            }
+        };
+        let at = charge(name, &device);
+        match refusal {
+            Error::Limit(Limit::HostMemory {
+                limit,
+                held,
+                len: asked,
+            }) => assert_eq!(
+                (limit, held, asked),
+                (LIMIT, at, len),
+                "{name}: the refusal's limit, charge and length"
+            ),
+            error => panic!("{name}: Shared take {}: {error}", shared + 1),
+        }
+        assert!(
+            at + len > LIMIT && shared >= holds,
+            "{name}: refused at a charge of {at} after {shared} takes, where {holds} fit"
+        );
+        println!("host limit: {name}: {shared} Shared takes of {len} bytes made, the next refused");
+        free_back(name, &device, blocks, held);
+    });
+}
+
+/// (e) The block-maker thread's make ahead of need that the limit refuses: not made, its class
+/// not marked failed, no make tried again while the charge stands; made once the charge falls.
+#[test]
+fn a_make_ahead_of_need_the_host_limit_refuses_is_made_once_the_charge_falls() {
+    each_device_with(Label::HostLimitAhead, limited, |name, _, device| {
+        let core = device.core();
+        settle(name, &device);
+        let _clock = core.pool.hold_idle_clock();
+        let unit = MemoryClass::Shared.block_len();
+        let held = charge(name, &device);
+        // A block that leaves half a unit under the limit: a spilled Private one on the tests'
+        // full device where the device spills, else a Shared one.
+        let long = room(name, held) - unit / 2;
+        core.fail_private.store(u32::MAX, Relaxed);
+        let spilled = device.take_block(MemoryClass::Private, long);
+        core.fail_private.store(0, Relaxed);
+        let (block, spills) = match spilled {
+            Ok(block) => {
+                assert!(!block.device_local, "{name}: the Private block spilled");
+                (block, true)
+            }
+            Err(error) if error.is_out_of_device_memory() => {
+                (take(name, &device, MemoryClass::Shared, long), false)
+            }
+            Err(error) => panic!("{name}: a spilled Private take of {long} bytes: {error}"),
+        };
+        assert_eq!(
+            charge(name, &device),
+            held + long,
+            "{name}: the block's charge"
+        );
+        // Takes of up to a unit, which land in the Shared class's free units, until it holds no
+        // wholly free one: the block-maker thread's make ahead of need would pass the limit.
+        let mut units = Vec::new();
+        while core.pool.stocked(MemoryClass::Shared) {
+            assert!(units.len() < 8, "{name}: eight unit takes left a unit free");
+            units.push(take(name, &device, MemoryClass::Shared, unit));
+            let now = charge(name, &device);
+            assert!(
+                now <= LIMIT,
+                "{name}: the make ahead of need passed the limit: the charge at {now}"
+            );
+        }
+        // A pass that found nothing more to do: the refused make is not tried again.
+        core.pool.await_pass();
+        let now = charge(name, &device);
+        assert!(
+            now <= LIMIT,
+            "{name}: the make ahead of need passed the limit: the charge at {now}"
+        );
+        assert!(
+            !core.pool.stocked(MemoryClass::Shared),
+            "{name}: a Shared unit made past the limit"
+        );
+        assert!(
+            !core.pool.failed(MemoryClass::Shared),
+            "{name}: the refused make marked the Shared class failed"
+        );
+        (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: a release: {error}"));
+        within("the make ahead of need made once the charge fell", || {
+            core.pool.stocked(MemoryClass::Shared)
+        });
+        assert_eq!(
+            charge(name, &device),
+            held + unit,
+            "{name}: the charge with the unit made"
+        );
+        println!(
+            "host limit: {name}: a make ahead of need refused at a charge of {}, made once it \
+             fell; the charge fell through a spilled Private block: {spills}",
+            held + long
+        );
+        free_back(name, &device, units, held);
+    });
+}

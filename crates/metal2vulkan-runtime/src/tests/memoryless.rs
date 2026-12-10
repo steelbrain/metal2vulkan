@@ -42,6 +42,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, state, target as color_target, Buffers,
     };
+    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::tests::slot_usage::on_device::{kernel, texels, texture, FILL, TEXEL};
     use crate::texture::TextureObject;
@@ -88,7 +89,7 @@ mod on_device {
 
     #[test]
     fn every_device_fails_a_memoryless_texture_s_blits_refuses_its_views_and_runs_the_rest() {
-        each_device("memoryless_refusals", |name, _, device| {
+        each_device(Label::MemorylessRefusals, |name, _, device| {
             let make = |d: &TextureDescriptor| {
                 (device.new_texture_for_views(d))
                     .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
@@ -248,7 +249,7 @@ mod on_device {
         };
         let sample_down = kernel(&workloads, "sample_down");
         let first_texel = descriptor(&examples, "first_texel_fragment", PixelFormat::RGBA8Unorm);
-        each_device("memoryless_uses", |name, _, device| {
+        each_device(Label::MemorylessUses, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 16))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 1))
@@ -428,7 +429,7 @@ mod on_device {
 
     #[test]
     fn every_device_makes_a_memoryless_texture_in_a_heap_an_image_of_its_own() {
-        each_device("memoryless_heap", |name, _, device| {
+        each_device(Label::MemorylessHeap, |name, _, device| {
             let mut d = target(StorageMode::Memoryless, 1);
             (d.width, d.height) = (64, 64);
             for class in [MemoryClass::Private, MemoryClass::Shared] {
@@ -470,7 +471,7 @@ mod on_device {
             PixelFormat::RGBA16Float,
             PixelFormat::BGRA8Unorm,
         ];
-        each_device("memoryless_bytes", |name, _, device| {
+        each_device(Label::MemorylessBytes, |name, _, device| {
             for pixel_format in formats {
                 for (width, height) in [(1920, 1080), (3840, 2160)] {
                     let shaped = |storage_mode| {

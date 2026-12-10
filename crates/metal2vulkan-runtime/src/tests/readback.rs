@@ -122,8 +122,9 @@ fn the_readback_scan_finds_each_form_and_passes_prose() {
 fn a_pair_no_submission_wrote_reads_as_no_times_at_once() {
     use crate::counters::Counters;
     use crate::tests::command::on_device::{each_device, PATIENCE};
+    use crate::tests::labels::Label;
     use std::sync::{mpsc, Arc};
-    each_device("readback_unwritten_pair", |name, _, device| {
+    each_device(Label::ReadbackUnwrittenPair, |name, _, device| {
         let core = Arc::clone(device.core());
         let pair = (core.stamps.take(&core.device, &core.counters)).expect("a pair");
         let (send, receive) = mpsc::channel();

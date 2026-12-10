@@ -6,6 +6,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples};
+    use crate::tests::labels::Label;
     use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, PixelFormat, StageSource};
     use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble, AssembleError};
@@ -59,7 +60,7 @@ mod on_device {
             return;
         };
         let bytes = with_four_others(entry("pool_reach", 2, &kernel), &other);
-        each_device("kept_libraries", |name, _, device| {
+        each_device(Label::KeptLibraries, |name, _, device| {
             let library = Library::from_metallib(&bytes).expect("the metallib parses");
             let function = library.function("pool_reach").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -97,7 +98,7 @@ mod on_device {
             return;
         };
         let bytes = with_four_others(entry("a2_front_facing", 1, &fragment), &other);
-        each_device("kept_libraries", |name, _, device| {
+        each_device(Label::KeptLibrariesRender, |name, _, device| {
             let Some(examples) = examples() else {
                 return;
             };
@@ -144,7 +145,7 @@ mod on_device {
             entry("pool_reach", 2, &kernel),
             entry("a2_front_facing", 1, &fragment),
         ]);
-        each_device("kept_libraries", |name, _, device| {
+        each_device(Label::KeptLibrariesLive, |name, _, device| {
             let Some(examples) = examples() else {
                 return;
             };

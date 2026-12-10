@@ -27,6 +27,7 @@ mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, finished, shared_event, within, PATIENCE,
     };
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         CommandBuffer, CommandBufferStatus, CommandQueue, ComputePipelineDescriptor,
@@ -313,7 +314,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("sampling_runtime_and_constexpr", |name, _, device| {
+        each_device(Label::SamplingRuntimeAndConstexpr, |name, _, device| {
             let counters = device.counters();
             let _grants = [
                 (IndexClass::Texture, 4096),
@@ -435,7 +436,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("sampling_any_usage_at_any_index", |name, _, device| {
+        each_device(Label::SamplingAnyUsageAtAnyIndex, |name, _, device| {
             let range = IndexClass::Texture.range();
             let _grants = [
                 (IndexClass::Texture, range.start, range.end - range.start),
@@ -483,7 +484,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("sampling_through_views", |name, _, device| {
+        each_device(Label::SamplingThroughViews, |name, _, device| {
             let counters = device.counters();
             let _grants = [
                 (IndexClass::Texture, 4096, 4),
@@ -591,7 +592,7 @@ mod on_device {
         };
         // Each device's size answers in its own form, by its name.
         let mut answers = std::collections::HashMap::new();
-        each_device_in_both_forms("sampling_shared_heap", |name, _, device| {
+        each_device_in_both_forms(Label::SamplingSharedHeap, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let unified = device.has_unified_memory();
@@ -804,7 +805,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("sampling_index_placed_last", |name, _, device| {
+        each_device(Label::SamplingIndexPlacedLast, |name, _, device| {
             let counters = device.counters();
             let range = IndexClass::Texture.range();
             let _grants = [
@@ -896,65 +897,68 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("sampling_constexpr_index_placed_last", |name, _, device| {
-            let counters = device.counters();
-            let _grants = [IndexClass::Texture, IndexClass::Sampler].map(|class| {
-                (device.grant_indices(class, 1, 4))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"))
-            });
-            let read = TextureUsage::SHADER_READ;
-            let write = read | TextureUsage::SHADER_WRITE;
-            let source = texture(&device, SIDE, read, 1);
-            let middle = texture(&device, SIDE / 2, write, 2);
-            let output = texture(&device, SIDE, write, 3);
-            fill(name, &source);
-            let sampler = linear(name, &device, 1);
-            let down = down_state(name, &device, &library);
-            let queue = device.new_command_queue(4).expect("a queue");
-            sample_down(name, &queue, (&down, &sampler), [&source, &middle]);
-            let mean = means();
-            let linear_up = upsampled(&mean);
-            // Nearest: each texel the middle texel it lies in.
-            let half_side = SIDE / 2;
-            let nearest_up: Vec<f32> = (0..SIDE)
-                .flat_map(|y| (0..SIDE).flat_map(move |x| (0..4).map(move |c| (x, y, c))))
-                .map(|(x, y, c)| mean[(4 * ((y / 2) * half_side + x / 2) + c) as usize])
-                .collect();
-            let up_pass =
-                |up: &ComputePipelineState| sample_up(name, &queue, up, [&middle, &output]);
+        each_device(
+            Label::SamplingConstexprIndexPlacedLast,
+            |name, _, device| {
+                let counters = device.counters();
+                let _grants = [IndexClass::Texture, IndexClass::Sampler].map(|class| {
+                    (device.grant_indices(class, 1, 4))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                });
+                let read = TextureUsage::SHADER_READ;
+                let write = read | TextureUsage::SHADER_WRITE;
+                let source = texture(&device, SIDE, read, 1);
+                let middle = texture(&device, SIDE / 2, write, 2);
+                let output = texture(&device, SIDE, write, 3);
+                fill(name, &source);
+                let sampler = linear(name, &device, 1);
+                let down = down_state(name, &device, &library);
+                let queue = device.new_command_queue(4).expect("a queue");
+                sample_down(name, &queue, (&down, &sampler), [&source, &middle]);
+                let mean = means();
+                let linear_up = upsampled(&mean);
+                // Nearest: each texel the middle texel it lies in.
+                let half_side = SIDE / 2;
+                let nearest_up: Vec<f32> = (0..SIDE)
+                    .flat_map(|y| (0..SIDE).flat_map(move |x| (0..4).map(move |c| (x, y, c))))
+                    .map(|(x, y, c)| mean[(4 * ((y / 2) * half_side + x / 2) + c) as usize])
+                    .collect();
+                let up_pass =
+                    |up: &ComputePipelineState| sample_up(name, &queue, up, [&middle, &output]);
 
-            let slots = counters.gauges().descriptor_slots;
-            let up = up_state(name, &device, &library);
-            assert_eq!(counters.gauges().descriptor_slots, slots + 1, "{name}");
-            let got = up_pass(&up);
-            assert!(
-                near(&got, &linear_up),
-                "{name}: the constexpr sampler {got:?}"
-            );
+                let slots = counters.gauges().descriptor_slots;
+                let up = up_state(name, &device, &library);
+                assert_eq!(counters.gauges().descriptor_slots, slots + 1, "{name}");
+                let got = up_pass(&up);
+                assert!(
+                    near(&got, &linear_up),
+                    "{name}: the constexpr sampler {got:?}"
+                );
 
-            let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), CONSTEXPR))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert_eq!(counters.gauges().descriptor_slots, slots + 1, "{name}");
-            let got = up_pass(&up);
-            assert!(
-                near(&got, &nearest_up),
-                "{name}: the sampler state made over it {got:?}"
-            );
+                let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), CONSTEXPR))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                assert_eq!(counters.gauges().descriptor_slots, slots + 1, "{name}");
+                let got = up_pass(&up);
+                assert!(
+                    near(&got, &nearest_up),
+                    "{name}: the sampler state made over it {got:?}"
+                );
 
-            let again = up_state(name, &device, &library);
-            assert_eq!(counters.gauges().descriptor_slots, slots + 1, "{name}");
-            let got = up_pass(&up);
-            assert!(near(&got, &linear_up), "{name}: taken back {got:?}");
-            drop(nearest);
-            let got = up_pass(&again);
-            assert!(
-                near(&got, &linear_up),
-                "{name}: once the sampler state went {got:?}"
-            );
-            drop((up, again));
-            assert_eq!(counters.gauges().descriptor_slots, slots, "{name}");
-            drop((queue, down, sampler, source, middle, output));
-        });
+                let again = up_state(name, &device, &library);
+                assert_eq!(counters.gauges().descriptor_slots, slots + 1, "{name}");
+                let got = up_pass(&up);
+                assert!(near(&got, &linear_up), "{name}: taken back {got:?}");
+                drop(nearest);
+                let got = up_pass(&again);
+                assert!(
+                    near(&got, &linear_up),
+                    "{name}: once the sampler state went {got:?}"
+                );
+                drop((up, again));
+                assert_eq!(counters.gauges().descriptor_slots, slots, "{name}");
+                drop((queue, down, sampler, source, middle, output));
+            },
+        );
     }
 
     /// The owner rule over objects the program released while work that used them is pending: a
@@ -972,7 +976,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("sampling_released_index_next", |name, _, device| {
+        each_device(Label::SamplingReleasedIndexNext, |name, _, device| {
             let counters = device.counters();
             let _grants =
                 [(IndexClass::Texture, 8), (IndexClass::Sampler, 1)].map(|(class, count)| {
@@ -1055,7 +1059,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("sampling_equal_sampler_held", |name, _, device| {
+        each_device(Label::SamplingEqualSamplerHeld, |name, _, device| {
             let counters = device.counters();
             let _grants =
                 [(IndexClass::Texture, 8), (IndexClass::Sampler, 1)].map(|(class, count)| {
@@ -1121,7 +1125,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("sampling_constexpr_refused", |name, _, device| {
+        each_device(Label::SamplingConstexprRefused, |name, _, device| {
             let _grant = device
                 .grant_indices(IndexClass::Sampler, 1, 4)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1168,7 +1172,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("square", |name, _, device| {
+        each_device(Label::Square, |name, _, device| {
             let counters = device.counters();
             for (class, first) in [
                 (IndexClass::Texture, 4096),

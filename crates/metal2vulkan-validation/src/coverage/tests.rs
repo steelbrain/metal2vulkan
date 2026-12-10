@@ -626,8 +626,8 @@ fn target(resource: OutOfBoundsResource, form: ContainmentForm) -> OutOfBoundsTa
 /// and mechanism of the inventory on lavapipe, MoltenVK, and the runtime's floor, in both legs.
 /// None of them binds a kernel buffer (`DeviceProfile::binds_kernel_buffers`), so every buffer is
 /// a device address checked in the shader, an atomic one keeping its atomic form; a texel buffer
-/// is checked in the shader on every leg, the arena nowhere (no profile checks a threadgroup
-/// access), and an image is left to the device's image robustness where enabled. The form is the
+/// is checked in the shader on every leg, the arena by no check (its sink keeps a threadgroup
+/// access in it), and an image is left to the device's image robustness where enabled. The form is the
 /// compiled structure's: a storage or `constant` buffer is reached at its device address.
 #[test]
 fn the_out_of_bounds_fixtures_contain_each_target_as_declared() {

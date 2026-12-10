@@ -263,9 +263,14 @@ jobs:
       # test that opens a device compiles only under that cfg. The plain builds' tests ran on this
       # host above, the `.ll` fixtures' test with Ubuntu's LLVM among them. The tests are built
       # here, on the host, and only run in the image. Where its containers get no /dev/udmabuf,
-      # the tests scripts/lavapipe-image/needs-udmabuf names are skipped, each named in the log. `DeviceType::Cpu` matches only a CPU physical
+      # the tests scripts/lavapipe-image/needs-udmabuf names are skipped, each named in the log. A
+      # test nextest terminates at its slow-timeout prints every thread's stack first, here and in
+      # the step below (scripts/lavapipe-image/runner.py). `DeviceType::Cpu` matches only a CPU physical
       # device, and the runtime's device tests under `m2v_cpu_icd` check only CPU devices. macOS CI
-      # runs no device tests.
+      # runs no device tests. The archive is an unoptimised build, so each instruction-budget test
+      # prints `INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` and passes: CI holds none of
+      # the budgets. `scripts/instruction-budgets` holds them in the lab's checks of each commit on
+      # `development` (docs/VALIDATION.md, "The instruction budgets").
       - name: Test validation suite and the runtime on the CPU Vulkan ICD (Linux)
         if: runner.os == 'Linux'
         run: |

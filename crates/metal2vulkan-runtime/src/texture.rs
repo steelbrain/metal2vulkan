@@ -1450,9 +1450,14 @@ impl Drop for TextureInner {
             {
                 core.counters.fall(Gauge::TexturesCopiedOver);
                 match named.buffer.held().1 {
-                    // Its buffer keeps its image where a copy back is owed
-                    // (`crate::over::ManagedOvers`).
-                    Some(_) => named.buffer.over_entries().release(self.id),
+                    // Its buffer keeps its image where a copy back is owed, which the next
+                    // submission makes (`crate::over::ManagedOvers`).
+                    Some(_) => {
+                        if named.buffer.over_entries().release(self.id) {
+                            core.counters.count(Metric::ManagedOverReleases);
+                            core.work.owe_back(&named.buffer);
+                        }
+                    }
                     None => {
                         core.copied_overs.fetch_sub(1, Ordering::Relaxed);
                     }
@@ -1562,6 +1567,9 @@ impl Device {
     /// [`Refusal::TextureBufferNotOverBuffer`] for a texture buffer's descriptor;
     /// [`Gap::TextureFormat`];
     /// [`Limit::MemoryAllocations`] where its memory would take the device past its count;
+    /// [`Limit::HostMemory`] where its memory of its own, spilled out of device-local memory,
+    /// would take the runtime's host memory past
+    /// [`DeviceOptions::host_memory_limit`](crate::DeviceOptions::host_memory_limit);
     /// [`Error::Vulkan`] where the image or its memory cannot be made; [`Error::Quiesced`].
     pub fn new_texture(
         &self,
@@ -5026,13 +5034,15 @@ impl Made {
                 .memory_type_index(memory_type)
                 .push_next(&mut own);
             // SAFETY: the type, and each a spill takes, is one the image's requirements allow, and
-            // the allocation its own.
+            // the allocation its own. Its first type is device-local, so the allocation takes host
+            // charge only where it spills.
             let (memory, spilled) = unsafe {
                 memory::allocate_spilling(
                     core,
                     MemoryClass::Private,
                     bits,
                     &allocate,
+                    requirements.size,
                     Some(Site::Texture),
                 )
             }?;
@@ -5125,6 +5135,8 @@ impl Made {
                     core.counters.fall(Gauge::Blocks);
                     core.counters.fall_by(Gauge::TextureOwnBytes, bytes);
                     core.counters.fall_by(Gauge::SpilledBytes, spilled);
+                    // The host charge of a spilled one; one in the Private type took none.
+                    core.counters.fall_by(Gauge::HostBytes, spilled);
                 }
                 Some(Backing::Placed(place)) => core.places.release(core, place),
                 // A surface's plane images are made by `crate::surface` and `crate::d3d11`,
@@ -8079,6 +8091,19 @@ pub(crate) trait TextureObject {
     fn place(&self) -> Option<(BlockId, u64)> {
         match &self.object().imaged().backing {
             Backing::Placed(place) => Some((place.block(), place.offset)),
+            _ => None,
+        }
+    }
+
+    /// For the device tests: the memory its image is placed in, as the allocation and the offset
+    /// there; `None` for an image of no place.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    fn placed_memory(&self) -> Option<(crate::AllocationId, u64)> {
+        match &self.object().imaged().backing {
+            Backing::Placed(place) => {
+                let memory = self.object().core.places.memory_of(*place);
+                Some(memory.expect("a placed texture's block is in the set"))
+            }
             _ => None,
         }
     }

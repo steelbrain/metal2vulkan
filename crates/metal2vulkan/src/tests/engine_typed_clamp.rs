@@ -5,13 +5,14 @@
 //!   moves as its bits whichever way the pointer is formed: through a `getelementptr` that indexes
 //!   each level itself (its own operands are the chain's indices), a pointer to a row indexed
 //!   again, a `float *` carried across the rows (a flattened index), or the pointer's own index
-//!   over the rows. The first and the last line up; the other two recover their indices from the
-//!   offset, and every enclosing array level is recovered with them.
+//!   over the rows. The object is flat: each access's one index is its GEP's own operands where
+//!   the GEP's base lies at a constant offset, and the row pointer indexed again recovers it from
+//!   the offset.
 //! - An out-of-range dynamic index, from a buffer (past the end, and -1), on a load of a constant
 //!   object reaches its level's last element. On a typed alloca the access is checked: the load
 //!   reads zero and the store is dropped. The neighbouring object is untouched, and an in-range
-//!   index on each kind reads every element as stored. A threadgroup object's accesses are not
-//!   contained: one past the object is undefined, as in Metal.
+//!   index on each kind reads every element as stored. A threadgroup object some access indexes
+//!   dynamically is flat, its one level its leaves (`memory::plan::FlatShared`).
 //! - The tiled matrix product of a kernel's two `float[16][16]` threadgroup tiles, every access
 //!   lined up, answers the CPU's fused multiply-adds in the kernel's order bit for bit.
 //!
@@ -226,39 +227,37 @@ define void @{name}(ptr addrspace(1) %out, ptr addrspace(1) %inp, i32 %t) {{
 }
 
 /// Every in-range element of a `float[8][8]` threadgroup object moves as its bits whichever way
-/// the read's pointer is formed; the indices line up where the GEP indexes each level itself
-/// (its own levels, or the pointer's index over the rows), and are recovered from the offset for a
-/// row pointer indexed again and for a flattened `float *` index that crosses the rows.
+/// the read's pointer is formed: the GEP indexing each level itself (its own levels, or the
+/// pointer's index over the rows), a row pointer indexed again, or a flattened `float *` index
+/// that crosses the rows. The object is flat, so each access is one index over its 64 leaves: the
+/// GEP's own operands where its base lies at a constant offset (the constant-stride sum, or the
+/// one operand), and recovered from the pointer's offset for the row pointer indexed again.
 #[test]
 fn every_in_range_element_moves_as_its_bits_however_the_pointer_is_formed() {
-    // (name, the read's pointer `%q` to a[x][y], whether the read's indices line up)
+    // (name, the read's pointer `%q` to a[x][y])
     let reads = [
         (
             "lined",
             "  %q = getelementptr inbounds [8 x [8 x float]], ptr addrspace(3) @a, i64 0, i64 %xi, i64 %yi",
-            true,
         ),
         (
             "rows",
             "  %q = getelementptr inbounds [8 x float], ptr addrspace(3) @a, i64 %xi, i64 %yi",
-            true,
         ),
         (
             "row_pointer",
             "  %row = getelementptr inbounds [8 x [8 x float]], ptr addrspace(3) @a, i64 0, i64 %xi\n  \
              %q = getelementptr inbounds [8 x float], ptr addrspace(3) %row, i64 0, i64 %yi",
-            false,
         ),
         (
             "flattened",
             "  %f = shl i32 %x, 3\n  %fi = add i32 %f, %y\n  %fz = zext i32 %fi to i64\n  \
              %q = getelementptr inbounds float, ptr addrspace(3) @a, i64 %fz",
-            false,
         ),
     ];
     let inp: Vec<u32> = (0..64).map(word).collect();
     let want: Vec<u32> = (0..64u32).map(|t| word((t % 8) * 8 + t / 8)).collect();
-    for (name, read, lined) in reads {
+    for (name, read) in reads {
         let Some(bc) = assemble(name, &transposed(name, read)) else {
             return;
         };
@@ -273,10 +272,22 @@ fn every_in_range_element_moves_as_its_bits_however_the_pointer_is_formed() {
             let accesses = typed_accesses(&plan);
             assert_eq!(accesses.len(), 2, "{what}");
             for (op, a) in accesses {
-                assert!(!a.clamped, "{what}: {op}");
-                assert_eq!(a.path.dynamic().count(), 2, "{what}: {op}: both levels");
-                let lined_up = op == "store" || lined;
-                assert_eq!(a.indices.is_some(), lined_up, "{what}: {op}");
+                assert!(a.sunk(), "{what}: {op}");
+                assert_eq!(a.path.dynamic().count(), 1, "{what}: {op}: the leaves");
+                assert!(
+                    a.indices.is_none(),
+                    "{what}: {op}: one level, not the nested ones"
+                );
+                // The row pointer's read is indexed again from a GEP whose base is not at a
+                // constant offset: its leaf is recovered from the offset. Every other access's
+                // leaf is its GEP's own operands.
+                let recovered = name == "row_pointer" && op == "load";
+                assert_eq!(
+                    a.flat_index.is_none(),
+                    recovered,
+                    "{what}: {op}: {:?}",
+                    a.flat_index
+                );
             }
             let res = resources(&plan, (64, 1), &[vec![0; 64], inp.clone()]);
             assert_eq!(run_both(&m, &res, 0), want, "{what}");
@@ -557,8 +568,9 @@ done:
     .to_string()
 }
 
-/// The tiled matrix product's tiles are typed objects whose every access lines up, and its block
-/// is the CPU's fused multiply-adds in the kernel's order, bit for bit.
+/// The tiled matrix product's tiles are flat typed objects, every access one index over the
+/// tile's leaves, and its block is the CPU's fused multiply-adds in the kernel's order, bit for
+/// bit.
 #[test]
 fn a_tiled_matrix_product_through_typed_tiles_is_exact() {
     let Some(bc) = assemble("mm", &matmul()) else {
@@ -593,7 +605,8 @@ fn a_tiled_matrix_product_through_typed_tiles_is_exact() {
         let accesses = typed_accesses(&plan);
         assert_eq!(accesses.len(), 4, "{stem}");
         for (op, a) in accesses {
-            assert!(a.indices.is_some(), "{stem}: every {op} lines up");
+            assert!(a.sunk(), "{stem}: {op}");
+            assert_eq!(a.path.dynamic().count(), 1, "{stem}: {op}: the leaves");
         }
         let res = resources(&plan, (16, 16), &[bits(&a), bits(&b), vec![0; n * n]]);
         assert_eq!(run_both(&m, &res, 2), want, "{stem}");

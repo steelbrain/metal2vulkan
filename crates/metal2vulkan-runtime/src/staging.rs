@@ -1,16 +1,19 @@
 //! Staging: the bytes a copy between a texture and the CPU passes through.
 //!
 //! The device has one staging region of [`REGION_LEN`] bytes, an allocation of the Shared type
-//! that the block-maker thread makes as its first work once the device's making starts it
-//! (`crate::memory::Internal::StagingRegion`), and kept for the device's life: no copy allocates
-//! memory. A copy before that make ends waits for it; where it failed, the first copy makes the
-//! region ([`Work::make_staging_region`](crate::submit::Work::make_staging_region)). It is a ring:
-//! each copy takes a span, which the host writes before the copy is recorded (`replace_region`) or
-//! reads once the copy has completed (`get_bytes`), every row packed, so nothing reads a byte of a
-//! span that its own copy's writer did not write, and the region's bytes are never zeroed. A span is free again once the submission that carries its
-//! copy has completed and no host reads it. The next span goes after the last one taken, or back
-//! at the start where the end has no room and the start is free; with no span live the ring starts
-//! again at 0. Where no room is free, the caller waits for the oldest span's submission
+//! that the first copy makes on its own thread
+//! ([`Work::make_staging_region`](crate::submit::Work::make_staging_region)); a copy that comes
+//! while that make runs waits for it, so one region is made. The region is kept while the device
+//! is in use, so no later copy allocates memory, and given back once the device is quiet
+//! (`crate::memory::QUIET_NANOS`) where no span of it is live
+//! ([`Work::idle_region`](crate::submit::Work::idle_region)); the next copy makes it again. It is
+//! a ring: each copy takes a span, which the host writes before the copy is recorded
+//! (`replace_region`) or reads once the copy has completed (`get_bytes`), every row packed, so
+//! nothing reads a byte of a span that its own copy's writer did not write, and the region's bytes
+//! are never zeroed. A span is free again once the submission that carries its copy has completed
+//! and no host reads it. The next span goes after the last one taken, or back at the start where
+//! the end has no room and the start is free; with no span live the ring starts again at 0. Where
+//! no room is free, the caller waits for the oldest span's submission
 //! ([`Work::stage`](crate::submit::Work::stage)); the uploads not yet submitted go without a wait
 //! once their spans take half the region, so the GPU copies while the host writes the rest. A copy
 //! larger than the region has a staging buffer of its own, which the uploads' bound counts.
@@ -195,7 +198,7 @@ impl Region {
     pub(crate) fn new(core: &Core, len: u64, site: Site) -> Result<Region, Error> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
-            let park = crate::device::lock(&core.park_region).clone();
+            let park = crate::device::lock(&core.park_region).take();
             if let Some(park) = park {
                 park.wait();
                 park.wait();
@@ -295,7 +298,8 @@ impl Stage {
 /// A host-visible buffer of a copy's bytes, in memory of its own of the Shared type, mapped for
 /// its life, for a copy larger than the region, counted in `Gauges::staging_bytes` while it lives.
 /// The block-maker thread frees it once its last holder, the upload that copies through it among
-/// them, is gone (`crate::memory::Loose::Staging`).
+/// them, is gone (`crate::memory::Loose::Staging`); from then until that free its allocation's
+/// bytes count in `Gauges::unfreed_bytes`.
 pub(crate) struct Staging {
     core: Arc<Core>,
     buffer: vk::Buffer,
@@ -409,6 +413,7 @@ impl Drop for Staging {
         let loose = Loose::Staging {
             buffer: self.buffer,
             memory: self.memory,
+            bytes: self.size,
         };
         // SAFETY: its last holder is gone: the upload that copied through it retired, and no
         // reader holds its mapping.

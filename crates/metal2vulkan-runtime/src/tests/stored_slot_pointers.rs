@@ -11,6 +11,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
         Resource, ResourceUsage, StageSource,
@@ -111,7 +112,7 @@ define void @sp_open_cell(ptr addrspace(1) noundef %out, ptr addrspace(1) nounde
         let (loaded, open) = (descriptor("sp_through_loaded"), descriptor("sp_open_cell"));
         let cells_len = 8 * (THREADS + 1);
         let buf_len = BIND + 4 * (THREADS + 1);
-        each_device("stored_slot_pointers", |name, _, device| {
+        each_device(Label::StoredSlotPointers, |name, _, device| {
             let state = |d: &ComputePipelineDescriptor| {
                 (device.new_compute_pipeline_state(d, crate::tests::no_constexpr_samplers))
                     .unwrap_or_else(|error| panic!("{name}: {error}"))

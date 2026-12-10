@@ -33,6 +33,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         Block, Buffer, ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor,
         Library, MemoryClass, StageSource,
@@ -437,7 +438,7 @@ exit:
 
     /// lsum over `groups` threadgroups of `group` threads, its `in[i] = i`, on every device of
     /// the cfg's kind; `check` judges each device's sums, one a threadgroup.
-    fn sums(test: &str, group: u32, groups: u32, check: impl Fn(&str, &[f32])) {
+    fn sums(test: Label, group: u32, groups: u32, check: impl Fn(&str, &[f32])) {
         let Some(descriptor) = descriptor(&lsum(), "__entry_lsum") else {
             return;
         };
@@ -473,7 +474,7 @@ exit:
     /// barrier, as the M3 Max sums them, on every device.
     #[test]
     fn every_device_sums_each_threadgroup_through_local_memory_in_opencl_mode() {
-        sums("opencl_local lsum", 64, 4, |name, sums| {
+        sums(Label::OpenclLocalLsum, 64, 4, |name, sums| {
             println!("{name}: lsum, each threadgroup's sum {sums:?}");
             assert_eq!(sums, [2016.0, 6112.0, 10208.0, 14304.0], "{name}: lsum");
         });
@@ -485,7 +486,7 @@ exit:
     /// device.
     #[test]
     fn every_device_sums_threadgroups_of_256_through_local_memory_across_waves_in_opencl_mode() {
-        sums("opencl_local lsum 256", 256, 64, |name, sums| {
+        sums(Label::OpenclLocalLsum256, 256, 64, |name, sums| {
             let wrong: Vec<(u32, f32, f32)> = (0..)
                 .zip(sums)
                 .map(|(g, &got)| (g, got, (65_536 * g + 32_640) as f32))
@@ -575,27 +576,27 @@ exit:
     /// `c` as the CPU does, on every device ([`multiplies`]).
     #[test]
     fn every_device_multiplies_matrices_through_two_local_tiles_in_opencl_mode() {
-        multiplies("opencl_local tiled_matmul", Tiles::Local, 1);
+        multiplies(Label::OpenclLocalTiledMatmul, Tiles::Local, 1);
     }
 
     /// The same behind `barrier(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE)`.
     #[test]
     fn every_device_multiplies_matrices_through_local_tiles_behind_both_fence_flags() {
-        multiplies("opencl_local tiled_matmul both", Tiles::Local, 3);
+        multiplies(Label::OpenclLocalTiledMatmulBoth, Tiles::Local, 3);
     }
 
     /// The same with the tiles in the threadgroup's own part of a `__global` buffer, so what
     /// crosses waves goes through device memory, behind `barrier(CLK_GLOBAL_MEM_FENCE)` alone.
     #[test]
     fn every_device_multiplies_matrices_through_global_tiles_behind_the_global_fence_flag() {
-        multiplies("opencl_local tiled_matmul global", Tiles::Global, 2);
+        multiplies(Label::OpenclLocalTiledMatmulGlobal, Tiles::Global, 2);
     }
 
     /// Our tiled matrix multiply, its tiles where `tiles` says and its `barrier` called with
     /// `flags`, dispatched [`REPEATS`] times over 160 by 3200 threads in threadgroups of 32 by 4,
     /// computes every element of each `c` as the CPU does, on every device of the cfg's kind;
     /// `test` names the run.
-    fn multiplies(test: &str, tiles: Tiles, flags: u32) {
+    fn multiplies(test: Label, tiles: Tiles, flags: u32) {
         let Some(descriptor) = descriptor(&tiled_matmul(tiles, flags), "__entry_tiled_matmul")
         else {
             return;
