@@ -76,7 +76,8 @@ pub enum Allowance {
     /// where the other is the infinity of its sign.
     HalfTexel,
     /// No bound on the stored value follows from the note: a word it reaches that differs is a
-    /// noted difference.
+    /// noted difference, unless a [`Allowance::Recorded`] note reaches the word too, which keeps it
+    /// a mismatch.
     Unbounded,
     /// The note records a device behavior a word comparison does not excuse: it neither widens a
     /// lane nor explains a difference, and the class is derived as if it were absent. A
