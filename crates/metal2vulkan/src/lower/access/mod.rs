@@ -238,6 +238,10 @@ pub enum PtrOp {
         t: PtrSide,
         f: PtrSide,
     },
+    /// A pointer loaded through a pointer that can only be null (a gated-off buffer argument,
+    /// or a pointer loaded through one): the null pointer `uvec2(0, 0)`, as the zero a load there
+    /// reads; no memory is read.
+    NullLoad,
 }
 
 /// `getelementptr`: `offset + konst + Σ index · stride`, in wrapping `u32` arithmetic (the
@@ -526,6 +530,7 @@ impl FamilyStrategy for AccessStrategy {
             AccessStrategy::Pointer(PtrOp::Gep(_)) => "access.gep".into(),
             AccessStrategy::Pointer(PtrOp::Copy { .. }) => "access.pointer_copy".into(),
             AccessStrategy::Pointer(PtrOp::Select { .. }) => "access.pointer_select".into(),
+            AccessStrategy::Pointer(PtrOp::NullLoad) => "access.pointer_null_load".into(),
             AccessStrategy::Load(a) => a.name("access.load", slots),
             AccessStrategy::Store(a) => a.name("access.store", slots),
             AccessStrategy::Quad(q) => q.stores[0].name("access.store_quad", slots),
@@ -554,6 +559,7 @@ impl FamilyStrategy for AccessStrategy {
             }
             AccessStrategy::Pointer(PtrOp::Copy { .. }) => 2,
             AccessStrategy::Pointer(PtrOp::Select { .. }) => 6,
+            AccessStrategy::Pointer(PtrOp::NullLoad) => 2,
             AccessStrategy::Load(a) | AccessStrategy::Store(a) => a.words(),
             AccessStrategy::Quad(q) => q.words(),
             AccessStrategy::Joined => 0,
@@ -2211,6 +2217,16 @@ pub fn select(
         return Ok(AccessStrategy::Table(s));
     }
     match &inst.kind {
+        // A buffer pointer loaded through one that can only be null: provenance makes it the null
+        // pointer alone.
+        InstKind::Load {
+            ptr,
+            volatile: false,
+            atomic: None,
+            ..
+        } if pointer::only_null(cx, *ptr) && pointer::only_null(cx, Value::Inst(at)) => {
+            Ok(AccessStrategy::Pointer(PtrOp::NullLoad))
+        }
         InstKind::Load {
             ptr,
             align,

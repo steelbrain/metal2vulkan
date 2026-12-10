@@ -10,7 +10,10 @@
 //! leaves undefined, keeps the access family's rules: a pointer that can only be null loads 0 and
 //! drops its stores, one whose other candidates are slots is contained in them (one slot:
 //! dereferenced at the null pointer's offset; several: the switch-at-use's default arm), and a wide
-//! one is out of bounds.
+//! one is out of bounds. A pointer loaded through one that can only be null is the null pointer
+//! itself (`PtrOp::NullLoad`), and a texture or sampler so loaded the null handle
+//! (`HandleStrategy::NullLoad`): provenance makes each a value of the null root alone, as the zero
+//! that load reads, so what a gated-off argument buffer holds is null however deep it is reached.
 //!
 //! **Compares** of device and constant pointers ([`PointerValue::CompareOffsets`],
 //! [`PointerValue::CompareAddresses`]) compare Metal addresses:
@@ -215,6 +218,18 @@ pub(super) fn null_constant(cx: &SelectCx<'_>, v: Value) -> bool {
         cx.entry.module.consts().get(c).map(|k| &k.value),
         Some(Const::Null | Const::Undef | Const::Poison)
     ) && buffer_space(cx, v)
+}
+
+/// Whether `v` is a device or constant pointer that can only be null: the null constant, or a
+/// pointer whose only root is null (`memory::provenance`: a null constant displaced, or a pointer
+/// loaded through one, as a load through a gated-off buffer argument reads zero).
+pub(super) fn only_null(cx: &SelectCx<'_>, v: Value) -> bool {
+    null_constant(cx, v)
+        || matches!(
+            cx.memory.repr(v),
+            Some(Repr::BufPtr { roots, .. })
+                if cx.memory.roots(roots) == [crate::memory::provenance::Root::Null]
+        )
 }
 
 /// The feature a handle of `class` is refused as, when no lowering here owns it: as its family

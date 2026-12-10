@@ -66,7 +66,9 @@ pub use words::{Member as WordMember, Source as WordSource, WordWebs};
 /// Where a pointer value may point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Root {
-    /// The null pointer (also `undef`/`poison` pointers, a valid refinement): root 0.
+    /// The null pointer (also `undef`/`poison` pointers, a valid refinement): root 0. A pointer
+    /// loaded through a device or constant pointer whose only root is null is null too: such a
+    /// load reads zero.
     Null,
     /// Entry parameter `n` (a buffer, argument buffer, threadgroup region, or resource handle;
     /// for a buffer table, the table itself).
@@ -1698,6 +1700,18 @@ impl<'a> Cx<'a> {
             // handle-array element never joins a premature `Dynamic`.
             if f == PtrFact::BOTTOM {
                 return Ok(f);
+            }
+            // A load through a buffer pointer that can only be null reads zero (a gated-off
+            // buffer or argument buffer is the null reference, `canon::interface`): the pointer it
+            // reads is the null pointer, and a texture or sampler it reads the null handle.
+            if self.sets.get(f.roots) == [Root::Null]
+                && matches!(
+                    self.space_of_value(*ptr),
+                    Some(AddrSpace::Device | AddrSpace::Constant)
+                )
+            {
+                let s = self.sets.single(Root::Null, m)?;
+                return Ok(PtrFact::at(s, 0));
             }
             if let [Root::Param(p)] = self.sets.get(f.roots) {
                 let p = *p;

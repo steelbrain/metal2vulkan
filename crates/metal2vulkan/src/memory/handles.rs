@@ -7,7 +7,8 @@
 //! candidate itself ([`Candidate::handle`]):
 //!
 //! - [`NULL_HANDLE`] (0) is the null handle (`get_null_texture`, a null or undefined pointer
-//!   constant);
+//!   constant, or a handle loaded through a buffer pointer that can only be null, such as a
+//!   member of an argument buffer a function constant removes);
 //! - `1 + n` is `[[texture(n)]]` for a texture, or `[[sampler(n)]]` for a runtime sampler
 //!   (Metal's sampler slots are below 16, so these are `1..=16`);
 //! - [`CONSTEXPR_SAMPLER_BASE`]` + k` is the entry's `k`-th constexpr sampler.

@@ -217,6 +217,10 @@ pub enum HandleStrategy {
     /// A sampler handle loaded from an argument buffer: the 8-byte resource id the access reads,
     /// searched in the sampler table.
     SamplerLookup(Box<IdLoad>),
+    /// A texture or sampler handle loaded through a buffer pointer that can only be null (a
+    /// gated-off argument buffer, or a pointer loaded through one): the null handle, as the zero a
+    /// load there reads; no memory is read.
+    NullLoad,
 }
 
 /// Where a heap handle's resource id is read.
@@ -286,6 +290,7 @@ impl HandleStrategy {
             HandleStrategy::SamplerLookup(a) => {
                 a.reach(slots).qualify("access.handle.sampler_lookup")
             }
+            HandleStrategy::NullLoad => "access.handle.null_load".into(),
         }
     }
 
@@ -303,6 +308,7 @@ impl HandleStrategy {
             HandleStrategy::Lookup(a) | HandleStrategy::SamplerLookup(a) => {
                 LOOKUP_CALL_WORDS.saturating_add(a.words())
             }
+            HandleStrategy::NullLoad => 2,
         }
     }
 }
@@ -1049,6 +1055,14 @@ pub fn select(
         {
             HandleStrategy::SamplerLookup(Box::new(lookup(cx, *ptr, *align, Table::Samplers, m)?))
         }
+        // A handle loaded through a buffer pointer that can only be null: provenance makes it
+        // the null handle alone.
+        InstKind::Load {
+            ptr,
+            volatile: false,
+            atomic: None,
+            ..
+        } if result.is_some() && super::pointer::only_null(cx, *ptr) => HandleStrategy::NullLoad,
         InstKind::Load { ptr, .. } if result.is_some() => {
             // A handle loaded from memory otherwise: an atomic load of an argument-buffer
             // member, or a handle kept in a private or threadgroup object, a pointer cell. A
@@ -1188,6 +1202,7 @@ pub fn emit(
             fb.select(c, t, f)?
         }
         HandleStrategy::Load(Element::Handle(h)) => k32(fb, *h)?,
+        HandleStrategy::NullLoad => k32(fb, NULL_HANDLE)?,
         HandleStrategy::Load(Element::Dynamic {
             ptr,
             size,
