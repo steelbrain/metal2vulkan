@@ -138,8 +138,8 @@ fn run_gated(on: bool, mode: u32) -> Vec<[f32; 4]> {
 
 /// With `has_scene` false, the texture member is the null texture and the nested address is
 /// null (`out[0]` is `(1, 1, 0, 0)`), a sample of the texture member through the sampler member is
-/// zero (`out[1]`), and the nested buffer's sample does not run (`out[2]` keeps 7). With `mode` 0
-/// no read runs.
+/// zero (`out[1]`), and the nested buffer's sample does not run (`out[2]` keeps 7, with `mode` 2
+/// alone too). With `mode` 0 no read runs.
 #[test]
 fn a_gated_off_argument_buffer_holds_null_handles() {
     if assemble().is_none() {
@@ -147,6 +147,7 @@ fn a_gated_off_argument_buffer_holds_null_handles() {
     }
     let seven = [7.0; 4];
     assert_eq!(run_gated(false, 0), vec![seven; 3]);
+    assert_eq!(run_gated(false, 2), vec![seven; 3]);
     assert_eq!(
         run_gated(false, 3),
         vec![[1.0, 1.0, 0.0, 0.0], [0.0; 4], seven],
@@ -165,5 +166,4 @@ fn a_present_argument_buffers_null_nested_address_skips_the_nested_read() {
     let seven = [7.0; 4];
     assert_eq!(run_gated(true, 0), vec![seven; 3]);
     assert_eq!(run_gated(true, 2), vec![seven; 3]);
-    assert_eq!(run_gated(false, 2), vec![seven; 3]);
 }
