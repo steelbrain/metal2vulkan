@@ -17,13 +17,13 @@
 //!
 //! Each kernel compiles and validates on every committed profile with `has_scene` false, and
 //! `gmm_pointers` with `has_scene` true too; `gmm_pointers` computes, on the CPU interpreter, what
-//! a null `scene` gives. With `has_scene` true, `gmm_textures` and `gmm_samplers` merge the members
-//! of two present argument buffers (roots of two parameters), which `memory::handles::within` does
-//! not take: that refusal, the same before the gated-off forms were lowered, is pinned. A fourth kernel
-//! of our own, `gmm_sampler_merges`, added to the fixture's text, loads each sampler member in its
-//! own block and merges the two by a phi, and loads both again and merges them by a select: a
-//! sampler loaded through the null `scene` meets an argument buffer's sampler, held as its
-//! resource ID, in both.
+//! a null `scene` gives and what a present one gives. With `has_scene` true, `gmm_textures` and
+//! `gmm_samplers` merge the members of two present argument buffers (roots of two parameters),
+//! which `memory::handles::within` does not take: that refusal, the same before the gated-off forms
+//! were lowered, is pinned. A fourth kernel of our own, `gmm_sampler_merges`, added to the
+//! fixture's text, loads each sampler member in its own block and merges the two by a phi, and
+//! loads both again and merges them by a select: a sampler loaded through the null `scene` meets
+//! an argument buffer's sampler, held as its resource ID, in both.
 //!
 //! `llvm-as` assembles the fixture; without it the tests skip visibly. No GPU is used.
 
@@ -247,14 +247,31 @@ fn two_present_argument_buffers_members_merged_are_refused() {
 /// every slot's (`identity_harness::buffer_address`).
 const DETAIL: u64 = 0x3_0000_0000;
 
+/// The address of the `Detail` that a present `scene`'s nested member points at, apart from
+/// [`DETAIL`] and every slot's.
+const SCENE_DETAIL: u64 = 0x4_0000_0000;
+
+/// A `Scene` whose three 8-byte resource IDs are nil and whose nested address is `detail`.
+fn scene_bytes(detail: u64) -> Vec<u8> {
+    let mut bytes = vec![0u8; 32];
+    bytes[24..].copy_from_slice(&detail.to_le_bytes());
+    bytes
+}
+
+/// The bytes of a `Detail` whose tint is `tint`.
+fn detail_bytes(tint: [f32; 4]) -> Vec<u8> {
+    tint.iter().flat_map(|f| f.to_le_bytes()).collect()
+}
+
 /// `out` (five `float4`s, each 9 to start) after one thread ran `gmm_pointers` with `has_scene`
-/// false and `mode`, `fallback`'s nested address pointing at a `Detail` whose tint is
-/// `(1, 2, 3, 4)`, on the CPU interpreter in both scheduling orders.
-fn run_pointers(mode: u32) -> Vec<[f32; 4]> {
+/// `on` and `mode`, `fallback`'s nested address pointing at a `Detail` whose tint is
+/// `(1, 2, 3, 4)` and, with `has_scene` true, `scene`'s at one whose tint is `(11, 12, 13, 14)`,
+/// on the CPU interpreter in both scheduling orders.
+fn run_pointers(on: bool, mode: u32) -> Vec<[f32; 4]> {
     let bc = assemble().expect("llvm-as");
     let p = profile("gate-lavapipe").expect("profile");
-    let (plan, m) = typed_module_specialized(&bc, "gmm_pointers", &p, &constants(false))
-        .unwrap_or_else(|e| panic!("has_scene false: {e}"));
+    let (plan, m) = typed_module_specialized(&bc, "gmm_pointers", &p, &constants(on))
+        .unwrap_or_else(|e| panic!("has_scene {on}: {e}"));
     let slot = |index| {
         Some(ResourceSlot {
             stage: Stage::Kernel,
@@ -262,36 +279,41 @@ fn run_pointers(mode: u32) -> Vec<[f32; 4]> {
             index,
         })
     };
-    // `Scene`: three 8-byte resource IDs (nil), then the nested address.
-    let mut fallback = vec![0u8; 32];
-    fallback[24..].copy_from_slice(&DETAIL.to_le_bytes());
-    let tint: Vec<u8> = [1.0f32, 2.0, 3.0, 4.0]
-        .iter()
-        .flat_map(|f| f.to_le_bytes())
-        .collect();
+    let mut buffers = vec![Buffer {
+        slot: slot(0),
+        address: None,
+        bytes: mode.to_le_bytes().to_vec(),
+    }];
+    if on {
+        buffers.push(Buffer {
+            slot: slot(1),
+            address: None,
+            bytes: scene_bytes(SCENE_DETAIL),
+        });
+        buffers.push(Buffer {
+            slot: None,
+            address: Some(SCENE_DETAIL),
+            bytes: detail_bytes([11.0, 12.0, 13.0, 14.0]),
+        });
+    }
+    buffers.push(Buffer {
+        slot: slot(2),
+        address: None,
+        bytes: scene_bytes(DETAIL),
+    });
+    let out_index = buffers.len();
+    buffers.push(Buffer {
+        slot: slot(3),
+        address: None,
+        bytes: [9.0f32; 20].iter().flat_map(|f| f.to_le_bytes()).collect(),
+    });
+    buffers.push(Buffer {
+        slot: None,
+        address: Some(DETAIL),
+        bytes: detail_bytes([1.0, 2.0, 3.0, 4.0]),
+    });
     let res = Resources {
-        buffers: vec![
-            Buffer {
-                slot: slot(0),
-                address: None,
-                bytes: mode.to_le_bytes().to_vec(),
-            },
-            Buffer {
-                slot: slot(2),
-                address: None,
-                bytes: fallback,
-            },
-            Buffer {
-                slot: slot(3),
-                address: None,
-                bytes: [9.0f32; 20].iter().flat_map(|f| f.to_le_bytes()).collect(),
-            },
-            Buffer {
-                slot: None,
-                address: Some(DETAIL),
-                bytes: tint,
-            },
-        ],
+        buffers,
         push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec: crate::pipeline::threadgroup_constants([1, 1, 1])
             .into_iter()
@@ -306,7 +328,7 @@ fn run_pointers(mode: u32) -> Vec<[f32; 4]> {
             ..Config::default()
         };
         let out = run(&m, &cfg, res.clone()).unwrap_or_else(|e| panic!("{order:?}: {e:?}"));
-        outs.push(out.buffers[2].clone());
+        outs.push(out.buffers[out_index].clone());
     }
     assert_eq!(outs[0], outs[1], "scheduling orders disagree");
     outs[0]
@@ -337,19 +359,47 @@ fn a_gated_off_nested_address_merges_with_a_present_one() {
     let (nine, tint, none) = ([9.0; 4], [1.0, 2.0, 3.0, 4.0], [5.0; 4]);
     let (then, other) = ([1.0; 4], [2.0; 4]);
     assert_eq!(
-        run_pointers(0),
+        run_pointers(false, 0),
         vec![[1.0, 1.0, 0.0, 0.0], tint, tint, nine, other]
     );
     assert_eq!(
-        run_pointers(1),
+        run_pointers(false, 1),
         vec![[1.0, 1.0, 0.0, 0.0], tint, tint, nine, other]
     );
     assert_eq!(
-        run_pointers(2),
+        run_pointers(false, 2),
         vec![[1.0, 0.0, 0.0, 0.0], tint, none, then, nine]
     );
     assert_eq!(
-        run_pointers(3),
+        run_pointers(false, 3),
         vec![[1.0, 0.0, 0.0, 0.0], tint, none, then, nine]
+    );
+}
+
+/// With `has_scene` true, `scene`'s nested address is its own (`SCENE_DETAIL`), apart from
+/// `fallback`'s: `picked` and `joined` each read the tint of the side their mode bit chose, and
+/// `out[0]` says which of them equal `fallback`'s address (`scene`'s never does).
+#[test]
+fn a_present_nested_address_merges_with_the_other_present_one() {
+    if assemble().is_none() {
+        return;
+    }
+    let (nine, fallback, scene) = ([9.0; 4], [1.0, 2.0, 3.0, 4.0], [11.0, 12.0, 13.0, 14.0]);
+    let (then, other) = ([1.0; 4], [2.0; 4]);
+    assert_eq!(
+        run_pointers(true, 0),
+        vec![[1.0, 1.0, 0.0, 0.0], fallback, fallback, nine, other]
+    );
+    assert_eq!(
+        run_pointers(true, 1),
+        vec![[0.0, 1.0, 0.0, 0.0], scene, fallback, nine, other]
+    );
+    assert_eq!(
+        run_pointers(true, 2),
+        vec![[1.0, 0.0, 0.0, 0.0], fallback, scene, then, nine]
+    );
+    assert_eq!(
+        run_pointers(true, 3),
+        vec![[0.0, 0.0, 0.0, 0.0], scene, scene, then, nine]
     );
 }

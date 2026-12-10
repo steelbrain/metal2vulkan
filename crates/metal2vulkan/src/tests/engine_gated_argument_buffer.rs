@@ -7,7 +7,8 @@
 //! With `has_scene` false the argument is not declared (MSL 5.8.1.2), and specialization reads it
 //! as the null reference (`canon::interface`), a load through which reads zero. So a pointer loaded
 //! through it is the null pointer, and a texture or sampler loaded through it, or through that
-//! pointer, is the null handle: `is_null_texture` is true and a sample is zero.
+//! pointer, is the null handle: `is_null_texture` is true and a sample is zero. With `has_scene`
+//! true, a `scene` of nil members and the null nested address reads the same.
 //!
 //! `llvm-as` assembles the fixture; without it the tests skip visibly. No GPU is used.
 
@@ -71,13 +72,14 @@ fn a_gated_off_argument_buffer_compiles_on_every_profile() {
     }
 }
 
-/// `out` (three `float4`s, each 7 to start) after one thread ran the kernel with `has_scene`
-/// false and `mode`, on the CPU interpreter, in both scheduling orders.
-fn run_gated_off(mode: u32) -> Vec<[f32; 4]> {
+/// `out` (three `float4`s, each 7 to start) after one thread ran the kernel with `has_scene` `on`
+/// and `mode`, on the CPU interpreter, in both scheduling orders. With `has_scene` true, `scene`
+/// holds the nil resource ID in each handle member and the null nested address.
+fn run_gated(on: bool, mode: u32) -> Vec<[f32; 4]> {
     let bc = assemble().expect("llvm-as");
     let p = profile("gate-lavapipe").expect("profile");
-    let (plan, m) = typed_module_specialized(&bc, STEM, &p, &constants(false))
-        .unwrap_or_else(|e| panic!("has_scene false: {e}"));
+    let (plan, m) = typed_module_specialized(&bc, STEM, &p, &constants(on))
+        .unwrap_or_else(|e| panic!("has_scene {on}: {e}"));
     let slot = |index| {
         Some(ResourceSlot {
             stage: Stage::Kernel,
@@ -85,19 +87,27 @@ fn run_gated_off(mode: u32) -> Vec<[f32; 4]> {
             index,
         })
     };
+    let mut buffers = vec![Buffer {
+        slot: slot(0),
+        address: None,
+        bytes: mode.to_le_bytes().to_vec(),
+    }];
+    if on {
+        // `Scene`: the texture's and the sampler's resource IDs, then the nested address.
+        buffers.push(Buffer {
+            slot: slot(1),
+            address: None,
+            bytes: vec![0; 24],
+        });
+    }
+    let out_index = buffers.len();
+    buffers.push(Buffer {
+        slot: slot(2),
+        address: None,
+        bytes: vec![0; 48],
+    });
     let res = Resources {
-        buffers: vec![
-            Buffer {
-                slot: slot(0),
-                address: None,
-                bytes: mode.to_le_bytes().to_vec(),
-            },
-            Buffer {
-                slot: slot(2),
-                address: None,
-                bytes: vec![0; 48],
-            },
-        ],
+        buffers,
         push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec: crate::pipeline::threadgroup_constants([1, 1, 1])
             .into_iter()
@@ -112,7 +122,7 @@ fn run_gated_off(mode: u32) -> Vec<[f32; 4]> {
             ..Config::default()
         };
         let out = run(&m, &cfg, res.clone()).unwrap_or_else(|e| panic!("{order:?}: {e:?}"));
-        outs.push(out.buffers[1].clone());
+        outs.push(out.buffers[out_index].clone());
     }
     assert_eq!(outs[0], outs[1], "scheduling orders disagree");
     outs[0]
@@ -136,9 +146,30 @@ fn a_gated_off_argument_buffer_holds_null_handles() {
         return;
     }
     let seven = [7.0; 4];
-    assert_eq!(run_gated_off(0), vec![seven; 3]);
+    assert_eq!(run_gated(false, 0), vec![seven; 3]);
     assert_eq!(
-        run_gated_off(3),
+        run_gated(false, 3),
         vec![[1.0, 1.0, 0.0, 0.0], [0.0; 4], seven],
     );
+}
+
+/// With `has_scene` true and `scene` holding the nil resource ID in its texture and sampler
+/// members and the null nested address, each mode gives what the gated-off argument buffer gives:
+/// the texture member is the null texture and the nested address null (`out[0]`), a sample of the
+/// texture member is zero (`out[1]`), and the nested buffer's sample does not run (`out[2]`).
+#[test]
+fn a_present_argument_buffer_of_nil_members_reads_as_the_gated_off_one() {
+    if assemble().is_none() {
+        return;
+    }
+    let seven = [7.0; 4];
+    let read = vec![[1.0, 1.0, 0.0, 0.0], [0.0; 4], seven];
+    for (mode, expected) in [
+        (0, vec![seven; 3]),
+        (1, read.clone()),
+        (2, vec![seven; 3]),
+        (3, read),
+    ] {
+        assert_eq!(run_gated(true, mode), expected, "mode {mode}");
+    }
 }
