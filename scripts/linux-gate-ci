@@ -138,8 +138,8 @@ step "Build public documentation (warnings denied)" \
     env RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --all-features --no-deps -j "$jobs"
 step "Build the new API's consumer reference (warnings denied)" scripts/api-docs
 step "Package the published crates" \
-    cargo package --workspace --exclude metal2vulkan-validation --exclude metal2vulkan-devtools \
-    -j "$jobs"
+    cargo package --workspace --exclude metal2vulkan-validation --exclude metal2vulkan-conformance \
+    --exclude metal2vulkan-devtools --exclude metal2vulkan-harness -j "$jobs"
 step "Test metal2vulkan" \
     cargo nextest run -p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime \
     -p metal2vulkan-devtools --all-features --build-jobs "$jobs"
