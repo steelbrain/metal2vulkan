@@ -272,8 +272,8 @@ pub(crate) struct Core {
     pub(crate) counters: Counters,
     /// What the device's timestamps count.
     pub(crate) ticks: Ticks,
-    /// `VK_EXT_calibrated_timestamps`, the floor's: the GPU's clock read with the host's.
-    pub(crate) calibrated: ash::ext::calibrated_timestamps::Device,
+    /// The optional Vulkan device commands for reading the GPU's clock with the host's.
+    pub(crate) calibrated: Option<crate::times::CalibratedTimestamps>,
     /// Device creation enabled the attachment feedback loop (`floor::Capabilities::feedback_loop`):
     /// a draw reads an attachment of its pass with the image in the feedback layout, through a
     /// pipeline of a state whose functions can read a texture, which takes the loop's colour flag
@@ -636,6 +636,9 @@ pub struct DeviceOptions {
     /// both. The Vulkan device, its memory types and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) two_copies: bool,
+    /// For device tests, open without enabling either timestamp calibration extension.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) without_calibration: bool,
 }
 
 /// Takes a lock. A panic while another thread held it leaves what it guards usable (a queue, the
@@ -696,6 +699,16 @@ impl Device {
                 capabilities
             }
             None => capabilities,
+        };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let capabilities = if options.without_calibration {
+            let mut capabilities = capabilities;
+            capabilities
+                .extensions
+                .retain(|name| !crate::floor::CALIBRATED_TIMESTAMP_EXTENSIONS.contains(name));
+            capabilities
+        } else {
+            capabilities
         };
         // SAFETY: `raw` is the instance's, which was made at the floor's version.
         let description = unsafe { description(vk_instance, raw, &capabilities) }?;
@@ -924,7 +937,11 @@ impl Device {
             properties.properties.limits.timestamp_period,
             families[family as usize].timestamp_valid_bits,
         );
-        let calibrated = ash::ext::calibrated_timestamps::Device::new(vk_instance, &device);
+        let calibrated = crate::times::CalibratedTimestamps::load(
+            vk_instance,
+            &device,
+            &capabilities.extensions,
+        );
         // SAFETY: the device was made from `raw` with `capabilities.extensions`.
         let imports = unsafe {
             Imports::new(
@@ -1283,6 +1300,12 @@ impl Device {
     /// consumer's ([`DeviceOptions::extensions`]) the device offers with its features.
     pub fn extensions(&self) -> &[CString] {
         &self.shared.core.extensions
+    }
+
+    /// No Metal counterpart: whether this device can try to place GPU timestamps on the host clock.
+    /// Individual calibration reads can still fail.
+    pub fn has_calibrated_timestamps(&self) -> bool {
+        self.shared.core.calibrated.is_some()
     }
 
     /// No Metal counterpart: the consumer's features enabled, each of

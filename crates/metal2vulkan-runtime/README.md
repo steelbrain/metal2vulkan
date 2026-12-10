@@ -3502,7 +3502,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   its last segment, after the copies back of the images its commands wrote and its end barrier,
   so the two span all the GPU work done for it, read once it completes with no wait, and placed
   on the host clock by the device's last
-  calibration: one `vkGetCalibratedTimestampsEXT` call reading the GPU's clock and the host's
+  calibration: one calibrated timestamps call reading the GPU's clock and the host's
   together, made as the device starts and again at a completion once 100 ms have passed since
   the last, never for each command buffer. Neither is ever later than the host time the
   completion thread observed the command buffer complete: where the calibration would place the
@@ -3516,7 +3516,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   of its queue's command buffers before it, or its `kernel_end_time` where that is later, the shape Metal
   reports for a command buffer that does no work. A command buffer's GPU times so fall between
   `host_time()` before its commit, within the calibration's deviation and the clocks' drift over
-  100 ms, and `host_time()` in its completed handlers. The two queries are a pair from the device's timestamp
+  100 ms, and `host_time()` in its completed handlers. On a device without clock calibration, both
+  GPU endpoints are zero. The query pairs still measure elapsed GPU time for runtime metrics
+  and submission grouping. The two queries are a pair from the device's timestamp
   pools, which a command buffer takes as it records its first commands and gives back as they are
   read at its completion, or as it is dropped uncommitted. A pool holds 4,096 queries, the pairs
   of 2,048 command buffers; the device makes one only once every pair of its pools is taken, and
@@ -7479,7 +7481,7 @@ below, of the instance and of every device. `PhysicalDevice::check` decides for 
 device, with no unsafe call: it returns what the device offers above the floor
 (`floor::Capabilities`), or `floor::BelowFloor`, a typed refusal that names every item the device
 lacks (`floor::Missing`: the version, an extension, a feature, a limit, the queue family, a
-memory type, a time domain or a set layout). `Device::new` makes the last choice, of memory
+memory type or a set layout). `Device::new` makes the last choice, of memory
 types, on the created device, and asks the last item there: that the device supports both of the
 runtime's descriptor set layouts, the empty set 0 and set 1 of the arrays
 (`vkGetDescriptorSetLayoutSupport`, which Vulkan answers only for a created device; the limits
@@ -7496,13 +7498,17 @@ of descriptors alone, refuses set 1 (`Missing::SetLayout`; MoltenVK 1.4.2).
 ### Extensions
 
 Presenting runs on the runtime's own device; nothing is exported or imported.
+Clock calibration is optional: `Device::has_calibrated_timestamps` reports whether its
+extension and both domains are available. Without them, command-buffer GPU endpoints
+are zero; ordinary timestamp queries still supply elapsed GPU metrics and submission grouping.
 
 | Extension | Where | Used for |
 |---|---|---|
 | `VK_KHR_surface` | instance | presenting |
 | `VK_KHR_swapchain` | device | presenting |
 | `VK_EXT_robustness2` | device | null descriptors, and image reads out of range answered by the device |
-| `VK_EXT_calibrated_timestamps` | device | GPU times on the host clock: the device calibrates its own clock (`VK_TIME_DOMAIN_DEVICE_EXT`) with the host's (`floor::TIME_DOMAINS`) |
+| `VK_EXT_calibrated_timestamps` | device, optional with both time domains | GPU times on the host clock: the device calibrates its own clock with the host's (`floor::TIME_DOMAINS`) |
+| `VK_KHR_calibrated_timestamps` | device, optional with both time domains | the same, when the EXT path is unavailable |
 | `VK_EXT_line_rasterization` | device | lines drawn by Bresenham's rule, through `bresenhamLines` below; every venue's driver lists this name (RADV, ANV, lavapipe, NVIDIA's, KosmicKrisp, and the UHD 630's Windows driver, a Vulkan 1.3 device) |
 | `VK_KHR_shader_maximal_reconvergence` | device, where listed | SIMD groups that reconverge as Metal's do |
 | `VK_KHR_shader_subgroup_uniform_control_flow` | device, where listed | SIMD groups' reconvergence where maximal reconvergence is not offered |

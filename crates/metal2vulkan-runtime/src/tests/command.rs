@@ -1708,6 +1708,51 @@ pub(crate) mod on_device {
         });
     }
 
+    /// Vulkan work and handlers complete even when the device opens without clock correlation.
+    #[test]
+    fn commands_complete_without_calibration_and_keep_elapsed_gpu_time() {
+        let options = || DeviceOptions {
+            without_calibration: true,
+            ..Default::default()
+        };
+        each_device_with(
+            Label::CommandTimesUncalibrated,
+            options,
+            |name, _, device| {
+                assert!(!device.has_calibrated_timestamps(), "{name}");
+                let mut arena = Arena::new(&device);
+                let buffer = arena.buffer();
+                let queue = device.new_command_queue(4).expect("a queue");
+                let log = Log::default();
+
+                let work = queue.command_buffer().expect("a command buffer");
+                fill(&work, &buffer, 0x1234);
+                log.handlers("work", &work);
+                work.commit().expect("commit GPU work");
+                finished(name, &work);
+                assert_eq!(work.status(), CommandBufferStatus::Completed);
+                assert_eq!(word(&buffer), 0x1234);
+                assert_eq!(
+                    log.lines(),
+                    ["work scheduled Scheduled", "work completed Completed None"]
+                );
+                assert!(work.kernel_end_time() != 0);
+
+                let empty = queue.command_buffer().expect("an empty command buffer");
+                empty.commit().expect("commit empty buffer");
+                finished(name, &empty);
+                assert_eq!(empty.status(), CommandBufferStatus::Completed);
+                for cb in [work, empty] {
+                    assert_eq!((cb.gpu_start_time(), cb.gpu_end_time()), (0, 0));
+                }
+                let metrics = device.counters().metrics();
+                assert_eq!(metrics.calibrations, 0);
+                assert_eq!(metrics.gpu_run.iter().sum::<u64>(), 1, "{name}");
+                assert!(metrics.gpu_run_nanos > 0, "{name}");
+            },
+        );
+    }
+
     /// Times, on the host clock: the kernel start at commit precedes the kernel end at scheduling;
     /// each GPU start and end fall between `host_time` read before its commit and the host time
     /// its completed handler reads, through pairs of timestamp queries its command buffers reuse,

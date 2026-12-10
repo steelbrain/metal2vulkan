@@ -30,7 +30,7 @@ Columns:
 | Translation caps | 14 | 14 | 0 | 0 | 7 | 7 | 0 |
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
-| Devices below the runtime's floor | 8 | 8 | 0 | 0 | 0 | 0 | 0 |
+| Devices below the runtime's floor | 8 | 7 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 99 | 99 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 24 | 24 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 32 | 32 | 0 | 0 | 0 | 0 | 0 |
@@ -210,7 +210,7 @@ Columns:
 | `Limit` | A limit below what the runtime uses | devices below the floor, at device creation | `device` | 2: `crates/metal2vulkan-runtime/src/floor.rs (decide, 2 sites)` | `-` |
 | `QueueFamily` | A queue family with both `VK_QUEUE_GRAPHICS_BIT` and `VK_QUEUE_COMPUTE_BIT` | devices below the floor, at device creation | `device` | 1: `crates/metal2vulkan-runtime/src/floor.rs (decide)` | `-` |
 | `MemoryType` | A memory type with these property flags, as Vulkan names them, for buffers of every usage the runtime gives them | devices below the floor, at device creation | `device` | 1: `crates/metal2vulkan-runtime/src/floor.rs (choose)` | `-` |
-| `TimeDomain` | A time domain of [`TIME_DOMAINS`] the device does not calibrate (`vkGetPhysicalDeviceCalibrateableTimeDomainsEXT`), as Vulkan names it | devices below the floor, at device creation | `device` | 1: `crates/metal2vulkan-runtime/src/floor.rs (decide)` | `-` |
+| `TimeDomain` | A time domain missing from a legacy floor check | devices below the floor, at device creation | `device` | 0 | `-` |
 | `SetLayout` | The layout of one of the runtime's descriptor sets, `set` 0 (empty) or 1 (the texture and sampler arrays), which `vkGetDescriptorSetLayoutSupport`... | devices below the floor, at device creation | `device` | 1: `crates/metal2vulkan-runtime/src/arrays.rs (supported)` | `-` |
 
 ## 6. The runtime's `Refusal` (`Error::Refused(Refusal)`)
@@ -525,7 +525,6 @@ Each refusal's sites, with the function that builds it.
 - `floor::Limit`: `crates/metal2vulkan-runtime/src/floor.rs (decide, 2 sites)`
 - `floor::QueueFamily`: `crates/metal2vulkan-runtime/src/floor.rs (decide)`
 - `floor::MemoryType`: `crates/metal2vulkan-runtime/src/floor.rs (choose)`
-- `floor::TimeDomain`: `crates/metal2vulkan-runtime/src/floor.rs (decide)`
 - `floor::SetLayout`: `crates/metal2vulkan-runtime/src/arrays.rs (supported)`
 - `rt:Refusal::EmptyBuffer`: `crates/metal2vulkan-runtime/src/buffer.rs (new_managed_buffer)`; `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)`
 - `rt:Refusal::BufferTooLong`: `crates/metal2vulkan-runtime/src/buffer.rs (new_managed_buffer)`; `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)`; `crates/metal2vulkan-runtime/src/function_table.rs (new_visible_function_table)`

@@ -675,6 +675,8 @@ impl Round {
 /// times where they were read, its round, and the GPU spans retired before it.
 pub(crate) struct Completion<'a> {
     pub(crate) gpu_times: Option<(u64, u64)>,
+    /// Elapsed GPU time from the query pair, independent of host clock calibration.
+    pub(crate) gpu_run: Option<u64>,
     pub(crate) round: &'a Round,
     pub(crate) spans: &'a Spans,
     /// Whether its GPU run feeds its queue's expected run as it retires (`QueueInner::ran`): not
@@ -869,7 +871,8 @@ pub(crate) fn run(core: Arc<Core>) {
                 retire.iter().map(|retiree| retiree.stamps(&core)).collect();
             let stamped = times::host_time();
             let mut calibrated = stamped;
-            if stamps.iter().any(Option::is_some)
+            if core.calibrated.is_some()
+                && stamps.iter().any(Option::is_some)
                 && calibration.is_none_or(|last| {
                     stamped.saturating_sub(last.host()) >= times::CALIBRATION_PERIOD
                 })
@@ -903,18 +906,18 @@ pub(crate) fn run(core: Arc<Core>) {
                 let times = stamps
                     .zip(calibration.as_mut())
                     .map(|(stamps, calibration)| calibration.place(&core.ticks, stamps, seen));
+                let gpu_run = stamps.map(|(start, end)| core.ticks.span(start, end));
                 let early = retiree.value < retiree.last;
                 if !early {
                     for (queue, run) in deferred.drain(..) {
                         queue.ran(run);
                     }
-                } else if let (Item::Command { cb, .. }, Some((start, end))) =
-                    (&retiree.item, times)
-                {
-                    deferred.push((cb.queue.clone(), end.saturating_sub(start)));
+                } else if let (Item::Command { cb, .. }, Some(run)) = (&retiree.item, gpu_run) {
+                    deferred.push((cb.queue.clone(), run));
                 }
                 let completion = Completion {
                     gpu_times: times,
+                    gpu_run,
                     round: &round,
                     spans: &spans,
                     expects: !early,

@@ -1121,9 +1121,10 @@ impl CommandBuffer {
     /// `GPUStartTime`, in nanoseconds of [`host_time`](crate::host_time) where Metal gives
     /// seconds: the timestamp written where its first commands began, placed on the host clock by
     /// the device's last calibration of its clock against the host's
-    /// (`vkGetCalibratedTimestampsEXT`, read as the device starts and again at a completion once
+    /// (`vkGetCalibratedTimestampsEXT` or `vkGetCalibratedTimestampsKHR`, read as the device starts and again at a completion once
     /// 100 ms have passed since the last), and never later than the completion the runtime
-    /// observed. 0 until it completes, and for one that ended with an error. One whose segments
+    /// observed. 0 until it completes, on error, or on a device without clock calibration.
+    /// On a device with calibration, one whose segments
     /// hold no commands, no event wait and no event signal writes no timestamp: its start and end
     /// are one time, the latest GPU end of its queue's command buffers before it, or its kernel
     /// end where that is later, as Metal reports for a command buffer that does no work.
@@ -1140,7 +1141,7 @@ impl CommandBuffer {
     /// completion the runtime observed; their difference is the two timestamps' own span. The
     /// uploads and copy-ins the runtime submits ahead of it are not in it
     /// ([`Metrics::runtime_command_buffer_gpu_nanos`](crate::Metrics::runtime_command_buffer_gpu_nanos)).
-    /// 0 until it completes, and for one that ended with an error; its start time for one that
+    /// 0 until it completes, on error, or without clock calibration; its start time for one that
     /// writes no timestamp.
     pub fn gpu_end_time(&self) -> u64 {
         self.state().times.gpu_end
@@ -2370,6 +2371,7 @@ pub(crate) fn retire(
 ) {
     let Completion {
         gpu_times,
+        gpu_run,
         round,
         spans,
         expects,
@@ -2384,8 +2386,8 @@ pub(crate) fn retire(
     // Its own GPU run, by its timestamps, sets what its queue expects of the next
     // (`QueueInner::expected_run`, which bounds the groups `submit.rs` joins), now or as its
     // submission's last retires (`Completion::expects`).
-    if let (true, Some((start, end))) = (expects, gpu_times) {
-        inner.queue.ran(end.saturating_sub(start));
+    if let (true, Some(run)) = (expects, gpu_run) {
+        inner.queue.ran(run);
     }
     // The GPU's writes to Shared memory are the host's before anything tells it the command buffer
     // completed: its status, a wait for it, its handlers (`crate::coherence`). Settled while it
@@ -2405,10 +2407,11 @@ pub(crate) fn retire(
         // One with nothing for the GPU, as Metal reports it: its start and end equal, at its
         // queue's previous command buffer's end or its own kernel end, whichever is later.
         let gpu_times = gpu_times.or_else(|| {
-            (error.is_none() && nothing_for_the_gpu(&gpu.segments)).then(|| {
-                let at = (inner.queue.last_end.load(Relaxed)).max(state.times.kernel_end);
-                (at, at)
-            })
+            (core.calibrated.is_some() && error.is_none() && nothing_for_the_gpu(&gpu.segments))
+                .then(|| {
+                    let at = (inner.queue.last_end.load(Relaxed)).max(state.times.kernel_end);
+                    (at, at)
+                })
         });
         if let Some((start, end)) = gpu_times {
             state.times.gpu_start = start;
@@ -2474,6 +2477,8 @@ pub(crate) fn retire(
         let span = handled.saturating_sub(end);
         counters.stage(Stage::GpuEndToHandler, span);
         counters.handler_steps(span, round.steps(end, retiring, handled));
+    } else if let Some(run) = gpu_run {
+        core.counters.stage(Stage::GpuRun, run);
     }
     let handle = CommandBuffer { inner };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
