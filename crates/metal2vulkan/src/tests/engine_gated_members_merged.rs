@@ -15,15 +15,13 @@
 //!   with the texture argument `plain` (whose select takes the round trip of `scene`'s member);
 //! - `gmm_samplers`: a select of the two sampler members' addresses, the sampler loaded through it.
 //!
-//! Each kernel compiles and validates on every committed profile with `has_scene` false, and
-//! `gmm_pointers` with `has_scene` true too; `gmm_pointers` computes, on the CPU interpreter, what
-//! a null `scene` gives and what a present one gives. With `has_scene` true, `gmm_textures` and
-//! `gmm_samplers` merge the members of two present argument buffers (roots of two parameters),
-//! which `memory::handles::within` does not take: that refusal, the same before the gated-off forms
-//! were lowered, is pinned. A fourth kernel of our own, `gmm_sampler_merges`, added to the
-//! fixture's text, loads each sampler member in its own block and merges the two by a phi, and
-//! loads both again and merges them by a select: a sampler loaded through the null `scene` meets
-//! an argument buffer's sampler, held as its resource ID, in both.
+//! Each kernel compiles and validates on every committed profile with `has_scene` false and true:
+//! with it true, `gmm_textures` and `gmm_samplers` merge the members of two present argument
+//! buffers (roots of two parameters). `gmm_pointers` computes, on the CPU interpreter, what a null
+//! `scene` gives and what a present one gives. A fourth kernel of our own, `gmm_sampler_merges`,
+//! added to the fixture's text, loads each sampler member in its own block and merges the two by a
+//! phi, and loads both again and merges them by a select: a sampler loaded through the null `scene`
+//! meets an argument buffer's sampler, held as its resource ID, in both.
 //!
 //! `llvm-as` assembles the fixture; without it the tests skip visibly. No GPU is used.
 
@@ -181,9 +179,8 @@ fn compile(
     )
 }
 
-/// Every kernel compiles and validates on every committed profile with `has_scene` false, and
-/// `gmm_pointers` with `has_scene` true. Each outcome is printed before any is judged, so one run
-/// names every refusal.
+/// Every kernel compiles and validates on every committed profile with `has_scene` false and
+/// true. Each outcome is printed before any is judged, so one run names every refusal.
 #[test]
 fn gated_off_members_merged_with_present_ones_compile_on_every_profile() {
     let Some(bc) = assemble() else {
@@ -195,7 +192,9 @@ fn gated_off_members_merged_with_present_ones_compile_on_every_profile() {
             ("gmm_pointers", false),
             ("gmm_pointers", true),
             ("gmm_textures", false),
+            ("gmm_textures", true),
             ("gmm_samplers", false),
+            ("gmm_samplers", true),
         ] {
             let outcome = compile(&bc, kernel, on, &p)
                 .map_err(|e| e.to_string())
@@ -208,39 +207,6 @@ fn gated_off_members_merged_with_present_ones_compile_on_every_profile() {
         }
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
-}
-
-/// With `has_scene` true, `gmm_textures` and `gmm_samplers` load a texture or a sampler through
-/// a select of the addresses of two present argument buffers' members, whose roots are two
-/// parameters: `memory::handles::within` takes one parameter (and the null root beside it), so
-/// each is refused as `ArgumentBufferTextures` at that load, on every committed profile.
-#[test]
-fn two_present_argument_buffers_members_merged_are_refused() {
-    let Some(bc) = assemble() else {
-        return;
-    };
-    for (stem, p) in committed_profiles().expect("profiles") {
-        for kernel in ["gmm_textures", "gmm_samplers"] {
-            let Err(e) = compile(&bc, kernel, true, &p) else {
-                panic!("{stem}: {kernel}, has_scene true: compiled");
-            };
-            eprintln!("{stem}: {kernel}, has_scene true: {e}");
-            let crate::error::Error::Unsupported(u) = &e else {
-                panic!("{stem}: {kernel}: {e}");
-            };
-            assert_eq!(
-                u.feature,
-                crate::error::Feature::ArgumentBufferTextures,
-                "{stem}: {kernel}"
-            );
-            assert_eq!(
-                u.needs,
-                crate::error::Needs::NotImplemented,
-                "{stem}: {kernel}"
-            );
-            assert!(u.location.is_some(), "{stem}: {kernel}: {e}");
-        }
-    }
 }
 
 /// The address `bind` gives the `Detail` that `fallback`'s nested member points at: outside
