@@ -586,7 +586,7 @@ pub struct CreateReport {
     pub device_first_create_us: Option<f64>,
     /// For a compute pipeline state, the warm-up's dispatch from just before its `commit` to its
     /// `GPUStartTime`, in microseconds, both on the runtime's host clock
-    /// ([`ComputeDevice::host_time`](crate::ComputeDevice::host_time)): the part of
+    /// ([`ComputeDevice::host_time`]): the part of
     /// [`device_first_us`](Self::device_first_us) from the commit until the GPU began it.
     pub device_first_to_gpu_us: Option<f64>,
     /// For a compute pipeline state, the first's dispatch from just before its `commit` to its

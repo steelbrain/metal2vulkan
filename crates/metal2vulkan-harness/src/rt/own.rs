@@ -268,8 +268,8 @@ pub(crate) fn two_queues_report(fills: u64, unrelated: &Part, signalled: &Part) 
         format!(
             "B every {FRAME:?} beside A's backlog of {BACKLOG}, {fills} fills each, {:.1} ms \
              on the GPU at p50: B committed to completed p50 {:.1} ms, p90 {:.1} ms, max \
-             {:.1} ms; A's GPU idle between two of its {}, its GPU time a command buffer {:.1} \
-             us; {} held for room",
+             {:.1} ms; A's GPU idle between two of its: {}; its GPU time a command buffer \
+             {:.1} us; {} held for room",
             ms(at(&unrelated.a_run, 50)),
             ms(at(&unrelated.b, 50)),
             ms(at(&unrelated.b, 90)),
@@ -281,7 +281,7 @@ pub(crate) fn two_queues_report(fills: u64, unrelated: &Part, signalled: &Part) 
         format!(
             "each of A's signalling at its tail, a waiter on B committed right after it: B's \
              GPU start after the signaller's GPU end p50 {:.1} us, p90 {:.1} us; A's GPU idle \
-             between two of its {}, its GPU time a command buffer {:.1} us; B committed to \
+             between two of its: {}; its GPU time a command buffer {:.1} us; B committed to \
              completed p50 {:.1} ms; {} held for room",
             at(&signalled.after, 50),
             at(&signalled.after, 90),
@@ -334,7 +334,7 @@ fn gaps_shown(gaps: &Gaps) -> String {
     };
     format!(
         "{}; {}",
-        kind(gaps.no_b.as_slice(), "with no B run in them"),
+        kind(gaps.no_b.as_slice(), "gaps with no run of B's in them"),
         kind(gaps.with_b.as_slice(), "with one")
     )
 }
