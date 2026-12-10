@@ -267,16 +267,19 @@ pub(crate) struct QueueAsked {
     pub(crate) family: u32,
     /// Its `queueCount`.
     pub(crate) count: u32,
-    pub(crate) flags: vk::DeviceQueueCreateFlags,
+    /// Its `VkDeviceQueueCreateFlags`, raw: ash's flags implement no `Debug` without its `debug`
+    /// feature.
+    pub(crate) flags: u32,
 }
 
 /// A `vkGetDeviceQueue` or `vkGetDeviceQueue2` call of a device, as [`queues_gotten`] keeps it:
-/// the family and index it named, the flags (none for `vkGetDeviceQueue`), and the queue it gave.
+/// the family and index it named, the flags (none for `vkGetDeviceQueue`), raw as
+/// [`QueueAsked`]'s, and the queue it gave.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct QueueGotten {
     pub(crate) family: u32,
     pub(crate) index: u32,
-    pub(crate) flags: vk::DeviceQueueCreateFlags,
+    pub(crate) flags: u32,
     pub(crate) queue: vk::Queue,
 }
 
@@ -604,7 +607,7 @@ pub(crate) unsafe fn recorded(
         .map(|asked| QueueAsked {
             family: asked.queue_family_index,
             count: asked.queue_count,
-            flags: asked.flags,
+            flags: asked.flags.as_raw(),
         })
         .collect();
     // SAFETY: the caller's contract: `handle` is a device of `instance`.
@@ -986,7 +989,7 @@ unsafe extern "system" fn get_device_queue(
     let gotten = QueueGotten {
         family,
         index,
-        flags: vk::DeviceQueueCreateFlags::empty(),
+        flags: 0,
         queue,
     };
     got(device, gotten);
@@ -1005,7 +1008,7 @@ unsafe extern "system" fn get_device_queue2(
     let gotten = QueueGotten {
         family: info.queue_family_index,
         index: info.queue_index,
-        flags: info.flags,
+        flags: info.flags.as_raw(),
         queue,
     };
     got(device, gotten);

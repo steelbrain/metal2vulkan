@@ -343,7 +343,6 @@ fn every_device_is_made_with_one_queue_however_many_its_family_offers() {
     use crate::tests::command::on_device::each_device_with;
     use crate::tests::labels::Label;
     use crate::tests::layouts::{queues_asked, QueueAsked, Recording};
-    use ash::vk;
     let _recording = Recording::start();
     each_device_with(
         Label::OneQueueMade,
@@ -364,7 +363,7 @@ fn every_device_is_made_with_one_queue_however_many_its_family_offers() {
             let one = QueueAsked {
                 family,
                 count: 1,
-                flags: vk::DeviceQueueCreateFlags::empty(),
+                flags: 0,
             };
             assert_eq!(asked, [one], "{name}: one queue, of the {offered} offered");
         },
@@ -383,7 +382,6 @@ fn every_device_gets_one_queue_and_presents_and_submits_on_it() {
     use crate::tests::command::on_device::{each_device_with, fill, finished, word, Arena};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{queues_gotten, submitted_on, Recording};
-    use ash::vk;
     let _recording = Recording::start();
     each_device_with(
         Label::OneQueueUsed,
@@ -402,11 +400,7 @@ fn every_device_gets_one_queue_and_presents_and_submits_on_it() {
             let queue = gotten[0].queue;
             assert_eq!(
                 (gotten[0].family, gotten[0].index, gotten[0].flags),
-                (
-                    raw.queue_family_index,
-                    0,
-                    vk::DeviceQueueCreateFlags::empty()
-                ),
+                (raw.queue_family_index, 0, 0),
                 "{name}: the queue the device gets is its family's first"
             );
             let presenting = device.with_present_queue(|presenting| presenting);
