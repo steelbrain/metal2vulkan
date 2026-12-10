@@ -5908,9 +5908,12 @@ cache is answered compile-required on both.
   false; RADV), a render pipeline state's first draw in a second topology class compiles a second
   pipeline in full when the driver's cache is cold, and that draw waits for it. On a 780M, a guest
   session's start made 4 such pipelines, all of the line class, in 1,171 to 1,205 ms in all: one
-  heavy state's took 1,166 to 1,198 ms and each of the other three under 10 ms. None is made once
-  the driver's cache holds it. A driver without the restriction serves it from its cache (0.1 ms
-  on ANV). Making each content as graphics pipeline libraries, each `VkPipeline` a fast link of
+  heavy state's took 1,166 to 1,198 ms and each of the other three under 10 ms. On a Hawk Point
+  Radeon 780M (1002:1900, RADV of Mesa 26.2.6) with a cold cache, a guest's first login made one
+  line-class pipeline in 1,078.7 ms while a second draw of the same state waited about 1,040 ms
+  for that make, and the guest was shown one present about 1.09 s late. None is made once the
+  driver's cache holds it. A driver without the restriction serves it from its cache (0.1 ms on
+  ANV). Making each content as graphics pipeline libraries, each `VkPipeline` a fast link of
   them, avoids it but costs GPU time: on that 780M (RADV, Mesa 26.2.6), the first 551 frames of a
   recorded guest graphics benchmark drawn so wait 86 ms in all at first uses instead of 389 ms,
   and take 4.25% more GPU time on that stream. Every device makes whole pipelines.
