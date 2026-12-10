@@ -672,7 +672,11 @@ def outliers_to_retime(found):
 #: time_outliers compares the lowest of the runtime's samples (both passes and the alone runs)
 #: with the lowest the base recorded of the row (levels). A real regression raises the low level and
 #: still fails; a row high in every process fails; a row the lowest brings back is named with every
-#: sample, as levels with no verdict, so a high level grown more frequent is still seen.
+#: sample, as levels with no verdict, so a high level grown more frequent is still seen. The two
+#: sides are compared only where they count the same processes: round 12dc61d746 failed three rows
+#: high in four processes over a base timed in one, whose build an alternated job then read as high
+#: in four too. A row whose counts differ is named `not compared: N against M processes` and fails
+#: nothing.
 HARNESS_ALONE = "harness-alone/"
 #: The sed program (`sed -n`) each alone run's output goes through: the row's time alone, the shell
 #: giving `$timed`, `$row` and `$pair`.
@@ -708,10 +712,13 @@ def fold_retime(times, again, keys):
 
 def levels(values, key):
     """The samples of KEY, a harness row's time on the runtime (HARNESS_NEW), in VALUES, a leg's
-    times: its own, then its alone runs' on the runtime (HARNESS_ALONE), each one recorded."""
+    times at one commit, the leg's or its base's: one for each process the judge reads the row from,
+    each one recorded: its first pass's (FIRST_READING, once the re-time marked it), its own (the
+    re-time's once marked, else the first pass's), then its alone runs' on the runtime
+    (HARNESS_ALONE). The second process's (HARNESS_AGAIN) is parked and counts on neither side."""
     row = key[len(HARNESS_NEW):]
     alone = (values.get(f"{HARNESS_ALONE}{row}/{pair}/new") for pair in range(1, RETIME_PAIRS + 1))
-    return [value for value in (values.get(key), *alone) if value]
+    return [value for value in (values.get(FIRST_READING + row), values.get(key), *alone) if value]
 
 
 def retimed(values, key):
@@ -803,7 +810,9 @@ def time_outliers(times, bases, first=None):
     that agree. A harness row's outlier in both passes is then judged by its lowest level
     (HARNESS_ALONE): a problem where the lowest of its samples over the lowest its base recorded is
     still past TIME_OUTLIER times the median, else parked with every sample, as levels with no
-    verdict."""
+    verdict. A harness row's outlier (HARNESS_NEW) whose samples at the leg and at its base
+    (levels) count different processes is neither: it is parked, `not compared: N against M
+    processes` with both sides' samples, and fails nothing, in one pass or two."""
     out, parked = {}, {}
     first = first or {}
     now = outlier_keys(times, bases)
@@ -812,26 +821,33 @@ def time_outliers(times, bases, first=None):
             line = f"time {key}: {ratio:.2f}x its base, against a median of {median:.2f}x over {count} GPUs"
             if key.startswith(PARKED_RECORDS):
                 parked.setdefault(leg, []).append(line)
-            elif leg not in first:
-                out.setdefault(leg, []).append(line)
-            elif key in first[leg] and not retimed(times[leg], key):
-                out.setdefault(leg, []).append(f"{line}{NOT_RETIMED}")
-            elif key in first[leg]:
+                continue
+            if leg in first and key not in first[leg]:
+                parked.setdefault(leg, []).append(f"{line} when timed once more, but not in the first pass: "
+                                                  "the passes disagree, so it fails nothing")
+                continue
+            agree = key in first.get(leg, {}) and retimed(times[leg], key)
+            if agree:
                 was = first[leg][key]
-                agree = f"{line}, and {was[0]:.2f}x against {was[1]:.2f}x in the first pass: both passes agree"
-                samples = [was[0] * bases[leg][key], *levels(times[leg], key)]
-                based = levels(bases[leg], key)
+                line = f"{line}, and {was[0]:.2f}x against {was[1]:.2f}x in the first pass: both passes agree"
+            samples, based = ((levels(times[leg], key), levels(bases[leg], key)) if key.startswith(HARNESS_NEW)
+                              else ((), ()))
+            if len(samples) != len(based):
+                parked.setdefault(leg, []).append(
+                    f"{line}; not compared: {len(samples)} against {len(based)} processes (samples "
+                    f"{', '.join(f'{sample:.1f}' for sample in samples)} us; the base's "
+                    f"{', '.join(f'{sample:.1f}' for sample in based)} us)")
+            elif not agree:
+                out.setdefault(leg, []).append(line + (NOT_RETIMED if leg in first else ""))
+            else:
                 low = min(samples) / min(based)
                 shown = (f"; its lowest of {len(samples)} processes, {min(samples):.1f} us, over the base's lowest "
                          f"of {len(based)}, {min(based):.1f} us, is {low:.2f}x (samples "
                          f"{', '.join(f'{sample:.1f}' for sample in samples)} us)")
                 if low > TIME_OUTLIER * median:
-                    out.setdefault(leg, []).append(f"{agree}{shown}: high in every process")
+                    out.setdefault(leg, []).append(f"{line}{shown}: high in every process")
                 else:
-                    parked.setdefault(leg, []).append(f"{agree}{shown}: levels, no verdict")
-            else:
-                parked.setdefault(leg, []).append(f"{line} when timed once more, but not in the first pass: "
-                                                  "the passes disagree, so it fails nothing")
+                    parked.setdefault(leg, []).append(f"{line}{shown}: levels, no verdict")
     for leg, keys in sorted(first.items()):
         for key in sorted(keys):
             if not key.startswith(PARKED_RECORDS) and key not in now.get(leg, {}):

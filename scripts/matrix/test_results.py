@@ -693,15 +693,17 @@ class RuleTests(unittest.TestCase):
         first = results.outliers_to_retime(found)
         self.assertEqual(first, {"d": found["d"]})
         # The second pass: alu again, frame back with the others, bandwidth new; the re-time printed
-        # alu and frame, so their first readings stay marked (fold_retime).
+        # alu and frame, so their first readings stay marked (fold_retime). The base was re-timed
+        # for alu too, so both sides count two processes.
         times["d"].update({frame: 100, bandwidth: 150, results.FIRST_READING + "alu": 150,
                            results.FIRST_READING + "frame": 150})
+        bases["d"][results.FIRST_READING + "alu"] = 100
         failing, parked = results.time_outliers(times, bases, first)
         self.assertEqual(failing, {
             "c": ["time loop/gpu: 1.50x its base, against a median of 1.00x over 4 GPUs"],
             "d": [f"time {alu}: 1.50x its base, against a median of 1.00x over 4 GPUs, and 1.50x against 1.00x "
                   "in the first pass: both passes agree; its lowest of 2 processes, 150.0 us, over the base's lowest "
-                  "of 1, 100.0 us, is 1.50x (samples 150.0, 150.0 us): high in every process"]})
+                  "of 2, 100.0 us, is 1.50x (samples 150.0, 150.0 us): high in every process"]})
         self.assertEqual(parked, {"d": [
             f"time {bandwidth}: 1.50x its base, against a median of 1.00x over 4 GPUs when timed once more, but "
             "not in the first pass: the passes disagree, so it fails nothing",
@@ -723,13 +725,15 @@ class RuleTests(unittest.TestCase):
         first = results.outliers_to_retime(results.outlier_keys(times, bases))
         self.assertEqual(sorted(first["d"]), [unprinted, printed, "loop/gpu"])
         times["d"] = results.fold_retime(times["d"], {printed: 151.0}, first["d"])
+        # The base was re-timed for the printed row too, so both sides count two processes of it.
+        bases["d"][results.FIRST_READING + "draw_2000"] = 100.0
         failing, parked = results.time_outliers(times, bases, first)
         self.assertEqual(parked, {})
         self.assertEqual(failing, {"d": [
             f"time {unprinted}: 1.50x its base, against a median of 1.00x over 4 GPUs; not re-timed: the re-time "
             "printed no reading of it, so this one pass decides it",
             f"time {printed}: 1.51x its base, against a median of 1.00x over 4 GPUs, and 1.50x against 1.00x in the "
-            "first pass: both passes agree; its lowest of 2 processes, 150.0 us, over the base's lowest of 1, "
+            "first pass: both passes agree; its lowest of 2 processes, 150.0 us, over the base's lowest of 2, "
             "100.0 us, is 1.50x (samples 150.0, 151.0 us): high in every process",
             "time loop/gpu: 1.50x its base, against a median of 1.00x over 4 GPUs; not re-timed: the re-time printed "
             "no reading of it, so this one pass decides it"]})
@@ -741,7 +745,8 @@ class RuleTests(unittest.TestCase):
         row = "sampling_deep_4x16x252"
         key = f"{results.HARNESS_NEW}{row}"
         alone = [f"{results.HARNESS_ALONE}{row}/{pair}/new" for pair in (1, 2)]
-        bases = {leg: {key: 38.8} for leg in "abcd"}
+        # Each base was re-timed for the row too: four processes, as many as the leg's.
+        bases = {leg: {key: 38.8, results.FIRST_READING + row: 39.2, alone[0]: 39.0, alone[1]: 38.9} for leg in "abcd"}
         times = {leg: {key: 38.8} for leg in "abcd"}
         times["d"][key] = 81.4
         first = results.outliers_to_retime(results.outlier_keys(times, bases))
@@ -753,7 +758,7 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(failing, {})
         self.assertEqual(parked, {"d": [
             f"time {key}: 2.09x its base, against a median of 1.00x over 4 GPUs, and 2.10x against 1.00x in the "
-            "first pass: both passes agree; its lowest of 4 processes, 37.9 us, over the base's lowest of 1, 38.8 us, "
+            "first pass: both passes agree; its lowest of 4 processes, 37.9 us, over the base's lowest of 4, 38.8 us, "
             "is 0.98x (samples 81.4, 81.2, 37.9, 80.6 us): levels, no verdict"]})
         # High in every process, the alone runs included: it fails as before.
         times["d"].update({alone[0]: 79.9})
@@ -761,13 +766,13 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(parked, {})
         self.assertEqual(failing, {"d": [
             f"time {key}: 2.09x its base, against a median of 1.00x over 4 GPUs, and 2.10x against 1.00x in the "
-            "first pass: both passes agree; its lowest of 4 processes, 79.9 us, over the base's lowest of 1, 38.8 us, "
+            "first pass: both passes agree; its lowest of 4 processes, 79.9 us, over the base's lowest of 4, 38.8 us, "
             "is 2.06x (samples 81.4, 81.2, 79.9, 80.6 us): high in every process"]})
         # The base's own alone runs count among its levels: a base that was high in its pass and low
         # alone compares low with low.
         bases["d"].update({alone[0]: 10.0})
         self.assertEqual(results.time_outliers(times, bases, first)[0]["d"][0].split("; ")[1],
-                         "its lowest of 4 processes, 79.9 us, over the base's lowest of 2, 10.0 us, is 7.99x "
+                         "its lowest of 4 processes, 79.9 us, over the base's lowest of 4, 10.0 us, is 7.99x "
                          "(samples 81.4, 81.2, 79.9, 80.6 us): high in every process")
 
     def test_a_row_whose_two_sides_count_different_processes_is_not_compared(self):
@@ -950,6 +955,9 @@ class TimeSampleTests(unittest.TestCase):
         alone = {name: [f"{results.HARNESS_ALONE}{row}/{pair}/new" for pair in (1, 2)]
                  for name, row in (("frame", "frame"), ("wait", self.ROW))}
         bases = {leg: {frame: 38.8, wait: 159.3} for leg in "abcd"}
+        # d's base was re-timed for both rows too: four processes of each, as many as d's.
+        bases["d"].update({results.FIRST_READING + "frame": 38.8, alone["frame"][0]: 38.8, alone["frame"][1]: 38.8,
+                           results.FIRST_READING + self.ROW: 159.3, alone["wait"][0]: 159.3, alone["wait"][1]: 159.3})
         times = {leg: {frame: 38.8, wait: 159.3} for leg in "abcd"}
         times["d"].update({frame: 81.4, wait: 367.8})
         first = results.outliers_to_retime(results.outlier_keys(times, bases))
