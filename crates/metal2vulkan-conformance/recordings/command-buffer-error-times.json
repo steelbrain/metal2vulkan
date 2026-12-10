@@ -1,0 +1,250 @@
+{
+  "format": 1,
+  "case": "command-buffer-error-times",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 5,
+      "outcomes": [
+        {
+          "runs": 5,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "program",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "744ba9cb677b198590d6c16df067f37ab567bbe375096dc2845dc67d5f0965ea"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "work",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "statuses",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "Error",
+                        "Completed"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "errors",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "InvalidResource",
+                        "None"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "bytes/0",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 64
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 64,
+                        "row_pitch": 64,
+                        "rows": 1,
+                        "image_pitch": 64,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "bytes/1",
+                  "observed": {
+                    "value": {
+                      "bytes": "PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 64
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 64,
+                        "row_pitch": 64,
+                        "rows": 1,
+                        "image_pitch": 64,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "gpu-times/0/positive/GPUStartTime",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "gpu-times/0/positive/GPUEndTime",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "gpu-times/0/interval-is-ordered",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "gpu-times/1/positive/GPUStartTime",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "gpu-times/1/positive/GPUEndTime",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "gpu-times/1/interval-is-ordered",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "work",
+          "message": "Encoder Copy From Texture Validation\nsourceTexture is Memoryless and cannot be used for copy operations!\nExecution of the command buffer was aborted due to an error during execution. Invalid Resource (00000009:kIOGPUCommandBufferCallbackErrorInvalidResource)"
+        }
+      }
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 2.46",
+      "instrument": 257,
+      "times": {
+        "case": "command-buffer-error-times",
+        "calls": 1,
+        "in_calls": 3666042,
+        "on_cpu": 221875,
+        "blocked": 3453584,
+        "elsewhere": 3323875,
+        "spend": 6989917,
+        "spend_least": 6774166,
+        "spend_most": 8262666,
+        "per_call": [
+          {
+            "call": "work",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 3666042,
+            "on_cpu": 221875,
+            "blocked": 3453584,
+            "wall_least": 3572458,
+            "wall_most": 4782083,
+            "wall_total": 3666042,
+            "on_cpu_total": 221875,
+            "blocked_total": 3453584
+          }
+        ]
+      }
+    }
+  ]
+}

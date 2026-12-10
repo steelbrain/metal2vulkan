@@ -54,7 +54,9 @@
 //! harness error that reads exactly like a product bug.
 
 use crate::case::{Answer, Failure};
-use crate::work::{Done, Plane, Rect, Resource, Step, Storage, TextureKind, TextureSpec, Work};
+use crate::work::{
+    error_word, Done, Plane, Rect, Resource, Step, Storage, TextureKind, TextureSpec, Work,
+};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::sel;
@@ -164,6 +166,8 @@ pub fn run(
         reads: vec![None; work.reads()],
         next_read: 0,
         statuses: Vec::new(),
+        errors: Vec::new(),
+        gpu_times: Vec::new(),
     };
     // One autorelease pool per command buffer's worth of steps, and it is load-bearing rather than
     // tidy. `commandBuffer` and `blitCommandEncoder` answer **autoreleased** objects, so the
@@ -204,6 +208,8 @@ pub fn run(
     Ok(Done {
         reads,
         statuses: state.statuses,
+        errors: state.errors,
+        gpu_times: state.gpu_times,
     })
 }
 
@@ -472,6 +478,8 @@ struct Run<'a> {
     reads: Vec<Option<Vec<u8>>>,
     next_read: usize,
     statuses: Vec<String>,
+    errors: Vec<String>,
+    gpu_times: Vec<[f64; 2]>,
 }
 
 impl Run<'_> {
@@ -1094,7 +1102,8 @@ impl Run<'_> {
         }
     }
 
-    /// Close the encoder, commit the command buffer, wait for it and record its status.
+    /// Close the encoder, commit the command buffer, wait for it and record its status, error and
+    /// GPU times.
     fn close(&mut self) -> Answer<()> {
         self.end_encoding();
         let Some(command_buffer) = self.command_buffer.take() else {
@@ -1106,6 +1115,12 @@ impl Run<'_> {
         command_buffer.waitUntilCompleted();
         self.statuses
             .push(crate::metal_side::status_word(command_buffer.status()).to_owned());
+        self.errors.push(
+            (command_buffer.error())
+                .map_or_else(|| "None".to_owned(), |error| error_word(error.code())),
+        );
+        self.gpu_times
+            .push([command_buffer.GPUStartTime(), command_buffer.GPUEndTime()]);
         let pending = std::mem::take(&mut self.pending);
         for read in pending {
             let bytes = read_buffer(&read.buffer, 0, read.length)?;

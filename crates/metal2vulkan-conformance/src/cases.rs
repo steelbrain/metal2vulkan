@@ -58,6 +58,7 @@ pub mod buffer_texture_blits;
 pub mod buffer_textures;
 pub mod chroma_pairs;
 pub mod color_write_masks;
+pub mod command_buffer_errors;
 pub mod command_buffer_facts;
 pub mod command_queues;
 pub mod compressed_blits;
@@ -617,6 +618,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     }
     cases.extend(sparse_mappings::all());
     cases.extend(command_buffer_facts::all());
+    cases.extend(command_buffer_errors::all());
     cases.extend(empty_command_buffers::all());
     cases.extend(managed_naming::all());
     cases.extend(fresh_contents::all());

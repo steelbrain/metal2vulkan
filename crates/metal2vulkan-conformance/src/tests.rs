@@ -207,10 +207,7 @@ impl Side for StubSide {
     fn work(&mut self, _work: &crate::work::Work) -> Answer<crate::work::Done> {
         match self.refusal("work") {
             Some(failure) => Err(failure),
-            None => Ok(crate::work::Done {
-                reads: Vec::new(),
-                statuses: Vec::new(),
-            }),
+            None => Ok(crate::work::Done::default()),
         }
     }
 
