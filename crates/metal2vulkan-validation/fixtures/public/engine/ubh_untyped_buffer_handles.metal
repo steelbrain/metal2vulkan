@@ -28,7 +28,7 @@ struct StorageSet {
 };
 
 [[visible]] void ubh_shade(const constant void *set, device float4 *out);
-[[visible]] void ubh_store(const device void *set, device float4 *out);
+[[visible]] void ubh_store(device void *set, device float4 *out);
 
 using Shade = void(const constant void *, device float4 *);
 
@@ -42,8 +42,8 @@ kernel void ubh_sampled(const constant void *raw [[buffer(0)]], device float4 *o
     out[3] = set->unset.sample(set->smp, float2(0.5f), level(0.0f));
 }
 
-kernel void ubh_storage(const device void *raw [[buffer(0)]], device float4 *out [[buffer(1)]]) {
-    const device StorageSet *set = (const device StorageSet *)raw;
+kernel void ubh_storage(device void *raw [[buffer(0)]], device float4 *out [[buffer(1)]]) {
+    device StorageSet *set = (device StorageSet *)raw;
     out[0] = set->image.read(uint2(0, 0));
     set->image.write(float4(9.0f, 10.0f, 11.0f, 12.0f), uint2(0, 0));
     set->image.fence();
@@ -59,7 +59,7 @@ kernel void ubh_visible_sampled(const constant void *raw [[buffer(0)]],
     ubh_shade(raw, out);
 }
 
-kernel void ubh_visible_storage(const device void *raw [[buffer(0)]],
+kernel void ubh_visible_storage(device void *raw [[buffer(0)]],
                                 device float4 *out [[buffer(1)]]) {
     ubh_store(raw, out);
 }

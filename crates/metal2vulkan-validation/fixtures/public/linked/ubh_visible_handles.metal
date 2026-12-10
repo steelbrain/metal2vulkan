@@ -31,7 +31,7 @@ struct StorageSet {
     out[3] = set->unset.sample(set->smp, float2(0.5f), level(0.0f));
 }
 
-[[visible]] void ubh_store(const device StorageSet *set, device float4 *out) {
+[[visible]] void ubh_store(device StorageSet *set, device float4 *out) {
     out[0] = set->image.read(uint2(0, 0));
     set->image.write(float4(9.0f, 10.0f, 11.0f, 12.0f), uint2(0, 0));
     set->image.fence();
