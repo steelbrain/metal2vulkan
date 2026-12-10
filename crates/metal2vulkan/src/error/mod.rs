@@ -1178,10 +1178,10 @@ pub enum ArgumentBufferCause {
     HeapSamplerOnSlotTexture,
     /// The member a handle load reads, or one of the members a merge of members' addresses may
     /// read, holds no handle of the kind its use takes: a sampler member used as a texture or the
-    /// reverse, a member that holds no handle, or members of two kinds.
+    /// reverse, a member that holds no handle, or a texture member and a sampler member.
     MemberKind,
-    /// Textures loaded from argument buffers and merged, of two accesses: a sampled one and a
-    /// written or read-write one.
+    /// Textures loaded from argument buffers and merged, or members a merge of members' addresses
+    /// may read, of two accesses: a sampled one and a written or read-write one.
     MixedAccess,
     /// A texture loaded from an argument buffer and then made or merged by an instruction the
     /// heap groups do not follow: an integer that is no member's resource ID made a texture, or

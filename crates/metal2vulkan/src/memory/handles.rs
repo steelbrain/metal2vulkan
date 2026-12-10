@@ -622,10 +622,13 @@ fn loaded_member(
     let mut write_only = false;
     let mut places = Vec::with_capacity(candidates.len());
     for at in &candidates {
-        // Every candidate's member holds the same kind of handle.
+        // Every candidate's member holds the same kind of handle, and a texture the same access.
         let handle = handle_of(at.mem).ok_or_else(|| refused(Abc::MemberKind))?;
-        if access.is_some_and(|a| a != handle) {
-            return Err(refused(Abc::MemberKind));
+        if let Some(other) = access.filter(|a| *a != handle) {
+            return Err(refused(match (other, handle) {
+                (MemberHandle::Texture(_), MemberHandle::Texture(_)) => Abc::MixedAccess,
+                _ => Abc::MemberKind,
+            }));
         }
         access = Some(handle);
         // Any member of the run a load may read: a `select` of a `read_write` member's address and

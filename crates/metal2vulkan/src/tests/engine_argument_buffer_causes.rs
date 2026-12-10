@@ -9,7 +9,10 @@
 //!   `engine/ubt_untyped_buffer_texture`'s `ubt_cast` (a buffer of no layout read as a struct of
 //!   handles);
 //! - kernels of our own in LLVM text below, over the argument buffer `R` of a sampled texture
-//!   `t`, a written texture `w`, a sampler `s` and a read cube `c`, one kernel per structure.
+//!   `t`, a written texture `w`, a sampler `s` and a read cube `c` (and, merged with it, `Q` of a
+//!   sampler or `D` of plain data at the same offset), one kernel per structure, or two where
+//!   either form may reach it; the heap write of `w` is the device's lack on a profile without
+//!   storage writes without a format.
 //!
 //! Each outcome is printed before any is judged, so one run names every cause.
 //!
@@ -78,9 +81,13 @@ const READ: &str = "  %rs = call ptr addrspace(2) @air.get_read_sampler()
 fn kernels() -> String {
     let read = READ;
     format!(
-        r#"define void @k_heap_read(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
-  %t = load ptr addrspace(1), ptr addrspace(2) %r, align 8
-{read}}}
+        r#"define void @k_heap_write(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
+  %pw = getelementptr inbounds i8, ptr addrspace(2) %r, i64 8
+  %w = load ptr addrspace(1), ptr addrspace(2) %pw, align 8
+  %co = insertelement <2 x i32> zeroinitializer, i32 %gid, i64 0
+  call void @air.write_texture_2d.v4f32(ptr addrspace(1) %w, <2 x i32> %co, <4 x float> splat (float 1.000000e+00), i32 0, i32 2)
+  ret void
+}}
 
 define void @k_mixed_access(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
   %t0 = load ptr addrspace(1), ptr addrspace(2) %r, align 8
@@ -95,7 +102,19 @@ define void @k_mixed_access(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid
   ret void
 }}
 
-define void @k_member_kind(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
+define void @k_member_kind(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid, ptr addrspace(2) %q) {{
+  %odd = trunc i32 %gid to i1
+  %p = select i1 %odd, ptr addrspace(2) %r, ptr addrspace(2) %q
+  %t = load ptr addrspace(1), ptr addrspace(2) %p, align 8
+{read}}}
+
+define void @k_member_kind_data(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid, ptr addrspace(2) %d) {{
+  %odd = trunc i32 %gid to i1
+  %p = select i1 %odd, ptr addrspace(2) %r, ptr addrspace(2) %d
+  %t = load ptr addrspace(1), ptr addrspace(2) %p, align 8
+{read}}}
+
+define void @k_member_kind_sampler(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
   %ps = getelementptr inbounds i8, ptr addrspace(2) %r, i64 16
   %t = load ptr addrspace(1), ptr addrspace(2) %ps, align 8
 {read}}}
@@ -111,11 +130,28 @@ define void @k_memory_load_form(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 
 {read}}}
 
 define void @k_handle_definition(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
-  %t0 = load ptr addrspace(1), ptr addrspace(2) %r, align 8
-  %i0 = ptrtoint ptr addrspace(1) %t0 to i64
+  %i = load i64, ptr addrspace(2) %r, align 8
   %g = zext i32 %gid to i64
-  %i1 = add i64 %i0, %g
-  %t = inttoptr i64 %i1 to ptr addrspace(1)
+  %x = xor i64 %i, %g
+  %t = inttoptr i64 %x to ptr addrspace(1)
+{read}}}
+
+define void @k_handle_definition_extract(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
+entry:
+  %t0 = load ptr addrspace(1), ptr addrspace(2) %r, align 8
+  %odd = trunc i32 %gid to i1
+  br i1 %odd, label %a, label %b
+a:
+  %a1 = insertvalue {{ ptr addrspace(1), i32 }} poison, ptr addrspace(1) %t0, 0
+  %a2 = insertvalue {{ ptr addrspace(1), i32 }} %a1, i32 0, 1
+  br label %j
+b:
+  %b1 = insertvalue {{ ptr addrspace(1), i32 }} poison, ptr addrspace(1) %t0, 0
+  %b2 = insertvalue {{ ptr addrspace(1), i32 }} %b1, i32 1, 1
+  br label %j
+j:
+  %ag = phi {{ ptr addrspace(1), i32 }} [ %a2, %a ], [ %b2, %b ]
+  %t = extractvalue {{ ptr addrspace(1), i32 }} %ag, 0
 {read}}}
 
 define void @k_pointer_roots(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
@@ -164,11 +200,12 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
 declare {{ <4 x float>, i8 }} @air.read_texture_cube.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, i32, i32, i32)
 declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i1, float, float, i32)
 declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
+declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float>, i32, i32)
 
-!air.kernel = !{{!0, !11, !12, !13, !14, !15, !16, !17, !18, !19, !20}}
+!air.kernel = !{{!0, !11, !12, !13, !14, !15, !16, !17, !18, !19, !20, !25, !26, !27}}
 !air.version = !{{!9}}
 !air.language_version = !{{!10}}
-!0 = !{{ptr @k_heap_read, !1, !2}}
+!0 = !{{ptr @k_heap_write, !1, !2}}
 !1 = !{{}}
 !2 = !{{!3, !7, !8}}
 !3 = !{{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 32, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !4, !"air.arg_type_size", i32 32, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"R", !"air.arg_name", !"r"}}
@@ -180,7 +217,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 !9 = !{{i32 2, i32 8, i32 0}}
 !10 = !{{!"Metal", i32 4, i32 0, i32 0}}
 !11 = !{{ptr @k_mixed_access, !1, !2}}
-!12 = !{{ptr @k_member_kind, !1, !2}}
+!12 = !{{ptr @k_member_kind, !1, !28}}
 !13 = !{{ptr @k_member_offset, !1, !2}}
 !14 = !{{ptr @k_memory_load_form, !1, !2}}
 !15 = !{{ptr @k_handle_definition, !1, !2}}
@@ -193,6 +230,16 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 !22 = !{{i32 3, !"air.texture", !"air.location_index", i32 3, i32 1, !"air.read", !"air.arg_type_name", !"texturecube<float, read>", !"air.arg_name", !"c"}}
 !23 = !{{!3, !7, !8, !24}}
 !24 = !{{i32 3, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"plain"}}
+!25 = !{{ptr @k_member_kind_data, !1, !31}}
+!26 = !{{ptr @k_member_kind_sampler, !1, !2}}
+!27 = !{{ptr @k_handle_definition_extract, !1, !2}}
+!28 = !{{!3, !7, !8, !29}}
+!29 = !{{i32 3, !"air.indirect_buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !32, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Q", !"air.arg_name", !"q"}}
+!31 = !{{!3, !7, !8, !33}}
+!32 = !{{i32 0, i32 8, i32 0, !"sampler", !"s0", !"air.indirect_argument", !34}}
+!33 = !{{i32 3, !"air.indirect_buffer", !"air.buffer_size", i32 16, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !35, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"D", !"air.arg_name", !"d"}}
+!34 = !{{i32 0, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"s0"}}
+!35 = !{{i32 0, i32 16, i32 0, !"float4", !"v"}}
 "#
     )
 }
@@ -276,8 +323,11 @@ fn each_argument_buffer_refusal_names_its_cause() {
     for (cause, entry) in [
         ("HeapSamplerOnSlotTexture", "k_slot_heap_sampler"),
         ("MemberKind", "k_member_kind"),
+        ("MemberKind", "k_member_kind_data"),
+        ("MemberKind", "k_member_kind_sampler"),
         ("MixedAccess", "k_mixed_access"),
         ("HandleDefinition", "k_handle_definition"),
+        ("HandleDefinition", "k_handle_definition_extract"),
         ("MemoryLoadForm", "k_memory_load_form"),
         ("MemberOffset", "k_member_offset"),
         ("PointerRoots", "k_pointer_roots"),
@@ -299,14 +349,14 @@ fn each_argument_buffer_refusal_names_its_cause() {
             failed.push(line);
         }
     }
-    // The heap arrays' features: every profile that refuses the plain heap read for them names
+    // The heap arrays' features: every profile that refuses the plain heap write for them names
     // the cause, and at least one committed profile does.
     let mut lacking = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
-        let Err(e) = compile(&text, "k_heap_read", &p) else {
+        let Err(e) = compile(&text, "k_heap_write", &p) else {
             continue;
         };
-        let line = format!("HeapFeatures: {stem}: k_heap_read: {e}");
+        let line = format!("HeapFeatures: {stem}: k_heap_write: {e}");
         eprintln!("{line}");
         match &e {
             Error::Unsupported(u)
@@ -320,7 +370,7 @@ fn each_argument_buffer_refusal_names_its_cause() {
         }
     }
     if lacking == 0 {
-        failed.push("HeapFeatures: no committed profile refused k_heap_read for it".into());
+        failed.push("HeapFeatures: no committed profile refused k_heap_write for it".into());
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
