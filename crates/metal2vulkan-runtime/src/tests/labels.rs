@@ -635,6 +635,7 @@ labels! {
     MemoryAllocationCount = "memory_allocation_count",
     Memoryless = "memoryless",
     MemorylessBytes = "memoryless_bytes",
+    MemorylessGpuRun = "memoryless_gpu_run",
     MemorylessHeap = "memoryless_heap",
     MemorylessRefusals = "memoryless_refusals",
     MemorylessUses = "memoryless_uses",

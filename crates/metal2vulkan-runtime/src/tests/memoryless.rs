@@ -238,6 +238,53 @@ mod on_device {
         });
     }
 
+    /// A command buffer a memoryless texture's blit fails (`InvalidResource`) whose fill after it
+    /// ran on the GPU, both its timestamps written, adds nothing to the GPU run histogram
+    /// (`Metrics::gpu_run`), which counts command buffers that completed; the same command buffer
+    /// without the failing blit completes and adds one.
+    #[test]
+    fn every_device_counts_no_gpu_run_for_a_command_buffer_a_memoryless_texture_failed() {
+        each_device(Label::MemorylessGpuRun, |name, _, device| {
+            let make = |d: &TextureDescriptor| {
+                (device.new_texture_for_views(d))
+                    .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
+            };
+            let memoryless = make(&target(StorageMode::Memoryless, 1));
+            let private = make(&target(StorageMode::Private, 1));
+            let len = (SIDE * SIDE * 4) as usize;
+            let mut buffers = Buffers::new(&device);
+            let filled = buffers.of(&device, &vec![0u8; len]);
+            let (whole, at) = ([SIDE, SIDE, 1], TexturePlace::default());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let runs = || device.counters().metrics().gpu_run.iter().sum::<u64>();
+            for (what, fails, value) in [("failed", true, 0x21_u8), ("completed", false, 0x22)] {
+                let before = runs();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut blit = (command_buffer.blit_command_encoder())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                if fails {
+                    (blit.copy_from_texture(&memoryless, at, whole, &private, at))
+                        .unwrap_or_else(|error| panic!("{name}: the blit: {error}"));
+                }
+                (blit.fill_buffer(&filled, 0..len as u64, value))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: the fill: {error}"));
+                blit.end_encoding();
+                ended(name, what, &command_buffer, fails);
+                let contents = filled.contents().expect("a Shared buffer");
+                // SAFETY: the buffer holds `len` bytes, which the finished fill wrote and whose
+                // writes reach the host.
+                let read = unsafe { std::slice::from_raw_parts(contents.as_ptr(), len) };
+                assert!(
+                    read.iter().all(|&byte| byte == value),
+                    "{name}: {what}: the fill ran"
+                );
+                let added = runs() - before;
+                println!("{name}: the {what} command buffer added {added} GPU runs");
+                assert_eq!(added, u64::from(!fails), "{name}: {what}: GPU runs added");
+            }
+        });
+    }
+
     #[test]
     fn every_device_fails_a_command_buffer_whose_draw_dispatch_or_use_reaches_a_memoryless_texture()
     {
