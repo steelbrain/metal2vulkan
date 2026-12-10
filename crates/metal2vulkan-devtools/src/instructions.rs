@@ -89,9 +89,10 @@
 use std::io;
 use std::marker::PhantomData;
 
-/// The word that opens the line a test prints where the host offers no counter, so it measured
-/// nothing: `INSTRUCTIONS-NOT-MEASURED <name>: <why>`, at the line's start, `<why>` the refusal
-/// the counter's `new` answered. The matrix's legs count these lines.
+/// The word that opens the line a test prints where it measured nothing:
+/// `INSTRUCTIONS-NOT-MEASURED <name>: <why>`, at the line's start, `<why>` what kept it from
+/// measuring: the refusal the counter's `new` answered, after the host's refusal of counters where
+/// the test asked the host first. The matrix's legs count these lines.
 pub const NOT_MEASURED: &str = "INSTRUCTIONS-NOT-MEASURED";
 
 /// User-space instructions retired by the thread that made it, summed over every core type.
@@ -1092,13 +1093,10 @@ mod tests {
     /// Iterations of the fixed loop on each CPU.
     const ITERATIONS: u64 = 200_000;
 
-    /// Whether this host lets an unprivileged process count its own user-space instructions: a
-    /// hardware unit the kernel lists, `perf_event_paranoid` at 2 or below, and no sandbox that
-    /// refuses the system call itself ([`perf_refused`]).
-    fn counters_offered() -> bool {
-        let paranoid = std::fs::read_to_string("/proc/sys/kernel/perf_event_paranoid")
-            .ok()
-            .and_then(|level| level.trim().parse::<i32>().ok());
+    /// Why this host lets no unprivileged process count its own user-space instructions, or `None`
+    /// where it lets one: no hardware unit the kernel lists, `perf_event_paranoid` above 2, or a
+    /// sandbox that refuses the system call itself ([`sandbox_refusal`]).
+    fn counters_refused() -> Option<String> {
         let units = Path::new("/sys/bus/event_source/devices");
         let unit = units.join("cpu").exists()
             || std::fs::read_dir(units).is_ok_and(|entries| {
@@ -1106,18 +1104,47 @@ mod tests {
                     .flatten()
                     .any(|entry| entry.file_name().to_string_lossy().starts_with("cpu_"))
             });
-        unit && paranoid.is_some_and(|level| level <= 2) && !perf_refused()
+        if !unit {
+            return Some(format!("no cpu or cpu_* unit in {}", units.display()));
+        }
+        let paranoid = "/proc/sys/kernel/perf_event_paranoid";
+        match std::fs::read_to_string(paranoid) {
+            Err(error) => return Some(format!("{paranoid} unread: {error}")),
+            Ok(level) => match level.trim().parse::<i32>() {
+                Ok(level) if level <= 2 => {}
+                Ok(level) => return Some(format!("perf_event_paranoid {level}, above 2")),
+                Err(_) => return Some(format!("{paranoid} reads {:?}", level.trim())),
+            },
+        }
+        sandbox_refusal()
     }
 
-    /// Whether a sandbox refuses `perf_event_open` itself, as Docker's default seccomp profile does
-    /// in the local gate's container (`scripts/linux-gate`): there every event is refused with
-    /// `EPERM`, the calling thread's own user-space task clock among them, which
+    /// The refusal of a sandbox that refuses `perf_event_open` itself, as Docker's default seccomp
+    /// profile does in the local gate's container (`scripts/linux-gate`): there every event is
+    /// refused with `EPERM`, the calling thread's own user-space task clock among them, which
     /// `perf_event_paranoid` 2 lets any process open. Any other refusal of that clock is not a
     /// sandbox's, so a fault of the opening code fails the tests rather than skip them.
-    fn perf_refused() -> bool {
+    fn sandbox_refusal() -> Option<String> {
         use super::linux::{open_on, EXCLUDE_HV, EXCLUDE_KERNEL, SW_TASK_CLOCK, TYPE_SOFTWARE};
         open_on(0, TYPE_SOFTWARE, SW_TASK_CLOCK, EXCLUDE_KERNEL | EXCLUDE_HV)
-            .is_err_and(|error| error.raw_os_error() == Some(libc::EPERM))
+            .err()
+            .filter(|error| error.raw_os_error() == Some(libc::EPERM))
+            .map(|error| format!("perf_event_open refused with EPERM, a sandbox's: {error}"))
+    }
+
+    /// Whether the test that measures as `name` cannot measure on this host. Where it cannot, its
+    /// counter, which `open` opens, must be refused too, and it prints its [`NOT_MEASURED`] line:
+    /// the host's refusal ([`counters_refused`]), then the counter's own, the errno of its open
+    /// where the kernel refused one.
+    fn not_measured<T>(name: &str, open: impl FnOnce() -> std::io::Result<T>) -> bool {
+        let Some(cause) = counters_refused() else {
+            return false;
+        };
+        match open() {
+            Ok(_) => panic!("{name}: the host offers no counters ({cause}), yet a counter opened"),
+            Err(refusal) => println!("{NOT_MEASURED} {name}: {cause}; the counter: {refusal}"),
+        }
+        true
     }
 
     /// The CPUs this thread may run on.
@@ -1163,13 +1190,7 @@ mod tests {
     /// follows the counter itself across commits in the matrix.
     #[test]
     fn a_fixed_loop_counts_its_instructions_on_every_core_type() {
-        if !counters_offered() {
-            let refusal = InstructionCounter::new().err();
-            assert!(
-                refusal.is_some(),
-                "the host offers no counters, yet a counter opened"
-            );
-            println!("{NOT_MEASURED} instruction_counter: {}", refusal.unwrap());
+        if not_measured("instruction_counter", InstructionCounter::new) {
             return;
         }
         let cpus = allowed_cpus();
@@ -1209,11 +1230,9 @@ mod tests {
     /// loop is not.
     #[test]
     fn the_thread_counter_counts_the_threads_named_and_no_other() {
-        if !counters_offered() {
-            assert!(
-                ThreadInstructions::new(&[this_thread().expect("Linux")]).is_err(),
-                "the host offers no counters, yet a counter opened"
-            );
+        if not_measured("thread_counter", || {
+            ThreadInstructions::new(&[this_thread().expect("Linux")])
+        }) {
             return;
         }
         let cpus = allowed_cpus();
@@ -1251,11 +1270,9 @@ mod tests {
     /// multiplexed while their events were flexible).
     #[test]
     fn the_thread_counter_counts_whole_beside_flexible_events_that_outnumber_the_counters() {
-        if !counters_offered() {
-            assert!(
-                ThreadInstructions::new(&[this_thread().expect("Linux")]).is_err(),
-                "the host offers no counters, yet a counter opened"
-            );
+        if not_measured("thread_counter_beside_flexible_events", || {
+            ThreadInstructions::new(&[this_thread().expect("Linux")])
+        }) {
             return;
         }
         let cpus = allowed_cpus();
@@ -1294,11 +1311,7 @@ mod tests {
     /// every CPU of that unit.
     #[test]
     fn a_raw_event_counts_a_thread_started_after_it_opened() {
-        if !counters_offered() {
-            assert!(
-                ProcessEvent::new("rc0").is_err(),
-                "the host offers no counters, yet a counter opened"
-            );
+        if not_measured("raw_event", || ProcessEvent::new("rc0")) {
             return;
         }
         let hybrid = Path::new("/sys/bus/event_source/devices/cpu_core").exists();
@@ -1374,11 +1387,7 @@ mod tests {
     /// the thread's clock).
     #[test]
     fn a_counter_crowded_off_its_units_refuses_rather_than_count_short() {
-        if !counters_offered() {
-            let refusal = InstructionCounter::new()
-                .err()
-                .expect("no counter on this host");
-            println!("{NOT_MEASURED} crowded_counters: {refusal}");
+        if not_measured("crowded_counters", InstructionCounter::new) {
             return;
         }
         let cpus = allowed_cpus();
@@ -1562,11 +1571,7 @@ mod tests {
     /// that thread may use, on a thread of its own, is in the count once the thread ended.
     #[test]
     fn the_process_counter_counts_a_thread_started_after_it_opened() {
-        if !counters_offered() {
-            assert!(
-                ProcessInstructions::new().is_err(),
-                "the host offers no counters, yet a counter opened"
-            );
+        if not_measured("process_counter", ProcessInstructions::new) {
             return;
         }
         let process = ProcessInstructions::new().expect("the host offers counters");
