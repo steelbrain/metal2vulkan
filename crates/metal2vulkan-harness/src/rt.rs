@@ -34,7 +34,7 @@ mod churn;
 mod own;
 
 #[cfg(test)]
-pub(crate) use own::idle_counts;
+pub(crate) use own::{a_gaps, idle_counts, two_queues_report, Gaps, Part};
 
 use crate::authored::OwnRow;
 use crate::plan::{self, Constant, TextureSource};
@@ -663,6 +663,12 @@ impl crate::ComputeDevice for Device {
         self.place(rt::IndexClass::Sampler, |index| {
             self.device.new_sampler_state(&descriptor, index)
         })
+    }
+
+    /// The runtime's host clock (`host_time`), on which it places its GPU timestamps through its
+    /// calibration of the GPU's clock against it.
+    fn host_time(&self) -> f64 {
+        rt::host_time() as f64 / 1e9
     }
 }
 

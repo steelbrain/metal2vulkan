@@ -1087,6 +1087,89 @@ fn an_idle_rows_counts_are_its_frees_then_each_cause_by_a_key_of_its_own() {
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')));
 }
 
+/// Each of A's gaps in the two-queue row holds a B where the recorded GPU times put one of B's
+/// runs in it, at least in part, and none otherwise: a run of B's that ends as the gap starts, or
+/// lies past every gap, is in none. A gap's idle is its span less B's runs within it.
+#[test]
+fn a_two_queue_gap_holds_a_b_where_the_recorded_times_put_a_run_of_b_in_it() {
+    let ns = |runs: &[(u64, u64)]| -> Vec<(u64, u64)> {
+        (runs.iter())
+            .map(|&(start, end)| (start * 1000, end * 1000))
+            .collect()
+    };
+    // A's gaps: 10 us, 30 us and 5 us.
+    let a = ns(&[(0, 100), (110, 200), (230, 300), (305, 400)]);
+    let b = ns(&[(102, 108), (195, 200), (298, 302), (500, 510)]);
+    assert_eq!(
+        rt::a_gaps(&a, &b),
+        rt::Gaps {
+            no_b: vec![30.0],
+            with_b: vec![4.0, 3.0],
+        }
+    );
+    // No B at all: every gap is without one.
+    assert_eq!(
+        rt::a_gaps(&a, &[]),
+        rt::Gaps {
+            no_b: vec![10.0, 30.0, 5.0],
+            with_b: Vec::new(),
+        }
+    );
+}
+
+/// The two-queue row's report holds each part's gaps without a B and with one apart: the 50th and
+/// 90th percentiles of each kind as times where the part has a gap of it, and the count of each
+/// kind as a metric; no key holds both kinds together.
+#[test]
+fn a_two_queue_report_holds_its_gaps_with_and_without_a_b_apart_with_their_counts() {
+    let part = |no_b: Vec<f64>, with_b: Vec<f64>| rt::Part {
+        b: vec![16_000.0],
+        after: vec![40.0],
+        a_run: vec![20_000.0],
+        a_gap: rt::Gaps { no_b, with_b },
+        a_per_cb: 20_050.0,
+        held: 0,
+    };
+    let unrelated = part(vec![14.0, 10.0, 12.0], vec![450.0, 300.0]);
+    let signalled = part(Vec::new(), vec![350.0, 420.0, 400.0]);
+    let report = rt::two_queues_report(64, &unrelated, &signalled);
+    let time = |key: &str| (report.times.iter()).find(|(name, _)| *name == key);
+    let count = |key: &str| (report.metrics.iter()).find(|(name, _)| *name == key);
+    assert_eq!(time("a_gap_no_b_p50"), Some(&("a_gap_no_b_p50", 12.0)));
+    assert_eq!(time("a_gap_no_b_p90"), Some(&("a_gap_no_b_p90", 14.0)));
+    assert_eq!(time("a_gap_with_b_p50"), Some(&("a_gap_with_b_p50", 300.0)));
+    assert_eq!(time("a_gap_with_b_p90"), Some(&("a_gap_with_b_p90", 450.0)));
+    assert_eq!(count("a_gap_no_b_count"), Some(&("a_gap_no_b_count", 3)));
+    assert_eq!(
+        count("a_gap_with_b_count"),
+        Some(&("a_gap_with_b_count", 2))
+    );
+    // The signalled part had no gap without a B: its count is 0 and it has no percentile.
+    assert_eq!(time("wait_a_gap_no_b_p50"), None);
+    assert_eq!(time("wait_a_gap_no_b_p90"), None);
+    assert_eq!(
+        count("wait_a_gap_no_b_count"),
+        Some(&("wait_a_gap_no_b_count", 0))
+    );
+    assert_eq!(
+        time("wait_a_gap_with_b_p50"),
+        Some(&("wait_a_gap_with_b_p50", 400.0))
+    );
+    assert_eq!(
+        count("wait_a_gap_with_b_count"),
+        Some(&("wait_a_gap_with_b_count", 3))
+    );
+    let keys: Vec<&str> = (report.times.iter().map(|(key, _)| *key))
+        .chain(report.metrics.iter().map(|(key, _)| *key))
+        .collect();
+    for unsplit in ["a_gap_p50", "a_gap_p90", "wait_a_gap_p50", "wait_a_gap_p90"] {
+        assert!(!keys.contains(&unsplit), "{unsplit} holds both kinds");
+    }
+    assert!(keys.iter().all(|key| key
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')));
+}
+
 #[test]
 fn a_time_settles_once_its_last_two_windows_agree_within_three_percent() {
     let ramp: Vec<f64> = (0..20).map(|run| 200.0 - run as f64 * 5.0).collect();

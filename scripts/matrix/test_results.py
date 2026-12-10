@@ -606,6 +606,54 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(results.outliers_to_retime(found), {})
         self.assertEqual(results.alone_rows(found["d"]), [])
 
+    def test_two_queues_gaps_with_a_b_are_reported_and_fail_nothing(self):
+        # The two-queue row's gaps with a run of the other queue's in them take two levels: each
+        # half's percentiles of them, and both halves' counts of gaps with and without one, are
+        # recorded and reported, and their moves fail nothing and re-time nothing.
+        row = results.HARNESS_NEW + "two_queues/"
+        with_b = [f"{row}{half}a_gap_with_b_{figure}" for half in ("", "wait_") for figure in ("p50", "p90")]
+        counts = [f"{row}{half}a_gap_{kind}_count" for half in ("", "wait_") for kind in ("no_b", "with_b")]
+        for key in with_b + counts:
+            self.assertTrue(key.startswith(results.PARKED_RECORDS), key)
+        bases = {leg: {key: 160.0 for key in with_b} for leg in "abcd"}
+        times = {leg: dict(bases[leg]) for leg in "abc"}
+        times["d"] = {key: 360.0 for key in with_b}
+        failing, parked = results.time_outliers(times, bases)
+        self.assertEqual((failing, sorted(results.failing_time_keys(parked["d"]))), ({}, sorted(with_b)))
+        self.assertEqual(results.outliers_to_retime(results.outlier_keys(times, bases)), {})
+        self.assertEqual(self.problems(recs(metric={key: 40 for key in counts}), recs(metric={key: 9 for key in counts})),
+                         [])
+
+    def test_two_queues_gaps_without_a_b_fail_as_any_harness_row_s_time(self):
+        row = results.HARNESS_NEW + "two_queues/"
+        for key in (f"{row}a_gap_no_b_p50", f"{row}a_gap_no_b_p90", f"{row}wait_a_gap_no_b_p50",
+                    f"{row}wait_a_gap_no_b_p90"):
+            self.assertFalse(key.startswith(results.PARKED_RECORDS), key)
+            # The gaps with a B beside it move as far and are parked; this key alone fails, and is re-timed.
+            with_b = key.replace("no_b", "with_b")
+            bases = {leg: {key: 20.0, with_b: 160.0} for leg in "abcd"}
+            times = {leg: dict(bases[leg]) for leg in "abc"}
+            times["d"] = {key: 30.0, with_b: 240.0}
+            failing, parked = results.time_outliers(times, bases)
+            self.assertEqual(results.failing_time_keys(failing["d"]), [key])
+            self.assertEqual(results.failing_time_keys(parked["d"]), [with_b])
+            found = results.outlier_keys(times, bases)
+            self.assertEqual(results.alone_rows(results.outliers_to_retime(found)["d"]),
+                             [key[len(results.HARNESS_NEW):]])
+
+    def test_the_state_row_s_firsts_creation_and_commit_to_gpu_start_are_judged_apart(self):
+        row = results.HARNESS_NEW + "create_state/"
+        keys = [row + name for name in ("device_first", "device_first_call", "device_first_commit_to_gpu_start",
+                                        "first", "first_call", "first_commit_to_gpu_start")]
+        for key in keys:
+            self.assertFalse(key.startswith(results.PARKED_RECORDS), key)
+        bases = {leg: {key: 1000.0 for key in keys} for leg in "abcd"}
+        for moved in keys:
+            times = {leg: dict(bases[leg]) for leg in "abcd"}
+            times["d"][moved] = 2000.0
+            failing, parked = results.time_outliers(times, bases)
+            self.assertEqual((results.failing_time_keys(failing["d"]), parked), ([moved], {}), moved)
+
     def test_a_retime_decides_its_rows_and_their_first_readings_stay_marked(self):
         alu, bandwidth = (f"{results.HARNESS_NEW}{row}" for row in ("alu", "bandwidth"))
         alone = f"{results.HARNESS_ALONE}alu/1/new"

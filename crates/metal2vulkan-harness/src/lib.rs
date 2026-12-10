@@ -440,6 +440,12 @@ pub trait ComputeDevice: Device {
 
     /// `newSamplerStateWithDescriptor:` of `sampler`.
     fn new_sampler_state(&self, sampler: plan::SamplerPlan) -> Result<Self::SamplerState>;
+
+    /// The host clock that its command buffers' [`CommandBuffer::gpu_start_time`] and
+    /// [`CommandBuffer::gpu_end_time`] count, read now, in seconds, so that a time the harness
+    /// reads on the CPU and a command buffer's GPU times compare. No Metal call: a Metal program
+    /// reads the host time the same times count.
+    fn host_time(&self) -> f64;
 }
 
 /// `MTLTexture`.

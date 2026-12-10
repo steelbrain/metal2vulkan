@@ -584,45 +584,43 @@ fn print_create(runtime: &str, create: &Create, report: &CreateReport, store: &s
         (steady(&report.create_us), median(&report.create_us)),
         &report.gauges,
     );
+    for line in first_records(runtime, create, report) {
+        println!("{line}");
+    }
+}
+
+/// The records of `report`'s firsts, after its row's time: its warm-up's, a state's first and
+/// another content's first, or a buffer's first take and the next.
+fn first_records(runtime: &str, create: &Create, report: &CreateReport) -> Vec<String> {
+    let name = create.name;
+    let mut lines = Vec::new();
+    let mut time = |key: &str, us: f64| {
+        lines.push(format!(
+            "M2V-MATRIX time harness-{runtime}/{name}/{key} {us:.3}"
+        ));
+    };
     if let Some(us) = report.device_first_us {
-        println!(
-            "M2V-MATRIX time harness-{runtime}/{}/device_first {us:.3}",
-            create.name
-        );
+        time("device_first", us);
     }
     if let Some(us) = report.first_us {
-        println!(
-            "M2V-MATRIX time harness-{runtime}/{}/first {us:.3}",
-            create.name
-        );
+        time("first", us);
     }
     // A compute state's first sample holds its first dispatch; the creation call alone beside it.
     if let (Some(_), Some(call), Makes::States { .. }) =
         (report.first_us, report.first_create_us, &create.makes)
     {
-        println!(
-            "M2V-MATRIX time harness-{runtime}/{}/first_call {call:.3}",
-            create.name
-        );
+        time("first_call", call);
     }
     if let Some(us) = report.one_thread_first_us {
-        println!(
-            "M2V-MATRIX time harness-{runtime}/{}/first_one_thread {us:.3}",
-            create.name
-        );
+        time("first_one_thread", us);
     }
     if let (None, Some(first), Some(again)) =
         (report.first_us, report.first_create_us, report.again_us)
     {
-        println!(
-            "M2V-MATRIX time harness-{runtime}/{}/first_take {first:.3}",
-            create.name
-        );
-        println!(
-            "M2V-MATRIX time harness-{runtime}/{}/next_take {again:.3}",
-            create.name
-        );
+        time("first_take", first);
+        time("next_take", again);
     }
+    lines
 }
 
 /// Each of `plan`'s buffers' storage mode and length and each of its textures' storage mode, in
@@ -827,8 +825,9 @@ fn own_records(runtime: &str, name: &str, own: &[u64]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{names, own_records, parse, storages, workloads};
+    use super::{first_records, names, own_records, parse, storages, workloads};
     use metal2vulkan_harness::authored;
+    use metal2vulkan_harness::run::CreateReport;
 
     /// The workloads, creation rows and rows of a runtime's own that ARGS select, by name.
     fn selected(args: &[&str]) -> (Vec<String>, Vec<&'static str>, Vec<&'static str>) {
@@ -949,5 +948,62 @@ mod tests {
             ]
         );
         assert!(own_records("new", "frame", &[]).is_empty());
+    }
+
+    /// A compute state row records its warm-up's creation call and the commit to GPU start of its
+    /// warm-up and of its first, each a key of its own beside the firsts they are parts of; a
+    /// commit to GPU start the clocks placed below 0 is no record; a buffer row records none.
+    #[test]
+    fn a_state_rows_firsts_record_their_creation_and_commit_to_gpu_start_apart() {
+        let create = |name: &str| {
+            (authored::CREATES.iter())
+                .find(|create| create.name == name)
+                .expect(name)
+        };
+        let mut report = CreateReport {
+            device_first_us: Some(800.0),
+            device_first_create_us: Some(500.0),
+            device_first_to_gpu_us: Some(120.5),
+            first_us: Some(900.0),
+            first_create_us: Some(600.0),
+            first_to_gpu_us: Some(130.25),
+            one_thread_first_us: Some(700.0),
+            ..CreateReport::default()
+        };
+        let state = create("create_state");
+        assert_eq!(
+            first_records("new", state, &report),
+            [
+                "M2V-MATRIX time harness-new/create_state/device_first 800.000",
+                "M2V-MATRIX time harness-new/create_state/device_first_call 500.000",
+                "M2V-MATRIX time harness-new/create_state/device_first_commit_to_gpu_start 120.500",
+                "M2V-MATRIX time harness-new/create_state/first 900.000",
+                "M2V-MATRIX time harness-new/create_state/first_call 600.000",
+                "M2V-MATRIX time harness-new/create_state/first_commit_to_gpu_start 130.250",
+                "M2V-MATRIX time harness-new/create_state/first_one_thread 700.000",
+            ]
+        );
+        report.first_to_gpu_us = Some(-2.0);
+        let records = first_records("new", state, &report);
+        assert!(!records
+            .iter()
+            .any(|line| line.contains("/first_commit_to_gpu_start ")));
+        assert!(records
+            .iter()
+            .any(|line| line.contains("/device_first_commit_to_gpu_start ")));
+        let buffer = CreateReport {
+            device_first_us: Some(40.0),
+            first_create_us: Some(30.0),
+            again_us: Some(20.0),
+            ..CreateReport::default()
+        };
+        assert_eq!(
+            first_records("new", create("create_4KiB"), &buffer),
+            [
+                "M2V-MATRIX time harness-new/create_4KiB/device_first 40.000",
+                "M2V-MATRIX time harness-new/create_4KiB/first_take 30.000",
+                "M2V-MATRIX time harness-new/create_4KiB/next_take 20.000",
+            ]
+        );
     }
 }

@@ -581,6 +581,18 @@ pub struct CreateReport {
     /// [`first_us`](Self::first_us) the creation call paid, all of it for a render pipeline
     /// state; for a buffer, the device's first take of memory for a buffer of its length.
     pub first_create_us: Option<f64>,
+    /// For a compute pipeline state, the warm-up's creation call alone, in microseconds: the part
+    /// of [`device_first_us`](Self::device_first_us) the creation call paid.
+    pub device_first_create_us: Option<f64>,
+    /// For a compute pipeline state, the warm-up's dispatch from just before its `commit` to its
+    /// `GPUStartTime`, in microseconds, both on the runtime's host clock
+    /// ([`ComputeDevice::host_time`](crate::ComputeDevice::host_time)): the part of
+    /// [`device_first_us`](Self::device_first_us) from the commit until the GPU began it.
+    pub device_first_to_gpu_us: Option<f64>,
+    /// For a compute pipeline state, the first's dispatch from just before its `commit` to its
+    /// `GPUStartTime`, as [`device_first_to_gpu_us`](Self::device_first_to_gpu_us) is: the part
+    /// of [`first_us`](Self::first_us) from the commit until the GPU began it.
+    pub first_to_gpu_us: Option<f64>,
     /// For a compute pipeline state, the first of another content the device has not seen,
     /// timed as [`first_us`](Self::first_us) is but with its dispatch one thread, after the
     /// first, in microseconds: shown beside the first, whose dispatch is a threadgroup of

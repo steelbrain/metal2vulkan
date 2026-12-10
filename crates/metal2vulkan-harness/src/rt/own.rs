@@ -216,19 +216,27 @@ fn two_queues(device: &rt::Device) -> Result<OwnReport> {
     let unrelated = two_queue_part(device, &long, &small, fills, false)?;
     let signalled = two_queue_part(device, &long, &small, fills, true)?;
     drop((long, block, small, small_block));
+    Ok(two_queues_report(fills, &unrelated, &signalled))
+}
+
+/// The two-queue row's report of its two parts, `unrelated` and `signalled`, A's command buffers
+/// `fills` fills each.
+pub(crate) fn two_queues_report(fills: u64, unrelated: &Part, signalled: &Part) -> OwnReport {
     let at = |values: &[f64], p| crate::run::percentile(values, p).unwrap_or(0.0);
+    // Every gap of a part's, with a B or none.
+    let (gaps, wait_gaps) = (all(&unrelated.a_gap), all(&signalled.a_gap));
     let times = vec![
         ("b_p50", at(&unrelated.b, 50)),
         ("b_p90", at(&unrelated.b, 90)),
         ("b_max", at(&unrelated.b, 100)),
         ("a_run", at(&unrelated.a_run, 50)),
-        ("a_gap_p50", at(&unrelated.a_gap, 50)),
-        ("a_gap_p90", at(&unrelated.a_gap, 90)),
+        ("a_gap_p50", at(&gaps, 50)),
+        ("a_gap_p90", at(&gaps, 90)),
         ("a_per_cb", unrelated.a_per_cb),
         ("wait_p50", at(&signalled.after, 50)),
         ("wait_p90", at(&signalled.after, 90)),
-        ("wait_a_gap_p50", at(&signalled.a_gap, 50)),
-        ("wait_a_gap_p90", at(&signalled.a_gap, 90)),
+        ("wait_a_gap_p50", at(&wait_gaps, 50)),
+        ("wait_a_gap_p90", at(&wait_gaps, 90)),
         ("wait_a_per_cb", signalled.a_per_cb),
     ];
     let ms = |us: f64| us / 1000.0;
@@ -242,8 +250,8 @@ fn two_queues(device: &rt::Device) -> Result<OwnReport> {
             ms(at(&unrelated.b, 50)),
             ms(at(&unrelated.b, 90)),
             ms(at(&unrelated.b, 100)),
-            at(&unrelated.a_gap, 50),
-            at(&unrelated.a_gap, 90),
+            at(&gaps, 50),
+            at(&gaps, 90),
             unrelated.a_per_cb,
             unrelated.held,
         ),
@@ -254,32 +262,63 @@ fn two_queues(device: &rt::Device) -> Result<OwnReport> {
              us; B committed to completed p50 {:.1} ms; {} held for room",
             at(&signalled.after, 50),
             at(&signalled.after, 90),
-            at(&signalled.a_gap, 50),
-            at(&signalled.a_gap, 90),
+            at(&wait_gaps, 50),
+            at(&wait_gaps, 90),
             signalled.a_per_cb,
             ms(at(&signalled.b, 50)),
             signalled.held,
         ),
     ];
-    Ok(OwnReport {
+    OwnReport {
         lines,
         times,
         metrics: Vec::new(),
         gauges: Vec::new(),
-    })
+    }
+}
+
+/// Every one of `gaps`, with a B or none.
+fn all(gaps: &Gaps) -> Vec<f64> {
+    [gaps.no_b.as_slice(), gaps.with_b.as_slice()].concat()
 }
 
 /// What a part of the two-queue row measured, in microseconds: each of B's command buffers'
 /// commit to completed, each GPU start of B's after the GPU end of the signaller it waited for,
-/// each of A's GPU runs and the GPU idle before each of A's, from the end of A's before it, less
-/// B's runs between them; and the command buffers held for room during it.
-struct Part {
-    b: Vec<f64>,
-    after: Vec<f64>,
-    a_run: Vec<f64>,
-    a_gap: Vec<f64>,
-    a_per_cb: f64,
-    held: u64,
+/// each of A's GPU runs and A's gaps ([`a_gaps`]); and the command buffers held for room during
+/// it.
+pub(crate) struct Part {
+    pub(crate) b: Vec<f64>,
+    pub(crate) after: Vec<f64>,
+    pub(crate) a_run: Vec<f64>,
+    pub(crate) a_gap: Gaps,
+    pub(crate) a_per_cb: f64,
+    pub(crate) held: u64,
+}
+
+/// A's gaps in a part of the two-queue row ([`a_gaps`]), in microseconds: those with no run of
+/// B's command buffers in them, and those with one.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Gaps {
+    pub(crate) no_b: Vec<f64>,
+    pub(crate) with_b: Vec<f64>,
+}
+
+/// A's gaps, from `a`, A's command buffers' GPU runs in commit order, and `b`, B's, each its
+/// `GPUStartTime` and `GPUEndTime` in nanoseconds of the runtime's host clock: the GPU idle from
+/// the end of each of A's to the start of the next, less B's runs within it, in microseconds.
+pub(crate) fn a_gaps(a: &[(u64, u64)], b: &[(u64, u64)]) -> Gaps {
+    let no_b = (a.windows(2))
+        .map(|pair| {
+            let (from, to) = (pair[0].1, pair[1].0);
+            let within =
+                (b.iter()).map(|&(start, end)| end.min(to).saturating_sub(start.max(from)));
+            (to as f64 - from as f64 - within.sum::<u64>() as f64) / 1000.0
+        })
+        .collect();
+    Gaps {
+        no_b,
+        with_b: Vec::new(),
+    }
 }
 
 /// One part of the two-queue row: queue A keeps [`BACKLOG`] command buffers of `fills` fills of
@@ -411,6 +450,15 @@ fn two_queue_part(
         }
         _ => 0.0,
     };
+    let run = |command_buffer: &rt::CommandBuffer| {
+        (
+            command_buffer.gpu_start_time(),
+            command_buffer.gpu_end_time(),
+        )
+    };
+    let b_runs: Vec<(u64, u64)> = (frames.iter())
+        .map(|(command_buffer, ..)| run(command_buffer))
+        .collect();
     Ok(Part {
         a_per_cb,
         b: (done.iter())
@@ -424,17 +472,7 @@ fn two_queue_part(
                     .saturating_sub(command_buffer.gpu_start_time()) as f64)
             })
             .collect(),
-        // The GPU idle between two of A's: their gap less B's runs within it.
-        a_gap: (of_a.windows(2))
-            .map(|pair| {
-                let (from, to) = (pair[0].gpu_end_time(), pair[1].gpu_start_time());
-                let within = (frames.iter()).map(|(command_buffer, ..)| {
-                    let start = command_buffer.gpu_start_time().max(from);
-                    command_buffer.gpu_end_time().min(to).saturating_sub(start)
-                });
-                gap(&pair[0], &pair[1]) - us(within.sum::<u64>() as f64)
-            })
-            .collect(),
+        a_gap: a_gaps(&of_a.iter().map(run).collect::<Vec<_>>(), &b_runs),
         held: held() - before,
     })
 }
