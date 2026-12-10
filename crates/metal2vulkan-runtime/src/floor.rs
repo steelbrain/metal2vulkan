@@ -1074,9 +1074,6 @@ pub enum Missing {
         /// lists: Vulkan answers which types a buffer can use only for a created device.
         offered: String,
     },
-    /// A time domain missing from a legacy floor check. The runtime now treats calibration
-    /// as optional. Kept for consumers that match this variant.
-    TimeDomain(&'static str),
     /// The layout of one of the runtime's descriptor sets, `set` 0 (empty) or 1 (the texture and
     /// sampler arrays), which `vkGetDescriptorSetLayoutSupport` reports unsupported. Vulkan
     /// answers it only for a created device, so `Device::new` asks it, and
@@ -1109,7 +1106,6 @@ impl fmt::Display for Missing {
                 f,
                 "a memory type with {flags} for buffers (the device offers buffers: {offered})"
             ),
-            Missing::TimeDomain(name) => write!(f, "the calibrateable time domain {name}"),
             Missing::SetLayout { set } => write!(
                 f,
                 "support for descriptor set {set}'s layout (vkGetDescriptorSetLayoutSupport)"

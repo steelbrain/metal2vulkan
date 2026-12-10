@@ -9174,7 +9174,6 @@ variant	metal2vulkan-runtime::floor::Missing::Limit	Limit { name: &'static str, 
 variant	metal2vulkan-runtime::floor::Missing::MemoryType	MemoryType { flags: String, offered: String }
 variant	metal2vulkan-runtime::floor::Missing::QueueFamily	QueueFamily
 variant	metal2vulkan-runtime::floor::Missing::SetLayout	SetLayout { set: u32 }
-variant	metal2vulkan-runtime::floor::Missing::TimeDomain	TimeDomain(&'static str)
 variant	metal2vulkan-runtime::floor::Missing::Version	Version(u32)
 variant	metal2vulkan::bind::ArgumentLayoutError::ArrayOfArrays	ArrayOfArrays { id: u32 }
 variant	metal2vulkan::bind::ArgumentLayoutError::Compile	Compile(Error)
