@@ -2411,14 +2411,18 @@ pub(crate) fn retire(
     core.pool.ended(gpu.unbound.is_some());
     let (stamps, stages) = {
         let mut state = lock(&inner.state);
-        // One with nothing for the GPU, as Metal reports it: its start and end equal, at its
-        // queue's previous command buffer's end or its own kernel end, whichever is later.
-        let gpu_times = gpu_times.or_else(|| {
-            (error.is_none() && nothing_for_the_gpu(&gpu.segments)).then(|| {
-                let at = (inner.queue.last_end.load(Relaxed)).max(state.times.kernel_end);
-                (at, at)
-            })
-        });
+        // One that ends with an error has GPU times of 0, though its timestamps were read. One
+        // with nothing for the GPU, as Metal reports it: its start and end equal, at its queue's
+        // previous command buffer's end or its own kernel end, whichever is later.
+        let gpu_times = match error {
+            Some(_) => None,
+            None => gpu_times.or_else(|| {
+                nothing_for_the_gpu(&gpu.segments).then(|| {
+                    let at = (inner.queue.last_end.load(Relaxed)).max(state.times.kernel_end);
+                    (at, at)
+                })
+            }),
+        };
         if let Some((start, end)) = gpu_times {
             state.times.gpu_start = start;
             state.times.gpu_end = end;
@@ -2427,7 +2431,7 @@ pub(crate) fn retire(
         // One whose submission was a copy-in it took counts no stages: the copy's GPU run is the
         // runtime's own (`Metrics::runtime_command_buffer_gpu_nanos`), and its handlers wait for
         // that run, not for a GPU end of its own.
-        let stages = (gpu_times.filter(|_| error.is_none() && !gpu.copy_in_only))
+        let stages = (gpu_times.filter(|_| !gpu.copy_in_only))
             .map(|(start, end)| (state.times.kernel_end, start, end));
         state.status = match error {
             Some(_) => CommandBufferStatus::Error,
