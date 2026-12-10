@@ -718,6 +718,14 @@ def pair_samples(values, row):
                   if key in values] for prefix in (HARNESS_ALONE, HARNESS_ALONE_BASE))
 
 
+#: The end of a failing pair's line. Two processes of each build is thin for a row that sits on
+#: levels, so a failing pair is answered by one more alternated job before anything calls it a
+#: regression.
+PAIR_CONFIRM = ("; a failing pair is not yet a regression: one more job that holds this card's node alone "
+                "alternates the two builds as the re-time does, four processes of each, and a report of the "
+                "regression quotes both")
+
+
 def pair_line(head, tip, base, median):
     """The verdict of a re-timed row's alternated pair, TIP and BASE (pair_samples), after HEAD, its
     first pass's line: (failed, line). It fails where either side lacks a process the other has, or
@@ -731,7 +739,7 @@ def pair_line(head, tip, base, median):
              f"{min(tip):.1f} us, over the base build's lowest of {len(base)}, {min(base):.1f} us, is {low:.2f}x "
              f"(tip {', '.join(f'{v:.1f}' for v in tip)} us; base {', '.join(f'{v:.1f}' for v in base)} us)")
     if low > TIME_OUTLIER * median:
-        return True, f"{shown}: high in every process"
+        return True, f"{shown}: high in every process{PAIR_CONFIRM}"
     return False, f"{shown}: within {TIME_OUTLIER} times the median, so it passes"
 
 
