@@ -7430,6 +7430,16 @@ destroys a swapchain:
   scheduled and signals nothing: its status goes to `Error`, its scheduled
   handlers run as it retires, and the image stays acquired, possibly not in the present layout.
   The consumer presents nothing and makes its swapchain again.
+- The runtime's submissions wait for the queue's lock while a present holds it
+  (`Device::with_present_queue`), a wait counted in `Metrics::queue_lock_wait_nanos`; a present
+  that blocks in the driver holds them for as long as it blocks. Measured under a macOS guest on
+  NVIDIA's Linux driver (620.70.06, Linux 7.3), against presenting on a queue of its own: in a 3D
+  benchmark that presents every frame, 0.054 against 0.042 ms of waits a second on an RTX 2080 and
+  0.152 against 0.074 on an RTX 3090, the longest single wait 1.0 ms; while dragging windows on the
+  desktop, up to 0.52 ms a second on the RTX 3090 with single waits of 7.2 and 12.3 ms, and one of
+  33.3 ms in a cold run on the RTX 2080, each in the interval that held the longest present call.
+  None showed as a missed frame: the frame rate and the 99th-percentile frame gap were the same or
+  better on both cards.
 
 ## One path for every device
 
