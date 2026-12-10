@@ -415,7 +415,9 @@ fn every_device_joins_its_cache_directory_s_removal_at_teardown() {
 /// offer, once, after the floor's (and the instance's after the portability listing, where the
 /// loader offers it), and pass over the rest; with the tests' own driver, each one the loader or
 /// that driver offers, then direct driver loading. `VK_EXT_swapchain_maintenance1` goes
-/// with its feature structure, and only where the instance has its dependency.
+/// with its feature structure, and only where the instance has its dependency. A device's floor
+/// extensions include the clock calibration extension its own listing and time-domain query
+/// qualify, before the consumer's.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
@@ -576,6 +578,26 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
         if mesh {
             expected.extend(floor::MESH_EXTENSIONS);
         }
+        // The clock calibration's: the first of the floor's calibration extensions the device
+        // lists whose time domains, by that extension's own query, hold both of the floor's.
+        let calibrates = |extension: &CStr| {
+            // SAFETY: `physical` is one of `instance`'s, and it lists `extension`, so the loader
+            // resolves the extension's query.
+            let domains = unsafe {
+                match extension == ash::khr::calibrated_timestamps::NAME {
+                    true => ash::khr::calibrated_timestamps::Instance::new(entry, vk_instance)
+                        .get_physical_device_calibrateable_time_domains(physical.raw()),
+                    false => ash::ext::calibrated_timestamps::Instance::new(entry, vk_instance)
+                        .get_physical_device_calibrateable_time_domains(physical.raw()),
+                }
+            }
+            .unwrap_or_default();
+            (floor::TIME_DOMAINS.iter()).all(|domain| domains.contains(domain))
+        };
+        expected.extend(
+            (floor::CALIBRATED_TIMESTAMP_EXTENSIONS.into_iter())
+                .find(|&extension| lists(extension) && calibrates(extension)),
+        );
         if maintenance && offered {
             expected.push(swapchain);
         }
