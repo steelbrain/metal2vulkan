@@ -489,9 +489,16 @@ mod on_device {
             let allocated = counters.gauges().private_allocation_bytes;
             let frees = core.pool.frees().len();
             drop(long);
-            wait_until("the long texture freed", || {
-                counters.gauges().texture_block_held_bytes == unit
-            });
+            // The reaper lowers the textures gauge last in a texture's free, after its place's
+            // release has given the emptied block back to the pool (`crate::reaper::free`), so the
+            // count is waited for: past it the block is back, its idle time started, and every
+            // gauge read below has moved for the long texture.
+            wait_until("the long texture freed", || counters.gauges().textures == 1);
+            assert_eq!(
+                counters.gauges().texture_block_held_bytes,
+                unit,
+                "{name}: the long block given back with its texture"
+            );
             clock.advance(IDLE_AGE_NANOS);
             pass_events(&device, IDLE_EVENTS);
             wait_until("the long block's allocation freed", || {
@@ -595,8 +602,11 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: a release: {error}"));
             }
             let released = Instant::now();
-            // The allocations, the idle ones, the reserve, and the texture blocks.
-            let fixed = [0; 4];
+            // The allocations, the idle ones, the reserve, the texture blocks, and the textures,
+            // whose gauge the reaper lowers last in a texture's free, after its place's release
+            // (`crate::reaper::free`): the quiet free can come before the last texture's count
+            // falls.
+            let fixed = [0; 5];
             let read = || {
                 let gauges = counters.gauges();
                 [
@@ -604,6 +614,7 @@ mod on_device {
                     gauges.private_idle_bytes,
                     gauges.private_reserve_bytes,
                     gauges.texture_block_held_bytes,
+                    gauges.textures,
                 ]
             };
             while read() != fixed && released.elapsed() < PATIENCE {
@@ -622,8 +633,8 @@ mod on_device {
             );
             let gauges = counters.gauges();
             assert_eq!(
-                (gauges.textures, takes(&gauges), texture_blocks(&gauges)),
-                (0, [0; 4], [0; 4]),
+                (takes(&gauges), texture_blocks(&gauges)),
+                ([0; 4], [0; 4]),
                 "{name}: nothing placed"
             );
             drop(device);
