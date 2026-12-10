@@ -2022,27 +2022,5 @@ pub enum DynamicLibraryProblem {
     FunctionConstants,
 }
 
-/// Why the view of a texture a heap array may hold cannot be made (`bind::heap`): the storage-read
-/// check of `lower::texture::slot` skips such a member.
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum BindError {
-    /// The view needs something the device cannot do (a format, a view type).
-    Unsupported(Unsupported),
-    /// A view the derivation cannot state; always a bug, never the guest's.
-    Internal(InternalError),
-    /// A bound resource's descriptor is invalid (e.g. a sampler whose LOD clamps are NaN or
-    /// inverted).
-    InvalidDescriptor(DescriptorError),
-}
-
-impl fmt::Display for BindError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self, f)
-    }
-}
-
-impl std::error::Error for BindError {}
-
 #[cfg(test)]
 mod tests;

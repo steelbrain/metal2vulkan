@@ -301,7 +301,6 @@ fn error_types_are_send_and_sync() {
     fn send_sync<T: Send + Sync>() {}
     send_sync::<Error>();
     send_sync::<InputError>();
-    send_sync::<BindError>();
     send_sync::<Unsupported>();
     send_sync::<Capability>();
     send_sync::<DescriptorError>();

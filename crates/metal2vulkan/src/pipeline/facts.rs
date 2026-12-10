@@ -427,7 +427,7 @@ pub enum Mechanism {
     DynamicStateOrPushConstant,
     /// A Vulkan builtin (e.g. base vertex with `shaderDrawParameters`).
     Builtin,
-    /// Checked by the planner; a violation is a `BindError`.
+    /// Checked by the planner.
     PlanTimeCheck,
     /// Realized by the binder's view choice; no shader change.
     BinderView,
