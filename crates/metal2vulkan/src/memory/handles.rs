@@ -500,21 +500,29 @@ fn is_null_handle(e: &Entry, mp: &MemoryPlan, v: Value) -> bool {
     }
 }
 
-/// The argument-buffer texture member a heap handle load reads: the argument buffer's parameter,
-/// the member's position (`(layout, index)` in `Entry::structs`, so loads of one member, or of
-/// elements of one member array, compare equal), and its heap array access.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The argument-buffer texture member a heap handle load reads: in each argument buffer the load
+/// may read (one, or one per parameter of a merge of present argument buffers' members), the
+/// argument buffer's parameter and the member's place ([`MemberPlace`]); and the members' heap
+/// array access, which every candidate shares.
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct LoadedMember {
-    param: u32,
-    member: (usize, usize),
-    /// The index of the last member the load may read: `member.1` but for a run of adjacent
-    /// members of one access (`member_run`).
-    last: usize,
+    places: Vec<MemberPlace>,
     access: MemberHandle,
     /// Some member the load may read is declared `write` (`AbiAccess::Write`): Metal needs
     /// `ShaderWrite` usage of its texture, and the texture need not have `ShaderRead`, where
     /// `read_write` needs both (Apple's `MTLTextureUsage.shaderWrite` documentation).
     write_only: bool,
+}
+
+/// Where a load reads in one argument buffer: the argument buffer's parameter, the member's
+/// position (`(layout, index)` in `Entry::structs`, so loads of one member, or of elements of one
+/// member array, compare equal), and the index of the last member the load may read: `member.1`
+/// but for a run of adjacent members of one access (`member_run`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MemberPlace {
+    param: u32,
+    member: (usize, usize),
+    last: usize,
 }
 
 /// What an argument-buffer handle member holds: a texture, by its heap array access, or a
@@ -533,10 +541,13 @@ enum MemberHandle {
 /// (`strided_member`: a member array, or the array of argument buffers the parameter points to), or
 /// when the offsets span a run of adjacent single-handle members of one access that the load's
 /// alignment keeps it at the start of (`member_run`, a `select` of two members' addresses), in the
-/// argument buffer an entry parameter binds or in one nested in it (`within`). A handle loaded from
-/// thread or threadgroup memory (a handle cell) is `Lowering(Access)`; one from a buffer whose
-/// member is not known (a pointer loaded from memory that no nested-argument-buffer member holds,
-/// an address merged by a `phi` or `select`, or offsets spanning other members) is not implemented.
+/// argument buffer an entry parameter binds, in each of those a `select` or `phi` of their members'
+/// addresses merges (every member of one handle kind), or in one nested in an argument buffer
+/// (`within`). A handle loaded from thread or threadgroup memory (a handle cell) is
+/// `Lowering(Access)`; one from a buffer whose member is not known (a pointer loaded from memory
+/// that no nested-argument-buffer member holds, a nested argument buffer's address merged by a
+/// `phi` or `select`, members of two handle kinds, or offsets spanning other members) is not
+/// implemented.
 pub fn member_access(
     e: &Entry,
     mp: &MemoryPlan,
@@ -598,21 +609,36 @@ fn loaded_member(
     if !matches!(space, Some(AddrSpace::Device | AddrSpace::Constant)) {
         return Err(Unsupported::access(AccessCause::HandleUse).into());
     }
-    let at = located(e, mp, body, ptr, align, 0)?;
-    Ok(LoadedMember {
-        param: at.param,
-        member: at.member,
-        last: at.last,
-        access: handle_of(at.mem).ok_or_else(unknown_member)?,
+    let candidates = located(e, mp, body, ptr, align, 0)?;
+    let mut access = None;
+    let mut write_only = false;
+    let mut places = Vec::with_capacity(candidates.len());
+    for at in &candidates {
+        // Every candidate's member holds the same kind of handle.
+        let handle = handle_of(at.mem).ok_or_else(unknown_member)?;
+        if access.is_some_and(|a| a != handle) {
+            return Err(unknown_member());
+        }
+        access = Some(handle);
         // Any member of the run a load may read: a `select` of a `read_write` member's address and
         // a `write` member's reads either.
-        write_only: (at.member.1..=at.last).any(|index| {
+        write_only |= (at.member.1..=at.last).any(|index| {
             let member = (e.structs.get(at.member.0)).and_then(|s| s.members.get(index));
             matches!(
                 member.and_then(|m| m.handle()),
                 Some(AbiHandle::Texture(AbiAccess::Write))
             )
-        }),
+        });
+        places.push(MemberPlace {
+            param: at.param,
+            member: at.member,
+            last: at.last,
+        });
+    }
+    Ok(LoadedMember {
+        places,
+        access: access.ok_or_else(unknown_member)?,
+        write_only,
     })
 }
 
@@ -650,11 +676,11 @@ enum Offsets {
     Strided { base: i64, stride: u64 },
 }
 
-/// The member a load through `ptr` reads ([`Located`]), `depth` argument buffers inside the
-/// parameter's. The member is known when every offset the load may read lies in it, when the
-/// offset is one dynamic element index over an array the member lies in (`strided_member`), or
-/// when the offsets span a run of adjacent single-handle members of one access that the load's
-/// alignment keeps it at the start of (`member_run`).
+/// The member a load through `ptr` reads ([`Located`]) in each argument buffer it may read
+/// ([`within`]), `depth` argument buffers inside the parameter's. The member is known when every
+/// offset the load may read lies in it, when the offset is one dynamic element index over an array
+/// the member lies in (`strided_member`), or when the offsets span a run of adjacent single-handle
+/// members of one access that the load's alignment keeps it at the start of (`member_run`).
 fn located<'e>(
     e: &'e Entry,
     mp: &MemoryPlan,
@@ -662,13 +688,26 @@ fn located<'e>(
     ptr: Value,
     align: u64,
     depth: u64,
+) -> Result<Vec<Located<'e>>, Error> {
+    within(e, mp, body, ptr, depth)?
+        .into_iter()
+        .map(|w| located_in(e, mp, w, align))
+        .collect()
+}
+
+/// The member a load at `within`'s offsets reads in its one argument buffer, as for [`located`].
+fn located_in<'e>(
+    e: &'e Entry,
+    mp: &MemoryPlan,
+    within: Within,
+    align: u64,
 ) -> Result<Located<'e>, Error> {
     let Within {
         param,
         layout,
         element,
         offsets,
-    } = within(e, mp, body, ptr, depth)?;
+    } = within;
     let member = match offsets {
         Offsets::Span { lo, hi } => {
             let (Ok(lo), Ok(hi)) = (u64::try_from(lo), u64::try_from(hi)) else {
@@ -705,11 +744,13 @@ fn located<'e>(
     })
 }
 
-/// Where buffer pointer `ptr` points ([`Within`]), `depth` argument buffers inside the
-/// parameter's:
-/// - into the argument buffer an entry parameter binds (a static root: the parameter, or an
-///   element of its buffer table, with or without the null root beside it), at the offsets the
-///   memory plan knows. A load through the null root beside it reads that slot at the null
+/// Where buffer pointer `ptr` points ([`Within`]), one per argument buffer it may point into,
+/// `depth` argument buffers inside the parameter's:
+/// - into the argument buffers entry parameters bind (static roots: each a parameter, or an
+///   element of its buffer table; a merge of present argument buffers' members has one per
+///   parameter), with or without the null root beside them, at the offsets the memory plan knows.
+///   A load reads the candidate the pointer holds, as every access through static candidate slots
+///   does. A load through the null root beside a single candidate reads that slot at the null
 ///   pointer's offset, as every access through one candidate slot and the null root does
 ///   (`lower::access::emit`): Metal leaves that dereference undefined, and containment keeps it
 ///   inside the slot;
@@ -726,43 +767,16 @@ fn within(
     body: &Body,
     ptr: Value,
     depth: u64,
-) -> Result<Within, Error> {
+) -> Result<Vec<Within>, Error> {
     use crate::air::abi::{IndirectArg, MemberKind};
     let Some(Repr::BufPtr { roots, wide }) = mp.repr(ptr) else {
         return Err(unknown_member());
     };
     match (mp.roots(roots), wide) {
-        // With the null root beside it (a select of a gated-off argument buffer's member's
-        // address and a present one's): the slot's members are the members a load may read.
-        (
-            [Root::Param(param)]
-            | [Root::BufferElement { param, .. }]
-            | [Root::Null, Root::Param(param)]
-            | [Root::Null, Root::BufferElement { param, .. }],
-            false,
-        ) => {
-            let binding = mp.abi.binding(e, *param);
-            let Some(ParamRole::ArgumentBuffer(arg)) = binding.map(|b| &b.role) else {
-                return Err(unknown_member());
-            };
-            let layout = arg.layout.ok_or_else(unknown_member)?;
-            let offsets = match (mp.offset(ptr), mp.strided(ptr)) {
-                (Some(OffsetRange::Span { lo, hi }), _) => Offsets::Span { lo, hi },
-                (_, Some((base, stride))) => Offsets::Strided { base, stride },
-                _ => return Err(unknown_member()),
-            };
-            Ok(Within {
-                param: *param,
-                layout,
-                // The size of one argument buffer the parameter points to (`air.arg_type_size`).
-                element: binding.and_then(|b| b.ty.size),
-                offsets,
-            })
-        }
         ([Root::Dynamic], _) if depth < crate::budget::LAYOUT_NESTING => {
             let (from, from_align, offsets) =
                 nested_address(e, &mp.layouts, body, ptr).ok_or_else(unknown_member)?;
-            let outer = located(e, mp, body, from, from_align, depth + 1)?;
+            let outer = one(located(e, mp, body, from, from_align, depth + 1)?)?;
             let MemberKind::Indirect(IndirectArg {
                 role: ParamRole::ArgumentBuffer(arg),
                 ty,
@@ -775,13 +789,56 @@ fn within(
             if outer.last != outer.member.1 {
                 return Err(unknown_member());
             }
-            Ok(Within {
+            Ok(vec![Within {
                 param: outer.param,
                 layout,
                 element: ty.size,
                 offsets,
-            })
+            }])
         }
+        // Each parameter's slot, with the null root beside them or not (a select of a gated-off
+        // argument buffer's member's address and a present one's, or of two present ones'): the
+        // members of each slot are the members a load may read there.
+        (roots, false) => {
+            let offsets = match (mp.offset(ptr), mp.strided(ptr)) {
+                (Some(OffsetRange::Span { lo, hi }), _) => Offsets::Span { lo, hi },
+                (_, Some((base, stride))) => Offsets::Strided { base, stride },
+                _ => return Err(unknown_member()),
+            };
+            let mut candidates = Vec::with_capacity(roots.len());
+            for root in roots {
+                let param = match root {
+                    Root::Null => continue,
+                    Root::Param(param) | Root::BufferElement { param, .. } => *param,
+                    _ => return Err(unknown_member()),
+                };
+                let binding = mp.abi.binding(e, param);
+                let Some(ParamRole::ArgumentBuffer(arg)) = binding.map(|b| &b.role) else {
+                    return Err(unknown_member());
+                };
+                candidates.push(Within {
+                    param,
+                    layout: arg.layout.ok_or_else(unknown_member)?,
+                    // The size of one argument buffer the parameter points to
+                    // (`air.arg_type_size`).
+                    element: binding.and_then(|b| b.ty.size),
+                    offsets,
+                });
+            }
+            if candidates.is_empty() {
+                return Err(unknown_member());
+            }
+            Ok(candidates)
+        }
+        _ => Err(unknown_member()),
+    }
+}
+
+/// The one candidate of `candidates`; a nested argument buffer's address is read from one.
+fn one<T>(candidates: Vec<T>) -> Result<T, Error> {
+    let mut candidates = candidates.into_iter();
+    match (candidates.next(), candidates.next()) {
+        (Some(only), None) => Ok(only),
         _ => Err(unknown_member()),
     }
 }
@@ -1107,17 +1164,23 @@ impl Working {
                     if let Some(w) = self.seed_write_only.get_mut(me as usize) {
                         *w |= member.write_only;
                     }
-                    // Joined with every member it may read (one, or a run of them).
-                    for index in member.member.1..=member.last {
-                        m.tick(1)?;
-                        let key = (member.param, (member.member.0, index));
-                        match self.first_load.get(&key) {
-                            Some(&o) => {
-                                push_working(&mut self.links, (me, o), &mut self.charged, m)?
-                            }
-                            None => {
-                                self.charge(map_entry_bytes::<(u32, (usize, usize)), u32>(), m)?;
-                                self.first_load.insert(key, me);
+                    // Joined with every member it may read (one, or a run of them, in each
+                    // argument buffer it may read).
+                    for place in &member.places {
+                        for index in place.member.1..=place.last {
+                            m.tick(1)?;
+                            let key = (place.param, (place.member.0, index));
+                            match self.first_load.get(&key) {
+                                Some(&o) => {
+                                    push_working(&mut self.links, (me, o), &mut self.charged, m)?
+                                }
+                                None => {
+                                    self.charge(
+                                        map_entry_bytes::<(u32, (usize, usize)), u32>(),
+                                        m,
+                                    )?;
+                                    self.first_load.insert(key, me);
+                                }
                             }
                         }
                     }
