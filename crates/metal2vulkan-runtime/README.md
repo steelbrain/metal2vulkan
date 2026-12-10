@@ -7404,13 +7404,17 @@ renders into the swapchain's images. Nothing is exported, imported or copied.
   the semaphore is unsignalled with no signal or wait pending is the call's safety contract.
 - The presenting queue is the runtime's own, the device's one queue, on every device:
   `Device::with_present_queue` runs the consumer's call with it under the lock every submission of
-  the runtime takes. The consumer's presents and the runtime's submissions never reach the queue
-  at once, and the runtime's submissions wait while the call runs, a wait counted in
+  the runtime takes. The runtime makes one `VkQueue` and submits and presents on it on every device
+  because presenting on a second queue of the same family lost the device within seconds on GTX
+  10-series cards under NVIDIA's Windows drivers 581 and 582, as a user reported, and the one-queue
+  form was confirmed to fix it on a GTX 1070 Max-Q; its cost is the wait for the queue's lock in
+  "Known gaps of presenting". The consumer's presents and the runtime's submissions never reach the
+  queue at once, and the runtime's submissions wait while the call runs, a wait counted in
   `Metrics::queue_lock_wait_nanos`; a present that blocks holds them while it blocks. Inside the
   call the consumer waits for nothing that needs a thread of the runtime's or the lock, such as a
   command buffer committed and not yet scheduled. A wait for work already submitted to the queue
-  ends, `vkQueueWaitIdle` included: no batch the runtime submits waits on a signal that only a
-  later submission gives.
+  ends, `vkQueueWaitIdle` included: no batch the runtime submits waits on a signal that only a later
+  submission gives.
 - The consumer's order: one drawable texture per swapchain image; then each frame the acquire and
   its fence, `drawable_acquired`, the encoders into the texture, `present_drawable` with the
   image's semaphore, `commit`, `wait_until_scheduled`, and, where the status is not `Error`,

@@ -257,7 +257,12 @@ pub(crate) struct Core {
     consumer_features: Vec<ConsumerFeature>,
     /// The device's one queue, the first of `family`, behind the lock that Vulkan's external
     /// synchronization of a queue needs: the runtime's submissions and binds hold it for their
-    /// calls, and the consumer's presents for theirs ([`Device::with_present_queue`]).
+    /// calls, and the consumer's presents for theirs ([`Device::with_present_queue`]). One queue
+    /// on every device, as presenting on a second queue of the family lost the device within
+    /// seconds on GTX 10-series cards under NVIDIA's Windows drivers 581 and 582 (the crate's
+    /// README, "Presenting"); the device tests
+    /// `every_device_is_made_with_one_queue_however_many_its_family_offers` and
+    /// `every_device_gets_one_queue_and_presents_and_submits_on_it` hold it.
     pub(crate) queue: Mutex<vk::Queue>,
     pub(crate) memory_types: floor::MemoryTypes,
     /// The flushes and invalidates of Shared memory where its type is not host-coherent: the
@@ -1385,6 +1390,12 @@ impl Device {
     /// ([`CommandBuffer::wait_until_scheduled`](crate::CommandBuffer::wait_until_scheduled) has
     /// returned for it, or `f` runs in its scheduled handler). A present that blocks holds the
     /// runtime's submissions while it blocks.
+    ///
+    /// One queue on every device, as presenting on a second queue of the family lost the device
+    /// within seconds on GTX 10-series cards under NVIDIA's Windows drivers 581 and 582 (the
+    /// crate's README, "Presenting"); the device tests
+    /// `every_device_is_made_with_one_queue_however_many_its_family_offers` and
+    /// `every_device_gets_one_queue_and_presents_and_submits_on_it` hold it.
     pub fn with_present_queue<R>(&self, f: impl FnOnce(vk::Queue) -> R) -> R {
         let queue = lock(&self.shared.core.queue);
         f(*queue)
