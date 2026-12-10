@@ -31,3 +31,11 @@ threads-required = 'num-test-threads'
 [[profile.default.overrides]]
 filter = 'package(metal2vulkan-runtime) & test(/::every_device_returns_to_its_fixed_private_memory_within_a_second_of_going_idle$/)'
 threads-required = 'num-test-threads'
+
+# The runtime's device test of a dma-buf surface's form prints, where it passes too, the device's
+# answer to `VK_EXT_image_drm_format_modifier` and the form: on CI's lavapipe leg through the
+# driver shim that hides that extension (devtools' no_feedback_loop_icd), the line that shows the
+# copy form for the missing modifier (`SurfaceCopy::NoModifier`) was the one taken.
+[[profile.default.overrides]]
+filter = 'package(metal2vulkan-runtime) & test(/::a_dma_buf_surface_takes_the_no_modifier_copy_only_without_the_modifier_extension$/)'
+success-output = 'immediate'

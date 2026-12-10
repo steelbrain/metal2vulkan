@@ -30,7 +30,9 @@
 //! exactly through the plane's own texture.
 //! A luma plane of `ShaderWrite` and `PixelFormatView` usage takes an `R8Uint` view that a
 //! kernel writes, and the surface's buffer holds each texel it wrote at the plane's offset and
-//! pitch.
+//! pitch. A dma-buf surface takes the copy form for the missing modifier extension
+//! (`SurfaceCopy::NoModifier`) on a device that enabled no `VK_EXT_image_drm_format_modifier`,
+//! and on no other.
 //!
 //! The second device stands in for the other API, as in the export tests: a device of another
 //! instance cannot run under the validation layer.
@@ -1401,6 +1403,70 @@ pub(crate) mod on_device {
                  preinitialized"
             );
             drop(surfaces);
+        });
+    }
+
+    /// A dma-buf surface's form on a device that exports dma-bufs: on a device whose creation
+    /// enabled no `VK_EXT_image_drm_format_modifier`, the copy form for that cause
+    /// ([`SurfaceCopy::NoModifier`]), counted as a surface copied; on a device that enabled it,
+    /// never that cause. The VA-API row's 1080p surface, made and readied; the device's answer
+    /// and the form printed. CI's lavapipe leg through devtools' `no_feedback_loop_icd`, which
+    /// hides the extension, is the venue of the copy form; its step prints this line.
+    #[test]
+    fn a_dma_buf_surface_takes_the_no_modifier_copy_only_without_the_modifier_extension() {
+        each_device(Label::SurfaceNoModifier, |name, _, device| {
+            let core = device.core();
+            let (exports, modifiers) = (&core.exports, core.exports.modifiers);
+            let row = &ROWS[0];
+            assert_eq!(row.handle, ExportHandle::DmaBuf, "the VA-API row's handle");
+            if !exports.offers(row.handle) || !exports.foreign {
+                println!("surface-no-modifier: {name}: no dma-buf export");
+                return;
+            }
+            let planes = &PICTURES[0].1;
+            let specs = [0, 1].map(|i| {
+                let p = planes[i];
+                let mut descriptor =
+                    TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
+                descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                PlaneSpec {
+                    descriptor,
+                    index: None,
+                    rows_below: row.rows_below(planes)[i],
+                }
+            });
+            let spec = SurfaceSpec {
+                handle: row.handle,
+                pitch_multiple: row.pitch_multiple,
+                start_multiple: row.start_multiple,
+                planes: &specs,
+            };
+            let counters = device.counters();
+            let before = counters.metrics().surfaces_copied;
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            (surface.wait_until_ready())
+                .unwrap_or_else(|error| panic!("{name}: the ready wait: {error}"));
+            let form = export.form;
+            let no_modifier = SurfaceForm::Copy(SurfaceCopy::NoModifier);
+            if modifiers {
+                assert_ne!(
+                    form, no_modifier,
+                    "{name}: the modifier extension is enabled"
+                );
+            } else {
+                assert_eq!(form, no_modifier, "{name}: no modifier extension enabled");
+                assert_eq!(
+                    counters.metrics().surfaces_copied,
+                    before + 1,
+                    "{name}: the surface counted as copied"
+                );
+            }
+            println!(
+                "surface-no-modifier: {name}: VK_EXT_image_drm_format_modifier enabled \
+                 {modifiers}; a dma-buf surface's form {form:?}"
+            );
+            drop(surface);
         });
     }
 

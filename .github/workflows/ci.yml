@@ -325,13 +325,16 @@ jobs:
           scripts/lavapipe-image/lavapipe-image replay target/debug/conformance
 
       # The runtime's device tests and the conformance replay again on a device without the
-      # attachment feedback loop: lavapipe through a driver shim that leaves the loop's extension
-      # out of its devices' extension lists (crates/metal2vulkan-devtools/examples/
-      # no_feedback_loop_icd.rs), so every pass renders through render pass objects and attachment
-      # reads take their copies, from the archive and the conformance build of the steps above.
-      # The replay's venue names the runtime's form without the loop, which the ledger's rows of
-      # answers only the loop gives do not cover (known-gaps-rt.tsv's header). vulkaninfo is
-      # printed first, and the step fails unless it shows llvmpipe without the extension.
+      # attachment feedback loop and without VK_EXT_image_drm_format_modifier: lavapipe through a
+      # driver shim that leaves both extensions out of its devices' extension lists
+      # (crates/metal2vulkan-devtools/examples/no_feedback_loop_icd.rs), so every pass renders
+      # through render pass objects and attachment reads take their copies, and a dma-buf surface
+      # takes the copy form for the missing modifier (`SurfaceCopy::NoModifier`; the surface test
+      # that prints its form shows it here), from the archive and the conformance build of the
+      # steps above. The replay's venue names the runtime's form without the loop, which the
+      # ledger's rows of answers only the loop gives do not cover (known-gaps-rt.tsv's header).
+      # vulkaninfo is printed first, and the step fails unless it shows llvmpipe without either
+      # extension.
       - name: Test the runtime without the attachment feedback loop on the CPU Vulkan ICD (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -343,9 +346,15 @@ jobs:
             "$PWD/target/debug/examples/libno_feedback_loop_icd.so" > "$manifest"
           shim=(--env VK_DRIVER_FILES="$manifest" --env M2V_SHIM_DRIVER=/usr/lib/libvulkan_lvp.so)
           scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-shim.txt"
-          grep -E 'deviceName|attachment_feedback_loop' "$out/vulkaninfo-shim.txt" | sort -u
+          grep -E 'deviceName|attachment_feedback_loop|image_drm_format_modifier' "$out/vulkaninfo-shim.txt" | sort -u
           grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-shim.txt"
-          ! grep -q VK_EXT_attachment_feedback_loop_layout "$out/vulkaninfo-shim.txt"
+          for hidden in VK_EXT_attachment_feedback_loop_layout VK_EXT_image_drm_format_modifier; do
+            if grep -q "$hidden" "$out/vulkaninfo-shim.txt"; then
+              echo "the shim's device lists $hidden" >&2
+              exit 1
+            fi
+          done
+          echo "the shim's device lists neither VK_EXT_attachment_feedback_loop_layout nor VK_EXT_image_drm_format_modifier"
           scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
           scripts/lavapipe-image/lavapipe-image replay "${shim[@]}" target/debug/conformance
 

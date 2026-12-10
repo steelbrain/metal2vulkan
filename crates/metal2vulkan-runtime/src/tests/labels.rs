@@ -862,6 +862,7 @@ labels! {
     SurfaceLayouts = "surface_layouts",
     SurfaceLoop = "surface_loop",
     SurfaceNextPicture = "surface_next_picture",
+    SurfaceNoModifier = "surface_no_modifier",
     SurfaceReadyOrder = "surface_ready_order",
     SurfaceStorage = "surface_storage",
     SurfaceTogether = "surface_together",
