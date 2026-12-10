@@ -15,7 +15,11 @@
 //! - `gmm_samplers`: a select of the two sampler members' addresses, the sampler loaded through it.
 //!
 //! Each kernel compiles and validates on every committed profile with `has_scene` false and true,
-//! and `gmm_pointers` computes, on the CPU interpreter, what a null `scene` gives.
+//! and `gmm_pointers` computes, on the CPU interpreter, what a null `scene` gives. A fourth kernel
+//! of our own, `gmm_sampler_merges`, added to the fixture's text, loads each sampler member in its
+//! own block and merges the two by a phi, and loads both again and merges them by a select: a
+//! sampler loaded through the null `scene` meets an argument buffer's sampler, held as its
+//! resource ID, in both.
 //!
 //! `llvm-as` assembles the fixture; without it the tests skip visibly. No GPU is used.
 
@@ -29,7 +33,7 @@ use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_specialized,
-    AssembleError,
+    AssembleError, Scratch,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -37,14 +41,113 @@ use crate::spirv::testing::committed_profiles;
 const STEM: &str = "gmm_gated_members_merged";
 
 fn assemble() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{STEM}.ll"))) {
+    assemble_path(&engine_dir().join(format!("{STEM}.ll")))
+}
+
+fn assemble_path(ll: &std::path::Path) -> Option<Vec<u8>> {
+    match llvm_assemble(ll) {
         Ok(b) => Some(b),
         Err(AssembleError::Missing(why)) => {
             eprintln!("SKIPPED: {why}");
             None
         }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {STEM}.ll: {why}"),
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {}: {why}", ll.display()),
     }
+}
+
+/// `gmm_sampler_merges`, a kernel of `gmm_samplers`' arguments: `scene`'s and `fallback`'s
+/// sampler members loaded each in its own block and merged by a phi, which samples `fallback`'s
+/// texture into `out[0]` (`out[1]` and `out[2]` say which way the branch went), and loaded again
+/// and merged by a select, which samples it into `out[3]`.
+const SAMPLER_MERGES: &str = r#"
+define void @gmm_sampler_merges(ptr addrspace(2) noundef readonly align 4 %0, ptr addrspace(2) noundef readonly align 8 %1, ptr addrspace(2) noundef readonly align 8 %2, ptr addrspace(1) noundef %3) {
+  %5 = load i32, ptr addrspace(2) %0, align 4
+  %6 = and i32 %5, 1
+  %7 = icmp eq i32 %6, 0
+  %8 = getelementptr inbounds %struct.Scene, ptr addrspace(2) %1, i64 0, i32 2, i32 0
+  %9 = getelementptr inbounds %struct.Scene, ptr addrspace(2) %2, i64 0, i32 2, i32 0
+  br i1 %7, label %13, label %10
+
+10:
+  %11 = load ptr addrspace(2), ptr addrspace(2) %8, align 8
+  %12 = getelementptr inbounds <4 x float>, ptr addrspace(1) %3, i64 1
+  store <4 x float> <float 1.0, float 1.0, float 1.0, float 1.0>, ptr addrspace(1) %12, align 16
+  br label %16
+
+13:
+  %14 = load ptr addrspace(2), ptr addrspace(2) %9, align 8
+  %15 = getelementptr inbounds <4 x float>, ptr addrspace(1) %3, i64 2
+  store <4 x float> <float 2.0, float 2.0, float 2.0, float 2.0>, ptr addrspace(1) %15, align 16
+  br label %16
+
+16:
+  %17 = phi ptr addrspace(2) [ %11, %10 ], [ %14, %13 ]
+  %18 = load ptr addrspace(2), ptr addrspace(2) %8, align 8
+  %19 = load ptr addrspace(2), ptr addrspace(2) %9, align 8
+  %20 = select i1 %7, ptr addrspace(2) %19, ptr addrspace(2) %18
+  %21 = getelementptr inbounds %struct.Scene, ptr addrspace(2) %2, i64 0, i32 0, i32 0
+  %22 = load ptr addrspace(1), ptr addrspace(2) %21, align 8
+  %23 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1) %22, ptr addrspace(2) %17, <2 x float> <float 0.5, float 0.5>, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.0, float 0.0, i32 0)
+  %24 = extractvalue { <4 x float>, i8 } %23, 0
+  store <4 x float> %24, ptr addrspace(1) %3, align 16
+  %25 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1) %22, ptr addrspace(2) %20, <2 x float> <float 0.5, float 0.5>, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.0, float 0.0, i32 0)
+  %26 = extractvalue { <4 x float>, i8 } %25, 0
+  %27 = getelementptr inbounds <4 x float>, ptr addrspace(1) %3, i64 3
+  store <4 x float> %26, ptr addrspace(1) %27, align 16
+  ret void
+}
+
+"#;
+
+/// The fixture with [`SAMPLER_MERGES`] added as a kernel of `gmm_samplers`' arguments.
+fn assemble_with_sampler_merges() -> Option<Vec<u8>> {
+    let text = std::fs::read_to_string(engine_dir().join(format!("{STEM}.ll"))).expect("read");
+    let kernels = "!air.kernel = !{!9, !23, !27}";
+    let flags = "!llvm.module.flags = ";
+    assert!(
+        text.contains(kernels) && text.contains(flags),
+        "the fixture's metadata moved"
+    );
+    let text = text
+        .replacen(kernels, "!air.kernel = !{!9, !23, !27, !900}", 1)
+        .replacen(flags, &format!("{SAMPLER_MERGES}{flags}"), 1)
+        + "!900 = !{ptr @gmm_sampler_merges, !10, !11}\n";
+    let scratch = Scratch::new("m2v-gated-members-merged");
+    let ll = scratch.path().join("m.ll");
+    std::fs::write(&ll, text).expect("write");
+    assemble_path(&ll)
+}
+
+/// A sampler loaded through the null `scene` meets `fallback`'s sampler, held as its resource
+/// ID, in a phi and in a select: each compiles and validates on every committed profile, with
+/// `has_scene` false and true.
+#[test]
+fn a_null_sampler_merged_with_an_argument_buffers_sampler_compiles() {
+    let Some(bc) = assemble_with_sampler_merges() else {
+        return;
+    };
+    let mut failed = Vec::new();
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for on in [false, true] {
+            let outcome = compile_bitcode(
+                &bc,
+                EntryRef::Name("gmm_sampler_merges"),
+                &constants(on),
+                &p,
+                &LoweringInputs::new(),
+                &mut meter(),
+                SPIRV_WORDS,
+            )
+            .map_err(|e| e.to_string())
+            .and_then(|a| link_and_validate(&a, &p).map(|_| ()));
+            let line = format!("{stem}: gmm_sampler_merges, has_scene {on}: {outcome:?}");
+            eprintln!("{line}");
+            if outcome.is_err() {
+                failed.push(line);
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 /// `has_scene` (constant 0) set to `on`.
