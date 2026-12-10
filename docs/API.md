@@ -3211,6 +3211,24 @@ named states the rule in full.
   whose body still reaches the imageblock on the way taken, is refused
   `Unsupported{Imageblocks}` with `ImageblockCause::Missing`. With a value, the same kernel
   compiles. The probe's `kib` is such a kernel: Metal, with no value, ran its other way.
+- **A read through a buffer or argument buffer that a function constant removes reads as null.**
+  Section 5.8.1.2 of the Metal Shading Language Specification says, in whole: "You can declare an
+  argument to a graphics, kernel, or other user function with the [[function_constant(name)]]
+  attribute to identify that the argument is optional. The name attribute refers to a function
+  constant variable. If the value of the function constant variable given by name is nonzero or
+  true (determined during creation of the pipeline state), the declaration of the argument is in
+  the function signature. If the value of the function constant variable given by name is 0 or
+  false, the argument is not declared in the function signature. If name refers to a function
+  constant variable that has not been defined (determined during the creation of the pipeline
+  state), the behavior is the same as if the value of is_function_constant_defined(name) is
+  false." The specification defines no read of an argument that is not declared. The translation
+  reads such an argument as the null reference, through which a load reads zero. A pointer member
+  loaded through it is the null pointer. A texture or sampler member loaded through it, or through
+  such a pointer, is the null handle: `is_null_texture` is true, a sample or read returns 0, and a
+  write is dropped. A program on an M3 Max under macOS 27.0.1 observes otherwise:
+  `is_null_texture` of such a texture member was false, a pointer member compared not equal to
+  `nullptr`, and the store of a sample through the texture member was dropped, so its
+  destination kept its earlier value. Both answers are outside what Metal defines.
 - **A fast-math float operation of a NaN function constant and a value the run computes stores
   that NaN.** An `fadd`, `fsub`, `fmul` or `fdiv` that carries `nnan` (Metal's default fast math)
   and whose operand is a function constant bound to a NaN is `poison` in the AIR once the
