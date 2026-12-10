@@ -82,7 +82,9 @@ RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd scripts/instruction
 CI runs the device tests, the conformance replay and public case qualification on lavapipe in the
 container image `scripts/lavapipe-image` builds from one Arch Linux Archive date, pinned by
 `scripts/lavapipe-image/pin`, and re-recording the conformance ledger's llvmpipe rows on another
-lavapipe moves that pin and the ledger's `# llvmpipe:` line in the same commit.
+lavapipe moves that pin and the ledger's `# llvmpipe:` line in the same commit. There a device test
+that nextest terminates at its slow-timeout (`.config/nextest.toml`) prints every thread's stack
+before it ends, in the log with the test's output (`scripts/lavapipe-image/runner.py`).
 
 To build the command:
 
