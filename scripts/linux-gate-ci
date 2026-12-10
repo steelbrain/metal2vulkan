@@ -81,6 +81,64 @@ gpu_cfg_clippy() {
         cargo clippy --workspace --all-targets --all-features -j "$jobs" -- -D warnings
 }
 
+windows_clippy() {
+    local target
+    rustup target add x86_64-pc-windows-gnullvm x86_64-pc-windows-msvc
+    for target in x86_64-pc-windows-gnullvm x86_64-pc-windows-msvc; do
+        echo "::group::$target"
+        cargo clippy --target "$target" -p metal2vulkan-air -p metal2vulkan -p metal2vulkan-runtime \
+            -p metal2vulkan-devtools -p metal2vulkan-conformance --all-targets --all-features \
+            -j "$jobs" -- -D warnings
+        echo "::endgroup::"
+    done
+}
+
+windows_docs() {
+    local target
+    for target in x86_64-pc-windows-gnullvm x86_64-pc-windows-msvc; do
+        echo "::group::$target"
+        RUSTDOCFLAGS=-Dwarnings cargo doc --target "$target" -p metal2vulkan-runtime --all-features \
+            --no-deps -j "$jobs"
+        echo "::endgroup::"
+    done
+}
+
+# ci.yml's step, its log in the container's temporary directory (ci.yml's in $RUNNER_TEMP), with
+# the step's environment on its `cargo doc`.
+private_doc_links() {
+    local log=${TMPDIR:-/tmp}/private-doc-links.log status row crate ceiling lines summary n
+    status=0
+    for row in \
+        metal2vulkan=0 \
+        metal2vulkan-air=0 \
+        metal2vulkan-runtime=0 \
+        metal2vulkan-validation=0 \
+        metal2vulkan-conformance=0 \
+        metal2vulkan-devtools=0 \
+        metal2vulkan-harness=0
+    do
+        crate=${row%=*}
+        ceiling=${row#*=}
+        RUSTDOCFLAGS=-Dwarnings CARGO_TERM_COLOR=never cargo doc -p "$crate" --all-features \
+            --no-deps --document-private-items -j "$jobs" > "$log" 2>&1 || true
+        # Under `-Dwarnings` each diagnostic is an `error: ` line, and the last one is
+        # rustdoc's own "could not document <crate>" summary rather than a diagnostic.
+        lines=$(grep -c '^error: ' "$log" || true)
+        summary=$(grep -c '^error: could not document' "$log" || true)
+        n=$((lines - summary))
+        echo "$crate: $n (ceiling $ceiling)"
+        if [ "$n" -gt "$ceiling" ]; then
+            cat "$log"
+            echo "::error::$crate reports $n private intra-doc link diagnostics, over its ceiling of $ceiling"
+            status=1
+        elif [ "$n" -lt "$ceiling" ]; then
+            echo "::notice::$crate reports $n, under its ceiling of $ceiling: lower it in ci.yml and here"
+        fi
+    done
+    rm -f "$log"
+    return "$status"
+}
+
 # What the device steps run, built with their `cargo` commands as ci.yml's steps run them, and
 # handed to the host through /scratch at ci.yml's paths: ci.yml's `$RUNNER_TEMP/cpu-icd` is
 # /scratch/out, and the checkout's target/debug is /scratch/tree/target/debug, in the copy of the
@@ -137,9 +195,12 @@ step "Clippy (warnings denied)" \
     cargo clippy --workspace --all-targets --all-features -j "$jobs" -- -D warnings
 step "Clippy under each feature alone (warnings denied)" feature_clippy
 step "Clippy under --cfg m2v_gpu (warnings denied)" gpu_cfg_clippy
+step "Clippy for Windows (warnings denied, Linux)" windows_clippy
+step "Build rt's documentation for Windows (warnings denied, Linux)" windows_docs
 step "Build public documentation (warnings denied)" \
     env RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --all-features --no-deps -j "$jobs"
 step "Build the new API's consumer reference (warnings denied)" scripts/api-docs
+step "Private intra-doc links (no new breakage)" private_doc_links
 step "Package the published crates" \
     cargo package --workspace --exclude metal2vulkan-validation --exclude metal2vulkan-conformance \
     --exclude metal2vulkan-devtools --exclude metal2vulkan-harness -j "$jobs"
@@ -148,6 +209,8 @@ step "Test metal2vulkan" \
     -p metal2vulkan-devtools -p metal2vulkan-harness --all-features --build-jobs "$jobs"
 step "Test validation suite" \
     cargo nextest run --no-fail-fast -p metal2vulkan-validation --all-features --build-jobs "$jobs"
+step "Test the conformance suite" \
+    cargo nextest run --no-fail-fast -p metal2vulkan-conformance --all-features --build-jobs "$jobs"
 step "Doc tests" cargo test --workspace --all-features --doc -j "$jobs"
 step "Build what the device steps run (in the lavapipe image, on the host, next)" device_builds
 echo "::: linux-gate: the container's steps passed ($((SECONDS - gate_start)) s); the device steps follow"
