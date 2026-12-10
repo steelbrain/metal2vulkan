@@ -2685,7 +2685,7 @@ fn clock_calibration_takes_the_khr_then_the_ext_whose_query_reports_both_domains
     device.extensions.extend([khr.to_owned(), ext.to_owned()]);
     // Each query reports one domain: no pair.
     device.time_domains = [vec![vk::TimeDomainKHR::DEVICE], vec![crate::HOST_DOMAIN]];
-    assert_eq!(chosen(&device), []);
+    assert!(chosen(&device).is_empty());
     // The EXT's reports both.
     device.time_domains[1] = TIME_DOMAINS.to_vec();
     assert_eq!(chosen(&device), [ext]);
@@ -2696,5 +2696,5 @@ fn clock_calibration_takes_the_khr_then_the_ext_whose_query_reports_both_domains
     device.extensions.retain(|name| name.as_c_str() != khr);
     assert_eq!(chosen(&device), [ext]);
     device.time_domains[1].clear();
-    assert_eq!(chosen(&device), []);
+    assert!(chosen(&device).is_empty());
 }
