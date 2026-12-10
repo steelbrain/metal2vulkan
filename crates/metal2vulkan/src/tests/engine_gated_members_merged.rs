@@ -233,9 +233,9 @@ fn a_bound_texture_merged_with_an_argument_buffers_texture_is_refused_at_its_use
             panic!("{stem}: {e}");
         };
         assert_eq!(
-            (u.feature, &u.needs),
+            (&u.feature, &u.needs),
             (
-                crate::error::Feature::ArgumentBufferTextures,
+                &crate::error::Feature::ArgumentBufferTextures,
                 &crate::error::Needs::NotImplemented
             ),
             "{stem}: {e}"
