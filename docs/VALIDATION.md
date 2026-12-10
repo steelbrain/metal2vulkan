@@ -508,7 +508,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/matrix
 
 `scripts/linux-gate` runs CI's Linux job, or any command, in a container: Ubuntu 26.04 pinned by
 digest with CI's packages, plus `VK_LAYER_KHRONOS_profiles` built from a pinned
-commit. It is where CPU-ICD execution runs; the container never sees a host GPU.
+commit. A command's CPU-ICD execution runs there on the container's lavapipe; the container never
+sees a host GPU.
 
 ```sh
 scripts/linux-gate --cpus N [--slot NAME] [--platform amd64|arm64]            # ci.yml's Linux job
@@ -519,8 +520,17 @@ scripts/linux-gate --cpus N [--slot NAME] [--platform amd64|arm64] \
 
 - The container gets 4 GiB of memory per CPU. Each `--slot` keeps its own target volume; remove a
   slot's volumes when you are done with it.
-- The default command, `scripts/linux-gate-ci`, runs every Linux step of `ci.yml` in order: change
-  the two together.
+- The default command runs the Linux steps of `ci.yml` in order. The steps that execute on no
+  device run in the container (`scripts/linux-gate-ci`). The steps that execute on a device, those
+  that call `scripts/lavapipe-image/lavapipe-image` (the device tests at lavapipe's own width and at
+  128-bit vectors, the conformance replay, the runtime's device tests and the replay again through
+  the driver shim without the attachment feedback loop and format modifiers, and public case
+  qualification), then run on the host in the lavapipe image, the Mesa and LLVM the conformance
+  ledger's llvmpipe rows hold on, with CI's commands (`scripts/linux-gate-ci-device`), on what the
+  container's last step built. So the default command needs a Linux x86-64 host with docker and
+  `cargo-nextest`, at `--platform amd64`. Change the scripts with `ci.yml`: the validation test
+  `linux_gate_device_steps` fails while `ci.yml` has a device step that
+  `scripts/linux-gate-ci-device` does not run by its name and in its order.
 - `scripts/qualify-public-cases` (also run by CI) runs the public cases on lavapipe against their
   committed Metal rows, and fails on anything but a match.
 - lavapipe's vector width follows the host (128 bits on arm64, 256 on x86 with AVX2);

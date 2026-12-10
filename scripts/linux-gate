@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # G-linux: run a command in the pinned Linux container (scripts/linux-gate.Dockerfile), or by
-# default the Linux job of .github/workflows/ci.yml (scripts/linux-gate-ci).
+# default the Linux job of .github/workflows/ci.yml: its steps that execute on no device in the
+# container (scripts/linux-gate-ci), then its steps that execute on a device on this host, in the
+# lavapipe image as in CI (scripts/linux-gate-ci-device).
 #
 #   scripts/linux-gate --cpus N [--slot NAME] [--platform amd64|arm64]
 #                      [--icd lavapipe] [--profile P]
@@ -56,6 +58,19 @@
 #   CPU ICD --icd names: `lavapipe` (the default and only one; Mesa's llvmpipe, with
 #   LP_NUM_THREADS=1). The default command is ci.yml's Linux job,
 #   which records engine `ci-lavapipe` rows with no profile: --profile needs an explicit command.
+# - The default command's device steps (ci.yml's steps that call scripts/lavapipe-image/lavapipe-image:
+#   the device tests at lavapipe's width and at 128-bit vectors, the conformance replay, the runtime's
+#   device tests and replay through the no-feedback-loop driver shim, public case qualification) run
+#   on this host after the container's steps pass, in the lavapipe image, the Mesa and LLVM the
+#   conformance ledger's llvmpipe rows hold on, with the host's /dev/udmabuf where it has one. So the
+#   default command needs what that image needs: a Linux x86-64 host, docker, cargo-nextest on PATH,
+#   and --platform amd64; it refuses (64) elsewhere. They run from a directory of their own under
+#   $TMPDIR, removed at the end: `tree`, a copy of the file list the container got, and `out`. The
+#   command container mounts it at /scratch, so --scratch needs an explicit command. There
+#   linux-gate-ci's last step leaves what the image runs, built by ci.yml's `cargo` commands: the
+#   device tests' listings and nextest archive in `out`, and the conformance binary, the shim and the
+#   validation binaries in `tree/target/debug`. Each image container is held to the share: CPUs by
+#   CARGO_BUILD_JOBS, memory by LAVAPIPE_IMAGE_MEMORY (both set to the container's).
 # - --profile P stacks VK_LAYER_KHRONOS_profiles, configured with the committed
 #   crates/metal2vulkan-validation/profiles/P.json, between VK_LAYER_KHRONOS_validation and the ICD (validation spec
 #   §4.1.2), so the device reports P and the validation layer checks against it. It refuses P
@@ -127,6 +142,11 @@ if [ "$#" -eq 0 ] && [ -n "$profile" ]; then
         "pass a command after -- to use --profile" >&2
     exit 64
 fi
+if [ "$#" -eq 0 ] && [ -n "$scratch" ]; then
+    echo "linux-gate: the default command (ci.yml's Linux job) keeps its device steps' files in a" \
+        "directory of its own; pass a command after -- to use --scratch" >&2
+    exit 64
+fi
 if [ -n "$private" ]; then
     [ "$#" -gt 0 ] || {
         echo "linux-gate: --private-corpus needs an explicit command after --" >&2
@@ -159,12 +179,28 @@ case "$platform" in
     amd64|arm64) ;;
     *) echo "linux-gate: --platform must be amd64 or arm64" >&2; exit 64 ;;
 esac
+if [ "$#" -eq 0 ] && { [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != x86_64 ] ||
+    [ "$platform" != amd64 ]; }; then
+    echo "linux-gate: the default command (ci.yml's Linux job) runs its device steps in the" \
+        "lavapipe image (scripts/lavapipe-image), which needs a Linux x86-64 host and --platform" \
+        "amd64; pass a command after -- to run on $(uname -s) $(uname -m) at $platform" >&2
+    exit 64
+fi
 
 # The checkout, the main checkout it belongs to, and the scratch directory's place among them
-# (scripts/linux-gate-policy), all before docker is touched.
+# (scripts/linux-gate-policy), all before docker is touched. The default command's directory for
+# its device steps is its scratch directory, held to the same rules.
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 common_dir=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
 main_root=$(cd "$common_dir/.." && pwd -P)
+work=
+if [ "$#" -eq 0 ]; then
+    work=$(mktemp -d "${TMPDIR:-/tmp}/m2v-linux-gate-ci.XXXXXX")
+    # Until the containers' cleanup below takes over, which removes it too.
+    trap 'rm -rf "$work"' EXIT
+    work=$(cd "$work" && pwd -P)
+    scratch=$work
+fi
 policy=(--root "$root" --main-root "$main_root")
 [ -z "$private" ] || policy+=(--private "$private")
 [ -z "$scratch" ] || policy+=(--scratch "$scratch")
@@ -210,6 +246,9 @@ cleanup() {
         docker rm -f "$c" >/dev/null 2>&1 || true
     done
     rm -f "$filelist"
+    # What the command container wrote here is root's, in the directories this script made, so
+    # the whole directory goes.
+    [ -z "$work" ] || rm -rf "$work"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -338,9 +377,13 @@ run "$run_id-fetch" fetch -v "$volume:/cache" "$image" bash -c "$stage" stage ba
     cargo fetch
     cp Cargo.lock /cache/Cargo.lock'
 
-# 2. Offline: the command (default: the ci.yml Linux job).
+# 2. Offline: the command (default: the ci.yml Linux job, whose device steps' directory gets a copy
+#    of the tree the container gets, and the directories linux-gate-ci writes its builds to).
 if [ "$#" -eq 0 ]; then
     set -- bash scripts/linux-gate-ci
+    mkdir -p "$work/tree" "$work/out"
+    tree_archive | tar -x -f - -C "$work/tree"
+    mkdir -p "$work/tree/target/debug/examples"
 fi
 start=$(date +%s)
 status=0
@@ -354,6 +397,12 @@ run "$run_id-cmd" cmd --network none -e CARGO_NET_OFFLINE=true --cap-add SYS_PTR
             cp /cache/Cargo.lock Cargo.lock
         fi && exec "$@"' lock \
     bash scripts/linux-gate-vulkan "$@" || status=$?
+# 3. The default command's device steps, on this host in the lavapipe image, once the container's
+#    steps have passed: from the tree's copy, with its own scripts, at the container's share.
+if [ -n "$work" ] && [ "$status" -eq 0 ]; then
+    (cd "$work/tree" && CARGO_BUILD_JOBS=$cpus LAVAPIPE_IMAGE_MEMORY=$memory \
+        bash scripts/linux-gate-ci-device "$work/out") || status=$?
+fi
 echo "linux-gate: slot=$slot platform=$platform" \
     "icd=$icd${profile:+ profile=$profile}" \
     "${private:+private-corpus=$private }${scratch:+scratch=$scratch }" \

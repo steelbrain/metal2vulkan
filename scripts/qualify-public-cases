@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The "Qualify public cases on native Vulkan (Linux)" step of .github/workflows/ci.yml, shared
-# with scripts/linux-gate-ci so the two cannot drift.
+# with scripts/linux-gate-ci-device so the two cannot drift.
 #
 #   scripts/qualify-public-cases <bin-dir>     # <bin-dir> holds the built validation binaries
 #

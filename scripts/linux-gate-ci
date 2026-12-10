@@ -2,12 +2,15 @@
 # The Linux job of .github/workflows/ci.yml, step for step, for `scripts/linux-gate` to run inside
 # its container (the default command). Not meant to run on the host: it expects the container's
 # environment (a writable source copy as the working directory, CARGO_TARGET_DIR on the slot
-# volume, CARGO_BUILD_JOBS set to the share, lavapipe as the only Vulkan ICD).
+# volume, CARGO_BUILD_JOBS set to the share, lavapipe as the only Vulkan ICD, and /scratch, the
+# directory linux-gate shares with the host for the device steps).
 #
-# Keep it in step with ci.yml: every Linux `run:` there has one `step` here, with the same command
-# plus the explicit build share (`-j`, or `--build-jobs` for nextest, whose `-j` is its test-thread
-# count), which ci.yml leaves to Cargo's default on a dedicated runner. Tests run with nextest's
-# default parallelism, as in ci.yml.
+# Keep it in step with ci.yml: every Linux `run:` there that executes on no device has one `step`
+# here, with the same command plus the explicit build share (`-j`, or `--build-jobs` for nextest,
+# whose `-j` is its test-thread count), which ci.yml leaves to Cargo's default on a dedicated
+# runner. Tests run with nextest's default parallelism, as in ci.yml. The steps that execute on a
+# device (their commands call scripts/lavapipe-image/lavapipe-image) run in the lavapipe image, on
+# the host, after this script: scripts/linux-gate-ci-device, on what this script's last step builds.
 set -euo pipefail
 
 : "${CARGO_BUILD_JOBS:?linux-gate-ci runs inside scripts/linux-gate}"
@@ -21,13 +24,25 @@ export RUSTFLAGS=-Dwarnings
 export METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1
 
 gate_start=$SECONDS
+# Each step runs its command as a plain command, so `set -e` holds inside a step's function too
+# (it would not inside an `||` list); the EXIT trap names the step a failure ended.
+step_name=
+step_start=$SECONDS
+step_failed() {
+    local status=$?
+    if [ "$status" -ne 0 ] && [ -n "$step_name" ]; then
+        echo "::: linux-gate step failed (exit ${status}): ${step_name} ($((SECONDS - step_start)) s)"
+    fi
+}
+trap step_failed EXIT
 step() {
-    local name=$1
+    step_name=$1
     shift
-    local start=$SECONDS
-    echo "::: linux-gate step: ${name}"
+    step_start=$SECONDS
+    echo "::: linux-gate step: ${step_name}"
     "$@"
-    echo "::: linux-gate step ok: ${name} ($((SECONDS - start)) s)"
+    echo "::: linux-gate step ok: ${step_name} ($((SECONDS - step_start)) s)"
+    step_name=
 }
 
 tools_probe() {
@@ -38,35 +53,6 @@ tools_probe() {
     local icds=(/usr/share/vulkan/icd.d/*.json /etc/vulkan/icd.d/*.json)
     echo "Vulkan ICDs: ${icds[*]:-none}"
     test "${#icds[@]}" -gt 0
-}
-
-cpu_icd_tests() {
-    # A separate target dir keeps the ordinary (`-Dwarnings`) build warm: a RUSTFLAGS change would
-    # otherwise rebuild the whole tree in place on every run.
-    CARGO_TARGET_DIR="${CARGO_TARGET_DIR}-cpu-icd" \
-        RUSTFLAGS='-Dwarnings --cfg m2v_cpu_icd' LP_NUM_THREADS=1 \
-        cargo nextest run -p metal2vulkan-validation -p metal2vulkan-runtime --all-features \
-        --build-jobs "$jobs"
-}
-
-cpu_icd_tests_128() {
-    # The runtime's again, with llvmpipe at 128-bit vectors (subgroups of 4) and a Mesa shader cache
-    # of its own: llvmpipe keys its disk cache without the vector width. As in ci.yml, vulkaninfo's
-    # device name and subgroup sizes are printed first, and the step fails unless they show 128
-    # bits and subgroups of 4.
-    local cache="${CARGO_TARGET_DIR}-cpu-icd/mesa-shader-cache-128"
-    local info
-    mkdir -p "$cache"
-    info=$(mktemp)
-    LP_NATIVE_VECTOR_WIDTH=128 vulkaninfo > "$info"
-    grep -E 'deviceName|subgroupSize|minSubgroupSize|maxSubgroupSize' "$info" | sort -u
-    grep -q 'deviceName *= llvmpipe .*128 bits' "$info"
-    grep -Eq 'maxSubgroupSize *= 4$' "$info"
-    rm -f "$info"
-    CARGO_TARGET_DIR="${CARGO_TARGET_DIR}-cpu-icd" \
-        RUSTFLAGS='-Dwarnings --cfg m2v_cpu_icd' LP_NUM_THREADS=1 LP_NATIVE_VECTOR_WIDTH=128 \
-        MESA_SHADER_CACHE_DIR="$cache" \
-        cargo nextest run -p metal2vulkan-runtime --all-features --build-jobs "$jobs" --no-fail-fast
 }
 
 feature_clippy() {
@@ -86,14 +72,60 @@ feature_clippy() {
 }
 
 gpu_cfg_clippy() {
-    # As cpu_icd_tests, a sibling target dir keeps the ordinary build warm.
+    # A sibling target dir keeps the ordinary (`-Dwarnings`) build warm: a RUSTFLAGS change would
+    # otherwise rebuild the whole tree in place on every run.
     CARGO_TARGET_DIR="${CARGO_TARGET_DIR}-gpucfg" RUSTFLAGS='-Dwarnings --cfg m2v_gpu' \
         cargo clippy --workspace --all-targets --all-features -j "$jobs" -- -D warnings
 }
 
-qualify_public_cases() {
-    cargo build -p metal2vulkan-validation --bins -j "$jobs"
-    LP_NUM_THREADS=1 bash scripts/qualify-public-cases "${CARGO_TARGET_DIR}/debug"
+# What the device steps run, built with their `cargo` commands as ci.yml's steps run them, and
+# handed to the host through /scratch at ci.yml's paths: ci.yml's `$RUNNER_TEMP/cpu-icd` is
+# /scratch/out, and the checkout's target/debug is /scratch/tree/target/debug, in the copy of the
+# checkout scripts/linux-gate-ci-device runs from. linux-gate makes both directories, so this step
+# writes files into them and makes no directory the host could not remove.
+device_builds() {
+    local out=/scratch/out bin=/scratch/tree/target/debug
+    [ -d "$out" ] && [ -d "$bin/examples" ] || {
+        echo "linux-gate-ci: no $out or $bin/examples: scripts/linux-gate makes them" >&2
+        return 64
+    }
+    # Test validation suite and the runtime on the CPU Vulkan ICD (Linux): the plain builds'
+    # listings, the m2v_cpu_icd build's listing and archive, and the device tests, the tests only
+    # that build holds, in the m2v_cpu_icd build's sibling target dir, as gpu_cfg_clippy's.
+    cargo nextest list -p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime \
+        -p metal2vulkan-devtools -p metal2vulkan-harness --all-features --message-format json \
+        --build-jobs "$jobs" > "$out/plain-1.json"
+    cargo nextest list -p metal2vulkan-validation --all-features --message-format json \
+        --build-jobs "$jobs" > "$out/plain-2.json"
+    CARGO_TARGET_DIR="${CARGO_TARGET_DIR}-cpu-icd" RUSTFLAGS='-Dwarnings --cfg m2v_cpu_icd' \
+        cargo nextest list -p metal2vulkan-validation -p metal2vulkan-runtime --all-features \
+        --message-format json --build-jobs "$jobs" > "$out/cpu-icd.json"
+    CARGO_TARGET_DIR="${CARGO_TARGET_DIR}-cpu-icd" RUSTFLAGS='-Dwarnings --cfg m2v_cpu_icd' \
+        cargo nextest archive -p metal2vulkan-validation -p metal2vulkan-runtime --all-features \
+        --archive-file "$out/cpu-icd.tar.zst" --build-jobs "$jobs"
+    python3 -I scripts/lavapipe-image/only_in.py "$out/cpu-icd.json" "$out/plain-1.json" \
+        "$out/plain-2.json" > "$out/device-tests"
+    echo "$(wc -l < "$out/device-tests") device tests"
+    # Replay the conformance suite on the CPU Vulkan ICD (Linux), and through the shim below.
+    cargo build -p metal2vulkan-conformance --bin conformance -j "$jobs"
+    cp "$CARGO_TARGET_DIR/debug/conformance" "$bin/"
+    # Test the runtime without the attachment feedback loop on the CPU Vulkan ICD (Linux).
+    cargo build -p metal2vulkan-devtools --example no_feedback_loop_icd -j "$jobs"
+    cp "$CARGO_TARGET_DIR/debug/examples/libno_feedback_loop_icd.so" "$bin/examples/"
+    # Qualify public cases on native Vulkan (Linux): every binary the build makes, as ci.yml's
+    # target/debug holds them.
+    cargo build -p metal2vulkan-validation --bins -j "$jobs" \
+        --message-format json-render-diagnostics > "$out/validation-bins.json"
+    python3 -I - "$out/validation-bins.json" > "$out/validation-bins" <<'PY'
+import json, sys
+
+for line in open(sys.argv[1], encoding="utf-8"):
+    message = json.loads(line)
+    if message.get("reason") == "compiler-artifact" and message.get("executable"):
+        print(message["executable"])
+PY
+    echo "$(wc -l < "$out/validation-bins") validation binaries"
+    xargs -d '\n' -a "$out/validation-bins" cp -t "$bin/"
 }
 
 step "Install LLVM + SPIR-V tools (probe)" tools_probe
@@ -114,7 +146,5 @@ step "Test metal2vulkan" \
 step "Test validation suite" \
     cargo nextest run -p metal2vulkan-validation --all-features --build-jobs "$jobs"
 step "Doc tests" cargo test --workspace --all-features --doc -j "$jobs"
-step "Test validation suite and the runtime on the CPU Vulkan ICD (Linux)" cpu_icd_tests
-step "Test the runtime on the CPU Vulkan ICD at 128-bit vectors (Linux)" cpu_icd_tests_128
-step "Qualify public cases on native Vulkan (Linux)" qualify_public_cases
-echo "::: linux-gate: all ci.yml Linux steps passed ($((SECONDS - gate_start)) s)"
+step "Build what the device steps run (in the lavapipe image, on the host, next)" device_builds
+echo "::: linux-gate: the container's steps passed ($((SECONDS - gate_start)) s); the device steps follow"
