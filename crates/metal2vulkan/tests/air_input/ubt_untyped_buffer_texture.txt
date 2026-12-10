@@ -1,0 +1,113 @@
+target triple = "air64_v28-apple-macosx26.0.0"
+source_filename = "-"
+; datalayout DataLayout { endian: Little, pointers: {0: PointerSpec { size_bits: 64, abi_bits: 64, pref_bits: 64, index_bits: 64 }}, ints: {1: AlignSpec { abi_bits: 8, pref_bits: 8 }, 8: AlignSpec { abi_bits: 8, pref_bits: 8 }, 16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }}, floats: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }}, vectors: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 24: AlignSpec { abi_bits: 32, pref_bits: 32 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 48: AlignSpec { abi_bits: 64, pref_bits: 64 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 96: AlignSpec { abi_bits: 128, pref_bits: 128 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }, 192: AlignSpec { abi_bits: 256, pref_bits: 256 }, 256: AlignSpec { abi_bits: 256, pref_bits: 256 }, 512: AlignSpec { abi_bits: 512, pref_bits: 512 }, 1024: AlignSpec { abi_bits: 1024, pref_bits: 1024 }}, aggregate: AlignSpec { abi_bits: 0, pref_bits: 64 }, native_ints: [8, 16, 32], stack_align_bits: None, alloca_space: 0, program_space: 0, globals_space: 0, mangling: None, fn_ptr_align: None, non_integral: [] }
+%t4 = type void (ptr addrspace(2), ptr addrspace(1))
+%t8 = type <4 x float> (ptr addrspace(2), <2 x float>)
+%t10 = type { <4 x float>, i8 }
+%t14 = type %t10 (ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i1, float, float, i32)
+%t16 = type [2 x i32]
+c6 = %t16 [27, 2]
+c18 = <2 x float> [0x3F000000, 0x3F000000]
+
+define %t4 @f0 "ubt_cast" convergent "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a0( Ref nocapture "air-buffer-no-alias"="" ) %a1( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = getelementptr inbounds i8, %a0, i64 8
+  %i1 = bitcast %i0 to ptr addrspace(2)
+  %i2 = load ptr addrspace(2), %i1, align 8
+  %i3 = bitcast %a0 to ptr addrspace(2)
+  %i4 = load ptr addrspace(1), %i3, align 8
+  %i5 = tail call %t10 @f3 [air Texture(Texture { op: Sample { compare: false, lod: Level, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i4, %i2, <2 x float> c18, i1 1, <2 x i32> zeroinitializer, i1 1, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i6 = extractvalue <4 x float> %i5, 0
+  store %i6, %a1, align 16
+  ret void
+}
+
+define %t4 @f1 "ubt_to_visible" "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a0( "air-buffer-no-alias"="" ) %a1( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = tail call reassoc nnan ninf nsz arcp contract afn <4 x float> @f2(%a0, <2 x float> c18) "no-builtins"=""
+  store %i0, %a1, align 16
+  ret void
+}
+
+declare %t8 @f2 "ubt_shade.MTL_VISIBLE_FN_REF", section "air.externally_defined"
+
+declare %t14 @f3 "air.sample_texture_2d.v4f32" convergent memory(Ref, NoModRef, NoModRef) %a0( Ref nocapture ) %a1( Ref nocapture )
+!md0 = !"SDK Version"
+!md1 = !"wchar_size"
+!md2 = !"frame-pointer"
+!md3 = !"air.max_device_buffers"
+!md4 = !"air.max_constant_buffers"
+!md5 = !"air.max_threadgroup_buffers"
+!md6 = !"air.max_textures"
+!md7 = !"air.max_read_write_textures"
+!md8 = !"air.max_samplers"
+!md9 = !"air.buffer"
+!md10 = !"air.location_index"
+!md11 = !"air.read"
+!md12 = !"air.address_space"
+!md13 = !"air.arg_type_name"
+!md14 = !"void"
+!md15 = !"air.arg_name"
+!md16 = !"raw"
+!md17 = !"air.read_write"
+!md18 = !"air.arg_type_size"
+!md19 = !"air.arg_type_align_size"
+!md20 = !"float4"
+!md21 = !"out"
+!md22 = !"air.compile.denorms_disable"
+!md23 = !"air.compile.fast_math_enable"
+!md24 = !"air.compile.framebuffer_fetch_enable"
+!md25 = !"air.visible_function_reference"
+!md26 = !"ubt_shade"
+!md27 = !"Apple metal version 32023.922 (metalfe-32023.922.4)"
+!md28 = !"Metal"
+!md29 = !"omnipotent char"
+!md30 = !"Simple C++ TBAA"
+!md31 = !"air-alias-scope-arg(0)"
+!md32 = !"air-alias-scope-arg(1)"
+!md33 = i32 2
+!md34 = %t16 c6
+!md35 = i32 1
+!md36 = i32 4
+!md37 = i32 7
+!md38 = i32 31
+!md39 = i32 128
+!md40 = i32 8
+!md41 = i32 16
+!md42 = ptr addrspace(0) @f0
+!md43 = i32 0
+!md44 = ptr addrspace(0) @f1
+!md45 = ptr addrspace(0) @f2
+!md46 = i64 0
+!md47 = !{!md33, !md0, !md34}
+!md48 = !{!md35, !md1, !md36}
+!md49 = !{!md37, !md2, !md33}
+!md50 = !{!md37, !md3, !md38}
+!md51 = !{!md37, !md4, !md38}
+!md52 = !{!md37, !md5, !md38}
+!md53 = !{!md37, !md6, !md39}
+!md54 = !{!md37, !md7, !md40}
+!md55 = !{!md37, !md8, !md41}
+!md56 = !{}
+!md57 = !{!md43, !md9, !md10, !md43, !md35, !md11, !md12, !md33, !md13, !md14, !md15, !md16}
+!md58 = !{!md35, !md9, !md10, !md35, !md35, !md17, !md12, !md35, !md18, !md41, !md19, !md41, !md13, !md20, !md15, !md21}
+!md59 = !{!md57, !md58}
+!md60 = !{!md42, !md56, !md59}
+!md61 = !{!md44, !md56, !md59}
+!md62 = !{!md22}
+!md63 = !{!md23}
+!md64 = !{!md24}
+!md65 = !{!md25, !md45, !md26}
+!md66 = !{!md27}
+!md67 = !{!md33, !md40, !md43}
+!md68 = !{!md28, !md36, !md43, !md43}
+!md69 = !{!md30}
+!md70 = !{!md29, !md69, !md46}
+!md71 = !{!md70, !md70, !md46}
+!"llvm.module.flags" = !{!md47, !md48, !md49, !md50, !md51, !md52, !md53, !md54, !md55}
+!"air.kernel" = !{!md60, !md61}
+!"air.compile_options" = !{!md62, !md63, !md64}
+!"air.visible_function_references" = !{!md65}
+!"llvm.ident" = !{!md66}
+!"air.version" = !{!md67}
+!"air.language_version" = !{!md68}
