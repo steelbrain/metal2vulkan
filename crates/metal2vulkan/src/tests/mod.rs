@@ -65,6 +65,7 @@ mod engine_front_facing_byte;
 mod engine_function_constant_interface;
 mod engine_function_constant_pointers;
 mod engine_gated_argument_buffer;
+mod engine_gated_members_merged;
 mod engine_gated_texture_slots;
 mod engine_generic_pointers;
 mod engine_gep_index;
