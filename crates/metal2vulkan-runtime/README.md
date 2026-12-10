@@ -1691,8 +1691,14 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   328 and 396, 120 and 169, and 507 and 934. The span holds the batch that carries the restore and
   the GPU work submitted ahead of it since the make's first wait, so another thread's command
   buffers submitted in that time lengthen it. A group's command buffers that go in the same
-  submission, behind the restore's batch, do not. In place, every read of the texture is a read of
-  a linear image, as of any
+  submission, behind the restore's batch, do not. In a guest's colour-grading benchmark on the Iris
+  Xe (ANV, Mesa 26.2.6), with the host kernel's udmabuf at its stock list limit of 1024 ranges, the
+  restoring makes' first waits took 2.86 and 3.15 s and their spans 2.01 and 2.56 s of a 153 s run
+  (1.3 to 1.7%); with the limit at 32768 the first waits took 0.054 and 0.081 s and the spans 0.060
+  and 0.110 s. The make cannot wait for less: the device has one queue, and a wait for the restore's
+  batch returns only once every batch submitted before it completed (Vulkan section 7.2, "Implicit
+  Synchronization Guarantees", and a semaphore signal's first synchronization scope). In place,
+  every read of the texture is a read of a linear image, as of any
   texture over a Shared buffer in place, where the copy's image is optimal. The device type chooses
   because of what a frame costs each way. Measured with a 1920 by 1080 RGBA8Unorm texture over host
   memory that the CPU writes whole each frame and a 1080p pass of 1 or 4 draws that read its every
