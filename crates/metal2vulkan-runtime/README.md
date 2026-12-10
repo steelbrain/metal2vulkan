@@ -3801,6 +3801,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   no more than the clocks' drift over 100 ms. Two command buffers of one queue can then be reported overlapping, or a later one starting
   before an earlier one's end, by up to the difference of two completions' latencies; each span is
   exact (`gpu_end_time - gpu_start_time`).
+- A command buffer that ends with an error and has nothing for the GPU (no commands, no event wait
+  and no event signal) reports GPU times of 0. Metal's answer for such a command buffer is not
+  measured: every command buffer measured to end with an error (a protection violation, an invalid
+  input) had run some or all of its encoders, and reported their run.
 - A command buffer whose timestamps are not available when its submission signals reports no GPU
   times: its `gpu_start_time` and `gpu_end_time` are 0, and `Metrics::stamps_not_available`
   counts it, where Metal reports the times of every command buffer that completes. A signal says
