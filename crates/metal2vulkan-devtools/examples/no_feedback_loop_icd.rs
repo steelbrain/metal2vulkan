@@ -1,8 +1,11 @@
 //! A Vulkan driver for the loader, for tests alone: the driver whose library `M2V_SHIM_DRIVER`
-//! names (lavapipe's, in CI), but for `VK_EXT_attachment_feedback_loop_layout`, which its devices'
-//! extension lists leave out. Every other entry point is the driver's own, and every object the
-//! driver's, so a device made through it is the driver's device without the attachment feedback
-//! loop: the venue of the runtime's form for such a device (CI's lavapipe leg without the loop).
+//! names (lavapipe's, in CI), but for `VK_EXT_attachment_feedback_loop_layout` and
+//! `VK_EXT_image_drm_format_modifier`, which its devices' extension lists leave out. Every other
+//! entry point is the driver's own, and every object the driver's, so a device made through it is
+//! the driver's device without the attachment feedback loop and without format modifiers: the
+//! venue of the runtime's forms for such a device (CI's lavapipe leg without the loop), every pass
+//! through render pass objects and a dma-buf surface in the copy form for the missing modifier
+//! (`SurfaceCopy::NoModifier`).
 //!
 //! The loader takes it through a manifest whose `library_path` names this library
 //! (`VK_DRIVER_FILES`). Linux alone, as CI's lavapipe image is; elsewhere the library is empty.
@@ -13,8 +16,11 @@ mod shim {
     use std::ffi::{c_char, CStr};
     use std::sync::OnceLock;
 
-    /// The device extension the shim's devices do not list.
-    const HIDDEN: &CStr = ash::ext::attachment_feedback_loop_layout::NAME;
+    /// The device extensions the shim's devices do not list.
+    const HIDDEN: [&CStr; 2] = [
+        ash::ext::attachment_feedback_loop_layout::NAME,
+        ash::ext::image_drm_format_modifier::NAME,
+    ];
 
     type Negotiate = unsafe extern "system" fn(*mut u32) -> vk::Result;
     type PhysicalProcAddr =
@@ -68,7 +74,7 @@ mod shim {
     /// The driver's `vkEnumerateDeviceExtensionProperties`, which the wrapper calls.
     static ENUMERATE: OnceLock<vk::PFN_vkEnumerateDeviceExtensionProperties> = OnceLock::new();
 
-    /// `vkEnumerateDeviceExtensionProperties` of the driver, less [`HIDDEN`].
+    /// `vkEnumerateDeviceExtensionProperties` of the driver, less each of [`HIDDEN`].
     unsafe extern "system" fn enumerate_device_extension_properties(
         physical: vk::PhysicalDevice,
         layer: *const c_char,
@@ -89,7 +95,7 @@ mod shim {
             return result;
         }
         all.truncate(listed as usize);
-        all.retain(|e| e.extension_name_as_c_str() != Ok(HIDDEN));
+        all.retain(|e| !HIDDEN.iter().any(|&h| e.extension_name_as_c_str() == Ok(h)));
         // SAFETY: the loader's count, which it reads and writes.
         let room = unsafe { &mut *count };
         if properties.is_null() {

@@ -29,7 +29,8 @@ ash.workspace = true
 libc.workspace = true
 
 # A Vulkan driver for the loader: the driver `M2V_SHIM_DRIVER` names, without the attachment
-# feedback loop's extension, the venue of a device without it (CI's lavapipe leg of that name).
+# feedback loop's extension and VK_EXT_image_drm_format_modifier, the venue of a device without
+# them (CI's lavapipe leg without the loop).
 [[example]]
 name = "no_feedback_loop_icd"
 crate-type = ["cdylib"]
