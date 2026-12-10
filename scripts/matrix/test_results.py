@@ -768,7 +768,7 @@ class RuleTests(unittest.TestCase):
             self.assertEqual(results.time_outliers(paired([90.3, 89.3], [66.0, 68.0]), bases, first), ({"d": [
                 f"{head}; alternated with its base's build on this card, its lowest of 2 processes, 89.3 us, over the "
                 "base build's lowest of 2, 66.0 us, is 1.35x (tip 90.3, 89.3 us; base 66.0, 68.0 us): high in every "
-                "process"]}, {}))
+                f"process{results.PAIR_CONFIRM}"]}, {}))
         with self.subTest("an equal pair passes"):
             self.assertEqual(results.time_outliers(paired([90.3, 89.3], [90.0, 88.9]), bases, first), ({}, {"d": [
                 f"{head}; alternated with its base's build on this card, its lowest of 2 processes, 89.3 us, over the "
