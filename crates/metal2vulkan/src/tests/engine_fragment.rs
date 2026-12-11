@@ -1685,3 +1685,94 @@ fn a_tile_image_fetch_notes_its_value_undefined_in_helpers() {
         assert_eq!(helpers(&a.precision), noted, "{form}: {:?}", a.precision);
     }
 }
+
+/// A content that fetches no colour lowers word for word under tile images as without them. On a
+/// device the runtime lowers every render content for under `VariantKey::tile_image_attachments`,
+/// which fills `LoweringInputs::input_attachments` for each, `tob_read`'s slot 0, read only at its
+/// own pixel, keeps its element's read (`stage_bound`'s `in_place` takes no slot under tile
+/// images): its module, interface, notes and requirements are those lowered without the inputs,
+/// and only its key differs.
+#[test]
+fn a_content_that_fetches_nothing_lowers_as_without_tile_images() {
+    let Some(tob) = fixture("tob_renders") else {
+        return;
+    };
+    let dev = tile_image_device();
+    let p = dev.profile();
+    let attachments = vec![Some(ColorAttachmentDescriptor::new(
+        PixelFormat::BGRA8Unorm,
+    ))];
+    let plain = fetch_inputs(&attachments, p);
+    let mut tiled = fetch_inputs(&attachments, p);
+    tiled.input_attachments =
+        crate::pipeline::color_writes::input_attachments(&attachments, false, p);
+    assert_eq!(tiled.input_attachments.len(), 1);
+    tiled.tile_image_attachments = true;
+    let a = compile_with(&tob, "tob_read", p, &plain).expect("tob_read");
+    let b = compile_with(&tob, "tob_read", p, &tiled).expect("tob_read under tile images");
+    assert_ne!(a.key, b.key, "the key names the inputs");
+    assert_eq!(a.module, b.module, "word for word");
+    assert_eq!(a.interface, b.interface);
+    assert_eq!(a.precision, b.precision);
+    assert_eq!(a.requirements, b.requirements);
+}
+
+/// A module's instructions, each its words.
+fn instructions(words: &[u32]) -> Vec<&[u32]> {
+    let (mut i, mut out) = (5, Vec::new());
+    while i < words.len() {
+        let len = (words[i] >> 16) as usize;
+        assert!(len > 0 && i + len <= words.len(), "malformed module");
+        out.push(&words[i..i + len]);
+        i += len;
+    }
+    out
+}
+
+/// A fetch of a multisampled pipeline (`LoweringInputs::multisampled`) read through a tile image
+/// reads its own sample: a multisampled `TileImageDataEXT` image read by
+/// `OpColorAttachmentReadEXT` with the `Sample` operand, the invocation's `SampleId`, whose input
+/// runs the function once per covered sample (sample shading with `minSampleShading` 1.0, which
+/// `VUID-RuntimeSpirv-minSampleShading-08731` and `-08732` ask of a tile image read), and it links
+/// and validates under `spirv-val`.
+#[test]
+fn a_multisampled_tile_image_fetch_reads_its_own_sample() {
+    use crate::spv::{BuiltIn, Decoration, Dim, Op};
+    let Some(fetch) = fixture("exf_fetch_count") else {
+        return;
+    };
+    let dev = tile_image_device();
+    let p = dev.profile();
+    let attachments = vec![Some(ColorAttachmentDescriptor::new(
+        PixelFormat::RGBA32Uint,
+    ))];
+    let mut inputs = fetch_inputs(&attachments, p);
+    inputs.multisampled = true;
+    inputs.input_attachments =
+        crate::pipeline::color_writes::input_attachments(&attachments, false, p);
+    inputs.tile_image_attachments = true;
+    let a = compile_with(&fetch, "exf_fetch_count", p, &inputs).expect("exf_fetch_count");
+    assert_eq!(a.interface.in_place_colors, [0u32]);
+    let (_, words) = link_and_validate(&a, p).expect("exf_fetch_count spirv-val");
+    let insts = instructions(&words);
+    let images: Vec<&&[u32]> = (insts.iter())
+        .filter(|w| w[0] & 0xFFFF == Op::TypeImage as u32 && w[3] == Dim::TileImageDataEXT as u32)
+        .collect();
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0][6], 1, "a multisampled image");
+    let reads: Vec<&&[u32]> = (insts.iter())
+        .filter(|w| w[0] & 0xFFFF == Op::ColorAttachmentReadEXT as u32)
+        .collect();
+    assert_eq!(reads.len(), 1);
+    assert_eq!(
+        reads[0].len(),
+        5,
+        "result type, result, attachment and sample"
+    );
+    let sample_id = (insts.iter()).any(|w| {
+        w[0] & 0xFFFF == Op::Decorate as u32
+            && w.get(2) == Some(&(Decoration::BuiltIn as u32))
+            && w.get(3) == Some(&(BuiltIn::SampleId as u32))
+    });
+    assert!(sample_id, "the read's sample is the invocation's SampleId");
+}
