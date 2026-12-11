@@ -1438,6 +1438,166 @@ mod tests {
         }
     }
 
+    /// The owned public fixture `engine/<stem>.ll`.
+    fn engine_fixture(stem: &str) -> String {
+        std::fs::read_to_string(metal2vulkan_devtools::engine_dir().join(format!("{stem}.ll")))
+            .unwrap()
+    }
+
+    /// The thread-memory reason against what the translator refuses, read on two committed
+    /// profiles for edits of owned public fixtures:
+    /// - a thread struct holding a plain buffer's own address beside a texture parameter, both
+    ///   loaded back and used (`a4_query_dynamic_level`, its `lod` buffer read through the loaded
+    ///   address and its texture queried through the loaded handle): not raised, compiled. The
+    ///   buffer's address is no value read out of it;
+    /// - a handle read out of a plain buffer, stored to an alloca and loaded back (`ubh_sampled`'s
+    ///   texture): raised, compiled. A known over-raise: the translator reads a load of a field of
+    ///   an alloca whose address never escapes as the value of the one store that writes the whole
+    ///   field and dominates it (`canon::forward`), before lowering, so the handle is the buffer's
+    ///   own load. The direction is safe: the checker refuses a case the translator would lower,
+    ///   never the reverse;
+    /// - the same word in a field written twice (null, then the word): raised, and refused as a
+    ///   pointer cell holding a handle of a dynamic root (`AccessCause::PointerCell`);
+    /// - the same word in one of two allocas whose addresses a `select` merges before the load:
+    ///   raised, and refused the same way;
+    /// - the same word through the alloca's address stored into a second alloca and loaded back:
+    ///   not raised, compiled. The translator forwards both allocas, so the handle is the buffer's
+    ///   own load, and the trace reads a handle loaded through a pointer loaded from thread memory as
+    ///   placed: the checker does not raise where the translator lowers through a forwarded pointer.
+    ///
+    /// No shape the translator refuses goes unraised. `llvm-as` assembles the modules for the
+    /// translator; without it that half skips visibly.
+    #[test]
+    fn thread_memory_raises_where_the_translator_refuses_the_handle() {
+        use crate::acceptance::{compile_pipeline, PipelineCompileError, PipelineRequest};
+        use metal2vulkan::error::{AccessCause, Cause, Error};
+
+        let address = {
+            let module = engine_fixture("a4_query_dynamic_level");
+            let module = edited(
+                &module,
+                "  %4 = load i32, ptr addrspace(2) %1, align 4,",
+                "  %s = alloca { ptr addrspace(2), ptr addrspace(1) }, align 8\n  %s.buf = getelementptr inbounds { ptr addrspace(2), ptr addrspace(1) }, ptr %s, i64 0, i32 0\n  store ptr addrspace(2) %1, ptr %s.buf, align 8\n  %s.tex = getelementptr inbounds { ptr addrspace(2), ptr addrspace(1) }, ptr %s, i64 0, i32 1\n  store ptr addrspace(1) %0, ptr %s.tex, align 8\n  %buf = load ptr addrspace(2), ptr %s.buf, align 8\n  %tex = load ptr addrspace(1), ptr %s.tex, align 8\n  %4 = load i32, ptr addrspace(2) %buf, align 4,",
+            );
+            assert_eq!(module.matches("readonly captures(none) %0").count(), 3);
+            module.replace("readonly captures(none) %0", "readonly captures(none) %tex")
+        };
+        // `ubh_sampled` with its texture's handle read out of the plain buffer into `%word` and
+        // reaching its operations through thread memory as `cell` puts it.
+        let word = |cell: &str| {
+            edited(
+                &fixture(),
+                "  %7 = load ptr addrspace(1), ptr addrspace(2) %6, align 8,",
+                &format!(
+                    "  %word = load ptr addrspace(1), ptr addrspace(2) %6, align 8\n{cell}  %7 = load ptr addrspace(1), ptr %at, align 8,"
+                ),
+            )
+        };
+        let forwarded = word(
+            "  %at = alloca ptr addrspace(1), align 8\n  store ptr addrspace(1) %word, ptr %at, align 8\n",
+        );
+        let twice = word(
+            "  %at = alloca ptr addrspace(1), align 8\n  store ptr addrspace(1) null, ptr %at, align 8\n  store ptr addrspace(1) %word, ptr %at, align 8\n",
+        );
+        let merged = word(
+            "  %cell = alloca ptr addrspace(1), align 8\n  %other = alloca ptr addrspace(1), align 8\n  store ptr addrspace(1) %word, ptr %cell, align 8\n  store ptr addrspace(1) %word, ptr %other, align 8\n  %flag = load i32, ptr addrspace(1) %1, align 4\n  %pick = icmp eq i32 %flag, 0\n  %at = select i1 %pick, ptr %cell, ptr %other\n",
+        );
+        let stored = word(
+            "  %cell = alloca ptr addrspace(1), align 8\n  %ref = alloca ptr, align 8\n  store ptr addrspace(1) %word, ptr %cell, align 8\n  store ptr %cell, ptr %ref, align 8\n  %at = load ptr, ptr %ref, align 8\n",
+        );
+        let pointer_cell = format!(
+            "refused {:?}",
+            Some(Cause::Access(AccessCause::PointerCell))
+        );
+        let raised = vec![Unplaced::ThreadMemory];
+        let shapes = [
+            (
+                "a plain buffer's address",
+                "a4_query_dynamic_level",
+                address,
+                vec![],
+                "compiled",
+            ),
+            (
+                "a forwarded word",
+                "ubh_sampled",
+                forwarded,
+                raised.clone(),
+                "compiled",
+            ),
+            (
+                "a word in a field written twice",
+                "ubh_sampled",
+                twice,
+                raised.clone(),
+                pointer_cell.as_str(),
+            ),
+            (
+                "a word behind a select of allocas",
+                "ubh_sampled",
+                merged,
+                raised,
+                pointer_cell.as_str(),
+            ),
+            (
+                "a word behind a stored address",
+                "ubh_sampled",
+                stored,
+                vec![],
+                "compiled",
+            ),
+        ];
+        let profiles = ["gate-lavapipe", "amd-780m-radv"];
+        let mut seen = Vec::new();
+        let mut want = Vec::new();
+        for (name, entry, module, reasons, outcome) in &shapes {
+            let text = crate::air::entry_text(module, entry).unwrap().into_owned();
+            let reflection = inspect(&text, Stage::Kernel, entry, &[]).unwrap();
+            let traced = layoutless_handles(&text, &reflection)
+                .reasons()
+                .collect::<Vec<_>>();
+            let bitcode = match metal2vulkan_devtools::llvm_assemble_text(module) {
+                Ok(bitcode) => Some(bitcode),
+                Err(metal2vulkan_devtools::AssembleError::Missing(why)) => {
+                    eprintln!("SKIPPED: the translator's half: {why}");
+                    None
+                }
+                Err(error) => panic!("{name}: llvm-as: {error:?}"),
+            };
+            let mut outcomes = Vec::new();
+            let mut wanted = Vec::new();
+            for profile in profiles {
+                let Some(bitcode) = &bitcode else { break };
+                let device = crate::engine::load_device(profile).unwrap();
+                let request = PipelineRequest::Compute {
+                    entry: entry.to_string(),
+                    constants: Default::default(),
+                };
+                let got = match compile_pipeline(&[bitcode.as_slice()], &request, &device, None) {
+                    Ok(_) => "compiled".to_string(),
+                    Err(PipelineCompileError::Product(Error::Unsupported(refusal))) => {
+                        format!("refused {:?}", refusal.cause)
+                    }
+                    Err(other) => format!("failed {other:?}"),
+                };
+                outcomes.push((profile, got));
+                wanted.push((profile, outcome.to_string()));
+            }
+            seen.push((*name, traced, outcomes));
+            want.push((*name, reasons.clone(), wanted));
+        }
+        assert_eq!(seen, want);
+        // No shape the translator refuses goes unraised.
+        for (name, traced, outcomes) in &seen {
+            for (profile, outcome) in outcomes {
+                assert!(
+                    !outcome.starts_with("refused") || traced.contains(&Unplaced::ThreadMemory),
+                    "{name} on {profile}: {outcome}, raised {traced:?}"
+                );
+            }
+        }
+    }
+
     /// A call of a function the module defines is followed into the values its `ret`s hand back.
     /// `ubh_sampled`'s sampler read through an address a helper returns, and the sampler a helper
     /// loads and returns in an aggregate, raise nothing where the helper reads the buffer at a
