@@ -30,6 +30,11 @@
 //!   runtime-library routines Metal's compiler links by symbol (`___metal_*`, `__tensorops_impl_*`):
 //!   that code may read handles the trace does not see.
 //!
+//! The trace reads only the functions the entry may run: the entry, the functions the runtime
+//! starts itself, and what their text names, through globals' initializers (a function table), as
+//! `air::projection` keeps for an entry of a module that declares several. A function nothing the
+//! entry runs names (a visible function a module with one entry also defines) is not read.
+//!
 //! A plain buffer is an entry parameter the reflection binds as a buffer (`ResourceKind::Buffer`)
 //! that owns no argument-buffer field. Handles are the `ptr addrspace(1)` and `ptr addrspace(2)`
 //! operands of the `air.*` texture and sampler operations (callees naming `texture` or
@@ -275,8 +280,16 @@ impl<'a> Text<'a> {
     fn new(source_ll: &'a str, entry: &'a str, plain: BTreeSet<usize>) -> Text<'a> {
         let mut functions = BTreeMap::new();
         let mut stubs = HashSet::new();
+        let mut globals = HashMap::new();
+        let mut started = Vec::new();
         let mut lines = source_ll.lines();
         while let Some(line) = lines.next() {
+            if line.starts_with('@') {
+                if let Some((name, _)) = global_name(line) {
+                    globals.insert(name, line);
+                }
+                continue;
+            }
             if let Some(declare) = line.strip_prefix("declare ") {
                 if declare.contains("\"air.externally_defined\"") {
                     if let Some((name, _)) =
@@ -301,6 +314,12 @@ impl<'a> Text<'a> {
             else {
                 continue;
             };
+            if RUNTIME_STARTED_SECTIONS
+                .iter()
+                .any(|section| define.contains(section))
+            {
+                started.push(name);
+            }
             let params = parenthesized(rest)
                 .map(|(params, _)| {
                     if params.trim().is_empty() {
@@ -328,6 +347,8 @@ impl<'a> Text<'a> {
             }
             functions.insert(name, Function { params, defs, body });
         }
+        let reachable = reachable(entry, &started, &functions, &globals);
+        functions.retain(|name, _| reachable.contains(name));
         let mut sites = HashMap::<&str, Vec<(&str, Vec<&str>)>>::new();
         for (&caller, function) in &functions {
             for &text in &function.body {
@@ -794,6 +815,60 @@ impl<'a> Text<'a> {
     }
 }
 
+/// The sections of the functions the runtime starts itself, before any entry
+/// (`air::projection`'s rule): every entry reaches them.
+const RUNTIME_STARTED_SECTIONS: [&str; 2] = [
+    "section \"air.static_init\"",
+    "section \"air.fc_initializer\"",
+];
+
+/// The static-initializer lists every entry reaches (`air::projection`'s rule).
+const STATIC_INITIALIZERS: [&str; 2] = ["llvm.global_ctors", "llvm.global_dtors"];
+
+/// The functions the module defines that the entry may run: the entry, the functions the runtime
+/// starts itself, and every function their bodies name (`@symbol`: a call's callee, or a function
+/// only its address is taken of), through globals' initializers (a function table) too, as
+/// `air::projection` cuts a module of several entries down to one. A function nothing the entry
+/// runs names cannot load the entry's handles, so the trace reads nothing of it.
+fn reachable<'a>(
+    entry: &'a str,
+    started: &[&'a str],
+    functions: &BTreeMap<&'a str, Function<'a>>,
+    globals: &HashMap<&'a str, &'a str>,
+) -> BTreeSet<&'a str> {
+    let mut reached = BTreeSet::new();
+    let mut seen_globals = HashSet::new();
+    let mut pending: Vec<&'a str> = std::iter::once(entry)
+        .chain(started.iter().copied())
+        .collect();
+    for list in STATIC_INITIALIZERS {
+        if let Some(&line) = globals.get(list) {
+            seen_globals.insert(list);
+            pending.extend(named(line));
+        }
+    }
+    while let Some(name) = pending.pop() {
+        if let Some(function) = functions.get(name) {
+            if reached.insert(name) {
+                for &text in &function.body {
+                    pending.extend(named(text));
+                }
+            }
+        } else if let Some(&line) = globals.get(name) {
+            if seen_globals.insert(name) {
+                pending.extend(named(line.split_once('=').map_or("", |(_, init)| init)));
+            }
+        }
+    }
+    reached
+}
+
+/// Every global symbol `text` names (`@name`), without its `@`.
+fn named(text: &str) -> impl Iterator<Item = &str> {
+    text.match_indices('@')
+        .filter_map(move |(at, _)| global_name(&text[at..]).map(|(name, _)| name))
+}
+
 /// The incoming values of a `phi` whose text after the opcode is `rest`
 /// (`ty [ %a, %bb ], [ %b, %bb2 ]`).
 fn phi_incoming(rest: &str) -> Vec<&str> {
@@ -1149,6 +1224,45 @@ mod tests {
             .into_owned();
         let reflection = inspect(&text, Stage::Kernel, "ubh_sampled", &[]).unwrap();
         assert!(untraced_steps(&text, &reflection).is_empty());
+    }
+
+    /// A function the entry cannot run is not read: `engine/ubt_visible_material`'s kernel names
+    /// nothing of the visible function `ubt_shade` the module also defines, whose handles come
+    /// from its own parameter, so the kernel raises nothing and is no family row. Once the kernel
+    /// takes `ubt_shade`'s address, the function may run with operands no direct call shows, and
+    /// its handles raise as untraced, the trace having given up at a function no direct call
+    /// passes.
+    #[test]
+    fn a_function_the_entry_cannot_run_is_not_read() {
+        let module = std::fs::read_to_string(
+            metal2vulkan_devtools::engine_dir().join("ubt_visible_material.ll"),
+        )
+        .unwrap();
+        let entry = "ubt_visible_material";
+        let reflection = inspect(&module, Stage::Kernel, entry, &[]).unwrap();
+        assert_eq!(
+            layoutless_handles(&module, &reflection),
+            LayoutlessHandles::default()
+        );
+        assert!(untraced_steps(&module, &reflection).is_empty());
+
+        let taken = edited(
+            &module,
+            "  store <4 x float> zeroinitializer, ptr addrspace(1) %0, align 16, !tbaa !33, !alias.scope !34\n",
+            "  store <4 x float> zeroinitializer, ptr addrspace(1) %0, align 16, !tbaa !33, !alias.scope !34\n  store ptr @ubt_shade, ptr addrspace(1) %0, align 8\n",
+        );
+        let reflection = inspect(&taken, Stage::Kernel, entry, &[]).unwrap();
+        let handles = layoutless_handles(&taken, &reflection);
+        assert!(handles.family, "{handles:?}");
+        assert_eq!(
+            handles.reasons().collect::<Vec<_>>(),
+            [Unplaced::Untraced],
+            "address taken"
+        );
+        assert_eq!(
+            untraced_steps(&taken, &reflection),
+            BTreeSet::from(["uncalled_function".to_string()])
+        );
     }
 
     /// The trace reads calls, global names, parenthesized lists and pointer address spaces as
