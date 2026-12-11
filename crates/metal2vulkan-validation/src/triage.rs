@@ -731,6 +731,18 @@ pub fn classify(source: &SourceRow) -> Result<StructuralTriage, String> {
     Ok(classify_inner(&*entry_row(source)?, true))
 }
 
+/// The plain buffers' handles of `source`'s entry ([`entry_row`]), as classification reads them for
+/// [`StructuralTriage::layoutless_buffer_handles`] and the requirement, with the reasons it raises
+/// for: what the focused audit counts. `None` where the entry does not reflect.
+pub fn layoutless_handles(
+    source: &SourceRow,
+) -> Result<Option<crate::executor_contract::layoutless_handles::LayoutlessHandles>, String> {
+    let row = entry_row(source)?;
+    Ok(reflect(&row).map(|(_, reflection)| {
+        crate::executor_contract::layoutless_handles::layoutless_handles(&row.air_ll, &reflection)
+    }))
+}
+
 /// Classify corpus-wide support requirements without deriving the expensive per-call structural
 /// signature. The blocker and tooling results are identical to [`classify`].
 pub fn classify_summary(source: &SourceRow) -> Result<StructuralTriage, String> {

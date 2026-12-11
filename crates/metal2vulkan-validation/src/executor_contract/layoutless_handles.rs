@@ -21,8 +21,8 @@
 //! - a handle loaded through a pointer itself loaded from memory that may come from a plain
 //!   buffer (a buffer nested in the bound one): the case authors no bytes behind a loaded pointer;
 //! - a handle loaded from thread memory (an `alloca`) where the module stores a value read out of
-//!   a plain buffer, or copies such a buffer's bytes (`llvm.memcpy`, `llvm.memmove`): the handle
-//!   may be one the copy holds;
+//!   a plain buffer to thread memory, or copies such a buffer's bytes there (`llvm.memcpy`,
+//!   `llvm.memmove`): the handle may be one the copy holds;
 //! - a handle made from a plain buffer's bytes by anything the trace does not follow (integer
 //!   arithmetic on a loaded resource ID, a call's result, a value past the trace's bound);
 //! - a pointer into a plain buffer passed to a function the module only declares that is neither
@@ -35,7 +35,8 @@
 //! operands of the `air.*` texture and sampler operations (callees naming `texture` or
 //! `sampler`). The trace reads the module's text, as classification does, so classification and
 //! the checker decide from the same input; it errs toward raising, and stops at
-//! [`TRACE_STEPS`] steps per question, after which the value may be anything.
+//! [`TRACE_STEPS`] steps per question, after which the value may be anything. Each raise names
+//! its reason ([`Unplaced`]), which the focused audit counts.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -46,6 +47,54 @@ use crate::requirement::ToolingRequirement;
 /// The most definitions one backward trace visits before its value may be anything.
 const TRACE_STEPS: usize = 4096;
 
+/// Why no case places a handle, or code a plain buffer reaches: the module documentation's list,
+/// each item one reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Unplaced {
+    /// A handle loaded from a plain buffer at an offset that is not a constant.
+    DynamicOffset,
+    /// A handle loaded through a pointer itself loaded from memory a plain buffer may hold.
+    NestedPointer,
+    /// A handle loaded from thread memory a plain buffer's word may be stored or copied to.
+    ThreadMemory,
+    /// A plain buffer handed to a function the module declares and does not define.
+    UndefinedCallee,
+    /// A handle operand whose value is a plain buffer's pointer itself.
+    BufferAsHandle,
+    /// A handle that a value the trace does not follow (a call's result, integer arithmetic on a
+    /// loaded word, a definition past its bound) may carry out of a plain buffer: raised because
+    /// the trace cannot tell, not because it saw the structure.
+    Untraced,
+}
+
+impl Unplaced {
+    /// Every reason, in report order.
+    pub const ALL: [Self; 6] = [
+        Self::DynamicOffset,
+        Self::NestedPointer,
+        Self::ThreadMemory,
+        Self::UndefinedCallee,
+        Self::BufferAsHandle,
+        Self::Untraced,
+    ];
+
+    /// The reason's report name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DynamicOffset => "dynamic_offset",
+            Self::NestedPointer => "nested_pointer",
+            Self::ThreadMemory => "thread_memory",
+            Self::UndefinedCallee => "undefined_callee",
+            Self::BufferAsHandle => "buffer_as_handle",
+            Self::Untraced => "untraced",
+        }
+    }
+
+    fn bit(self) -> u8 {
+        1 << self as u8
+    }
+}
+
 /// What a module's entry does with handles of plain buffers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LayoutlessHandles {
@@ -54,14 +103,30 @@ pub struct LayoutlessHandles {
     /// (a visible-function reference or a table's entry) or a function it only declares. Every
     /// entry that raises the requirement holds it, so the focused audit selects each.
     pub family: bool,
-    /// Some such handle, or some code a plain buffer reaches, is one no case places.
-    pub unplaced: bool,
+    /// The [`Unplaced`] reasons met, one bit each.
+    reasons: u8,
 }
 
 impl LayoutlessHandles {
+    /// Whether some such handle, or some code a plain buffer reaches, is one no case places.
+    pub fn unplaced(self) -> bool {
+        self.reasons != 0
+    }
+
+    /// Why, each reason met once, in [`Unplaced::ALL`]'s order.
+    pub fn reasons(self) -> impl Iterator<Item = Unplaced> {
+        Unplaced::ALL
+            .into_iter()
+            .filter(move |reason| self.reasons & reason.bit() != 0)
+    }
+
+    fn raise(&mut self, reason: Unplaced) {
+        self.reasons |= reason.bit();
+    }
+
     /// [`ToolingRequirement::LayoutlessBufferHandle`] when a handle is not placed.
     pub fn requirement(self) -> Option<ToolingRequirement> {
-        self.unplaced
+        self.unplaced()
             .then_some(ToolingRequirement::LayoutlessBufferHandle)
     }
 }
@@ -238,19 +303,19 @@ impl<'a> Text<'a> {
                     for arg in args.iter().filter(|arg| handle_type(arg)) {
                         let handle = self.handle(func, arg, &mut escapes);
                         answer.family |= handle.family;
-                        answer.unplaced |= handle.unplaced;
+                        answer.reasons |= handle.reasons;
                     }
                 } else if self.unfollowed(callee)
                     && args
                         .iter()
                         .any(|arg| arg.starts_with("ptr") && self.reaches_plain(func, arg))
                 {
-                    answer.unplaced = true;
+                    answer.raise(Unplaced::UndefinedCallee);
                 }
             }
         }
         // A row that raises the requirement is in the family, so the focused audit selects it.
-        answer.family |= answer.unplaced;
+        answer.family |= answer.unplaced();
         answer
     }
 
@@ -267,41 +332,65 @@ impl<'a> Text<'a> {
     }
 
     /// One handle operand `operand` of function `func`: whether it may come out of a plain
-    /// buffer, and whether it is one no case places.
+    /// buffer, and why it is one no case places, where it is.
     fn handle(
         &self,
         func: &'a str,
         operand: &'a str,
         escapes: &mut Option<bool>,
     ) -> LayoutlessHandles {
-        let family = self.reaches_plain(func, operand);
-        let mut unplaced = false;
+        let mut answer = LayoutlessHandles {
+            family: self.reaches_plain(func, operand),
+            reasons: 0,
+        };
         for source in self.sources(func, operand, false) {
-            unplaced |= match source {
-                Source::Load { func, address } => self
-                    .sources(func, address, false)
-                    .into_iter()
-                    .any(|base| match base {
+            let reasons = match source {
+                Source::Load { func, address } => (self.sources(func, address, false).into_iter())
+                    .filter_map(|base| match base {
                         // The bound buffer's own bytes, placed at a constant offset; or another
                         // parameter's memory: an argument buffer's member, which is no plain
                         // buffer's.
-                        Source::Param(index) => {
-                            self.plain.contains(&index) && !self.constant_offset(func, address)
-                        }
-                        Source::Load { func, address } => self.reaches_plain(func, address),
-                        Source::Alloca => self.plain_escapes(escapes),
-                        Source::Call { func, text } => self.call_reaches_plain(func, text),
-                        Source::Constant => false,
-                        Source::Unknown => self.reaches_plain(func, address),
-                    }),
-                Source::Param(index) => self.plain.contains(&index),
-                Source::Alloca => self.plain_escapes(escapes),
-                Source::Call { func, text } => self.call_reaches_plain(func, text),
-                Source::Constant => false,
-                Source::Unknown => family,
+                        Source::Param(index) => (self.plain.contains(&index)
+                            && !self.constant_offset(func, address))
+                        .then_some(Unplaced::DynamicOffset),
+                        Source::Load { func, address } => self
+                            .reaches_plain(func, address)
+                            .then_some(Unplaced::NestedPointer),
+                        Source::Alloca => self
+                            .plain_escapes(escapes)
+                            .then_some(Unplaced::ThreadMemory),
+                        Source::Call { func, text } => self
+                            .call_reaches_plain(func, text)
+                            .then_some(Unplaced::Untraced),
+                        Source::Constant => None,
+                        Source::Unknown => self
+                            .reaches_plain(func, address)
+                            .then_some(Unplaced::Untraced),
+                    })
+                    .collect(),
+                Source::Param(index) => (self.plain.contains(&index))
+                    .then_some(Unplaced::BufferAsHandle)
+                    .into_iter()
+                    .collect(),
+                Source::Alloca => (self.plain_escapes(escapes))
+                    .then_some(Unplaced::ThreadMemory)
+                    .into_iter()
+                    .collect(),
+                Source::Call { func, text } => (self.call_reaches_plain(func, text))
+                    .then_some(Unplaced::Untraced)
+                    .into_iter()
+                    .collect(),
+                Source::Constant => Vec::new(),
+                Source::Unknown => (answer.family)
+                    .then_some(Unplaced::Untraced)
+                    .into_iter()
+                    .collect(),
             };
+            for reason in reasons {
+                answer.raise(reason);
+            }
         }
-        LayoutlessHandles { family, unplaced }
+        answer
     }
 
     /// Whether the address `operand` in function `func` is a constant displacement of what it is
@@ -698,13 +787,14 @@ mod tests {
         module.replacen(from, to, 1)
     }
 
-    /// The forms of the fixture's entries, as `(name, module, entry, family, raises)`: each
+    /// The forms of the fixture's entries, as `(name, module, entry, family, reasons)`: each
     /// placeable form (a handle loaded from the buffer's own bytes at a constant offset, in the
     /// entry, the buffer passed to a visible-function reference, and to a table's entry) raises
     /// nothing; a handle loaded at a dynamic offset (no Metal record covers it), one loaded
     /// through a pointer loaded from the buffer (a nested buffer), and the buffer passed to a
-    /// function the module only declares raise the requirement. Every form is in the family.
-    fn forms() -> Vec<(&'static str, String, &'static str, bool, bool)> {
+    /// function the module only declares raise the requirement, each for its own reason. Every
+    /// form is in the family.
+    fn forms() -> Vec<(&'static str, String, &'static str, bool, Vec<Unplaced>)> {
         let module = fixture();
         let dynamic = edited(
             &module,
@@ -731,38 +821,50 @@ mod tests {
                 module.clone(),
                 "ubh_sampled",
                 true,
-                false,
+                vec![],
             ),
             (
                 "constant offset, written",
                 module.clone(),
                 "ubh_storage",
                 true,
-                false,
+                vec![],
             ),
-            ("dynamic offset", dynamic, "ubh_sampled", true, true),
+            (
+                "dynamic offset",
+                dynamic,
+                "ubh_sampled",
+                true,
+                vec![Unplaced::DynamicOffset],
+            ),
             (
                 "visible reference",
                 module.clone(),
                 "ubh_visible_sampled",
                 true,
-                false,
+                vec![],
             ),
             (
                 "visible reference, written",
                 module.clone(),
                 "ubh_visible_storage",
                 true,
-                false,
+                vec![],
             ),
-            ("table entry", module, "ubh_table_sampled", true, false),
-            ("nested pointer", nested, "ubh_sampled", true, true),
+            ("table entry", module, "ubh_table_sampled", true, vec![]),
+            (
+                "nested pointer",
+                nested,
+                "ubh_sampled",
+                true,
+                vec![Unplaced::NestedPointer],
+            ),
             (
                 "unfollowed call",
                 unfollowed,
                 "ubh_visible_sampled",
                 true,
-                true,
+                vec![Unplaced::UndefinedCallee],
             ),
         ]
     }
@@ -770,11 +872,12 @@ mod tests {
     /// Classification (the census's [`crate::triage::classify`] of the source row) and the
     /// checker ([`crate::executor_contract::checked_requirements`] over the entry's text and its
     /// reflection) raise the requirement on the same inputs, and each form raises it as its
-    /// placement says; the family fact holds where the form reads handles out of a plain buffer
-    /// or hands one to linked code.
+    /// placement says, for the form's reason; the family fact holds where the form reads handles
+    /// out of a plain buffer or hands one to code the module does not show.
     #[test]
     fn classification_and_the_checker_agree_on_each_form() {
-        for (name, module, entry, family, raises) in forms() {
+        for (name, module, entry, family, reasons) in forms() {
+            let raises = !reasons.is_empty();
             let row = SourceRow {
                 air_sha256: "11".repeat(32),
                 stage: Stage::Kernel.metadata_label().into(),
@@ -802,13 +905,16 @@ mod tests {
                 classified.layoutless_buffer_handles, family,
                 "{name}: family"
             );
+            let handles = layoutless_handles(&text, &reflection);
             assert_eq!(
-                layoutless_handles(&text, &reflection),
-                LayoutlessHandles {
-                    family,
-                    unplaced: raises
-                },
+                (handles.family, handles.unplaced()),
+                (family, raises),
                 "{name}"
+            );
+            assert_eq!(
+                handles.reasons().collect::<Vec<_>>(),
+                reasons,
+                "{name}: reasons"
             );
         }
     }
@@ -828,13 +934,10 @@ mod tests {
             .unwrap()
             .into_owned();
         let reflection = inspect(&text, Stage::Kernel, "ubh_sampled", &[]).unwrap();
-        assert_eq!(
-            layoutless_handles(&text, &reflection),
-            LayoutlessHandles {
-                family: true,
-                unplaced: false
-            },
-            "a word stored to device memory"
+        let handles = layoutless_handles(&text, &reflection);
+        assert!(
+            handles.family && !handles.unplaced(),
+            "a word stored to device memory: {handles:?}"
         );
 
         let stored = edited(
@@ -846,12 +949,15 @@ mod tests {
             .unwrap()
             .into_owned();
         let reflection = inspect(&text, Stage::Kernel, "ubh_sampled", &[]).unwrap();
+        let handles = layoutless_handles(&text, &reflection);
+        assert!(
+            handles.family,
+            "a word stored to thread memory: {handles:?}"
+        );
         assert_eq!(
-            layoutless_handles(&text, &reflection),
-            LayoutlessHandles {
-                family: true,
-                unplaced: true
-            }
+            handles.reasons().collect::<Vec<_>>(),
+            [Unplaced::ThreadMemory],
+            "a word stored to thread memory"
         );
 
         let text = crate::air::entry_text(&module, "ubh_sampled")

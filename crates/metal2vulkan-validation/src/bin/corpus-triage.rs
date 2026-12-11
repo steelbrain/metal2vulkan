@@ -3,6 +3,7 @@ use metal2vulkan_validation::budgets::{BudgetAccumulator, BudgetReport};
 use metal2vulkan_validation::census::{run_authoring_capability_census, AuthoringCensusRun};
 use metal2vulkan_validation::cutover::scope::OutOfScope;
 use metal2vulkan_validation::engine::{self, FailureKind, Outcome};
+use metal2vulkan_validation::executor_contract::layoutless_handles::Unplaced;
 use metal2vulkan_validation::index::{
     default_index_path, reconcile_checkout_rows, select_queue, QueueRow, QueueState,
 };
@@ -2163,9 +2164,13 @@ fn audit_layoutless_buffer_handles(
         limit,
     )?;
     let mut requirements = BTreeMap::<String, usize>::new();
+    let mut reasons = BTreeMap::<Unplaced, usize>::new();
     let (mut public_rows, mut private_rows, mut unplaced_rows) = (0usize, 0usize, 0usize);
+    let mut untraced_only = 0usize;
     for_each_indexed_source_analysis(root, index, &hashes, |source| {
         let classified = classify(&source)?;
+        let handles =
+            metal2vulkan_validation::triage::layoutless_handles(&source)?.unwrap_or_default();
         if !classified.layoutless_buffer_handles {
             return Err(format!(
                 "{} is described as reading handles out of a buffer that binds no argument \
@@ -2182,8 +2187,21 @@ fn audit_layoutless_buffer_handles(
         let unplaced = classified
             .tooling_requirements
             .contains(&ToolingRequirement::LayoutlessBufferHandle);
+        if unplaced != handles.unplaced() {
+            return Err(format!(
+                "{}: the requirement and the trace's reasons disagree",
+                source.key()
+            ));
+        }
         if unplaced {
             unplaced_rows += 1;
+        }
+        let row_reasons = handles.reasons().collect::<Vec<_>>();
+        for reason in &row_reasons {
+            *reasons.entry(*reason).or_default() += 1;
+        }
+        if row_reasons == [Unplaced::Untraced] {
+            untraced_only += 1;
         }
         for requirement in &classified.tooling_requirements {
             *requirements.entry(requirement.to_string()).or_default() += 1;
@@ -2194,8 +2212,12 @@ fn audit_layoutless_buffer_handles(
                 .iter()
                 .map(|requirement| requirement.as_str())
                 .collect::<Vec<_>>();
+            let reason_names = row_reasons
+                .iter()
+                .map(|reason| reason.as_str())
+                .collect::<Vec<_>>();
             println!(
-                "layoutless-buffer-handles\t{}\t{}\t{}\t{}\tunplaced={unplaced}\trequirements={}",
+                "layoutless-buffer-handles\t{}\t{}\t{}\t{}\tunplaced={unplaced}\treasons={}\trequirements={}",
                 source.key(),
                 source.stage,
                 source.entry,
@@ -2203,6 +2225,11 @@ fn audit_layoutless_buffer_handles(
                     source.label.as_str()
                 } else {
                     "private"
+                },
+                if reason_names.is_empty() {
+                    "none".into()
+                } else {
+                    reason_names.join(",")
                 },
                 if names.is_empty() {
                     "none".into()
@@ -2214,11 +2241,20 @@ fn audit_layoutless_buffer_handles(
         Ok(())
     })?;
     println!(
-        "layoutless-buffer-handles-summary\tselected={}\tpublic={public_rows}\tprivate={private_rows}\tunplaced={unplaced_rows}\tfirst={}\tlast={}",
+        "layoutless-buffer-handles-summary\tselected={}\tpublic={public_rows}\tprivate={private_rows}\tunplaced={unplaced_rows}\tuntraced_only={untraced_only}\tfirst={}\tlast={}",
         hashes.len(),
         hashes.first().map_or("none", String::as_str),
         hashes.last().map_or("none", String::as_str),
     );
+    // Rows by each reason the trace raised for (a row may have several); `untraced_only` above
+    // counts the rows raised only because the trace could not tell.
+    for reason in Unplaced::ALL {
+        println!(
+            "layoutless-buffer-handles-reason\t{}\t{}",
+            reason.as_str(),
+            reasons.get(&reason).copied().unwrap_or(0)
+        );
+    }
     for (requirement, count) in requirements {
         println!("layoutless-buffer-handles-requirement\t{requirement}\t{count}");
     }
