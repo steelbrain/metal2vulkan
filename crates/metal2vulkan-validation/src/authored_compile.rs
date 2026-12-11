@@ -166,7 +166,10 @@ mod tests;
 ///    stored there is none), and follows a defined callee's result into its returns, so a case
 ///    whose thread struct holds its constant buffers' addresses beside its texture parameters is
 ///    admitted and compiles, where it failed the check.
-pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 16;
+/// 17: a row of a case in the layoutless trace's family that the translator refuses for a cause
+///    the trace exists to predict fails as an under-raise, where it was a refused cell; a case
+///    whose only stop is `layoutless_buffer_handle` records its probe beside that refusal.
+pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 17;
 
 /// The expectation file's name under the corpus root (`validation/corpus`).
 pub const EXPECTATIONS: &str = "authored-compile.tsv";
