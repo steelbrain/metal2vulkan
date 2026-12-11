@@ -1731,6 +1731,7 @@ mod tests {
     ///   follows such a handle out of an aggregate along some routes only);
     /// - the buffer pointer extracted and used as `ubh_sampled`'s sampler, at once or through its
     ///   nested struct: buffer_as_handle, and the translator refuses it (`HandleAsPointer`).
+    ///
     /// No shape the translator refuses goes unraised. `llvm-as` assembles the modules for the
     /// translator; without it that half skips visibly.
     #[test]
