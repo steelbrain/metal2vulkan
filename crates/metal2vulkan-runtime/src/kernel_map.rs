@@ -219,7 +219,7 @@ impl KernelMap {
     /// `VkPipeline`s and shader modules, for as long as the device lives, though every state of
     /// them is gone (a phone's apps that ended).
     pub(crate) fn forget_idle(&self, idle: Duration, counters: &Counters) -> usize {
-        let Some(before) = Instant::now().checked_sub(idle) else {
+        let Some(since) = Instant::now().checked_sub(idle) else {
             return 0;
         };
         // The map's own reference is the only one: no state holds the content.
@@ -227,7 +227,7 @@ impl KernelMap {
             Content::Kernel(compiled) => Arc::strong_count(compiled) == 1,
             Content::Render(compiled) => Arc::strong_count(compiled) == 1,
         };
-        let gone = lock(&self.map).forget_unused_since(before, unheld);
+        let gone = lock(&self.map).forget_unused_since(since, unheld);
         for _ in &gone {
             counters.fall(Gauge::KernelEntries);
         }
@@ -304,10 +304,11 @@ impl<K: Eq + Hash + Clone, V: Clone, S: Copy + Ord> Lru<K, V, S> {
             .collect()
     }
 
-    /// Every value whose last use was stamped before `before` that `forget` takes, forgotten.
-    pub(crate) fn forget_unused_since(&mut self, before: S, forget: impl Fn(&V) -> bool) -> Vec<V> {
+    /// Every value unused since `since`, its last use stamped at or before it, that `forget`
+    /// takes, forgotten.
+    pub(crate) fn forget_unused_since(&mut self, since: S, forget: impl Fn(&V) -> bool) -> Vec<V> {
         let old: Vec<K> = (self.entries.iter())
-            .filter(|(_, (value, _, at))| *at < before && forget(value))
+            .filter(|(_, (value, _, at))| *at <= since && forget(value))
             .map(|(key, _)| key.clone())
             .collect();
         old.iter()
