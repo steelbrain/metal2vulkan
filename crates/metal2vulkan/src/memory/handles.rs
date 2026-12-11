@@ -508,29 +508,34 @@ fn is_null_handle(e: &Entry, mp: &MemoryPlan, v: Value) -> bool {
     }
 }
 
-/// The argument-buffer texture member a heap handle load reads: in each argument buffer the load
-/// may read (one, or one per parameter of a merge of present argument buffers' members), the
-/// argument buffer's parameter and the member's place ([`MemberPlace`]); and the members' heap
-/// array access, which every candidate shares.
+/// What a heap handle load reads: each place it may read ([`LoadKey`]: an argument buffer's member
+/// in each argument buffer the load may read, one, or one per parameter of a merge of present
+/// argument buffers' members, each member of a run; or the bytes at each offset of a plain buffer
+/// it may read), and the members' kind and heap array access, which every candidate shares.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct LoadedMember {
-    places: Vec<MemberPlace>,
-    access: MemberHandle,
+    keys: Vec<LoadKey>,
+    /// The members' handle kind and a texture's heap array access; `None` for a plain buffer's
+    /// bytes, whose metadata states neither, so the operations on the handles the load reads
+    /// state the access (`Working::group`).
+    access: Option<MemberHandle>,
     /// Some member the load may read is declared `write` (`AbiAccess::Write`): Metal needs
     /// `ShaderWrite` usage of its texture, and the texture need not have `ShaderRead`, where
     /// `read_write` needs both (Apple's `MTLTextureUsage.shaderWrite` documentation).
     write_only: bool,
 }
 
-/// Where a load reads in one argument buffer: the argument buffer's parameter, the member's
-/// position (`(layout, index)` in `Entry::structs`, so loads of one member, or of elements of one
-/// member array, compare equal), and the index of the last member the load may read: `member.1`
-/// but for a run of adjacent members of one access (`member_run`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct MemberPlace {
-    param: u32,
-    member: (usize, usize),
-    last: usize,
+/// A place a handle load reads, which every load of the same place shares, so that loads of one
+/// place join one heap group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum LoadKey {
+    /// An argument buffer's member: the argument buffer's parameter and the member's position
+    /// (`(layout, index)` in `Entry::structs`, so loads of one member, or of elements of one member
+    /// array, compare equal).
+    Member(u32, (usize, usize)),
+    /// The 8 bytes at a byte offset of a plain buffer ([`plain_keys`]): its parameter and the
+    /// offset.
+    Bytes(u32, u64),
 }
 
 /// What an argument-buffer handle member holds: a texture, by its heap array access, or a
@@ -551,7 +556,9 @@ enum MemberHandle {
 /// alignment keeps it at the start of (`member_run`, a `select` of two members' addresses), in the
 /// argument buffer an entry parameter binds, in each of those a `select` or `phi` of their members'
 /// addresses merges (every member of one handle kind), or in one nested in an argument buffer
-/// (`within`). A handle loaded from thread or threadgroup memory (a handle cell) is
+/// (`within`). A handle loaded from a plain buffer (a buffer argument that binds no argument
+/// buffer) at constant offsets is the bytes there ([`plain_keys`]), whose access the operations on
+/// it state (`HeapGroups`). A handle loaded from thread or threadgroup memory (a handle cell) is
 /// `Lowering(Access)`; one from a buffer whose member is not known (a pointer loaded from memory
 /// that no nested-argument-buffer member holds, a nested argument buffer's address merged by a
 /// `phi` or `select`, members of two handle kinds, or offsets spanning other members) is not
@@ -562,10 +569,10 @@ pub fn member_access(
     body: &Body,
     ptr: Value,
     align: u64,
-) -> Result<ImageAccess, Error> {
+) -> Result<(), Error> {
     match loaded_member(e, mp, body, ptr, align)?.access {
-        MemberHandle::Texture(access) => Ok(access),
-        MemberHandle::Sampler => Err(refused(Abc::MemberKind)),
+        Some(MemberHandle::Texture(_)) | None => Ok(()),
+        Some(MemberHandle::Sampler) => Err(refused(Abc::MemberKind)),
     }
 }
 
@@ -617,10 +624,17 @@ fn loaded_member(
     if !matches!(space, Some(AddrSpace::Device | AddrSpace::Constant)) {
         return Err(Unsupported::access(AccessCause::HandleUse).into());
     }
+    if let Some(keys) = plain_keys(e, mp, body, ptr)? {
+        return Ok(LoadedMember {
+            keys,
+            access: None,
+            write_only: false,
+        });
+    }
     let candidates = located(e, mp, body, ptr, align, 0)?;
     let mut access = None;
     let mut write_only = false;
-    let mut places = Vec::with_capacity(candidates.len());
+    let mut keys = Vec::with_capacity(candidates.len());
     for at in &candidates {
         // Every candidate's member holds the same kind of handle, and a texture the same access.
         let handle = handle_of(at.mem).ok_or_else(|| refused(Abc::MemberKind))?;
@@ -640,18 +654,136 @@ fn loaded_member(
                 Some(AbiHandle::Texture(AbiAccess::Write))
             )
         });
-        places.push(MemberPlace {
-            param: at.param,
-            member: at.member,
-            last: at.last,
-        });
+        keys.extend(
+            (at.member.1..=at.last).map(|index| LoadKey::Member(at.param, (at.member.0, index))),
+        );
     }
     Ok(LoadedMember {
-        places,
+        keys,
         // `located` answers at least one candidate.
-        access: access.ok_or_else(|| refused(Abc::PointerRoots))?,
+        access: Some(access.ok_or_else(|| refused(Abc::PointerRoots))?),
         write_only,
     })
+}
+
+/// The most byte offsets one handle load may read in a plain buffer ([`plain_offsets`]).
+const PLAIN_OFFSETS: usize = 16;
+
+/// The places a handle load through buffer pointer `ptr` reads in a plain buffer: a buffer
+/// argument that binds no argument buffer (`ParamRole::Buffer`: a `void *` or plain-data buffer the
+/// function reads as a struct of handles), whose layout is the IR's alone. `None` when no root of
+/// `ptr` is such a parameter. Each place is the 8 bytes at one byte offset of the buffer
+/// ([`LoadKey::Bytes`]), so the loads of one offset join one heap group, whose access its
+/// operations state (`Working::group`). The offsets are those `ptr`'s definitions give
+/// ([`plain_offsets`]). A root of another kind beside a plain buffer is `PointerRoots`; an offset
+/// that is not a constant (no Metal record covers a handle read at a run-time offset of such a
+/// buffer), negative, or no multiple of 8, or more than [`PLAIN_OFFSETS`] offsets, is
+/// `MemberOffset`.
+fn plain_keys(
+    e: &Entry,
+    mp: &MemoryPlan,
+    body: &Body,
+    ptr: Value,
+) -> Result<Option<Vec<LoadKey>>, Error> {
+    let Some(Repr::BufPtr { roots, wide }) = mp.repr(ptr) else {
+        return Ok(None);
+    };
+    let plain = |param: u32| {
+        matches!(
+            mp.abi.binding(e, param).map(|b| &b.role),
+            Some(ParamRole::Buffer(_))
+        )
+    };
+    let roots = mp.roots(roots);
+    if !roots
+        .iter()
+        .any(|root| matches!(root, Root::Param(param) if plain(*param)))
+    {
+        return Ok(None);
+    }
+    if wide {
+        return Err(refused(Abc::PointerRoots));
+    }
+    let mut params = Vec::with_capacity(roots.len());
+    for root in roots {
+        match root {
+            Root::Null => {}
+            Root::Param(param) if plain(*param) => params.push(*param),
+            _ => return Err(refused(Abc::PointerRoots)),
+        }
+    }
+    let offsets =
+        plain_offsets(e, &mp.layouts, body, ptr).ok_or_else(|| refused(Abc::MemberOffset))?;
+    Ok(Some(
+        (params.iter())
+            .flat_map(|param| offsets.iter().map(|offset| LoadKey::Bytes(*param, *offset)))
+            .collect(),
+    ))
+}
+
+/// The byte offsets from its buffer argument that address `ptr` may hold: `ptr` is the argument
+/// displaced by `getelementptr`s of constant indices, through pointer casts, `freeze`, `select`s
+/// and `phi`s. `None` for any other definition (a dynamic index among them, a constant address), an
+/// offset that is negative or no multiple of a handle's 8 bytes, more than [`PLAIN_OFFSETS`]
+/// offsets, or past [`NESTED_ADDRESS_STEPS`] definitions.
+fn plain_offsets(
+    e: &Entry,
+    layouts: &crate::air::ir::TypeLayouts,
+    body: &Body,
+    ptr: Value,
+) -> Option<BTreeSet<u64>> {
+    use crate::air::ir::CastOp;
+    let mut offsets = BTreeSet::new();
+    let mut seen: Vec<(Value, i64)> = Vec::new();
+    let mut pending = vec![(ptr, 0i64)];
+    while let Some((at, konst)) = pending.pop() {
+        if seen.contains(&(at, konst)) {
+            continue;
+        }
+        if seen.len() >= NESTED_ADDRESS_STEPS {
+            return None;
+        }
+        seen.push((at, konst));
+        match at {
+            Value::Arg(_) => {
+                let offset = u64::try_from(konst).ok().filter(|o| o.is_multiple_of(8))?;
+                offsets.insert(offset);
+                if offsets.len() > PLAIN_OFFSETS {
+                    return None;
+                }
+            }
+            Value::Inst(id) => match &body.insts.get(id)?.kind {
+                InstKind::Gep {
+                    src_ty,
+                    base,
+                    indices,
+                    ..
+                } => {
+                    let (delta, more) =
+                        super::provenance::gep_displacement(e, layouts, *src_ty, indices).ok()?;
+                    if !more.is_empty() {
+                        return None;
+                    }
+                    pending.push((*base, konst.checked_add(delta?)?));
+                }
+                InstKind::Cast {
+                    op: CastOp::Bitcast | CastOp::AddrSpaceCast,
+                    v,
+                }
+                | InstKind::Freeze(v) => pending.push((*v, konst)),
+                InstKind::Select { t, f, .. } => {
+                    pending.push((*t, konst));
+                    pending.push((*f, konst));
+                }
+                InstKind::Phi { incoming, .. } => {
+                    pending.extend(incoming.iter().map(|(v, _)| (*v, konst)));
+                }
+                _ => return None,
+            },
+            Value::Const(_) => return None,
+        }
+    }
+    (!offsets.is_empty()).then_some(offsets)
 }
 
 /// The argument-buffer member a load through buffer pointer `ptr` with alignment `align` reads:
@@ -971,8 +1103,8 @@ fn member_run(
 }
 
 /// That a sampler handle loaded through buffer pointer `ptr` with alignment `align` reads an
-/// argument buffer's sampler member, known as for [`member_access`]; any other load is refused as
-/// there.
+/// argument buffer's sampler member, or a plain buffer's bytes, known as for [`member_access`]; any
+/// other load is refused as there.
 pub fn sampler_member(
     e: &Entry,
     mp: &MemoryPlan,
@@ -981,8 +1113,8 @@ pub fn sampler_member(
     align: u64,
 ) -> Result<(), Error> {
     match loaded_member(e, mp, body, ptr, align)?.access {
-        MemberHandle::Sampler => Ok(()),
-        MemberHandle::Texture(_) => Err(refused(Abc::MemberKind)),
+        Some(MemberHandle::Sampler) | None => Ok(()),
+        Some(MemberHandle::Texture(_)) => Err(refused(Abc::MemberKind)),
     }
 }
 
@@ -1053,7 +1185,12 @@ fn strided_member<'s>(
 /// elements of one member array) name textures of its one declared type, so a read or write of the
 /// member anywhere in the function types every handle loaded from it (the declared type itself is
 /// only the MSL type name, which never decides anything). Each group has the access of the
-/// argument-buffer members its loads read.
+/// argument-buffer members its loads read. Loads of the bytes at one offset of a plain buffer (a
+/// buffer argument that binds no argument buffer, [`LoadKey::Bytes`]) join one group as loads of
+/// one member do; such a group's access is the one the texture operations on its handles state
+/// (the access-qualifier immediate of each operation that carries one): a storage image where
+/// one states `write` or `read_write`, a sampled one otherwise, and `write` alone where every
+/// stated access is `write`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeapGroups {
     /// The group of each instruction defining a heap texture handle.
@@ -1069,7 +1206,10 @@ impl HeapGroups {
     /// `member_load`) whose member access is not known, a merge
     /// of a heap handle with anything but heap and null handles, an `extractvalue` that no one
     /// `insertvalue` supplies, another instruction defining a heap handle, and a group whose
-    /// members disagree on their access are refused.
+    /// members disagree on their access are refused; so are a group of a plain buffer's handles
+    /// whose operations state both a sampled access (`sample`, `read`) and a written one
+    /// (`write`, `read_write`), `MixedAccess`, and one an operation reaches whose declaration
+    /// states no access (an emitter before AIR 2.0), `NotArgumentBuffer`.
     ///
     /// Metered: one work unit per instruction of the body, per heap handle, per value a handle
     /// merges, and per step of every find of the union-find ([`UnionFind`]); the working tables are
@@ -1119,10 +1259,14 @@ struct Working {
     seed: Vec<Option<ImageAccess>>,
     /// Whether each handle's load reads a member declared `write` alone.
     seed_write_only: Vec<bool>,
+    /// Whether each handle's load reads a plain buffer's bytes ([`LoadKey::Bytes`]).
+    seed_plain: Vec<bool>,
+    /// The accesses the texture operations on each handle state.
+    stated: Vec<Stated>,
     /// The pairs of handles a merge or a load of one member joins.
     links: Vec<(u32, u32)>,
-    /// The first load of each member, which every later load of it joins.
-    first_load: BTreeMap<(u32, (usize, usize)), u32>,
+    /// The first load of each place, which every later load of it joins.
+    first_load: BTreeMap<LoadKey, u32>,
     /// Each group's number, by its representative.
     number: BTreeMap<u32, u32>,
     /// The ledger bytes the tables hold, besides the union-find's.
@@ -1150,7 +1294,33 @@ impl Working {
                 let i = self.uf.push(m)?;
                 push_working(&mut self.seed, None, &mut self.charged, m)?;
                 push_working(&mut self.seed_write_only, false, &mut self.charged, m)?;
+                push_working(&mut self.seed_plain, false, &mut self.charged, m)?;
+                push_working(&mut self.stated, Stated::default(), &mut self.charged, m)?;
                 self.index.insert(id, i);
+            }
+        }
+        // What each texture operation on a heap handle states of its access.
+        for (_, inst) in body.insts.iter() {
+            m.tick(1)?;
+            let InstKind::Call(call) = &inst.kind else {
+                continue;
+            };
+            let crate::air::ir::Callee::Air {
+                op: crate::air::intrinsics::AirIntrinsic::Texture(t),
+                ..
+            } = &call.callee
+            else {
+                continue;
+            };
+            let operand = (t.layout())
+                .index(crate::air::intrinsics::TexRole::Texture)
+                .and_then(|i| call.args.get(i));
+            if let Some(Value::Inst(d)) = operand {
+                if let Some(&me) = self.index.get(d) {
+                    if let Some(s) = self.stated.get_mut(me as usize) {
+                        *s = s.join(Stated::of(t));
+                    }
+                }
             }
         }
         let mut at = self.index.keys().next().copied();
@@ -1168,32 +1338,34 @@ impl Working {
             match (member_load(e, mp, body, inst), &inst.kind) {
                 (Some((ptr, align)), _) => {
                     let member = loaded_member(e, mp, body, ptr, align)?;
-                    let MemberHandle::Texture(access) = member.access else {
-                        return Err(refused(Abc::MemberKind));
-                    };
-                    if let Some(s) = self.seed.get_mut(me as usize) {
-                        *s = Some(access);
+                    match member.access {
+                        Some(MemberHandle::Texture(access)) => {
+                            if let Some(s) = self.seed.get_mut(me as usize) {
+                                *s = Some(access);
+                            }
+                        }
+                        Some(MemberHandle::Sampler) => return Err(refused(Abc::MemberKind)),
+                        // A plain buffer's bytes: the group's operations state the access.
+                        None => {
+                            if let Some(p) = self.seed_plain.get_mut(me as usize) {
+                                *p = true;
+                            }
+                        }
                     }
                     if let Some(w) = self.seed_write_only.get_mut(me as usize) {
                         *w |= member.write_only;
                     }
-                    // Joined with every member it may read (one, or a run of them, in each
-                    // argument buffer it may read).
-                    for place in &member.places {
-                        for index in place.member.1..=place.last {
-                            m.tick(1)?;
-                            let key = (place.param, (place.member.0, index));
-                            match self.first_load.get(&key) {
-                                Some(&o) => {
-                                    push_working(&mut self.links, (me, o), &mut self.charged, m)?
-                                }
-                                None => {
-                                    self.charge(
-                                        map_entry_bytes::<(u32, (usize, usize)), u32>(),
-                                        m,
-                                    )?;
-                                    self.first_load.insert(key, me);
-                                }
+                    // Joined with every place it may read (a member, or a run of them, in each
+                    // argument buffer it may read; or each offset of a plain buffer).
+                    for key in member.keys {
+                        m.tick(1)?;
+                        match self.first_load.get(&key) {
+                            Some(&o) => {
+                                push_working(&mut self.links, (me, o), &mut self.charged, m)?
+                            }
+                            None => {
+                                self.charge(map_entry_bytes::<LoadKey, u32>(), m)?;
+                                self.first_load.insert(key, me);
                             }
                         }
                     }
@@ -1234,6 +1406,9 @@ impl Working {
         // Number the groups densely in the order of their first handle, and join their accesses.
         let mut access: Vec<Option<ImageAccess>> = Vec::new();
         let mut write_only: Vec<bool> = Vec::new();
+        // Each group's plain-buffer loads and the accesses its operations state.
+        let mut plain: Vec<bool> = Vec::new();
+        let mut stated: Vec<Stated> = Vec::new();
         let mut group = BTreeMap::new();
         let mut retained = 0usize;
         let mut at = self.index.iter().next().map(|(k, v)| (*k, *v));
@@ -1253,6 +1428,12 @@ impl Working {
             if g as usize == access.len() {
                 push_working(&mut access, None, &mut retained, m)?;
                 push_working(&mut write_only, false, &mut retained, m)?;
+                push_working(&mut plain, false, &mut self.charged, m)?;
+                push_working(&mut stated, Stated::default(), &mut self.charged, m)?;
+            }
+            if let (Some(p), Some(s)) = (plain.get_mut(g as usize), stated.get_mut(g as usize)) {
+                *p |= self.seed_plain.get(me as usize).copied().unwrap_or(false);
+                *s = s.join(self.stated.get(me as usize).copied().unwrap_or_default());
             }
             if let Some(w) = write_only.get_mut(g as usize) {
                 *w |= self
@@ -1276,6 +1457,23 @@ impl Working {
                 .range((std::ops::Bound::Excluded(id), std::ops::Bound::Unbounded))
                 .next()
                 .map(|(k, v)| (*k, *v));
+        }
+        // A group that loads a plain buffer's bytes takes the access its operations state, which
+        // a member it also loads must share.
+        for (g, slot) in access.iter_mut().enumerate() {
+            m.tick(1)?;
+            if !plain.get(g).copied().unwrap_or(false) {
+                continue;
+            }
+            let s = stated.get(g).copied().unwrap_or_default();
+            let used = s.access()?;
+            match *slot {
+                Some(a) if a != used => return Err(refused(Abc::MixedAccess)),
+                _ => *slot = Some(used),
+            }
+            if let Some(w) = write_only.get_mut(g) {
+                *w |= s.write && !s.read_write && !s.sampled;
+            }
         }
         // A group with no load merges only null handles, which the domain calls static.
         let access = access
@@ -1311,6 +1509,61 @@ impl Working {
             return Ok(());
         }
         Err(refused(Abc::HandleDefinition))
+    }
+}
+
+/// The accesses the texture operations on a heap handle state: the access-qualifier immediate of
+/// each operation that carries one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Stated {
+    /// `sample` or `read`.
+    sampled: bool,
+    /// `write`.
+    write: bool,
+    /// `read_write`.
+    read_write: bool,
+    /// An operation that carries an access whose declaration states none (an emitter before AIR
+    /// 2.0).
+    unstated: bool,
+}
+
+impl Stated {
+    /// What texture operation `t` states.
+    fn of(t: &crate::air::intrinsics::Texture) -> Stated {
+        use crate::air::intrinsics::Access;
+        let mut s = Stated::default();
+        match t.access {
+            Some(Access::Sample | Access::Read) => s.sampled = true,
+            Some(Access::Write) => s.write = true,
+            Some(Access::ReadWrite) => s.read_write = true,
+            None => s.unstated = !t.states_access,
+        }
+        s
+    }
+
+    fn join(self, o: Stated) -> Stated {
+        Stated {
+            sampled: self.sampled || o.sampled,
+            write: self.write || o.write,
+            read_write: self.read_write || o.read_write,
+            unstated: self.unstated || o.unstated,
+        }
+    }
+
+    /// The heap array access of a plain buffer's group whose operations state `self`: a storage
+    /// image where one states `write` or `read_write`, a sampled one otherwise (where an operation
+    /// states `sample` or `read`, or none states an access: a group whose handles are only tested
+    /// for null). Both a sampled and a written access are `MixedAccess`; an access no
+    /// declaration states, `NotArgumentBuffer`.
+    fn access(self) -> Result<ImageAccess, Error> {
+        if self.unstated {
+            return Err(refused(Abc::NotArgumentBuffer));
+        }
+        match (self.sampled, self.write || self.read_write) {
+            (true, true) => Err(refused(Abc::MixedAccess)),
+            (_, true) => Ok(ImageAccess::Storage),
+            (_, false) => Ok(ImageAccess::Sampled),
+        }
     }
 }
 

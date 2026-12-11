@@ -1179,7 +1179,9 @@ pub enum ArgumentBufferCause {
     /// reverse, a member that holds no handle, or a texture member and a sampler member.
     MemberKind,
     /// Textures loaded from argument buffers and merged, or members a merge of members' addresses
-    /// may read, of two accesses: a sampled one and a written or read-write one.
+    /// may read, of two accesses: a sampled one and a written or read-write one; or textures
+    /// loaded from one place of a buffer argument that binds no argument buffer whose operations
+    /// state both.
     MixedAccess,
     /// A texture loaded from an argument buffer and then made or merged by an instruction the
     /// heap groups do not follow: an integer that is no member's resource ID made a texture, or
@@ -1190,15 +1192,19 @@ pub enum ArgumentBufferCause {
     MemoryLoadForm,
     /// The offsets a handle load may read name no one member: unknown, negative, outside every
     /// member, across members that are no run of single handles of one kind and access, or a
-    /// dynamic index over no array that holds the member.
+    /// dynamic index over no array that holds the member; or, in a buffer argument that binds no
+    /// argument buffer, an offset that is not a constant (no Metal record covers a handle read at
+    /// a run-time offset of such a buffer), negative or no multiple of 8, or more than 16 of them.
     MemberOffset,
     /// The pointer a handle is loaded through is no buffer pointer whose roots are entry
     /// parameters' argument buffers: it has a root of another kind (a pointer loaded from memory
     /// merged with an argument buffer's address), or it is a wide pointer.
     PointerRoots,
-    /// The pointer a handle is loaded through points into a buffer argument that binds no
-    /// argument buffer (a buffer of no layout read as a struct of handles), or into what an
-    /// argument-buffer member that is no nested argument buffer points at.
+    /// The pointer a handle is loaded through points into what an argument-buffer member that is
+    /// no nested argument buffer, or a buffer argument that binds no argument buffer, points at (a
+    /// pointer loaded from memory); or a handle loaded from a buffer argument that binds no
+    /// argument buffer reaches an operation whose declaration states no access (an emitter before
+    /// AIR 2.0), so no access of its heap array is known.
     NotArgumentBuffer,
     /// The argument buffer a handle is loaded from has no layout (no `air.struct_type_info`).
     NoLayout,

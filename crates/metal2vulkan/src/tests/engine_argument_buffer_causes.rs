@@ -5,17 +5,18 @@
 //! it, each compiled for moltenvk-m3 (for the device's lack, moltenvk-m3's device without one
 //! storage feature at a time):
 //!
-//! - owned fixtures: `engine/gmm_gated_members_merged`'s `gmm_textures` with `has_scene` true (a
-//!   bound texture merged with an argument buffer's texture), and
-//!   `engine/ubt_untyped_buffer_texture`'s `ubt_cast` (a buffer of no layout read as a struct of
-//!   handles);
+//! - the owned fixture `engine/gmm_gated_members_merged`'s `gmm_textures` with `has_scene` true (a
+//!   bound texture merged with an argument buffer's texture);
 //! - kernels of our own in LLVM text below, over the argument buffer `R` of a sampled texture
 //!   `t`, a written texture `w`, a sampler `s` and a read cube `c` (and, merged with it, `Q` of a
 //!   sampler or `D` of plain data at the same offset), one kernel per structure (two for
 //!   `MemberKind`: a sampler member and a plain-data member); the heap write of `w` meets the
 //!   device's lack.
 //!
-//! Each outcome is printed before any is judged, so one run names every cause.
+//! Each outcome is printed before any is judged, so one run names every cause. A buffer of no
+//! layout read as a struct of handles at a constant offset, `engine/ubt_untyped_buffer_texture`'s
+//! `ubt_cast`, compiles (`memory::handles::plain_keys`); a pointer loaded from such a buffer is
+//! still `NotArgumentBuffer` (`k_not_argument_buffer`).
 //!
 //! `llvm-as` assembles the inputs; without it the test skips visibly. No GPU is used.
 
@@ -308,11 +309,6 @@ fn each_argument_buffer_refusal_names_its_cause() {
     let mut outcomes: Vec<(&str, &str, Result<(), Error>)> = vec![
         ("StaticAndHeap", "gmm_textures", gmm_textures),
         (
-            "NotArgumentBuffer",
-            "ubt_cast",
-            compile(&ubt, "ubt_cast", &m3).map(|_| ()),
-        ),
-        (
             "NoLayout",
             "k_no_layout",
             compile(&no_layout, "k_no_layout", &m3).map(|_| ()),
@@ -332,6 +328,9 @@ fn each_argument_buffer_refusal_names_its_cause() {
         ("HeapCube", "k_heap_cube"),
     ] {
         outcomes.push((cause, entry, compile(&text, entry, &m3).map(|_| ())));
+    }
+    if let Err(e) = compile(&ubt, "ubt_cast", &m3) {
+        panic!("ubt_cast, a buffer of no layout read at a constant offset, is refused: {e}");
     }
     let mut failed = Vec::new();
     for (cause, entry, outcome) in &outcomes {

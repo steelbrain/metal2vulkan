@@ -1139,9 +1139,7 @@ fn lookup(
 ) -> Result<IdLoad, Error> {
     let bytes = align.map_or(1, |a| a.bytes());
     match table {
-        Table::Handles => {
-            handles::member_access(cx.entry, cx.memory, cx.body, ptr, bytes).map(|_| ())?
-        }
+        Table::Handles => handles::member_access(cx.entry, cx.memory, cx.body, ptr, bytes)?,
         Table::Samplers => handles::sampler_member(cx.entry, cx.memory, cx.body, ptr, bytes)?,
     }
     let leaf = Leaf {
