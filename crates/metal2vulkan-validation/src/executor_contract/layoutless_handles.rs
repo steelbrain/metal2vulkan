@@ -1619,6 +1619,148 @@ mod tests {
         }
     }
 
+    /// A handle read out of an aggregate, against what the translator lowers. A defined helper
+    /// packs a handle, a plain buffer's own pointer and a float it multiplies into one struct, and
+    /// returns it; the entry extracts a member:
+    /// - `a4_query_dynamic_level`'s texture parameter, extracted and queried: read member by
+    ///   member, nothing raised, compiled (the translator follows a parameter's handle out of an
+    ///   aggregate). Read whole, the extraction took in the buffer pointer and the multiply, and
+    ///   raised buffer_as_handle and untraced (`opcode:fmul`);
+    /// - `ubh_sampled`'s texture handle read out of the plain buffer, extracted: a member may hold
+    ///   a value read out of a plain buffer, so the aggregate is read whole, raising buffer_as_handle
+    ///   and untraced, and the translator refuses it (`ArgumentBufferCause::HandleDefinition`: it
+    ///   follows such a handle out of an aggregate along some routes only);
+    /// - the buffer pointer extracted and used as `ubh_sampled`'s sampler, at once or through its
+    ///   nested struct: buffer_as_handle, and the translator refuses it (`HandleAsPointer`).
+    /// No shape the translator refuses goes unraised. `llvm-as` assembles the modules for the
+    /// translator; without it that half skips visibly.
+    #[test]
+    fn an_aggregate_s_member_is_traced_alone() {
+        use crate::acceptance::{compile_pipeline, PipelineCompileError, PipelineRequest};
+        use metal2vulkan::error::Error;
+
+        const PACK: &str = "{ ptr addrspace(1), { ptr addrspace(2) }, float }";
+        let helper = format!("target triple = \"air64_v28-apple-macosx26.0.0\"\n\ndefine internal {PACK} @pack(ptr addrspace(1) %t, ptr addrspace(2) %b, float %f) {{\n  %scaled = fmul float %f, 2.000000e+00\n  %a0 = insertvalue {PACK} undef, ptr addrspace(1) %t, 0\n  %a1 = insertvalue {PACK} %a0, ptr addrspace(2) %b, 1, 0\n  %a2 = insertvalue {PACK} %a1, float %scaled, 2\n  ret {PACK} %a2\n}}\n");
+        let triple = "target triple = \"air64_v28-apple-macosx26.0.0\"\n";
+        let parameter = {
+            let module = edited(&engine_fixture("a4_query_dynamic_level"), triple, &helper);
+            let module = edited(
+                &module,
+                "  %4 = load i32, ptr addrspace(2) %1, align 4,",
+                &format!("  %pack = call {PACK} @pack(ptr addrspace(1) %0, ptr addrspace(2) %1, float 1.000000e+00)\n  %tex = extractvalue {PACK} %pack, 0\n  %4 = load i32, ptr addrspace(2) %1, align 4,"),
+            );
+            assert_eq!(module.matches("readonly captures(none) %0").count(), 3);
+            module.replace("readonly captures(none) %0", "readonly captures(none) %tex")
+        };
+        let module = edited(&fixture(), triple, &helper);
+        let pack = format!("  %word = load ptr addrspace(1), ptr addrspace(2) %0, align 8\n  %pack = call {PACK} @pack(ptr addrspace(1) %word, ptr addrspace(2) %0, float 1.000000e+00)\n");
+        let texture = edited(
+            &module,
+            "  %7 = load ptr addrspace(1), ptr addrspace(2) %6, align 8, !tbaa !40, !alias.scope !35, !noalias !38\n",
+            &format!("{pack}  %7 = extractvalue {PACK} %pack, 0\n"),
+        );
+        let sampler_line = "  %5 = load ptr addrspace(2), ptr addrspace(2) %4, align 8, !tbaa.struct !30, !alias.scope !35, !noalias !38\n";
+        let sampler = edited(
+            &module,
+            sampler_line,
+            &format!("{pack}  %5 = extractvalue {PACK} %pack, 1, 0\n"),
+        );
+        let nested = edited(
+            &module,
+            sampler_line,
+            &format!("{pack}  %inner = extractvalue {PACK} %pack, 1\n  %5 = extractvalue {{ ptr addrspace(2) }} %inner, 0\n"),
+        );
+        let handle_definition =
+            "refused ArgumentBufferTextures Some(ArgumentBuffer(HandleDefinition))";
+        let handle_as_pointer = "refused HandleAsPointer None";
+        let buffer = vec![Unplaced::BufferAsHandle];
+        let fmul = BTreeSet::from(["opcode:fmul".to_string()]);
+        let shapes = [
+            (
+                "a parameter's handle",
+                "a4_query_dynamic_level",
+                parameter,
+                vec![],
+                BTreeSet::new(),
+                "compiled",
+            ),
+            (
+                "a handle read out of the plain buffer",
+                "ubh_sampled",
+                texture,
+                vec![Unplaced::BufferAsHandle, Unplaced::Untraced],
+                fmul,
+                handle_definition,
+            ),
+            (
+                "the buffer pointer as the sampler",
+                "ubh_sampled",
+                sampler,
+                buffer.clone(),
+                BTreeSet::new(),
+                handle_as_pointer,
+            ),
+            (
+                "the buffer pointer through its struct",
+                "ubh_sampled",
+                nested,
+                buffer,
+                BTreeSet::new(),
+                handle_as_pointer,
+            ),
+        ];
+        let profiles = ["gate-lavapipe", "amd-780m-radv"];
+        let mut seen = Vec::new();
+        let mut want = Vec::new();
+        for (name, entry, module, reasons, steps, outcome) in &shapes {
+            let text = crate::air::entry_text(module, entry).unwrap().into_owned();
+            let reflection = inspect(&text, Stage::Kernel, entry, &[]).unwrap();
+            let traced = layoutless_handles(&text, &reflection)
+                .reasons()
+                .collect::<Vec<_>>();
+            let gave_up = untraced_steps(&text, &reflection);
+            let bitcode = match metal2vulkan_devtools::llvm_assemble_text(module) {
+                Ok(bitcode) => Some(bitcode),
+                Err(metal2vulkan_devtools::AssembleError::Missing(why)) => {
+                    eprintln!("SKIPPED: the translator's half: {why}");
+                    None
+                }
+                Err(error) => panic!("{name}: llvm-as: {error:?}"),
+            };
+            let mut outcomes = Vec::new();
+            let mut wanted = Vec::new();
+            for profile in profiles {
+                let Some(bitcode) = &bitcode else { break };
+                let device = crate::engine::load_device(profile).unwrap();
+                let request = PipelineRequest::Compute {
+                    entry: entry.to_string(),
+                    constants: Default::default(),
+                };
+                let got = match compile_pipeline(&[bitcode.as_slice()], &request, &device, None) {
+                    Ok(_) => "compiled".to_string(),
+                    Err(PipelineCompileError::Product(Error::Unsupported(refusal))) => {
+                        format!("refused {:?} {:?}", refusal.feature, refusal.cause)
+                    }
+                    Err(other) => format!("failed {other:?}"),
+                };
+                outcomes.push((profile, got));
+                wanted.push((profile, outcome.to_string()));
+            }
+            seen.push((*name, traced, gave_up, outcomes));
+            want.push((*name, reasons.clone(), steps.clone(), wanted));
+        }
+        assert_eq!(seen, want);
+        // No shape the translator refuses goes unraised.
+        for (name, traced, _, outcomes) in &seen {
+            for (profile, outcome) in outcomes {
+                assert!(
+                    !outcome.starts_with("refused") || !traced.is_empty(),
+                    "{name} on {profile}: {outcome}, raised {traced:?}"
+                );
+            }
+        }
+    }
+
     /// A call of a function the module defines is followed into the values its `ret`s hand back.
     /// `ubh_sampled`'s sampler read through an address a helper returns, and the sampler a helper
     /// loads and returns in an aggregate, raise nothing where the helper reads the buffer at a
