@@ -106,7 +106,8 @@ pub struct StructuralTriage {
     pub ulong_texture: bool,
     /// Some texture or sampler operation of the entry's module reads its handle out of a buffer
     /// that binds no argument buffer: a `void *` or plain-data buffer argument read as a struct of
-    /// handles, at its own bytes or through a pointer loaded from them
+    /// handles, at its own bytes or through a pointer loaded from them, or handed to code this
+    /// module does not show
     /// ([`crate::executor_contract::layoutless_handles::LayoutlessHandles::family`]). Descriptive,
     /// like `ulong_texture`: both executors place a handle at the bound buffer's own bytes, the
     /// requirement names what no case places, and the focused audit selects the family by this

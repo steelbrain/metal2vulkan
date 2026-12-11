@@ -50,8 +50,9 @@ const TRACE_STEPS: usize = 4096;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LayoutlessHandles {
     /// Some texture or sampler operation's handle may come out of a plain buffer's memory, or a
-    /// plain buffer is handed to a linked function (a visible-function reference or a table's
-    /// entry), whose handles this module does not show.
+    /// plain buffer is handed to code whose handles this module does not show: a linked function
+    /// (a visible-function reference or a table's entry) or a function it only declares. Every
+    /// entry that raises the requirement holds it, so the focused audit selects each.
     pub family: bool,
     /// Some such handle, or some code a plain buffer reaches, is one no case places.
     pub unplaced: bool,
@@ -244,6 +245,7 @@ impl<'a> Text<'a> {
                         .iter()
                         .any(|arg| arg.starts_with("ptr") && self.reaches_plain(func, arg))
                 {
+                    answer.family = true;
                     answer.unplaced = true;
                 }
             }
@@ -688,7 +690,7 @@ mod tests {
     /// entry, the buffer passed to a visible-function reference, and to a table's entry) raises
     /// nothing; a handle loaded at a dynamic offset (no Metal record covers it), one loaded
     /// through a pointer loaded from the buffer (a nested buffer), and the buffer passed to a
-    /// function the module only declares raise the requirement.
+    /// function the module only declares raise the requirement. Every form is in the family.
     fn forms() -> Vec<(&'static str, String, &'static str, bool, bool)> {
         let module = fixture();
         let dynamic = edited(
@@ -746,7 +748,7 @@ mod tests {
                 "unfollowed call",
                 unfollowed,
                 "ubh_visible_sampled",
-                false,
+                true,
                 true,
             ),
         ]
