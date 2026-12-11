@@ -2970,8 +2970,12 @@ category, and says what makes an operation carry the note and what may differ. E
   it, each run reading the pixel's whole coverage as `[[sample_mask]]`, so its writes repeat as
   often as the device's runs, and whatever it derives from its own writes across runs follows the
   device's count too, its stored colours and `[[sample_mask]]` output included, not only memory.
-  Apple's GPUs were measured to run it once per covered sample;
-  documented Metal names no count (MSL section 5.5 makes a function run per sample only for a
+  An Apple M3 Max was measured to run such a function once per covered sample: `a2c_report` at
+  four samples (the conformance case `a2c-off-4-alpha-50`), which writes memory and reads
+  `[[sample_mask]]` with none of section 5.5's attributes, and `multisample_counter` at two and
+  four samples, which also declares a sample-qualified varying it never reads; no measured function
+  writes memory without reading `[[sample_mask]]` or declaring such a varying. Documented Metal
+  names no count (MSL section 5.5 makes a function run per sample only for a
   sample-qualified input, `[[sample_id]]` or `[[color(m)]]`). Vulkan runs a fragment shader
   without sample shading at least once per pixel and more where the device chooses (vkspec 35.5).
 - `metal2vulkan-degrade-device-occlusion-count` (precision). `PrecisionNote::DeviceOcclusionCount`:
@@ -3037,9 +3041,10 @@ named states the rule in full.
   (`RenderCommandEncoder::set_triangle_fill_mode`), the answer that needs no device feature and no
   pipeline of its own. A form that draws the vertices as points waits for a guest's report that the
   points answer matters.
-- **A memory-writing fragment function runs as many times as the device runs it.** Metal's GPUs
-  were measured to run a memory-writing fragment once per covered sample; documented Metal names
-  no count; here the count is the device's, for its memory writes and for anything it derives from
+- **A memory-writing fragment function runs as many times as the device runs it.** An Apple M3
+  Max was measured to run a memory-writing fragment once per covered sample (`a2c_report`, which
+  reads `[[sample_mask]]`, and `multisample_counter`, which declares a sample-qualified varying it
+  never reads; no measured one has neither); documented Metal names no count; here the count is the device's, for its memory writes and for anything it derives from
   them across runs, stored colours and sample mask included. The pipeline's fragment stage records
   `PrecisionNote::DeviceFragmentRuns` (section 9). The conformance case `a2c-off-4-alpha-50` records
   four runs of a fully covered pixel at four samples on an Apple M3 Max, and compares the runs word

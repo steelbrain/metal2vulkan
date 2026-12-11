@@ -1922,8 +1922,12 @@ pub enum PrecisionNote {
     /// run reading the pixel's whole coverage as `[[sample_mask]]` (a function that loops over its
     /// covered samples, `CoverageLoop::Looped`, runs its loop in each). Documented Metal names no
     /// run count for it: MSL's section 5.5 names only sample-qualified inputs, `[[sample_id]]` and
-    /// `[[color(m)]]` as making a function run per sample. Apple's GPUs were measured to run such a
-    /// function once per covered sample (an M3 Max and an M4). Vulkan runs a fragment shader
+    /// `[[color(m)]]` as making a function run per sample. An Apple M3 Max was measured to run such
+    /// a function once per covered sample: `a2c_report` at four samples (the conformance case
+    /// `a2c-off-4-alpha-50`), which writes memory and reads `[[sample_mask]]` with none of section
+    /// 5.5's attributes, and `multisample_counter` at two and four samples, which also declares a
+    /// sample-qualified varying it never reads; no measured function writes memory without reading
+    /// `[[sample_mask]]` or declaring such a varying. Vulkan runs a fragment shader
     /// without sample shading at least once per pixel, and more where the device chooses ("Multiple
     /// fragment shader invocations may be executed for the same fragment for any number of
     /// implementation-dependent reasons", vkspec 35.5). So its writes repeat as often as the

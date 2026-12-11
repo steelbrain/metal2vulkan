@@ -3,7 +3,8 @@
 //! `engine/coverage_outputs`:
 //!
 //! - `rt6_mark_coverage` reads `[[sample_mask]]` and writes memory without a sample index or a
-//!   sample-qualified varying. Apple's GPUs were measured to run it once per covered sample, and
+//!   sample-qualified varying. An Apple M3 Max was measured to run such a function once per
+//!   covered sample, and
 //!   documented Metal names no count, so it runs as the device runs it
 //!   (`PrecisionNote::DeviceFragmentRuns`): compiled as written, with no loop, no `SampleId` and no
 //!   `SampleRateShading`, reading `SampleMask`. Its interface needs no loop

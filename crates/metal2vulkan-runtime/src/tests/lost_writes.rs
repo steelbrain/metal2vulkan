@@ -23,7 +23,7 @@
 //!   gaps of pipeline states), and the argument buffer's form joins the test once they do.
 //! - A memory-writing fragment at 4 samples: `lw_count` reads `[[sample_mask]]`, adds 1 to its
 //!   pixel's run count and ORs the mask into its pixel's word, drawn by `lw_half` over the
-//!   target's lower-left half. Apple's GPUs were measured to run such a function once per covered
+//!   target's lower-left half. An Apple M3 Max was measured to run such a function once per covered
 //!   sample, each run reading the pixel's whole coverage; documented Metal names no count, and the
 //!   runtime runs it as the device does (`PrecisionNote::DeviceFragmentRuns`). The test holds the
 //!   device to what Vulkan promises: every pixel the triangle covers ran at least once and no
