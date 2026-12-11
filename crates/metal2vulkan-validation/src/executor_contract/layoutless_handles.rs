@@ -21,8 +21,9 @@
 //! - a handle loaded through a pointer itself loaded from memory that may come from a plain
 //!   buffer (a buffer nested in the bound one): the case authors no bytes behind a loaded pointer;
 //! - a handle loaded from thread memory (an `alloca`) where the module stores a value read out of
-//!   a plain buffer to thread memory, or copies such a buffer's bytes there (`llvm.memcpy`,
-//!   `llvm.memmove`): the handle may be one the copy holds;
+//!   a plain buffer to that alloca, or copies such a buffer's bytes there (`llvm.memcpy`,
+//!   `llvm.memmove`), or writes either through an address the trace does not tie to one alloca
+//!   while that alloca's address leaves its sight: the handle may be one the copy holds;
 //! - a handle made from a plain buffer's bytes by anything the trace does not follow (integer
 //!   arithmetic on a loaded resource ID, a call's result, a value past the trace's bound);
 //! - a pointer into a plain buffer passed to a function the module only declares that is neither
@@ -63,7 +64,7 @@ pub enum Unplaced {
     DynamicOffset,
     /// A handle loaded through a pointer itself loaded from memory a plain buffer may hold.
     NestedPointer,
-    /// A handle loaded from thread memory a plain buffer's word may be stored or copied to.
+    /// A handle loaded from an alloca a plain buffer's word may be stored or copied to.
     ThreadMemory,
     /// A plain buffer handed to a function the module declares and does not define.
     UndefinedCallee,
@@ -241,14 +242,36 @@ enum Source<'a> {
     Param(usize),
     /// A load in function `func` through the address operand `address` (its text).
     Load { func: &'a str, address: &'a str },
-    /// Thread memory.
-    Alloca,
+    /// Thread memory: the `alloca` in function `func` whose result is `name`.
+    Alloca { func: &'a str, name: &'a str },
     /// A call's result in function `func`: the call's text.
     Call { func: &'a str, text: &'a str },
     /// A constant, a global, `null`: nothing a buffer holds.
     Constant,
     /// Anything: a value the trace does not follow, or past its bound.
     Unknown,
+}
+
+/// Where a module writes a plain buffer's words or bytes to thread memory
+/// ([`Text::thread_writes`]).
+#[derive(Default)]
+struct ThreadWrites<'a> {
+    /// The allocas (function, result name) such a write's address comes from.
+    written: HashSet<(&'a str, &'a str)>,
+    /// Whether some such write's address may come from something other than an alloca the trace
+    /// sees: a loaded pointer, a call's result, a value it does not follow.
+    untied: bool,
+    /// The allocas whose address leaves the trace's sight, so an untied write may reach them.
+    escaped: HashSet<(&'a str, &'a str)>,
+}
+
+impl<'a> ThreadWrites<'a> {
+    /// Whether the alloca `name` in function `func` may hold a value read out of a plain buffer:
+    /// such a value is written to it, or written through an address that may point into it.
+    fn hold_plain(&self, func: &'a str, name: &'a str) -> bool {
+        self.written.contains(&(func, name))
+            || (self.untied && self.escaped.contains(&(func, name)))
+    }
 }
 
 /// One function the module defines.
@@ -426,7 +449,7 @@ impl<'a> Text<'a> {
     /// buffer to code the trace does not follow.
     fn decide(&self) -> LayoutlessHandles {
         let mut answer = LayoutlessHandles::default();
-        let mut escapes = None;
+        let mut writes = None;
         for (&func, function) in &self.functions {
             for &text in &function.body {
                 let Some((callee, args)) = call(text) else {
@@ -445,7 +468,7 @@ impl<'a> Text<'a> {
                     forwards(&mut answer);
                 } else if handle_operation(callee) {
                     for arg in args.iter().filter(|arg| handle_type(arg)) {
-                        let handle = self.handle(func, arg, &mut escapes);
+                        let handle = self.handle(func, arg, &mut writes);
                         answer.family |= handle.family;
                         answer.reasons |= handle.reasons;
                     }
@@ -481,7 +504,7 @@ impl<'a> Text<'a> {
         &self,
         func: &'a str,
         operand: &'a str,
-        escapes: &mut Option<bool>,
+        writes: &mut Option<ThreadWrites<'a>>,
     ) -> LayoutlessHandles {
         let mut answer = LayoutlessHandles {
             family: self.reaches_plain(func, operand),
@@ -509,8 +532,8 @@ impl<'a> Text<'a> {
                                     answer.raise(Unplaced::NestedPointer);
                                 }
                             }
-                            Source::Alloca => {
-                                if self.plain_escapes(escapes) {
+                            Source::Alloca { func, name } => {
+                                if self.thread_writes(writes).hold_plain(func, name) {
                                     answer.raise(Unplaced::ThreadMemory);
                                 }
                             }
@@ -535,8 +558,8 @@ impl<'a> Text<'a> {
                         answer.raise(Unplaced::BufferAsHandle);
                     }
                 }
-                Source::Alloca => {
-                    if self.plain_escapes(escapes) {
+                Source::Alloca { func, name } => {
+                    if self.thread_writes(writes).hold_plain(func, name) {
                         answer.raise(Unplaced::ThreadMemory);
                     }
                 }
@@ -643,44 +666,88 @@ impl<'a> Text<'a> {
             })
     }
 
-    /// Whether some value read out of a plain buffer is stored to thread memory as a pointer or a
-    /// 64-bit word, or some plain buffer's bytes are copied there (`llvm.memcpy`, `llvm.memmove`):
-    /// thread memory may then hold one of its handles. Thread memory is address space 0, the one
-    /// an `alloca` gives; a store or copy into a buffer's memory puts nothing a load from thread
-    /// memory reads. Computed once per module.
-    fn plain_escapes(&self, escapes: &mut Option<bool>) -> bool {
-        if let Some(known) = *escapes {
-            return known;
-        }
-        let mut found = false;
-        'functions: for (&func, function) in &self.functions {
-            for &text in &function.body {
-                if let Some(stored) = text.strip_prefix("store ") {
-                    let operands = split_top_level(stored);
-                    let value = operands.first().copied().unwrap_or("");
-                    let to = operands.get(1).copied().unwrap_or("");
-                    let word = value.starts_with("ptr") || value.starts_with("i64 ");
-                    if word && thread_pointer(to) && self.reaches_plain(func, value) {
-                        found = true;
-                        break 'functions;
-                    }
-                } else if let Some((Callee::Global(callee), args)) = call(text) {
-                    let copy =
-                        callee.starts_with("llvm.memcpy") || callee.starts_with("llvm.memmove");
-                    if copy
-                        && args.first().is_some_and(|to| thread_pointer(to))
-                        && args
-                            .get(1)
-                            .is_some_and(|source| self.reaches_plain(func, source))
-                    {
-                        found = true;
-                        break 'functions;
+    /// Where the module writes a plain buffer's words or bytes to thread memory, and which
+    /// allocas' addresses leave the trace's sight ([`ThreadWrites`]), computed once per module.
+    /// A write is a store of a pointer or 64-bit word read out of a plain buffer, or a copy of a
+    /// plain buffer's bytes (`llvm.memcpy`, `llvm.memmove`), to thread memory (address space 0,
+    /// the one an `alloca` gives); a store or copy into a buffer's memory puts nothing a load from
+    /// thread memory reads. An alloca's address leaves the trace's sight where it is stored as a
+    /// value, turned into an integer, handed to a function the module does not define (other than
+    /// an `air.*` or `llvm.*` intrinsic) or through an indirect call, or returned.
+    fn thread_writes<'w>(&self, writes: &'w mut Option<ThreadWrites<'a>>) -> &'w ThreadWrites<'a> {
+        writes.get_or_insert_with(|| {
+            let mut out = ThreadWrites::default();
+            for (&func, function) in &self.functions {
+                for &text in &function.body {
+                    let (opcode, rest) = text.split_once(' ').unwrap_or((text, ""));
+                    if opcode == "store" {
+                        let operands = split_top_level(rest);
+                        let value = operands.first().copied().unwrap_or("");
+                        let to = operands.get(1).copied().unwrap_or("");
+                        if value.starts_with("ptr") {
+                            self.escape(func, value, &mut out);
+                        }
+                        let word = value.starts_with("ptr") || value.starts_with("i64 ");
+                        if word && thread_pointer(to) && self.reaches_plain(func, value) {
+                            self.written(func, to, &mut out);
+                        }
+                    } else if opcode == "ptrtoint" {
+                        self.escape(func, rest.split(" to ").next().unwrap_or(rest), &mut out);
+                    } else if opcode == "ret" && rest.starts_with("ptr") {
+                        self.escape(func, rest, &mut out);
+                    } else if let Some((callee, args)) = call(text) {
+                        let followed = match callee {
+                            Callee::Global(callee) => {
+                                let copy = callee.starts_with("llvm.memcpy")
+                                    || callee.starts_with("llvm.memmove");
+                                if copy
+                                    && args.first().is_some_and(|to| thread_pointer(to))
+                                    && args
+                                        .get(1)
+                                        .is_some_and(|source| self.reaches_plain(func, source))
+                                {
+                                    self.written(func, args[0], &mut out);
+                                }
+                                self.functions.contains_key(callee)
+                                    || callee.starts_with("air.")
+                                    || callee.starts_with("llvm.")
+                            }
+                            Callee::Local => false,
+                        };
+                        if !followed {
+                            for arg in args.iter().filter(|arg| arg.starts_with("ptr")) {
+                                self.escape(func, arg, &mut out);
+                            }
+                        }
                     }
                 }
             }
+            out
+        })
+    }
+
+    /// Records a write of a plain buffer's word or bytes through the address `to` in function
+    /// `func`: at each alloca the address comes from, and as untied where it may come from
+    /// anything else (a loaded pointer, a call's result, a value the trace does not follow).
+    fn written(&self, func: &'a str, to: &'a str, out: &mut ThreadWrites<'a>) {
+        for source in self.sources(func, to, false) {
+            match source {
+                Source::Alloca { func, name } => {
+                    out.written.insert((func, name));
+                }
+                Source::Constant => {}
+                _ => out.untied = true,
+            }
         }
-        *escapes = Some(found);
-        found
+    }
+
+    /// Records the allocas the pointer `operand` in function `func` may point into as escaped.
+    fn escape(&self, func: &'a str, operand: &'a str, out: &mut ThreadWrites<'a>) {
+        for source in self.sources(func, operand, false) {
+            if let Source::Alloca { func, name } = source {
+                out.escaped.insert((func, name));
+            }
+        }
     }
 
     /// The sources the value of `operand` in function `func` may come from: through casts,
@@ -795,7 +862,7 @@ impl<'a> Text<'a> {
                     }
                 }
                 "alloca" => {
-                    out.insert(Source::Alloca);
+                    out.insert(Source::Alloca { func, name });
                 }
                 "call" | "tail" | "musttail" | "notail" => {
                     out.insert(Source::Call { func, text });
