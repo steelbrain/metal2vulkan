@@ -13,7 +13,13 @@
 //! - `k_load`: a pack loaded from `raw`, refused at the load;
 //! - `k_load_wide`: a pack loaded through a pointer loaded from `raw` (a wide pointer, which the
 //!   dynamic access takes), refused at the same leaf;
-//! - `k_freeze`: a `freeze` of a pack, another instruction, refused at the `freeze`.
+//! - `k_freeze`: a `freeze` of a pack, another instruction, refused at the `freeze`;
+//! - `k_phi_select` and `k_phi_load`: a member-wise phi of a pack built in the entry and a pack a
+//!   `select` (or a load from `raw`) makes in a block laid out after the phi's, so the selection
+//!   meets the phi first: the phi has no composite type, and its refusal names the supplier its
+//!   planning met;
+//! - `k_phi_late`: `k_phi_select`'s phi, with the extraction that reads it in a block laid out
+//!   before the phi's, so the selection meets the extraction first.
 //!
 //! A parameter that is such an aggregate has no input: no IR is known to reach it (`UNREACHED`).
 //! Each outcome is printed before any is judged, so one run names every cause.
@@ -39,6 +45,12 @@ const PACKS: &str = "  %a0 = insertvalue { ptr addrspace(1), i32 } poison, ptr a
   %b0 = insertvalue { ptr addrspace(1), i32 } poison, ptr addrspace(1) %t1, 0
   %b = insertvalue { ptr addrspace(1), i32 } %b0, i32 1, 1
   %pp = select i1 %odd, { ptr addrspace(1), i32 } %a, { ptr addrspace(1), i32 } %b
+";
+
+/// `%odd`, the parity of `gid`, and `%a`, the pack of `t0`, in a member-wise phi's entry block.
+const ENTRY: &str = "  %odd = trunc i32 %gid to i1
+  %a0 = insertvalue { ptr addrspace(1), i32 } poison, ptr addrspace(1) %t0, 0
+  %a = insertvalue { ptr addrspace(1), i32 } %a0, i32 0, 1
 ";
 
 const MODULE: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
@@ -77,10 +89,49 @@ define void @k_freeze(ptr addrspace(1) %t0, ptr addrspace(1) %t1, ptr addrspace(
   %t = extractvalue { ptr addrspace(1), i32 } %f, 0
 {read}}
 
+define void @k_phi_select(ptr addrspace(1) %t0, ptr addrspace(1) %t1, ptr addrspace(1) %out, i32 %gid, ptr addrspace(2) %raw) {
+entry:
+{entry}  br i1 %odd, label %make, label %join
+join:
+  %m = phi { ptr addrspace(1), i32 } [ %pp, %make ], [ %a, %entry ]
+  %t = extractvalue { ptr addrspace(1), i32 } %m, 0
+{read}make:
+  %b0 = insertvalue { ptr addrspace(1), i32 } poison, ptr addrspace(1) %t1, 0
+  %b = insertvalue { ptr addrspace(1), i32 } %b0, i32 1, 1
+  %pp = select i1 %odd, { ptr addrspace(1), i32 } %a, { ptr addrspace(1), i32 } %b
+  br label %join
+}
+
+define void @k_phi_load(ptr addrspace(1) %t0, ptr addrspace(1) %t1, ptr addrspace(1) %out, i32 %gid, ptr addrspace(2) %raw) {
+entry:
+{entry}  br i1 %odd, label %make, label %join
+join:
+  %m = phi { ptr addrspace(1), i32 } [ %pl, %make ], [ %a, %entry ]
+  %t = extractvalue { ptr addrspace(1), i32 } %m, 0
+{read}make:
+  %pl = load { ptr addrspace(1), i32 }, ptr addrspace(2) %raw, align 8
+  br label %join
+}
+
+define void @k_phi_late(ptr addrspace(1) %t0, ptr addrspace(1) %t1, ptr addrspace(1) %out, i32 %gid, ptr addrspace(2) %raw) {
+entry:
+{entry}  br i1 %odd, label %make, label %join
+use:
+  %t = extractvalue { ptr addrspace(1), i32 } %m, 0
+{read}join:
+  %m = phi { ptr addrspace(1), i32 } [ %pp, %make ], [ %a, %entry ]
+  br label %use
+make:
+  %b0 = insertvalue { ptr addrspace(1), i32 } poison, ptr addrspace(1) %t1, 0
+  %b = insertvalue { ptr addrspace(1), i32 } %b0, i32 1, 1
+  %pp = select i1 %odd, { ptr addrspace(1), i32 } %a, { ptr addrspace(1), i32 } %b
+  br label %join
+}
+
 declare ptr addrspace(2) @air.get_read_sampler()
 declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
 
-!air.kernel = !{!0, !1, !2, !3, !13}
+!air.kernel = !{!0, !1, !2, !3, !13, !14, !15, !16}
 !air.version = !{!9}
 !air.language_version = !{!10}
 !0 = !{ptr @k_select, !4, !5}
@@ -97,6 +148,9 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !11 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}
 !12 = !{i32 4, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_name", !"void", !"air.arg_name", !"raw"}
 !13 = !{ptr @k_load_wide, !4, !5}
+!14 = !{ptr @k_phi_select, !4, !5}
+!15 = !{ptr @k_phi_load, !4, !5}
+!16 = !{ptr @k_phi_late, !4, !5}
 "#;
 
 /// The causes no IR is known to reach, each with why it has no input. An input that reaches one
@@ -112,7 +166,10 @@ const UNREACHED: [(&str, &str); 1] = [(
 /// [`UNREACHED`].
 #[test]
 fn each_pointer_aggregate_refusal_names_its_supplier() {
-    let text = MODULE.replace("{packs}", PACKS).replace("{read}", READ);
+    let text = MODULE
+        .replace("{packs}", PACKS)
+        .replace("{entry}", ENTRY)
+        .replace("{read}", READ);
     let bitcode = match llvm_assemble_text(&text) {
         Ok(b) => b,
         Err(AssembleError::Missing(why)) => {
@@ -130,6 +187,9 @@ fn each_pointer_aggregate_refusal_names_its_supplier() {
         ("PointerAggregateLoad", "k_load"),
         ("PointerAggregateLoad", "k_load_wide"),
         ("PointerAggregateOther", "k_freeze"),
+        ("PointerAggregateSelect", "k_phi_select"),
+        ("PointerAggregateLoad", "k_phi_load"),
+        ("PointerAggregateSelect", "k_phi_late"),
     ] {
         let line = match compile(&bitcode, entry, &m3) {
             Ok(_) => format!("{cause}: {entry}: compiled"),
