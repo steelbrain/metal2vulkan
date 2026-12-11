@@ -40,6 +40,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
+          # Only Ubuntu's archive is read: the image's Microsoft package source is dropped first,
+          # since nothing here installs from it and its failure fails `apt-get update`.
+          for f in $(grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ || true); do
+            sudo rm -f "$f"
+          done
           sudo apt-get update
           # llvm: llvm-dis; spirv-tools: spirv-val + the product passthrough path's spirv-as.
           # libvulkan1 is the loader alone: this host has no Vulkan driver, and the steps that run
