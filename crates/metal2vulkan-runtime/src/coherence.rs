@@ -12,11 +12,11 @@
 //! ranges commands reach, as below.
 //!
 //! - **Before each submission**, the Shared memory its command buffers reach is flushed: each
-//!   buffer, texture over a buffer, texture placed directly in a Shared heap block, heap, and
-//!   read-only declared block (`CommandBuffer::declare_read_block`) a command buffer with a
-//!   segment in it keeps, as its commit found them ([`Ranges::of`]), so the host's writes up to
-//!   that submission reach the GPU,
-//!   those made after a commit and before the host value its segment waits for among them; and
+//!   buffer, texture over a buffer, texture placed in a Shared heap's block, heap, and block
+//!   declared read (`CommandBuffer::declare_read_block`) a command buffer with a segment in it
+//!   keeps, as its commit found them ([`Ranges::of`]), so the host's writes up to that submission
+//!   reach the GPU, those made after a commit and before the host value its segment waits for
+//!   among them; and
 //!   the ranges each Managed copy-in it carries reads (`crate::capture`). A Managed buffer with a
 //!   device copy counts for none of its bytes: its commands reach the copy, and the block of its
 //!   bytes only its copy-ins read and its synchronize writes, each naming its own bytes there.
@@ -32,14 +32,19 @@
 //!   `get_bytes` reads them; and the zero source is flushed once, at its make.
 //!
 //! What a command buffer may write ([`Writes`]): each Shared buffer a command writes, or a texture
-//! over one (or directly in a Shared heap block), as the command names it (a blit's destination,
-//! a binding its function's interface writes, a `use_resource` with a write, a render pass's
+//! over one or placed in a Shared heap's block, as the command names it (a blit's destination, a
+//! binding its function's interface writes, a `use_resource` with a write, a render pass's
 //! attachment, a visibility result buffer, a synchronize's target); each heap's block it uses;
-//! and, where a command writes unbound resources, each kept texture over a Shared buffer in an
-//! image of its own. A texture over a Shared buffer counts as the whole buffer it lies over
-//! (`TextureObject::shared_range`), not only its own bytes in it. A range a command reaches only
-//! through an address, with no binding or declaration naming it, is neither flushed nor
-//! invalidated.
+//! and, where a command may write through something other than its bound slots
+//! (`CommandBuffer::writes_unbound`), each texture over a Shared buffer in an image of its own
+//! that it keeps. A texture over a Shared buffer counts as the whole buffer it lies over
+//! (`TextureObject::shared_range`), not only its own bytes in it; one placed in a heap's block, as
+//! its image's bytes there. A texture in an image of its own needs no rule of its own: the copy
+//! back that brings its image to its buffer is owed only by a command of the command buffer that
+//! wrote it, which names the texture, and is recorded in that command's segment, before the next
+//! command that reaches the buffer or at the segment's end (`crate::over`). A range a command
+//! reaches only through an address, with no binding or declaration naming it, is neither flushed
+//! nor invalidated.
 //!
 //! Ranges are of the pool's Shared allocations and the runtime's own, which it maps whole,
 //! widened to whole multiples of the device's `nonCoherentAtomSize`: within a block, since a block
@@ -192,11 +197,12 @@ pub(crate) struct Ranges {
 }
 
 impl Ranges {
-    /// Of a recording: each buffer and texture over a buffer it keeps (`kept`), each heap block
-    /// it keeps (`blocks`: written where Shared), each read-only declared block (`read_blocks`:
-    /// reached without being marked written), and what its commands may write (`writes`). Only
-    /// when `writes_unbound` is true do copied-over Shared textures count as unconditionally
-    /// written; otherwise explicit write sites mark them. `None` where it reaches no Shared memory.
+    /// Of a recording: each buffer and texture it keeps (`kept`), each heap's block it keeps
+    /// (`blocks`: written, where Shared), each block declared read (`read_blocks`: reached, not
+    /// written), and what its commands may write (`writes`); where a command may write through
+    /// something other than its bound slots (`writes_unbound`), every texture over a Shared
+    /// buffer in an image of its own it keeps counts as written. `None` where it reaches no
+    /// Shared memory.
     pub(crate) fn of(
         kept: &crate::kept::ByKind,
         blocks: &[Arc<crate::memory::Block>],

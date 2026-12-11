@@ -680,8 +680,8 @@ pub(crate) trait BufferObject {
         self.shared_span(0, u64::MAX, atom)
     }
 
-    /// The block ID if this buffer is a Shared buffer backed directly by a pool block (not a
-    /// Managed device copy).
+    /// Its block, where shaders reach its bytes in Shared memory ([`is_shared`](Self::is_shared)):
+    /// what a command that writes it writes (`crate::CommandBuffer::wrote_block`).
     fn shared_block(&self) -> Option<crate::memory::BlockId> {
         self.is_shared().then(|| self.object().block.memory.id)
     }

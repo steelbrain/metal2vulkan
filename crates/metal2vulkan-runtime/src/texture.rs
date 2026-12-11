@@ -8047,8 +8047,9 @@ pub(crate) trait TextureObject {
     }
 
     /// The Shared memory of the buffer it lies over or names the bytes of, where it has one
-    /// ([`BufferObject::shared_range`]): what the flushes and invalidates of Shared memory name
-    /// (`crate::coherence`).
+    /// ([`BufferObject::shared_range`]), or of its image's bytes in a heap's block, where it is
+    /// placed in a Shared heap's (on a device with unified memory, [`Device::new_heap_texture`]):
+    /// what the flushes and invalidates of Shared memory name (`crate::coherence`).
     fn shared_range(&self, atom: u64) -> Option<crate::coherence::Range> {
         if let Some(named) = &self.object().named {
             return named.buffer.shared_range(atom);
@@ -8065,8 +8066,9 @@ pub(crate) trait TextureObject {
         None
     }
 
-    /// The Shared block ID backing this texture, if it lies over a Shared buffer or directly in a
-    /// Shared heap block.
+    /// The block of the Shared memory a command that writes it writes: the Shared buffer's it
+    /// lies over ([`BufferObject::shared_block`]), or the Shared heap's its image is placed in
+    /// (`crate::CommandBuffer::wrote_block`).
     fn shared_block(&self) -> Option<crate::memory::BlockId> {
         if let Some(named) = &self.object().named {
             return named.buffer.shared_block();

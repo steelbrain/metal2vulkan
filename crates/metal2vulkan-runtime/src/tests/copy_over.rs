@@ -53,7 +53,7 @@
 //! `llvm-as` assembles the kernels and the draws' functions; without it those tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, finished, Arena,
     };
@@ -796,7 +796,7 @@ entry:
 
     /// [`every_device_synchronizes_a_texture_over_a_managed_buffer`]'s kernel: writes
     /// `(0.2, 0.4, 0.6, 0.8)` at each texel of texture 0.
-    const FILL: &str = "; Owned synthetic kernel.
+    pub(crate) const FILL: &str = "; Owned synthetic kernel.
 source_filename = \"synchronized.metal\"
 
 define void @fill(ptr addrspace(1) %t, <2 x i32> noundef %g) {

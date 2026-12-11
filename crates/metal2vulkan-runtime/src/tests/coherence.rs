@@ -32,12 +32,20 @@
 //!
 //! - a texture over a Shared buffer and a view of it, in place and in an image of its own, read
 //!   by a blit after a host write to the buffer: the submission flushes the texture's buffer, and
-//!   the completion settles only the destination (read-only textures over a Shared buffer are not
-//!   invalidated unless the command buffer writes unbound resources);
+//!   the completion settles the destination alone, the texture being only read;
+//! - a texture over a Shared buffer that a kernel writes through its bound slot, in place and in
+//!   an image of its own: the submission flushes the texture's buffer, and the completion settles
+//!   it, which the kernel writes in place and the segment's copy back writes from the image;
 //! - a Shared buffer a kernel reaches only through an address, declared with `use_resource`:
 //!   flushed before the submission, and settled at the completion where the declaration writes;
 //! - a Shared heap's block, whose buffer a kernel reaches only through an address, declared with
 //!   `use_heap`: flushed whole before the submission and settled whole at the completion;
+//! - a Shared block whose buffer a kernel reaches only through an address, declared with
+//!   `CommandBuffer::declare_read_block`: flushed whole before the submission, and none of it
+//!   settled;
+//! - a render target placed in a Shared heap's block, cleared with no `use_heap`: where the device
+//!   has unified memory, which places its image in the block, the image's bytes there flushed
+//!   before the submission and settled at the completion; elsewhere no call;
 //! - a blit's Shared source: flushed before the submission, nothing settled for it;
 //! - a visible function table's words, which the host writes: flushed before the submission of a
 //!   dispatch that calls through the table, and not settled;
@@ -52,6 +60,12 @@
 //!   alone in the first submission that reaches it, as a blit's destination and as an
 //!   attachment's buffer: flushed before that submission, settled at its completion.
 //!
+//! On every device, `CommandBuffer::wrote_block` answers before the commit which
+//! Shared blocks the recorded commands write: a blit's destination block and a Shared heap's block
+//! a pass renders into where the device places the target's image there, and not a blit's source
+//! block or a block declared with `CommandBuffer::declare_read_block`; once committed, it,
+//! `reads_unbound` and `writes_unbound` answer true.
+//!
 //! `llvm-as` assembles the kernels' fixtures; without it those tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -60,6 +74,7 @@ mod on_device {
     use crate::tests::command::on_device::{
         each_device_under_the_view, finished, on_each_device, shared_event, within, PATIENCE,
     };
+    use crate::tests::copy_over::on_device::FILL;
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{coherence_calls, Recording};
@@ -67,14 +82,15 @@ mod on_device {
     use crate::{
         Buffer, BufferLayout, ClearColor, CommandBuffer, CommandBufferStatus, CommandQueue,
         ComputeCommandEncoder, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DispatchType, Error, FunctionDescriptor, FunctionHandle, HostBytes, IndexClass, Library,
-        Limit, LinkedFunction, LoadAction, MemoryClass, Metrics, PixelFormat, Region,
-        RenderPassDescriptor, Resource, ResourceUsage, SharedEvent, StageSource, Texture,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage, VisibleFunctionTableDescriptor,
+        DispatchType, Error, FunctionDescriptor, FunctionHandle, HeapRange, HostBytes, IndexClass,
+        Library, Limit, LinkedFunction, LoadAction, MemoryClass, Metrics, PixelFormat, Region,
+        RenderPassDescriptor, Resource, ResourceUsage, SharedEvent, StageSource, StorageMode,
+        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        VisibleFunctionTableDescriptor,
     };
     use metal2vulkan::bind::function_table_entry_offset;
     use metal2vulkan::pipeline::LinkedFunctions;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text, AssembleError};
     use std::sync::atomic::Ordering;
 
     /// From `before` to `after`: the flushes, their bytes, the invalidates, their bytes, the
@@ -583,7 +599,7 @@ mod on_device {
     /// an image of its own at one alignment past it, and a view of each, read by a blit into a
     /// Shared buffer after a host write to the texture's buffer. The blit's submission flushes the
     /// texture's buffer and the destination, each over its atoms; its completion flushes and
-    /// invalidates only the destination (the read-only source texture is not marked written). The
+    /// invalidates the destination alone, the blit only reading the texture, in either form. The
     /// destination holds the host's texels.
     #[test]
     fn every_device_opened_under_the_view_flushes_a_texture_over_a_shared_buffer_and_its_view() {
@@ -1337,79 +1353,338 @@ mod on_device {
         });
     }
 
-    /// `CommandBuffer::wrote_block` tracks written Shared blocks on every device (coherent and
-    /// non-coherent alike) while reporting `false` for read-only blocks and `true` conservatively
-    /// once committed; also covers direct Shared-heap render targets on unified-memory devices.
+    /// Under the view: a texture over a Shared buffer that a kernel writes through its bound slot
+    /// (`copy_over`'s `fill`), at the device's own pitch and in an image of its own at one
+    /// alignment past it, the texture's one use in its command buffer. The dispatch's submission
+    /// flushes the texture's buffer over its atoms, and its completion flushes and invalidates it:
+    /// the kernel's write of the texture names the buffer, which the kernel writes where the
+    /// texture is in place and the copy back that ends the segment writes where it is an image of
+    /// its own (`crate::over`). The buffer then holds the kernel's texels.
     #[test]
-    fn wrote_block_tracks_written_and_read_only_shared_blocks() {
+    fn every_device_opened_under_the_view_settles_the_buffer_under_a_texture_a_kernel_writes() {
+        let _recording = Recording::start();
+        const HEIGHT: u32 = 4;
+        let bitcode = match llvm_assemble_text(FILL) {
+            Ok(bitcode) => bitcode,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("fill: {error:?}"),
+        };
+        let library = Library::from_air(&bitcode).expect("the library");
+        let function = library.function("fill").expect("the kernel");
+        let kernel = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(function),
+        ));
+        each_device_under_the_view(Label::CoherenceKernelOver, |name, _, device, _| {
+            let atom = atom(name, &device);
+            let counters = Seen {
+                name,
+                device: &device,
+            };
+            let fill = (device
+                .new_compute_pipeline_state(&kernel, crate::tests::no_constexpr_samplers))
+            .unwrap_or_else(|error| panic!("{name}: fill: {error}"));
+            let format = PixelFormat::RGBA8Unorm;
+            let align = (device.minimum_linear_texture_alignment(format))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            // Rows of the device's own pitch, a row of texels each.
+            let row = align.max(256);
+            let width = u32::try_from(row / 4).expect("a width");
+            let mut d = TextureDescriptor::new(TextureType::Type2D, format, width, HEIGHT);
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let _grant = (device.grant_indices(IndexClass::Texture, 4096, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            // `fill`'s texel, (0.2, 0.4, 0.6, 0.8) as RGBA8Unorm codes.
+            let texels = [51, 102, 153, 204].repeat((row / 4) as usize * HEIGHT as usize);
+            let mut indices = 4096..;
+            let mut seeds = 1..;
+            for pitch in [row, row + align] {
+                let len = pitch * u64::from(HEIGHT);
+                let block = (device.take_block(MemoryClass::Shared, len)).expect("a block");
+                let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+                let texture = (buffer.new_texture(&d, indices.next(), 0, pitch))
+                    .unwrap_or_else(|error| panic!("{name}: pitch {pitch}: {error}"));
+                let form = match texture.copied_over() {
+                    Some(_) => "an image of its own",
+                    None => "in place",
+                };
+                assert!(
+                    pitch == row || texture.copied_over().is_some(),
+                    "{name}: one alignment past the device's pitch: an image of its own"
+                );
+                // Writes the host's bytes into the buffer, then runs `fill` over the texture in a
+                // command buffer of its own: the calls it made.
+                let dispatch = |host: &[u8]| {
+                    write(&buffer, host);
+                    let before = counters.metrics();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer
+                        .compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                    encoder.set_compute_pipeline_state(&fill).expect("a state");
+                    encoder.set_texture(Some(&texture), 0).expect("a texture");
+                    (encoder.dispatch_threads([width, HEIGHT, 1], [16, 1, 1]))
+                        .unwrap_or_else(|error| panic!("{name}: {form}: {error}"));
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                    calls(&before, &counters.metrics())
+                };
+                // The first dispatch takes the texture's first use; the second is counted.
+                dispatch(&pattern(len, seeds.next().expect("a seed")));
+                let made = dispatch(&pattern(len, seeds.next().expect("a seed")));
+                let own = atoms(block.offset, len, atom);
+                println!(
+                    "coherence_kernel_over: {name}: {form}, pitch {pitch}: {made:?}; the \
+                     texture's buffer {own} bytes"
+                );
+                assert_eq!(
+                    made,
+                    one_submission(own, own),
+                    "{name}: {form}: the submission flushes the texture's buffer; the completion \
+                     settles it, as the kernel's write of the texture names it"
+                );
+                assert!(
+                    rows(&bytes_of(&buffer), (row, pitch, HEIGHT)) == texels,
+                    "{name}: {form}: the kernel's texels in the buffer"
+                );
+            }
+        });
+    }
+
+    /// Under the view: a buffer in a Shared block that `ab_address` reaches only through an
+    /// address the host wrote into the constant buffer at buffer 0, the block declared with
+    /// `CommandBuffer::declare_read_block` and named by no encoder call. The dispatch's
+    /// submission flushes the whole block with the two bound buffers; its completion flushes and
+    /// invalidates the bound buffer the kernel writes and none of the declared block, which the
+    /// declaration does not count as written, nor does `CommandBuffer::wrote_block` but where the
+    /// command buffer writes through something other than its bound slots. The kernel reads the
+    /// words the host wrote in the block.
+    #[test]
+    fn every_device_opened_under_the_view_flushes_a_block_declared_read_and_settles_none_of_it() {
+        let _recording = Recording::start();
+        let Some(library) = library("ab_pointers") else {
+            return;
+        };
+        each_device_under_the_view(Label::CoherenceReadBlock, |name, _, device, _| {
+            let atom = atom(name, &device);
+            let counters = Seen {
+                name,
+                device: &device,
+            };
+            let state = ab_address(name, &device, &library);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let bound = (device.take_block(MemoryClass::Shared, 1)).expect("a block");
+            let held = (device.new_buffer(bound.id, 0, 8, Some(0))).expect("a buffer");
+            let out = (device.new_buffer(bound.id, 256, WORDS, Some(0))).expect("a buffer");
+            let block = (device.take_block(MemoryClass::Shared, 1)).expect("a block");
+            let inside = (device.new_buffer(block.id, 4096, WORDS, None)).expect("a buffer");
+            write(&held, &inside.gpu_address().to_le_bytes());
+            let both = atoms(bound.offset, 8, atom) + atoms(bound.offset + 256, WORDS, atom);
+            let into = atoms(bound.offset + 256, WORDS, atom);
+            let whole = atoms(block.offset, block.len, atom);
+            let dispatch = |host: &[u8]| {
+                write(&inside, host);
+                let before = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                (command_buffer.declare_read_block(block.id))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                encoder.set_compute_pipeline_state(&state).expect("a state");
+                encoder.set_buffer(Some(&held), 0, 0).expect("held");
+                encoder.set_buffer(Some(&out), 0, 1).expect("out");
+                (encoder.dispatch_threadgroups([2, 1, 1], [THREADS / 2, 1, 1]))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                encoder.end_encoding();
+                assert_eq!(
+                    command_buffer.wrote_block(block.id),
+                    command_buffer.writes_unbound(),
+                    "{name}: the declared block is written only by the conservative answer"
+                );
+                run(name, &command_buffer);
+                calls(&before, &counters.metrics())
+            };
+            // The first dispatch takes the first uses; the second is counted.
+            dispatch(&pattern(WORDS, 1));
+            let host = pattern(WORDS, 2);
+            let made = dispatch(&host);
+            println!(
+                "coherence_read_block: {name}: {made:?}; the declared block {whole} bytes, the \
+                 bound buffers {both}"
+            );
+            assert_eq!(
+                made,
+                one_submission(both + whole, into),
+                "{name}: the submission flushes the declared block with the bound buffers; the \
+                 completion settles only the buffer the kernel writes"
+            );
+            assert_eq!(bytes_of(&out), host, "{name}: the words read");
+        });
+    }
+
+    /// Under the view: a render target placed in a Shared heap's block, cleared by a pass with no
+    /// `use_heap`. On a device with unified memory its image lies in the block
+    /// (`Device::new_heap_texture`): the pass's submission flushes the image's bytes there, its
+    /// completion flushes and invalidates them, and `CommandBuffer::wrote_block` names the block
+    /// before the commit. On a device without, it is an image of its own in device memory: no
+    /// call names it, and the block is not written. The texture holds the clear.
+    #[test]
+    fn every_device_opened_under_the_view_settles_a_heap_target_rendered_with_no_use_heap() {
+        let _recording = Recording::start();
+        const SIDE: u32 = 16;
+        each_device_under_the_view(Label::CoherenceHeapTarget, |name, _, device, _| {
+            let atom = atom(name, &device);
+            let counters = Seen {
+                name,
+                device: &device,
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+            d.usage = TextureUsage::RENDER_TARGET;
+            d.storage_mode = StorageMode::Shared;
+            let fit = (device.heap_texture_size_and_align(&d))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let block = (device.take_block(MemoryClass::Shared, fit.size)).expect("a heap's block");
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: block.len,
+            };
+            let texture = (device.new_heap_texture(&d, None, heap, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            // Its image's bytes in the block, where it lies there.
+            let placed = texture.bound().map(|span| span.len);
+            assert_eq!(
+                placed.is_some(),
+                device.has_unified_memory(),
+                "{name}: in the heap's block exactly where the device has unified memory"
+            );
+            let render = || {
+                let before = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut pass = RenderPassDescriptor::default();
+                let color = &mut pass.color_attachments[0];
+                color.texture = Some(texture.clone());
+                color.load_action = LoadAction::Clear;
+                color.clear_color = ClearColor::new(1.0, 0.0, 1.0, 1.0);
+                let encoder = (command_buffer.render_command_encoder(&pass))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                encoder.end_encoding();
+                assert_eq!(
+                    command_buffer.wrote_block(block.id),
+                    placed.is_some(),
+                    "{name}: the pass writes the heap's block where the image lies in it"
+                );
+                run(name, &command_buffer);
+                calls(&before, &counters.metrics())
+            };
+            // The first pass takes the texture's first use; the second is counted.
+            render();
+            let made = render();
+            println!("coherence_heap_target: {name}: {made:?}; the image's bytes {placed:?}");
+            let expected = match placed {
+                Some(len) => {
+                    let image = atoms(block.offset, len, atom);
+                    one_submission(image, image)
+                }
+                None => [0; 9],
+            };
+            assert_eq!(
+                made, expected,
+                "{name}: the image's bytes in the block flushed before the submission and settled \
+                 at the completion, and no call where it is an image of its own"
+            );
+            let mut texel = [0; 4];
+            let region = Region {
+                origin: [SIDE - 1, SIDE - 1, 0],
+                size: [1, 1, 1],
+            };
+            (texture.get_bytes(&mut texel, 4, 0, region, 0, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(texel, [255, 0, 255, 255], "{name}: the clear's texel");
+        });
+    }
+
+    /// On every device, `CommandBuffer::wrote_block` before the commit: false for a blit's source
+    /// block and for a block declared with `CommandBuffer::declare_read_block`, true for the
+    /// blit's destination block; and for a render target placed in a Shared heap's block and
+    /// cleared with no `use_heap`, true exactly where the device has unified memory, which places
+    /// its image in the block. Once committed, it and `reads_unbound` and `writes_unbound` answer
+    /// true.
+    #[test]
+    fn every_device_answers_which_shared_blocks_a_command_buffer_writes() {
         let _recording = Recording::start();
         let runtime = crate::tests::validation::instance(&[]);
         on_each_device(Label::CoherenceWroteBlock, &runtime, |name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
-            let src_block = device.take_block(MemoryClass::Shared, 4096).expect("src");
-            let dst_block = device.take_block(MemoryClass::Shared, 4096).expect("dst");
-            let ro_block = device.take_block(MemoryClass::Shared, 4096).expect("ro");
-            let src = device
-                .new_buffer(src_block.id, 0, 4096, None)
-                .expect("src buf");
-            let dst = device
-                .new_buffer(dst_block.id, 0, 4096, None)
-                .expect("dst buf");
-            let cb = queue.command_buffer().expect("cb");
-            assert!(!cb.reads_unbound() && !cb.writes_unbound());
-            assert!(!cb.wrote_block(src_block.id) && !cb.wrote_block(dst_block.id));
-            let mut blit = cb.blit_command_encoder().expect("blit");
-            blit.copy_from_buffer_to_buffer(&src, 0, &dst, 0, 256)
-                .unwrap_or_else(|e| panic!("{name}: copy: {e}"));
-            blit.end_encoding();
-            cb.declare_read_block(ro_block.id)
-                .unwrap_or_else(|e| panic!("{name}: declare_read_block: {e}"));
+            let take = || (device.take_block(MemoryClass::Shared, 4096)).expect("a block");
+            let (source, destination, read) = (take(), take(), take());
+            let from = (device.new_buffer(source.id, 0, 4096, None)).expect("a buffer");
+            let into = (device.new_buffer(destination.id, 0, 4096, None)).expect("a buffer");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
             assert!(
-                !cb.wrote_block(src_block.id) && !cb.wrote_block(ro_block.id),
-                "{name}: read-only blocks stay unwritten"
+                !command_buffer.reads_unbound() && !command_buffer.writes_unbound(),
+                "{name}: nothing recorded reaches past its bound slots"
             );
             assert!(
-                cb.wrote_block(dst_block.id),
-                "{name}: blit destination block is marked written"
+                !command_buffer.wrote_block(source.id)
+                    && !command_buffer.wrote_block(destination.id),
+                "{name}: nothing recorded writes"
             );
-            run(name, &cb);
+            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            (encoder.copy_from_buffer_to_buffer(&from, 0, &into, 0, 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            (command_buffer.declare_read_block(read.id))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(
-                cb.wrote_block(src_block.id) && cb.reads_unbound() && cb.writes_unbound(),
-                "{name}: committed command buffer answers conservatively true"
+                !command_buffer.wrote_block(source.id) && !command_buffer.wrote_block(read.id),
+                "{name}: the blit's source and the declared block are not written"
+            );
+            assert!(
+                command_buffer.wrote_block(destination.id),
+                "{name}: the blit's destination is written"
+            );
+            run(name, &command_buffer);
+            assert!(
+                command_buffer.wrote_block(source.id)
+                    && command_buffer.reads_unbound()
+                    && command_buffer.writes_unbound(),
+                "{name}: a committed command buffer answers true"
             );
 
-            // Direct Shared-heap render target on unified-memory devices (without use_heap).
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 16, 16);
             d.usage = TextureUsage::RENDER_TARGET;
-            d.storage_mode = crate::StorageMode::Shared;
-            if let Ok(fit) = device.heap_texture_size_and_align(&d) {
-                let heap_len = fit.size.max(4096);
-                let heap_block = device
-                    .take_block(MemoryClass::Shared, heap_len)
-                    .expect("heap block");
-                let heap = crate::HeapRange {
-                    block: heap_block.id,
-                    offset: 0,
-                    len: heap_len,
-                };
-                if let Ok(tex) = device.new_heap_texture(&d, None, heap, 0) {
-                    let cb = queue.command_buffer().expect("cb");
-                    let mut pass = RenderPassDescriptor::default();
-                    let color = &mut pass.color_attachments[0];
-                    color.texture = Some(tex);
-                    color.load_action = LoadAction::Clear;
-                    let enc = cb.render_command_encoder(&pass).expect("enc");
-                    enc.end_encoding();
-                    if device.has_unified_memory() {
-                        assert!(
-                            cb.wrote_block(heap_block.id),
-                            "{name}: Shared heap render target marks its block written"
-                        );
-                    }
-                    run(name, &cb);
-                }
-            }
+            d.storage_mode = StorageMode::Shared;
+            let fit = (device.heap_texture_size_and_align(&d))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let block = (device.take_block(MemoryClass::Shared, fit.size)).expect("a heap's block");
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: block.len,
+            };
+            let texture = (device.new_heap_texture(&d, None, heap, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut pass = RenderPassDescriptor::default();
+            let color = &mut pass.color_attachments[0];
+            color.texture = Some(texture);
+            color.load_action = LoadAction::Clear;
+            let encoder = (command_buffer.render_command_encoder(&pass))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            assert_eq!(
+                command_buffer.wrote_block(block.id),
+                device.has_unified_memory(),
+                "{name}: a Shared heap's render target writes its block where its image lies there"
+            );
+            run(name, &command_buffer);
         });
     }
 }

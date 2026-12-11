@@ -291,13 +291,14 @@ pub(crate) struct Building {
     pub(crate) buffer_lends: usize,
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) last_draw_push: Option<Range<usize>>,
-    /// Whether any recorded command may read outside its bound slots (argument buffer, raw GPU
-    /// address, resource ID, or indirect command buffer).
+    /// A command recorded may read through something other than its bound slots
+    /// ([`CommandBuffer::reads_unbound`]).
     reads_unbound: bool,
-    /// Whether any recorded command may write outside its bound slots.
+    /// A command recorded may write through something other than its bound slots
+    /// ([`CommandBuffer::writes_unbound`]).
     writes_unbound: bool,
-    /// Shared block IDs written by recorded commands in this command buffer (tracked regardless of
-    /// whether the Shared memory type is host-coherent).
+    /// The blocks of the Shared memory its commands write as they name it, each once, on every
+    /// device ([`CommandBuffer::wrote_block`]).
     wrote_blocks: Vec<BlockId>,
     gpu: Gpu,
     handlers: Handlers,
@@ -409,8 +410,8 @@ pub(crate) struct Gpu {
     /// Each heap's block the commands use (`useHeap:`), once: a block released meanwhile is
     /// reused only after the command buffer retires.
     pub(crate) blocks: Vec<Arc<Block>>,
-    /// Blocks declared read-only (`CommandBuffer::declare_read_block`), kept until retirement and
-    /// flushed before submission without being marked written.
+    /// Each block declared read ([`CommandBuffer::declare_read_block`]), once, kept until the
+    /// command buffer retires: reached, and not written (`crate::coherence`).
     pub(crate) read_blocks: Vec<Arc<Block>>,
     /// The buffers, textures, sampler states and pipeline states the encoders bound, declared or
     /// copied, once each, kept until the command buffer retires: a buffer's block and device copy
@@ -860,10 +861,11 @@ impl CommandBuffer {
         Ok(())
     }
 
-    /// No Metal counterpart: whether any recorded command in this command buffer may read a
-    /// resource outside its bound slots (through an argument buffer, raw GPU address, resource ID,
-    /// or indirect command buffer). Returns `true` conservatively if already committed or while an
-    /// encoder is open.
+    /// No Metal counterpart: whether a command recorded so far may read memory through something
+    /// other than its bound slots: a dispatch or a draw of a state whose functions may read
+    /// through an argument buffer, an address, a resource ID or an indirect command buffer, or an
+    /// execution of an indirect command buffer's commands. True once the command buffer is
+    /// committed, and while an encoder is open.
     pub fn reads_unbound(&self) -> bool {
         self.state()
             .building
@@ -871,10 +873,9 @@ impl CommandBuffer {
             .is_none_or(|building| building.reads_unbound)
     }
 
-    /// No Metal counterpart: whether any recorded command in this command buffer may write a
-    /// resource outside its bound slots (through an argument buffer, raw GPU address, resource ID,
-    /// or indirect command buffer). Returns `true` conservatively if already committed or while an
-    /// encoder is open.
+    /// No Metal counterpart: whether a command recorded so far may write memory through something
+    /// other than its bound slots, as [`reads_unbound`](Self::reads_unbound) says for reads. True
+    /// once the command buffer is committed, and while an encoder is open.
     pub fn writes_unbound(&self) -> bool {
         self.state()
             .building
@@ -882,12 +883,18 @@ impl CommandBuffer {
             .is_none_or(|building| building.writes_unbound)
     }
 
-    /// No Metal counterpart: whether any recorded command in this command buffer may write to
-    /// Shared block `id` (through a shader buffer/texture slot with write access, render
-    /// attachment, blit, `use_resource` with write usage, `use_heap`, or an unbound write /
-    /// indirect command buffer). Returns `false` for Private and exported blocks unless named by
-    /// `use_heap`, the command buffer writes unbound resources, or it is no longer open; returns
-    /// `true` conservatively if already committed or while an encoder is open.
+    /// No Metal counterpart: whether a command recorded so far may write block `id`, on every
+    /// device, whether or not its Shared memory is host-coherent. A command writes the block of
+    /// each Shared buffer it writes, of the Shared buffer under each texture over one it writes,
+    /// and, on a device with unified memory, which places a Shared heap's textures in its block,
+    /// of the heap under each such texture it writes: as a blit's destination, a binding its
+    /// function's interface writes, a resource declared with `use_resource` for writing, a render
+    /// pass's attachment or resolve target, a visibility result buffer or a synchronize's bytes.
+    /// A block a command names with `use_heap`, of either class, counts as written whole, and
+    /// every block does where a command may write through something other than its bound slots
+    /// ([`writes_unbound`](Self::writes_unbound)). A Private buffer's block, a Managed buffer's
+    /// device copy and a block only read count for nothing. True once the command buffer is
+    /// committed, and while an encoder is open.
     pub fn wrote_block(&self, id: BlockId) -> bool {
         let state = self.state();
         let Some(building) = state.building.as_ref() else {
@@ -902,10 +909,16 @@ impl CommandBuffer {
         building.wrote_blocks.contains(&id)
     }
 
-    /// No Metal counterpart: declares `heap` as read-only for this command buffer's Shared-memory
-    /// coherence, keeping the block until retirement and flushing it before submission without
-    /// marking it written (so no post-completion flush/invalidate runs for it). Does not perform
-    /// `use_heap`'s alias layout transitions and is not a replacement for `use_heap`.
+    /// No Metal counterpart: declares that the command buffer's commands may read block `heap`
+    /// through no binding or declaration that names its bytes, and write none of it. The command
+    /// buffer keeps the block until it retires, as `use_heap` keeps a heap's. On a device whose
+    /// Shared memory is not host-coherent, each submission that carries the command buffer flushes
+    /// the whole block first, where it is Shared memory of the device's own (not an import), and
+    /// its completion flushes and invalidates none of it (the crate's README, Shared memory's
+    /// coherence); on any other device it only keeps the block. Unlike `use_heap`, which counts
+    /// its block as written, it orders no hazard and moves no heap texture an alias's write left
+    /// stale, and it is the command buffer's, made outside any encoder; unlike `use_resource` with
+    /// a read, it names a block, not a resource.
     ///
     /// Err: [`Refusal::Committed`]; [`Refusal::EncoderOpen`]; [`Error::NoSuchBlock`].
     pub fn declare_read_block(&self, heap: BlockId) -> Result<(), Error> {
@@ -2068,7 +2081,8 @@ impl Building {
         }
     }
 
-    /// Keeps `block` read-only until retirement without marking it written in coherence.
+    /// Keeps `block`, which the commands may read and write none of, until the command buffer
+    /// retires ([`CommandBuffer::declare_read_block`]).
     pub(crate) fn keep_read_block(&mut self, block: &Arc<Block>) {
         self.hand_block(block);
         let blocks = &mut self.gpu.read_blocks;
@@ -2077,17 +2091,17 @@ impl Building {
         }
     }
 
-    /// Records that a command in this command buffer may read outside its bound slots.
+    /// A command recorded may read through something other than its bound slots.
     pub(crate) fn note_reads_unbound(&mut self) {
         self.reads_unbound = true;
     }
 
-    /// Records that a command in this command buffer may write outside its bound slots.
+    /// A command recorded may write through something other than its bound slots.
     pub(crate) fn note_writes_unbound(&mut self) {
         self.writes_unbound = true;
     }
 
-    /// Records that a command wrote to Shared block `block` (if `Some`), deduplicated.
+    /// A command recorded may write Shared memory of `block`; nothing for `None`.
     pub(crate) fn note_wrote_shared(&mut self, block: Option<BlockId>) {
         if let Some(id) = block {
             if self.wrote_blocks.last() != Some(&id) && !self.wrote_blocks.contains(&id) {
@@ -2096,8 +2110,9 @@ impl Building {
         }
     }
 
-    /// Records a Shared write to `buffer` for both `wrote_block` queries and non-coherent
-    /// settlement (`crate::coherence`).
+    /// A command recorded may write `buffer`: where it is Shared, its block
+    /// ([`CommandBuffer::wrote_block`]), and its range where the device's Shared type is not
+    /// host-coherent (`crate::coherence`).
     pub(crate) fn wrote_shared_buffer(&mut self, buffer: &impl BufferObject) {
         self.note_wrote_shared(buffer.shared_block());
         if let Some(held) = self.coherence() {
@@ -2105,8 +2120,9 @@ impl Building {
         }
     }
 
-    /// Records a Shared write to `texture` for both `wrote_block` queries and non-coherent
-    /// settlement (`crate::coherence`).
+    /// A command recorded may write `texture`: where it lies over a Shared buffer or in a Shared
+    /// heap's block, that block ([`CommandBuffer::wrote_block`]), and its range where the device's
+    /// Shared type is not host-coherent (`TextureObject::shared_range`, `crate::coherence`).
     pub(crate) fn wrote_shared_texture(&mut self, texture: &impl TextureObject) {
         self.note_wrote_shared(texture.shared_block());
         if let Some(held) = self.coherence() {
