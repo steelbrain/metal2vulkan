@@ -23,6 +23,10 @@
 //!   on amd-780m-radv, which answers the ray-query query (moltenvk-m3 refuses the acceleration
 //!   structure itself first, as `RayTracing`).
 //!
+//! An aggregate that holds no pointer is held as one composite value, within the same bounds:
+//! `k_plain_wide` and `k_plain_deep`, a phi of an array of 300 `i32`s and of an `i32` nested in
+//! 10 one-member structs, are refused as `Lowering(Arith)`, `AggregateSize`.
+//!
 //! Each outcome is printed before any is judged, so one run names every structure.
 //!
 //! `llvm-as` assembles the module; without it the test skips visibly. No GPU is used.
@@ -138,6 +142,26 @@ fn module() -> String {
         ),
         "0, 3",
     );
+    let wide = "[300 x i32]";
+    text += &phi_kernel(
+        "k_plain_wide",
+        wide,
+        &format!("  %a = insertvalue {wide} zeroinitializer, i32 0, 5\n"),
+        &format!("  %b = insertvalue {wide} zeroinitializer, i32 1, 5\n"),
+        "5",
+    );
+    let mut plain = "i32".to_owned();
+    for _ in 0..10 {
+        plain = format!("{{ {plain} }}");
+    }
+    let zeros = ["0"; 10].join(", ");
+    text += &phi_kernel(
+        "k_plain_deep",
+        &plain,
+        &format!("  %a = insertvalue {plain} zeroinitializer, i32 0, {zeros}\n"),
+        &format!("  %b = insertvalue {plain} zeroinitializer, i32 1, {zeros}\n"),
+        &zeros,
+    );
     let constant = "{ ptr addrspace(2), i32 }";
     text += &format!(
         "define void @k_phi_global({PARAMS}) {{
@@ -177,7 +201,7 @@ join:
     text
 }
 
-const METADATA: &str = r#"!air.kernel = !{!0, !1, !2, !3, !4, !5, !6, !7}
+const METADATA: &str = r#"!air.kernel = !{!0, !1, !2, !3, !4, !5, !6, !7, !22, !23}
 !air.version = !{!9}
 !air.language_version = !{!10}
 !0 = !{ptr @k_phi_null, !8, !11}
@@ -188,6 +212,8 @@ const METADATA: &str = r#"!air.kernel = !{!0, !1, !2, !3, !4, !5, !6, !7}
 !5 = !{ptr @k_phi_leaves, !8, !11}
 !6 = !{ptr @k_phi_global, !8, !11}
 !7 = !{ptr @k_accel_handle, !8, !17}
+!22 = !{ptr @k_plain_wide, !8, !11}
+!23 = !{ptr @k_plain_deep, !8, !11}
 !8 = !{}
 !9 = !{i32 2, i32 8, i32 0}
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
@@ -270,6 +296,23 @@ fn each_aggregate_refusal_names_its_structure() {
             ("k_phi_leaves", m3, arith("AggregateSize")),
             ("k_phi_global", m3, arith("PointerAggregateOther")),
             ("k_accel_handle", "amd-780m-radv", access("HandleClass")),
+        ],
+    );
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// A phi of an aggregate holding no pointer past the bounds is refused as `AggregateSize`.
+#[test]
+fn a_plain_aggregate_past_the_bounds_names_its_size() {
+    let Some(bitcode) = assembled() else {
+        return;
+    };
+    let size = refusal(LowerFamily::Arith, "Arith(AggregateSize)");
+    let failed = judge(
+        &bitcode,
+        vec![
+            ("k_plain_wide", "moltenvk-m3", size.clone()),
+            ("k_plain_deep", "moltenvk-m3", size),
         ],
     );
     assert!(failed.is_empty(), "{}", failed.join("\n"));
