@@ -6742,7 +6742,18 @@ cache is answered compile-required on both.
   own draw that cover the same pixel, which Metal orders in primitive order: a fetch may read the
   texel from before its draw, so overlapping read-modify-writes of one draw may leave one
   application (`PrecisionNote::UnorderedFetchWithinDraw`). Exact for a draw whose primitives do not
-  overlap at a pixel. No kept replay stream reaches a fetching draw as translated: each colour input
+  overlap at a pixel. A fetch through a tile image (below) is ordered as Metal's.
+- A fetch through a tile image (Render encoders, "In place through tile images") is undefined in a
+  helper invocation where the device's `shaderTileImageReadFromHelperInvocation` is false, where
+  the feedback loop's and the input attachment's reads are defined, so a derivative of a value
+  computed from it, or an implicit-level sample at a coordinate computed from it, may differ from
+  Metal's at a primitive's edge: every such read records `undefined-fetch-in-helpers`
+  (`PrecisionNote::UndefinedFetchInHelpers`), whatever the device answers. And the form runs on no
+  device the tests run on: none lists `VK_EXT_shader_tile_image` (the RTX 3090 under NVIDIA's
+  620.70.06 driver, the RTX 5080 Laptop under its 615.71.09, the Iris Xe under Mesa 26.2.6,
+  lavapipe in the CI image, Mesa 26.2.4, and KosmicKrisp on the M3, Mesa 26.3.1, each by its own
+  query), so the device tests' tile-image arm (`tests::fetch`'s `Form::TileImage`) runs nowhere,
+  CI included, and the read's lowering is checked by `spirv-val` alone. No kept replay stream reaches a fetching draw as translated: each colour input
   their fragment functions declare is gated off by the function constants their pipeline states set.
   A write the fragment function would compute over its own read of the
   attachment, where no

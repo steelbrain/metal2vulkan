@@ -58,7 +58,7 @@ order, and a lower one never overrides a higher one.
    limit and memory-type queries. Product code holds no vendor, device or driver ID, and no
    runtime policy switch. A test enforces this for `metal2vulkan-runtime`. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for eighteen only: 16-bit floats, storage-image reads without a format, 64-bit
+   second form, for nineteen only: 16-bit floats, storage-image reads without a format, 64-bit
    atomics, 64-bit floats, SIMD groups (the subgroup size range with its stages and operations,
    and maximal reconvergence), unified memory (decided by
    Vulkan's physical device type alone: one copy of a Managed buffer on an integrated or CPU
@@ -182,7 +182,23 @@ order, and a lower one never overrides a higher one.
    timestamps' own; that the second form's times trail the GPU's by up to the completion thread's
    latency, tightened by each later completion, and may cross by that much where the pairing is
    taken again or where a later completion is seen sooner after its end, are recorded as a known
-   gap), and
+   gap),
+   coherent colour reads (ruled 12-11; a device with the attachment feedback loop that lists
+   `VK_EXT_shader_tile_image` and reports both `shaderTileImageColorReadAccess` and
+   `shaderTileImageCoherentReadAccelerated` enables the extension and that feature, and reads a
+   fragment function's `[[color(n)]]` of a single-plane colour attachment below 4 whose image holds
+   its format, or its alpha in red, at the fragment's own pixel (and sample) through the
+   attachment's tile image (`OpColorAttachmentReadEXT`), coherent, in rasterization order, so a
+   fetching draw neither ends the rendering nor records a barrier, and overlapping fragments of one
+   draw read in primitive order; a device without it reads such a colour through the feedback loop,
+   the rendering ended, one barrier recorded and the rendering begun again before each fetching draw
+   after an earlier draw of the pass, and overlapping fragments of one draw unordered
+   (`PrecisionNote::UnorderedFetchWithinDraw`); that a read through the tile image is undefined in a
+   helper invocation where the device's `shaderTileImageReadFromHelperInvocation` is false, so a
+   derivative of a value computed from it is undefined at a primitive's edge, which every such read
+   notes whatever the device answers (`PrecisionNote::UndefinedFetchInHelpers`), and that no device
+   the tests run on lists the extension, so the form has run on none of them, are recorded as a
+   known gap), and
    Shared memory's host
    coherence (decided by the host-coherent flag of the memory type
    Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one
