@@ -737,6 +737,22 @@ impl StandIn {
     }
 }
 
+/// Backing `RGBA32Float` render target and plane attachments for an `RGB8_444_2P` color attachment.
+pub(crate) struct YCbCrTarget {
+    pub(crate) rt: Texture,
+    pub(crate) rt_index: u32,
+    pub(crate) chroma: Texture,
+    pub(crate) luma_att: Attachment,
+    pub(crate) chroma_att: Attachment,
+    pub(crate) load: bool,
+    pub(crate) store: bool,
+    /// Pre-allocated parameter-block device addresses (set in `begin()` before layout moves) so
+    /// recording after the first layout barrier and `end()` are infallible.
+    pub(crate) load_push: [u8; 8],
+    pub(crate) store_push: [u8; 8],
+    pub(crate) store_pipe: vk::Pipeline,
+}
+
 /// One attachment of a checked pass.
 pub(crate) struct Target {
     pub(crate) texture: Texture,
@@ -754,6 +770,8 @@ pub(crate) struct Target {
     /// Where it is a marked plane in a pass that mixes it ([`mixes_linear`]): the stand-in the pass
     /// renders into in its place. Its own layout stays its home, general.
     pub(crate) stand_in: Option<StandIn>,
+    /// Present for `RGB8_444_2P` color attachments rendered through a backing `RGBA32Float` image.
+    pub(crate) ycbcr: Option<Box<YCbCrTarget>>,
 }
 
 impl Target {
@@ -1050,11 +1068,14 @@ impl Pass {
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's texture or visibility result buffer;
     /// [`Refusal::AttachmentUsage`]; [`Refusal::AttachmentPlace`]; [`Refusal::AttachmentFormat`];
+    /// [`Refusal::TextureIndex`] where an `RGB8_444_2P` attachment no longer owns its index;
     /// [`Refusal::ResolveTexture`]; [`Refusal::ResolveFormat`]; [`Refusal::NoAttachmentPass`];
     /// [`Refusal::SamplePositions`]; [`Gap::RenderPass`]; what a marked plane's stand-in refuses
-    /// (`TextureObject::stand_in`);
-    /// [`Error::Vulkan`] where an attachment's view or a stand-in cannot be made.
-    pub(crate) fn check(core: &Arc<Core>, d: &RenderPassDescriptor) -> Result<Pass, Error> {
+    /// (`TextureObject::stand_in`); what allocating an `RGB8_444_2P` backing target refuses;
+    /// [`Error::Vulkan`] where an attachment's view, a stand-in, or a backing target cannot be
+    /// made.
+    pub(crate) fn check(device: &crate::Device, d: &RenderPassDescriptor) -> Result<Pass, Error> {
+        let core = device.core();
         let gap = |kind| Error::Unsupported(Gap::RenderPass { kind });
         // Metal's 0 and 1 both render the attachment's slice alone.
         let layers = d.render_target_array_length.max(1);
@@ -1083,7 +1104,45 @@ impl Pass {
                     pixel_format: pf,
                 }));
             }
-            let attachment = texture.attachment(c.level, c.slice, Some(c.depth_plane), layers)?;
+            let (attachment, ycbcr) = if pf == PixelFormat::RGB84442P {
+                if c.level != 0 || c.slice != 0 || c.depth_plane != 0 || layers != 1 {
+                    return Err(Error::Refused(Refusal::AttachmentPlace {
+                        level: c.level,
+                        slice: c.slice,
+                    }));
+                }
+                match texture.ycbcr_render_target(device)? {
+                    Some((rt, chroma, rt_index)) => {
+                        let rt_att = rt.attachment(0, 0, None, 1)?;
+                        let luma_att = texture.attachment(0, 0, None, 1)?;
+                        let chroma_att = chroma.attachment(0, 0, None, 1)?;
+                        (
+                            rt_att,
+                            Some(Box::new(YCbCrTarget {
+                                rt,
+                                rt_index,
+                                chroma,
+                                luma_att,
+                                chroma_att,
+                                load: c.load_action == LoadAction::Load,
+                                store: c.store_action != StoreAction::DontCare,
+                                load_push: [0; 8],
+                                store_push: [0; 8],
+                                store_pipe: vk::Pipeline::null(),
+                            })),
+                        )
+                    }
+                    None => (
+                        texture.attachment(c.level, c.slice, Some(c.depth_plane), layers)?,
+                        None,
+                    ),
+                }
+            } else {
+                (
+                    texture.attachment(c.level, c.slice, Some(c.depth_plane), layers)?,
+                    None,
+                )
+            };
             let resolve = match (
                 resolving(c.store_action, c.resolve_texture.is_some())?,
                 &c.resolve_texture,
@@ -1122,9 +1181,17 @@ impl Pass {
             };
             let clear = match c.load_action {
                 LoadAction::Clear => vk::ClearValue {
-                    color: match attachment.word {
-                        Some(word) => word_clear(word, c.clear_color),
-                        None => clear_color(pf, texture.emulation(), c.clear_color)
+                    color: match (&ycbcr, attachment.word) {
+                        (Some(_), _) => vk::ClearColorValue {
+                            float32: [
+                                c.clear_color.red as f32,
+                                c.clear_color.green as f32,
+                                c.clear_color.blue as f32,
+                                c.clear_color.alpha as f32,
+                            ],
+                        },
+                        (None, Some(word)) => word_clear(word, c.clear_color),
+                        (None, None) => clear_color(pf, texture.emulation(), c.clear_color)
                             .ok_or_else(|| gap(RenderPassKind::ClearFormat))?,
                     },
                 },
@@ -1132,14 +1199,16 @@ impl Pass {
             };
             any_resolve |= resolve.is_some();
             colors.resize_with(index + 1, || None);
-            colors[index] = Some(target(
+            let mut t = target(
                 texture,
                 attachment,
                 c.load_action,
                 c.store_action,
                 clear,
                 resolve,
-            )?);
+            )?;
+            t.ycbcr = ycbcr;
+            colors[index] = Some(t);
         }
         let z = &d.depth_attachment;
         let depth = match &z.texture {
@@ -1604,6 +1673,7 @@ fn target(
         clear,
         resolve,
         stand_in: None,
+        ycbcr: None,
     })
 }
 

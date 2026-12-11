@@ -829,6 +829,7 @@ enum	metal2vulkan::pipeline::SyntheticBinding	#[cfg_attr(feature = "serde", deri
 enum	metal2vulkan::pipeline::VertexFetch	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum VertexFetch
 enum	metal2vulkan::pipeline::VertexStride	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum VertexStride
 enum	metal2vulkan::pipeline::Window	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Window
+enum	metal2vulkan::pipeline::YCbCrDraw	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum YCbCrDraw
 enum	metal2vulkan::reflection::LinkedUseGap	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum LinkedUseGap
 enum	metal2vulkan::reflection::SlotWritability	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum SlotWritability
 enum	metal2vulkan::reflection::SlotWriteGap	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum SlotWriteGap
@@ -3124,6 +3125,7 @@ fn	metal2vulkan::pipeline::in_place_word	pub const fn in_place_word(index: u32, 
 fn	metal2vulkan::pipeline::nonuniform_region_bytes	pub fn nonuniform_region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Option<[u8; 32]>
 fn	metal2vulkan::pipeline::own_draw	pub fn own_draw(write: SampleWrite, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::own_kernel	pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>, Error>
+fn	metal2vulkan::pipeline::own_ycbcr_draw	pub fn own_ycbcr_draw(draw: YCbCrDraw, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::region_bytes	pub fn region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Option<[u8; 32]>
 fn	metal2vulkan::pipeline::specialize	pub fn specialize(words: &[u32], values: &[(u32, u64)]) -> Result<Vec<u32>, Error>
 fn	metal2vulkan::pipeline::threadgroup_constants	pub fn threadgroup_constants(size: [u32; 3]) -> [(SpecKey, u64); 8]
@@ -10599,6 +10601,8 @@ variant	metal2vulkan::pipeline::VertexStride::PerBind	PerBind
 variant	metal2vulkan::pipeline::VertexStride::Static	Static(u32)
 variant	metal2vulkan::pipeline::Window::Bounded	Bounded { start: i64, len: u64 }
 variant	metal2vulkan::pipeline::Window::Whole	Whole
+variant	metal2vulkan::pipeline::YCbCrDraw::LoadRgb84442p	LoadRgb84442p
+variant	metal2vulkan::pipeline::YCbCrDraw::StoreRgb84442p	StoreRgb84442p
 variant	metal2vulkan::reflection::LinkedUseGap::EndlessLoop	EndlessLoop
 variant	metal2vulkan::reflection::LinkedUseGap::GatedOffMeshBuiltin	GatedOffMeshBuiltin
 variant	metal2vulkan::reflection::LinkedUseGap::StackMemory	StackMemory

@@ -960,6 +960,7 @@ labels! {
     WordTargetsWithoutTheExtendedImage = "word_targets_without_the_extended_image",
     YcbcrPlanesMake = "ycbcr_planes_make",
     YcbcrPlanesProbe = "ycbcr_planes_probe",
+    YcbcrPlanesRenderTarget = "ycbcr_planes_render_target",
     ZeroTimeoutWait = "zero_timeout_wait",
 }
 

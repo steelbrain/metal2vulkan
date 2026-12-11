@@ -835,7 +835,7 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
     /// The layout `pass` renders its attachment 0 in, that image's home between commands, and
     /// the pass's areas, as the runtime checks the pass.
     fn laid(device: &Device, pass: &RenderPassDescriptor) -> String {
-        match Pass::check(device.core(), pass) {
+        match Pass::check(device, pass) {
             Ok(checked) => {
                 let target = checked.colors[0].as_ref().expect("attachment 0");
                 format!(

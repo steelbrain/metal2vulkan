@@ -8,7 +8,9 @@
 
 mod samples;
 
-pub use samples::{own_draw, OwnDrawModules, SampleAspect, SampleBytes, SampleWrite};
+pub use samples::{
+    own_draw, own_ycbcr_draw, OwnDrawModules, SampleAspect, SampleBytes, SampleWrite, YCbCrDraw,
+};
 
 use crate::device::DeviceProfile;
 use crate::error::Error;
@@ -182,7 +184,10 @@ fn execution_counts() -> BResult<TypedModule> {
 
 #[cfg(test)]
 mod tests {
-    use super::{execution_counts, own_kernel, ExecutionCounts, OwnKernel};
+    use super::{
+        execution_counts, own_kernel, own_ycbcr_draw, samples, ExecutionCounts, OwnKernel,
+        YCbCrDraw,
+    };
     use crate::spirv::interp::{run, Buffer, Config, Resources};
 
     /// Where the interpreter puts the parameter block and the range.
@@ -290,6 +295,33 @@ mod tests {
             }
             if let Err(e) = own_kernel(OwnKernel::ExecutionCounts, profile) {
                 panic!("{stem}: {e}");
+            }
+        }
+        assert!(!profiles.is_empty(), "no committed profile");
+    }
+
+    /// Both `RGB8_444_2P` helper draws emit valid relocated SPIR-V (vertex and fragment modules,
+    /// with set 1 and set 2 bindings) passing `spirv-val` on every committed profile.
+    #[test]
+    fn ycbcr_draws_are_valid_on_every_committed_profile() {
+        let profiles = crate::spirv::testing::committed_profiles().expect("the profiles");
+        let vert = samples::triangle().expect("the vertex module");
+        for (stem, profile) in &profiles {
+            for draw in [YCbCrDraw::StoreRgb84442p, YCbCrDraw::LoadRgb84442p] {
+                let frag = samples::ycbcr_fragment(draw).expect("the fragment module");
+                let modules = own_ycbcr_draw(draw, profile)
+                    .unwrap_or_else(|e| panic!("{stem} ({draw:?}): {e}"));
+                for (stage, words, m) in [
+                    ("vertex", &modules.vertex, &vert),
+                    ("fragment", &modules.fragment, &frag),
+                ] {
+                    crate::spirv::testing::check_words_valid(
+                        words,
+                        crate::spirv::testing::requirements(m),
+                        profile,
+                    )
+                    .unwrap_or_else(|e| panic!("{stem} ({draw:?} {stage}): {e}"));
+                }
             }
         }
         assert!(!profiles.is_empty(), "no committed profile");
