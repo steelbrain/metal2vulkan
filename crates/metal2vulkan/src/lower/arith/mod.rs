@@ -1149,6 +1149,7 @@ pub fn select(
     if aggregate::involved(cx, inst) {
         return aggregate::select(cx, at, inst);
     }
+    aggregate::refuse_supplier(cx, inst)?;
     if chunk::involved(cx, inst) {
         return chunk::select(cx, at, inst, m);
     }

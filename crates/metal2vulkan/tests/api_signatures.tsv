@@ -731,6 +731,7 @@ enum	metal2vulkan::device::VkProperty	#[derive(Clone, Copy, Debug, PartialEq, Eq
 enum	metal2vulkan::error::AbiError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum AbiError
 enum	metal2vulkan::error::AccessCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AccessCause
 enum	metal2vulkan::error::ArgumentBufferCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ArgumentBufferCause
+enum	metal2vulkan::error::ArithCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ArithCause
 enum	metal2vulkan::error::Attachment	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Attachment
 enum	metal2vulkan::error::BitcodeError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum BitcodeError
 enum	metal2vulkan::error::BitstreamError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum BitstreamError
@@ -9762,6 +9763,10 @@ variant	metal2vulkan::error::ArgumentBufferCause::NoLayout	NoLayout
 variant	metal2vulkan::error::ArgumentBufferCause::NotArgumentBuffer	NotArgumentBuffer
 variant	metal2vulkan::error::ArgumentBufferCause::PointerRoots	PointerRoots
 variant	metal2vulkan::error::ArgumentBufferCause::StaticAndHeap	StaticAndHeap
+variant	metal2vulkan::error::ArithCause::PointerAggregateLoad	PointerAggregateLoad
+variant	metal2vulkan::error::ArithCause::PointerAggregateOther	PointerAggregateOther
+variant	metal2vulkan::error::ArithCause::PointerAggregateParameter	PointerAggregateParameter
+variant	metal2vulkan::error::ArithCause::PointerAggregateSelect	PointerAggregateSelect
 variant	metal2vulkan::error::Attachment::Color	Color(u32)
 variant	metal2vulkan::error::Attachment::Depth	Depth
 variant	metal2vulkan::error::Attachment::Stencil	Stencil
@@ -9796,6 +9801,7 @@ variant	metal2vulkan::error::Capability::Limit	Limit { limit: VkLimit, required:
 variant	metal2vulkan::error::Capability::Property	Property(VkProperty)
 variant	metal2vulkan::error::Cause::Access	Access(AccessCause)
 variant	metal2vulkan::error::Cause::ArgumentBuffer	ArgumentBuffer(ArgumentBufferCause)
+variant	metal2vulkan::error::Cause::Arith	Arith(ArithCause)
 variant	metal2vulkan::error::Cause::Format	Format(FormatCause)
 variant	metal2vulkan::error::Cause::Identity	Identity(IdentityCause)
 variant	metal2vulkan::error::Cause::Imageblocks	Imageblocks(ImageblockCause)

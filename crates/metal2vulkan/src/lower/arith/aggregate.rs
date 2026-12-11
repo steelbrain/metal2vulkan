@@ -44,14 +44,19 @@
 //! it into each extraction of it (`memory::provenance` resolves extractions through phis), so the
 //! extraction's representation is the member's and each value's encoding reads back under it.
 //!
-//! Every other use of such an aggregate (a `select`, `freeze`, store, or return of it) is refused
-//! by its own family, which finds no lowered representation for it. Not implemented
-//! (`Unsupported{Lowering(Arith), NotImplemented}`): an `extractvalue` that no one insertion or
-//! member-wise phi supplies wholly (from a `select`, load, or parameter aggregate, or a member an
-//! inner insertion overwrites in part), one of a handle of a family other than textures and
-//! samplers, which that family lowers, and a member-wise phi whose pointer member two reaching
-//! values give different representations, or whose incoming aggregate has a member no value
-//! supplies in the member's representation.
+//! Any other instruction that makes such an aggregate is refused, not implemented
+//! (`Unsupported{Lowering(Arith), NotImplemented}`), naming it ([`ArithCause`]): a `select` of two
+//! ([`refuse_supplier`], `PointerAggregateSelect`), a load of one (the access family's load,
+//! [`refuse_load`], `PointerAggregateLoad`), and a `freeze` or any other instruction
+//! (`PointerAggregateOther`); and so is an `extractvalue`, a member-wise phi or a phi's incoming
+//! aggregate whose member such an instruction, or a parameter (`PointerAggregateParameter`),
+//! supplies, wherever the selection meets it first. A store or return of such an aggregate is
+//! refused by the memory analysis. Not implemented with no cause: an `extractvalue` of a member an
+//! inner insertion overwrites in part, or that an aggregate holding no pointer supplies past its
+//! own value, one of a handle of a family other than textures and samplers, which that family
+//! lowers, and a member-wise phi whose pointer member two reaching values give different
+//! representations, or whose incoming aggregate has a member no value supplies in the member's
+//! representation.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -59,7 +64,7 @@ use crate::air::ir::{
     AddrSpace, BlockId, Const, ConstId, Inst, InstId, InstKind, Type, TypeId, Value, ValueId,
 };
 use crate::budget::Meter;
-use crate::error::Error;
+use crate::error::{ArithCause, Error, Unsupported};
 use crate::lower::arith::legal::{self, not_lowered, LoweredConst};
 use crate::lower::arith::{ArithPlan, ArithStrategy};
 use crate::lower::emit::EmitCx;
@@ -188,6 +193,9 @@ enum Member {
     /// An aggregate member that holds a pointer and that insertions (or an aggregate constant)
     /// supply member by member.
     Parts,
+    /// A member of an aggregate that holds a pointer and that the instruction or parameter the
+    /// cause names supplies, whose members are not followed.
+    Opaque(ArithCause),
 }
 
 /// Whether AIR type `t` is an aggregate that holds a pointer (and so has no arith value).
@@ -205,9 +213,11 @@ fn is_member_phi(cx: &SelectCx<'_>, id: InstId) -> bool {
 }
 
 /// Where the member at `path` of aggregate `agg` comes from: through `insertvalue` and
-/// `extractvalue` chains to the value, constant, or member-wise phi that holds it wholly, or
-/// `Parts` when insertions below it supply it member by member. `None` for an aggregate with no
-/// model (a load, `select`, or parameter of one), or past `MAX_STEPS`.
+/// `extractvalue` chains to the value, constant, or member-wise phi that holds it wholly, `Parts`
+/// when insertions below it supply it member by member, or `Opaque` when an aggregate that holds a
+/// pointer and has no model supplies it (a load, `select` or other instruction, or a parameter).
+/// `None` for a member past an aggregate holding no pointer or a constant of no model, or past
+/// `MAX_STEPS`.
 fn member(cx: &SelectCx<'_>, agg: Value, path: &[u32]) -> Option<Member> {
     let mut agg = agg;
     let mut path: Vec<u32> = path.to_vec();
@@ -228,7 +238,7 @@ fn member(cx: &SelectCx<'_>, agg: Value, path: &[u32]) -> Option<Member> {
                 _ => return None,
             },
             _ if whole => return Some(Member::Value(agg)),
-            Value::Arg(_) => return None,
+            Value::Arg(_) => return opaque(cx, agg, ArithCause::PointerAggregateParameter),
             Value::Inst(id) => match &cx.body.insts.get(id)?.kind {
                 InstKind::InsertValue {
                     agg: base,
@@ -256,11 +266,50 @@ fn member(cx: &SelectCx<'_>, agg: Value, path: &[u32]) -> Option<Member> {
                 InstKind::Phi { .. } if is_member_phi(cx, id) => {
                     return Some(Member::Phi { phi: id, path })
                 }
-                _ => return None,
+                InstKind::Select { .. } => {
+                    return opaque(cx, agg, ArithCause::PointerAggregateSelect)
+                }
+                InstKind::Load { .. } => return opaque(cx, agg, ArithCause::PointerAggregateLoad),
+                _ => return opaque(cx, agg, ArithCause::PointerAggregateOther),
             },
         }
     }
     None
+}
+
+/// [`Member::Opaque`] of `cause` when `agg` is an aggregate that holds a pointer; `None` otherwise.
+fn opaque(cx: &SelectCx<'_>, agg: Value, cause: ArithCause) -> Option<Member> {
+    pointer_aggregate(cx, cx.value_ty(agg)?).then_some(Member::Opaque(cause))
+}
+
+/// The refusal of an aggregate holding a pointer that the instruction `cause` names supplies.
+fn refused(cause: ArithCause) -> Error {
+    Unsupported::arith(cause).into()
+}
+
+/// Refuse `inst` when it is a `select` (`PointerAggregateSelect`) or a `freeze`
+/// (`PointerAggregateOther`) of an aggregate that holds a pointer, which no SPIR-V value holds and
+/// whose members [`member`] does not follow through it.
+pub fn refuse_supplier(cx: &SelectCx<'_>, inst: &Inst) -> Result<(), Error> {
+    let cause = match inst.kind {
+        InstKind::Select { .. } => ArithCause::PointerAggregateSelect,
+        InstKind::Freeze(_) => ArithCause::PointerAggregateOther,
+        _ => return Ok(()),
+    };
+    match pointer_aggregate(cx, inst.ty) {
+        true => Err(refused(cause)),
+        false => Ok(()),
+    }
+}
+
+/// Refuse a load of AIR type `ty` when `ty` is an aggregate that holds a pointer
+/// (`PointerAggregateLoad`): the access family's load moves values the arith family holds, and
+/// no SPIR-V value holds such an aggregate.
+pub fn refuse_load(cx: &SelectCx<'_>, ty: TypeId) -> Result<(), Error> {
+    match pointer_aggregate(cx, ty) {
+        true => Err(refused(ArithCause::PointerAggregateLoad)),
+        false => Ok(()),
+    }
 }
 
 /// The member type of AIR aggregate type `t` at index `i`.
@@ -396,6 +445,7 @@ fn pointer_member(
                 }
                 Some(Member::Phi { phi: q, path: r }) => work.push((q, r)),
                 Some(Member::Const(_) | Member::Undef | Member::Zero) => {}
+                Some(Member::Opaque(cause)) => return Err(refused(cause)),
                 Some(Member::Parts) | None => return Err(not_lowered()),
             }
         }
@@ -544,6 +594,7 @@ fn build(
         Member::Undef => zero(want)?,
         Member::Zero if !is_ptr || null_pointer(cx, ty) => zero(want)?,
         Member::Zero => return Err(not_lowered()),
+        Member::Opaque(cause) => return Err(refused(cause)),
         Member::Parts => {
             let DemoteTy::Composite(wants) = want else {
                 return Err(not_lowered());
@@ -646,6 +697,7 @@ fn member_extract(
         Some(Member::Zero) if is_ptr && null_pointer(cx, inst.ty) => {
             return null_member(cx, at, inst.ty)
         }
+        Some(Member::Opaque(cause)) => return Err(refused(cause)),
         _ => return Err(not_lowered()),
     };
     let whole = cx.families.arith.phis.get(&phi).ok_or_else(not_lowered)?;

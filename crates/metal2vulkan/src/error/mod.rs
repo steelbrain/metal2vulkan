@@ -472,6 +472,15 @@ impl Unsupported {
         }
     }
 
+    /// The arith family's refusal of an aggregate that holds a pointer, which the instruction
+    /// `cause` names supplies (`Feature::Lowering(LowerFamily::Arith)`, not implemented).
+    pub(crate) fn arith(cause: ArithCause) -> Unsupported {
+        Unsupported {
+            cause: Some(Cause::Arith(cause)),
+            ..Unsupported::not_implemented(Feature::Lowering(LowerFamily::Arith))
+        }
+    }
+
     /// Tessellation's refusal of the structure `cause` names (`Feature::Tessellation`, not
     /// implemented).
     pub(crate) fn tessellation(cause: TessellationCause) -> Unsupported {
@@ -1121,6 +1130,9 @@ pub enum LowerFamily {
 pub enum Cause {
     /// The access family's refusal (`Feature::Lowering(LowerFamily::Access)`).
     Access(AccessCause),
+    /// The arith family's refusal of an aggregate that holds a pointer
+    /// (`Feature::Lowering(LowerFamily::Arith)`).
+    Arith(ArithCause),
     /// Tessellation's refusal (`Feature::Tessellation`, [`Needs::NotImplemented`]).
     Tessellation(TessellationCause),
     /// The imageblocks' refusal (`Feature::Imageblocks`, [`Needs::NotImplemented`]).
@@ -1148,6 +1160,7 @@ impl fmt::Display for Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Cause::Access(cause) => write!(f, "{cause:?}"),
+            Cause::Arith(cause) => write!(f, "{cause:?}"),
             Cause::Tessellation(cause) => write!(f, "{cause:?}"),
             Cause::Imageblocks(cause) => write!(f, "{cause:?}"),
             Cause::Identity(cause) => write!(f, "{cause:?}"),
@@ -1257,6 +1270,27 @@ pub enum IdentityCause {
     /// texture or sampler beyond its resource ID that the function reads (an extended-range or
     /// sRGB-twin form, a bound format's class, a view's parent's base-level size).
     TextureState,
+}
+
+/// The instruction that supplies an aggregate holding a pointer that the arith family refuses
+/// (`Feature::Lowering(LowerFamily::Arith)`, [`Needs::NotImplemented`]). Such an aggregate is never
+/// a SPIR-V value: the arith family follows its members through `insertvalue` and `extractvalue`
+/// chains, constants and member-wise `phi`s alone, and refuses the instruction that makes one any
+/// other way, or a member read out of one, wherever it meets it first. Refusals that meet the same
+/// supplier name the same cause, wherever the translator meets it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ArithCause {
+    /// A load of an aggregate that holds a pointer (`load { ptr addrspace(1), float }`), or a
+    /// member read out of one.
+    PointerAggregateLoad,
+    /// An aggregate that holds a pointer that an instruction other than a `select` or a load makes
+    /// (a `freeze`, a call's result), or a member read out of one.
+    PointerAggregateOther,
+    /// A member read out of a parameter that is an aggregate holding a pointer.
+    PointerAggregateParameter,
+    /// A `select` of two aggregates that hold a pointer, or a member read out of one.
+    PointerAggregateSelect,
 }
 
 /// The structure an access the translator does not lower yet met
