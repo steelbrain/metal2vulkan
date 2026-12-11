@@ -4,8 +4,9 @@
 //! ([`judge`]). An equal word matches. A word that differs is excused only by a note that reaches
 //! it ([`reach`]) and allows its difference ([`super::allowance`]): a bounded note within its bound
 //! makes the word a match; a note with no bound makes it a noted difference, unless a note whose
-//! difference stays a mismatch for review ([`Allowance::Recorded`]) reaches the word too; otherwise
-//! the word is a mismatch, and so is the observation.
+//! difference stays a mismatch for review reaches the word too (one only recorded,
+//! [`Allowance::Recorded`], with no difference told value by value); otherwise the word is a
+//! mismatch, and so is the observation.
 //!
 //! What reaches a word is read from the case's AIR ([`OutputWords`]): for each word of the output,
 //! the float lanes it holds ([`WordShape`]) and the operation families whose results feed it
@@ -14,7 +15,9 @@
 //! reaches every word, as does any note of a word the scan could not follow
 //! ([`Family::Unknown`]).
 
-use super::comparison::{allowance, lane_within, Allowance, FloatLane, LaneTolerance, UlpTable};
+use super::comparison::{
+    allowance, lane_within, value_difference, Allowance, FloatLane, LaneTolerance, UlpTable,
+};
 use metal2vulkan::pipeline::PrecisionNote;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, BTreeSet};
@@ -535,8 +538,11 @@ fn bits(bytes: &[u8]) -> u32 {
 
 /// The first excuse a reaching note gives lane `lane` (Metal's bits `metal`, the device's
 /// `device`) of a word `fed_by` feeds: a bounded note within its bound before any note with no
-/// bound. A reaching note whose difference stays a mismatch for review ([`Allowance::Recorded`])
-/// leaves no excuse but a bound's: a note with no bound excuses nothing beside it.
+/// bound. A reaching note whose difference stays a mismatch for review leaves no excuse but a
+/// bound's: a note with no bound excuses nothing beside it. Such a note is only recorded
+/// ([`Allowance::Recorded`]) and has no difference told value by value ([`value_difference`]):
+/// `DeviceNanEncoding`, whose NaN encodings C3 judges value by value, neither excuses a word nor
+/// holds one.
 fn excuse(
     notes: &BTreeSet<RecordedNote>,
     reduction: Option<UlpTable>,
@@ -582,7 +588,7 @@ fn excuse(
                 false
             }
             (Allowance::Recorded, _) => {
-                for_review = true;
+                for_review |= value_difference(note).is_none();
                 false
             }
             _ => false,

@@ -486,6 +486,19 @@ fn a_recorded_note_keeps_a_word_a_note_with_no_bound_reaches_unexcused() {
         judge(&notes[..1], None, &output, &metal, &device).verdict(),
         Verdict::Noted
     );
+    // `DeviceNanEncoding` is only recorded, but its NaNs are judged value by value: it keeps no
+    // word for review, and the word stays noted beside it.
+    assert_eq!(
+        judge(
+            &writer(&[N::NativeHalfConversion, N::DeviceNanEncoding]),
+            None,
+            &output,
+            &metal,
+            &device
+        )
+        .verdict(),
+        Verdict::Noted
+    );
     // A kept denormal against Metal's flush is within `DeviceDenormals`' bound.
     assert_eq!(
         verdict(
