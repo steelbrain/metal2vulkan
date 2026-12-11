@@ -1554,7 +1554,9 @@ mod on_device {
                 offset: 0,
                 len: block.len,
             };
-            let texture = (device.new_heap_texture(&d, None, heap, 0))
+            let _grant = (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let texture = (device.new_heap_texture(&d, Some(4096), heap, 0))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             // Its image's bytes in the block, where it lies there.
             let placed = texture.bound().map(|span| span.len);
@@ -1669,7 +1671,9 @@ mod on_device {
                 offset: 0,
                 len: block.len,
             };
-            let texture = (device.new_heap_texture(&d, None, heap, 0))
+            let _grant = (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let texture = (device.new_heap_texture(&d, Some(4096), heap, 0))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut pass = RenderPassDescriptor::default();
