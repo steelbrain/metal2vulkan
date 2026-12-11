@@ -31,8 +31,10 @@
 //!   or integer, width, lanes). The IR does not carry an integer's sign, so neither does this
 //!   comparison; the executors pass the authored format to Metal, which checks it.
 //!
-//! Origins are followed through casts, GEPs, `select`, `phi`, and calls to defined functions,
-//! and one level of memory: a pointer or handle loaded from a parameter's memory at a known byte
+//! Origins are followed through casts, GEPs, `select`, `phi`, calls to defined functions (into
+//! their parameters, and back out of their `ret`s), a pointer held in an aggregate's member (by
+//! the member's path, through `insertvalue`, `extractvalue`, `select`, `phi` and `freeze`), and
+//! one level of memory: a pointer or handle loaded from a parameter's memory at a known byte
 //! offset is that parameter's member or table element there. A pointer loaded from any other
 //! memory has no origin, and a write through it is not attributed. The handles a linked function reads ([`AirInterface::record_linked`]: a
 //! visible-function reference's or a function table's entry, in its own module) are followed from
@@ -1494,10 +1496,45 @@ struct Uses<'m> {
     layouts: TypeLayouts,
     /// Per function, per value.
     origins: HashMap<(FuncId, Value), BTreeSet<Origin>>,
+    /// Per function, per aggregate value: the origins of the pointer each member holds, by the
+    /// member's path ([`Held`], no empty path).
+    members: HashMap<(FuncId, Value), Held>,
+    /// Per defined function: what its `ret`s hand back ([`Held`], the empty path the value itself).
+    returns: HashMap<FuncId, Held>,
+    /// Per defined function: the functions the scan saw call it directly.
+    callers: HashMap<FuncId, BTreeSet<FuncId>>,
 }
+
+/// What a value holds, by member path: the empty path the value itself (a pointer's origins), a
+/// member's path the origins of the pointer that member of an aggregate holds.
+type Held = BTreeMap<Box<[u32]>, BTreeSet<Origin>>;
 
 /// Constant offsets one value keeps per root before it reaches the root at a dynamic offset.
 const MAX_OFFSETS: usize = 64;
+
+/// Add `add` to the origins `entry`; returns whether they grew. Per root, a dynamic offset
+/// absorbs every constant one, and more than [`MAX_OFFSETS`] constant offsets become the dynamic
+/// one, so each set has finite height.
+fn merge(entry: &mut BTreeSet<Origin>, add: BTreeSet<Origin>) -> bool {
+    if add.is_empty() {
+        return false;
+    }
+    let before = entry.clone();
+    entry.extend(add);
+    let roots = entry
+        .iter()
+        .map(|origin| origin.root)
+        .collect::<BTreeSet<_>>();
+    for root in roots {
+        let offsets = entry.iter().filter(|origin| origin.root == root).count();
+        let dynamic = Origin { root, offset: None };
+        if entry.contains(&dynamic) || offsets > MAX_OFFSETS {
+            entry.retain(|origin| origin.root != root);
+            entry.insert(dynamic);
+        }
+    }
+    *entry != before
+}
 
 impl<'m> Uses<'m> {
     fn scan(module: &'m Module, entry: FuncId) -> Result<Uses<'m>, String> {
@@ -1531,6 +1568,9 @@ impl<'m> Uses<'m> {
             module,
             layouts,
             origins: HashMap::new(),
+            members: HashMap::new(),
+            returns: HashMap::new(),
+            callers: HashMap::new(),
         };
         let arity = match module.func(entry).and_then(|f| module.types().get(f.ty)) {
             Some(Type::Function { params, .. }) => params.len(),
@@ -1544,13 +1584,19 @@ impl<'m> Uses<'m> {
                 uses.origins.insert((entry, Value::Arg(arg)), seed.clone());
             }
         }
-        // Each function is revisited only when one of its parameters gained an origin; the
-        // origin lattice has finite height, so the worklist drains.
+        // Each function is revisited only when one of its parameters gained an origin, or a
+        // function it calls hands back more; the origin lattice has finite height (a member
+        // path is bounded by its type's depth), so the worklist drains.
         let mut pending = vec![entry];
         while let Some(func) = pending.pop() {
-            for callee in uses.propagate(func) {
-                if !pending.contains(&callee) {
-                    pending.push(callee);
+            let (callees, returned) = uses.propagate(func);
+            let callers = match returned {
+                true => uses.callers.get(&func).cloned().unwrap_or_default(),
+                false => BTreeSet::new(),
+            };
+            for next in callees.into_iter().chain(callers) {
+                if !pending.contains(&next) {
+                    pending.push(next);
                 }
             }
         }
@@ -1564,44 +1610,96 @@ impl<'m> Uses<'m> {
             .unwrap_or_default()
     }
 
-    /// Add `add` to the origins of `value`; returns whether they grew. Per root, a dynamic offset
-    /// absorbs every constant one, and more than [`MAX_OFFSETS`] constant offsets become the
-    /// dynamic one, so each value's set has finite height.
+    /// What `value` holds ([`Held`]): its own origins at the empty path, and its members'.
+    fn held(&self, func: FuncId, value: Value) -> Held {
+        let mut held = self
+            .members
+            .get(&(func, value))
+            .cloned()
+            .unwrap_or_default();
+        let own = self.get(func, value);
+        if !own.is_empty() {
+            held.insert(Box::default(), own);
+        }
+        held
+    }
+
+    /// Add `add` to what `value` holds; returns whether it grew.
+    fn join_held(&mut self, func: FuncId, value: Value, add: Held) -> bool {
+        let mut grew = false;
+        for (path, origins) in add {
+            grew |= match path.is_empty() {
+                true => self.join(func, value, origins),
+                false => {
+                    let held = self.members.entry((func, value)).or_default();
+                    merge(held.entry(path).or_default(), origins)
+                }
+            };
+        }
+        grew
+    }
+
+    /// Add `add` to the origins of `value`; returns whether they grew ([`merge`]).
     fn join(&mut self, func: FuncId, value: Value, add: BTreeSet<Origin>) -> bool {
-        if add.is_empty() {
-            return false;
-        }
-        let entry = self.origins.entry((func, value)).or_default();
-        let before = entry.clone();
-        entry.extend(add);
-        let roots = entry
-            .iter()
-            .map(|origin| origin.root)
-            .collect::<BTreeSet<_>>();
-        for root in roots {
-            let offsets = entry.iter().filter(|origin| origin.root == root).count();
-            let dynamic = Origin { root, offset: None };
-            if entry.contains(&dynamic) || offsets > MAX_OFFSETS {
-                entry.retain(|origin| origin.root != root);
-                entry.insert(dynamic);
-            }
-        }
-        *entry != before
+        merge(self.origins.entry((func, value)).or_default(), add)
     }
 
     /// Propagate origins through `func` to a fixpoint; returns the defined callees whose
-    /// parameters gained an origin.
-    fn propagate(&mut self, func: FuncId) -> BTreeSet<FuncId> {
+    /// parameters gained an origin, and whether what `func` hands back grew.
+    fn propagate(&mut self, func: FuncId) -> (BTreeSet<FuncId>, bool) {
         let module = self.module;
         let Some(body) = module.func(func).and_then(|f| f.body.as_ref()) else {
-            return BTreeSet::new();
+            return (BTreeSet::new(), false);
         };
         let mut callees = BTreeSet::new();
+        let mut returned = false;
         loop {
             let mut changed = false;
             for (block, _) in body.blocks.iter() {
                 for (id, inst) in body.block_insts(block) {
                     let result = Value::Inst(id);
+                    // What an aggregate's members hold, along insertions, extractions, merges and
+                    // a defined callee's returns.
+                    let held = match &inst.kind {
+                        InstKind::Freeze(v) => self.members(func, [*v]),
+                        InstKind::Select { t, f, .. } => self.members(func, [*t, *f]),
+                        InstKind::Phi { incoming, .. } => {
+                            self.members(func, incoming.iter().map(|(value, _)| *value))
+                        }
+                        InstKind::InsertValue { agg, val, indices } => {
+                            let mut held = self.held(func, *agg);
+                            held.retain(|path, _| !path.starts_with(indices));
+                            for (path, origins) in self.held(func, *val) {
+                                let at = [&indices[..], &path[..]].concat().into_boxed_slice();
+                                held.entry(at).or_default().extend(origins);
+                            }
+                            held
+                        }
+                        InstKind::ExtractValue { agg, indices } => self
+                            .held(func, *agg)
+                            .into_iter()
+                            .filter_map(|(path, origins)| {
+                                Some((path.strip_prefix(&indices[..])?.into(), origins))
+                            })
+                            .collect(),
+                        InstKind::Call(call) => match call.callee {
+                            Callee::Direct(callee) => {
+                                self.callers.entry(callee).or_default().insert(func);
+                                self.returns.get(&callee).cloned().unwrap_or_default()
+                            }
+                            _ => Held::new(),
+                        },
+                        InstKind::Ret(Some(v)) => {
+                            let held = self.held(func, *v);
+                            let back = self.returns.entry(func).or_default();
+                            for (path, origins) in held {
+                                returned |= merge(back.entry(path).or_default(), origins);
+                            }
+                            Held::new()
+                        }
+                        _ => Held::new(),
+                    };
+                    changed |= self.join_held(func, result, held);
                     let add = match &inst.kind {
                         InstKind::Cast { v, .. } | InstKind::Freeze(v) => self.get(func, *v),
                         InstKind::Select { t, f, .. } => {
@@ -1658,8 +1756,8 @@ impl<'m> Uses<'m> {
                                         else {
                                             continue;
                                         };
-                                        let origins = self.get(func, *arg);
-                                        if self.join(callee, Value::Arg(param), origins) {
+                                        let held = self.held(func, *arg);
+                                        if self.join_held(callee, Value::Arg(param), held) {
                                             callees.insert(callee);
                                         }
                                     }
@@ -1673,9 +1771,22 @@ impl<'m> Uses<'m> {
                 }
             }
             if !changed {
-                return callees;
+                return (callees, returned);
             }
         }
+    }
+
+    /// What the members of `values` hold, joined ([`Held`]; their own origins left out).
+    fn members(&self, func: FuncId, values: impl IntoIterator<Item = Value>) -> Held {
+        let mut held = Held::new();
+        for value in values {
+            for (path, origins) in self.members.get(&(func, value)).into_iter().flatten() {
+                held.entry(path.clone())
+                    .or_default()
+                    .extend(origins.iter().copied());
+            }
+        }
+        held
     }
 
     /// The constant byte offset a GEP adds, `None` when an index is not a constant.
