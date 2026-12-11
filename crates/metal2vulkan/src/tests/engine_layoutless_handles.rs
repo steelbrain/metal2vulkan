@@ -53,7 +53,7 @@ fn assembled(stem: &str) -> Option<Vec<u8>> {
 /// The image instructions of `words` in module order, each with the set-1 bindings its operands
 /// reach through loads, access chains, sampled images and image extractions: what an access
 /// lowers to, and which heap array it reads.
-fn image_accesses(words: &[u32]) -> Vec<(Op, BTreeSet<(u32, u32)>)> {
+pub(super) fn image_accesses(words: &[u32]) -> Vec<(Op, BTreeSet<(u32, u32)>)> {
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     let module = parse_bytes(&bytes).expect("parse");
     let mut set = BTreeMap::new();
