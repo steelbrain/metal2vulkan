@@ -66,7 +66,11 @@
 //! Shared blocks the recorded commands write: a blit's destination block and a Shared heap's block
 //! a pass renders into where the device places the target's image there, and not a blit's source
 //! block or a block declared with `CommandBuffer::declare_read_block`; once committed, it,
-//! `reads_unbound` and `writes_unbound` answer true.
+//! `reads_unbound` and `writes_unbound` answer true. Before the commit, `reads_unbound` and
+//! `writes_unbound` answer from the commands recorded, a state's second command in an encoder
+//! finding its facts held: neither for draws that reach only their bound slots, reads for draws
+//! and dispatches that read a texture through an argument buffer, writes for dispatches that
+//! write the textures one holds.
 //!
 //! `llvm-as` assembles the kernels' fixtures; without it those tests skip visibly.
 
@@ -74,7 +78,8 @@
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
-        each_device_under_the_view, finished, on_each_device, shared_event, within, PATIENCE,
+        each_device, each_device_under_the_view, finished, on_each_device, shared_event, within,
+        PATIENCE,
     };
     use crate::tests::copy_over::on_device::FILL;
     use crate::tests::draw::on_device as draw;
@@ -1807,6 +1812,123 @@ mod on_device {
                 "{name}: a Shared heap's render target writes its block where its image lies there"
             );
             run(name, &command_buffer);
+        });
+    }
+
+    /// On every device, `CommandBuffer::reads_unbound` and `writes_unbound` before the commit, from
+    /// the commands recorded, each state drawn or dispatched twice in one encoder so its second
+    /// command finds its facts held: neither after draws of `colored_fragment`, which reach only
+    /// their bound slots; reads after draws of `examples/heap_draws`' `read_argument_fragment` and
+    /// dispatches of its `read_argument_kernel`, each reading a texture through an argument
+    /// buffer; writes after dispatches of `engine/a8r_buffers`' `a8r_held`, which writes the
+    /// textures an argument buffer holds. Nothing is committed.
+    #[test]
+    fn every_device_answers_whether_its_commands_reach_past_their_bound_slots() {
+        let Some(examples) = draw::examples() else {
+            return;
+        };
+        let Some(heap) = draw::library(&fixtures_dir().join("examples/heap_draws.ll")) else {
+            return;
+        };
+        let Some(writes) = draw::library(&engine_dir().join("a8r_buffers.ll")) else {
+            return;
+        };
+        let colored = draw::descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                heap.function(name).expect("the function"),
+            ))
+        };
+        let mut reading = RenderPipelineDescriptor::new(function("cover_vertex"));
+        reading.fragment = Some(function("read_argument_fragment"));
+        reading.color_attachments[0] =
+            Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        let kernel = |library: &Library, entry: &str| {
+            ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+                library.function(entry).expect("the kernel"),
+            )))
+        };
+        let (read_kernel, write_kernel) = (
+            kernel(&heap, "read_argument_kernel"),
+            kernel(&writes, "a8r_held"),
+        );
+        each_device(Label::CoherenceUnbound, |name, _, device| {
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let compute = |d: &ComputePipelineDescriptor| {
+                (device.new_compute_pipeline_state(d, |samplers| Ok(vec![0; samplers.len()])))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let (colored, reading) = (
+                draw::state(name, &device, &colored),
+                draw::state(name, &device, &reading),
+            );
+            let (read_kernel, write_kernel) = (compute(&read_kernel), compute(&write_kernel));
+            let mut buffers = draw::Buffers::new(&device);
+            let (positions, colors) = draw::vertices(&device, &mut buffers);
+            let zeros = buffers.of(&device, &[0; 256]);
+            let color = draw::target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            // Two draws of `state` in one encoder of a command buffer of their own: its answers.
+            let drawn = |state: &crate::RenderPipelineState| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer
+                    .render_command_encoder(&draw::pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_render_pipeline_state(state));
+                ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                // The argument buffer's texture: a nil resource ID.
+                ok(encoder.set_fragment_bytes(&[0; 8], 0));
+                for _ in 0..2 {
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                }
+                encoder.end_encoding();
+                (
+                    command_buffer.reads_unbound(),
+                    command_buffer.writes_unbound(),
+                )
+            };
+            // Two dispatches of `state` the same way, every buffer index it reads bound to zeros.
+            let dispatched = |state: &ComputePipelineState| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                encoder.set_compute_pipeline_state(state).expect("a state");
+                for index in 0..3 {
+                    ok(encoder.set_buffer(Some(&zeros), 0, index));
+                }
+                for _ in 0..2 {
+                    ok(encoder.dispatch_threadgroups([1, 1, 1], [1, 1, 1]));
+                }
+                encoder.end_encoding();
+                (
+                    command_buffer.reads_unbound(),
+                    command_buffer.writes_unbound(),
+                )
+            };
+            assert_eq!(
+                drawn(&colored),
+                (false, false),
+                "{name}: draws that reach only their bound slots"
+            );
+            assert_eq!(
+                drawn(&reading),
+                (true, false),
+                "{name}: draws that read a texture through an argument buffer"
+            );
+            assert_eq!(
+                dispatched(&read_kernel),
+                (true, false),
+                "{name}: dispatches that read a texture through an argument buffer"
+            );
+            assert!(
+                dispatched(&write_kernel).1,
+                "{name}: dispatches that write the textures an argument buffer holds"
+            );
         });
     }
 }

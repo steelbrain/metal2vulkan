@@ -1338,20 +1338,20 @@ fn begin(
     {
         building.wrote_texture_managed(texture);
     }
-    // Marked after `ordered_command`, as a blit's copy marks it: the host reads a texture over a
-    // Shared buffer's bytes in the buffer.
-    let host_reads = pass.targets().any(|t| t.texture.host_reads())
-        || (pass.resolving && pass.resolves().any(|r| r.texture.host_reads()))
-        || ycbcr_chromas().any(|c| c.host_reads());
-    if host_reads {
-        building.wrote_host();
-    }
-    // Every attachment over a Shared buffer is the pass's to write (`crate::coherence`).
+    // Marked after `ordered_command`, as a blit's copy marks them, in one walk of the attachments,
+    // resolve textures and chroma planes: each in Shared memory is the pass's to write
+    // (`crate::coherence`), and the host reads one in place over a Shared buffer in the buffer.
+    // One in no Shared memory takes nothing.
+    let mut host_reads = false;
     for texture in (pass.targets().map(|t| &t.texture))
         .chain(resolves().map(|r| &r.texture))
         .chain(ycbcr_chromas())
     {
+        host_reads |= texture.host_reads();
         building.wrote_shared_texture(texture);
+    }
+    if host_reads {
+        building.wrote_host();
     }
     building.overs_after(overs_after_direct(), false);
     building.count(Metric::Passes);
@@ -4121,22 +4121,31 @@ impl RenderCommandEncoder {
                 &self.declared,
                 (self.srgb, max_stride),
             )?;
+            let building = (self.building.as_deref_mut())
+                .expect("an encoder holds its command buffer's recording until it ends");
+            // What its functions may reach past their bound slots, once for the facts: the state
+            // is the same until it changes, which finds the facts again, and an encoder records
+            // into one command buffer (`CommandBuffer::reads_unbound`, `writes_unbound`).
+            if draws.reads_unbound {
+                building.note_reads_unbound();
+            }
+            if draws.writes_unbound {
+                building.note_writes_unbound();
+            }
             // The Shared memory its bound slots write, once for the facts: the bindings are the
             // same until they change, which finds the facts again (`crate::coherence`).
             if self.facts.host {
-                if let Some(building) = self.building.as_deref_mut() {
-                    for &(table, slot, access) in &draws.buffers {
-                        if access.writes() {
-                            if let Some(buffer) = self.tables[table].buffer(slot) {
-                                building.wrote_shared_buffer(buffer);
-                            }
+                for &(table, slot, access) in &draws.buffers {
+                    if access.writes() {
+                        if let Some(buffer) = self.tables[table].buffer(slot) {
+                            building.wrote_shared_buffer(buffer);
                         }
                     }
-                    for &(table, slot, access) in &draws.textures {
-                        if access.writes() {
-                            if let Some(texture) = self.tables[table].texture(slot) {
-                                building.wrote_shared_texture(texture);
-                            }
+                }
+                for &(table, slot, access) in &draws.textures {
+                    if access.writes() {
+                        if let Some(texture) = self.tables[table].texture(slot) {
+                            building.wrote_shared_texture(texture);
                         }
                     }
                 }
@@ -4238,8 +4247,6 @@ impl RenderCommandEncoder {
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
         let reaches_unbound = draws.reaches_unbound;
-        let reads_unbound = draws.reads_unbound;
-        let writes_unbound = draws.writes_unbound;
         let strides = draws.strides;
         let planes = draws.planes;
         let inputs = draws.inputs && own_inputs;
@@ -4373,12 +4380,6 @@ impl RenderCommandEncoder {
         if commands {
             building.reaches_unbound(Unbound::IndirectCommands);
             building.note_reads_unbound();
-            building.note_writes_unbound();
-        }
-        if reads_unbound {
-            building.note_reads_unbound();
-        }
-        if writes_unbound {
             building.note_writes_unbound();
         }
         // The command buffer keeps the index buffer, the arguments' buffer and a patch draw's

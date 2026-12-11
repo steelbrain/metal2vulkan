@@ -2107,9 +2107,13 @@ impl Building {
 
     /// A command recorded may write `buffer`: where it is Shared, its block
     /// ([`CommandBuffer::wrote_block`]), and its range where the device's Shared type is not
-    /// host-coherent (`crate::coherence`).
+    /// host-coherent (`crate::coherence`). A buffer with no Shared block takes nothing: it has no
+    /// such range either.
     pub(crate) fn wrote_shared_buffer(&mut self, buffer: &impl BufferObject) {
-        self.note_wrote_shared(buffer.shared_block());
+        let Some(id) = buffer.shared_block() else {
+            return;
+        };
+        self.gpu.kept.wrote_blocks.insert(id);
         if let Some(held) = self.coherence() {
             held.wrote(buffer.shared_range(held.atom));
         }
@@ -2117,9 +2121,13 @@ impl Building {
 
     /// A command recorded may write `texture`: where it lies over a Shared buffer or in a Shared
     /// heap's block, that block ([`CommandBuffer::wrote_block`]), and its range where the device's
-    /// Shared type is not host-coherent (`TextureObject::shared_range`, `crate::coherence`).
+    /// Shared type is not host-coherent (`TextureObject::shared_range`, `crate::coherence`). A
+    /// texture with no Shared block takes nothing: it has no such range either.
     pub(crate) fn wrote_shared_texture(&mut self, texture: &impl TextureObject) {
-        self.note_wrote_shared(texture.shared_block());
+        let Some(id) = texture.shared_block() else {
+            return;
+        };
+        self.gpu.kept.wrote_blocks.insert(id);
         if let Some(held) = self.coherence() {
             held.wrote(texture.shared_range(held.atom));
         }

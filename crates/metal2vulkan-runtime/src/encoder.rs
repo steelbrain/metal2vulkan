@@ -1584,23 +1584,30 @@ impl ComputeCommandEncoder {
             self.facts.managed = self.reaches_managed(interface);
             self.facts.host = self.writes_host(interface);
             self.facts.module = Some(module);
+            let building = recording(&mut self.building);
+            // What the kernel may reach past its bound slots, once for the facts: the state is
+            // the same until it changes, which finds the facts again, and an encoder records into
+            // one command buffer (`CommandBuffer::reads_unbound`, `writes_unbound`).
+            if interface.reads_unbound {
+                building.note_reads_unbound();
+            }
+            if interface.writes_unbound {
+                building.note_writes_unbound();
+            }
             // The Shared memory its bound slots write, once for the facts: the bindings are the
             // same until they change, which finds the facts again (`crate::coherence`).
             if self.facts.host {
-                if let Some(building) = self.building.as_deref_mut() {
-                    for &(slot, access) in &interface.buffers {
-                        if access.writes() {
-                            if let Some(Slot::Buffer { buffer, .. }) = self.slots.get(slot as usize)
-                            {
-                                building.wrote_shared_buffer(&**buffer);
-                            }
+                for &(slot, access) in &interface.buffers {
+                    if access.writes() {
+                        if let Some(Slot::Buffer { buffer, .. }) = self.slots.get(slot as usize) {
+                            building.wrote_shared_buffer(&**buffer);
                         }
                     }
-                    for &(slot, access) in &interface.textures {
-                        if access.writes() {
-                            if let Some(Some(texture)) = self.textures.get(slot as usize) {
-                                building.wrote_shared_texture(&**texture);
-                            }
+                }
+                for &(slot, access) in &interface.textures {
+                    if access.writes() {
+                        if let Some(Some(texture)) = self.textures.get(slot as usize) {
+                            building.wrote_shared_texture(&**texture);
                         }
                     }
                 }
@@ -1670,12 +1677,6 @@ impl ComputeCommandEncoder {
             let wrote = building.dispatch_hazards(self.serial, interface, &accesses)?;
             let written = accesses.overs(interface, true, true);
             building.overs_after(written, interface.writes_unbound);
-            if interface.reads_unbound {
-                building.note_reads_unbound();
-            }
-            if interface.writes_unbound {
-                building.note_writes_unbound();
-            }
             // Marked after the hazards' barrier, which may have split the recording at a signal:
             // the mark is the dispatch's own segment's.
             if self.facts.host {
