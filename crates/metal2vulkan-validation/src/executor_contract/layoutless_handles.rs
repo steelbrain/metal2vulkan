@@ -1238,6 +1238,69 @@ mod tests {
         );
     }
 
+    /// Thread memory raises per alloca. `ubh_sampled` reads its texture handle from an alloca.
+    /// The requirement is raised where a plain buffer's word is stored or its bytes are copied to
+    /// that alloca, in the entry or through a helper the entry passes the alloca to, or where such
+    /// a word is written through a loaded pointer while that alloca's address leaves the trace's
+    /// sight. Nothing is raised where the word or bytes go to another alloca, or where the loaded
+    /// pointer's write can reach only another alloca whose address escaped.
+    #[test]
+    fn thread_memory_raises_per_alloca() {
+        let module = edited(
+            &fixture(),
+            "target triple = \"air64_v28-apple-macosx26.0.0\"\n",
+            "target triple = \"air64_v28-apple-macosx26.0.0\"\n\ndeclare void @llvm.memcpy.p0.p2.i64(ptr, ptr addrspace(2), i64, i1)\n\ndefine internal void @ubh_put(ptr %slot, ptr addrspace(2) %buf) {\n  %w = load ptr addrspace(1), ptr addrspace(2) %buf, align 8\n  store ptr addrspace(1) %w, ptr %slot, align 8\n  ret void\n}\n",
+        );
+        let read = "  %6 = bitcast ptr addrspace(2) %0 to ptr addrspace(2)\n";
+        let word = "  %word = load ptr addrspace(1), ptr addrspace(2) %0, align 8\n";
+        let forms = [
+            (
+                "a word into the handle's alloca",
+                format!("  %6 = alloca ptr addrspace(1), align 8\n{word}  store ptr addrspace(1) %word, ptr %6, align 8\n"),
+                vec![Unplaced::ThreadMemory],
+            ),
+            (
+                "a word into another alloca",
+                format!("  %6 = alloca ptr addrspace(1), align 8\n  %other = alloca ptr addrspace(1), align 8\n{word}  store ptr addrspace(1) %word, ptr %other, align 8\n"),
+                vec![],
+            ),
+            (
+                "bytes into the handle's alloca",
+                "  %6 = alloca ptr addrspace(1), align 8\n  call void @llvm.memcpy.p0.p2.i64(ptr %6, ptr addrspace(2) %0, i64 8, i1 false)\n".to_string(),
+                vec![Unplaced::ThreadMemory],
+            ),
+            (
+                "bytes into another alloca",
+                "  %6 = alloca ptr addrspace(1), align 8\n  %other = alloca ptr addrspace(1), align 8\n  call void @llvm.memcpy.p0.p2.i64(ptr %other, ptr addrspace(2) %0, i64 8, i1 false)\n".to_string(),
+                vec![],
+            ),
+            (
+                "a word into the handle's alloca through a helper",
+                "  %6 = alloca ptr addrspace(1), align 8\n  call void @ubh_put(ptr %6, ptr addrspace(2) %0)\n".to_string(),
+                vec![Unplaced::ThreadMemory],
+            ),
+            (
+                "a word through a loaded pointer, the handle's alloca escaped",
+                format!("  %6 = alloca ptr addrspace(1), align 8\n  %slot = alloca ptr, align 8\n  store ptr %6, ptr %slot, align 8\n  %back = load ptr, ptr %slot, align 8\n{word}  store ptr addrspace(1) %word, ptr %back, align 8\n"),
+                vec![Unplaced::ThreadMemory],
+            ),
+            (
+                "a word through a loaded pointer, another alloca escaped",
+                format!("  %6 = alloca ptr addrspace(1), align 8\n  %other = alloca ptr addrspace(1), align 8\n  %slot = alloca ptr, align 8\n  store ptr %other, ptr %slot, align 8\n  %back = load ptr, ptr %slot, align 8\n{word}  store ptr addrspace(1) %word, ptr %back, align 8\n"),
+                vec![],
+            ),
+        ];
+        for (name, edit, reasons) in forms {
+            let text = crate::air::entry_text(&edited(&module, read, &edit), "ubh_sampled")
+                .unwrap()
+                .into_owned();
+            let reflection = inspect(&text, Stage::Kernel, "ubh_sampled", &[]).unwrap();
+            let handles = layoutless_handles(&text, &reflection);
+            assert!(handles.family, "{name}: {handles:?}");
+            assert_eq!(handles.reasons().collect::<Vec<_>>(), reasons, "{name}");
+        }
+    }
+
     /// A handle whose address integer arithmetic makes is raised as untraced, and the step the
     /// trace gave up at is that arithmetic's opcode; a placed form records no step.
     #[test]
