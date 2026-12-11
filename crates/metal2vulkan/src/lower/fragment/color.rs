@@ -12,9 +12,12 @@
 //! of earlier draws. Vulkan orders an earlier draw's color write before
 //! a later draw's read of the attachment by a barrier of the subpass's dependency on
 //! itself, by region, which the consumer records between them, but nothing orders the overlapping
-//! fragments of one draw. The function records `PrecisionNote::UnorderedFetchWithinDraw`. It
-//! states `RuntimeFact::FramebufferFetch{color}` for every index it reads, so the render pass can
-//! provide the self-dependency.
+//! fragments of one draw. The function records `PrecisionNote::UnorderedFetchWithinDraw`. A read
+//! in place through the attachment's tile image (`LoweringInputs::tile_image_attachments`,
+//! `fragment::input`) is coherent, ordered as Metal's, and records
+//! `PrecisionNote::UndefinedFetchInHelpers` instead. It states
+//! `RuntimeFact::FramebufferFetch{color}` for every index it reads, so the render pass can provide
+//! the self-dependency.
 //!
 //! **Per sample**. Metal runs a function that reads a color attachment of a multisampled pass once
 //! per covered sample, reading its own sample (measured). Compiled for such a pipeline

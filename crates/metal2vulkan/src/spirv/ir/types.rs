@@ -33,7 +33,8 @@ pub enum StorageClass {
     /// An object function's payload, which the mesh functions it launches read
     /// (`SPV_EXT_mesh_shader`): at most one per entry point.
     TaskPayloadWorkgroupEXT,
-    /// Framebuffer color attachment tile image (`SPV_EXT_shader_tile_image`).
+    /// A colour attachment's tile image (`SPV_EXT_shader_tile_image`): only a fragment entry's
+    /// `TileImageDataEXT` image variables.
     TileImageEXT,
 }
 

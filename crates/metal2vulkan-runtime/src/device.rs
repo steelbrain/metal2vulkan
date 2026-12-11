@@ -286,8 +286,11 @@ pub(crate) struct Core {
     /// pipeline of a state whose functions can read a texture, which takes the loop's colour flag
     /// at the state's make (`crate::render::Draws::reads_textures`).
     pub(crate) feedback_loop: bool,
-    /// `floor::Capabilities::tile_image_color_read`: dynamic rendering uses coherent
-    /// `VK_EXT_shader_tile_image` reads for in-place color fetches without interrupting rendering.
+    /// Device creation enabled the tile image's colour read (`floor::Capabilities::
+    /// tile_image_color_read`): every render content is lowered under
+    /// `VariantKey::tile_image_attachments`, and a draw reads a colour attachment its fragment
+    /// function fetches in place through its tile image where the attachment allows it
+    /// (`crate::render_encoder`'s attachment reads), with no barrier.
     pub(crate) tile_image_color_read: bool,
     /// Without the loop, every pass renders through a render pass object (`crate::render_pass`):
     /// the render pass objects the device keeps.

@@ -32,7 +32,9 @@
 //! attachment the function reads, asks for the order of that read, which is the read's own there:
 //! it does not interlock the function, since the interlock cannot order the attachment's own write,
 //! which happens after the function, and the read's fragments of one draw stay unordered
-//! (`PrecisionNote::UnorderedFetchWithinDraw`, which the read records). A group on anything else,
+//! (`PrecisionNote::UnorderedFetchWithinDraw`, which the read records), but for a read in place
+//! through the attachment's tile image, which is ordered as Metal's (`fragment::input`). A group
+//! on anything else,
 //! memory the function reads and writes, still needs the interlock.
 //!
 //! **Unused inputs**. A group on a parameter the body never uses, such as an input whose reads the

@@ -381,8 +381,9 @@ pub enum VkFeature {
     /// storage buffers (`RuntimeFact::RobustStorageBuffers`).
     PipelineRobustness,
     // Appended.
-    /// `VK_EXT_shader_tile_image`'s `shaderTileImageColorReadAccess`: fragment shaders read color
-    /// attachments in place in rasterization order via `OpColorAttachmentReadEXT`.
+    /// `VK_EXT_shader_tile_image`'s `shaderTileImageColorReadAccess`: a fragment function reads a
+    /// colour attachment at its own pixel through its tile image (`OpColorAttachmentReadEXT`), in
+    /// rasterization order (`LoweringInputs::tile_image_attachments`).
     ShaderTileImageColorReadAccess,
 }
 

@@ -547,13 +547,15 @@ struct AttachmentReads {
     shadow_reads: Vec<ShadowRead>,
     /// Their slots: function and slot.
     shadow_slots: Vec<(usize, u32)>,
-    /// What the draw reads in place, through input attachments or `VK_EXT_shader_tile_image`.
+    /// What the draw reads in place: through input attachments, or through tile images.
     in_place: InPlace,
 }
 
-/// What a draw reads in place: of colours the pass renders as their own input attachments
-/// (`crate::render_pass::own_input`, on a device without the feedback loop) or through coherent
-/// `VK_EXT_shader_tile_image` reads, with nothing copied (`metal2vulkan::pipeline::IN_PLACE`).
+/// What a draw reads in place, with nothing copied (`metal2vulkan::pipeline::IN_PLACE`): on a
+/// device without the feedback loop, of colours the pass renders as their own input attachments
+/// (`crate::render_pass::own_input`); on a device with coherent tile-image reads
+/// (`Core::tile_image_color_read`), of colours the fragment function fetches, through their tile
+/// images.
 #[derive(Default, PartialEq, Eq)]
 struct InPlace {
     /// Each slot of the fragment function of `Draws::in_place_textures` whose texture is such a
@@ -4928,9 +4930,10 @@ impl RenderCommandEncoder {
             // Without the loop, a colour the pass renders as its own input attachment, which the
             // function reads through that input where its word says so, is read in place: where
             // its image holds the format itself, so the input, an attachment view, reads what the
-            // element reads (or its alpha in red, which the read moves to alpha). With coherent
-            // tile-image reads (`Core::tile_image_color_read`), a single-plane colour attachment
-            // of the rendering is read in place the same way, through its tile image.
+            // element reads (or its alpha in red, which the read moves to alpha). On a device with
+            // coherent tile-image reads (`Core::tile_image_color_read`), a colour attachment the
+            // pass renders itself, not through a stand-in, of one plane, is read so through its
+            // tile image, which needs no usage and no layout of its image.
             let held = target.texture.emulation();
             let in_place_pass = (self.own_inputs() && crate::render_pass::own_input(target))
                 || (self.core.tile_image_color_read
@@ -5097,8 +5100,8 @@ impl RenderCommandEncoder {
                 }
                 if self.in_place.reads() {
                     if self.core.tile_image_color_read {
-                        // Coherent tile-image reads are ordered in rasterization order on-chip:
-                        // no barrier inside the rendering.
+                        // A tile-image read is coherent: in rasterization order after the colour
+                        // writes of every earlier fragment, so no barrier goes before it.
                         self.building().count(Metric::AttachmentInPlaceReads);
                     } else {
                         self.in_place_ordered();
@@ -5838,8 +5841,8 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
 /// image the pass `moved` to the feedback layout reads through its second element in that layout,
 /// and one in `shadow_slots`, which reads a shadow, through its second element, the shadow's; a
 /// colour attachment of `pass` the fragment function reads is read through its texture's second
-/// element; a slot or colour of `in_place` reads its colour's input attachment, its word's bit 31
-/// set; the alpha test's code and the encoder's viewport count are the encoder's; a patch
+/// element; a slot or colour of `in_place` reads its colour's input attachment, or a colour its
+/// tile image, its word's bit 31 set; the alpha test's code and the encoder's viewport count are the encoder's; a patch
 /// draw's addresses are those of its tessellation factors, its patch indices and its control-point
 /// indices, `[factors, patches, control_points]`, each 0 where it has none.
 fn fill_push(

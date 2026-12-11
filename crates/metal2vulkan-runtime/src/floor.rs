@@ -159,9 +159,18 @@ const _: () = {
 /// (`Capabilities::feedback_loop`).
 pub const ATTACHMENT_READ_EXTENSIONS: &[&CStr] = &[ash::ext::attachment_feedback_loop_layout::NAME];
 
-/// `VK_EXT_shader_tile_image`: enabled on dynamic-rendering devices where both color read access
-/// and `shaderTileImageCoherentReadAccelerated` are reported, so framebuffer fetch stays on-chip
-/// in rasterization order without interrupting rendering.
+/// The device extension of a colour attachment's tile image (`VK_EXT_shader_tile_image`), through
+/// which a fragment function's `[[color(n)]]` read (Metal's programmable blending) reads the
+/// attachment at its own pixel, coherent, in rasterization order, as Metal orders it, with no
+/// barrier and no end of the rendering. Device creation enables it, with its colour read feature
+/// (`shaderTileImageColorReadAccess`), where the device has the attachment feedback loop
+/// (`Capabilities::feedback_loop`), lists it, reports that feature and reports
+/// `shaderTileImageCoherentReadAccelerated`, and not otherwise
+/// (`Capabilities::tile_image_color_read`). A device without it reads through the feedback loop,
+/// or without that through a render pass object's input attachments, each ordered between draws
+/// alone. A read through it is undefined in a helper invocation where the device's
+/// `shaderTileImageReadFromHelperInvocation` is false (`PrecisionNote::UndefinedFetchInHelpers`,
+/// on every such read).
 pub const TILE_IMAGE_EXTENSIONS: &[&CStr] = &[ash::ext::shader_tile_image::NAME];
 
 /// The device extension of a sampler's border colour through a view's component mapping
@@ -488,7 +497,10 @@ pub struct Features {
     /// lists it, and `taskShader` and `meshShader` enabled with `multiDrawIndirect`
     /// ([`MESH_EXTENSIONS`]); none of its other features.
     pub mesh: vk::PhysicalDeviceMeshShaderFeaturesEXT<'static>,
-    /// `VkPhysicalDeviceShaderTileImageFeaturesEXT`, of `VK_EXT_shader_tile_image`.
+    /// `VkPhysicalDeviceShaderTileImageFeaturesEXT`, of `VK_EXT_shader_tile_image`
+    /// ([`TILE_IMAGE_EXTENSIONS`]): read where the device lists it, and
+    /// `shaderTileImageColorReadAccess` enabled where
+    /// [`Capabilities::tile_image_color_read`] holds; none of its other features.
     pub tile_image: vk::PhysicalDeviceShaderTileImageFeaturesEXT<'static>,
 }
 
@@ -1207,15 +1219,23 @@ pub struct Capabilities {
     /// whose functions can read a texture take. Where it does not hold, a draw reads through a
     /// copy of the image, and every pass renders through a render pass object.
     pub feedback_loop: bool,
-    /// `VK_EXT_shader_tile_image` with `shaderTileImageColorReadAccess` and
-    /// `shaderTileImageCoherentReadAccelerated` on a dynamic-rendering (`feedback_loop`) device.
+    /// [`feedback_loop`](Self::feedback_loop) holds and the device lists
+    /// [`TILE_IMAGE_EXTENSIONS`], reports `shaderTileImageColorReadAccess` and reports
+    /// `shaderTileImageCoherentReadAccelerated`: a fragment function's `[[color(n)]]` read of a
+    /// single-plane colour attachment below 4 whose image holds its format, or its alpha in red,
+    /// reads it through its tile image, coherent, so a fetching draw neither ends the rendering
+    /// nor records a barrier. Where it does not hold, such a read goes through the feedback loop,
+    /// the rendering ended, one barrier recorded and the rendering begun again before each
+    /// fetching draw after an earlier draw of the pass.
     pub tile_image_color_read: bool,
     /// The features device creation enables: every one the floor requires, each of the optional,
     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
     /// and fault-report ones the device reports, the attachment-read ones where
     /// [`feedback_loop`](Self::feedback_loop) holds, the border-swizzle ones where the device reports
-    /// both, the barycentric one where the device lists its extension and reports it, and the
-    /// mesh stages' three where the device lists `VK_EXT_mesh_shader` and reports all three.
+    /// both, the barycentric one where the device lists its extension and reports it, the
+    /// mesh stages' three where the device lists `VK_EXT_mesh_shader` and reports all three, and
+    /// the tile image's colour read where [`tile_image_color_read`](Self::tile_image_color_read)
+    /// holds.
     pub features: Features,
     /// The device extensions device creation enables: [`DEVICE_EXTENSIONS`], then each of
     /// [`OPTIONAL_EXTENSIONS`] the device lists, then [`ATTACHMENT_READ_EXTENSIONS`] where
@@ -1225,7 +1245,8 @@ pub struct Capabilities {
     /// [`INDIRECT_COMMANDS`] where the device lists both and reports their features
     /// ([`indirect_commands`](Self::indirect_commands)), then [`MESH_EXTENSIONS`] where the device
     /// lists it and reports its three features (`taskShader`, `meshShader` and
-    /// `multiDrawIndirect`).
+    /// `multiDrawIndirect`), then [`TILE_IMAGE_EXTENSIONS`] where
+    /// [`tile_image_color_read`](Self::tile_image_color_read) holds.
     pub extensions: Vec<&'static CStr>,
     /// The first queue family with graphics and compute, whose timestamps the floor checked.
     pub queue_family: u32,

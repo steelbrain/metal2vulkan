@@ -419,6 +419,7 @@ const EXT_ACCELERATION_STRUCTURE: &[&str] = &["VK_KHR_acceleration_structure"];
 const EXT_PORTABILITY_SUBSET: &[&str] = &["VK_KHR_portability_subset"];
 const EXT_GENERATED_COMMANDS: &[&str] = &["VK_EXT_device_generated_commands"];
 const EXT_MESH_SHADER: &[&str] = &["VK_EXT_mesh_shader"];
+const EXT_TILE_IMAGE: &[&str] = &["VK_EXT_shader_tile_image"];
 
 /// Which feature structures are chained on a device.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -522,7 +523,7 @@ impl Chained {
             portability_subset: x.ext(EXT_PORTABILITY_SUBSET),
             generated_commands: x.ext(EXT_GENERATED_COMMANDS),
             mesh_shader: x.ext(EXT_MESH_SHADER),
-            tile_image: x.ext(&["VK_EXT_shader_tile_image"]),
+            tile_image: x.ext(EXT_TILE_IMAGE),
         }
     }
 }

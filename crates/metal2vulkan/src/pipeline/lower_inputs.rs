@@ -843,9 +843,11 @@ pub struct LoweringInputs {
     /// `c`. Any other stage, and a colour past the bound, ignores it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub input_attachments: BTreeMap<u32, SampledType>,
-    /// When set, `input_attachments` are declared as `TileImageEXT` variables (`Location(c)`)
-    /// and read via coherent `OpColorAttachmentReadEXT` (`SPV_EXT_shader_tile_image`) instead of
-    /// subpass `InputAttachment` descriptors.
+    /// Whether the colours of `input_attachments` are read through their tile images
+    /// (`SPV_EXT_shader_tile_image`): each a `TileImageEXT` variable at `Location(c)` that a
+    /// coherent `OpColorAttachmentReadEXT` reads, where without it each is an input attachment.
+    /// Only `[[color(n)]]` reads take it: a texture slot read at its own pixel keeps its element
+    /// (`VariantKey::tile_image_attachments`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub tile_image_attachments: bool,
 }

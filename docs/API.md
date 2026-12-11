@@ -1067,12 +1067,16 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   of a format without the colour attachment feature takes one sample alone, and the runtime holds
   no texture in its word's format, so no pass renders or resolves one.
 - A fragment function that reads a color attachment (framebuffer fetch) reads it as an input
-  attachment without rasterization-order attachment access, on every device, and the consumer
+  attachment without rasterization-order attachment access, and the consumer
   records a barrier of the subpass's dependency on itself, by region, before each draw that reads
   input attachments after an earlier draw of the subpass, or its load operations, wrote a color,
   and before each draw that writes a color after an earlier one read them: a fetch reads what every
   earlier draw stored, Metal's answer, but the overlapping fragments of one draw are not ordered, which the fragment stage
   records (`PrecisionNote::UnorderedFetchWithinDraw`; the runtime does all of this itself). Under
+  `VariantKey::tile_image_attachments` (dynamic rendering on a device with `VK_EXT_shader_tile_image`'s
+  colour read) the read is the attachment's tile image instead, coherent, ordered as Metal's with
+  no barrier, and undefined in a helper invocation where the device's
+  `shaderTileImageReadFromHelperInvocation` is false (`PrecisionNote::UndefinedFetchInHelpers`). Under
   the identity domains the read is the pushed texture of section 1 instead, at the fragment's own
   pixel, with the same note: the consumer reads the attachment's texture there and orders each
   fetching draw after the earlier draws of its pass. Linking refuses an attachment the read
@@ -1476,7 +1480,11 @@ for dependency in &pipeline.dependencies {
   [RESOURCE-ID.md](RESOURCE-ID.md), "In-place reads"); a draw's reads after earlier draws of the
   subpass need the consumer's barrier of that self-dependency between them, and the overlapping
   fragments of one draw are unordered (`PrecisionNote::UnorderedFetchWithinDraw`). A variant
-  without the key, and one whose fragment function reads nothing in place, has no set 3.
+  without the key, and one whose fragment function reads nothing in place, has no set 3, and so
+  has a variant made under `VariantKey::tile_image_attachments`, for dynamic rendering: its
+  in-place colour reads are the colours' tile images (`TileImageEXT` variables at `Location(c)`,
+  which no descriptor holds), read coherently, in rasterization order, with no barrier
+  (`PrecisionNote::UndefinedFetchInHelpers`), and it reads no texture slot in place.
 - A heap texture sampled through one of several constexpr samplers, the one a sampler handle names
   at run time (a table of constexpr samplers read at a computed index), samples once through the
   set-1 sampler array of the use, at the index the consumer pushes for the candidate the handle

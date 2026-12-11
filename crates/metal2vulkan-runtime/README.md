@@ -6443,12 +6443,13 @@ cache is answered compile-required on both.
 - A fragment function's read of a colour attachment (`[[color(n)]]`, framebuffer fetch) reads the
   attachment's texture at the fragment's own pixel, through its second element, whose index the
   draw pushes (`PushField::FetchedColor`): in the feedback layout, in place through its input
-  attachment (below), or through the image's shadow, copied at the draw's scissor a pixel wider
-  each way, as above. Metal orders the read after every
+  attachment or its tile image (below), or through the image's shadow, copied at the draw's
+  scissor a pixel wider each way, as above. Metal orders the read after every
   earlier fragment of the pass at the pixel, with no barrier from the program, so a fetching draw
   after a draw of the pass pays the barrier `memory_barrier` owes (the rendering ends, one global
   barrier, and it begins again), and through a copy copies what it reads into the shadow again: a
-  pass of N fetching draws records N - 1 such barriers, or N - 1 copies. The texture is a 2D
+  pass of N fetching draws records N - 1 such barriers, or N - 1 copies. A draw whose every fetch
+  reads through a tile image pays neither. The texture is a 2D
   texture (a 2D multisample one in a multisampled pass) whose first level and slice the pass
   renders, made with an index, of a colour render target's image, read by shaders or not, with a
   storage view or not: a texture of its own image, a surface plane's (Exported surfaces), or a
@@ -6521,6 +6522,24 @@ cache is answered compile-required on both.
   (`BGRA10_XR`'s red and blue exchanged, `BGR10_XR`'s alpha read as one, a channel order a view
   rearranges), of an array, cube, 3D or multisample texture, through a stand-in, or of a colour
   from 4 on.
+- In place through tile images, on a device with the feedback loop whose coherent tile-image
+  colour reads the floor takes (`floor::Capabilities::tile_image_color_read`, Attachment reads
+  below): every render content's fragment function is the translator's tile-image variant
+  (`VariantKey::tile_image_attachments`), and a draw reads a colour attachment at the fragment's
+  own pixel (and its sample, in a multisampled pass) through the attachment's tile image
+  (`OpColorAttachmentReadEXT`), with no descriptor, no usage and no layout of its image asked,
+  where the colour is below 4, the read is a fragment function's colour read (`[[color(n)]]`) of
+  the attachment's numeric class whose image holds its format itself (or an `A8Unorm`'s alpha in
+  red), and the pass renders the attachment itself, of one plane, not through a stand-in. The
+  read is coherent: in rasterization order after the colour writes of every earlier fragment of
+  the pixel, those of its own draw included, as Metal orders it, so no barrier goes before it, the
+  rendering does not end, and the read records no `unordered-fetch-within-draw`; it records
+  `undefined-fetch-in-helpers` instead (Known gaps of render encoders). Each draw that reads so
+  counts in `Metrics::attachment_in_place_reads`. The read tests the word the draw pushes, as the
+  input attachment's does, so the draws whose read cannot go in place take the feedback loop with
+  the same pipeline. No texture slot reads in place on such a device: a slot that reads an
+  attachment of its pass takes the feedback loop, as do a colour from 4 on and an
+  `RGB10A8_2P_XR10` alpha plane.
 - `memory_barrier` after a draw of the encoder that wrote memory ends the rendering, records one
   barrier and begins the rendering again, loading what it stored. After draws that only rendered,
   in a pass that moved an image to the feedback layout, the barrier is owed to the next draw that
@@ -7578,6 +7597,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_KHR_portability_enumeration` | instance, where offered | listing portability devices, each checked against the floor as any other |
 | `VK_KHR_portability_subset` | device, where listed | Vulkan requires it enabled where a device lists it; the device is asked for the portability features below |
 | `VK_EXT_attachment_feedback_loop_layout` | device, with the feedback loop | a draw's read of an attachment of its own pass through a texture, in the feedback layout, with the colour flag the pipelines of a state whose functions can read a texture take (Render encoders) |
+| `VK_EXT_shader_tile_image` | device, with the feedback loop, where listed with its colour read and coherent reads accelerated | a fragment function's colour read (`[[color(n)]]`) in place through the attachment's tile image, coherent, through the colour read feature below (Attachment reads, below) |
 | `VK_KHR_vertex_attribute_divisor` | device, where listed | a vertex layout stepped per instance at a rate above 1, through the step-rate feature below |
 | `VK_EXT_vertex_attribute_divisor` | device, where listed | the same, on a device that lists only this extension, which the KHR was promoted from with the same feature and pipeline structures |
 | `VK_EXT_external_memory_host` | device, where listed | importing host memory by its address (`Device::import_host_memory`) |
@@ -7946,6 +7966,21 @@ to take the loop, not verified in the lab (public reports of it list
 | Attachment-read feature | Structure | Used for |
 |---|---|---|
 | `attachmentFeedbackLoopLayout` | `VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT` | the feedback layout and usage |
+
+On a device with the feedback loop that lists `VK_EXT_shader_tile_image`, reports its colour read
+feature and reports `shaderTileImageCoherentReadAccelerated` (that device's preference for
+coherent tile-image reads), device creation enables the extension and the feature
+(`floor::Capabilities::tile_image_color_read`), and a fragment function's colour read takes the
+attachment's tile image (Render encoders, "In place through tile images"); a device without one
+of them, or without the loop, enables neither and reads as above. Neither
+`shaderTileImageReadFromHelperInvocation` nor `shaderTileImageReadSampleFromPixelRateInvocation`
+chooses anything: every such read notes its helper invocations alike, and a multisampled read is
+per sample.
+
+| Tile-image query | Structure | Used for |
+|---|---|---|
+| `shaderTileImageColorReadAccess` | `VkPhysicalDeviceShaderTileImageFeaturesEXT` | the `TileImageColorReadAccessEXT` capability, enabled where the device takes the form |
+| `shaderTileImageCoherentReadAccelerated` | `VkPhysicalDeviceShaderTileImagePropertiesEXT` | read, never enabled: a device that answers false keeps the feedback loop's form |
 
 ### Bound kernel buffers
 

@@ -287,8 +287,12 @@ pub struct VariantKey {
     /// the consumer's pushed word says so (`docs/API.md` section 5).
     #[cfg_attr(feature = "serde", serde(default))]
     pub input_attachments: bool,
-    /// Dynamic-rendering fragment shader reads color attachments via `VK_EXT_shader_tile_image`
-    /// (`OpColorAttachmentReadEXT`) instead of subpass input attachments.
+    /// The fragment function reads each colour it may read in place through the colour's tile
+    /// image (`VK_EXT_shader_tile_image`, `LoweringInputs::tile_image_attachments`), coherent, in
+    /// rasterization order, under dynamic rendering, and no texture slot in place: the variant of
+    /// every render content on a device whose attachment feedback loop and coherent tile-image
+    /// colour reads `metal2vulkan-runtime` takes. Its module declares no input attachment and
+    /// no set 3.
     #[cfg_attr(feature = "serde", serde(default))]
     pub tile_image_attachments: bool,
 }

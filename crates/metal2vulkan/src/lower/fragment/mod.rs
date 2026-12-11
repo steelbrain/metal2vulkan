@@ -187,8 +187,9 @@ pub struct FragmentPlan {
     /// those of `in_place_colors` and those its in-place texture slots may read
     /// (`TexturePlan::in_place`), whose variables the texture family declares (`input`).
     pub inputs: BTreeMap<u32, crate::pipeline::sym::SampledType>,
-    /// When set, `inputs` are declared as `TileImageEXT` variables (`SPV_EXT_shader_tile_image`)
-    /// rather than subpass `InputAttachment` descriptors.
+    /// Whether `inputs` are tile images (`TileImageEXT` variables, `SPV_EXT_shader_tile_image`),
+    /// read by `OpColorAttachmentReadEXT`, where otherwise they are input attachments
+    /// (`LoweringInputs::tile_image_attachments`).
     pub tile_image_inputs: bool,
     /// The function is in a raster order group: its body runs inside this interlock mode's
     /// critical section, called from the entry [`wrap_entry`] builds.
