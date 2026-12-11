@@ -22,7 +22,8 @@
 //! - a handle loaded through a pointer itself loaded from memory that may come from a plain
 //!   buffer (a buffer nested in the bound one): the case authors no bytes behind a loaded pointer;
 //! - a handle loaded from thread memory (an `alloca`) where the module stores a value read out of
-//!   a plain buffer to that alloca, or copies such a buffer's bytes there (`llvm.memcpy`,
+//!   a plain buffer to that alloca (a load through an address into the buffer; the buffer's own
+//!   address stored there is none), or copies such a buffer's bytes there (`llvm.memcpy`,
 //!   `llvm.memmove`), or writes either through an address the trace does not tie to one alloca
 //!   while that alloca's address leaves its sight: the handle may be one the copy holds;
 //! - a handle made from a plain buffer's bytes by anything the trace does not follow (integer
@@ -727,9 +728,29 @@ impl<'a> Text<'a> {
             })
     }
 
+    /// Whether the value of `operand` in function `func` may be one read out of a plain buffer
+    /// ([`Text::thread_writes`]): a load through an address that may point into one, or a value
+    /// made of such loads by the steps [`Text::sources`] follows without loads (`select`, `phi`,
+    /// casts, a defined callee's `ret`s); the result of a call it does not follow whose operands may
+    /// come out of one; or a value the trace does not follow. A plain buffer's own address, or an
+    /// address displaced from it by `getelementptr`, is no value read out of it: the translator
+    /// holds such an address in thread memory, where it refuses a handle read out of the buffer
+    /// (`lower::access::cell`, a pointer cell holding a handle of a dynamic root).
+    fn read_out_of_plain(&self, func: &'a str, operand: &'a str) -> bool {
+        self.sources(func, operand, false)
+            .into_iter()
+            .any(|source| match source {
+                Source::Load { func, address } => self.reaches_plain(func, address),
+                Source::Call { func, text } => self.call_reaches_plain(func, text),
+                Source::Unknown => true,
+                Source::Param(_) | Source::Alloca { .. } | Source::Constant => false,
+            })
+    }
+
     /// Where the module writes a plain buffer's words or bytes to thread memory, and which
     /// allocas' addresses leave the trace's sight ([`ThreadWrites`]), computed once per module.
-    /// A write is a store of a pointer or 64-bit word read out of a plain buffer, or a copy of a
+    /// A write is a store of a pointer or 64-bit word read out of a plain buffer
+    /// ([`Text::read_out_of_plain`]: never the buffer's own address), or a copy of a
     /// plain buffer's bytes (`llvm.memcpy`, `llvm.memmove`), to thread memory (address space 0,
     /// the one an `alloca` gives); a store or copy into a buffer's memory puts nothing a load from
     /// thread memory reads. An alloca's address leaves the trace's sight where it is stored as a
@@ -749,7 +770,7 @@ impl<'a> Text<'a> {
                             self.escape(func, value, &mut out);
                         }
                         let word = value.starts_with("ptr") || value.starts_with("i64 ");
-                        if word && thread_pointer(to) && self.reaches_plain(func, value) {
+                        if word && thread_pointer(to) && self.read_out_of_plain(func, value) {
                             self.written(func, to, &mut out);
                         }
                     } else if opcode == "ptrtoint" {
