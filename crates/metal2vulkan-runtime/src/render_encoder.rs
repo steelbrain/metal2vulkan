@@ -6146,17 +6146,17 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
     (vk::PrimitiveTopology::from_raw(topology.as_raw()), restart)
 }
 
-/// Fills `push`, the push bytes of a draw of `state`, and `blocks`, each function's parameter
-/// block where its fields spill (`Draws::blocks`; their addresses the caller writes once they are
-/// in the ring), from the `tables`, a buffer argument bound to nothing taking `nil`, the nil
-/// buffer's address, and bounds of 0 and 0, a checked load's zero range at `zero`: a texture whose
-/// image the pass `moved` to the feedback layout reads through its second element in that layout,
-/// and one in `shadow_slots`, which reads a shadow, through its second element, the shadow's; a
-/// colour attachment of `pass` the fragment function reads is read through its texture's second
-/// element; a slot or colour of `in_place` reads its colour's input attachment, or a colour its
-/// tile image, its word's bit 31 set; the alpha test's code and the encoder's viewport count are the encoder's; a patch
-/// draw's addresses are those of its tessellation factors, its patch indices and its control-point
-/// indices, `[factors, patches, control_points]`, each 0 where it has none.
+/// Fills `push`, the push bytes of a draw of `state`, and `blocks`, each function's parameter block
+/// where its fields spill (`Draws::blocks`; their addresses the caller writes once they are in the
+/// ring), from the `tables`, a buffer argument bound to nothing taking `nil`, the nil buffer's
+/// address, and bounds of 0 and 0, a checked load's zero range at `zero`: a texture whose image the
+/// pass `moved` to the feedback layout reads through its second element in that layout, and one in
+/// `shadow_slots`, which reads a shadow, through its second element, the shadow's; a colour
+/// attachment of `pass` the fragment function reads is read through its texture's second element; a
+/// slot or colour of `in_place` reads its colour's input attachment, or a colour its tile image,
+/// its word's bit 31 set; the alpha test's code and the encoder's viewport count are the encoder's;
+/// a patch draw's addresses are those of its tessellation factors, its patch indices and its
+/// control-point indices, `[factors, patches, control_points]`, each 0 where it has none.
 fn fill_push(
     (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
     (tables, (nil, zero, whole), [factors, patches, control_points]): (

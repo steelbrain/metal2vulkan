@@ -6782,14 +6782,13 @@ cache is answered compile-required on both.
   620.70.06 driver, the RTX 5080 Laptop under its 615.71.09, the Iris Xe under Mesa 26.2.6,
   lavapipe in the CI image, Mesa 26.2.4, and KosmicKrisp on the M3, Mesa 26.3.1, each by its own
   query), so the device tests' tile-image arm (`tests::fetch`'s `Form::TileImage`) runs nowhere,
-  CI included, and the read's lowering is checked by `spirv-val` alone. No kept replay stream reaches a fetching draw as translated: each colour input
-  their fragment functions declare is gated off by the function constants their pipeline states set.
-  A write the fragment function would compute over its own read of the
-  attachment, where no
-  Vulkan blend, write mask or logic operation gives Metal's, is not built: the translator refuses
-  each such state at creation on every device, an `Error::Translation` (the conformance ledger's 22
-  such rows). Each is built on the runtime's own fetch form, the attachment's pushed texture
-  (`PushField::FetchedColor`), if a guest meets it:
+  CI included, and the read's lowering is checked by `spirv-val` alone. No kept replay stream
+  reaches a fetching draw as translated: each colour input their fragment functions declare is gated
+  off by the function constants their pipeline states set. A write the fragment function would
+  compute over its own read of the attachment, where no Vulkan blend, write mask or logic operation
+  gives Metal's, is not built: the translator refuses each such state at creation on every device,
+  an `Error::Translation` (the conformance ledger's 22 such rows). Each is built on the runtime's
+  own fetch form, the attachment's pushed texture (`PushField::FetchedColor`), if a guest meets it:
   - a padded extended-range attachment's blend (`R10Unorm_X6`, `RG10Unorm_X12`, their `_sRGB`
     twins and `RGB10A2Unorm_sRGB`), refused naming `FramebufferFetch`, not implemented;
   - a write of some of the codes one word of an extended-range attachment holds (the `_sRGB`
