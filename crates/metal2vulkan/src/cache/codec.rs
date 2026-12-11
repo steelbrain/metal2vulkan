@@ -982,6 +982,7 @@ codec_enum! {
         ShaderFloat8,
         PointPolygons,
         PipelineRobustness,
+        ShaderTileImageColorReadAccess,
     }
     VkExtension {
         ExtRobustness2, ExtImageRobustness, ExtShaderAtomicFloat, ExtShaderAtomicFloat2,
@@ -1012,6 +1013,7 @@ codec_enum! {
         ExtMultiDraw,
         ExtShaderFloat8,
         ExtPipelineRobustness,
+        ExtShaderTileImage,
     }
     SubgroupOp { Basic, Vote, Arithmetic, Ballot, Shuffle, ShuffleRelative, Clustered, Quad }
     FloatWidth { F16, F32, F64 }
@@ -1091,6 +1093,7 @@ codec_enum! {
         KhrQuadControl,
         KhrPostDepthCoverage,
         ExtFloat8,
+        ExtShaderTileImage,
     }
     StageCreateFlag { RequireFullSubgroups, AllowVaryingSubgroupSize }
     Independence { Only32Bit, All, None }

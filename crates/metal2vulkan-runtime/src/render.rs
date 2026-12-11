@@ -2036,6 +2036,7 @@ fn lowered_content(
     let mut variant = VariantKey::new();
     variant.depth_range_fold = fold;
     variant.input_attachments = inputs && !core.feedback_loop;
+    variant.tile_image_attachments = core.tile_image_color_read;
     let mut keys = translating(core, || {
         (core.translator).render_variant_key(descriptor, &variant, budget, entries)
     })

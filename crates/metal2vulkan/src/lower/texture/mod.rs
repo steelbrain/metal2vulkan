@@ -980,7 +980,8 @@ pub fn declare(
     // multisampled pipeline's samples where it reads its colors at its sample.
     let inputs = &plan.families.fragment.inputs;
     let multisampled = plan.families.fragment.fetch_sample.is_some();
-    d.inputs = crate::lower::fragment::input::declare(mb, inputs, multisampled)?;
+    let tile_image = plan.families.fragment.tile_image_inputs;
+    d.inputs = crate::lower::fragment::input::declare(mb, inputs, multisampled, tile_image)?;
     // And each class a fetched color attachment is read through (`fragment::color`'s
     // `PushField::FetchedColor`).
     for &class in plan.families.fragment.texture_fetches.values() {

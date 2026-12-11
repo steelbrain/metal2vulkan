@@ -396,6 +396,7 @@ const	metal2vulkan-runtime::floor::MAINTENANCE8	pub const MAINTENANCE8: &CStr
 const	metal2vulkan-runtime::floor::MESH_EXTENSIONS	pub const MESH_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::OPTIONAL_EXTENSIONS	pub const OPTIONAL_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::OPTIONAL_INSTANCE_EXTENSIONS	pub const OPTIONAL_INSTANCE_EXTENSIONS: &[&CStr]
+const	metal2vulkan-runtime::floor::TILE_IMAGE_EXTENSIONS	pub const TILE_IMAGE_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::TIME_DOMAINS	pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2]
 const	metal2vulkan-runtime::floor::VERSION	pub const VERSION: u32
 const	metal2vulkan::bind::ARGUMENT_HANDLE_BYTES	pub const ARGUMENT_HANDLE_BYTES: u64
@@ -469,6 +470,7 @@ const-value	metal2vulkan-runtime::floor::MAINTENANCE8	c"VK_KHR_maintenance8"
 const-value	metal2vulkan-runtime::floor::MESH_EXTENSIONS	&[ash::ext::mesh_shader::NAME]
 const-value	metal2vulkan-runtime::floor::OPTIONAL_EXTENSIONS	&[ash::khr::shader_maximal_reconvergence::NAME, ash::khr::shader_subgroup_uniform_control_flow::NAME, ash::khr::shader_quad_control::NAME, ash::ext::fragment_shader_interlock::NAME, ash::ext::shader_stencil_export::NAME, ash::khr::portability_subset::NAME, ash::khr::vertex_attribute_divisor::NAME, ash::ext::vertex_attribute_divisor::NAME, ash::ext::external_memory_host::NAME, ash::khr::external_memory_fd::NAME, ash::ext::external_memory_dma_buf::NAME, ash::khr::external_memory_win32::NAME, ash::ext::queue_family_foreign::NAME, ash::ext::image_drm_format_modifier::NAME, ash::nv::linear_color_attachment::NAME, ash::ext::device_fault::NAME, ash::ext::pipeline_robustness::NAME, MAINTENANCE8, ash::ext::extended_dynamic_state::NAME, ash::ext::sample_locations::NAME]
 const-value	metal2vulkan-runtime::floor::OPTIONAL_INSTANCE_EXTENSIONS	&[ash::khr::portability_enumeration::NAME]
+const-value	metal2vulkan-runtime::floor::TILE_IMAGE_EXTENSIONS	&[ash::ext::shader_tile_image::NAME]
 const-value	metal2vulkan-runtime::floor::TIME_DOMAINS	[vk::TimeDomainKHR::DEVICE, crate::times::HOST_DOMAIN]
 const-value	metal2vulkan-runtime::floor::VERSION	vk::API_VERSION_1_3
 const-value	metal2vulkan::bind::ARGUMENT_HANDLE_BYTES	8
@@ -2064,6 +2066,7 @@ field	metal2vulkan-runtime::floor::Capabilities.shared_int64_atomics	pub shared_
 field	metal2vulkan-runtime::floor::Capabilities.storage_read_without_format	pub storage_read_without_format: bool
 field	metal2vulkan-runtime::floor::Capabilities.subgroup_uniform_control_flow	pub subgroup_uniform_control_flow: bool
 field	metal2vulkan-runtime::floor::Capabilities.texel_offset_operand	pub texel_offset_operand: bool
+field	metal2vulkan-runtime::floor::Capabilities.tile_image_color_read	pub tile_image_color_read: bool
 field	metal2vulkan-runtime::floor::DgcFeatures.device_generated_commands	pub device_generated_commands: vk::Bool32
 field	metal2vulkan-runtime::floor::DgcFeatures.dynamic_generated_pipeline_layout	pub dynamic_generated_pipeline_layout: vk::Bool32
 field	metal2vulkan-runtime::floor::Features.barycentric	pub barycentric: vk::PhysicalDeviceFragmentShaderBarycentricFeaturesKHR<'static>
@@ -2086,6 +2089,7 @@ field	metal2vulkan-runtime::floor::Features.portability	pub portability: vk::Phy
 field	metal2vulkan-runtime::floor::Features.quad_control	pub quad_control: vk::PhysicalDeviceShaderQuadControlFeaturesKHR<'static>
 field	metal2vulkan-runtime::floor::Features.robustness2	pub robustness2: vk::PhysicalDeviceRobustness2FeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.subgroup_uniform_control_flow	pub subgroup_uniform_control_flow: vk::PhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR<'static>
+field	metal2vulkan-runtime::floor::Features.tile_image	pub tile_image: vk::PhysicalDeviceShaderTileImageFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.vulkan11	pub vulkan11: vk::PhysicalDeviceVulkan11Features<'static>
 field	metal2vulkan-runtime::floor::Features.vulkan12	pub vulkan12: vk::PhysicalDeviceVulkan12Features<'static>
 field	metal2vulkan-runtime::floor::Features.vulkan13	pub vulkan13: vk::PhysicalDeviceVulkan13Features<'static>
@@ -2192,6 +2196,7 @@ field	metal2vulkan::cache::VariantKey.region_viewports	pub region_viewports: boo
 field	metal2vulkan::cache::VariantKey.replay_bindings	pub replay_bindings: bool
 field	metal2vulkan::cache::VariantKey.rotated_weights	pub rotated_weights: bool
 field	metal2vulkan::cache::VariantKey.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
+field	metal2vulkan::cache::VariantKey.tile_image_attachments	pub tile_image_attachments: bool
 field	metal2vulkan::cache::VariantKey.zeroed_colors	pub zeroed_colors: BTreeMap<u32, crate::metal::PixelFormat>
 field	metal2vulkan::device::AllocationLimits.max_buffer_size	pub max_buffer_size: u64
 field	metal2vulkan::device::AllocationLimits.max_memory_allocation_size	pub max_memory_allocation_size: u64
@@ -2722,6 +2727,7 @@ field	metal2vulkan::pipeline::LoweringInputs.storage_images	pub storage_images: 
 field	metal2vulkan::pipeline::LoweringInputs.texture_write_rounding	pub texture_write_rounding: metal::TextureWriteRoundingMode
 field	metal2vulkan::pipeline::LoweringInputs.threadgroup_size_matches_tile_size	pub threadgroup_size_matches_tile_size: bool
 field	metal2vulkan::pipeline::LoweringInputs.tile_attachments	pub tile_attachments: Option<BTreeMap<u32, metal::PixelFormat>>
+field	metal2vulkan::pipeline::LoweringInputs.tile_image_attachments	pub tile_image_attachments: bool
 field	metal2vulkan::pipeline::LoweringInputs.two_plane_handles	pub two_plane_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.two_plane_slots	pub two_plane_slots: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.unattached_colors	pub unattached_colors: BTreeSet<u32>
@@ -9319,6 +9325,7 @@ variant	metal2vulkan::device::SpirvExtension::ExtShaderAtomicFloatAdd	ExtShaderA
 variant	metal2vulkan::device::SpirvExtension::ExtShaderAtomicFloatMinMax	ExtShaderAtomicFloatMinMax
 variant	metal2vulkan::device::SpirvExtension::ExtShaderImageInt64	ExtShaderImageInt64
 variant	metal2vulkan::device::SpirvExtension::ExtShaderStencilExport	ExtShaderStencilExport
+variant	metal2vulkan::device::SpirvExtension::ExtShaderTileImage	ExtShaderTileImage
 variant	metal2vulkan::device::SpirvExtension::ExtShaderViewportIndexLayer	ExtShaderViewportIndexLayer
 variant	metal2vulkan::device::SpirvExtension::KhrComputeShaderDerivatives	KhrComputeShaderDerivatives
 variant	metal2vulkan::device::SpirvExtension::KhrFloatControls	KhrFloatControls
@@ -9383,6 +9390,7 @@ variant	metal2vulkan::device::VkExtension::ExtShaderDemoteToHelperInvocation	Ext
 variant	metal2vulkan::device::VkExtension::ExtShaderFloat8	ExtShaderFloat8
 variant	metal2vulkan::device::VkExtension::ExtShaderImageAtomicInt64	ExtShaderImageAtomicInt64
 variant	metal2vulkan::device::VkExtension::ExtShaderStencilExport	ExtShaderStencilExport
+variant	metal2vulkan::device::VkExtension::ExtShaderTileImage	ExtShaderTileImage
 variant	metal2vulkan::device::VkExtension::ExtShaderViewportIndexLayer	ExtShaderViewportIndexLayer
 variant	metal2vulkan::device::VkExtension::ExtSubgroupSizeControl	ExtSubgroupSizeControl
 variant	metal2vulkan::device::VkExtension::ExtTextureCompressionAstcHdr	ExtTextureCompressionAstcHdr
@@ -9556,6 +9564,7 @@ variant	metal2vulkan::device::VkFeature::ShaderSubgroupRotateClustered	ShaderSub
 variant	metal2vulkan::device::VkFeature::ShaderSubgroupUniformControlFlow	ShaderSubgroupUniformControlFlow
 variant	metal2vulkan::device::VkFeature::ShaderTerminateInvocation	ShaderTerminateInvocation
 variant	metal2vulkan::device::VkFeature::ShaderTessellationAndGeometryPointSize	ShaderTessellationAndGeometryPointSize
+variant	metal2vulkan::device::VkFeature::ShaderTileImageColorReadAccess	ShaderTileImageColorReadAccess
 variant	metal2vulkan::device::VkFeature::ShaderUniformBufferArrayDynamicIndexing	ShaderUniformBufferArrayDynamicIndexing
 variant	metal2vulkan::device::VkFeature::ShaderUniformTexelBufferArrayDynamicIndexing	ShaderUniformTexelBufferArrayDynamicIndexing
 variant	metal2vulkan::device::VkFeature::ShaderUniformTexelBufferArrayNonUniformIndexing	ShaderUniformTexelBufferArrayNonUniformIndexing

@@ -286,6 +286,9 @@ pub(crate) struct Core {
     /// pipeline of a state whose functions can read a texture, which takes the loop's colour flag
     /// at the state's make (`crate::render::Draws::reads_textures`).
     pub(crate) feedback_loop: bool,
+    /// `floor::Capabilities::tile_image_color_read`: dynamic rendering uses coherent
+    /// `VK_EXT_shader_tile_image` reads for in-place color fetches without interrupting rendering.
+    pub(crate) tile_image_color_read: bool,
     /// Without the loop, every pass renders through a render pass object (`crate::render_pass`):
     /// the render pass objects the device keeps.
     pub(crate) render_passes: crate::render_pass::RenderPasses,
@@ -783,6 +786,7 @@ impl Device {
             mut pipeline_robustness,
             mut extended_dynamic_state,
             mut mesh,
+            mut tile_image,
         } = enabled_features;
         // `sparseBinding` for imports over several dma-bufs (`Device::import_dma_bufs`), only where
         // the device's queries offer that import: it changes no other path, as only that import
@@ -829,6 +833,9 @@ impl Device {
         }
         if capabilities.feedback_loop {
             features = features.push_next(&mut feedback_loop);
+        }
+        if capabilities.tile_image_color_read {
+            features = features.push_next(&mut tile_image);
         }
         if enabled(ash::khr::vertex_attribute_divisor::NAME)
             || enabled(ash::ext::vertex_attribute_divisor::NAME)
@@ -1092,6 +1099,7 @@ impl Device {
             ticks,
             calibrated,
             feedback_loop: capabilities.feedback_loop,
+            tile_image_color_read: capabilities.tile_image_color_read,
             render_passes,
             fault,
             mesh,

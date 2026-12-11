@@ -281,6 +281,7 @@ exposures! {
     Extension(&[E::KhrShaderMaximalReconvergence]) => [ShaderMaximalReconvergence];
     Extension(&[E::KhrShaderQuadControl]) => [ShaderQuadControl];
     Extension(&[E::ExtAttachmentFeedbackLoopLayout]) => [AttachmentFeedbackLoopLayout];
+    Extension(&[E::ExtShaderTileImage]) => [ShaderTileImageColorReadAccess];
     Extension(&[E::ExtExtendedDynamicState3]) => [ExtendedDynamicState3ColorWriteMask];
     Extension(&[E::KhrShaderSubgroupUniformControlFlow]) => [ShaderSubgroupUniformControlFlow];
     Extension(DERIVATIVES) => [ComputeDerivativeGroupQuads, ComputeDerivativeGroupLinear];
@@ -350,6 +351,7 @@ fn facts(ext: VkExtension) -> ExtensionFacts {
         | E::ExtLineRasterization
         | E::ExtMultiDraw
         | E::ExtAttachmentFeedbackLoopLayout
+        | E::ExtShaderTileImage
         | E::ExtExtendedDynamicState3
         | E::ImgFormatPvrtc
         | E::KhrPortabilitySubset

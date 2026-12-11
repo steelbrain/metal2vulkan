@@ -187,6 +187,9 @@ pub struct FragmentPlan {
     /// those of `in_place_colors` and those its in-place texture slots may read
     /// (`TexturePlan::in_place`), whose variables the texture family declares (`input`).
     pub inputs: BTreeMap<u32, crate::pipeline::sym::SampledType>,
+    /// When set, `inputs` are declared as `TileImageEXT` variables (`SPV_EXT_shader_tile_image`)
+    /// rather than subpass `InputAttachment` descriptors.
+    pub tile_image_inputs: bool,
     /// The function is in a raster order group: its body runs inside this interlock mode's
     /// critical section, called from the entry [`wrap_entry`] builds.
     pub interlock: Option<ExecMode>,
@@ -269,6 +272,7 @@ fn counts_active_lanes(cx: &SelectCx<'_>) -> bool {
 /// Complete the fragment family's plan once every instruction and parameter is selected: the
 /// interlock of a function in a raster order group and the form of each discard site.
 pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
+    cx.families.fragment.tile_image_inputs = cx.inputs.tile_image_attachments;
     // A device may shade a triangle it clips as several, and then a quad a seam crosses runs
     // once per piece: a fragment function's operation over the active lanes sees each piece's
     // (on every device). No clipping splits another stage's groups.

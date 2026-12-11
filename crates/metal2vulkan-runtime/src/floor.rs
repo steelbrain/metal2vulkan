@@ -159,6 +159,11 @@ const _: () = {
 /// (`Capabilities::feedback_loop`).
 pub const ATTACHMENT_READ_EXTENSIONS: &[&CStr] = &[ash::ext::attachment_feedback_loop_layout::NAME];
 
+/// `VK_EXT_shader_tile_image`: enabled on dynamic-rendering devices where both color read access
+/// and `shaderTileImageCoherentReadAccelerated` are reported, so framebuffer fetch stays on-chip
+/// in rasterization order without interrupting rendering.
+pub const TILE_IMAGE_EXTENSIONS: &[&CStr] = &[ash::ext::shader_tile_image::NAME];
+
 /// The device extension of a sampler's border colour through a view's component mapping
 /// (`VK_EXT_border_color_swizzle`), after `VK_EXT_custom_border_color`, which it requires and of
 /// which no feature is enabled: device creation enables both, with the border swizzle's two
@@ -269,6 +274,8 @@ pub(crate) fn shader_extension(name: &CStr) -> Option<VkExtension> {
         Some(VkExtension::ExtSampleLocations)
     } else if name == ash::ext::mesh_shader::NAME {
         Some(VkExtension::ExtMeshShader)
+    } else if name == ash::ext::shader_tile_image::NAME {
+        Some(VkExtension::ExtShaderTileImage)
     } else {
         None
     }
@@ -481,6 +488,8 @@ pub struct Features {
     /// lists it, and `taskShader` and `meshShader` enabled with `multiDrawIndirect`
     /// ([`MESH_EXTENSIONS`]); none of its other features.
     pub mesh: vk::PhysicalDeviceMeshShaderFeaturesEXT<'static>,
+    /// `VkPhysicalDeviceShaderTileImageFeaturesEXT`, of `VK_EXT_shader_tile_image`.
+    pub tile_image: vk::PhysicalDeviceShaderTileImageFeaturesEXT<'static>,
 }
 
 /// One feature: the Vulkan structure that reports it, its member as ash spells it, the member, and
@@ -561,6 +570,9 @@ macro_rules! feature {
     };
     (@structure mesh) => {
         "VkPhysicalDeviceMeshShaderFeaturesEXT"
+    };
+    (@structure tile_image) => {
+        "VkPhysicalDeviceShaderTileImageFeaturesEXT"
     };
     (@translator) => {
         None
@@ -851,6 +863,13 @@ pub(crate) const PIXEL_INTERLOCK: &[Feature] =
 pub(crate) const BARYCENTRICS: &[Feature] =
     &[feature!(barycentric.fragment_shader_barycentric => FragmentShaderBarycentric)];
 
+/// The colour read feature of `VK_EXT_shader_tile_image` ([`TILE_IMAGE_EXTENSIONS`]): enabled
+/// where the device lists the extension, reports it and accelerates coherent reads, on a device
+/// with the feedback loop.
+pub(crate) const TILE_IMAGE: &[Feature] = &[feature!(
+    tile_image.shader_tile_image_color_read_access => ShaderTileImageColorReadAccess
+)];
+
 /// The features of `VK_EXT_border_color_swizzle` ([`BORDER_SWIZZLE_EXTENSIONS`]): enabled together
 /// where the device lists the extensions and reports `borderColorSwizzleFromImage` (Vulkan requires
 /// `borderColorSwizzle` of a device that lists it), and neither otherwise. No answer chooses a
@@ -947,6 +966,7 @@ pub(crate) const ENABLED: &[&[Feature]] = &[
     EXTENDED_DYNAMIC_STATE,
     INDIRECT_COMMAND_FEATURES,
     MESH_STAGES,
+    TILE_IMAGE,
 ];
 
 /// Each feature of a table device creation enables ([`ENABLED`]) that the translator names, with
@@ -965,6 +985,7 @@ pub(crate) fn creation_extensions() -> impl Iterator<Item = &'static CStr> {
         .chain(BARYCENTRIC_EXTENSIONS)
         .chain(INDIRECT_COMMANDS)
         .chain(MESH_EXTENSIONS)
+        .chain(TILE_IMAGE_EXTENSIONS)
         .copied()
 }
 
@@ -1032,6 +1053,9 @@ pub(crate) struct Queried {
     /// The generated commands' properties, read where the device lists
     /// `VK_EXT_device_generated_commands`.
     pub(crate) generated_commands: crate::dgc::DgcProperties,
+    /// `VkPhysicalDeviceShaderTileImagePropertiesEXT`, read where the device lists
+    /// `VK_EXT_shader_tile_image`.
+    pub(crate) tile_image: vk::PhysicalDeviceShaderTileImagePropertiesEXT<'static>,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.
@@ -1183,6 +1207,9 @@ pub struct Capabilities {
     /// whose functions can read a texture take. Where it does not hold, a draw reads through a
     /// copy of the image, and every pass renders through a render pass object.
     pub feedback_loop: bool,
+    /// `VK_EXT_shader_tile_image` with `shaderTileImageColorReadAccess` and
+    /// `shaderTileImageCoherentReadAccelerated` on a dynamic-rendering (`feedback_loop`) device.
+    pub tile_image_color_read: bool,
     /// The features device creation enables: every one the floor requires, each of the optional,
     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
     /// and fault-report ones the device reports, the attachment-read ones where
@@ -1305,6 +1332,7 @@ unsafe fn query(
             memory: vk::PhysicalDeviceMemoryProperties::default(),
             time_domains: Default::default(),
             generated_commands: crate::dgc::DgcProperties::default(),
+            tile_image: vk::PhysicalDeviceShaderTileImagePropertiesEXT::default(),
         };
         if version < VERSION {
             return queried;
@@ -1319,15 +1347,21 @@ unsafe fn query(
             .collect();
         let generated_listed =
             (queried.extensions.iter()).any(|name| name.as_c_str() == crate::dgc::NAME);
+        let tile_image_listed = (queried.extensions.iter())
+            .any(|name| name.as_c_str() == ash::ext::shader_tile_image::NAME);
         let mut properties =
             vk::PhysicalDeviceProperties2::default().push_next(&mut queried.vulkan12);
         if generated_listed {
             properties = properties.push_next(&mut queried.generated_commands);
         }
+        if tile_image_listed {
+            properties = properties.push_next(&mut queried.tile_image);
+        }
         instance.get_physical_device_properties2(physical, &mut properties);
         queried.limits = properties.properties.limits;
         queried.vulkan12.p_next = std::ptr::null_mut();
         queried.generated_commands.p_next = std::ptr::null_mut();
+        queried.tile_image.p_next = std::ptr::null_mut();
         // An extension's feature structure may be read only from a device that lists the
         // extension; on another, its features stay false.
         let listed = |extension: &CStr| {
@@ -1381,6 +1415,7 @@ unsafe fn query(
             pipeline_robustness,
             extended_dynamic_state,
             mesh,
+            tile_image,
         } = &mut queried.features;
         let mut features = vk::PhysicalDeviceFeatures2::default()
             .push_next(&mut *vulkan11)
@@ -1443,6 +1478,9 @@ unsafe fn query(
         if mesh_listed {
             features = features.push_next(&mut *mesh);
         }
+        if tile_image_listed {
+            features = features.push_next(&mut *tile_image);
+        }
         instance.get_physical_device_features2(physical, &mut features);
         *core = features.features;
         vulkan11.p_next = std::ptr::null_mut();
@@ -1467,6 +1505,7 @@ unsafe fn query(
         pipeline_robustness.p_next = std::ptr::null_mut();
         extended_dynamic_state.p_next = std::ptr::null_mut();
         mesh.p_next = std::ptr::null_mut();
+        tile_image.p_next = std::ptr::null_mut();
 
         queried.families = instance.get_physical_device_queue_family_properties(physical);
         queried.memory = instance.get_physical_device_memory_properties(physical);
@@ -1577,6 +1616,18 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             *(feature.field)(&mut features) = vk::TRUE;
         }
     }
+    let tile_image_color_read = feedback_loop
+        && TILE_IMAGE_EXTENSIONS.iter().all(|&name| listed(name))
+        && (TILE_IMAGE.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE)
+        && device
+            .tile_image
+            .shader_tile_image_coherent_read_accelerated
+            == vk::TRUE;
+    if tile_image_color_read {
+        for feature in TILE_IMAGE {
+            *(feature.field)(&mut features) = vk::TRUE;
+        }
+    }
     let border_swizzle = BORDER_SWIZZLE_EXTENSIONS.iter().all(|&name| listed(name))
         && (BORDER_SWIZZLE.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
     if border_swizzle {
@@ -1637,6 +1688,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         texel_offset_operand: features.maintenance8.maintenance8 == vk::TRUE,
         attachment_reads,
         feedback_loop,
+        tile_image_color_read,
         features,
         extensions: DEVICE_EXTENSIONS
             .iter()
@@ -1654,6 +1706,11 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
                     .filter(|_| indirect_commands.is_some()),
             )
             .chain(MESH_EXTENSIONS.iter().filter(|_| mesh))
+            .chain(
+                TILE_IMAGE_EXTENSIONS
+                    .iter()
+                    .filter(|_| tile_image_color_read),
+            )
             .copied()
             .chain(
                 CALIBRATED_TIMESTAMP_EXTENSIONS

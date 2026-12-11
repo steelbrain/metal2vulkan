@@ -1534,3 +1534,113 @@ fn own_pixel_reads_take_their_colours_input_where_the_word_says_so() {
         }
     }
 }
+
+#[test]
+fn tile_image_reads_emit_color_attachment_read_ext_and_validate() {
+    use crate::device::{Device, SpirvExtension, VkExtension, VkFeature};
+    use crate::pipeline::sym::PushField;
+    let (Some(fetch), Some(tob), Some(blend)) = (
+        fixture("exf_fetch_count"),
+        fixture("tob_renders"),
+        fixture("exf_fetch_blend"),
+    ) else {
+        return;
+    };
+    let mut desc = crate::pipeline::testing::description("lavapipe").expect("profile");
+    desc.extensions.insert(VkExtension::ExtShaderTileImage);
+    desc.features
+        .insert(VkFeature::ShaderTileImageColorReadAccess);
+    desc.extensions
+        .insert(VkExtension::ExtAttachmentFeedbackLoopLayout);
+    desc.features
+        .insert(VkFeature::AttachmentFeedbackLoopLayout);
+    let dev = Device::from_queries(desc).expect("device");
+    let p = dev.profile();
+    let count_tile_ops = |words: &[u32]| {
+        let (mut i, mut tile_imgs, mut tile_reads) = (5, 0usize, 0usize);
+        while i < words.len() {
+            let (len, opcode) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+            assert!(len > 0 && i + len <= words.len(), "malformed module");
+            if opcode == crate::spv::Op::TypeImage as u32
+                && words.get(i + 3).copied() == Some(crate::spv::Dim::TileImageDataEXT as u32)
+            {
+                tile_imgs += 1;
+            }
+            if opcode == crate::spv::Op::ColorAttachmentReadEXT as u32 {
+                tile_reads += 1;
+            }
+            i += len;
+        }
+        (tile_imgs, tile_reads)
+    };
+
+    // 1. Framebuffer fetch [[color(0)]] lowers to coherent OpColorAttachmentReadEXT.
+    let attachments = vec![Some(ColorAttachmentDescriptor::new(
+        PixelFormat::RGBA32Uint,
+    ))];
+    let mut inputs = fetch_inputs(&attachments, p);
+    inputs.input_attachments =
+        crate::pipeline::color_writes::input_attachments(&attachments, false, p);
+    inputs.tile_image_attachments = true;
+    let a = compile_with(&fetch, "exf_fetch_count", p, &inputs).expect("exf_fetch_count");
+    assert_eq!(a.interface.in_place_colors, [0u32]);
+    assert!(!a
+        .precision
+        .contains(&PrecisionNote::UnorderedFetchWithinDraw));
+    assert!(a
+        .requirements
+        .features
+        .contains(&VkFeature::ShaderTileImageColorReadAccess));
+    assert!(a
+        .requirements
+        .extensions
+        .contains(&VkExtension::ExtShaderTileImage));
+    assert!(a
+        .requirements
+        .spirv_extensions
+        .contains(&SpirvExtension::ExtShaderTileImage));
+    let (_, words) = link_and_validate(&a, p).expect("exf_fetch_count spirv-val");
+    assert_eq!(subpass_images(&words), 0);
+    assert_eq!(count_tile_ops(&words), (1, 1));
+
+    // 2. Ordinary own-pixel texture reads stay off the tile-image path (no forced raster-order).
+    let attachments = vec![Some(ColorAttachmentDescriptor::new(
+        PixelFormat::BGRA8Unorm,
+    ))];
+    let mut inputs = fetch_inputs(&attachments, p);
+    inputs.input_attachments =
+        crate::pipeline::color_writes::input_attachments(&attachments, false, p);
+    inputs.tile_image_attachments = true;
+    let t = compile_with(&tob, "tob_read", p, &inputs).expect("tob_read");
+    assert!(t.interface.in_place_textures.is_empty());
+    let (_, words) = link_and_validate(&t, p).expect("tob_read spirv-val");
+    assert_eq!(count_tile_ops(&words), (0, 0));
+
+    // 3. A two-plane RGB10A8_2P_XR10 fetch stays off the tile-image path: its alpha plane is read
+    // through its second-plane element (`PushField::FetchedPlane`), which the consumer orders
+    // between draws alone.
+    let attachments = vec![
+        Some(ColorAttachmentDescriptor::new(PixelFormat::RGB10A82PXR10)),
+        Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float)),
+        Some(ColorAttachmentDescriptor::new(PixelFormat::R32Float)),
+    ];
+    let mut inputs = fetch_inputs(&attachments, p);
+    inputs.input_attachments =
+        crate::pipeline::color_writes::input_attachments(&attachments, false, p);
+    inputs.tile_image_attachments = true;
+    let b = compile_with(&blend, "exf_fetch_blend", p, &inputs).expect("exf_fetch_blend");
+    assert!(b.interface.in_place_colors.is_empty());
+    assert!(b
+        .precision
+        .contains(&PrecisionNote::UnorderedFetchWithinDraw));
+    assert!(
+        b.interface
+            .push
+            .fields
+            .iter()
+            .any(|f| matches!(f.field, PushField::FetchedPlane { color: 0 })),
+        "a two-plane fetch reads its alpha plane through FetchedPlane"
+    );
+    let (_, words) = link_and_validate(&b, p).expect("exf_fetch_blend spirv-val");
+    assert_eq!(count_tile_ops(&words), (0, 0));
+}

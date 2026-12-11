@@ -2495,12 +2495,13 @@ pub(crate) fn fragment_inputs(
         crate::pipeline::color_writes::extended_unorm_colors(d.color_attachments);
     out.word_colors =
         crate::pipeline::color_writes::word_colors(d.color_attachments, d.alpha_to_coverage, p);
-    if v.input_attachments {
+    if v.input_attachments || v.tile_image_attachments {
         out.input_attachments = crate::pipeline::color_writes::input_attachments(
             d.color_attachments,
             d.alpha_to_coverage,
             p,
         );
+        out.tile_image_attachments = v.tile_image_attachments;
     }
     out.rotated_colors = crate::pipeline::color_writes::rotated_colors(d.color_attachments, p);
     out.alpha_in_red_colors =

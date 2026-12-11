@@ -121,6 +121,7 @@ mod serde_round_trips {
             region_viewports: true,
             depth_range_fold: true,
             input_attachments: true,
+            tile_image_attachments: true,
         });
         round_trip(&SpecializationKey {
             data: vec![1, 0, 0, 0],
@@ -286,6 +287,7 @@ mod serde_round_trips {
             two_plane_slots: BTreeSet::from([slot(Stage::Fragment, SlotClass::Texture, 3)]),
             two_plane_handles: true,
             input_attachments: BTreeMap::from([(0, SampledType::Float), (2, SampledType::Uint)]),
+            tile_image_attachments: true,
         });
     }
 

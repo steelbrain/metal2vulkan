@@ -64,7 +64,7 @@ values RayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR
 values RayQueryGetIntersectionGeometryIndexKHR RayQueryGetIntersectionPrimitiveIndexKHR
 values RayQueryGetIntersectionBarycentricsKHR RayQueryGetIntersectionFrontFaceKHR
 values RayQueryGetIntersectionObjectToWorldKHR RayQueryGetIntersectionWorldToObjectKHR
-values AtomicFAddEXT ExecutionModeId DecorationGroup
+values AtomicFAddEXT ExecutionModeId DecorationGroup ColorAttachmentReadEXT
 test-values *
 
 enum Capability
@@ -93,10 +93,10 @@ test-values ContractionOff FPFastMathDefault LocalSizeId
 
 enum StorageClass
 values UniformConstant Input Uniform Output Workgroup Private Function PushConstant Image
-values StorageBuffer PhysicalStorageBuffer TaskPayloadWorkgroupEXT
+values StorageBuffer PhysicalStorageBuffer TaskPayloadWorkgroupEXT TileImageEXT
 
 enum Dim
-values D1 D2 D3 Cube Buffer SubpassData
+values D1 D2 D3 Cube Buffer SubpassData TileImageDataEXT
 
 enum ImageFormat
 values *

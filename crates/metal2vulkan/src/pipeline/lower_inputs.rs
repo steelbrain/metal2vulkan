@@ -843,6 +843,11 @@ pub struct LoweringInputs {
     /// `c`. Any other stage, and a colour past the bound, ignores it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub input_attachments: BTreeMap<u32, SampledType>,
+    /// When set, `input_attachments` are declared as `TileImageEXT` variables (`Location(c)`)
+    /// and read via coherent `OpColorAttachmentReadEXT` (`SPV_EXT_shader_tile_image`) instead of
+    /// subpass `InputAttachment` descriptors.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tile_image_attachments: bool,
 }
 
 /// How a fragment function writes a color attachment of `BGR10_XR` or `BGRA10_XR`

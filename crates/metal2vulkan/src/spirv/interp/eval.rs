@@ -463,6 +463,9 @@ pub(super) fn exec(p: &Prog<'_>, l: &mut Lane, sh: &mut Shared, node: &InstNode)
         Inst::SetMeshOutputs { .. } => return unmodelled(crate::spv::Op::SetMeshOutputsEXT),
         // The interpreter has no acceleration structures: it cannot trace a ray.
         Inst::RayQuery(op) => return unmodelled(op.to_spirv()),
+        Inst::ColorAttachmentRead { .. } => {
+            return unmodelled(crate::spv::Op::ColorAttachmentReadEXT)
+        }
     };
     let r = node
         .result

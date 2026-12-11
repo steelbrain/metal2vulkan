@@ -278,14 +278,14 @@ impl FunctionBuilder<'_> {
                 | crate::spv::ImageFormat::R64i
         );
         let usage_ok = img.usage == ImageUsage::Storage;
-        if !format_ok || !usage_ok || img.dim == Dim::SubpassData {
+        if !format_ok || !usage_ok || matches!(img.dim, Dim::SubpassData | Dim::TileImageDataEXT) {
             return Err(err(OP, OperandRule::Image(ImageRule::ImageType)));
         }
         let want = match img.dim {
             Dim::D1 => 1 + u8::from(img.arrayed),
             Dim::D2 => 2 + u8::from(img.arrayed),
             Dim::D3 | Dim::Cube => 3,
-            Dim::Buffer | Dim::SubpassData => 1,
+            Dim::Buffer | Dim::SubpassData | Dim::TileImageDataEXT => 1,
         };
         match self.num(coord)? {
             Some(c) if c.is_int() && c.n == want => {}

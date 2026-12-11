@@ -488,6 +488,9 @@ pub fn function_key(
         h.bytes(b"input-attachments")
             .bytes(format!("{:?}", inputs.input_attachments).as_bytes());
     }
+    if inputs.tile_image_attachments {
+        h.bytes(b"tile-image-attachments");
+    }
     // Appended only when present, so a stage that links nothing keeps its key: the tag's length
     // prefix keeps the encoding unambiguous.
     if !linked.is_empty() {

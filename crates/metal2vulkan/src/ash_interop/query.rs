@@ -347,6 +347,7 @@ struct FeatureChain {
     dynamic_state2: avk::PhysicalDeviceExtendedDynamicState2FeaturesEXT<'static>,
     dynamic_state3: avk::PhysicalDeviceExtendedDynamicState3FeaturesEXT<'static>,
     feedback_loop: avk::PhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT<'static>,
+    tile_image: avk::PhysicalDeviceShaderTileImageFeaturesEXT<'static>,
     maintenance8: Maintenance8Features,
     shader_fma: ShaderFmaFeatures,
     shader_float8: ShaderFloat8Features,
@@ -451,6 +452,7 @@ pub(crate) struct Chained {
     dynamic_state2: bool,
     dynamic_state3: bool,
     feedback_loop: bool,
+    tile_image: bool,
     maintenance8: bool,
     shader_fma: bool,
     shader_float8: bool,
@@ -520,6 +522,7 @@ impl Chained {
             portability_subset: x.ext(EXT_PORTABILITY_SUBSET),
             generated_commands: x.ext(EXT_GENERATED_COMMANDS),
             mesh_shader: x.ext(EXT_MESH_SHADER),
+            tile_image: x.ext(&["VK_EXT_shader_tile_image"]),
         }
     }
 }
@@ -577,6 +580,7 @@ impl FeatureChain {
                 dynamic_state2,
                 dynamic_state3,
                 feedback_loop,
+                tile_image,
                 maintenance8,
                 shader_fma,
                 shader_float8,
@@ -842,6 +846,7 @@ feature_sources! { c, x;
     PipelineRobustness => on(c.pipeline_robustness.pipeline_robustness);
     TaskShader => on(c.mesh_shader.task_shader);
     MeshShader => on(c.mesh_shader.mesh_shader);
+    ShaderTileImageColorReadAccess => on(c.tile_image.shader_tile_image_color_read_access);
 }
 
 /// The property structures read.

@@ -99,6 +99,9 @@ fn every_feature_creation_enables_reaches_the_translator() {
         *(feature.field)(&mut device.features) = vk::TRUE;
     }
     device.extensions = creation_extensions().map(CStr::to_owned).collect();
+    device
+        .tile_image
+        .shader_tile_image_coherent_read_accelerated = vk::TRUE;
     let capabilities = decide(&device).unwrap_or_else(|below| panic!("{below}"));
     let enables = shader_enables(&capabilities);
     let mut named = 0;
@@ -195,6 +198,9 @@ fn the_enable_set_is_what_creation_enables_on_a_device_with_everything() {
         *(feature.field)(&mut device.features) = vk::TRUE;
     }
     device.extensions = creation_extensions().map(CStr::to_owned).collect();
+    device
+        .tile_image
+        .shader_tile_image_coherent_read_accelerated = vk::TRUE;
     let descriptors = &mut device.vulkan12;
     // The sampled array with its second elements and the uniform texel buffers, and the storage
     // array with its level elements and the storage texel buffers.

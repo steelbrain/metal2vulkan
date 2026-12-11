@@ -70,7 +70,8 @@ pub fn stage_symbols(m: &TypedModule, io: &StageIo) -> Result<StageSymbols, Erro
             GlobalKind::PushBlock
             | GlobalKind::BuiltIn { .. }
             | GlobalKind::Plain
-            | GlobalKind::FixedIo { .. } => {}
+            | GlobalKind::FixedIo { .. }
+            | GlobalKind::TileImage { .. } => {}
         }
     }
     if declared != inputs.len() + outputs.len() {

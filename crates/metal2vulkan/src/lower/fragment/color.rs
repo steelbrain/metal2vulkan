@@ -190,9 +190,6 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         codes,
         plane,
     };
-    // The read is ordered between draws alone, by the consumer's barriers: overlapping fragments
-    // of one draw are not.
-    cx.precision.insert(PrecisionNote::UnorderedFetchWithinDraw);
     // No descriptor holds the attachment: the function reads it through the sampled-texture
     // array's element the consumer pushes for it (`PushField::FetchedColor`), a view of the
     // attachment's own texels, so an extended-range attachment's view holds no raw codes to
@@ -244,6 +241,14 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
     if plane {
         cx.families.fragment.plane_fetches.insert(color);
         cx.push.insert(PushField::FetchedPlane { color });
+    }
+    // The read is ordered between draws alone, by the consumer's barriers: overlapping fragments
+    // of one draw are not. A read in place through a coherent tile image
+    // (`VK_EXT_shader_tile_image`) is ordered in rasterization order, as Metal's is.
+    let tile_image = cx.inputs.tile_image_attachments
+        && cx.families.fragment.in_place_colors.contains_key(&color);
+    if !tile_image {
+        cx.precision.insert(PrecisionNote::UnorderedFetchWithinDraw);
     }
     // A `float` color the device's view decodes, an 8-bit sRGB format's through its
     // sRGB EOTF: the interface records the color, whose pipeline notes the decode where the

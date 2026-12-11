@@ -305,6 +305,7 @@ fn may_forward_without_dependencies(inst: &Inst) -> bool {
             | Inst::ImageGather { .. }
             | Inst::ImageDrefGather { .. }
             | Inst::ImageRead { .. }
+            | Inst::ColorAttachmentRead { .. }
             | Inst::ArrayLength { .. }
             | Inst::Call { .. }
     )
@@ -356,6 +357,7 @@ fn forwards_without_dependencies(m: &TypedModule, inst: &Inst, reads: &Reads) ->
         | Inst::ImageGather { sampled_image, .. }
         | Inst::ImageDrefGather { sampled_image, .. } => Ok(reads.indexed(*sampled_image)),
         Inst::ImageFetch { image, .. } | Inst::ImageRead { image, .. } => Ok(reads.indexed(*image)),
+        Inst::ColorAttachmentRead { attachment, .. } => Ok(reads.indexed(*attachment)),
         Inst::ArrayLength { ptr, .. } => Ok(reads.indexed(*ptr)),
         Inst::Binary {
             op: BinOp::UMulExtended | BinOp::SMulExtended,
@@ -1177,6 +1179,9 @@ impl Ser<'_> {
                                 self.decorate(w, id, Decoration::Patch, &[])?;
                             }
                         }
+                        GlobalKind::TileImage { color } => {
+                            self.decorate(w, id, Decoration::Location, &[*color])?;
+                        }
                         GlobalKind::PushBlock | GlobalKind::Plain => {}
                     }
                     if self.holds_psb_pointer(gv.pointee)? {
@@ -1395,6 +1400,7 @@ impl Ser<'_> {
                     Dim::Cube => crate::spv::Dim::Cube,
                     Dim::Buffer => crate::spv::Dim::Buffer,
                     Dim::SubpassData => crate::spv::Dim::SubpassData,
+                    Dim::TileImageDataEXT => crate::spv::Dim::TileImageDataEXT,
                 };
                 let sampled = match img.usage {
                     ImageUsage::Sampled => 1,
@@ -1992,6 +1998,13 @@ impl Ser<'_> {
                 let mut o = with(head()?, &[v(*image)?, v(*coord)?]);
                 o.extend(self.storage_ops(ops, *mem, false)?);
                 w.inst(Op::ImageRead, &o)
+            }
+            Inst::ColorAttachmentRead { attachment, sample } => {
+                let mut o = with(head()?, &[v(*attachment)?]);
+                if let Some(s) = sample {
+                    o.push(v(*s)?);
+                }
+                w.inst(Op::ColorAttachmentReadEXT, &o)
             }
             Inst::ImageWrite {
                 image,

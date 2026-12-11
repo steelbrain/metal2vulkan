@@ -977,7 +977,7 @@ pub struct CombinedImage {
 fn plane_of(dim: Dim) -> u8 {
     match dim {
         Dim::D1 | Dim::Buffer => 1,
-        Dim::D2 | Dim::Cube | Dim::SubpassData => 2,
+        Dim::D2 | Dim::Cube | Dim::SubpassData | Dim::TileImageDataEXT => 2,
         Dim::D3 => 3,
     }
 }

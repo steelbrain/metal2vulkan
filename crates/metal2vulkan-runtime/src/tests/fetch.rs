@@ -74,6 +74,8 @@ mod on_device {
         Loop,
         /// In place, through the attachment's input attachment.
         InPlace,
+        /// In place, through coherent `VK_EXT_shader_tile_image` reads.
+        TileImage,
         /// Through a copy into the image's shadow.
         Copy,
     }
@@ -83,6 +85,7 @@ mod on_device {
             match self {
                 Form::Loop => "the feedback loop",
                 Form::InPlace => "the input attachment, in place",
+                Form::TileImage => "shader tile image, in place",
                 Form::Copy => "copies into the shadow",
             }
         }
@@ -91,18 +94,20 @@ mod on_device {
     /// The form of a fetch of a target whose image takes the feedback usage (`looped`), or, on a
     /// device without the loop, the input attachment usage, where the read may go in place
     /// (`inputs`).
-    fn form(looped: bool, inputs: bool) -> Form {
-        match (looped, inputs) {
-            (true, _) => Form::Loop,
-            (false, true) => Form::InPlace,
-            (false, false) => Form::Copy,
+    fn form(device: &Device, looped: bool, inputs: bool) -> Form {
+        match (device.core().tile_image_color_read, looped, inputs) {
+            (true, _, true) => Form::TileImage,
+            (_, true, _) => Form::Loop,
+            (_, false, true) => Form::InPlace,
+            (_, false, false) => Form::Copy,
         }
     }
 
-    /// Whether a fetch of `color` on `device` reads in place where the function's read may: the
-    /// device has no feedback loop and its image takes the input attachment usage.
+    /// Whether a fetch of `color` on `device` reads in place where the function's read may:
+    /// through coherent tile-image reads on a feedback-loop device, or through input attachments
+    /// on a device without the feedback loop.
     fn inputs(device: &Device, color: &Texture) -> bool {
-        !device.core().feedback_loop && color.takes_input()
+        device.core().tile_image_color_read || (!device.core().feedback_loop && color.takes_input())
     }
 
     /// A pass over `color`, cleared to `clear`, of `draws` draws of the triangle over the whole
@@ -197,6 +202,14 @@ mod on_device {
             Form::InPlace => (
                 Counted {
                     barriers: later,
+                    in_place_reads: later,
+                    ..none
+                },
+                0,
+            ),
+            // Coherent tile-image reads need no barriers; every draw in place.
+            Form::TileImage => (
+                Counted {
                     in_place_reads: later,
                     ..none
                 },
@@ -314,7 +327,7 @@ mod on_device {
                 counts.push(counted);
             }
             let draws = DRAWS[1];
-            let form = form(looped, reads);
+            let form = form(&device, looped, reads);
             let (want, loop_reads) = more(form, draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
@@ -440,7 +453,7 @@ mod on_device {
             assert_eq!(entries(), 1, "{name}: the map holds its cap");
             let draws = DRAWS[1];
             // An arrayed fetch reads no input attachment.
-            let (want, loop_reads) = more(form(looped, false), draws, 16);
+            let (want, loop_reads) = more(form(&device, looped, false), draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
                 want,
@@ -585,7 +598,7 @@ mod on_device {
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
             let draws = DRAWS[1];
-            let (want, loop_reads) = more(form(looped, reads), draws, 16);
+            let (want, loop_reads) = more(form(&device, looped, reads), draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
                 want,
@@ -606,7 +619,7 @@ mod on_device {
                     true => "in place",
                     false => "copied",
                 },
-                form(looped, reads).name(),
+                form(&device, looped, reads).name(),
                 counts[1],
                 counts[0],
             );
@@ -681,7 +694,7 @@ mod on_device {
                         in_place && looped,
                         match readable {
                             false => "nothing (refused)",
-                            true => form(looped, reads).name(),
+                            true => form(&device, looped, reads).name(),
                         },
                     );
                     if format != PixelFormat::RGBA16Float {
@@ -736,7 +749,7 @@ mod on_device {
                         continue;
                     }
                     let draws = DRAWS[1];
-                    let (want, loop_reads) = more(form(looped, reads), draws, 8);
+                    let (want, loop_reads) = more(form(&device, looped, reads), draws, 8);
                     assert_eq!(
                         less(counts[1], counts[0]),
                         want,
@@ -861,7 +874,7 @@ mod on_device {
                 counts.push(counted);
             }
             let draws = DRAWS[1];
-            let (want, loop_reads) = more(form(looped, reads), draws, 16);
+            let (want, loop_reads) = more(form(&device, looped, reads), draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
                 want,
@@ -874,7 +887,7 @@ mod on_device {
             println!(
                 "fetch-render-target: {name}: {draws} fetching draws exact through {}: {:?} \
                  against one draw's {:?}",
-                form(looped, reads).name(),
+                form(&device, looped, reads).name(),
                 counts[1],
                 counts[0],
             );
@@ -1021,7 +1034,7 @@ mod on_device {
                     continue;
                 }
                 let draws = DRAWS[1];
-                let (want, loop_reads) = more(form(looped, reads), draws, 16);
+                let (want, loop_reads) = more(form(&device, looped, reads), draws, 16);
                 assert_eq!(
                     less(counts[1], counts[0]),
                     want,
@@ -1034,7 +1047,7 @@ mod on_device {
                 println!(
                     "fetch-storage: {label}: {draws} fetching draws exact through {}: {:?} \
                      against one draw's {:?}",
-                    form(looped, reads).name(),
+                    form(&device, looped, reads).name(),
                     counts[1],
                     counts[0],
                 );

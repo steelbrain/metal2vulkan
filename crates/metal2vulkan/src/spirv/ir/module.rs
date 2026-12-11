@@ -114,6 +114,8 @@ pub enum GlobalKind {
         dir: IoDir,
         patch: bool,
     },
+    /// A fragment tile image variable (`SPV_EXT_shader_tile_image`), decorated with `Location`.
+    TileImage { color: u32 },
 }
 
 /// A module-scope variable.
@@ -361,6 +363,11 @@ pub enum Inst {
         coord: Value,
         ops: ImageOperands,
         mem: TexelMemory,
+    },
+    /// `OpColorAttachmentReadEXT` (`SPV_EXT_shader_tile_image`).
+    ColorAttachmentRead {
+        attachment: Value,
+        sample: Option<Value>,
     },
     /// `OpImageWrite`.
     ImageWrite {
@@ -640,6 +647,12 @@ impl Inst {
                 f(*coord);
                 ops(o, &mut f);
             }
+            Inst::ColorAttachmentRead { attachment, sample } => {
+                f(*attachment);
+                if let Some(s) = sample {
+                    f(*s);
+                }
+            }
             Inst::ImageGather {
                 sampled_image,
                 coord,
@@ -861,6 +874,12 @@ impl Inst {
                 f(coord);
                 ops(o, &mut f);
             }
+            Inst::ColorAttachmentRead { attachment, sample } => {
+                f(attachment);
+                if let Some(s) = sample {
+                    f(s);
+                }
+            }
             Inst::ImageGather {
                 sampled_image,
                 coord,
@@ -962,6 +981,7 @@ impl Inst {
             }
             Inst::RayQuery(op) => op.for_each_const(f),
             Inst::Unary { .. }
+            | Inst::ColorAttachmentRead { .. }
             | Inst::Binary { .. }
             | Inst::Select { .. }
             | Inst::BitFieldInsert { .. }

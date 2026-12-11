@@ -547,13 +547,13 @@ struct AttachmentReads {
     shadow_reads: Vec<ShadowRead>,
     /// Their slots: function and slot.
     shadow_slots: Vec<(usize, u32)>,
-    /// Without the feedback loop: what the draw reads in place, through the input attachments.
+    /// What the draw reads in place, through input attachments or `VK_EXT_shader_tile_image`.
     in_place: InPlace,
 }
 
-/// What a draw reads in place, on a device without the feedback loop: of colours the pass renders
-/// as their own input attachments (`crate::render_pass::own_input`), through those inputs, with
-/// nothing copied (`metal2vulkan::pipeline::IN_PLACE`).
+/// What a draw reads in place: of colours the pass renders as their own input attachments
+/// (`crate::render_pass::own_input`, on a device without the feedback loop) or through coherent
+/// `VK_EXT_shader_tile_image` reads, with nothing copied (`metal2vulkan::pipeline::IN_PLACE`).
 #[derive(Default, PartialEq, Eq)]
 struct InPlace {
     /// Each slot of the fragment function of `Draws::in_place_textures` whose texture is such a
@@ -4928,11 +4928,17 @@ impl RenderCommandEncoder {
             // Without the loop, a colour the pass renders as its own input attachment, which the
             // function reads through that input where its word says so, is read in place: where
             // its image holds the format itself, so the input, an attachment view, reads what the
-            // element reads (or its alpha in red, which the read moves to alpha).
+            // element reads (or its alpha in red, which the read moves to alpha). With coherent
+            // tile-image reads (`Core::tile_image_color_read`), a single-plane colour attachment
+            // of the rendering is read in place the same way, through its tile image.
             let held = target.texture.emulation();
-            if self.own_inputs()
+            let in_place_pass = (self.own_inputs() && crate::render_pass::own_input(target))
+                || (self.core.tile_image_color_read
+                    && target.stand_in.is_none()
+                    && target.attachment.aspects == vk::ImageAspectFlags::COLOR
+                    && draws.planes_fetched.binary_search(&color).is_err());
+            if in_place_pass
                 && draws.in_place_colors.binary_search(&color).is_ok()
-                && crate::render_pass::own_input(target)
                 && matches!(held, FormatEmulation::Direct | FormatEmulation::AlphaInRed)
             {
                 found.in_place.colors.push(color);
@@ -5090,7 +5096,13 @@ impl RenderCommandEncoder {
                         .count(Metric::AttachmentLoopReads);
                 }
                 if self.in_place.reads() {
-                    self.in_place_ordered();
+                    if self.core.tile_image_color_read {
+                        // Coherent tile-image reads are ordered in rasterization order on-chip:
+                        // no barrier inside the rendering.
+                        self.building().count(Metric::AttachmentInPlaceReads);
+                    } else {
+                        self.in_place_ordered();
+                    }
                 }
             }
             None => self.clear_attachment_reads(),

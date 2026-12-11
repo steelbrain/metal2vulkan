@@ -115,7 +115,7 @@ fn rule(op: crate::spv::Op, r: ImageRule) -> crate::spirv::error::BuildError {
 fn plane(dim: Dim) -> u8 {
     match dim {
         Dim::D1 | Dim::Buffer => 1,
-        Dim::D2 | Dim::SubpassData => 2,
+        Dim::D2 | Dim::SubpassData | Dim::TileImageDataEXT => 2,
         Dim::D3 | Dim::Cube => 3,
     }
 }
@@ -635,7 +635,10 @@ impl FunctionBuilder<'_> {
         write: bool,
     ) -> BResult<ImageType> {
         let img = self.image_value(op, 0, image)?;
-        if img.usage != ImageUsage::Storage || (write && img.dim == Dim::SubpassData) {
+        if img.usage != ImageUsage::Storage
+            || img.dim == Dim::TileImageDataEXT
+            || (write && img.dim == Dim::SubpassData)
+        {
             return Err(rule(op, ImageRule::ImageType));
         }
         let n = match img.dim {
@@ -690,6 +693,30 @@ impl FunctionBuilder<'_> {
             },
             ty,
         )
+    }
+
+    /// `OpColorAttachmentReadEXT` (`SPV_EXT_shader_tile_image`) from a `TileImageDataEXT`
+    /// attachment at the current fragment's pixel (and optional `sample`). Result: `vec4`.
+    pub fn color_attachment_read(
+        &mut self,
+        attachment: Value,
+        sample: Option<Value>,
+    ) -> BResult<Value> {
+        const OP: crate::spv::Op = crate::spv::Op::ColorAttachmentReadEXT;
+        let img = self.image_value(OP, 0, attachment)?;
+        if img.dim != Dim::TileImageDataEXT {
+            return Err(rule(OP, ImageRule::ImageType));
+        }
+        match (img.multisampled, sample) {
+            (false, Some(_)) => return Err(rule(OP, ImageRule::NotAllowed(K::Sample))),
+            (true, None) => return Err(rule(OP, ImageRule::Missing(K::Sample))),
+            (true, Some(s)) if !self.num(s)?.is_some_and(|n| n.is_int() && n.n == 1) => {
+                return Err(rule(OP, ImageRule::OperandType(K::Sample)));
+            }
+            _ => {}
+        }
+        let ty = self.texel_ty(&img)?;
+        self.emit(Inst::ColorAttachmentRead { attachment, sample }, ty)
     }
 
     /// `OpImageWrite` of a `vec4` of the sampled type to a storage image, with the texel

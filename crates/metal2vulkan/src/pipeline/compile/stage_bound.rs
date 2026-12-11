@@ -139,7 +139,7 @@ fn in_place(
 ) -> BTreeMap<u32, Vec<u32>> {
     use crate::lower::texture::TexelClass;
     use crate::pipeline::sym::SampledType;
-    if inputs.input_attachments.is_empty() || inputs.multisampled {
+    if inputs.input_attachments.is_empty() || inputs.multisampled || inputs.tile_image_attachments {
         return BTreeMap::new();
     }
     (own.iter())
