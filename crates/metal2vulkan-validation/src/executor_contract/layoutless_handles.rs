@@ -1921,8 +1921,9 @@ mod tests {
     /// - the buffer pointer extracted and used as `ubh_sampled`'s sampler, at once or through its
     ///   nested struct: buffer_as_handle, and the translator refuses it (`HandleAsPointer`);
     /// - the texture handle extracted from an aggregate loaded out of the plain buffer, or from a
-    ///   `select` of two packs: untraced (`aggregate:load`, `aggregate:select`), and the arith
-    ///   family refuses the extraction (`Lowering(Arith)`, no cause).
+    ///   `select` of two packs: untraced (`aggregate:load`, `aggregate:select`), and the translator
+    ///   refuses the aggregate's load or `select` (`Lowering(Arith)`, `PointerAggregateLoad` or
+    ///   `PointerAggregateSelect`).
     ///
     /// No shape the translator refuses goes unraised. The authored compile census names neither
     /// refusal's cause as the trace's to predict (`worker::compile::handle_cause`). `llvm-as`
@@ -1991,7 +1992,8 @@ mod tests {
             sampler_line,
             &format!("{pack}  %inner = extractvalue {PACK} %pack, 1\n  %5 = extractvalue {{ ptr addrspace(2) }} %inner, 0\n"),
         );
-        let arith = "refused Lowering(Arith) None None";
+        let arith_load = "refused Lowering(Arith) Some(Arith(PointerAggregateLoad)) None";
+        let arith_select = "refused Lowering(Arith) Some(Arith(PointerAggregateSelect)) None";
         let handle_as_pointer = "refused HandleAsPointer None None";
         let buffer = vec![Unplaced::BufferAsHandle];
         let untraced = vec![Unplaced::Untraced];
@@ -2051,7 +2053,7 @@ mod tests {
                 loaded,
                 untraced.clone(),
                 step("aggregate:load"),
-                arith,
+                arith_load,
             ),
             (
                 "the handle in a select of two packs",
@@ -2059,7 +2061,7 @@ mod tests {
                 selected,
                 untraced,
                 step("aggregate:select"),
-                arith,
+                arith_select,
             ),
         ];
         let profiles = ["gate-lavapipe", "amd-780m-radv"];

@@ -236,8 +236,9 @@ fn an_untyped_buffer_s_handles_lower_as_its_typed_twin_s() {
 ///
 /// The kept refusals:
 /// - the handle read out of an aggregate loaded from the buffer, or out of a `select` of two
-///   packs: `Lowering(Arith)`, no cause (the arith family has no model for such an aggregate's
-///   members, `lower::arith::aggregate`);
+///   packs: `Lowering(Arith)`, refused at the load (`PointerAggregateLoad`) or at the `select`
+///   (`PointerAggregateSelect`), which the arith family follows no member of
+///   (`lower::arith::aggregate`);
 /// - the handle in one of two packs whose other texture is made from an integer, merged by a
 ///   `select` or by a helper's two returns: `Lowering(Access)`, `HandleUse`.
 ///
@@ -277,7 +278,8 @@ fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
     let packs = format!("  %p1 = call {PACK} @pack(ptr addrspace(1) %word, ptr addrspace(2) %0, float 1.000000e+00)\n  %p2 = call {PACK} @pack(ptr addrspace(1) %word2, ptr addrspace(2) %0, float 3.000000e+00)\n");
     let as_load = "lowers as the load";
     let compiled = "compiled";
-    let arith = "refused Lowering(Arith) None";
+    let arith_load = "refused Lowering(Arith) Some(Arith(PointerAggregateLoad))";
+    let arith_select = "refused Lowering(Arith) Some(Arith(PointerAggregateSelect))";
     let handle_use = "refused Lowering(Access) Some(Access(HandleUse))";
     let forms = [
         (
@@ -310,7 +312,7 @@ fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
                 "",
                 "  %agg = load { ptr addrspace(1), float }, ptr addrspace(2) %0, align 8\n  %7 = extractvalue { ptr addrspace(1), float } %agg, 0\n",
             ),
-            arith,
+            arith_load,
         ),
         (
             "the handle in a select of two packs",
@@ -318,7 +320,7 @@ fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
                 &pack_fn,
                 &format!("{word}{second}{packs}  %pp = select i1 %which, {PACK} %p1, {PACK} %p2\n  %7 = extractvalue {PACK} %pp, 0\n"),
             ),
-            arith,
+            arith_select,
         ),
         (
             "a select of a pack and a pack holding an integer's texture",
