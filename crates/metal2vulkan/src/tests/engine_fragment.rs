@@ -1654,10 +1654,10 @@ fn tile_image_reads_emit_color_attachment_read_ext_and_validate() {
 }
 
 /// A `[[color(n)]]` read through a tile image (`LoweringInputs::tile_image_attachments`) notes that
-/// its value is undefined in a helper invocation (`metal2vulkan-degrade-undefined-fetch-in-helpers`),
-/// which Vulkan leaves so on a device whose `shaderTileImageReadFromHelperInvocation` is false, on
-/// every device it is lowered for. The same read through the attachment's input attachment, and
-/// through its texture (the feedback loop's form), each defined in a helper, does not note it.
+/// its value is undefined in a helper invocation (`PrecisionNote::UndefinedFetchInHelpers`), which
+/// Vulkan leaves so on a device whose `shaderTileImageReadFromHelperInvocation` is false, on every
+/// device it is lowered for. The same read through the attachment's input attachment, and through
+/// its texture (the feedback loop's form), each defined in a helper, does not note it.
 #[test]
 fn a_tile_image_fetch_notes_its_value_undefined_in_helpers() {
     let Some(fetch) = fixture("exf_fetch_count") else {
@@ -1665,9 +1665,7 @@ fn a_tile_image_fetch_notes_its_value_undefined_in_helpers() {
     };
     let dev = tile_image_device();
     let p = dev.profile();
-    let helpers = |notes: &[PrecisionNote]| {
-        (notes.iter()).any(|n| n.code() == "metal2vulkan-degrade-undefined-fetch-in-helpers")
-    };
+    let helpers = |notes: &[PrecisionNote]| notes.contains(&PrecisionNote::UndefinedFetchInHelpers);
     let attachments = vec![Some(ColorAttachmentDescriptor::new(
         PixelFormat::RGBA32Uint,
     ))];

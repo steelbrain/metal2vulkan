@@ -1686,8 +1686,10 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.
     ExtrapolatedInterpolation,
-    /// A fragment function reads a color attachment (framebuffer fetch), on every device. It
-    /// reads the attachment as an input attachment, and the consumer records a barrier of the subpass's
+    /// A fragment function reads a colour attachment (framebuffer fetch) other than in place
+    /// through its tile image (`LoweringInputs::tile_image_attachments`, which orders it as
+    /// Metal does). It reads the attachment as an input attachment, and the consumer records a
+    /// barrier of the subpass's
     /// dependency on itself, by region, from the color writes of the draws before to the input
     /// attachment reads of a draw that fetches (and from those reads to the color writes of the
     /// draws after): a fetch reads what every earlier draw stored at its pixel, Metal's answer.
@@ -2133,6 +2135,21 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
     ExtendedRangeFetch,
+    /// A fragment function reads a colour attachment in place through its tile image
+    /// (`VK_EXT_shader_tile_image`, `LoweringInputs::tile_image_attachments`), on every device it
+    /// is lowered for: Vulkan makes the value an `OpColorAttachmentReadEXT` reads in a helper
+    /// invocation poison where the device's `shaderTileImageReadFromHelperInvocation` is false
+    /// (the Vulkan specification's "Fragment Shader Tile Image Reads"). Metal's helper threads run
+    /// the fragment function's code to compute derivatives, and a derivative outside non-uniform
+    /// control flow is defined (the Metal Shading Language specification, sections 6.11.1 and
+    /// 6.11.1.1): a derivative of a value computed from the read, and an implicit-level sample at
+    /// a coordinate computed from it, may differ from Metal's at a primitive's edge, where a quad
+    /// holds a helper. The read through the attachment's texture or its input attachment, the
+    /// other forms, is defined in a helper and records nothing of it.
+    ///
+    /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
+    /// explains.
+    UndefinedFetchInHelpers,
 }
 
 impl PrecisionNote {
@@ -2274,6 +2291,9 @@ impl PrecisionNote {
             }
             PrecisionNote::PlaneSampleConversion => "metal2vulkan-degrade-plane-sample-conversion",
             PrecisionNote::ExtendedRangeFetch => "metal2vulkan-degrade-extended-range-fetch",
+            PrecisionNote::UndefinedFetchInHelpers => {
+                "metal2vulkan-degrade-undefined-fetch-in-helpers"
+            }
         }
     }
 }

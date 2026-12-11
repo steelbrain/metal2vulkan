@@ -325,6 +325,7 @@ pub fn reach(note: PrecisionNote) -> Reach {
         | N::CoverageReadsRoundedAlpha
         | N::DeviceAlphaCoverage
         | N::UnorderedFetchWithinDraw
+        | N::UndefinedFetchInHelpers
         | N::NativeLogicOperation
         | N::SnormMinimumKept
         | N::DeviceDepthBias

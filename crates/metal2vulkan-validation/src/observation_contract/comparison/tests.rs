@@ -90,6 +90,10 @@ fn every_precision_note_has_its_table_row() {
             N::UnorderedFetchWithinDraw,
             Allowance::Recorded { holds: true },
         ),
+        (
+            N::UndefinedFetchInHelpers,
+            Allowance::Recorded { holds: true },
+        ),
         (N::NativeLogicOperation, Allowance::Recorded { holds: true }),
         (N::CappedLodBias, Allowance::Unbounded),
         (N::DeviceReconvergence, Allowance::Unbounded),
@@ -154,6 +158,7 @@ fn every_recorded_note_answers_whether_it_holds_a_word() {
         (N::DevicePointSize, true),
         (N::LoopedSampleOutputs, true),
         (N::UnorderedFetchWithinDraw, true),
+        (N::UndefinedFetchInHelpers, true),
         (N::NativeLogicOperation, true),
         (N::SwizzledOpaqueBlackBorder, true),
         (N::DeviceOcclusionCount, true),

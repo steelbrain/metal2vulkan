@@ -2140,8 +2140,9 @@ category, and says what makes an operation carry the note and what may differ. E
   measured. The sample may read another level or filter than Metal's near a boundary.
 - `metal2vulkan-degrade-unordered-fetch-within-draw` (precision).
   `PrecisionNote::UnorderedFetchWithinDraw`: A fragment function reads a color attachment
-  (framebuffer fetch), on every device. It reads the attachment as an input
-  attachment, and the runtime records a barrier of the draws' subpass's dependency on itself, by
+  (framebuffer fetch) other than in place through its tile image
+  (`LoweringInputs::tile_image_attachments`, ordered as Metal orders it). It reads the attachment
+  as an input attachment, and the runtime records a barrier of the draws' subpass's dependency on itself, by
   region, before each draw that reads input
   attachments after an earlier draw of its render pass instance, or its load operations, wrote a
   color, and before each draw that writes a color after an earlier one read them: a fetch reads what
@@ -2154,6 +2155,19 @@ category, and says what makes an operation carry the note and what may differ. E
   draw, so overlapping read-modify-writes of one draw may leave one application. Exact for a draw
   whose primitives do not overlap at a pixel. A raster order group on the color input, or on a
   color output of an attachment the function reads, takes the same form.
+- `metal2vulkan-degrade-undefined-fetch-in-helpers` (precision).
+  `PrecisionNote::UndefinedFetchInHelpers`: A fragment function reads a colour attachment in place
+  through its tile image (`VK_EXT_shader_tile_image`, `LoweringInputs::tile_image_attachments`, on
+  a device whose attachment feedback loop and coherent tile-image colour reads the runtime takes),
+  on every device it is lowered for. Vulkan makes the value the read returns in a helper
+  invocation poison where the device's `shaderTileImageReadFromHelperInvocation` is false. Metal's
+  helper threads run the fragment function to compute derivatives, which are defined outside
+  non-uniform control flow (the Metal Shading Language specification, sections 6.11.1 and
+  6.11.1.1): a derivative of a value computed from the read, or an implicit-level sample at a
+  coordinate computed from it, may differ from Metal's at a primitive's edge, where a quad holds a
+  helper. The read is coherent, in rasterization order, so it records no
+  `unordered-fetch-within-draw`; the read through the attachment's texture or its input
+  attachment, defined in a helper, records no `undefined-fetch-in-helpers`.
 - `metal2vulkan-degrade-fp8-value` (precision). `PrecisionNote::Fp8Value`: An 8-bit float converts
   to an integer from the format's documented value with Metal's saturating float-to-integer rule,
   where Metal's device here answers otherwise: Metal on Apple M3 compiles these reads but extends

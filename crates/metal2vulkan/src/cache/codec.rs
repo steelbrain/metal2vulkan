@@ -1423,6 +1423,7 @@ codec_enum! {
         ExtendedRangeBlendWindow,
         PlaneSampleConversion,
         ExtendedRangeFetch,
+        UndefinedFetchInHelpers,
     }
     BindingSource {
         Buffer(f0), Synthetic { stage, binding }, IdentityArray,
