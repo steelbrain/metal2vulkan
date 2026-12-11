@@ -96,7 +96,7 @@ use crate::air::ir::{
 use crate::air::Entry;
 use crate::budget::Meter;
 use crate::device::{DeviceProfile, FloatWidth};
-use crate::error::Error;
+use crate::error::{Error, Unsupported};
 use crate::lower::access;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
@@ -672,6 +672,10 @@ pub struct ArithPlan {
     /// The composite representation of each member-wise phi: a `phi` of an aggregate that holds
     /// a pointer ([`aggregate::phi_type`]).
     pub phis: BTreeMap<InstId, DemoteTy>,
+    /// The refusal each member-wise phi that has no composite type met while it was planned,
+    /// which the phi's selection, its extractions and the phis it feeds return
+    /// ([`aggregate::phi_refusal`]).
+    pub unplanned: BTreeMap<InstId, Unsupported>,
     /// How each member-wise phi's value on the edge from a block is assembled from its incoming
     /// aggregate's members ([`aggregate::incoming`]).
     pub incoming: BTreeMap<(InstId, BlockId), aggregate::Build>,

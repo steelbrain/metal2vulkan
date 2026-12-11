@@ -50,13 +50,14 @@
 //! [`refuse_load`], `PointerAggregateLoad`), and a `freeze` or any other instruction
 //! (`PointerAggregateOther`); and so is an `extractvalue`, a member-wise phi or a phi's incoming
 //! aggregate whose member such an instruction, or a parameter (`PointerAggregateParameter`),
-//! supplies, wherever the selection meets it first. A store or return of such an aggregate is
-//! refused by the memory analysis. Not implemented with no cause: an `extractvalue` of a member an
-//! inner insertion overwrites in part, or that an aggregate holding no pointer supplies past its
-//! own value, one of a handle of a family other than textures and samplers, which that family
-//! lowers, and a member-wise phi whose pointer member two reaching values give different
-//! representations, or whose incoming aggregate has a member no value supplies in the member's
-//! representation.
+//! supplies, wherever the selection meets it first. A member-wise phi that has no composite type is
+//! refused as its planning was, at its own selection, its extractions and the phis it feeds
+//! ([`phi_refusal`]). A store or return of such an aggregate is refused by the memory analysis. Not
+//! implemented with no cause: an `extractvalue` of a member an inner insertion overwrites in part,
+//! or that an aggregate holding no pointer supplies past its own value, one of a handle of a family
+//! other than textures and samplers, which that family lowers, and a member-wise phi whose pointer
+//! member two reaching values give different representations, or whose incoming aggregate has a
+//! member no value supplies in the member's representation.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -463,8 +464,9 @@ fn pointer_member(
 }
 
 /// Plan every member-wise phi of the body before its instructions are selected (so a use in any
-/// block reads the phi's representation): its composite type, or nothing when that is not
-/// implemented (the phi's own selection then refuses it, [`phi_type`]).
+/// block reads the phi's representation): its composite type, or, when that is not implemented,
+/// the refusal its planning met ([`phi_type`]), which the phi's selection, its extractions and the
+/// phis it feeds return ([`phi_refusal`]).
 pub fn plan_phis(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     let body = cx.body;
     for (id, inst) in body.insts.iter() {
@@ -476,7 +478,9 @@ pub fn plan_phis(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
             Ok(d) => {
                 cx.families.arith.phis.insert(id, d);
             }
-            Err(Error::Unsupported(_)) => {}
+            Err(Error::Unsupported(u)) => {
+                cx.families.arith.unplanned.insert(id, u);
+            }
             Err(e) => return Err(e),
         }
     }
@@ -487,6 +491,21 @@ pub fn plan_phis(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
 pub fn phi_repr(plan: &ArithPlan, v: Value) -> Option<&DemoteTy> {
     let Value::Inst(id) = v else { return None };
     plan.phis.get(&id)
+}
+
+/// The refusal `v` met while it was planned, when it is a member-wise phi with no composite type
+/// ([`plan_phis`]).
+pub fn phi_refusal(plan: &ArithPlan, v: Value) -> Option<Error> {
+    let Value::Inst(id) = v else { return None };
+    plan.unplanned.get(&id).map(|u| u.clone().into())
+}
+
+/// The composite representation of member-wise phi `phi`, or the refusal its planning met
+/// ([`phi_refusal`]).
+fn planned<'p>(plan: &'p ArithPlan, phi: InstId) -> Result<&'p DemoteTy, Error> {
+    plan.phis
+        .get(&phi)
+        .ok_or_else(|| phi_refusal(plan, Value::Inst(phi)).unwrap_or_else(not_lowered))
 }
 
 /// How a member-wise phi's value on one edge is assembled: the incoming aggregate's members, each
@@ -579,7 +598,7 @@ fn build(
             }
         }
         Member::Phi { phi, path: p } => {
-            let whole = cx.families.arith.phis.get(&phi).ok_or_else(not_lowered)?;
+            let whole = planned(&cx.families.arith, phi)?;
             if at_path(whole, &p) != Some(want) {
                 return Err(not_lowered());
             }
@@ -707,7 +726,7 @@ fn member_extract(
         Some(Member::Opaque(cause)) => return Err(refused(cause)),
         _ => return Err(not_lowered()),
     };
-    let whole = cx.families.arith.phis.get(&phi).ok_or_else(not_lowered)?;
+    let whole = planned(&cx.families.arith, phi)?;
     let there = at_path(whole, &path).cloned().ok_or_else(not_lowered)?;
     let have = cx.lowered_repr(Value::Inst(at), inst.ty)?;
     // A member `bool` vector is held as `u32` lanes (`legal::as_member`).

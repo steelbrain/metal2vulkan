@@ -500,9 +500,13 @@ impl SelectCx<'_> {
     /// family's, every other value's the arith family's. Both families own their legality, so
     /// this routing never changes when they grow.
     pub fn lowered_repr(&self, v: Value, ty: TypeId) -> Result<DemoteTy, Error> {
-        // A member-wise phi is the composite of its members' representations.
+        // A member-wise phi is the composite of its members' representations, or, with none,
+        // refused as its planning was.
         if let Some(d) = arith::aggregate::phi_repr(&self.families.arith, v) {
             return Ok(d.clone());
+        }
+        if let Some(e) = arith::aggregate::phi_refusal(&self.families.arith, v) {
+            return Err(e);
         }
         // An intersect result is the ray tracing family's record.
         if let Some(record) = raytracing::result_repr(self, v) {
