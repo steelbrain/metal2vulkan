@@ -345,6 +345,8 @@ pub fn leaf_of(
     align: u64,
     proven: u64,
 ) -> Result<Leaf, Error> {
+    // An aggregate that holds a pointer, which no form holds: refused naming its load.
+    crate::lower::arith::aggregate::refuse_load(e.module.types(), ty)?;
     let form = match legal::chunked(e.module.types(), ty) {
         Some((held, lanes)) => Form {
             held: legal::held_on(p, held)?,

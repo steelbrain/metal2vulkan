@@ -46,7 +46,7 @@
 //!
 //! Any other instruction that makes such an aggregate is refused, not implemented
 //! (`Unsupported{Lowering(Arith), NotImplemented}`), naming it ([`ArithCause`]): a `select` of two
-//! ([`refuse_supplier`], `PointerAggregateSelect`), a load of one (the access family's load,
+//! ([`refuse_supplier`], `PointerAggregateSelect`), a load of one (an access's leaf,
 //! [`refuse_load`], `PointerAggregateLoad`), and a `freeze` or any other instruction
 //! (`PointerAggregateOther`); and so is an `extractvalue`, a member-wise phi or a phi's incoming
 //! aggregate whose member such an instruction, or a parameter (`PointerAggregateParameter`),
@@ -61,7 +61,8 @@
 use std::collections::{BTreeMap, HashSet};
 
 use crate::air::ir::{
-    AddrSpace, BlockId, Const, ConstId, Inst, InstId, InstKind, Type, TypeId, Value, ValueId,
+    AddrSpace, BlockId, Const, ConstId, Inst, InstId, InstKind, Type, TypeId, TypeTable, Value,
+    ValueId,
 };
 use crate::budget::Meter;
 use crate::error::{ArithCause, Error, Unsupported};
@@ -200,7 +201,11 @@ enum Member {
 
 /// Whether AIR type `t` is an aggregate that holds a pointer (and so has no arith value).
 fn pointer_aggregate(cx: &SelectCx<'_>, t: TypeId) -> bool {
-    let types = cx.entry.module.types();
+    holds_pointer_aggregate(cx.entry.module.types(), t)
+}
+
+/// Whether AIR type `t` of `types` is an aggregate (or vector) that holds a pointer.
+fn holds_pointer_aggregate(types: &TypeTable, t: TypeId) -> bool {
     !matches!(types.get(t), Some(Type::Ptr { .. })) && types.holds_pointer(t)
 }
 
@@ -302,11 +307,13 @@ pub fn refuse_supplier(cx: &SelectCx<'_>, inst: &Inst) -> Result<(), Error> {
     }
 }
 
-/// Refuse a load of AIR type `ty` when `ty` is an aggregate that holds a pointer
-/// (`PointerAggregateLoad`): the access family's load moves values the arith family holds, and
-/// no SPIR-V value holds such an aggregate.
-pub fn refuse_load(cx: &SelectCx<'_>, ty: TypeId) -> Result<(), Error> {
-    match pointer_aggregate(cx, ty) {
+/// Refuse a load of AIR type `ty` of `types` when `ty` is an aggregate that holds a pointer
+/// (`PointerAggregateLoad`): an access's leaf (`memory::leaf::leaf_of`) is a value the arith
+/// family holds, and no SPIR-V value holds such an aggregate. The leaf refuses it where its form
+/// would, so a refusal an access meets before its leaf (its pointer's roots) keeps its kind. A
+/// store of one never reaches a leaf: provenance refuses it first.
+pub fn refuse_load(types: &TypeTable, ty: TypeId) -> Result<(), Error> {
+    match holds_pointer_aggregate(types, ty) {
         true => Err(refused(ArithCause::PointerAggregateLoad)),
         false => Ok(()),
     }

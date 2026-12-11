@@ -2237,16 +2237,13 @@ pub fn select(
             atomic: None,
             speculative,
             ..
-        } if !is_ptr_ty(cx, inst.ty) => {
-            crate::lower::arith::aggregate::refuse_load(cx, inst.ty)?;
-            Ok(AccessStrategy::Load(select_access(
-                cx,
-                (*ptr, None),
-                (inst.ty, *align),
-                *speculative,
-                m,
-            )?))
-        }
+        } if !is_ptr_ty(cx, inst.ty) => Ok(AccessStrategy::Load(select_access(
+            cx,
+            (*ptr, None),
+            (inst.ty, *align),
+            *speculative,
+            m,
+        )?)),
         InstKind::Store {
             val,
             ptr,
