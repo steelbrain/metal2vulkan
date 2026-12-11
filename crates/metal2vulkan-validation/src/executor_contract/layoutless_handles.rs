@@ -47,9 +47,12 @@
 //! `sampler`). The trace reads the module's text, as classification does, so classification and
 //! the checker decide from the same input. It takes an operand's value by its place in LLVM's
 //! grammar: the local name after the operand's type, outside any group, so a named type and a
-//! constant expression's contents (types and globals) are no local value. It reads a handle out of
-//! an aggregate member by member where no member it reaches may hold a value read out of a plain
-//! buffer, and the whole aggregate otherwise. It errs toward raising,
+//! constant expression's contents (types and globals) are no local value. It reads a handle, and
+//! the address a handle is loaded through, out of an aggregate member by member, through
+//! insertions, extractions, `phi`s, a defined callee's `ret`s and a parameter's call sites, as the
+//! translator resolves a pointer read out of one; a member of an aggregate made by a `select`, a
+//! `freeze` or a load, which the translator's arith family refuses to read, is untraced
+//! (`aggregate:select`, `aggregate:freeze`, `aggregate:load`). It errs toward raising,
 //! and stops at 4096 steps per question (`TRACE_STEPS`), after which the value may be anything.
 //! Each raise names its reason ([`Unplaced`]), which the focused audit counts.
 
@@ -229,6 +232,9 @@ enum GaveUp<'a> {
     UnreadText,
     CallResult(&'static str),
     Opcode(&'a str),
+    /// A member asked of an aggregate the member walk has no model for: a `select`, `freeze` or
+    /// load of one ([`Text::member_sources`]).
+    Aggregate(&'a str),
 }
 
 impl GaveUp<'_> {
@@ -239,6 +245,7 @@ impl GaveUp<'_> {
             Self::UnreadText => "unread_text".into(),
             Self::CallResult(callee) => format!("call_result:{callee}"),
             Self::Opcode(opcode) => format!("opcode:{opcode}"),
+            Self::Aggregate(opcode) => format!("aggregate:{opcode}"),
         }
     }
 }
@@ -568,25 +575,14 @@ impl<'a> Text<'a> {
             family: self.reaches_plain(func, operand),
             reasons: 0,
         };
-        // Member by member, unless a member may hold a value read out of a plain buffer: the
-        // translator follows such a handle out of an aggregate along some routes and refuses it
-        // along others (`memory::handles::HeapGroups`, through `lower::arith::aggregate::source`),
-        // which member structure alone does not tell apart, so it keeps the whole aggregate's.
-        let (own, own_steps) = self.traced(|| {
-            let members = self.member_sources(func, operand);
-            if members
-                .iter()
-                .any(|source| self.out_of_plain_memory(*source))
-            {
-                self.sources(func, operand, false)
-            } else {
-                members
-            }
-        });
+        // Member by member, the handle and the address it is loaded through alike: the
+        // translator resolves a pointer read out of an aggregate along its member's path
+        // (`memory::provenance`), where the arith family has a model for each aggregate on it.
+        let (own, own_steps) = self.traced(|| self.member_sources(func, operand));
         for source in own {
             match source {
                 Source::Load { func, address } => {
-                    let (bases, base_steps) = self.traced(|| self.sources(func, address, false));
+                    let (bases, base_steps) = self.traced(|| self.member_sources(func, address));
                     for base in bases {
                         match base {
                             // The bound buffer's own bytes, placed at a constant offset; or
@@ -652,18 +648,21 @@ impl<'a> Text<'a> {
 
     /// Whether the address `operand` in function `func` is a constant displacement of what it is
     /// derived from: every `getelementptr` on the way back through casts, `freeze`, `select`s,
-    /// `phi`s and the direct calls' parameters indexes by constants alone.
+    /// `phi`s, the direct calls' parameters and a defined callee's `ret`s indexes by constants
+    /// alone. An address read out of an aggregate is followed along its member's path, as
+    /// [`Text::member_sources`] follows it.
     fn constant_offset(&self, func: &'a str, operand: &'a str) -> bool {
         let mut visited = HashSet::new();
-        let mut pending = vec![(func, operand)];
-        while let Some((func, operand)) = pending.pop() {
+        // Each value asked for, with the member of it asked for (empty: the whole value).
+        let mut pending: Vec<(&'a str, &'a str, Vec<u32>)> = vec![(func, operand, Vec::new())];
+        while let Some((func, operand, member)) = pending.pop() {
             if visited.len() >= TRACE_STEPS {
                 return false;
             }
             let Some(name) = operand_locals(operand).last() else {
                 continue;
             };
-            if !visited.insert((func, name)) {
+            if !visited.insert((func, name, member.clone())) {
                 continue;
             }
             let Some(function) = self.functions.get(func) else {
@@ -678,7 +677,7 @@ impl<'a> Text<'a> {
                     let sites = self.sites.get(func).map(Vec::as_slice).unwrap_or_default();
                     for (caller, args) in sites {
                         match args.get(index) {
-                            Some(arg) => pending.push((caller, arg)),
+                            Some(arg) => pending.push((caller, arg, member.clone())),
                             None => return false,
                         }
                     }
@@ -690,9 +689,10 @@ impl<'a> Text<'a> {
             };
             let (opcode, rest) = text.split_once(' ').unwrap_or((text, ""));
             match opcode {
-                "bitcast" | "addrspacecast" | "freeze" => {
-                    pending.push((func, rest.split(" to ").next().unwrap_or(rest)));
+                "bitcast" | "addrspacecast" => {
+                    pending.push((func, rest.split(" to ").next().unwrap_or(rest), Vec::new()));
                 }
+                "freeze" => pending.push((func, rest, member.clone())),
                 "getelementptr" => {
                     let operands = split_top_level(rest);
                     if (operands.iter().skip(2)).any(|index| operand_locals(index).next().is_some())
@@ -700,25 +700,43 @@ impl<'a> Text<'a> {
                         return false;
                     }
                     match operands.get(1) {
-                        Some(base) => pending.push((func, base)),
+                        Some(base) => pending.push((func, base, Vec::new())),
                         None => return false,
                     }
                 }
                 "select" => {
                     for value in split_top_level(rest).into_iter().skip(1) {
-                        pending.push((func, value));
+                        pending.push((func, value, member.clone()));
                     }
                 }
                 "phi" => {
                     for value in phi_incoming(rest) {
-                        pending.push((func, value));
+                        pending.push((func, value, member.clone()));
                     }
                 }
+                "extractvalue" => {
+                    let operands = split_top_level(rest);
+                    match (
+                        operands.first(),
+                        member_indices(operands.get(1..).unwrap_or(&[])),
+                    ) {
+                        (Some(aggregate), Some(indices)) => {
+                            pending.push((func, aggregate, [indices, member].concat()));
+                        }
+                        _ => return false,
+                    }
+                }
+                "insertvalue" => match inserted(&split_top_level(rest), &member) {
+                    Some(asked) => {
+                        pending.extend(asked.into_iter().map(|(value, of)| (func, value, of)));
+                    }
+                    None => return false,
+                },
                 // A call of a function the module defines: the addresses its `ret`s hand back.
                 "call" | "tail" | "musttail" | "notail" => {
                     if let Some((callee, values)) = self.returned(text) {
                         for value in values {
-                            pending.push((callee, value));
+                            pending.push((callee, value, member.clone()));
                         }
                     }
                 }
@@ -936,10 +954,12 @@ impl<'a> Text<'a> {
     /// constant indices asks for that member of its aggregate, and an `insertvalue` answers for the
     /// member it writes with the inserted value (the rest of a deeper member's path asked of that
     /// value), for a member apart from it with its base aggregate, and for a member that holds it
-    /// with both. The member asked for goes through `select`s, `phi`s, a defined callee's `ret`s
-    /// and a parameter's call sites; anywhere else (an aggregate loaded from memory, a vector, a
-    /// definition the trace does not follow) the whole value is asked for, as a value without
-    /// members is.
+    /// with both ([`inserted`]). The member asked for goes through `phi`s, a defined callee's
+    /// `ret`s and a parameter's call sites (the translator inlines every function the module
+    /// defines). A member of an aggregate made by a `select`, a `freeze` or a load is
+    /// [`Source::Unknown`] ([`GaveUp::Aggregate`]): the arith family refuses to read one. Anywhere
+    /// else (a vector, a definition the trace does not follow) the whole value is asked for, as a
+    /// value without members is.
     fn member_sources(&self, func: &'a str, operand: &'a str) -> BTreeSet<Source<'a>> {
         self.trace(func, operand, false, true)
     }
@@ -1007,6 +1027,15 @@ impl<'a> Text<'a> {
             };
             let (opcode, rest) = text.split_once(' ').unwrap_or((text, ""));
             match opcode {
+                // A member of an aggregate made by a `select`, a `freeze` or a load: the arith
+                // family has no model for such an aggregate's members and refuses the extraction
+                // (`lower::arith::aggregate`), so the member walk gives up. Every aggregate it
+                // walks with a member asked for holds a pointer: each walk starts at a pointer
+                // and asks for the member that holds it.
+                "select" | "freeze" | "load" if members && !member.is_empty() => {
+                    self.gave_up(GaveUp::Aggregate(opcode));
+                    out.insert(Source::Unknown);
+                }
                 "bitcast" | "addrspacecast" | "inttoptr" | "ptrtoint" | "freeze" | "trunc"
                 | "zext" | "sext" => {
                     let value = rest.split(" to ").next().unwrap_or(rest);
@@ -1042,31 +1071,15 @@ impl<'a> Text<'a> {
                         pending.push((func, aggregate, within));
                     }
                 }
-                "insertvalue" => {
-                    let operands = split_top_level(rest);
-                    let (Some(&base), Some(&value)) = (operands.first(), operands.get(1)) else {
+                "insertvalue" => match inserted(&split_top_level(rest), &member) {
+                    Some(asked) => {
+                        pending.extend(asked.into_iter().map(|(value, of)| (func, value, of)));
+                    }
+                    None => {
                         self.gave_up(GaveUp::UnreadText);
                         out.insert(Source::Unknown);
-                        continue;
-                    };
-                    match member_indices(&operands[2..]) {
-                        // The inserted member, or a member within it.
-                        Some(at) if member.starts_with(&at) => {
-                            pending.push((func, value, member[at.len()..].to_vec()));
-                        }
-                        // The whole value, or a member holding the inserted one: both.
-                        Some(at) if at.starts_with(&member) => {
-                            pending.push((func, base, member.clone()));
-                            pending.push((func, value, Vec::new()));
-                        }
-                        // A member apart from the inserted one.
-                        Some(_) => pending.push((func, base, member.clone())),
-                        None => {
-                            pending.push((func, base, Vec::new()));
-                            pending.push((func, value, Vec::new()));
-                        }
                     }
-                }
+                },
                 "extractelement" => {
                     if let Some(aggregate) = split_top_level(rest).first() {
                         pending.push((func, aggregate, Vec::new()));
@@ -1122,6 +1135,21 @@ impl<'a> Text<'a> {
         }
         out
     }
+}
+
+/// The values that answer for member `member` (empty: the whole value) of an `insertvalue` whose
+/// operands are `operands` (its base aggregate, the inserted value, the indices), each with the
+/// member of it asked for: the inserted value for the member it writes or a member within it
+/// (the rest of the path asked of that value), the base for a member apart from it, and both
+/// for a member that holds it. `None` where the text does not read as one.
+fn inserted<'a>(operands: &[&'a str], member: &[u32]) -> Option<Vec<(&'a str, Vec<u32>)>> {
+    let (&base, &value) = (operands.first()?, operands.get(1)?);
+    Some(match member_indices(&operands[2..]) {
+        Some(at) if member.starts_with(&at) => vec![(value, member[at.len()..].to_vec())],
+        Some(at) if at.starts_with(member) => vec![(base, member.to_vec()), (value, Vec::new())],
+        Some(_) => vec![(base, member.to_vec())],
+        None => vec![(base, Vec::new()), (value, Vec::new())],
+    })
 }
 
 /// The sections of the functions the runtime starts itself, before any entry
