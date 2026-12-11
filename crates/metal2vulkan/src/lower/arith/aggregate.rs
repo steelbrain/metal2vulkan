@@ -70,7 +70,7 @@
 //! - `Lowering(Access)`, `PointerInAggregate`: a member-wise phi with a vector of pointers as a
 //!   member;
 //! - `AggregateSize`: a member-wise phi nested deeper than [`legal::MAX_DEPTH`] levels or of more
-//!   than [`legal::MAX_SCALARS`] leaves, the arith family's bounds on an aggregate;
+//!   than [`legal::MAX_SCALARS`] leaves, the arith family's bounds on any aggregate value;
 //! - `LimitExceeded(WorkUnits)`: a walk of more than `MAX_STEPS` steps along the insertion,
 //!   extraction and phi chains.
 
@@ -82,7 +82,7 @@ use crate::air::ir::{
 };
 use crate::budget::Meter;
 use crate::error::{AccessCause, ArithCause, Error, Limit, Unsupported};
-use crate::lower::arith::legal::{self, LoweredConst};
+use crate::lower::arith::legal::{self, oversized, LoweredConst};
 use crate::lower::arith::{ArithPlan, ArithStrategy};
 use crate::lower::emit::EmitCx;
 use crate::lower::raytracing;
@@ -341,12 +341,6 @@ fn refused(cause: ArithCause) -> Error {
 /// The refusal of a member the arith family has no model for (`PointerAggregateOther`).
 fn other() -> Error {
     refused(ArithCause::PointerAggregateOther)
-}
-
-/// The refusal of a member-wise phi past the arith family's bounds on an aggregate
-/// (`AggregateSize`).
-fn oversized() -> Error {
-    refused(ArithCause::AggregateSize)
 }
 
 /// The refusal of a pointer member whose values no one representation holds (`PointerJoin`).

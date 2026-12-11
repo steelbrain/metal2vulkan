@@ -1131,7 +1131,7 @@ pub enum Cause {
     /// The access family's refusal (`Feature::Lowering(LowerFamily::Access)`).
     Access(AccessCause),
     /// The arith family's refusal (`Feature::Lowering(LowerFamily::Arith)`): of an aggregate that
-    /// holds a pointer, or of a phi of one past the family's bounds on an aggregate.
+    /// holds a pointer, or of a value past the family's bounds on an aggregate.
     Arith(ArithCause),
     /// Tessellation's refusal (`Feature::Tessellation`, [`Needs::NotImplemented`]).
     Tessellation(TessellationCause),
@@ -1272,10 +1272,10 @@ pub enum IdentityCause {
     TextureState,
 }
 
-/// The structure the arith family refuses an aggregate that holds a pointer for
-/// (`Feature::Lowering(LowerFamily::Arith)`, [`Needs::NotImplemented`]): the instruction that
-/// supplies it, a member it has no model for, or a phi of one past its bounds. Such an aggregate
-/// is never a SPIR-V value: the arith family follows its members through `insertvalue` and
+/// The structure the arith family refuses a value for (`Feature::Lowering(LowerFamily::Arith)`,
+/// [`Needs::NotImplemented`]): an aggregate past its size bounds, or, for an aggregate that holds
+/// a pointer, the instruction that supplies it or a member it has no model for. An aggregate that
+/// holds a pointer is never a SPIR-V value: the arith family follows its members through `insertvalue` and
 /// `extractvalue` chains, constants and member-wise `phi`s alone (a `phi` of such aggregates is
 /// one SPIR-V composite of its members), and refuses the instruction that makes one any other way,
 /// or a member read out of one, wherever it meets it first. Refusals that meet the same supplier
@@ -1283,9 +1283,10 @@ pub enum IdentityCause {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ArithCause {
-    /// A `phi` of aggregates that hold a pointer (a struct of a texture and floats, merged from
-    /// two branches) nested more than 8 levels deep, or of more than 256 scalar leaves (each
-    /// vector lane counted as one): past the bounds of the one composite that holds it.
+    /// A struct, array or vector value (an insertion chain's, a `phi`'s, a `select`'s) nested
+    /// more than 8 levels deep, or of more than 256 scalar leaves (each vector lane counted as
+    /// one): past the bounds of the one composite that holds it. A `phi` of aggregates that hold
+    /// a pointer is held so too.
     AggregateSize,
     /// A load of an aggregate that holds a pointer (`load { ptr addrspace(1), float }`), or a
     /// member read out of one.

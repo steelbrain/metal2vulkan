@@ -22,9 +22,10 @@
 //!   the remaining 1 to 4 lanes (a scalar when one remains).
 //! - Arrays and structs held as SSA values are [`DemoteTy::Composite`], emitted as a SPIR-V
 //!   struct without layout (an array member per element), up to [`MAX_SCALARS`] scalar leaves
-//!   in total (a vector lane counts as one) and [`MAX_DEPTH`] levels. The total is computed from
-//!   the AIR type before any representation is built, so a small type that expands to many
-//!   leaves (`[64 x [64 x [64 x i32]]]`) is refused without allocating its expansion.
+//!   in total (a vector lane counts as one) and [`MAX_DEPTH`] levels; past either, the value is
+//!   refused (`ArithCause::AggregateSize`). The total is computed from the AIR type before any
+//!   representation is built, so a small type that expands to many leaves
+//!   (`[64 x [64 x [64 x i32]]]`) is refused without allocating its expansion.
 //! - A 2-4-lane `bool` vector that is a member of such an aggregate is held as `u32` lanes of 0
 //!   and 1 ([`as_member`]): an insertion selects them from the `bool`s and an extraction compares
 //!   them with 0. SPIRV-Cross (MoltenVK) declares every `bool` struct member as a `short` and
@@ -38,7 +39,8 @@ use crate::air::Entry;
 use crate::device::requirements::VkFeature;
 use crate::device::DeviceProfile;
 use crate::error::{
-    Capability, Error, Feature, InputError, InputErrorKind, Location, LowerFamily, Unsupported,
+    ArithCause, Capability, Error, Feature, InputError, InputErrorKind, Location, LowerFamily,
+    Unsupported,
 };
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
@@ -54,6 +56,12 @@ pub const MAX_DEPTH: u32 = 8;
 
 pub(super) fn not_lowered() -> Error {
     Unsupported::not_implemented(Feature::Lowering(LowerFamily::Arith)).into()
+}
+
+/// The refusal of a value past the bounds on an aggregate: nested deeper than [`MAX_DEPTH`]
+/// levels, or of more than [`MAX_SCALARS`] scalar leaves (`ArithCause::AggregateSize`).
+pub(super) fn oversized() -> Error {
+    Unsupported::arith(ArithCause::AggregateSize).into()
 }
 
 /// How one AIR scalar is held.
@@ -405,25 +413,32 @@ pub fn demote_of(types: &TypeTable, ty: AirTypeId) -> Result<DemoteTy, Error> {
 }
 
 /// The number of scalar leaves of AIR type `ty` (vector lanes counted singly), refusing a type
-/// this family does not hold, one nested deeper than [`MAX_DEPTH`], or one with more than
-/// `budget` leaves. It never expands the type: an array visits its element once with the budget
+/// this family does not hold (an empty struct or array among them), and one nested deeper than
+/// [`MAX_DEPTH`] or with more than `budget` leaves ([`oversized`]). It never expands the type: an
+/// array visits its element once with the budget
 /// divided by its length, and a struct gives each field what its earlier fields left. Every
 /// visited type has at least one leaf, so the work is bounded by `budget` times the depth.
 fn scalars_within(types: &TypeTable, ty: AirTypeId, depth: u32, budget: u64) -> Result<u64, Error> {
     if depth > MAX_DEPTH {
-        return Err(not_lowered());
+        return Err(oversized());
     }
     match types.get(ty).ok_or_else(not_lowered)? {
         Type::Array { elem, len } => {
-            if *len == 0 || *len > budget {
+            if *len == 0 {
                 return Err(not_lowered());
+            }
+            if *len > budget {
+                return Err(oversized());
             }
             let each = scalars_within(types, *elem, depth + 1, budget / len)?;
             Ok(each * len)
         }
         Type::Struct { fields, .. } => {
-            if fields.is_empty() || fields.len() as u64 > budget {
+            if fields.is_empty() {
                 return Err(not_lowered());
+            }
+            if fields.len() as u64 > budget {
+                return Err(oversized());
             }
             let mut used = 0u64;
             for f in fields.iter() {
@@ -437,7 +452,7 @@ fn scalars_within(types: &TypeTable, ty: AirTypeId, depth: u32, budget: u64) -> 
                 None => u64::from(form_of(types, ty)?.lanes),
             };
             if lanes > budget {
-                return Err(not_lowered());
+                return Err(oversized());
             }
             Ok(lanes)
         }
