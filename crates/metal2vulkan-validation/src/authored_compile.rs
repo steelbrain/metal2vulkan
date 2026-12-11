@@ -211,8 +211,10 @@ impl CensusProfile {
     }
 }
 
-/// The key a profile's cells are recorded under by this build's checker ([`CHECKER`]):
-/// [`profile_key_under`].
+/// The key a profile's cells are recorded under: SHA-256 over a domain tag, the plain census's key
+/// for the profile (`census`), the executor's ABI, the checker that admits a case (this build of
+/// this crate, `METAL2VULKAN_VALIDATION_FINGERPRINT`), and [`AUTHORED_COMPILE_CENSUS_VERSION`],
+/// each length-prefixed.
 pub fn profile_key(census: &CensusKey) -> String {
     profile_key_under(census, CHECKER)
 }
@@ -224,9 +226,7 @@ pub fn profile_key(census: &CensusKey) -> String {
 /// case.
 const CHECKER: &str = env!("METAL2VULKAN_VALIDATION_FINGERPRINT");
 
-/// SHA-256 over a domain tag, the plain census's key for the profile (`census`), the executor's
-/// ABI, the checker (`checker`, [`CHECKER`]), and [`AUTHORED_COMPILE_CENSUS_VERSION`], each
-/// length-prefixed.
+/// [`profile_key`] with the checker `checker` in place of this build's ([`CHECKER`]).
 fn profile_key_under(census: &CensusKey, checker: &str) -> String {
     let mut bytes = Vec::new();
     for field in [
