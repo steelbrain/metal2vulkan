@@ -5,8 +5,7 @@
 //!   present: wait R >= m, signal A = n       (vkQueuePresentKHR: re-signals a value A reached)
 //! with A rotating over three events and R over two, and the host waiting for the submit two
 //! frames back (vkWaitForFences). Every wait is for a value an earlier commit of the same queue
-//! signals, so nothing may stall; under the iOS simulator one did on the old runtime, after 25 to
-//! 215 frames.
+//! signals, so nothing may stall.
 //!
 //! The second test adds what x86Sim's metalhostd does besides: another thread reads every event's
 //! value (`signaled_value`) while the frames run, as Apple's simulator server does to answer

@@ -2,14 +2,17 @@
 //!
 //! - The map of at most `cap` entries, filled past its cap, holds `cap`, forgets the least
 //!   recently used (a lookup counts as a use), and keeps the entry it holds when a key is kept
-//!   twice.
+//!   twice. Its idle trim forgets the entries last used at or before its time that its predicate
+//!   takes, and keeps the rest.
 //! - Under a device cfg, on every device of the cfg's kind: two states of one content share one
 //!   translation, one shader module and one `VkPipeline` per variant, for a kernel that tiles its
 //!   grid and for one that observes its threadgroups, and a make whose equal landed in the map
 //!   first is dropped and counted; states of other constant values, or of
 //!   other linked functions, do not share; filled past a cap of 2, the map holds 2, a forgotten
 //!   kernel lives while a state holds it and goes once that state does, and a content forgotten
-//!   compiles again; every gauge reads 0 once the device is gone.
+//!   compiles again; the idle trim forgets the contents no state holds, keeps one a state holds,
+//!   which a later state of it shares, and forgets that one once its states are gone; every gauge
+//!   reads 0 once the device is gone.
 
 use crate::kernel_map::Lru;
 use std::time::{Duration, Instant};

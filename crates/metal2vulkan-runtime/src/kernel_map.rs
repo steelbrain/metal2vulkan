@@ -211,10 +211,10 @@ impl KernelMap {
         drop(held);
     }
 
-    /// x86Sim: forgets every entry no state creation looked up or kept for `idle` and no state
-    /// holds, for a long-lived consumer's trim: it goes now, and a later state of its content
-    /// compiles it again from the cache directory. An entry a live state holds stays, so a later
-    /// state of its content shares it rather than compiling a second. Answers the entries
+    /// x86Sim: forgets every entry whose last lookup or keep is at least `idle` old and that
+    /// nothing else holds, for a long-lived consumer's trim: it goes now, and a later state of its
+    /// content compiles it again from the cache directory. An entry a live state holds stays, so a
+    /// later state of its content shares it rather than compiling a second. Answers the entries
     /// forgotten. The map otherwise keeps its last [`KERNEL_ENTRIES`] contents, with their
     /// `VkPipeline`s and shader modules, for as long as the device lives, though every state of
     /// them is gone (a phone's apps that ended).
@@ -222,7 +222,9 @@ impl KernelMap {
         let Some(since) = Instant::now().checked_sub(idle) else {
             return 0;
         };
-        // The map's own reference is the only one: no state holds the content.
+        // The map's own count is the only one: no state, encoder or command buffer holds the
+        // content. A lookup clones its content under the map's lock, which the trim holds while it
+        // reads the counts, so a creation that found it holds a second count until it lets go.
         let unheld = |content: &Content| match content {
             Content::Kernel(compiled) => Arc::strong_count(compiled) == 1,
             Content::Render(compiled) => Arc::strong_count(compiled) == 1,
