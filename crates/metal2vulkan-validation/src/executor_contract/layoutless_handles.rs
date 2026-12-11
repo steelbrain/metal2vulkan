@@ -1882,22 +1882,23 @@ mod tests {
 
     /// A handle read out of an aggregate, against what the translator lowers. A defined helper
     /// packs a handle, a plain buffer's own pointer and a float it multiplies into one struct, and
-    /// returns it; the entry extracts a member:
-    /// - `a4_query_dynamic_level`'s texture parameter, extracted and queried: read member by
-    ///   member, nothing raised, compiled (the translator follows a parameter's handle out of an
-    ///   aggregate). Read whole, the extraction took in the buffer pointer and the multiply, and
-    ///   raised buffer_as_handle and untraced (`opcode:fmul`);
-    /// - `ubh_sampled`'s texture handle read out of the plain buffer, extracted: a member may hold
-    ///   a value read out of a plain buffer, so the aggregate is read whole, raising buffer_as_handle
-    ///   and untraced, and the translator refuses it (`ArgumentBufferCause::HandleDefinition`: it
-    ///   follows such a handle out of an aggregate along some routes only);
+    /// returns it; the entry extracts a member. The trace reads the member alone, through the
+    /// insertions, the helper's `ret`s and its parameters:
+    /// - `a4_query_dynamic_level`'s texture parameter, extracted and queried: nothing raised,
+    ///   compiled. Read whole, the extraction took in the buffer pointer and the multiply;
+    /// - `ubh_sampled`'s texture handle read out of the plain buffer at a constant offset, in that
+    ///   pack, in a pack of one member, or in one of two packs a helper returns from two branches
+    ///   (two handles of the buffer, at offsets 0 and 16): nothing raised, compiled (the translator
+    ///   resolves the handle along its member's path, through the inlined return's `phi`);
     /// - the buffer pointer extracted and used as `ubh_sampled`'s sampler, at once or through its
-    ///   nested struct: buffer_as_handle, and the translator refuses it (`HandleAsPointer`).
+    ///   nested struct: buffer_as_handle, and the translator refuses it (`HandleAsPointer`);
+    /// - the texture handle extracted from an aggregate loaded out of the plain buffer, or from a
+    ///   `select` of two packs: untraced (`aggregate:load`, `aggregate:select`), and the arith
+    ///   family refuses the extraction (`Lowering(Arith)`, no cause).
     ///
-    /// No shape the translator refuses goes unraised. The authored compile census names the
-    /// handle-definition refusal's cause as the trace's to predict, and the handle-as-pointer
-    /// refusal's as none (`worker::compile::handle_cause`). `llvm-as` assembles the modules for
-    /// the translator; without it that half skips visibly.
+    /// No shape the translator refuses goes unraised. The authored compile census names neither
+    /// refusal's cause as the trace's to predict (`worker::compile::handle_cause`). `llvm-as`
+    /// assembles the modules for the translator; without it that half skips visibly.
     #[test]
     fn an_aggregate_s_member_is_traced_alone() {
         use crate::acceptance::{compile_pipeline, PipelineCompileError, PipelineRequest};
@@ -1905,10 +1906,16 @@ mod tests {
         use metal2vulkan::error::Error;
 
         const PACK: &str = "{ ptr addrspace(1), { ptr addrspace(2) }, float }";
-        let helper = format!("target triple = \"air64_v28-apple-macosx26.0.0\"\n\ndefine internal {PACK} @pack(ptr addrspace(1) %t, ptr addrspace(2) %b, float %f) {{\n  %scaled = fmul float %f, 2.000000e+00\n  %a0 = insertvalue {PACK} undef, ptr addrspace(1) %t, 0\n  %a1 = insertvalue {PACK} %a0, ptr addrspace(2) %b, 1, 0\n  %a2 = insertvalue {PACK} %a1, float %scaled, 2\n  ret {PACK} %a2\n}}\n");
+        const ONE: &str = "{ ptr addrspace(1) }";
         let triple = "target triple = \"air64_v28-apple-macosx26.0.0\"\n";
+        let pack_fn = format!("define internal {PACK} @pack(ptr addrspace(1) %t, ptr addrspace(2) %b, float %f) {{\n  %scaled = fmul float %f, 2.000000e+00\n  %a0 = insertvalue {PACK} undef, ptr addrspace(1) %t, 0\n  %a1 = insertvalue {PACK} %a0, ptr addrspace(2) %b, 1, 0\n  %a2 = insertvalue {PACK} %a1, float %scaled, 2\n  ret {PACK} %a2\n}}\n");
+        let one_fn = format!("define internal {ONE} @one(ptr addrspace(1) %t) {{\n  %a0 = insertvalue {ONE} undef, ptr addrspace(1) %t, 0\n  ret {ONE} %a0\n}}\n");
+        let pick_fn = format!("define internal {PACK} @pick(i1 %c, ptr addrspace(1) %t, ptr addrspace(1) %u, ptr addrspace(2) %b) {{\n  br i1 %c, label %first, label %second\n\nfirst:\n  %f0 = insertvalue {PACK} undef, ptr addrspace(1) %t, 0\n  %f1 = insertvalue {PACK} %f0, ptr addrspace(2) %b, 1, 0\n  %f2 = insertvalue {PACK} %f1, float 2.000000e+00, 2\n  ret {PACK} %f2\n\nsecond:\n  %s0 = insertvalue {PACK} undef, ptr addrspace(1) %u, 0\n  %s1 = insertvalue {PACK} %s0, ptr addrspace(2) %b, 1, 0\n  %s2 = insertvalue {PACK} %s1, float 6.000000e+00, 2\n  ret {PACK} %s2\n}}\n");
+        // `module` with `helper` defined in it.
+        let with =
+            |module: &str, helper: &str| edited(module, triple, &format!("{triple}\n{helper}"));
         let parameter = {
-            let module = edited(&engine_fixture("a4_query_dynamic_level"), triple, &helper);
+            let module = with(&engine_fixture("a4_query_dynamic_level"), &pack_fn);
             let module = edited(
                 &module,
                 "  %4 = load i32, ptr addrspace(2) %1, align 4,",
@@ -1917,14 +1924,35 @@ mod tests {
             assert_eq!(module.matches("readonly captures(none) %0").count(), 3);
             module.replace("readonly captures(none) %0", "readonly captures(none) %tex")
         };
-        let module = edited(&fixture(), triple, &helper);
-        let pack = format!("  %word = load ptr addrspace(1), ptr addrspace(2) %0, align 8\n  %pack = call {PACK} @pack(ptr addrspace(1) %word, ptr addrspace(2) %0, float 1.000000e+00)\n");
-        let texture = edited(
-            &module,
-            "  %7 = load ptr addrspace(1), ptr addrspace(2) %6, align 8, !tbaa !40, !alias.scope !35, !noalias !38\n",
+        let word = "  %word = load ptr addrspace(1), ptr addrspace(2) %0, align 8\n";
+        // A second handle of the buffer at offset 16, and a flag it holds at offset 24.
+        let second = "  %at16 = getelementptr inbounds i8, ptr addrspace(2) %0, i64 16\n  %word2 = load ptr addrspace(1), ptr addrspace(2) %at16, align 8\n  %at24 = getelementptr inbounds i8, ptr addrspace(2) %0, i64 24\n  %flag = load i32, ptr addrspace(2) %at24, align 4\n  %which = icmp eq i32 %flag, 0\n";
+        let pack = format!("{word}  %pack = call {PACK} @pack(ptr addrspace(1) %word, ptr addrspace(2) %0, float 1.000000e+00)\n");
+        let texture_line = "  %7 = load ptr addrspace(1), ptr addrspace(2) %6, align 8, !tbaa !40, !alias.scope !35, !noalias !38\n";
+        let texture =
+            |helper: &str, lines: &str| edited(&with(&fixture(), helper), texture_line, lines);
+        let packed = texture(
+            &pack_fn,
             &format!("{pack}  %7 = extractvalue {PACK} %pack, 0\n"),
         );
+        let single = texture(
+            &one_fn,
+            &format!("{word}  %single = call {ONE} @one(ptr addrspace(1) %word)\n  %7 = extractvalue {ONE} %single, 0\n"),
+        );
+        let returns = texture(
+            &pick_fn,
+            &format!("{word}{second}  %picked = call {PACK} @pick(i1 %which, ptr addrspace(1) %word, ptr addrspace(1) %word2, ptr addrspace(2) %0)\n  %7 = extractvalue {PACK} %picked, 0\n"),
+        );
+        let loaded = texture(
+            "",
+            "  %agg = load { ptr addrspace(1), float }, ptr addrspace(2) %0, align 8\n  %7 = extractvalue { ptr addrspace(1), float } %agg, 0\n",
+        );
+        let selected = texture(
+            &pack_fn,
+            &format!("{word}{second}  %p1 = call {PACK} @pack(ptr addrspace(1) %word, ptr addrspace(2) %0, float 1.000000e+00)\n  %p2 = call {PACK} @pack(ptr addrspace(1) %word2, ptr addrspace(2) %0, float 3.000000e+00)\n  %pp = select i1 %which, {PACK} %p1, {PACK} %p2\n  %7 = extractvalue {PACK} %pp, 0\n"),
+        );
         let sampler_line = "  %5 = load ptr addrspace(2), ptr addrspace(2) %4, align 8, !tbaa.struct !30, !alias.scope !35, !noalias !38\n";
+        let module = with(&fixture(), &pack_fn);
         let sampler = edited(
             &module,
             sampler_line,
@@ -1935,11 +1963,11 @@ mod tests {
             sampler_line,
             &format!("{pack}  %inner = extractvalue {PACK} %pack, 1\n  %5 = extractvalue {{ ptr addrspace(2) }} %inner, 0\n"),
         );
-        let handle_definition =
-            "refused ArgumentBufferTextures Some(ArgumentBuffer(HandleDefinition)) Some(\"ArgumentBuffer(HandleDefinition)\")";
+        let arith = "refused Lowering(Arith) None None";
         let handle_as_pointer = "refused HandleAsPointer None None";
         let buffer = vec![Unplaced::BufferAsHandle];
-        let fmul = BTreeSet::from(["opcode:fmul".to_string()]);
+        let untraced = vec![Unplaced::Untraced];
+        let step = |name: &str| BTreeSet::from([name.to_string()]);
         let shapes = [
             (
                 "a parameter's handle",
@@ -1952,10 +1980,26 @@ mod tests {
             (
                 "a handle read out of the plain buffer",
                 "ubh_sampled",
-                texture,
-                vec![Unplaced::BufferAsHandle, Unplaced::Untraced],
-                fmul,
-                handle_definition,
+                packed,
+                vec![],
+                BTreeSet::new(),
+                "compiled",
+            ),
+            (
+                "the handle in a pack of one member",
+                "ubh_sampled",
+                single,
+                vec![],
+                BTreeSet::new(),
+                "compiled",
+            ),
+            (
+                "the handle in one of two packs returned",
+                "ubh_sampled",
+                returns,
+                vec![],
+                BTreeSet::new(),
+                "compiled",
             ),
             (
                 "the buffer pointer as the sampler",
@@ -1972,6 +2016,22 @@ mod tests {
                 buffer,
                 BTreeSet::new(),
                 handle_as_pointer,
+            ),
+            (
+                "the handle in a loaded aggregate",
+                "ubh_sampled",
+                loaded,
+                untraced.clone(),
+                step("aggregate:load"),
+                arith,
+            ),
+            (
+                "the handle in a select of two packs",
+                "ubh_sampled",
+                selected,
+                untraced,
+                step("aggregate:select"),
+                arith,
             ),
         ];
         let profiles = ["gate-lavapipe", "amd-780m-radv"];
