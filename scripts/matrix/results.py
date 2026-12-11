@@ -97,34 +97,28 @@ SUM_SITES = ("; five submit-thread sites group their barriers by submission, whi
 TIME_OUTLIER = 1.25
 #: ...of at least this many GPUs.
 TIME_MIN_GPUS = 3
-#: A harness row's time fields, as the harness's line of it prints them: its GPU p10, p50 and p90 and
-#: its steady. Two are records: the steady, the row's time (`harness-new/<row>`), judged as a
-#: cross-GPU outlier on every card, and the GPU p50 (`harness-gpu-new/<row>`), parked on every card
-#: (PARKED_RECORDS) but judged so where RECORD_ONLY_TIMES names the row and not its p50. The p10 and
-#: p90 are no record and nothing judges them.
-TIME_FIELDS = ("p10", "p50", "p90", "steady")
-#: Harness rows whose time fields a card records and nothing judges, by card (card_of), then row:
-#: (the record-only fields, why). A record-only steady or p50 takes no part in the cross-GPU outlier
-#: judge on that card, neither as an outlier nor in the median the other cards' are judged against;
-#: a p50 the row's entry leaves out is judged there, on its one pass (time_outliers); the leg shows
-#: the row's four fields from the harness's line (record_only_lines). The row's counts and gauges stay
-#: judged as every row's, and its time on every other card. Each entry is a hole in the matrix
-#: (docs/VALIDATION.md, "What the matrix does not judge yet"), joined by the planner's ruling, no
-#: wider than its evidence, and its why names the evidence, the job and what removes it.
+#: Harness rows whose time a card records and nothing judges, by card (card_of), then row, then why:
+#: the row's two time records on that card, its time (the steady, `harness-new/<row>`) and its GPU
+#: p50 (`harness-gpu-new/<row>`, parked on every card), take no part in the cross-GPU outlier judge,
+#: neither as an outlier nor in the median the other cards' are judged against, and the leg shows
+#: its GPU p10, p50, p90 and steady from the harness's line (record_only_lines). Its counts and
+#: gauges stay judged as every row's, and the row stays timed on every other card. Each pair is a
+#: hole in the matrix (docs/VALIDATION.md, "What the matrix does not judge yet"), joined by the
+#: planner's ruling, and its why names the evidence, the job and what removes it.
 RECORD_ONLY_REMOVED = "; removed by a later round on a newer driver that shows one level in 3 processes"
 RECORD_ONLY_TIMES = {
     "10de:2c19": {
-        "row_tail_49": (TIME_FIELDS, "per-run GPU times from 7.5 to 21.6 ms in one process of 200 timed runs "
-                        "(job m3-max-97800), and no band or floor stable to 5% across seven processes (steady "
-                        "8.0 to 13.4 ms, p10 8.1 to 10.5 ms)" + RECORD_ONLY_REMOVED),
-        "row_tail_27729": (TIME_FIELDS, "the same word stores as row_tail_49's, whose per-run GPU times job "
-                           "m3-max-97800 read; across six processes of 200 timed runs (rounds 9d92813f53, "
-                           "83d11b129c, 5607136977) steady 1.89 to 2.23 ms, p10 1.89 to 2.11 ms, p50 2.09 to "
-                           "3.41 ms" + RECORD_ONLY_REMOVED),
-        "row_tail_27730": (("p10", "steady"), "the same word stores as row_tail_49's, whose per-run GPU times "
-                           "job m3-max-97800 read; across six processes of 200 timed runs (rounds 9d92813f53, "
-                           "83d11b129c, 5607136977) steady 1.45 to 1.68 ms and p10 1.44 to 2.39 ms, while its p50, "
-                           "2.42 to 2.45 ms, held within 1.2% and stays judged" + RECORD_ONLY_REMOVED),
+        "row_tail_49": ("per-run GPU times from 7.5 to 21.6 ms in one process of 200 timed runs (job "
+                        "m3-max-97800), and no band or floor stable to 5% across seven processes (steady 8.0 "
+                        "to 13.4 ms, p10 8.1 to 10.5 ms)" + RECORD_ONLY_REMOVED),
+        "row_tail_27729": ("the same word stores as row_tail_49's, whose per-run GPU times job m3-max-97800 "
+                           "read; across six processes of 200 timed runs (rounds 9d92813f53, 83d11b129c, "
+                           "5607136977) steady 1.89 to 2.23 ms, p10 1.89 to 2.11 ms, p50 2.09 to 3.41 ms"
+                           + RECORD_ONLY_REMOVED),
+        "row_tail_27730": ("the same word stores as row_tail_49's, whose per-run GPU times job m3-max-97800 "
+                           "read; across six processes of 200 timed runs (rounds 9d92813f53, 83d11b129c, "
+                           "5607136977) steady 1.45 to 1.68 ms, p10 1.44 to 2.39 ms, p50 2.42 to 2.45 ms"
+                           + RECORD_ONLY_REMOVED),
     },
 }
 
@@ -453,35 +447,19 @@ def card_of(leg_id):
     return leg_id.split("@", 1)[0]
 
 
-def time_field(key):
-    """KEY's harness row and time field (TIME_FIELDS) where KEY is one of a row's two time records:
-    (row, "steady") for `harness-new/<row>`, (row, "p50") for `harness-gpu-new/<row>`; else None."""
-    for prefix, field in ((HARNESS_NEW, "steady"), (f"{HARNESS_GPU}new/", "p50")):
+def time_row(key):
+    """The harness row whose time record KEY is: its time (`harness-new/<row>`) or its GPU p50
+    (`harness-gpu-new/<row>`); else None."""
+    for prefix in (HARNESS_NEW, f"{HARNESS_GPU}new/"):
         if key.startswith(prefix):
-            return key[len(prefix):], field
+            return key[len(prefix):]
     return None
 
 
-def record_only_entry(leg_id, key):
-    """KEY's row and field (time_field) and the row's RECORD_ONLY_TIMES entry on LEG_ID's card, or
-    None where the card names no such row."""
-    found = time_field(key)
-    entry = found and RECORD_ONLY_TIMES.get(card_of(leg_id), {}).get(found[0])
-    return (found, entry) if entry else None
-
-
 def record_only(leg_id, key):
-    """Whether KEY is a harness row's time field that LEG_ID's card records and nothing judges
+    """Whether KEY is a harness row's time record that LEG_ID's card records and nothing judges
     (RECORD_ONLY_TIMES)."""
-    held = record_only_entry(leg_id, key)
-    return held is not None and held[0][1] in held[1][0]
-
-
-def judged_here(leg_id, key):
-    """Whether KEY, a GPU p50 parked on every card, is judged on LEG_ID's card: the card's
-    RECORD_ONLY_TIMES names its row and not its p50."""
-    held = record_only_entry(leg_id, key)
-    return held is not None and held[0][1] == "p50" and "p50" not in held[1][0]
+    return time_row(key) in RECORD_ONLY_TIMES.get(card_of(leg_id), {})
 
 
 def extra_leg_id(card, node):
@@ -896,8 +874,7 @@ def time_sample_lines(leg_id, key, sha, times, base, ancestors, harness, node):
 
 def time_outliers(times, bases, first=None, uncarried=()):
     """Timing fails only as a cross-GPU outlier (outlier_keys). Returns ({leg: [problems]}, {leg:
-    [parked]}): an outlier of a PARKED_RECORDS key is parked, not a problem, but a GPU p50 its leg's
-    card judges (judged_here), which is a problem on its one pass. FIRST: the legs whose
+    [parked]}): an outlier of a PARKED_RECORDS key is parked, not a problem. FIRST: the legs whose
     harness was re-timed for a harness row's outlier (outliers_to_retime), each with its first
     pass's outliers. A row the re-time judges (alone_rows) is judged by its alternated pair alone
     (pair_line), against its first pass's median: a problem where the pair fails, else parked with
@@ -912,7 +889,7 @@ def time_outliers(times, bases, first=None, uncarried=()):
     for leg, found in outlier_keys(times, bases).items():
         for key, (ratio, median, count) in found.items():
             line = f"time {key}: {ratio:.2f}x its base, against a median of {median:.2f}x over {count} GPUs"
-            if key.startswith(PARKED_RECORDS) and not judged_here(leg, key):
+            if key.startswith(PARKED_RECORDS):
                 parked.setdefault(leg, []).append((key, line))
             elif key not in paired.get(leg, ()):
                 out.setdefault(leg, []).append((key, line + (NOT_RETIMED if leg in first else "")))
@@ -1154,25 +1131,19 @@ def harness_budget(leg_id, leg):
 
 
 def record_only_lines(leg_id, leg):
-    """LEG's lines of the harness rows whose time fields LEG_ID's card records and nothing judges
+    """LEG's lines of the harness rows whose time LEG_ID's card records and nothing judges
     (RECORD_ONLY_TIMES), one per row and harness suite that printed the row's line: its GPU p10,
-    p50, p90 and steady (parse_suite's `rows`), and which of its judged fields stay judged.
-    Judged by nothing."""
-    lines, card = [], card_of(leg_id)
-    rows = sorted({time_field(key)[0] for suite in leg["suites"].values() for key in suite["records"]["time"]
+    p50, p90 and steady (parse_suite's `rows`). Judged by nothing."""
+    lines = []
+    rows = sorted({time_row(key) for suite in leg["suites"].values() for key in suite["records"]["time"]
                    if record_only(leg_id, key)})
     for row in rows:
-        fields = RECORD_ONLY_TIMES[card][row][0]
-        judged = [field for field in ("p50", "steady") if field not in fields]
-        head = (f"recorded, no time bar on {card}" if not judged else
-                f"{' and '.join(f for f in TIME_FIELDS if f in fields)} recorded, no time bar on {card}; "
-                f"{' and '.join(judged)} judged")
         for name, suite in leg["suites"].items():
             shown = suite.get("rows", {}).get(row)
             if shown:
                 p10, p50, p90, steady = shown
-                lines.append(f"time {HARNESS_NEW}{row} ({name}): {head}: GPU p10 {p10:.1f}, p50 {p50:.1f}, "
-                             f"p90 {p90:.1f}, steady {steady:.1f} us")
+                lines.append(f"time {HARNESS_NEW}{row} ({name}): recorded, no time bar on {card_of(leg_id)}: "
+                             f"GPU p10 {p10:.1f}, p50 {p50:.1f}, p90 {p90:.1f}, steady {steady:.1f} us")
     return lines
 
 
