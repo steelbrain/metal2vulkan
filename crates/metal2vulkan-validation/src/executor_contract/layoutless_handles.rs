@@ -1265,6 +1265,70 @@ mod tests {
         );
     }
 
+    /// A named type is no local value. `ubh_sampled`'s sampler read from a program-scope constant
+    /// through a constant expression that indexes a named struct type (nothing a buffer holds),
+    /// and one put into and taken out of an aggregate of that type (still the buffer's word at a
+    /// constant offset), raise nothing, as the same read through a byte-indexed constant
+    /// expression does; the buffer's word indexed through the named type at a dynamic offset
+    /// raises it for that offset, so the type hides no local.
+    #[test]
+    fn a_named_type_is_no_local_value() {
+        let module = edited(
+            &fixture(),
+            "target triple = \"air64_v28-apple-macosx26.0.0\"\n",
+            "target triple = \"air64_v28-apple-macosx26.0.0\"\n\n%struct.Held = type { ptr addrspace(2), ptr addrspace(2) }\n\n@ubh_held = internal addrspace(2) constant %struct.Held zeroinitializer, align 8\n",
+        );
+        let sampler = "  %5 = load ptr addrspace(2), ptr addrspace(2) %4, align 8, !tbaa.struct !30, !alias.scope !35, !noalias !38\n";
+        let forms = [
+            (
+                "named type, constant expression",
+                edited(
+                    &module,
+                    sampler,
+                    "  %5 = load ptr addrspace(2), ptr addrspace(2) getelementptr inbounds (%struct.Held, ptr addrspace(2) @ubh_held, i64 0, i32 1), align 8\n",
+                ),
+                vec![],
+            ),
+            (
+                "byte constant expression",
+                edited(
+                    &module,
+                    sampler,
+                    "  %5 = load ptr addrspace(2), ptr addrspace(2) getelementptr inbounds (i8, ptr addrspace(2) @ubh_held, i64 8), align 8\n",
+                ),
+                vec![],
+            ),
+            (
+                "named type, aggregate",
+                edited(
+                    &module,
+                    sampler,
+                    "  %held = load ptr addrspace(2), ptr addrspace(2) %4, align 8\n  %pair = insertvalue %struct.Held poison, ptr addrspace(2) %held, 1\n  %5 = extractvalue %struct.Held %pair, 1\n",
+                ),
+                vec![],
+            ),
+            (
+                "named type, dynamic offset",
+                edited(
+                    &module,
+                    "  %3 = getelementptr inbounds i8, ptr addrspace(2) %0, i64 8\n",
+                    "  %dyn = load i64, ptr addrspace(1) %1, align 8\n  %3 = getelementptr inbounds %struct.Held, ptr addrspace(2) %0, i64 %dyn, i32 1\n",
+                ),
+                vec![Unplaced::DynamicOffset],
+            ),
+        ];
+        for (name, module, reasons) in forms {
+            let text = crate::air::entry_text(&module, "ubh_sampled")
+                .unwrap()
+                .into_owned();
+            let reflection = inspect(&text, Stage::Kernel, "ubh_sampled", &[]).unwrap();
+            let handles = layoutless_handles(&text, &reflection);
+            assert!(handles.family, "{name}: {handles:?}");
+            assert_eq!(handles.reasons().collect::<Vec<_>>(), reasons, "{name}");
+            assert!(untraced_steps(&text, &reflection).is_empty(), "{name}");
+        }
+    }
+
     /// The trace reads calls, global names, parenthesized lists and pointer address spaces as
     /// LLVM's text spells them.
     #[test]

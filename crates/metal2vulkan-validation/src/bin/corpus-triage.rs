@@ -23,7 +23,7 @@ use metal2vulkan_validation::triage::{
 };
 use metal2vulkan_validation::worker::{self, alloc::CountingAllocator, WorkerFailure};
 use metal2vulkan_validation::ScratchDir;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
@@ -2205,13 +2205,16 @@ fn audit_layoutless_buffer_handles(
         if row_reasons == [Unplaced::Untraced] {
             untraced_only += 1;
         }
-        if row_reasons.contains(&Unplaced::Untraced) {
-            let only = row_reasons == [Unplaced::Untraced];
-            for step in metal2vulkan_validation::triage::layoutless_untraced_steps(&source)? {
-                let counts = steps.entry(step).or_default();
-                counts.0 += 1;
-                counts.1 += usize::from(only);
-            }
+        let row_steps = if row_reasons.contains(&Unplaced::Untraced) {
+            metal2vulkan_validation::triage::layoutless_untraced_steps(&source)?
+        } else {
+            BTreeSet::new()
+        };
+        let only = row_reasons == [Unplaced::Untraced];
+        for step in &row_steps {
+            let counts = steps.entry(step.clone()).or_default();
+            counts.0 += 1;
+            counts.1 += usize::from(only);
         }
         for requirement in &classified.tooling_requirements {
             *requirements.entry(requirement.to_string()).or_default() += 1;
@@ -2227,7 +2230,7 @@ fn audit_layoutless_buffer_handles(
                 .map(|reason| reason.as_str())
                 .collect::<Vec<_>>();
             println!(
-                "layoutless-buffer-handles\t{}\t{}\t{}\t{}\tunplaced={unplaced}\treasons={}\trequirements={}",
+                "layoutless-buffer-handles\t{}\t{}\t{}\t{}\tunplaced={unplaced}\treasons={}\trequirements={}\tsteps={}",
                 source.key(),
                 source.stage,
                 source.entry,
@@ -2245,6 +2248,11 @@ fn audit_layoutless_buffer_handles(
                     "none".into()
                 } else {
                     names.join(",")
+                },
+                if row_steps.is_empty() {
+                    "none".into()
+                } else {
+                    row_steps.into_iter().collect::<Vec<_>>().join(",")
                 }
             );
         }
