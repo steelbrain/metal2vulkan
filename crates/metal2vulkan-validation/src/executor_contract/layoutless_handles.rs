@@ -8,7 +8,8 @@
 //! naming that buffer), and each executor writes those bytes. So a handle is placed when the load
 //! that reads it reads the bound buffer's own bytes at a constant offset: its address is the
 //! buffer argument displaced by `getelementptr`s of constant indices, casts, `select`s and `phi`s,
-//! in the entry or in a function the entry module defines and calls directly. A buffer argument passed to a
+//! in the entry or in a function the entry module defines and calls directly, or that such a
+//! function returns. A buffer argument passed to a
 //! visible-function reference (a declared stub the `air.visible_function_reference` metadata or
 //! the `air.externally_defined` section names) or through an indirect call (a function table's
 //! entry) is placed too: the checker follows it into the case's linked module
@@ -25,7 +26,8 @@
 //!   `llvm.memmove`), or writes either through an address the trace does not tie to one alloca
 //!   while that alloca's address leaves its sight: the handle may be one the copy holds;
 //! - a handle made from a plain buffer's bytes by anything the trace does not follow (integer
-//!   arithmetic on a loaded resource ID, a call's result, a value past the trace's bound);
+//!   arithmetic on a loaded resource ID, the result of a call of a function the module does not
+//!   define, a value past the trace's bound);
 //! - a pointer into a plain buffer passed to a function the module only declares that is neither
 //!   an `air.*` or `llvm.*` intrinsic, nor a visible-function reference, nor one of the bodiless
 //!   runtime-library routines Metal's compiler links by symbol (`___metal_*`, `__tensorops_impl_*`):
@@ -180,8 +182,9 @@ pub fn layoutless_handles(source_ll: &str, reflection: &ShaderInterface) -> Layo
 /// - `uncalled_function`: a parameter of a function the module defines that no direct call
 ///   passes (one reached only through a table or a reference);
 /// - `unread_text`: a name with no definition, or an operand the text does not hold;
-/// - `call_result:<callee>`: a call's result, `<callee>` being `air` or `llvm` for an intrinsic,
-///   `defined`, `declared` or `indirect`;
+/// - `call_result:<callee>`: the result of a call the trace does not follow into a body,
+///   `<callee>` being `air` or `llvm` for an intrinsic, `recursive` for a function the module
+///   defines on a cycle of direct calls, `declared` or `indirect`;
 /// - `opcode:<opcode>`: an instruction whose result the trace does not follow, by its LLVM opcode.
 pub fn untraced_steps(source_ll: &str, reflection: &ShaderInterface) -> BTreeSet<String> {
     let owners = reflection
@@ -293,6 +296,9 @@ struct Text<'a> {
     sites: HashMap<&'a str, Vec<(&'a str, Vec<&'a str>)>>,
     /// The declared functions that stand for linked visible functions.
     stubs: HashSet<&'a str>,
+    /// The defined functions on a cycle of direct calls, whose results are not followed into their
+    /// `ret`s ([`Text::returned`]).
+    recursive: HashSet<&'a str>,
     /// Where traces gave up, one frame per [`Text::traced`] check under way (the outermost the
     /// whole answer's); `None` when nothing records ([`layoutless_handles`]), `Some` for
     /// [`untraced_steps`].
@@ -384,12 +390,36 @@ impl<'a> Text<'a> {
                 }
             }
         }
+        let mut callees = HashMap::<&str, Vec<&str>>::new();
+        for (&callee, calls) in &sites {
+            for (caller, _) in calls {
+                callees.entry(caller).or_default().push(callee);
+            }
+        }
+        let recursive = functions
+            .keys()
+            .copied()
+            .filter(|&function| {
+                let mut seen = HashSet::new();
+                let mut pending = callees.get(function).cloned().unwrap_or_default();
+                while let Some(callee) = pending.pop() {
+                    if callee == function {
+                        return true;
+                    }
+                    if seen.insert(callee) {
+                        pending.extend(callees.get(callee).into_iter().flatten().copied());
+                    }
+                }
+                false
+            })
+            .collect();
         Text {
             entry,
             plain,
             functions,
             sites,
             stubs,
+            recursive,
             steps: RefCell::new(None),
             untraced: RefCell::new(BTreeSet::new()),
         }
@@ -421,15 +451,38 @@ impl<'a> Text<'a> {
         (answer, during)
     }
 
-    /// The kind of the callee a call's text names, for [`GaveUp::CallResult`].
+    /// The kind of the callee a call's text names, for [`GaveUp::CallResult`]: a call of a function
+    /// the module defines off any cycle of calls is followed into its `ret`s ([`Text::returned`]),
+    /// so it is never one.
     fn callee_kind(&self, text: &str) -> &'static str {
         match call(text) {
             Some((Callee::Global(callee), _)) if callee.starts_with("air.") => "air",
             Some((Callee::Global(callee), _)) if callee.starts_with("llvm.") => "llvm",
-            Some((Callee::Global(callee), _)) if self.functions.contains_key(callee) => "defined",
+            Some((Callee::Global(callee), _)) if self.recursive.contains(callee) => "recursive",
             Some((Callee::Global(_), _)) => "declared",
             _ => "indirect",
         }
+    }
+
+    /// For a call `text` of a function the module defines that is on no cycle of direct calls, the
+    /// function and the values its `ret`s hand back (each `ret`'s typed operand); `None` for any
+    /// other call (an intrinsic, a declared or indirect callee, a recursive one).
+    fn returned(&self, text: &'a str) -> Option<(&'a str, Vec<&'a str>)> {
+        let Some((Callee::Global(callee), _)) = call(text) else {
+            return None;
+        };
+        if self.recursive.contains(callee) {
+            return None;
+        }
+        let (&callee, function) = self.functions.get_key_value(callee)?;
+        let values = function
+            .body
+            .iter()
+            .copied()
+            .filter_map(|line| line.strip_prefix("ret "))
+            .filter(|value| *value != "void")
+            .collect();
+        Some((callee, values))
     }
 
     /// Raises [`Unplaced::Untraced`] on `answer` where `hit`, keeping the steps behind it.
@@ -642,7 +695,15 @@ impl<'a> Text<'a> {
                         pending.push((func, value));
                     }
                 }
-                // A load, an alloca, a call: the address's base, whose own sources decide.
+                // A call of a function the module defines: the addresses its `ret`s hand back.
+                "call" | "tail" | "musttail" | "notail" => {
+                    if let Some((callee, values)) = self.returned(text) {
+                        for value in values {
+                            pending.push((callee, value));
+                        }
+                    }
+                }
+                // A load, an alloca, another call: the address's base, whose own sources decide.
                 _ => {}
             }
         }
@@ -752,7 +813,8 @@ impl<'a> Text<'a> {
 
     /// The sources the value of `operand` in function `func` may come from: through casts,
     /// `getelementptr` bases, `select`, `phi`, `freeze`, aggregate and vector operations, a
-    /// non-entry function's parameters to every direct call site's operand, and, where
+    /// non-entry function's parameters to every direct call site's operand, a call of a function
+    /// the module defines to the values its `ret`s hand back, and, where
     /// `through_loads`, a load to its address. A function no direct call reaches, a definition of
     /// another kind (which also hands on its operands' sources), and a trace past
     /// [`TRACE_STEPS`] add [`Source::Unknown`].
@@ -864,9 +926,17 @@ impl<'a> Text<'a> {
                 "alloca" => {
                     out.insert(Source::Alloca { func, name });
                 }
-                "call" | "tail" | "musttail" | "notail" => {
-                    out.insert(Source::Call { func, text });
-                }
+                "call" | "tail" | "musttail" | "notail" => match self.returned(text) {
+                    // A function the module defines: its result is what its `ret`s hand back.
+                    Some((callee, values)) => {
+                        for value in values {
+                            pending.push((callee, value));
+                        }
+                    }
+                    None => {
+                        out.insert(Source::Call { func, text });
+                    }
+                },
                 "icmp" | "fcmp" => {
                     out.insert(Source::Constant);
                 }
