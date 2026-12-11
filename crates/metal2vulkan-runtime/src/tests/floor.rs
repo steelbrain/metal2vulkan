@@ -12,8 +12,8 @@ use crate::floor::{
     FILL_MODES, INDIRECT_COMMANDS, INSTANCE_EXTENSIONS, LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES,
     MIN_LOD_CLAMPS, OPTIONAL, OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS,
     PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK, PORTABILITY, PORTABILITY_STATED, PRIVATE_MEMORY,
-    QUAD_CONTROL, REQUIRED, RING_MEMORY, SHARED_MEMORY, STEP_RATES, TIMESTAMP_BITS, TIME_DOMAINS,
-    VERSION,
+    QUAD_CONTROL, REQUIRED, RING_MEMORY, SHARED_MEMORY, STEP_RATES, TILE_IMAGE_EXTENSIONS,
+    TIMESTAMP_BITS, TIME_DOMAINS, VERSION,
 };
 use ash::vk;
 use std::collections::BTreeSet;
@@ -2190,8 +2190,27 @@ fn the_readme_states_the_floor() {
                 .iter()
                 .map(|name| (name, "device, with the mesh stages")),
         )
+        .chain(TILE_IMAGE_EXTENSIONS.iter().map(|name| {
+            (
+                name,
+                "device, with the feedback loop, where listed with its colour read and coherent \
+                 reads accelerated",
+            )
+        }))
         .map(|(name, place)| (name.to_string_lossy().into_owned(), place.to_string()))
         .collect();
+    let created: BTreeSet<String> = crate::floor::creation_extensions()
+        .chain(CALIBRATED_TIMESTAMP_EXTENSIONS)
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect();
+    let placed: BTreeSet<String> = (code.iter())
+        .filter(|(_, place)| place.starts_with("device"))
+        .map(|(name, _)| name.clone())
+        .collect();
+    assert_eq!(
+        placed, created,
+        "every extension device creation may enable has its place"
+    );
     assert_eq!(stated, code, "the README's extensions");
 
     for (header, features) in [
