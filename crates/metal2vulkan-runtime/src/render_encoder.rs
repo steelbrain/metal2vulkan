@@ -151,7 +151,7 @@ use metal2vulkan::metal::{
     TriangleFillMode, Winding,
 };
 use metal2vulkan::pipeline::{
-    in_place_word, PrecisionNote, Stage, INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
+    in_place_word, PrecisionNote, Stage, YCbCrDraw, INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
 };
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
@@ -1184,51 +1184,45 @@ fn begin(
     core: &Arc<Core>,
     descriptor: &RenderPassDescriptor,
 ) -> Result<(Pass, vk::CommandBuffer, Option<Lent<Buffer>>), Error> {
-    let mut pass = Pass::check(&building.device, descriptor)?;
-    let ycbcr_load_pipe = match pass
-        .colors
-        .iter()
-        .flatten()
-        .any(|t| t.ycbcr.as_ref().is_some_and(|y| y.load))
-    {
-        true => Some(
-            core.own
-                .ycbcr_draw(core, metal2vulkan::pipeline::YCbCrDraw::LoadRgb84442p)?,
-        ),
+    let mut pass = Pass::check(core, descriptor)?;
+    // Each `RGB8_444_2P` attachment's image of floats, made at the first pass that renders its
+    // texture, before any command of the pass is recorded.
+    pass.floats(&building.device)?;
+    // An `RGB8_444_2P` attachment's own draws (`crate::pass::YCbCrTarget`): their pipelines and
+    // parameter blocks, made before any command of the pass is recorded, so nothing after fails.
+    // The load reads the texture's planes through its index's elements and writes its image of
+    // floats; the store reads the image through its element and writes the planes.
+    let drawn = |load: bool| {
+        (pass.colors.iter().flatten())
+            .filter_map(|t| t.ycbcr.as_deref())
+            .any(|y| if load { y.load } else { y.store })
+    };
+    let own = |draw| core.own.ycbcr_draw(core, draw);
+    let planes_in = match drawn(true) {
+        true => Some(own(YCbCrDraw::LoadRgb84442p)?),
         false => None,
     };
-    let ycbcr_store_pipe = match pass
-        .colors
-        .iter()
-        .flatten()
-        .any(|t| t.ycbcr.as_ref().is_some_and(|y| y.store))
-    {
-        true => Some(
-            core.own
-                .ycbcr_draw(core, metal2vulkan::pipeline::YCbCrDraw::StoreRgb84442p)?,
-        ),
+    let planes_out = match drawn(false) {
+        true => Some(own(YCbCrDraw::StoreRgb84442p)?),
         false => None,
     };
+    for y in (pass.colors.iter_mut().flatten()).filter_map(|t| t.ycbcr.as_deref_mut()) {
+        // The texture's own element, which holds its luma plane, and set 2's at its index, which
+        // holds its chroma plane; and its second element, which holds its image of floats.
+        let own = y.element - crate::floor::TEXTURES;
+        if y.load {
+            y.blocks[0] = building.write_ring_placed(&own.to_le_bytes())?.address;
+        }
+        if let (true, Some(pipeline)) = (y.store, planes_out) {
+            y.blocks[1] = building
+                .write_ring_placed(&y.element.to_le_bytes())?
+                .address;
+            y.stored = pipeline;
+        }
+    }
     // Without the loop, the pass renders through render pass objects (`crate::render_pass`).
     if !core.feedback_loop {
         pass.objects = Some(crate::render_pass::begun(core, &pass)?);
-    }
-    // Pre-allocate all YCbCr helper parameter blocks before any state marks or layout moves so a
-    // ring allocation failure leaves the command buffer untouched.
-    for t in pass.colors.iter_mut().flatten() {
-        let luma_idx = t.texture.gpu_resource_id().index;
-        let Some(y) = &mut t.ycbcr else { continue };
-        if y.load {
-            let placed = building.write_ring_placed(&luma_idx.to_le_bytes())?;
-            y.load_push = placed.address.to_le_bytes();
-        }
-        if let Some(store_pipe) = ycbcr_store_pipe {
-            if y.store {
-                let placed = building.write_ring_placed(&y.rt_index.to_le_bytes())?;
-                y.store_push = placed.address.to_le_bytes();
-                y.store_pipe = store_pipe;
-            }
-        }
     }
     // The attachments, and where the pass resolves the resolve textures, which the pass writes:
     // a pass that resolves nothing walks no resolve.
@@ -1244,30 +1238,21 @@ fn begin(
             .flatten()
             .filter_map(|t| t.ycbcr.as_deref().map(|y| &y.chroma))
     };
+    // An `RGB8_444_2P` attachment's texture reaches its chroma plane too, whole where the pass
+    // writes its image of floats whole (`Overs::before`): the store then writes both planes whole.
     let overs_before = || {
-        let chroma_reached = pass.colors.iter().flatten().filter_map(|t| {
-            let y = t.ycbcr.as_deref()?;
-            let obj = TextureObject::object(&y.chroma);
-            Some(match t.writes_whole(pass.reach) {
-                true => Reached::Whole(obj),
-                false => Reached::Texture(obj),
-            })
-        });
         (pass.targets().map(|t| reached(t, pass.reach)))
             .chain(resolves().map(|r| Reached::Texture(TextureObject::object(&r.texture))))
-            .chain(chroma_reached)
             .map(|reached| (reached, Access::ReadWrite))
     };
-    // Direct attachments (non-YCbCr) and resolves are written by the pass itself; YCbCr planes are
-    // written by `StoreRgb84442p` in `end()` and marked for copy-back there so an in-pass
-    // `reads_unbound` draw cannot clear their owed writeback early.
-    let overs_after_direct = || {
-        (pass
-            .targets()
-            .filter(|t| t.ycbcr.is_none())
-            .map(|t| reached(t, pass.reach)))
-        .chain(resolves().map(|r| Reached::Texture(TextureObject::object(&r.texture))))
-        .map(|reached| (reached, Access::ReadWrite))
+    // What the pass's rendering writes: its attachments and resolve textures, but an
+    // `RGB8_444_2P` texture's planes, which its store writes as the pass ends, where they are
+    // marked written (`RenderCommandEncoder::end`).
+    let overs_after = || {
+        (pass.targets().filter(|t| t.ycbcr.is_none()))
+            .map(|t| reached(t, pass.reach))
+            .chain(resolves().map(|r| Reached::Texture(TextureObject::object(&r.texture))))
+            .map(|reached| (reached, Access::ReadWrite))
     };
     // Each attachment's texture, and its view, which the texture evicts only once no command
     // buffer keeps it. A stencil target that `targets` skips shares the depth target's view.
@@ -1275,10 +1260,13 @@ fn begin(
         building.keep_texture(&t.texture);
         building.hold_attachment_view(&t.attachment);
         if let Some(y) = &t.ycbcr {
-            building.keep_texture(&y.rt);
+            if let Some(floats) = &y.floats {
+                building.keep_texture(floats);
+            }
             building.keep_texture(&y.chroma);
-            building.hold_attachment_view(&y.luma_att);
-            building.hold_attachment_view(&y.chroma_att);
+            for plane in &y.planes {
+                building.hold_attachment_view(plane);
+            }
         }
     }
     if pass.resolving {
@@ -1312,19 +1300,17 @@ fn begin(
     // (`Metrics::over_copies_before_clears`): none, `Reached::Whole` taking none.
     let whole = |image: vk::Image| {
         (pass.targets()).any(|t| {
+            let planes = t.ycbcr.as_deref().map_or(&[][..], |y| &y.planes[..]);
             t.writes_whole(pass.reach)
-                && (t.attachment.image == image
-                    || t.ycbcr
-                        .as_deref()
-                        .is_some_and(|y| y.luma_att.image == image || y.chroma_att.image == image))
+                && (t.attachment.image == image || planes.iter().any(|p| p.image == image))
         })
     };
     building.overs_before_pass(overs_before(), whole)?;
     let opens = building.opens_command_buffer();
     let command = building.ordered_command()?;
-    // Bind set 2 before state marks and layout moves so nothing after this point can fail.
-    if ycbcr_load_pipe.is_some() {
-        // SAFETY: `command` is the current segment's, recording.
+    // Set 2, which the load reads, bound before anything is marked or moved: nothing after fails.
+    if planes_in.is_some() {
+        // SAFETY: `command` is the current segment's, recording outside any rendering.
         unsafe { building.bind_planes(core, command, vk::PipelineBindPoint::GRAPHICS) }?;
     }
     // The attachments and resolve textures the pass writes, marked after `ordered_command`, which
@@ -1353,7 +1339,7 @@ fn begin(
     if host_reads {
         building.wrote_host();
     }
-    building.overs_after(overs_after_direct(), false);
+    building.overs_after(overs_after(), false);
     building.count(Metric::Passes);
     let earlier = [memory_barrier(Reach::Commands)];
     let mut away: Vec<vk::ImageMemoryBarrier2> = (pass.targets())
@@ -1428,8 +1414,12 @@ fn begin(
         }
         building.count(Metric::OtherBarriers);
     }
-    if let Some(pipeline) = ycbcr_load_pipe {
-        let sync = [vk::MemoryBarrier2::default()
+    // Each `RGB8_444_2P` attachment the pass loads: the load draws the planes' texels into the
+    // image of floats, which the barrier above moved to the attachment layout, the planes at
+    // home; then a barrier orders its writes before the rendering's load of the image. A copy of
+    // the planes Metal does not make (`Metrics::ycbcr_load_draws`).
+    if let Some(pipeline) = planes_in {
+        let written = [vk::MemoryBarrier2::default()
             .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
             .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
             .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
@@ -1437,50 +1427,55 @@ fn begin(
                 vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
             )];
         for t in pass.colors.iter().flatten() {
-            let Some(y) = &t.ycbcr else { continue };
-            if !y.load {
+            let Some(y) = t.ycbcr.as_deref().filter(|y| y.load) else {
                 continue;
-            }
-            let atts = [vk::RenderingAttachmentInfo::default()
+            };
+            let image = [vk::RenderingAttachmentInfo::default()
                 .image_view(t.attachment.view)
                 .image_layout(t.layout)
                 .load_op(vk::AttachmentLoadOp::DONT_CARE)
                 .store_op(vk::AttachmentStoreOp::STORE)];
-            // SAFETY: outside any render pass; luma & chroma are at home and rt is in
-            // ATTACHMENT_OPTIMAL after `away`; set 2 was bound above.
+            // SAFETY: the command buffer records outside any rendering and keeps the texture, its
+            // planes and its image of floats until it retires; the image is in the layout the
+            // pass renders it in and the planes at home, the layouts of their elements; set 2 is
+            // bound; the draw covers the image's level, which the barrier then orders.
             unsafe {
                 record_ycbcr_draw(
                     core,
                     building,
                     command,
-                    pipeline,
-                    &y.load_push,
-                    &atts,
+                    (pipeline, y.blocks[0]),
+                    &image,
                     t.attachment.extent,
                 );
                 device.cmd_pipeline_barrier2(
                     command,
-                    &vk::DependencyInfo::default().memory_barriers(&sync),
+                    &vk::DependencyInfo::default().memory_barriers(&written),
                 );
             }
+            building.count(Metric::YCbCrLoadDraws);
             building.count(Metric::OtherBarriers);
         }
     }
     Ok((pass, command, visibility))
 }
 
-/// Records one fullscreen helper draw (`LoadRgb84442p` or `StoreRgb84442p`) over `extent`.
+/// Records one of the runtime's own draws of an `RGB8_444_2P` attachment
+/// (`metal2vulkan::pipeline::YCbCrDraw`): a rendering of `attachments` over `[0, extent)` that
+/// draws `pipeline`'s triangle over it once, its parameter block at `block`. The draw leaves the
+/// graphics pipeline bound, so the encoder's next draw binds its own, and its vertex strides
+/// forgotten.
 ///
 /// # Safety
 ///
-/// `command` is recording outside any render pass; `attachments` are in their declared layouts,
-/// the textures referenced by `push` are at home, and set 2 is bound if `pipeline` reads it.
+/// `command` records outside any rendering; each attachment is in the layout it names; the
+/// elements the block names hold their images in the layouts their views were written with; set
+/// 2 is bound where `pipeline` reads it.
 unsafe fn record_ycbcr_draw(
     core: &Core,
     building: &mut Building,
     command: vk::CommandBuffer,
-    pipeline: vk::Pipeline,
-    push: &[u8; 8],
+    (pipeline, block): (vk::Pipeline, u64),
     attachments: &[vk::RenderingAttachmentInfo<'_>],
     [width, height]: [u32; 2],
 ) {
@@ -1501,10 +1496,13 @@ unsafe fn record_ycbcr_draw(
         .render_area(area)
         .layer_count(1)
         .color_attachments(attachments);
+    let push = block.to_le_bytes();
     let (bind, first) = building.bind_graphics(pipeline, false);
-    // SAFETY: caller's contract.
+    // SAFETY: the caller's contract; the pipeline is of the device's layout (set 2's where it
+    // reads set 2, which agrees with it up to set 1), its viewport and scissor dynamic.
     unsafe {
         device.cmd_begin_rendering(command, &info);
+        // Set 1 at the command buffer's first graphics pipeline, as a draw binds it.
         if first {
             device.cmd_bind_descriptor_sets(
                 command,
@@ -1520,8 +1518,8 @@ unsafe fn record_ycbcr_draw(
         }
         device.cmd_set_viewport(command, 0, &[viewport]);
         device.cmd_set_scissor(command, 0, &[area]);
-        if building.push_needed(push) {
-            device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, push);
+        if building.push_needed(&push) {
+            device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);
         }
         device.cmd_draw(command, 3, 1, 0, 0);
         device.cmd_end_rendering(command);
@@ -5038,14 +5036,15 @@ impl RenderCommandEncoder {
             // A plane the pass renders in its stand-in (`crate::pass::StandIn`) holds what the
             // pass rendered only at its end: a read of that plane through a texture is refused. A
             // read of another of the surface's planes (which share one hazard id) does not reach
-            // what the stand-in renders.
+            // what the stand-in renders. So are an `RGB8_444_2P` attachment's planes, which the
+            // pass's store writes as it ends (`crate::pass::YCbCrTarget`).
             let image = (!texture.texels()).then(|| texture.image());
+            let stored = |t: &Target| {
+                let planes = t.ycbcr.as_deref().map_or(&[][..], |y| &y.planes[..]);
+                planes.iter().any(|p| Some(p.image) == image)
+            };
             if (shared().filter_map(|t| t.stand_in.as_ref())).any(|s| Some(s.plane) == image)
-                || shared().any(|t| {
-                    t.ycbcr.as_deref().is_some_and(|y| {
-                        Some(y.luma_att.image) == image || Some(y.chroma_att.image) == image
-                    })
-                })
+                || shared().any(stored)
             {
                 return Err(Error::Unsupported(Gap::Draw {
                     kind: DrawKind::AttachmentRead,
@@ -5877,79 +5876,55 @@ impl RenderCommandEncoder {
             (core.counters).plane_copied(false, s.bytes(self.pass.reach));
             building.owe_pass();
         }
+        // Each `RGB8_444_2P` attachment the pass stores: the store draws its image of floats,
+        // home since the barrier above, which ordered the pass's writes before it, into its two
+        // planes as attachments, each channel the device's conversion of its `float` to the
+        // plane's code, over the render area, keeping the planes past it; a plane at home in the
+        // shader-read-only layout moves to the attachment layout and back around it. A copy Metal
+        // does not make (`Metrics::ycbcr_store_draws`); the barrier that orders it before later
+        // commands is owed. A pass that never began its rendering, whose loads and stores change
+        // nothing Metal defines (`Metrics::renderings_not_begun`), stores nothing: its image of
+        // floats holds what a `Load` loaded, the planes' own texels, and a `Clear` always begins
+        // the rendering.
         if self.begun {
-            let sub = vk::ImageSubresourceRange {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
-                base_mip_level: 0,
-                level_count: 1,
-                base_array_layer: 0,
-                layer_count: 1,
-            };
-            let plane_layout = |home: vk::ImageLayout| match home {
-                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL => vk::ImageLayout::ATTACHMENT_OPTIMAL,
+            let shader = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+            let attachment = vk::ImageLayout::ATTACHMENT_OPTIMAL;
+            let rendered = |home| match home {
+                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL => attachment,
                 home => home,
             };
             for t in self.pass.colors.iter().flatten() {
-                let Some(y) = &t.ycbcr else { continue };
-                if !y.store {
+                let Some(y) = t.ycbcr.as_deref().filter(|y| y.store) else {
                     continue;
-                }
-                let partial = self.pass.reach != y.luma_att.extent;
-                let load_op = match partial {
-                    true => vk::AttachmentLoadOp::LOAD,
-                    false => vk::AttachmentLoadOp::DONT_CARE,
                 };
-                let luma_layout = plane_layout(y.luma_att.home);
-                let chroma_layout = plane_layout(y.chroma_att.home);
-                let mut to_att = Vec::with_capacity(2);
-                let mut to_home = Vec::with_capacity(2);
-                if luma_layout != y.luma_att.home {
-                    to_att.push(layout_barrier(
-                        y.luma_att.image,
-                        sub,
-                        y.luma_att.home,
-                        luma_layout,
-                    ));
-                    to_home.push(layout_barrier(
-                        y.luma_att.image,
-                        sub,
-                        luma_layout,
-                        y.luma_att.home,
-                    ));
-                }
-                if chroma_layout != y.chroma_att.home {
-                    to_att.push(layout_barrier(
-                        y.chroma_att.image,
-                        sub,
-                        y.chroma_att.home,
-                        chroma_layout,
-                    ));
-                    to_home.push(layout_barrier(
-                        y.chroma_att.image,
-                        sub,
-                        chroma_layout,
-                        y.chroma_att.home,
-                    ));
-                }
-                let atts = [
+                let whole = self.pass.reach == y.planes[0].extent;
+                let load = match whole {
+                    true => vk::AttachmentLoadOp::DONT_CARE,
+                    false => vk::AttachmentLoadOp::LOAD,
+                };
+                let moved = || (y.planes.iter()).filter(|a| a.home == shader);
+                let into: Vec<_> = moved()
+                    .map(|a| layout_barrier(a.image, crate::pass::range(a), shader, attachment))
+                    .collect();
+                let back: Vec<_> = moved()
+                    .map(|a| layout_barrier(a.image, crate::pass::range(a), attachment, shader))
+                    .collect();
+                let planes = y.planes.each_ref().map(|a| {
                     vk::RenderingAttachmentInfo::default()
-                        .image_view(y.luma_att.view)
-                        .image_layout(luma_layout)
-                        .load_op(load_op)
-                        .store_op(vk::AttachmentStoreOp::STORE),
-                    vk::RenderingAttachmentInfo::default()
-                        .image_view(y.chroma_att.view)
-                        .image_layout(chroma_layout)
-                        .load_op(load_op)
-                        .store_op(vk::AttachmentStoreOp::STORE),
-                ];
-                // SAFETY: outside any render pass; `y.rt` is at home (`SHADER_READ_ONLY_OPTIMAL`)
-                // after `back`, and both planes are kept by `building` until retirement.
+                        .image_view(a.view)
+                        .image_layout(rendered(a.home))
+                        .load_op(load)
+                        .store_op(vk::AttachmentStoreOp::STORE)
+                });
+                // SAFETY: the command buffer records outside any rendering and keeps the texture,
+                // its planes and its image of floats until it retires; the image is at home,
+                // shader-read-only, the layout of its element, and each plane in the layout its
+                // attachment names once the barrier moved it.
                 unsafe {
-                    if !to_att.is_empty() {
+                    if !into.is_empty() {
                         device.cmd_pipeline_barrier2(
                             self.command,
-                            &vk::DependencyInfo::default().image_memory_barriers(&to_att),
+                            &vk::DependencyInfo::default().image_memory_barriers(&into),
                         );
                         building.count(Metric::OtherBarriers);
                     }
@@ -5957,30 +5932,30 @@ impl RenderCommandEncoder {
                         core,
                         &mut building,
                         self.command,
-                        y.store_pipe,
-                        &y.store_push,
-                        &atts,
+                        (y.stored, y.blocks[1]),
+                        &planes,
                         self.pass.reach,
                     );
-                    if !to_home.is_empty() {
+                    if !back.is_empty() {
                         device.cmd_pipeline_barrier2(
                             self.command,
-                            &vk::DependencyInfo::default().image_memory_barriers(&to_home),
+                            &vk::DependencyInfo::default().image_memory_barriers(&back),
                         );
                         building.count(Metric::OtherBarriers);
                     }
                 }
-                building.overs_after(
-                    [&t.texture, &y.chroma].map(|tex| {
-                        let obj = TextureObject::object(tex);
-                        let reached = match partial {
-                            true => Reached::Texture(obj),
-                            false => Reached::Whole(obj),
-                        };
-                        (reached, Access::ReadWrite)
-                    }),
-                    false,
-                );
+                building.count(Metric::YCbCrStoreDraws);
+                // The planes are written: each goes back to its buffer where it is in an image of
+                // its own, and the texture's Managed marks are the store's.
+                let planes = [&t.texture, &y.chroma].map(|texture| {
+                    let texture = TextureObject::object(texture);
+                    let reached = match whole {
+                        true => Reached::Whole(texture),
+                        false => Reached::Texture(texture),
+                    };
+                    (reached, Access::ReadWrite)
+                });
+                building.overs_after(planes, false);
                 building.wrote_texture_managed(&t.texture);
                 building.wrote_texture_managed(&y.chroma);
                 building.owe_pass();

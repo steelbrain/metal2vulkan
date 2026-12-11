@@ -882,6 +882,13 @@ pub enum PrecisionNote {
     /// packing, which rounds a normalized tie half up and takes the sRGB code whose decoded value
     /// is nearest.
     ///
+    /// Also (the runtime records it): a render pass stores an `RGB8_444_2P` attachment, by a store
+    /// action other than `DontCare`, into its two planes from the `float`s it rendered
+    /// (`metal::format::FormatEmulation::YCbCrRendered`): the device converts each channel,
+    /// clamped to `[0, 1]`, to its 8-bit code, either code nearest the value, where Metal
+    /// re-encodes the texels into the planes by its own rule (`metal::format::ycbcr_renders`),
+    /// whose ties are unmeasured.
+    ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.
     DeviceColorConversion,

@@ -1513,10 +1513,11 @@ pub enum Gap {
     /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) asked
     /// for a use the runtime does not build, `cause` naming it. Its planes are two images of their
     /// codes, which only the functions the runtime lowers for the texture read and convert as
-    /// Metal's texels.
+    /// Metal's texels, and which a render pass into an `RGB8_444_2P` texture stores from its image
+    /// of floats.
     ///
     /// Basis: ours (the runtime builds the texture's reads and samples through its slots and
-    /// handles, and `RGB8_444_2P` render targets, and nothing else of it).
+    /// handles, and an `RGB8_444_2P` texture's render passes, and nothing else of it).
     YCbCrPlanes {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
@@ -2576,8 +2577,9 @@ pub enum YCbCrPlanesGap {
     /// whose element is the chroma plane a function reads: a device can meet the runtime's floor
     /// and not hold it.
     SecondPlaneArray,
-    /// `RenderTarget` usage on a two-plane YCbCr format other than `RGB8_444_2P`: a render pass's
-    /// store into those planes is not built.
+    /// `RenderTarget` usage on a two-plane YCbCr format other than `RGB8_444_2P`, refused at the
+    /// texture's make, and a render pass into such a texture made with Metal's unknown usage: a
+    /// render pass's store into those planes is not built.
     RenderTarget,
     /// `ShaderWrite` usage: a function's write of a texel into the planes is not built.
     ShaderWrite,
@@ -2585,6 +2587,11 @@ pub enum YCbCrPlanesGap {
     Swizzle,
     /// A view of the texture, of any format, type or range.
     View,
+    /// A render pass into an `RGB8_444_2P` texture whose index a texture made later took
+    /// ([`Device::grant_indices`](crate::Device::grant_indices)): the pass's own draws read the
+    /// texture's planes and its image of floats through the index's elements, which are the
+    /// later texture's.
+    Displaced,
 }
 
 /// Why an observing kernel's partial-threadgroups variant does not run a grid that ends in

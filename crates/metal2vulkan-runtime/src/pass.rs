@@ -70,7 +70,7 @@
 
 use crate::buffer::{Buffer, BufferObject};
 use crate::device::Core;
-use crate::error::{Error, Gap, Refusal, RenderPassKind};
+use crate::error::{Error, Gap, Refusal, RenderPassKind, YCbCrPlanesGap};
 use crate::texture::{barrier_layers, Attachment, ResolveCopy, Texture, TextureObject};
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation, WordAttachment};
@@ -470,7 +470,8 @@ pub struct RenderPassDescriptor {
 }
 
 impl RenderPassDescriptor {
-    /// No Metal counterpart: the static notes of the pass's clears and color resolves, each once,
+    /// No Metal counterpart: the static notes of the pass's clears, its stores into an
+    /// `RGB8_444_2P` texture's planes and its color resolves, each once,
     /// in [`PrecisionNote`]'s order, decided by the descriptor alone, never by a clear's colour,
     /// and returned by value, with nothing allocated ([`PassNotes`]).
     /// [`PrecisionNote::DeviceColorConversion`] where a color attachment whose texture (or view)
@@ -480,7 +481,12 @@ impl RenderPassDescriptor {
     /// either code nearest the value and, for an sRGB channel, the device's own encoding, where
     /// Metal stores its own clear's code (an sRGB channel's through its twelve-bit table); and a
     /// target rendered through its 8-bit sRGB word stores the codes of the sRGB transfer in
-    /// `f64`. Metal's codes for such a clear are unmeasured.
+    /// `f64`. Metal's codes for such a clear are unmeasured. Also where a color attachment's texture
+    /// is `RGB8_444_2P` and its store action is not `DontCare`, whatever its load: the pass's end
+    /// stores its image of floats into the planes, the device converting each channel's `float` to
+    /// its 8-bit code, which Vulkan lets be either code nearest the value, where Metal re-encodes
+    /// the texels into the planes by its own rule (`metal::format::ycbcr_renders`), whose ties are
+    /// unmeasured.
     /// [`PrecisionNote::DeviceRoundedResolve`] where a color attachment's store action resolves
     /// (or is `Unknown` with a resolve texture), as Vulkan's `AVERAGE` leaves the average's
     /// rounding, and an sRGB format's conversion, to the device. Empty where neither holds: an
@@ -496,6 +502,11 @@ impl RenderPassDescriptor {
                 continue;
             };
             if c.load_action == LoadAction::Clear && texture.normalized_color() {
+                notes = notes.with(0);
+            }
+            let stores_planes = texture.descriptor().pixel_format == PixelFormat::RGB84442P
+                && c.store_action != StoreAction::DontCare;
+            if stores_planes {
                 notes = notes.with(0);
             }
             // `resolving`'s `Ok(true)`, without its refusal, which the encoder's check makes: an
@@ -629,7 +640,7 @@ impl Resolve {
 
 /// The level and layers of `a`, every aspect, as a barrier names them (a 3D image's as
 /// [`barrier_layers`] does).
-fn range(a: &Attachment) -> vk::ImageSubresourceRange {
+pub(crate) fn range(a: &Attachment) -> vk::ImageSubresourceRange {
     let [base_array_layer, layer_count] = barrier_layers(a.volume, a.layer, a.layers);
     vk::ImageSubresourceRange {
         aspect_mask: a.aspects,
@@ -737,20 +748,30 @@ impl StandIn {
     }
 }
 
-/// Backing `RGBA32Float` render target and plane attachments for an `RGB8_444_2P` color attachment.
+/// An `RGB8_444_2P` colour attachment's parts beside its image of floats, which its target
+/// renders ([`Target`]'s `attachment`): the pass's own draws load the image from the texture's
+/// planes as the pass begins, where its load action is `Load`, and store it into them as the pass
+/// ends, where its store action is not `DontCare` (`crate::render_encoder`).
 pub(crate) struct YCbCrTarget {
-    pub(crate) rt: Texture,
-    pub(crate) rt_index: u32,
+    /// The image of floats' texture, which the command buffer keeps, once the pass's begin made
+    /// or took it ([`Pass::floats`]).
+    pub(crate) floats: Option<Texture>,
+    /// The image of floats' element of set 1, which the store reads.
+    pub(crate) element: u32,
+    /// The chroma plane, which the command buffer keeps.
     pub(crate) chroma: Texture,
-    pub(crate) luma_att: Attachment,
-    pub(crate) chroma_att: Attachment,
+    /// The luma and the chroma plane as the store's attachments.
+    pub(crate) planes: [Attachment; 2],
+    /// Whether the pass loads the planes: its load action is `Load`.
     pub(crate) load: bool,
+    /// Whether the pass stores into the planes: its store action is not `DontCare`.
     pub(crate) store: bool,
-    /// Pre-allocated parameter-block device addresses (set in `begin()` before layout moves) so
-    /// recording after the first layout barrier and `end()` are infallible.
-    pub(crate) load_push: [u8; 8],
-    pub(crate) store_push: [u8; 8],
-    pub(crate) store_pipe: vk::Pipeline,
+    /// The device addresses of the load's and the store's parameter blocks, each the element its
+    /// draw reads, written as the pass begins, before any command of it is recorded, so nothing
+    /// after can fail (0 where the pass makes no such draw).
+    pub(crate) blocks: [u64; 2],
+    /// The store's pipeline, made as the pass begins (null where the pass stores nothing).
+    pub(crate) stored: vk::Pipeline,
 }
 
 /// One attachment of a checked pass.
@@ -1064,18 +1085,46 @@ impl Pass {
         }
     }
 
-    /// Checks `d` on the device of `core`.
+    /// Each `RGB8_444_2P` colour attachment's image of floats on `device`, made at the first pass
+    /// that renders its texture and kept for the texture's life ([`Texture::ycbcr_floats`]), in
+    /// its target's place: the target renders the image, in the layout a target of it takes (that
+    /// of its home, or the general layout as [`check`](Self::check) gives an attachment of the own
+    /// inputs form), and the luma plane's view `check` held there goes to the store's
+    /// attachments. Called as the pass begins, before any command of it is recorded, so a failed
+    /// make leaves the command buffer as it was.
+    ///
+    /// Err: what [`Texture::ycbcr_floats`] answers; [`Error::Vulkan`] where the image's view
+    /// cannot be made.
+    pub(crate) fn floats(&mut self, device: &crate::Device) -> Result<(), Error> {
+        for t in self.colors.iter_mut().flatten() {
+            let Some(y) = t.ycbcr.as_deref_mut() else {
+                continue;
+            };
+            let floats = t.texture.ycbcr_floats(device)?;
+            let (level, layer, layers) =
+                (t.attachment.level, t.attachment.layer, t.attachment.layers);
+            t.attachment = floats.attachment(level, layer, None, layers)?;
+            t.layout = rendered_in(t.attachment.home);
+            y.floats = Some(floats);
+        }
+        self.input_layouts(device.core().feedback_loop);
+        Ok(())
+    }
+
+    /// Checks `d` on the device of `core`. An `RGB8_444_2P` colour attachment's target holds its
+    /// luma plane's view until the pass's begin puts its image of floats' there
+    /// ([`floats`](Self::floats)).
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's texture or visibility result buffer;
     /// [`Refusal::AttachmentUsage`]; [`Refusal::AttachmentPlace`]; [`Refusal::AttachmentFormat`];
-    /// [`Refusal::TextureIndex`] where an `RGB8_444_2P` attachment no longer owns its index;
     /// [`Refusal::ResolveTexture`]; [`Refusal::ResolveFormat`]; [`Refusal::NoAttachmentPass`];
-    /// [`Refusal::SamplePositions`]; [`Gap::RenderPass`]; what a marked plane's stand-in refuses
-    /// (`TextureObject::stand_in`); what allocating an `RGB8_444_2P` backing target refuses;
-    /// [`Error::Vulkan`] where an attachment's view, a stand-in, or a backing target cannot be
-    /// made.
-    pub(crate) fn check(device: &crate::Device, d: &RenderPassDescriptor) -> Result<Pass, Error> {
-        let core = device.core();
+    /// [`Refusal::SamplePositions`]; [`Gap::RenderPass`]; [`Gap::YCbCrPlanes`] for a colour
+    /// attachment of a two-plane YCbCr texture held as its planes but an `RGB8_444_2P` one that
+    /// has its image of floats ([`YCbCrPlanesGap::RenderTarget`]), and for one of those whose index
+    /// a later texture took ([`YCbCrPlanesGap::Displaced`]); what a marked plane's stand-in refuses
+    /// (`TextureObject::stand_in`); [`Error::Vulkan`] where an attachment's view or a stand-in
+    /// cannot be made.
+    pub(crate) fn check(core: &Arc<Core>, d: &RenderPassDescriptor) -> Result<Pass, Error> {
         let gap = |kind| Error::Unsupported(Gap::RenderPass { kind });
         // Metal's 0 and 1 both render the attachment's slice alone.
         let layers = d.render_target_array_length.max(1);
@@ -1104,44 +1153,49 @@ impl Pass {
                     pixel_format: pf,
                 }));
             }
-            let (attachment, ycbcr) = if pf == PixelFormat::RGB84442P {
-                if c.level != 0 || c.slice != 0 || c.depth_plane != 0 || layers != 1 {
-                    return Err(Error::Refused(Refusal::AttachmentPlace {
-                        level: c.level,
-                        slice: c.slice,
-                    }));
+            // An `RGB8_444_2P` texture renders through its image of floats, which the pass's own
+            // draws load from its planes and store into them (`crate::render_encoder`), through
+            // the elements of its index; no other texture held as its planes renders: its planes
+            // take no attachment usage (`Buffer::new_ycbcr_texture`), Metal's unknown usage
+            // included.
+            let planes_gap = |cause| {
+                Err(Error::Unsupported(Gap::YCbCrPlanes {
+                    pixel_format: pf,
+                    cause,
+                }))
+            };
+            let ycbcr = match texture.ycbcr_target() {
+                Some(_) if !texture.owns_index() => return planes_gap(YCbCrPlanesGap::Displaced),
+                None if texture.object().held_as_planes() => {
+                    return planes_gap(YCbCrPlanesGap::RenderTarget)
                 }
-                match texture.ycbcr_render_target(device)? {
-                    Some((rt, chroma, rt_index)) => {
-                        let rt_att = rt.attachment(0, 0, None, 1)?;
-                        let luma_att = texture.attachment(0, 0, None, 1)?;
-                        let chroma_att = chroma.attachment(0, 0, None, 1)?;
-                        (
-                            rt_att,
-                            Some(Box::new(YCbCrTarget {
-                                rt,
-                                rt_index,
-                                chroma,
-                                luma_att,
-                                chroma_att,
-                                load: c.load_action == LoadAction::Load,
-                                store: c.store_action != StoreAction::DontCare,
-                                load_push: [0; 8],
-                                store_push: [0; 8],
-                                store_pipe: vk::Pipeline::null(),
-                            })),
-                        )
-                    }
-                    None => (
-                        texture.attachment(c.level, c.slice, Some(c.depth_plane), layers)?,
-                        None,
-                    ),
+                ycbcr => ycbcr,
+            };
+            let attachment = texture.attachment(c.level, c.slice, Some(c.depth_plane), layers)?;
+            let (attachment, ycbcr) = match ycbcr {
+                Some((element, chroma)) => {
+                    let place = (c.level, c.slice, Some(c.depth_plane), layers);
+                    let planes = [
+                        attachment,
+                        chroma.attachment(place.0, place.1, place.2, place.3)?,
+                    ];
+                    // The luma plane's view again, until the pass's begin puts its image of
+                    // floats' in its place ([`Pass::floats`]): the two share their extent and
+                    // samples, which the checks below read.
+                    let held = texture.attachment(place.0, place.1, place.2, place.3)?;
+                    let target = YCbCrTarget {
+                        floats: None,
+                        element,
+                        chroma: chroma.clone(),
+                        planes,
+                        load: c.load_action == LoadAction::Load,
+                        store: c.store_action != StoreAction::DontCare,
+                        blocks: [0; 2],
+                        stored: vk::Pipeline::null(),
+                    };
+                    (held, Some(Box::new(target)))
                 }
-            } else {
-                (
-                    texture.attachment(c.level, c.slice, Some(c.depth_plane), layers)?,
-                    None,
-                )
+                None => (attachment, None),
             };
             let resolve = match (
                 resolving(c.store_action, c.resolve_texture.is_some())?,
@@ -1182,6 +1236,8 @@ impl Pass {
             let clear = match c.load_action {
                 LoadAction::Clear => vk::ClearValue {
                     color: match (&ycbcr, attachment.word) {
+                        // The image of floats holds the clear colour through `float`, as
+                        // Metal's tile holds it (`FormatEmulation::YCbCrRendered`).
                         (Some(_), _) => vk::ClearColorValue {
                             float32: [
                                 c.clear_color.red as f32,
@@ -1364,8 +1420,9 @@ impl Pass {
         let colors = pass.colors.iter().flatten();
         let resolves = (any_resolve.then(|| colors.clone()).into_iter().flatten())
             .filter_map(|t| t.resolve.as_ref().map(|r| r.attachment.linear));
+        // An `RGB8_444_2P` target renders its image of floats, an optimal image.
         let mixed = mixes_linear(
-            colors.map(|t| t.attachment.linear),
+            colors.map(|t| t.ycbcr.is_none() && t.attachment.linear),
             resolves,
             pass.depth.is_some() || pass.stencil.is_some(),
         );
@@ -1375,7 +1432,7 @@ impl Pass {
                 let Some(t) = t else {
                     continue;
                 };
-                if t.attachment.linear {
+                if t.ycbcr.is_none() && t.attachment.linear {
                     let load = c.load_action == LoadAction::Load;
                     let store = c.store_action != StoreAction::DontCare;
                     t.stand_in = Some(StandIn::of(&t.texture, &t.attachment, load, store)?);
@@ -1437,19 +1494,24 @@ impl Pass {
             pass.samples,
             pass.depth.is_some(),
         )?;
-        // Without the loop, a colour attachment below the bound whose view takes the input
-        // attachment usage renders in the general layout, the one a colour and input attachment
-        // of one subpass takes, as its subpass's own input attachment in a pass of the own inputs
-        // form, and the same in one of the no inputs form (`crate::render_pass`).
-        if !core.feedback_loop {
-            let bound = metal2vulkan::pipeline::IN_PLACE_COLORS as usize;
-            for t in pass.colors.iter_mut().take(bound).flatten() {
-                if crate::render_pass::own_input(t) {
-                    t.layout = vk::ImageLayout::GENERAL;
-                }
+        pass.input_layouts(core.feedback_loop);
+        Ok(pass)
+    }
+
+    /// Without the loop (`feedback_loop` false), each colour attachment below the bound whose view
+    /// takes the input attachment usage renders in the general layout, the one a colour and input
+    /// attachment of one subpass takes, as its subpass's own input attachment in a pass of the own
+    /// inputs form, and the same in one of the no inputs form (`crate::render_pass`).
+    fn input_layouts(&mut self, feedback_loop: bool) {
+        if feedback_loop {
+            return;
+        }
+        let bound = metal2vulkan::pipeline::IN_PLACE_COLORS as usize;
+        for t in self.colors.iter_mut().take(bound).flatten() {
+            if crate::render_pass::own_input(t) {
+                t.layout = vk::ImageLayout::GENERAL;
             }
         }
-        Ok(pass)
     }
 }
 
@@ -1647,6 +1709,15 @@ fn planes(colors: &[Option<Target>], d: &RenderPassDescriptor) -> Result<Vec<Tar
     Ok(planes)
 }
 
+/// The layout a pass renders an attachment at home in `home` in: its home, or the attachment
+/// layout for one whose home is shader-read-only, which the pass moves there and back.
+pub(crate) fn rendered_in(home: vk::ImageLayout) -> vk::ImageLayout {
+    match home {
+        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL => vk::ImageLayout::ATTACHMENT_OPTIMAL,
+        home => home,
+    }
+}
+
 /// One attachment of `texture`, viewed as `attachment`, with its load and store actions, its
 /// clear value and its resolve.
 ///
@@ -1660,10 +1731,7 @@ fn target(
     resolve: Option<Box<Resolve>>,
 ) -> Result<Target, Error> {
     let (load, store) = ops(load, store)?;
-    let layout = match attachment.home {
-        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL => vk::ImageLayout::ATTACHMENT_OPTIMAL,
-        home => home,
-    };
+    let layout = rendered_in(attachment.home);
     Ok(Target {
         texture: texture.clone(),
         attachment,

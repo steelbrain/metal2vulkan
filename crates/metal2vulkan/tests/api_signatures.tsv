@@ -1480,6 +1480,8 @@ field	metal2vulkan-runtime::Gauges.unfreed_bytes	pub unfreed_bytes: u64
 field	metal2vulkan-runtime::Gauges.unsubmitted_command_buffers	pub unsubmitted_command_buffers: u64
 field	metal2vulkan-runtime::Gauges.word_pipelines	pub word_pipelines: u64
 field	metal2vulkan-runtime::Gauges.word_texture_buffers	pub word_texture_buffers: u64
+field	metal2vulkan-runtime::Gauges.ycbcr_float_image_bytes	pub ycbcr_float_image_bytes: u64
+field	metal2vulkan-runtime::Gauges.ycbcr_float_images	pub ycbcr_float_images: u64
 field	metal2vulkan-runtime::HeapRange.block	pub block: BlockId
 field	metal2vulkan-runtime::HeapRange.len	pub len: u64
 field	metal2vulkan-runtime::HeapRange.offset	pub offset: u64
@@ -1840,6 +1842,8 @@ field	metal2vulkan-runtime::Metrics.waits_behind_counter	pub waits_behind_counte
 field	metal2vulkan-runtime::Metrics.word_contents	pub word_contents: u64
 field	metal2vulkan-runtime::Metrics.word_pipeline_nanos	pub word_pipeline_nanos: u64
 field	metal2vulkan-runtime::Metrics.word_pipelines_created	pub word_pipelines_created: u64
+field	metal2vulkan-runtime::Metrics.ycbcr_load_draws	pub ycbcr_load_draws: u64
+field	metal2vulkan-runtime::Metrics.ycbcr_store_draws	pub ycbcr_store_draws: u64
 field	metal2vulkan-runtime::Metrics.zero_source_allocations	pub zero_source_allocations: SiteAllocations
 field	metal2vulkan-runtime::Metrics.zero_writes	pub zero_writes: Timed
 field	metal2vulkan-runtime::OverCopyKind.cause	pub cause: OverCause
@@ -9177,6 +9181,7 @@ variant	metal2vulkan-runtime::WorkGroupLimit::Width	Width
 variant	metal2vulkan-runtime::YCbCrMatrix::Bt2020	Bt2020
 variant	metal2vulkan-runtime::YCbCrMatrix::Bt601	Bt601
 variant	metal2vulkan-runtime::YCbCrMatrix::Bt709	Bt709
+variant	metal2vulkan-runtime::YCbCrPlanesGap::Displaced	Displaced
 variant	metal2vulkan-runtime::YCbCrPlanesGap::RenderTarget	RenderTarget
 variant	metal2vulkan-runtime::YCbCrPlanesGap::SecondPlaneArray	SecondPlaneArray
 variant	metal2vulkan-runtime::YCbCrPlanesGap::ShaderWrite	ShaderWrite

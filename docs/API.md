@@ -1810,7 +1810,8 @@ the translated module, the pixel format, the descriptor or the state, on every d
 - `DepthStencilState::precision_note`: `DepthDenormals` where the state tests or writes depth;
 - `RenderPassDescriptor::precision_notes` (a `PassNotes` value, which allocates nothing):
   `DeviceColorConversion` where a color attachment of a unorm, snorm or sRGB format loads by
-  `Clear`, and `DeviceRoundedResolve` where a color attachment resolves;
+  `Clear`, or one of `RGB8_444_2P` stores by an action other than `DontCare`, and
+  `DeviceRoundedResolve` where a color attachment resolves;
 - `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` (`DeviceFilteredMipmaps`, of `generate_mipmaps`),
   `RenderCommandEncoder::DEPTH_BIAS_NOTE` (`DeviceDepthBias`, of a draw of triangles under a depth
   bias), `RenderCommandEncoder::DEPTH_RANGE_NOTE` (`DeviceArithmetic`, of every draw through a depth
@@ -2425,6 +2426,12 @@ category, and says what makes an operation carry the note and what may differ. E
   Two clears of the same kind carry no note yet and stay known gaps: a `Depth16Unorm` depth clear,
   which Vulkan converts the same way, and a clear of a half-float or small-float channel, which
   the device narrows from `f32` by its own rounding.
+  Also a render pass's store of an `RGB8_444_2P` attachment by an action other than `DontCare`,
+  whatever its load (the runtime's `RenderPassDescriptor::precision_notes`): the pass renders the
+  texture in `float`s (`FormatEmulation::YCbCrRendered`), and its end stores them into the
+  texture's two planes, the device converting each channel, clamped to `[0, 1]`, to its 8-bit
+  code, either code nearest the value, where Metal re-encodes the texels into the planes by its own
+  rule (`metal::format::ycbcr_renders`), whose ties are unmeasured.
 - `metal2vulkan-degrade-device-interpolation` (precision). `PrecisionNote::DeviceInterpolation`: A
   fragment function reads a varying the device interpolates (`center_perspective`, `centroid`,
   `sample` or `no_perspective`, not `flat`), on every device. Vulkan states no precision for

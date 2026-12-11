@@ -1,22 +1,43 @@
 //! Render passes into textures held as their planes (`Buffer::new_ycbcr_texture`), under a
 //! device cfg, on every device of the cfg's kind: only an `RGB8_444_2P` texture renders, through
 //! its image of floats, and a pass into any other is refused, whatever usage it was made with.
+//!
+//! An `RGB8_444_2P` texture's passes, each over the planes of a Shared buffer, read back from the
+//! buffer as Metal's codes, green the luma plane's, blue and red the chroma plane's: a clear, a
+//! draw of a pipeline of the format over the planes loaded, a blend of one and one past `1.0`,
+//! clamped at the store, a clear of a render area smaller than the texture, which keeps the
+//! planes past the area rounded up to 32 pixels, a draw over a `DontCare` load, a pass with a
+//! second attachment before it, a load and a store with no draw, and a pass that never begins its
+//! rendering, each with the runtime's own draws it counts (`Metrics::ycbcr_load_draws`,
+//! `Metrics::ycbcr_store_draws`) and the one image of floats the texture keeps
+//! (`Gauges::ycbcr_float_images`); a texture of Metal's unknown usage renders too; and once a
+//! texture made later took the texture's index, a pass into it is refused
+//! (`YCbCrPlanesGap::Displaced`). Every clear and draw writes values on a code's grid, so the
+//! device's conversion stores exactly the code (`PrecisionNote::DeviceColorConversion`, which the
+//! pass carries, is about the ties). The tests run under the layer, its synchronization
+//! validation where the job turns it on.
+//!
+//! `llvm-as` assembles the pipeline's functions; without it the draws skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::draw::on_device::{descriptor, examples, state, vertices, Buffers};
     use crate::tests::labels::Label;
     use crate::{
-        Buffer, Device, Error, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat,
-        RenderPassDescriptor, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
+        Buffer, ClearColor, Device, Error, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat,
+        PrimitiveType, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineState,
+        StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
         YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
     };
+    use metal2vulkan::metal::BlendFactor;
+    use metal2vulkan::pipeline::PrecisionNote;
 
-    /// The textures' side.
-    const SIDE: u32 = 16;
+    /// The textures' side: past one 32-pixel step of a render area's rounding.
+    const SIDE: u32 = 64;
     /// Each plane's rows' pitch, and the chroma plane's offset.
     const PITCH: u64 = 256;
-    const CHROMA: u64 = 4096;
+    const CHROMA: u64 = PITCH * SIDE as u64;
 
     /// A Shared buffer of both planes, at the start of a block of its own.
     fn surface(name: &str, device: &Device) -> Buffer {
@@ -48,6 +69,324 @@ mod on_device {
         color.load_action = LoadAction::Clear;
         color.store_action = StoreAction::Store;
         pass
+    }
+
+    /// A colour of `codes`, red, green and blue, each on its code's grid, opaque.
+    fn color([r, g, b]: [u8; 3]) -> ClearColor {
+        let value = |code: u8| f64::from(code) / 255.0;
+        ClearColor::new(value(r), value(g), value(b), 1.0)
+    }
+
+    /// Each texel's codes, red, green and blue, in `surface`'s planes: the chroma plane's second
+    /// byte, the luma plane's byte and the chroma plane's first byte, by row.
+    fn codes(surface: &Buffer) -> Vec<[u8; 3]> {
+        let bytes = surface
+            .contents()
+            .expect("a Shared buffer's bytes")
+            .as_ptr();
+        let len = (CHROMA + PITCH * u64::from(SIDE)) as usize;
+        // SAFETY: the buffer is Shared, `len` bytes long, and no GPU work runs on it.
+        let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+        let (pitch, chroma) = (PITCH as usize, CHROMA as usize);
+        (0..SIDE as usize)
+            .flat_map(|y| (0..SIDE as usize).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let pair = chroma + y * pitch + 2 * x;
+                [bytes[pair + 1], bytes[y * pitch + x], bytes[pair]]
+            })
+            .collect()
+    }
+
+    /// The codes `texel(x, y)` gives each texel, by row.
+    fn want(texel: impl Fn(u32, u32) -> [u8; 3]) -> Vec<[u8; 3]> {
+        (0..SIDE)
+            .flat_map(|y| (0..SIDE).map(move |x| (x, y)))
+            .map(|(x, y)| texel(x, y))
+            .collect()
+    }
+
+    /// `want` against `got`, naming the first texel that differs.
+    fn check(name: &str, what: &str, got: &[[u8; 3]], want: &[[u8; 3]]) {
+        let first = (got.iter().zip(want)).position(|(g, w)| g != w);
+        if let Some(at) = first {
+            let (x, y) = (at as u32 % SIDE, at as u32 / SIDE);
+            panic!(
+                "{name}: {what}: texel ({x}, {y}) holds {:?}, not {:?}",
+                got[at], want[at]
+            );
+        }
+    }
+
+    /// The runtime's own draws of `RGB8_444_2P` attachments so far, loads and stores.
+    fn own_draws(device: &Device) -> [u64; 2] {
+        let m = device.counters().metrics();
+        [m.ycbcr_load_draws, m.ycbcr_store_draws]
+    }
+
+    /// The pass `pass` on `device`, through `queue`'s command buffer, its encoder given to `draw`
+    /// before it ends, run to its completion; the runtime's own draws it made, loads and stores.
+    fn run(
+        name: &str,
+        device: &Device,
+        queue: &crate::CommandQueue,
+        pass: &RenderPassDescriptor,
+        draw: impl FnOnce(&mut RenderCommandEncoder),
+    ) -> [u64; 2] {
+        let before = own_draws(device);
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = (command_buffer.render_command_encoder(pass))
+            .unwrap_or_else(|error| panic!("{name}: the pass: {error}"));
+        draw(&mut encoder);
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished(name, &command_buffer);
+        assert_eq!(command_buffer.error(), None, "{name}");
+        let after = own_draws(device);
+        [after[0] - before[0], after[1] - before[1]]
+    }
+
+    /// Draws `state` from `vertices`' vertex `first`, three of them.
+    fn triangle(
+        name: &str,
+        encoder: &mut RenderCommandEncoder,
+        state: &RenderPipelineState,
+        (positions, colors): (&Buffer, &Buffer),
+        first: u32,
+    ) {
+        let drew = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+        drew(encoder.set_render_pipeline_state(state));
+        drew(encoder.set_vertex_buffer(Some(positions), 0, 0));
+        drew(encoder.set_vertex_buffer(Some(colors), 0, 1));
+        drew(encoder.draw_primitives(PrimitiveType::Triangle, first, 3, 1, 0));
+    }
+
+    /// Whether `pass` carries the device's colour conversion note.
+    fn converts(pass: &RenderPassDescriptor) -> bool {
+        (pass.precision_notes().into_iter()).any(|n| n == PrecisionNote::DeviceColorConversion)
+    }
+
+    /// An `RGB8_444_2P` texture renders through its image of floats in each form a pass takes it,
+    /// as the module's docs list, its planes holding the codes each pass leaves, and the counts
+    /// of the runtime's own draws and the one image the texture keeps as they state.
+    #[test]
+    fn every_device_renders_an_rgb8_444_2p_texture_through_its_image_of_floats() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGB84442P);
+        let mut blended = d.clone();
+        if let Some(a) = blended.color_attachments[0].as_mut() {
+            a.blending_enabled = true;
+            a.source_rgb_blend_factor = BlendFactor::One;
+            a.destination_rgb_blend_factor = BlendFactor::One;
+            a.source_alpha_blend_factor = BlendFactor::One;
+            a.destination_alpha_blend_factor = BlendFactor::One;
+        }
+        each_device(Label::YcbcrPlanesRenderTarget, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array, no texture held as its planes");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 2))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let surface = surface(name, &device);
+            let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let texture = planes(&surface, PixelFormat::RGB84442P, usage, first)
+                .unwrap_or_else(|error| panic!("{name}: the texture: {error}"));
+            let floats = || {
+                let g = device.counters().gauges();
+                (g.ycbcr_float_images, g.ycbcr_float_image_bytes)
+            };
+            let (images, _) = floats();
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let vertices = (&positions, &colors);
+            let queue = (device.new_command_queue(4)).expect("a queue");
+            let top = |y: u32| y < SIDE / 2;
+
+            // A clear, stored: the pass's image of floats made at its begin, the store counted.
+            let base = [204, 102, 51];
+            let mut pass = cleared(&texture);
+            pass.color_attachments[0].clear_color = color(base);
+            assert!(converts(&pass), "{name}: a stored pass's note");
+            assert_eq!(
+                floats().0,
+                images,
+                "{name}: no image of floats before a pass"
+            );
+            let own = run(name, &device, &queue, &pass, |_| {});
+            assert_eq!(own, [0, 1], "{name}: a clear's own draws, loads and stores");
+            let (made, bytes) = floats();
+            assert_eq!(made, images + 1, "{name}: one image of floats");
+            assert!(
+                bytes >= u64::from(SIDE * SIDE) * 16,
+                "{name}: its {bytes} bytes"
+            );
+            check(name, "a clear", &codes(&surface), &want(|_, _| base));
+
+            // A draw over the planes loaded: the top half green.
+            let green = [0, 255, 0];
+            let mut pass = cleared(&texture);
+            pass.color_attachments[0].load_action = LoadAction::Load;
+            let own = run(name, &device, &queue, &pass, |encoder| {
+                triangle(name, encoder, &state, vertices, 0)
+            });
+            assert_eq!(own, [1, 1], "{name}: a loaded draw's own draws");
+            let drawn = |_: u32, y: u32| if top(y) { green } else { base };
+            check(name, "a draw", &codes(&surface), &want(drawn));
+
+            // A blend of one and one of blue over the whole: past 1.0, the store clamps it.
+            let blend =
+                device.new_render_pipeline_state(&blended, crate::tests::no_constexpr_samplers);
+            let blend = blend.and_then(|blend| blend.finish_pipeline().map(|()| blend));
+            match blend {
+                Ok(blend) => {
+                    run(name, &device, &queue, &pass, |encoder| {
+                        triangle(name, encoder, &blend, vertices, 3)
+                    });
+                    let blue = |[r, g, _]: [u8; 3]| [r, g, 255];
+                    check(
+                        name,
+                        "a blend",
+                        &codes(&surface),
+                        &want(|x, y| blue(drawn(x, y))),
+                    );
+                }
+                Err(error) => println!("{name}: no blend into the format's attachment: {error}"),
+            }
+            let before = codes(&surface);
+
+            // A clear of a render area of 20 x 20 pixels: its rounding, 32 x 32, cleared, the
+            // planes past it kept.
+            let small = [10, 20, 30];
+            let mut pass = cleared(&texture);
+            pass.color_attachments[0].clear_color = color(small);
+            (pass.render_target_width, pass.render_target_height) = (20, 20);
+            run(name, &device, &queue, &pass, |_| {});
+            let at = |x: u32, y: u32| before[(y * SIDE + x) as usize];
+            let area = |x: u32, y: u32| if x < 32 && y < 32 { small } else { at(x, y) };
+            check(name, "a smaller area", &codes(&surface), &want(area));
+
+            // A draw over a `DontCare` load: the whole blue.
+            let mut pass = cleared(&texture);
+            pass.color_attachments[0].load_action = LoadAction::DontCare;
+            let own = run(name, &device, &queue, &pass, |encoder| {
+                triangle(name, encoder, &state, vertices, 3)
+            });
+            assert_eq!(own, [0, 1], "{name}: a DontCare draw's own draws");
+            check(
+                name,
+                "a DontCare draw",
+                &codes(&surface),
+                &want(|_, _| [0, 0, 255]),
+            );
+
+            // A `DontCare` store: no store.
+            let mut pass = cleared(&texture);
+            pass.color_attachments[0].store_action = StoreAction::DontCare;
+            pass.color_attachments[0].load_action = LoadAction::Load;
+            assert!(!converts(&pass), "{name}: an unstored pass's note");
+            pass.color_attachments[0].load_action = LoadAction::Clear;
+            let own = run(name, &device, &queue, &pass, |_| {});
+            assert_eq!(own, [0, 0], "{name}: an unstored clear's own draws");
+
+            // A second attachment before it: both cleared.
+            let mut other =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+            other.usage = TextureUsage::RENDER_TARGET;
+            other.storage_mode = StorageMode::Shared;
+            let other = (device.new_texture_for_views(&other))
+                .unwrap_or_else(|error| panic!("{name}: a second target: {error}"));
+            let second = [40, 50, 60];
+            let mut pass = cleared(&other);
+            pass.color_attachments[0].clear_color = ClearColor::new(1.0, 0.0, 0.0, 1.0);
+            let c = &mut pass.color_attachments[1];
+            c.texture = Some(texture.clone());
+            c.load_action = LoadAction::Clear;
+            c.store_action = StoreAction::Store;
+            c.clear_color = color(second);
+            run(name, &device, &queue, &pass, |_| {});
+            check(
+                name,
+                "beside a second",
+                &codes(&surface),
+                &want(|_, _| second),
+            );
+            let row = SIDE as usize * 4;
+            let mut red = vec![0u8; row * SIDE as usize];
+            let len = red.len() as u64;
+            let region = crate::Region {
+                origin: [0; 3],
+                size: [SIDE, SIDE, 1],
+            };
+            (other.get_bytes(&mut red, row as u64, len, region, 0, 0))
+                .unwrap_or_else(|error| panic!("{name}: the second's bytes: {error}"));
+            let all_red = red.chunks(4).all(|texel| texel == [255, 0, 0, 255]);
+            assert!(all_red, "{name}: the second attachment");
+
+            // A load and a store with no draw, the rendering begun by the second's clear: the
+            // planes' codes through the floats and back, as they were.
+            pass.color_attachments[1].load_action = LoadAction::Load;
+            let own = run(name, &device, &queue, &pass, |_| {});
+            assert_eq!(own, [1, 1], "{name}: a load and store's own draws");
+            check(
+                name,
+                "a load and a store",
+                &codes(&surface),
+                &want(|_, _| second),
+            );
+
+            // A load and a store of no rendering: the load drawn, no store.
+            let mut pass = cleared(&texture);
+            pass.color_attachments[0].load_action = LoadAction::Load;
+            let own = run(name, &device, &queue, &pass, |_| {});
+            assert_eq!(own, [1, 0], "{name}: an unbegun pass's own draws");
+            check(
+                name,
+                "an unbegun pass",
+                &codes(&surface),
+                &want(|_, _| second),
+            );
+            assert_eq!(floats(), (made, bytes), "{name}: still one image of floats");
+
+            // Of Metal's unknown usage, over planes of its own, it renders too.
+            let surface = self::surface(name, &device);
+            let unknown = planes(
+                &surface,
+                PixelFormat::RGB84442P,
+                TextureUsage::empty(),
+                first + 1,
+            )
+            .unwrap_or_else(|error| panic!("{name}: unknown usage: {error}"));
+            let mut pass = cleared(&unknown);
+            pass.color_attachments[0].clear_color = color(base);
+            run(name, &device, &queue, &pass, |_| {});
+            check(name, "unknown usage", &codes(&surface), &want(|_, _| base));
+
+            // A texture made at its index later: the pass is refused.
+            let mut later =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+            later.usage = TextureUsage::SHADER_READ;
+            let _later = (device.new_texture(&later, Some(first)))
+                .unwrap_or_else(|error| panic!("{name}: a texture at its index: {error}"));
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let refused = command_buffer.render_command_encoder(&cleared(&texture));
+            let refused = refused.map(|encoder| encoder.end_encoding());
+            let displaced = matches!(
+                refused,
+                Err(Error::Unsupported(Gap::YCbCrPlanes {
+                    cause: YCbCrPlanesGap::Displaced,
+                    ..
+                }))
+            );
+            assert!(displaced, "{name}: displaced: {:?}", refused.err());
+            println!(
+                "{name}: RGB8_444_2P rendered through one image of floats of {bytes} bytes; \
+                 displaced refused"
+            );
+        });
     }
 
     /// Whether `result` is the refusal of a texture held as its planes that renders in no pass.

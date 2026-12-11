@@ -316,16 +316,37 @@ struct Planes {
     /// sampled view: an alpha plane's, read with its byte in every lane (the mapping
     /// `metal::format::second_plane` names). It goes before the plane's image.
     element: Option<vk::ImageView>,
-    /// Lazily allocated `RGBA32Float` backing image for rendering into `RGB8_444_2P`; its sampled
-    /// view is placed in the luma texture's second set-1 element (`luma_index + TEXTURES`).
-    render_target: Mutex<Option<Texture>>,
+    /// An `RGB8_444_2P` texture's image of floats, where a pass may render the texture (its
+    /// `RenderTarget` usage, or Metal's unknown usage): `None` for any other texture.
+    floats: Option<Floats>,
+}
+
+/// An `RGB8_444_2P` texture's image of floats ([`Planes`]'s `floats`), which a pass renders in the
+/// texture's place ([`Texture::ycbcr_floats`]): an `RGBA32Float` texture of the runtime's, 16 bytes
+/// a texel, made at the first pass that renders the texture and kept for its life, whose sampled
+/// view is the texture's second element of set 1, `element`.
+struct Floats {
+    /// The texture's second element: its index plus `TEXTURES`.
+    element: u32,
+    /// The image's texture, once a pass made it.
+    made: Mutex<Option<Texture>>,
 }
 
 impl Drop for Planes {
     fn drop(&mut self) {
+        let core = &self.plane.inner.core;
         if let Some(element) = self.element {
-            let core = &self.plane.inner.core;
             (core.pool).release(core, Free::PlaneView(element));
+        }
+        let made = (self.floats.as_mut()).and_then(|floats| {
+            (floats.made.get_mut())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_ref()
+                .map(|texture| texture.inner.imaged().bytes)
+        });
+        if let Some(bytes) = made {
+            core.counters.fall(Gauge::YCbCrFloatImages);
+            core.counters.fall_by(Gauge::YCbCrFloatImageBytes, bytes);
         }
     }
 }
@@ -1480,13 +1501,10 @@ impl Drop for TextureInner {
         }
         match (self.index, &self.body) {
             (Some(at), Body::Image(image)) => {
-                let has_ycbcr_rt = self.planes.as_mut().is_some_and(|p| {
-                    p.render_target
-                        .get_mut()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .is_some()
-                });
-                let second = image.attachment_reads || has_ycbcr_rt;
+                // An `RGB8_444_2P` render target's second element holds its image of floats, once
+                // a pass made it.
+                let floats = (self.planes.as_ref()).is_some_and(|p| p.floats.is_some());
+                let second = image.attachment_reads || floats;
                 core.pool.release(core, Free::TextureIndex(at, second));
             }
             (Some(at), Body::Texels(_)) => core.pool.release(core, Free::TexelIndex(at)),
@@ -5391,11 +5409,18 @@ impl TextureInner {
             .map(|planes| &planes.plane)
     }
 
+    /// Whether it is a two-plane YCbCr texture held as its planes ([`Buffer::new_ycbcr_texture`]),
+    /// whose texels its two planes hold: a texture over a surface's two planes without an alpha
+    /// plane of its own.
+    pub(crate) fn held_as_planes(&self) -> bool {
+        self.planes.is_some() && self.alpha_plane().is_none()
+    }
+
     /// Whether a copy of its bytes moves its own image alone: every texture's but a two-plane
     /// YCbCr texture's, whose texels its two planes hold. A texture of a format with a second
     /// plane of its own moves its colour words alone, as Metal's copies do, over a surface too.
     fn copies_own_image(&self) -> bool {
-        self.planes.is_none() || self.alpha_plane().is_some()
+        !self.held_as_planes()
     }
 
     /// Whether it is a texture buffer held as words
@@ -6008,57 +6033,69 @@ impl Texture {
         self.view(pixel_format, texture_type, levels, slices, swizzle, index)
     }
 
-    /// Lazily allocates and returns `(rgba32f_rt, chroma, rt_set1_index)` for an `RGB8_444_2P`
-    /// texture with `RenderTarget` usage; `Ok(None)` for any other format. Places `rt`'s sampled
-    /// view in the luma texture's second set-1 element (`luma_index + TEXTURES`), requiring no
-    /// extra consumer texture index.
-    pub(crate) fn ycbcr_render_target(
-        &self,
-        device: &Device,
-    ) -> Result<Option<(Texture, Texture, u32)>, Error> {
+    /// What a pass renders an `RGB8_444_2P` texture through, where one may ([`Planes`]'s
+    /// `floats`): its image of floats' element of set 1, the texture's second element, and its
+    /// chroma plane; `None` for any other texture. The image itself is made at the pass's begin
+    /// ([`ycbcr_floats`](Self::ycbcr_floats)).
+    pub(crate) fn ycbcr_target(&self) -> Option<(u32, &Texture)> {
+        let planes = self.inner.planes.as_ref()?;
+        Some((planes.floats.as_ref()?.element, &planes.plane))
+    }
+
+    /// The image of floats a pass renders an `RGB8_444_2P` texture through, made on `device` at
+    /// the first pass that renders the texture and kept for its life: an `RGBA32Float` texture of
+    /// the runtime's of the texture's size, whose sampled view becomes the texture's second
+    /// element, which the texture's placement left null or its view through the feedback loop; an
+    /// `RGB8_444_2P` attachment is read through neither (`DrawKind::AttachmentRead`,
+    /// `DrawKind::FetchedAttachment`).
+    ///
+    /// Err: [`Gap::YCbCrPlanes`] of [`YCbCrPlanesGap::RenderTarget`] for a texture without one
+    /// ([`ycbcr_target`](Self::ycbcr_target) answers `None`), and where the image has no sampled
+    /// view; what [`Device::new_texture_for_views`] answers of the image.
+    pub(crate) fn ycbcr_floats(&self, device: &Device) -> Result<Texture, Error> {
         let d = &self.inner.descriptor;
-        if d.pixel_format != PixelFormat::RGB84442P {
-            return Ok(None);
-        }
-        if !d.usage.contains(TextureUsage::RENDER_TARGET) {
-            return Err(Error::Refused(Refusal::AttachmentUsage {
+        let gap = || {
+            Error::Unsupported(Gap::YCbCrPlanes {
                 pixel_format: d.pixel_format,
-            }));
-        }
-        let (Some(planes), Some(luma_at)) = (&self.inner.planes, self.inner.index) else {
-            return Ok(None);
+                cause: YCbCrPlanesGap::RenderTarget,
+            })
         };
-        let core = &self.inner.core;
-        if !core.arrays.owns_texture(luma_at) {
-            return Err(Error::Refused(Refusal::TextureIndex {
-                index: Some(luma_at.0),
-            }));
+        let floats = (self.inner.planes.as_ref()).and_then(|p| p.floats.as_ref());
+        let floats = floats.ok_or_else(gap)?;
+        let mut made = lock(&floats.made);
+        if let Some(texture) = made.as_ref() {
+            return Ok(texture.clone());
         }
-        let rt_index = luma_at.0 + crate::floor::TEXTURES;
-        let mut guard = lock(&planes.render_target);
-        if let Some(rt) = guard.as_ref() {
-            return Ok(Some((rt.clone(), planes.plane.clone(), rt_index)));
-        }
-        let mut rt_desc = TextureDescriptor::new(
+        let mut f = TextureDescriptor::new(
             TextureType::Type2D,
             PixelFormat::RGBA32Float,
             d.width,
             d.height,
         );
-        rt_desc.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
-        rt_desc.storage_mode = StorageMode::Private;
-        let rt = device.new_texture_for_views(&rt_desc)?;
-        let rt_view = rt
-            .inner
-            .imaged()
-            .sampled
-            .expect("SHADER_READ RGBA32Float backing target has sampled view");
-        // SAFETY: set 1 holds `SAMPLED_ELEMENTS = 2 * TEXTURES`; `luma_at` is owned above; `rt` is
-        // kept in `planes.render_target` until `self` drops and vacates `luma_at` with
-        // `second = true`; `rt` is in `SHADER_READ_ONLY_OPTIMAL` whenever `StoreRgb84442p` reads it.
-        unsafe { core.arrays.place_shadow(&core.device, luma_at, rt_view) };
-        *guard = Some(rt.clone());
-        Ok(Some((rt, planes.plane.clone(), rt_index)))
+        f.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+        f.storage_mode = StorageMode::Private;
+        let texture = device.new_texture_for_views(&f)?;
+        let image = texture.inner.imaged();
+        let view = (image.sampled).ok_or_else(gap)?;
+        let core = &self.inner.core;
+        if let Some(at) = self.inner.index {
+            // SAFETY: set 1 holds every index's second element; the view is of the image the
+            // texture keeps until its index is vacated with its second element (its drop), at
+            // home, shader-read-only, whenever work reads it there; the element is written where
+            // the texture still owns the index.
+            unsafe { core.arrays.place_shadow(&core.device, at, view) };
+        }
+        core.counters.rise(Gauge::YCbCrFloatImages);
+        core.counters
+            .rise_by(Gauge::YCbCrFloatImageBytes, image.bytes);
+        *made = Some(texture.clone());
+        Ok(texture)
+    }
+
+    /// Whether it still owns the index it was made at: its elements of set 1 and set 2 are its
+    /// own, not those of a texture made at the index later.
+    pub(crate) fn owns_index(&self) -> bool {
+        (self.inner.index).is_some_and(|at| self.inner.core.arrays.owns_texture(at))
     }
 
     /// The view [`Texture::new_texture_view_with_swizzle`] makes, of `swizzle` where the call
@@ -8602,8 +8639,11 @@ impl Buffer {
             }));
         }
         let word = TextureWord::of_ycbcr(pf, d.swizzle, range, matrix).ok_or_else(gap)?;
-        let keep_rt = renders_444 && d.usage.contains(TextureUsage::RENDER_TARGET);
-        let plane_usage = match keep_rt {
+        // An `RGB8_444_2P` texture a pass may render, Metal's unknown usage included, renders
+        // through its image of floats, which the pass's end stores into the planes as their
+        // attachments (`crate::render_encoder`).
+        let renders = renders_444 && usage_taken(&d).contains(TextureUsage::RENDER_TARGET);
+        let plane_usage = match renders {
             true => TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET,
             false => TextureUsage::SHADER_READ,
         };
@@ -8620,13 +8660,20 @@ impl Buffer {
             usage: plane_usage,
             ..d
         };
+        // Its image of floats, made at its first pass, at its index's second element: where it
+        // has an index, which a texture shaders reach takes (`texture_answered` refuses one
+        // without, so no texture without one is made).
+        let floats = (index.filter(|_| renders)).map(|at| Floats {
+            element: at + crate::floor::TEXTURES,
+            made: Mutex::new(None),
+        });
         let answered = Answered {
             descriptor: d,
             word: Some(word.0),
             planes: Box::new(Planes {
                 plane: chroma,
                 element: None,
-                render_target: Mutex::new(None),
+                floats,
             }),
         };
         let (offset, bytes_per_row) = planes[0];
@@ -8702,7 +8749,7 @@ impl Buffer {
             planes: Box::new(Planes {
                 plane: alpha,
                 element,
-                render_target: Mutex::new(None),
+                floats: None,
             }),
         };
         let (offset, bytes_per_row) = planes[0];

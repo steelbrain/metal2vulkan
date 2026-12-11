@@ -3274,17 +3274,23 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   format's own addressing; a linear sample is the device's sample of each plane converted or taken
   as it is, under `PrecisionNote::PlaneSampleConversion`; a gather is Metal's texel at each of its
   footprint's four texels, exactly; a bicubic sample is refused (`Feature::TwoPlaneBicubic`), as is,
-  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, shader-write usage, render-target
-  usage on formats other than `RGB8_444_2P`, a swizzle, a view and a copy of its bytes.
-  - `RGB8_444_2P` textures created with `RenderTarget` usage render through a lazily allocated
-    private `R32G32B32A32_SFLOAT` backing image (16 bytes/texel, kept for the texture's lifetime,
-    its sampled view placed in the luma texture's second set-1 element with no extra consumer
-    texture index). Passes with `LoadAction::Load` run a fullscreen helper draw to unpack luma
-    (set 1) and chroma (set 2) into the backing image before rendering, and non-`DontCare` passes
-    that begin rendering run a fullscreen helper draw at pass end to pack RGB back into `R8_UNORM`
-    (G) and `RG8_UNORM` (B, R) using device float-to-UNORM conversion (`NMax`/`NMin` clamped to
-    `[0, 1]`). In-pass reads of the underlying planes are refused (`Gap::Draw` of
-    `AttachmentRead`).
+  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, shader-write usage, a render pass
+  into a texture of a format other than `RGB8_444_2P` (render-target usage at its making, and a
+  pass into one of Metal's unknown usage at its start), a swizzle, a view and a copy of its bytes.
+- A texture of `RGB8_444_2P` held as its planes, of render-target usage or Metal's unknown usage,
+  renders through an image of floats of the runtime's: an `R32G32B32A32_SFLOAT` image of its size,
+  16 bytes a texel, made private at the first pass that attaches the texture and kept for the
+  texture's life (`Gauges::ycbcr_float_images` and `Gauges::ycbcr_float_image_bytes`), its view at
+  the texture's second element of set 1, which no consumer index takes. A pass that loads the
+  texture first draws its planes' texels into the image, before its rendering
+  (`Metrics::ycbcr_load_draws`); a pass that stores it, by an action other than `DontCare`, and
+  begins its rendering draws the image into both planes at its end, over the pass's reach, keeping
+  the planes past it (`Metrics::ycbcr_store_draws`): each channel the device's conversion of its
+  `float`, clamped to `[0, 1]`, to its 8-bit code (`PrecisionNote::DeviceColorConversion`). A pass
+  that never begins its rendering stores nothing, its image holding the texels it loaded. The image
+  and both draws are copies Metal does not make. A draw's read of the planes inside the pass is
+  refused (`Gap::Draw` of `AttachmentRead`), and so is a pass into the texture once a texture made
+  later took its index (`YCbCrPlanesGap::Displaced`).
 - A texture of `RGB10A8_2P_XR10` over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`)
   is the format's own image over the first plane, its colour words, and an `R8Unorm` texture over
   the second, its alpha bytes, whose view with its byte in every lane is the texture's element of

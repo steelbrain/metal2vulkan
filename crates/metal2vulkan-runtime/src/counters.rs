@@ -424,10 +424,14 @@ pub(crate) enum Metric {
     OverCopyBytesBeforeClears,
     /// [`Metrics::renderings_not_begun`].
     RenderingsNotBegun,
+    /// [`Metrics::ycbcr_load_draws`].
+    YCbCrLoadDraws,
+    /// [`Metrics::ycbcr_store_draws`].
+    YCbCrStoreDraws,
 }
 
 /// The number of [`Metric`]s.
-const METRICS: usize = Metric::RenderingsNotBegun as usize + 1;
+const METRICS: usize = Metric::YCbCrStoreDraws as usize + 1;
 
 /// Every [`Metric`], in its order: each at its own index.
 const METRIC_ORDER: [Metric; METRICS] = [
@@ -535,6 +539,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::OverCopiesBeforeClears,
     Metric::OverCopyBytesBeforeClears,
     Metric::RenderingsNotBegun,
+    Metric::YCbCrLoadDraws,
+    Metric::YCbCrStoreDraws,
 ];
 
 // Each metric of the order is at its own index.
@@ -667,6 +673,10 @@ pub(crate) enum Gauge {
     PlaneStandIns,
     /// [`Gauges::plane_stand_in_bytes`].
     PlaneStandInBytes,
+    /// [`Gauges::ycbcr_float_images`].
+    YCbCrFloatImages,
+    /// [`Gauges::ycbcr_float_image_bytes`].
+    YCbCrFloatImageBytes,
     /// [`Gauges::textures_copied_over`].
     TexturesCopiedOver,
     /// [`Gauges::timestamp_pools`].
@@ -1125,6 +1135,8 @@ struct Atomics {
     over_copies_before_clears: AtomicU64,
     over_copy_bytes_before_clears: AtomicU64,
     renderings_not_begun: AtomicU64,
+    ycbcr_load_draws: AtomicU64,
+    ycbcr_store_draws: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
     parts: [[AtomicU64; 7]; PARTS],
@@ -1186,6 +1198,8 @@ struct Atomics {
     framebuffers: AtomicU64,
     plane_stand_ins: AtomicU64,
     plane_stand_in_bytes: AtomicU64,
+    ycbcr_float_images: AtomicU64,
+    ycbcr_float_image_bytes: AtomicU64,
     textures_copied_over: AtomicU64,
     timestamp_pools: AtomicU64,
     occlusion_pools: AtomicU64,
@@ -1394,6 +1408,8 @@ impl Counters {
             Metric::OverCopiesBeforeClears => &a.over_copies_before_clears,
             Metric::OverCopyBytesBeforeClears => &a.over_copy_bytes_before_clears,
             Metric::RenderingsNotBegun => &a.renderings_not_begun,
+            Metric::YCbCrLoadDraws => &a.ycbcr_load_draws,
+            Metric::YCbCrStoreDraws => &a.ycbcr_store_draws,
         }
     }
 
@@ -2291,6 +2307,8 @@ impl Counters {
             Gauge::Framebuffers => &a.framebuffers,
             Gauge::PlaneStandIns => &a.plane_stand_ins,
             Gauge::PlaneStandInBytes => &a.plane_stand_in_bytes,
+            Gauge::YCbCrFloatImages => &a.ycbcr_float_images,
+            Gauge::YCbCrFloatImageBytes => &a.ycbcr_float_image_bytes,
             Gauge::TexturesCopiedOver => &a.textures_copied_over,
             Gauge::TimestampPools => &a.timestamp_pools,
             Gauge::OcclusionPools => &a.occlusion_pools,
@@ -2739,6 +2757,8 @@ impl Counters {
             over_copies_before_clears: a.over_copies_before_clears.load(Relaxed),
             over_copy_bytes_before_clears: a.over_copy_bytes_before_clears.load(Relaxed),
             renderings_not_begun: a.renderings_not_begun.load(Relaxed),
+            ycbcr_load_draws: a.ycbcr_load_draws.load(Relaxed),
+            ycbcr_store_draws: a.ycbcr_store_draws.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
@@ -2830,6 +2850,8 @@ impl Counters {
             framebuffers: a.framebuffers.load(Relaxed),
             plane_stand_ins: a.plane_stand_ins.load(Relaxed),
             plane_stand_in_bytes: a.plane_stand_in_bytes.load(Relaxed),
+            ycbcr_float_images: a.ycbcr_float_images.load(Relaxed),
+            ycbcr_float_image_bytes: a.ycbcr_float_image_bytes.load(Relaxed),
             textures_copied_over: a.textures_copied_over.load(Relaxed),
             timestamp_pools: a.timestamp_pools.load(Relaxed),
             occlusion_pools: a.occlusion_pools.load(Relaxed),
@@ -4393,6 +4415,16 @@ pub struct Metrics {
     /// or store leaves them undefined. Its barriers, and the copies its attachments owe, are
     /// recorded as any other pass's. No Metal counterpart: a Metal render encoder is one pass.
     pub renderings_not_begun: u64,
+    /// The runtime's draws that load an `RGB8_444_2P` attachment's planes into its image of
+    /// floats ([`Gauges::ycbcr_float_images`]) before its pass renders: one for each such
+    /// attachment of a pass whose load action is `Load`, recorded as the pass begins. Metal
+    /// renders the planes' texels themselves.
+    pub ycbcr_load_draws: u64,
+    /// The runtime's draws that store an `RGB8_444_2P` attachment's image of floats into its
+    /// planes, each channel the device's conversion to its 8-bit code: one for each such
+    /// attachment of a pass whose store action is not `DontCare` and that began its rendering,
+    /// recorded as the pass ends. Metal stores the texels into the planes as its pass ends.
+    pub ycbcr_store_draws: u64,
     /// Takes from the pool on the consumer's threads, each whole: a block of
     /// [`Device::take_block`](crate::Device::take_block) and a texture block, carved from a free
     /// range or from an allocation the take made ([`take_makes`](Self::take_makes)); their bytes
@@ -4808,6 +4840,15 @@ pub struct Gauges {
     pub plane_stand_ins: u64,
     /// The bytes of the plane stand-ins' memory.
     pub plane_stand_in_bytes: u64,
+    /// Images of floats: one `RGBA32Float` image, 16 bytes a texel, for each texture of
+    /// `RGB8_444_2P` over a surface's two planes
+    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) a pass rendered, made at
+    /// the first such pass and freed with the texture: the pass renders it in the texture's place
+    /// ([`Metrics::ycbcr_load_draws`], [`Metrics::ycbcr_store_draws`]). Metal renders into the
+    /// planes and holds no such image.
+    pub ycbcr_float_images: u64,
+    /// The bytes of the images of floats' memory.
+    pub ycbcr_float_image_bytes: u64,
     /// Textures over a buffer the runtime holds in an image of their own, where the device's
     /// linear image does not take the texture or the buffer's bytes are imported
     /// ([`Buffer::new_texture`](crate::Buffer::new_texture)): the copies between them and their
