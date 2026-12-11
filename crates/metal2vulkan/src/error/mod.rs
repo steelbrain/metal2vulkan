@@ -472,8 +472,8 @@ impl Unsupported {
         }
     }
 
-    /// The arith family's refusal of an aggregate that holds a pointer, which the instruction
-    /// `cause` names supplies (`Feature::Lowering(LowerFamily::Arith)`, not implemented).
+    /// The arith family's refusal of the structure `cause` names
+    /// (`Feature::Lowering(LowerFamily::Arith)`, not implemented).
     pub(crate) fn arith(cause: ArithCause) -> Unsupported {
         Unsupported {
             cause: Some(Cause::Arith(cause)),
@@ -1130,8 +1130,8 @@ pub enum LowerFamily {
 pub enum Cause {
     /// The access family's refusal (`Feature::Lowering(LowerFamily::Access)`).
     Access(AccessCause),
-    /// The arith family's refusal of an aggregate that holds a pointer
-    /// (`Feature::Lowering(LowerFamily::Arith)`).
+    /// The arith family's refusal (`Feature::Lowering(LowerFamily::Arith)`): of an aggregate that
+    /// holds a pointer, or of a phi of one past the family's bounds on an aggregate.
     Arith(ArithCause),
     /// Tessellation's refusal (`Feature::Tessellation`, [`Needs::NotImplemented`]).
     Tessellation(TessellationCause),
@@ -1272,20 +1272,30 @@ pub enum IdentityCause {
     TextureState,
 }
 
-/// The instruction that supplies an aggregate holding a pointer that the arith family refuses
-/// (`Feature::Lowering(LowerFamily::Arith)`, [`Needs::NotImplemented`]). Such an aggregate is never
-/// a SPIR-V value: the arith family follows its members through `insertvalue` and `extractvalue`
-/// chains, constants and member-wise `phi`s alone, and refuses the instruction that makes one any
-/// other way, or a member read out of one, wherever it meets it first. Refusals that meet the same
-/// supplier name the same cause, wherever the translator meets it.
+/// The structure the arith family refuses an aggregate that holds a pointer for
+/// (`Feature::Lowering(LowerFamily::Arith)`, [`Needs::NotImplemented`]): the instruction that
+/// supplies it, a member it has no model for, or a phi of one past its bounds. Such an aggregate
+/// is never a SPIR-V value: the arith family follows its members through `insertvalue` and
+/// `extractvalue` chains, constants and member-wise `phi`s alone (a `phi` of such aggregates is
+/// one SPIR-V composite of its members), and refuses the instruction that makes one any other way,
+/// or a member read out of one, wherever it meets it first. Refusals that meet the same supplier
+/// name the same cause, wherever the translator meets it.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ArithCause {
+    /// A `phi` of aggregates that hold a pointer (a struct of a texture and floats, merged from
+    /// two branches) nested more than 8 levels deep, or of more than 256 scalar leaves (each
+    /// vector lane counted as one): past the bounds of the one composite that holds it.
+    AggregateSize,
     /// A load of an aggregate that holds a pointer (`load { ptr addrspace(1), float }`), or a
     /// member read out of one.
     PointerAggregateLoad,
     /// An aggregate that holds a pointer that an instruction other than a `select` or a load makes
-    /// (a `freeze`, a call's result), or a member read out of one.
+    /// (a `freeze`, a call's result), or a member read out of one; or a member of one the arith
+    /// family has no model for: a pointer constant other than null or undefined (a constant
+    /// global's address), a null pointer of no representation (a threadgroup or private one), a
+    /// member of an aggregate holding no pointer read past that aggregate's own value, or a member
+    /// read whole that insertions supply member by member.
     PointerAggregateOther,
     /// A member read out of a parameter that is an aggregate holding a pointer.
     PointerAggregateParameter,
@@ -1399,7 +1409,9 @@ pub enum AccessCause {
     PointerInteger,
     /// A `select` or phi of pointers whose sides the lowering cannot hold in one form: pointers
     /// into different memories or of different shapes, constant data beside a buffer, or a wide
-    /// (64-bit address) pointer beside a static one.
+    /// (64-bit address) pointer beside a static one; and the pointer member of a `phi` of
+    /// aggregates (a struct holding a pointer, merged from two branches) that such pointers reach,
+    /// or only null and undefined ones.
     PointerJoin,
     /// A pointer into a typed private or threadgroup object whose shape walk meets a cycle,
     /// passes its bound, or gathers more strides than it holds.

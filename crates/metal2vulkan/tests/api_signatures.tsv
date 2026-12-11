@@ -9763,6 +9763,7 @@ variant	metal2vulkan::error::ArgumentBufferCause::NoLayout	NoLayout
 variant	metal2vulkan::error::ArgumentBufferCause::NotArgumentBuffer	NotArgumentBuffer
 variant	metal2vulkan::error::ArgumentBufferCause::PointerRoots	PointerRoots
 variant	metal2vulkan::error::ArgumentBufferCause::StaticAndHeap	StaticAndHeap
+variant	metal2vulkan::error::ArithCause::AggregateSize	AggregateSize
 variant	metal2vulkan::error::ArithCause::PointerAggregateLoad	PointerAggregateLoad
 variant	metal2vulkan::error::ArithCause::PointerAggregateOther	PointerAggregateOther
 variant	metal2vulkan::error::ArithCause::PointerAggregateParameter	PointerAggregateParameter
