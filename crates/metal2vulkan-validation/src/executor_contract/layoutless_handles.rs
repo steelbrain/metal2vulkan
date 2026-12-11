@@ -39,9 +39,11 @@
 //! that owns no argument-buffer field. Handles are the `ptr addrspace(1)` and `ptr addrspace(2)`
 //! operands of the `air.*` texture and sampler operations (callees naming `texture` or
 //! `sampler`). The trace reads the module's text, as classification does, so classification and
-//! the checker decide from the same input; it errs toward raising, and stops at 4096 steps per
-//! question (`TRACE_STEPS`), after which the value may be anything. Each raise names its reason
-//! ([`Unplaced`]), which the focused audit counts.
+//! the checker decide from the same input. It takes an operand's value by its place in LLVM's
+//! grammar: the local name after the operand's type, outside any group, so a named type and a
+//! constant expression's contents (types and globals) are no local value. It errs toward raising,
+//! and stops at 4096 steps per question (`TRACE_STEPS`), after which the value may be anything.
+//! Each raise names its reason ([`Unplaced`]), which the focused audit counts.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -563,7 +565,7 @@ impl<'a> Text<'a> {
             if visited.len() >= TRACE_STEPS {
                 return false;
             }
-            let Some(name) = ssa_names(operand).last() else {
+            let Some(name) = operand_locals(operand).last() else {
                 continue;
             };
             if !visited.insert((func, name)) {
@@ -598,7 +600,8 @@ impl<'a> Text<'a> {
                 }
                 "getelementptr" => {
                     let operands = split_top_level(rest);
-                    if (operands.iter().skip(2)).any(|index| ssa_names(index).next().is_some()) {
+                    if (operands.iter().skip(2)).any(|index| operand_locals(index).next().is_some())
+                    {
                         return false;
                     }
                     match operands.get(1) {
@@ -701,7 +704,7 @@ impl<'a> Text<'a> {
                 out.insert(Source::Unknown);
                 break;
             }
-            let Some(name) = ssa_names(operand).last() else {
+            let Some(name) = operand_locals(operand).last() else {
                 out.insert(Source::Constant);
                 continue;
             };
@@ -805,8 +808,10 @@ impl<'a> Text<'a> {
                 _ => {
                     self.gave_up(GaveUp::Opcode(opcode));
                     out.insert(Source::Unknown);
-                    for value in ssa_names(rest) {
-                        pending.push((func, value));
+                    for part in split_top_level(rest) {
+                        for value in operand_locals(part) {
+                            pending.push((func, value));
+                        }
                     }
                 }
             }
@@ -888,6 +893,44 @@ fn phi_incoming(rest: &str) -> Vec<&str> {
         }
     }
     values
+}
+
+/// The local values (`%name`) an operand's text `operand` holds: its top-level tokens (split at
+/// spaces outside quotes and every parenthesized, bracketed, braced or angled group) that are
+/// local names, past the operand's type where it has one (its first token, where more follow).
+/// LLVM writes a typed operand as its type, then its attributes, then its value, and a constant
+/// expression as a keyword and a group that holds types and globals but never a local: so neither
+/// a named type (`%struct.S poison`) nor the type a constant expression indexes
+/// (`getelementptr inbounds (%struct.S, ptr addrspace(2) @g, i64 0, i32 1)`) is a local value.
+fn operand_locals(operand: &str) -> impl Iterator<Item = &str> {
+    let mut tokens = Vec::new();
+    let mut depth = 0usize;
+    let mut quoted = false;
+    let mut start = None;
+    for (at, ch) in operand.char_indices() {
+        match ch {
+            '"' => quoted = !quoted,
+            _ if quoted => {}
+            '(' | '[' | '{' | '<' => depth += 1,
+            ')' | ']' | '}' | '>' => depth = depth.saturating_sub(1),
+            _ if ch.is_whitespace() && depth == 0 => {
+                if let Some(from) = start.take() {
+                    tokens.push(&operand[from..at]);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        start.get_or_insert(at);
+    }
+    if let Some(from) = start {
+        tokens.push(&operand[from..]);
+    }
+    let past_type = usize::from(tokens.len() > 1);
+    tokens
+        .into_iter()
+        .skip(past_type)
+        .filter(|token| ssa_names(token).next() == Some(*token))
 }
 
 /// Whether `callee` is an `air.*` texture or sampler operation, whose handle operands the trace
@@ -1349,6 +1392,21 @@ mod tests {
         );
         assert_eq!(call("load i64, ptr %0"), None);
         assert_eq!(phi_incoming("ptr [ %a, %bb ], [ %b, %c ]"), ["%a", "%b"]);
+        let locals = |operand| operand_locals(operand).collect::<Vec<_>>();
+        assert_eq!(
+            locals("ptr addrspace(1) readonly captures(none) %7"),
+            ["%7"]
+        );
+        assert_eq!(locals("%a"), ["%a"]);
+        assert_eq!(locals("{ <4 x float>, i8 } %8"), ["%8"]);
+        assert_eq!(locals("%struct.S %pair"), ["%pair"]);
+        assert_eq!(locals("i64 %new seq_cst"), ["%new"]);
+        assert_eq!(locals("ptr %\"a b\""), ["%\"a b\""]);
+        assert!(locals("%struct.S poison").is_empty());
+        assert!(locals(
+            "ptr addrspace(2) getelementptr inbounds (%struct.S, ptr addrspace(2) @g, i64 0, i32 1)"
+        )
+        .is_empty());
         assert_eq!(global_name("@air.x(i32)"), Some(("air.x", "(i32)")));
         assert_eq!(
             parenthesized("(a, (b), \")\") rest"),
