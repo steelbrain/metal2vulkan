@@ -1815,6 +1815,22 @@
           "decision": "C3 answer gap: the device's count of a memory-writing fragment function's runs; open until an exact emulation exists (the user's decision of 2026-10-06)"
         }
       }
+    },
+    {
+      "case_id": "e416e70ea86213308f64a305af143298c913e5fac043ae48b6fac4f5ac30cf85",
+      "name": "memory-write-per-sample-2x",
+      "gap": "fragment_runs",
+      "review": {
+        "evidence": [
+          "the authored case's Metal row (apple-m3-max-macos27.0.1): word 0 is 0x8",
+          "RTX 3090 public batch, job m3-max-97495 at 9d92813f53 (round-3090): word 0 is 0x4"
+        ],
+        "note": "The 2x sibling of 7c0b2d63: a fragment function that writes memory counts its runs with an atomic at 2 samples in a 2x2 target: the M3 Max answers 0x8, once per covered sample, and the RTX 3090 0x4, once per pixel. Documented Metal names no run count for a memory-writing fragment: MSL's section 5.5 says a function \"may execute per-sample instead of per-pixel\" where it uses a sample-qualified input, [[sample_id]] or [[color(m)]], and this function declares one sample-qualified varying it never reads. The device runs it as it runs it (PrecisionNote::DeviceFragmentRuns, the on-subject note, which stays a note with no bound), so the count is the device's own answer; held open under this gap as ruled on 2026-12-10. Open until an exact emulation exists (the user's decision of 2026-10-06): the mismatch stays counted, its reason naming the gap.",
+        "sign_off": {
+          "state": "awaiting_user",
+          "decision": "C3 answer gap: the device's count of a memory-writing fragment function's runs; open until an exact emulation exists (the user's decision of 2026-10-06)"
+        }
+      }
     }
   ]
 }
