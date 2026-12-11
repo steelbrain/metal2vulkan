@@ -558,3 +558,86 @@ fn an_entrys_float_reductions_are_its_simdgroup_float_sums_and_products() {
     );
     assert!(reductions(&ops, "quad_ops_k").is_empty());
 }
+
+/// A plain buffer (a buffer argument whose metadata states no layout) holds the handles its own
+/// loads read: the texture at offset 0 is sampled and read, the sampler at offset 8 samples it,
+/// and a texture is written only where an operation on it states a written access. An argument
+/// buffer whose layout binds its slot leaves no plain buffer there, so its members keep their
+/// declared answers.
+#[test]
+fn plain_buffers_hold_the_handles_their_loads_read() {
+    let ll = fixture("engine/ubh_untyped_buffer_handles.ll");
+    let sampled = of_text(&ll, "ubh_sampled", &BTreeMap::new()).unwrap();
+    assert_eq!(sampled.plain_buffer_at(0).unwrap().binding.param, 0);
+    assert!(sampled.loaded_uses(0, 0).next().is_some());
+    assert!(sampled.loaded_uses(0, 16).next().is_some());
+    assert!(sampled.loaded_sampler(0, 8));
+    assert!(!sampled.loaded_sampler(0, 0));
+    assert!(!sampled.loaded_texture_written(0, 0));
+
+    let storage = of_text(&ll, "ubh_storage", &BTreeMap::new()).unwrap();
+    assert!(storage.loaded_texture_written(0, 0));
+    assert!(storage.loaded_texture_written(0, 8));
+    assert!(!storage.loaded_sampler(0, 0));
+
+    let typed = of_text(
+        &fixture("engine/tail_argument_cube_gradient.ll"),
+        "argument_sampler_cube_gradient",
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert!(typed.plain_buffer_at(0).is_none());
+    assert!(typed.member_at(0, 0).is_some());
+}
+
+/// The handles a linked function reads out of a plain buffer the entry passes it count as the
+/// entry's: a visible-function reference reaches the function of its symbol, an indirect call
+/// each table entry. The entry's own scan reads no handle in either.
+#[test]
+fn a_linked_function_s_handles_reach_the_plain_buffer_its_call_passes() {
+    let ll = fixture("engine/ubh_untyped_buffer_handles.ll");
+    let bitcode = assemble(&fixture("linked/ubh_visible_handles.ll")).unwrap();
+    let decoded = DecodedModule::from_bitcode("linked", &bitcode)
+        .map_err(|error| error.to_string())
+        .unwrap();
+    let module = decoded.module();
+    let id = |name: &str| {
+        module
+            .parts()
+            .funcs
+            .iter()
+            .find_map(|(id, function)| {
+                (module.symbols().as_str(function.name) == Some(name)).then_some(id)
+            })
+            .unwrap()
+    };
+    let functions = [
+        LinkedFunction {
+            module,
+            func: id("ubh_shade"),
+            symbol: "ubh_shade",
+            referenced: true,
+            table_entry: true,
+        },
+        LinkedFunction {
+            module,
+            func: id("ubh_store"),
+            symbol: "ubh_store",
+            referenced: true,
+            table_entry: false,
+        },
+    ];
+    for (entry, sampled, written) in [
+        ("ubh_visible_sampled", true, false),
+        ("ubh_visible_storage", false, true),
+        ("ubh_table_sampled", true, false),
+    ] {
+        let mut interface = of_text(&ll, entry, &BTreeMap::new()).unwrap();
+        assert!(interface.loaded_uses(0, 0).next().is_none(), "{entry}");
+        interface.record_linked(&functions).unwrap();
+        assert!(interface.loaded_uses(0, 0).next().is_some(), "{entry}");
+        assert_eq!(interface.loaded_sampler(0, 8), sampled, "{entry}");
+        assert_eq!(interface.loaded_texture_written(0, 0), written, "{entry}");
+        assert_eq!(interface.loaded_texture_written(0, 8), written, "{entry}");
+    }
+}

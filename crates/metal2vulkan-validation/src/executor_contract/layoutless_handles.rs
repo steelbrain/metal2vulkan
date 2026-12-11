@@ -517,13 +517,13 @@ fn call(text: &str) -> Option<(Callee<'_>, Vec<&str>)> {
     if !matches!(opcode, "call" | "tail" | "musttail" | "notail") {
         return None;
     }
-    let operands = |args: &'_ str| -> Vec<&'_ str> {
+    fn operands(args: &str) -> Vec<&str> {
         if args.trim().is_empty() {
             Vec::new()
         } else {
             split_top_level(args)
         }
-    };
+    }
     let mut from = 0;
     while let Some(at) = text[from..].find('@') {
         let at = from + at;

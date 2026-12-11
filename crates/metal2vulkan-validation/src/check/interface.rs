@@ -33,10 +33,8 @@
 //!
 //! Origins are followed through casts, GEPs, `select`, `phi`, and calls to defined functions,
 //! and one level of memory: a pointer or handle loaded from a parameter's memory at a known byte
-//! offset is that parameter's member or table element there, and so is a 64-bit word loaded
-//! there (a handle's resource ID or a buffer's address, which an `inttoptr` makes a handle or a
-//! pointer again). A pointer loaded from any other memory has no origin, and a write through it is
-//! not attributed. The handles a linked function reads ([`AirInterface::record_linked`]: a
+//! offset is that parameter's member or table element there. A pointer loaded from any other
+//! memory has no origin, and a write through it is not attributed. The handles a linked function reads ([`AirInterface::record_linked`]: a
 //! visible-function reference's or a function table's entry, in its own module) are followed from
 //! what the entry's call passes it, by the same rules.
 
@@ -492,13 +490,40 @@ impl AirInterface {
     }
 
     /// Follow the entry's calls of linked functions into `functions` (each defined in its own
-    /// module), recording the texture and sampler operations each reaches through what the call
-    /// passes it: a visible-function reference reaches the referenced functions of its symbol, an
-    /// indirect call every table entry. Only handle facts are recorded: what a linked function
-    /// writes is already every pointer the call passes (`Uses::record`).
+    /// module), recording the texture and sampler operations each reaches through the plain
+    /// buffers (buffer arguments that bind no argument buffer) the call passes it: a
+    /// visible-function reference reaches the referenced functions of its symbol, an indirect call
+    /// every table entry. Only the handles a plain buffer holds are followed, so every other fact
+    /// the entry's own scan made stands as it was; a call that passes no plain buffer is not
+    /// followed. Only handle facts are recorded: what a linked function writes is already every
+    /// pointer the call passes (`Uses::record`).
     pub fn record_linked(&mut self, functions: &[LinkedFunction<'_>]) -> Result<(), String> {
+        let plain = self
+            .params
+            .iter()
+            .filter(|param| matches!(param.binding.role, ParamRole::Buffer(_)) && !param.table)
+            .map(|param| param.binding.param)
+            .collect::<BTreeSet<_>>();
         let mut found = Vec::new();
         for call in &self.linked_calls {
+            let seeds = call
+                .args
+                .iter()
+                .map(|origins| {
+                    origins
+                        .iter()
+                        .filter(|origin| match origin.root {
+                            Root::Param(param) | Root::Loaded { param, .. } => {
+                                plain.contains(&param)
+                            }
+                        })
+                        .copied()
+                        .collect::<BTreeSet<_>>()
+                })
+                .collect::<Vec<_>>();
+            if seeds.iter().all(BTreeSet::is_empty) {
+                continue;
+            }
             let targets = functions.iter().filter(|function| match &call.target {
                 LinkedTarget::Symbol(symbol) => {
                     function.referenced && function.symbol.as_bytes() == &symbol[..]
@@ -506,7 +531,7 @@ impl AirInterface {
                 LinkedTarget::Indirect => function.table_entry,
             });
             for target in targets {
-                found.push(Uses::scan_seeded(target.module, target.func, &call.args)?.handles());
+                found.push(Uses::scan_seeded(target.module, target.func, &seeds)?.handles());
             }
         }
         for handles in found {
@@ -1597,10 +1622,7 @@ impl<'m> Uses<'m> {
                                 .collect()
                         }
                         InstKind::Load { ptr, .. }
-                            if matches!(
-                                module.types().get(inst.ty),
-                                Some(Type::Ptr { .. } | Type::Int(64))
-                            ) =>
+                            if matches!(module.types().get(inst.ty), Some(Type::Ptr { .. })) =>
                         {
                             self.get(func, *ptr)
                                 .into_iter()
@@ -2024,7 +2046,10 @@ impl AirInterface {
             function_constants: BTreeMap::new(),
             unresolved: Vec::new(),
             texture_uses: BTreeMap::new(),
+            texture_accesses: BTreeMap::new(),
+            sampler_uses: BTreeSet::new(),
             atomic_textures: BTreeSet::new(),
+            linked_calls: Vec::new(),
             written: BTreeSet::new(),
             atomics: BTreeSet::new(),
             read: BTreeSet::new(),
