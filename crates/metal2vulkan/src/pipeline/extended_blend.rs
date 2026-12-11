@@ -39,7 +39,9 @@
 //! alpha, the function writing the source's alpha in every lane, so Vulkan's color factors read
 //! Metal's alpha factors (the destination alpha as `DST_COLOR`, the blend color's alpha as
 //! `CONSTANT_ALPHA`). It is a blend of 8-bit UNORM codes, as any `RGBA8Unorm` attachment's, so it
-//! carries no note of its own.
+//! carries no note of its own. A source factor of destination color added to a zero destination
+//! term is covered here too ([`plane_multiply`]). The mask may leave `[0, 1]`, so this blend
+//! carries `PrecisionNote::ExtendedRangeBlendWindow`.
 //!
 //! Metal's blend (measured on an Apple M3 Max under macOS 27.0.1) clamps its source and
 //! destination, each color channel to the values of codes 0 and 1022 and alpha to `[0, 1]`, blends
@@ -75,7 +77,7 @@ use crate::vk;
 /// takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ExtendedBlend {
-    /// The blend state: a source factor of one, the destination factors Metal's.
+    /// The blend state for the encoded color output.
     pub(crate) state: BlendState,
     /// The second output the function writes for the blend, per channel of the image, where its
     /// factors read one that is not Metal's own (`LoweringInputs::rotated_factors`).
@@ -245,7 +247,17 @@ fn reads(pf: PixelFormat, b: &ExtendedUnormBlend) -> Option<([Read; 2], [vk::Ble
 /// Whether link blends an attachment of `pf` under Metal's blend `b` (the module docs): its
 /// factors and operations are covered. A blend a device lacks the features for is not told apart.
 pub(crate) fn covered(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool {
-    reads(pf, b).is_some()
+    plane_multiply(pf, b) || reads(pf, b).is_some()
+}
+
+/// For a mask `s` in `[0, 1]` and a normalized destination code `d` the product encodes as
+/// `(1 - s) * (384 / 1023) + s * d`. The color output writes `1 - s` in RGB and XR black in
+/// its spare alpha lane. Metal's alpha equation runs independently on the alpha plane.
+pub(crate) fn plane_multiply(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool {
+    pf == PixelFormat::RGB10A82PXR10
+        && b.rgb_operation == BlendOperation::Add
+        && b.source_rgb == BlendFactor::DestinationColor
+        && b.destination_rgb == BlendFactor::Zero
 }
 
 /// The value of `X`, the source term the function writes ([`window_holds`]), of Metal's source
@@ -282,6 +294,10 @@ fn term(
 /// reading of each destination factor is Metal's. The term is at most quadratic in the source's
 /// channel and affine in its alpha, so these points bound it.
 pub(crate) fn window_holds(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool {
+    // The mask's complement leaves the UNORM range for a source below zero or above one.
+    if plane_multiply(pf, b) {
+        return false;
+    }
     let m = match four(pf) {
         true => 65535.0 / 64.0,
         false => 1023.0,
@@ -355,6 +371,19 @@ pub(crate) fn extended_blend(
         return Err(refused());
     }
     let b = ExtendedUnormBlend::of(a);
+    if plane_multiply(pf, &b) {
+        return Ok(Some(ExtendedBlend {
+            state: BlendState {
+                src_color: V::SRC_ALPHA,
+                dst_color: V::ONE_MINUS_SRC_COLOR,
+                color_op: vk::BlendOp::ADD,
+                src_alpha: V::ZERO,
+                dst_alpha: V::ZERO,
+                alpha_op: vk::BlendOp::ADD,
+            },
+            lanes: None,
+        }));
+    }
     let (reads, [rgb_op, alpha_op]) = reads(pf, &b).ok_or_else(refused)?;
     let synthesized = reads.iter().any(|r| matches!(r, Read::Synthesized(..)));
     let factor = |r: Read| match r {

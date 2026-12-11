@@ -2,7 +2,7 @@
 //! 8 targets of the format at colour attachments 0 and 2 of one pass, beside an `RGBA32Float`
 //! attachment 1, drawn by `color_groups`' `cg_five` (colours 0 to 4 from the interpolated varying
 //! `tint`; colours 3 and 4 stored nowhere, where the targets' alpha planes render), both under
-//! premultiplied source-over (one and one minus the source alpha, added):
+//! premultiplied source-over or multiply (destination colour and zero, added):
 //!
 //! - a pass that clears them stores Metal's clear: each colour word the clear's codes through
 //!   `half`, its two top bits zeros, and each alpha plane the alpha's byte;
@@ -198,6 +198,34 @@ mod on_device {
 
     #[test]
     fn every_device_renders_two_plane_targets_at_colours_0_and_2_under_source_over() {
+        render_targets(
+            Label::TwoPlaneTargets,
+            BlendFactor::One,
+            BlendFactor::OneMinusSourceAlpha,
+            over,
+        );
+    }
+
+    #[test]
+    fn every_device_multiplies_two_plane_targets() {
+        render_targets(
+            Label::TwoPlaneMultiply,
+            BlendFactor::DestinationColor,
+            BlendFactor::Zero,
+            |s, (d, da)| {
+                let rgb = d.map(|v| (v as f32 - 384.0) / 510.0);
+                let [r, g, b, a] = s.map(through_half);
+                codes([r * rgb[0], g * rgb[1], b * rgb[2], a * da as f32 / 255.0])
+            },
+        );
+    }
+
+    fn render_targets(
+        label: Label,
+        src: BlendFactor,
+        dst: BlendFactor,
+        blend: impl Fn([f32; 4], ([u32; 3], u32)) -> ([u32; 3], u32),
+    ) {
         let Some(groups) = library(&engine_dir().join("color_groups.ll")) else {
             return;
         };
@@ -209,23 +237,23 @@ mod on_device {
                 groups.function(name).expect("the function"),
             ))
         };
-        let over_attachment = || {
+        let attachment = || {
             let mut a = ColorAttachmentDescriptor::new(TWO);
             a.blending_enabled = true;
-            a.source_rgb_blend_factor = BlendFactor::One;
-            a.source_alpha_blend_factor = BlendFactor::One;
-            a.destination_rgb_blend_factor = BlendFactor::OneMinusSourceAlpha;
-            a.destination_alpha_blend_factor = BlendFactor::OneMinusSourceAlpha;
+            a.source_rgb_blend_factor = src;
+            a.source_alpha_blend_factor = src;
+            a.destination_rgb_blend_factor = dst;
+            a.destination_alpha_blend_factor = dst;
             a
         };
         let mut d = RenderPipelineDescriptor::new(function("cg_cover"));
         d.fragment = Some(function("cg_five"));
-        d.color_attachments[0] = Some(over_attachment());
+        d.color_attachments[0] = Some(attachment());
         d.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
-        d.color_attachments[2] = Some(over_attachment());
+        d.color_attachments[2] = Some(attachment());
         // The clear's codes: each value through `half`.
         let cleared = codes(CLEAR.map(|v| through_half(v as f32)));
-        each_device(Label::TwoPlaneTargets, |name, _, device| {
+        each_device(label, |name, _, device| {
             let state = state(name, &device, &d);
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 4))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -321,7 +349,7 @@ mod on_device {
                     let (color, top) = word(&words, i);
                     assert_eq!(top, 0, "{name}: target {at} texel {i}: the draw's top bits");
                     let got = (color, u32::from(plane[i]));
-                    let want = over(s, cleared);
+                    let want = blend(s, cleared);
                     assert!(
                         near(got, want),
                         "{name}: target {at} texel {i}: {got:?}, Metal's {want:?}, of {s:?}"
@@ -329,7 +357,7 @@ mod on_device {
                 }
             }
             drop((state, command_buffer, queue));
-            println!("{name}: two-plane targets at colours 0 and 2 blended under source-over");
+            println!("{name}: two-plane targets at colours 0 and 2 blended with {src:?}, {dst:?}");
         });
     }
 

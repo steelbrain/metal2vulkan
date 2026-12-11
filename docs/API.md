@@ -1154,9 +1154,13 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   attachment 0) and blends the two top bits to zeros, with the notes above; the alpha plane blends
   Metal's alpha equation natively in red, a factor of the source's or the destination's colour
   reading its alpha and the blend colour's its alpha (`CONSTANT_ALPHA`), its byte rounded at every
-  draw (`PrecisionNote::ExtendedRangeBlend`). Refused at the attachment: a blend whose color terms
-  read the destination alpha (a factor of it, or the saturated source alpha), the source's colour
-  as a destination factor, the destination or blend colour, a second output, or a reverse
+  draw (`PrecisionNote::ExtendedRangeBlend`). For RGB factors `DestinationColor` and `Zero` with
+  `Add`, the color output carries the complement of the source mask and the code for XR black in
+  its alpha lane. This multiplies the destination by the mask, leaving the alpha plane's equation
+  independent. Vulkan clamps each mask channel to `[0, 1]` (`PrecisionNote::ExtendedRangeBlendWindow`).
+  Refused at the attachment: a blend whose color terms read the destination alpha (a factor of it,
+  or the saturated source alpha), the source's colour as a destination factor, the destination
+  colour outside that product, the blend colour, a second output, or a reverse
   subtraction (`Unsupported{Format}` naming `FormatCause::TwoPlaneBlend`); a pipeline of more than
   one raster sample (`FormatCause::TwoPlaneSamples`); and a plane past the device's
   `maxColorAttachments` (`Unsupported{InterfaceComponents}` naming the limit). A write the

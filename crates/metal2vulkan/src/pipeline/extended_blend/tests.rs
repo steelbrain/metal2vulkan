@@ -55,6 +55,13 @@ fn dense_holds(pf: PixelFormat, b: &ExtendedUnormBlend) -> Option<bool> {
                     false => low + (high - low) * f64::from(i) / 200.0,
                 };
                 let x = match op {
+                    BlendOperation::Add
+                        if pf == PixelFormat::RGB10A82PXR10
+                            && src == BlendFactor::DestinationColor
+                            && dst == BlendFactor::Zero =>
+                    {
+                        1.0 - s
+                    }
                     BlendOperation::Min | BlendOperation::Max => (s * 510.0 + 384.0) / m,
                     _ => {
                         let fs = metal_factor(pf, src, alpha, s, a)?;
@@ -282,7 +289,14 @@ fn two_plane_blends_split_between_the_planes() {
             "saturated",
             two_plane(F::SourceAlphaSaturated, F::One, O::Add),
         ),
-        ("multiply", two_plane(F::DestinationColor, F::Zero, O::Add)),
+        (
+            "multiply-add",
+            two_plane(F::DestinationColor, F::One, O::Add),
+        ),
+        (
+            "multiply-subtract",
+            two_plane(F::DestinationColor, F::Zero, O::Subtract),
+        ),
         ("constant", two_plane(F::BlendColor, F::One, O::Add)),
         ("second", two_plane(F::One, F::OneMinusSource1Alpha, O::Add)),
         ("reverse", two_plane(F::One, F::One, O::ReverseSubtract)),
@@ -290,6 +304,24 @@ fn two_plane_blends_split_between_the_planes() {
         let e = extended_blend(&c, &p).expect_err(name);
         assert!(two_plane_refusal(&e), "{name}: {e}");
     }
+    // The mask uses the color output's alpha lane independently of the alpha equation.
+    let mut mask = two_plane(F::DestinationColor, F::Zero, O::Add);
+    mask.source_alpha_blend_factor = F::Zero;
+    mask.destination_alpha_blend_factor = F::One;
+    let b = extended_blend(&mask, &p).expect("multiply").expect("blend");
+    assert_eq!(
+        (
+            b.state.src_color,
+            b.state.dst_color,
+            b.state.src_alpha,
+            b.state.dst_alpha
+        ),
+        (V::SRC_ALPHA, V::ONE_MINUS_SRC_COLOR, V::ZERO, V::ZERO)
+    );
+    assert_eq!(b.state.color_op, vk::BlendOp::ADD);
+    assert_eq!(b.lanes, None);
+    let alpha = plane_blend(&mask, &p).expect("keep alpha").expect("blend");
+    assert_eq!((alpha.src_color, alpha.dst_color), (V::ZERO, V::ONE));
     // The alpha plane.
     for (name, c, want) in [
         (

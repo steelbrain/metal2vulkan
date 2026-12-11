@@ -736,7 +736,9 @@ fn unmodelled_extended_range_targets_are_refused() {
 /// order past the last attachment (`metal::format::second_plane_attachments`), and writes an
 /// output at each; link gives the planes `R8_UNORM` states there whose red the mask's alpha bit
 /// keeps, attachment 0's blended by Metal's alpha equation under premultiplied source-over and
-/// attachment 2's unblended, and both modules pass L3. Refused, typed: more than one raster sample
+/// attachment 2's unblended, and both modules pass L3. A multiply at attachment 2 uses the spare
+/// lane for XR black, blends its alpha plane natively and reports the mask's precision window.
+/// Refused, typed: more than one raster sample
 /// (`FormatCause::TwoPlaneSamples`, at link), a plane past the device's `maxColorAttachments` (an
 /// `RGB10A8_2P_XR10` attachment at the last index, at link), and a blend reading the destination
 /// alpha (destination-over, `FormatCause::TwoPlaneBlend`, in the lowering).
@@ -745,6 +747,7 @@ fn two_plane_targets_render_their_alpha_planes_past_the_last_attachment() {
     use crate::device::requirements::VkLimit;
     use crate::error::Capability;
     use crate::metal::BlendFactor as F;
+    use crate::pipeline::artifact::PrecisionNote;
     use crate::pipeline::lower_inputs::{ExtendedUnormBlend, ExtendedUnormColor};
     use vk::BlendFactor as V;
     use vk::ColorComponentFlags as C;
@@ -848,6 +851,35 @@ fn two_plane_targets_render_their_alpha_planes_past_the_last_attachment() {
             check_words_valid(&w, &s.requirements, &p)
                 .unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         }
+        // A mask multiplies the two-plane destination. The spare alpha lane carries XR black.
+        let mut mask = r.clone();
+        mask.color_attachments[0] = Some(ColorAttachmentDescriptor::new(two));
+        mask.color_attachments[2] = Some(blended([F::DestinationColor, F::Zero]));
+        let m = compile_with(&groups, "cg_five", &p, &inputs(&mask, &p))
+            .unwrap_or_else(|e| panic!("{stem}: mask: {e}"));
+        for note in [
+            PrecisionNote::ExtendedRangeBlend,
+            PrecisionNote::ExtendedRangeBlendWindow,
+        ] {
+            assert!(m.precision.contains(&note), "{stem}: {note:?}");
+        }
+        let masked = link(&[&v, &m], &render(&mask), &p)
+            .unwrap_or_else(|e| panic!("{stem}: mask link: {e}"));
+        let targets = &masked
+            .graphics
+            .as_ref()
+            .expect("graphics")
+            .color_attachments;
+        for (at, factors) in [
+            (2, (V::SRC_ALPHA, V::ONE_MINUS_SRC_COLOR)),
+            (4, (V::DST_COLOR, V::ZERO)),
+        ] {
+            let blend = targets[at].expect("attachment").blend.expect("blend");
+            assert_eq!((blend.src_color, blend.dst_color), factors, "{stem}: {at}");
+        }
+        let w = relocate(&m, &masked.table).expect("relocate");
+        check_words_valid(&w, &m.requirements, &p)
+            .unwrap_or_else(|e| panic!("{stem}: mask L3: {e}"));
         // More than one raster sample: the alpha plane is an image of one sample.
         let mut multisampled = r.clone();
         multisampled.raster_sample_count = 4;
