@@ -335,11 +335,9 @@ impl BlitCommandEncoder {
         if host {
             building.wrote_host();
         }
-        if let Some(held) = building.coherence() {
-            held.wrote(match into_image {
-                true => texture.shared_range(held.atom),
-                false => buffer.shared_range(held.atom),
-            });
+        match into_image {
+            true => building.wrote_shared_texture(texture),
+            false => building.wrote_shared_buffer(buffer),
         }
         let earlier = [memory_barrier(Reach::Commands)];
         let device = &core.device;

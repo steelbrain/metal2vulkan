@@ -12,8 +12,10 @@
 //! ranges commands reach, as below.
 //!
 //! - **Before each submission**, the Shared memory its command buffers reach is flushed: each
-//!   buffer, texture over a buffer and heap a command buffer with a segment in it keeps, as its
-//!   commit found them ([`Ranges::of`]), so the host's writes up to that submission reach the GPU,
+//!   buffer, texture over a buffer, texture placed directly in a Shared heap block, heap, and
+//!   read-only declared block (`CommandBuffer::declare_read_block`) a command buffer with a
+//!   segment in it keeps, as its commit found them ([`Ranges::of`]), so the host's writes up to
+//!   that submission reach the GPU,
 //!   those made after a commit and before the host value its segment waits for among them; and
 //!   the ranges each Managed copy-in it carries reads (`crate::capture`). A Managed buffer with a
 //!   device copy counts for none of its bytes: its commands reach the copy, and the block of its
@@ -30,13 +32,14 @@
 //!   `get_bytes` reads them; and the zero source is flushed once, at its make.
 //!
 //! What a command buffer may write ([`Writes`]): each Shared buffer a command writes, or a texture
-//! over one, as the command names it (a blit's destination, a binding its function's interface
-//! writes, a `use_resource` with a write, a render pass's attachment, a visibility result buffer,
-//! a synchronize's target); each heap's block it uses; and each texture over a Shared buffer in an
-//! image of its own, whose bytes the runtime's copies write back. A texture over a Shared buffer
-//! counts as the whole buffer it lies over (`TextureObject::shared_range`), not only its own bytes
-//! in it. A range a command reaches only through an address, with no binding or declaration naming
-//! it, is neither flushed nor invalidated.
+//! over one (or directly in a Shared heap block), as the command names it (a blit's destination,
+//! a binding its function's interface writes, a `use_resource` with a write, a render pass's
+//! attachment, a visibility result buffer, a synchronize's target); each heap's block it uses;
+//! and, where a command writes unbound resources, each kept texture over a Shared buffer in an
+//! image of its own. A texture over a Shared buffer counts as the whole buffer it lies over
+//! (`TextureObject::shared_range`), not only its own bytes in it. A range a command reaches only
+//! through an address, with no binding or declaration naming it, is neither flushed nor
+//! invalidated.
 //!
 //! Ranges are of the pool's Shared allocations and the runtime's own, which it maps whole,
 //! widened to whole multiples of the device's `nonCoherentAtomSize`: within a block, since a block
@@ -189,14 +192,17 @@ pub(crate) struct Ranges {
 }
 
 impl Ranges {
-    /// Of a recording: each buffer and texture over a buffer it keeps (`kept`), each block it keeps
-    /// (`blocks`: of a heap it uses where Shared), and what its commands may write (`writes`);
-    /// every heap's block and every texture whose image the runtime's copies write back to its
-    /// Shared buffer count as written. `None` where it reaches no Shared memory.
+    /// Of a recording: each buffer and texture over a buffer it keeps (`kept`), each heap block
+    /// it keeps (`blocks`: written where Shared), each read-only declared block (`read_blocks`:
+    /// reached without being marked written), and what its commands may write (`writes`). Only
+    /// when `writes_unbound` is true do copied-over Shared textures count as unconditionally
+    /// written; otherwise explicit write sites mark them. `None` where it reaches no Shared memory.
     pub(crate) fn of(
         kept: &crate::kept::ByKind,
         blocks: &[Arc<crate::memory::Block>],
+        read_blocks: &[Arc<crate::memory::Block>],
         writes: &Writes,
+        writes_unbound: bool,
         atom: u64,
     ) -> Option<Ranges> {
         use crate::buffer::BufferObject;
@@ -208,9 +214,12 @@ impl Ranges {
         let mut reached: Vec<Range> = (kept.buffers.iter())
             .filter_map(|buffer| buffer.shared_range(atom))
             .collect();
+        let read_heaps = (read_blocks.iter())
+            .filter_map(|block| Range::of_block(&block.memory, 0, block.memory.len, atom));
+        reached.extend(read_heaps);
         for texture in kept.textures.iter() {
             let range = texture.shared_range(atom);
-            if texture.copied_shared() {
+            if writes_unbound && texture.copied_shared() {
                 written.extend(range);
             }
             reached.extend(range);

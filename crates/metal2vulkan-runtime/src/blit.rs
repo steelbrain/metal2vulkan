@@ -282,9 +282,7 @@ impl BlitCommandEncoder {
         if destination.host_reads() {
             building.wrote_host();
         }
-        if let Some(held) = building.coherence() {
-            held.wrote(destination.shared_range(held.atom));
-        }
+        building.wrote_shared_texture(destination);
         building.overs_after(overs, false);
         let (read, write) = match copy.shared {
             false => (
@@ -683,9 +681,7 @@ impl BlitCommandEncoder {
         if destination.is_shared() {
             building.wrote_host();
         }
-        if let Some(held) = building.coherence() {
-            held.wrote(destination.shared_range(held.atom));
-        }
+        building.wrote_shared_buffer(destination);
         let earlier = [memory_barrier(Reach::Commands)];
         let between = [between()];
         let written = [written()];
@@ -880,11 +876,9 @@ impl BlitCommandEncoder {
         if host {
             building.wrote_host();
         }
-        if let Some(held) = building.coherence() {
-            held.wrote(match into_image {
-                true => texture.shared_range(held.atom),
-                false => buffer.shared_range(held.atom),
-            });
+        match into_image {
+            true => building.wrote_shared_texture(texture),
+            false => building.wrote_shared_buffer(buffer),
         }
         let (layout, access) = match into_image {
             true => (
@@ -1009,9 +1003,7 @@ impl BlitCommandEncoder {
         if buffer.is_shared() {
             building.wrote_host();
         }
-        if let Some(held) = building.coherence() {
-            held.wrote(buffer.shared_range(held.atom));
-        }
+        building.wrote_shared_buffer(buffer);
         let earlier = [memory_barrier(Reach::Commands)];
         let written = [written()];
         let device = &core.device;
@@ -1179,9 +1171,7 @@ impl BlitCommandEncoder {
         if texture.host_reads() {
             building.wrote_host();
         }
-        if let Some(held) = building.coherence() {
-            held.wrote(texture.shared_range(held.atom));
-        }
+        building.wrote_shared_texture(texture);
         building.overs_after(overs, false);
         use vk::AccessFlags2 as A;
         use vk::PipelineStageFlags2 as S;
@@ -1418,6 +1408,7 @@ impl BlitCommandEncoder {
             // Marked after `ordered_command`, as a copy into a Shared buffer is. The copy writes
             // the block of its bytes, which the host reads (`crate::coherence`).
             building.wrote_host();
+            building.note_wrote_shared(Some(block.memory.id));
             if let Some(held) = building.coherence() {
                 held.wrote(crate::coherence::Range::of_block(
                     &block.memory,

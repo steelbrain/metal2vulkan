@@ -108,7 +108,6 @@
 
 use crate::alias;
 use crate::buffer::{Buffer, BufferInner, BufferObject};
-use crate::coherence::Range;
 use crate::command::{Building, CommandBuffer, Unbound};
 use crate::counters::{Gauge, Metric};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
@@ -512,27 +511,13 @@ impl Facts {
                 access.writes() && tables[table].buffer(slot).is_some_and(|b| b.is_shared())
             })
             || (draws.textures.iter()).any(|&(table, slot, access)| {
-                access.writes() && tables[table].texture(slot).is_some_and(|t| t.host_reads())
+                access.writes()
+                    && tables[table]
+                        .texture(slot)
+                        .is_some_and(|t| t.shared_block().is_some())
             });
         Ok(())
     }
-}
-
-/// The Shared memory a draw of `draws` writes through its bound slots, `tables`: each buffer slot
-/// a function writes bound to a Shared buffer, and each texture slot one writes bound to a
-/// texture over one (`crate::coherence`).
-fn shared_writes<'a>(
-    draws: &'a Draws,
-    tables: &'a [Tables; TABLES],
-    atom: u64,
-) -> impl Iterator<Item = Range> + 'a {
-    let buffers = (draws.buffers.iter())
-        .filter(|(_, _, access)| access.writes())
-        .filter_map(move |&(table, slot, _)| tables[table].buffer(slot)?.shared_range(atom));
-    let textures = (draws.textures.iter())
-        .filter(|(_, _, access)| access.writes())
-        .filter_map(move |&(table, slot, _)| tables[table].texture(slot)?.shared_range(atom));
-    buffers.chain(textures)
 }
 
 /// What a draw reads of its pass's attachments through textures
@@ -1362,13 +1347,11 @@ fn begin(
         building.wrote_host();
     }
     // Every attachment over a Shared buffer is the pass's to write (`crate::coherence`).
-    if let Some(held) = building.coherence() {
-        for texture in (pass.targets().map(|t| &t.texture))
-            .chain(resolves().map(|r| &r.texture))
-            .chain(ycbcr_chromas())
-        {
-            held.wrote(texture.shared_range(held.atom));
-        }
+    for texture in (pass.targets().map(|t| &t.texture))
+        .chain(resolves().map(|r| &r.texture))
+        .chain(ycbcr_chromas())
+    {
+        building.wrote_shared_texture(texture);
     }
     building.overs_after(overs_after_direct(), false);
     building.count(Metric::Passes);
@@ -2780,9 +2763,7 @@ impl RenderCommandEncoder {
         if buffer.is_shared() {
             building.wrote_host();
         }
-        if let Some(held) = building.coherence() {
-            held.wrote(buffer.shared_range(held.atom));
-        }
+        building.wrote_shared_buffer(&**buffer);
     }
 
     /// A command that would end the rendering while a visibility result's query counts the
@@ -3393,13 +3374,11 @@ impl RenderCommandEncoder {
         };
         // What it writes of Shared memory is settled before the host sees its progress, where
         // the Shared type is not host-coherent (`crate::coherence`).
-        if let Some(held) = self.building().coherence() {
-            if access.writes() {
-                held.wrote(match resource {
-                    Resource::Buffer(buffer) => buffer.shared_range(held.atom),
-                    Resource::Texture(texture) => texture.shared_range(held.atom),
-                    Resource::IndirectCommandBuffer(_) => None,
-                });
+        if access.writes() {
+            match resource {
+                Resource::Buffer(buffer) => self.building().wrote_shared_buffer(buffer),
+                Resource::Texture(texture) => self.building().wrote_shared_texture(texture),
+                Resource::IndirectCommandBuffer(_) => {}
             }
         }
         // A read of an attachment the pass holds out of its home layout: of it, of a view of its
@@ -4145,9 +4124,20 @@ impl RenderCommandEncoder {
             // The Shared memory its bound slots write, once for the facts: the bindings are the
             // same until they change, which finds the facts again (`crate::coherence`).
             if self.facts.host {
-                if let Some(held) = (self.building.as_deref_mut()).and_then(Building::coherence) {
-                    for range in shared_writes(draws, &self.tables, held.atom) {
-                        held.wrote(Some(range));
+                if let Some(building) = self.building.as_deref_mut() {
+                    for &(table, slot, access) in &draws.buffers {
+                        if access.writes() {
+                            if let Some(buffer) = self.tables[table].buffer(slot) {
+                                building.wrote_shared_buffer(buffer);
+                            }
+                        }
+                    }
+                    for &(table, slot, access) in &draws.textures {
+                        if access.writes() {
+                            if let Some(texture) = self.tables[table].texture(slot) {
+                                building.wrote_shared_texture(texture);
+                            }
+                        }
                     }
                 }
             }
@@ -4248,6 +4238,8 @@ impl RenderCommandEncoder {
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
         let reaches_unbound = draws.reaches_unbound;
+        let reads_unbound = draws.reads_unbound;
+        let writes_unbound = draws.writes_unbound;
         let strides = draws.strides;
         let planes = draws.planes;
         let inputs = draws.inputs && own_inputs;
@@ -4380,6 +4372,14 @@ impl RenderCommandEncoder {
         }
         if commands {
             building.reaches_unbound(Unbound::IndirectCommands);
+            building.note_reads_unbound();
+            building.note_writes_unbound();
+        }
+        if reads_unbound {
+            building.note_reads_unbound();
+        }
+        if writes_unbound {
+            building.note_writes_unbound();
         }
         // The command buffer keeps the index buffer, the arguments' buffer and a patch draw's
         // index buffers until it retires, as it keeps a buffer bound to a slot: the GPU reads them

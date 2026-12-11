@@ -32,7 +32,8 @@
 //!
 //! - a texture over a Shared buffer and a view of it, in place and in an image of its own, read
 //!   by a blit after a host write to the buffer: the submission flushes the texture's buffer, and
-//!   the completion settles it too where the texture is an image of its own;
+//!   the completion settles only the destination (read-only textures over a Shared buffer are not
+//!   invalidated unless the command buffer writes unbound resources);
 //! - a Shared buffer a kernel reaches only through an address, declared with `use_resource`:
 //!   flushed before the submission, and settled at the completion where the declaration writes;
 //! - a Shared heap's block, whose buffer a kernel reaches only through an address, declared with
@@ -582,8 +583,8 @@ mod on_device {
     /// an image of its own at one alignment past it, and a view of each, read by a blit into a
     /// Shared buffer after a host write to the texture's buffer. The blit's submission flushes the
     /// texture's buffer and the destination, each over its atoms; its completion flushes and
-    /// invalidates the destination, and the texture's buffer too where the texture is an image of
-    /// its own, whose bytes the submissions copy back. The destination holds the host's texels.
+    /// invalidates only the destination (the read-only source texture is not marked written). The
+    /// destination holds the host's texels.
     #[test]
     fn every_device_opened_under_the_view_flushes_a_texture_over_a_shared_buffer_and_its_view() {
         let _recording = Recording::start();
@@ -648,7 +649,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {form}: a view: {error}"));
                 let own = atoms(block.offset, len, atom);
                 let into = atoms(out_block.offset, packed, atom);
-                let written = into + if copied { own } else { 0 };
+                let written = into;
                 for (what, texture) in [("the texture", &texture), ("its view", &view)] {
                     // The first read takes the image's first use; the second is counted.
                     read(
@@ -666,8 +667,7 @@ mod on_device {
                         made,
                         one_submission(own + into, written),
                         "{name}: {form}, {what}: the submission flushes the texture's buffer and \
-                         the destination; the completion settles the destination, and the \
-                         texture's buffer where it is an image of its own"
+                         the destination; the completion settles only the destination"
                     );
                     assert!(
                         bytes_of(&out) == rows(&host, (row, pitch, HEIGHT)),
@@ -1334,6 +1334,82 @@ mod on_device {
                 (bytes_of(&attached).chunks(4)).all(|texel| texel == [255, 0, 255, 255]),
                 "{name}: the clear's texels, not the zeros"
             );
+        });
+    }
+
+    /// `CommandBuffer::wrote_block` tracks written Shared blocks on every device (coherent and
+    /// non-coherent alike) while reporting `false` for read-only blocks and `true` conservatively
+    /// once committed; also covers direct Shared-heap render targets on unified-memory devices.
+    #[test]
+    fn wrote_block_tracks_written_and_read_only_shared_blocks() {
+        let _recording = Recording::start();
+        let runtime = crate::tests::validation::instance(&[]);
+        on_each_device(Label::CoherenceWroteBlock, &runtime, |name, _, device| {
+            let queue = device.new_command_queue(4).expect("a queue");
+            let src_block = device.take_block(MemoryClass::Shared, 4096).expect("src");
+            let dst_block = device.take_block(MemoryClass::Shared, 4096).expect("dst");
+            let ro_block = device.take_block(MemoryClass::Shared, 4096).expect("ro");
+            let src = device
+                .new_buffer(src_block.id, 0, 4096, None)
+                .expect("src buf");
+            let dst = device
+                .new_buffer(dst_block.id, 0, 4096, None)
+                .expect("dst buf");
+            let cb = queue.command_buffer().expect("cb");
+            assert!(!cb.reads_unbound() && !cb.writes_unbound());
+            assert!(!cb.wrote_block(src_block.id) && !cb.wrote_block(dst_block.id));
+            let mut blit = cb.blit_command_encoder().expect("blit");
+            blit.copy_from_buffer_to_buffer(&src, 0, &dst, 0, 256)
+                .unwrap_or_else(|e| panic!("{name}: copy: {e}"));
+            blit.end_encoding();
+            cb.declare_read_block(ro_block.id)
+                .unwrap_or_else(|e| panic!("{name}: declare_read_block: {e}"));
+            assert!(
+                !cb.wrote_block(src_block.id) && !cb.wrote_block(ro_block.id),
+                "{name}: read-only blocks stay unwritten"
+            );
+            assert!(
+                cb.wrote_block(dst_block.id),
+                "{name}: blit destination block is marked written"
+            );
+            run(name, &cb);
+            assert!(
+                cb.wrote_block(src_block.id) && cb.reads_unbound() && cb.writes_unbound(),
+                "{name}: committed command buffer answers conservatively true"
+            );
+
+            // Direct Shared-heap render target on unified-memory devices (without use_heap).
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 16, 16);
+            d.usage = TextureUsage::RENDER_TARGET;
+            d.storage_mode = crate::StorageMode::Shared;
+            if let Ok(fit) = device.heap_texture_size_and_align(&d) {
+                let heap_len = fit.size.max(4096);
+                let heap_block = device
+                    .take_block(MemoryClass::Shared, heap_len)
+                    .expect("heap block");
+                let heap = crate::HeapRange {
+                    block: heap_block.id,
+                    offset: 0,
+                    len: heap_len,
+                };
+                if let Ok(tex) = device.new_heap_texture(&d, None, heap, 0) {
+                    let cb = queue.command_buffer().expect("cb");
+                    let mut pass = RenderPassDescriptor::default();
+                    let color = &mut pass.color_attachments[0];
+                    color.texture = Some(tex);
+                    color.load_action = LoadAction::Clear;
+                    let enc = cb.render_command_encoder(&pass).expect("enc");
+                    enc.end_encoding();
+                    if device.has_unified_memory() {
+                        assert!(
+                            cb.wrote_block(heap_block.id),
+                            "{name}: Shared heap render target marks its block written"
+                        );
+                    }
+                    run(name, &cb);
+                }
+            }
         });
     }
 }

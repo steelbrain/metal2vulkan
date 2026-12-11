@@ -172,6 +172,7 @@ labels! {
     CoherenceUseHeap = "coherence_use_heap",
     CoherenceUseResource = "coherence_use_resource",
     CoherenceWritten = "coherence_written",
+    CoherenceWroteBlock = "coherence_wrote_block",
     CoherentTexels = "coherent_texels",
     CoherentTexelsBetweenThreadgroups = "coherent_texels_between_threadgroups",
     CommandAbandon = "command_abandon",
