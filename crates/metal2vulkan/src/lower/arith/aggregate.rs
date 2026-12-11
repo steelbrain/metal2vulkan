@@ -502,7 +502,7 @@ pub fn phi_refusal(plan: &ArithPlan, v: Value) -> Option<Error> {
 
 /// The composite representation of member-wise phi `phi`, or the refusal its planning met
 /// ([`phi_refusal`]).
-fn planned<'p>(plan: &'p ArithPlan, phi: InstId) -> Result<&'p DemoteTy, Error> {
+fn planned(plan: &ArithPlan, phi: InstId) -> Result<&DemoteTy, Error> {
     plan.phis
         .get(&phi)
         .ok_or_else(|| phi_refusal(plan, Value::Inst(phi)).unwrap_or_else(not_lowered))
