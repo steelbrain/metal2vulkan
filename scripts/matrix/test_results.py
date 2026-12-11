@@ -1222,5 +1222,54 @@ class HarnessBudgetTests(unittest.TestCase):
         self.assertIn("; base bbbbbbbbbb (rt), aaaaaaaaaa (harness); ", results.verdict_line("1002:744c", leg))
 
 
+
+class RecordOnlyTests(unittest.TestCase):
+    CARD = "10de:2c19"
+    ROWS = ("row_tail_49", "row_tail_27729", "row_tail_27730")
+    LEGS = ("10de:2204", "10de:1e87", "1002:744c", "10de:2c19")
+
+    def times(self, slow):
+        keys = [results.HARNESS_NEW + row for row in self.ROWS]
+        return {leg: {key: 2000.0 if leg == slow else 1000.0 for key in keys} for leg in self.LEGS}
+
+    def test_a_5080_record_only_row_passes_on_time_and_still_fails_on_a_changed_count(self):
+        # The RTX 5080 Laptop GPU's row_tail_49, row_tail_27729 and row_tail_27730 take no time
+        # bar there: twice their base's time is no outlier, retimes nothing, and takes no part in
+        # the median the other cards are judged against.
+        bases = self.times(None)
+        self.assertEqual(results.time_outliers(self.times(self.CARD), bases), ({}, {}))
+        self.assertEqual(results.outliers_to_retime(results.outlier_keys(self.times(self.CARD), bases)), {})
+        # The same rows stay timed on the RTX 3090.
+        failing = results.time_outliers(self.times("10de:2204"), bases)[0]
+        self.assertEqual(list(failing), ["10de:2204"])
+        self.assertEqual(len(failing["10de:2204"]), len(self.ROWS))
+        # Their counts stay judged on the 5080.
+        counts = {f"harness-new/{row}/{name}": 1 for row in self.ROWS
+                  for name in ("passes_per_run", "barriers_per_run", "bound_dispatches_per_run")}
+        base = recs(metric=dict(counts), time=bases[self.CARD])
+        changed = dict(counts, **{"harness-new/row_tail_49/passes_per_run": 2})
+        leg = leg_of(recs(metric=changed, time=self.times(self.CARD)[self.CARD]))
+        self.assertEqual(results.record_problems(leg, results.leg_records(leg)[0], base),
+                         ["metric harness-new/row_tail_49/passes_per_run: 1 -> 2"])
+
+    def test_a_record_only_row_shows_its_gpu_percentiles_and_steady(self):
+        # The harness's line of the row: dispatches, warmup, GPU p10, p50, p90 and steady.
+        line = ("row_tail_49       new               1          60      8541.0     13580.0     19868.7"
+                "     10023.7              38651          318512           1")
+        text = job((self.CARD, "harness", 0, line + "\n    M2V-MATRIX time harness-new/row_tail_49 9996.475"))
+        leg = results.parse_job(text)[self.CARD]
+        self.assertEqual(results.harness_budget(self.CARD, leg),
+                         ([], ["time harness-new/row_tail_49 (harness): recorded, no time bar on 10de:2c19: "
+                               "GPU p10 8541.0, p50 13580.0, p90 19868.7, steady 10023.7 us"]))
+        # On another card the row is timed as any other and shows no such line.
+        text = job(("10de:2204", "harness", 0, line + "\n    M2V-MATRIX time harness-new/row_tail_49 9996.475"))
+        self.assertEqual(results.harness_budget("10de:2204", results.parse_job(text)["10de:2204"]), ([], []))
+        # Each entry names its evidence, its job and what removes it.
+        for row in self.ROWS:
+            why = results.RECORD_ONLY_TIMES[self.CARD][row]
+            self.assertIn("m3-max-97800", why)
+            self.assertIn("one level in 3 processes", why)
+
+
 if __name__ == "__main__":
     unittest.main()
