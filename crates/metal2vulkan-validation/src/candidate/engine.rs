@@ -1362,6 +1362,18 @@ pub struct PreparedCase {
     mapped: Mapped,
     /// The libraries the case's own function links ([`linked_modules`]).
     linked: Vec<LinkedModule>,
+    /// Whether the checker raised `layoutless_buffer_handle` for the case as its only stop, which
+    /// only [`prepare_compile`] sets aside ([`PreparedCase::layoutless_raised`]).
+    layoutless_raised: bool,
+}
+
+impl PreparedCase {
+    /// Whether the case's only stop is [`ToolingRequirement::LayoutlessBufferHandle`], set aside
+    /// by [`prepare_compile`]: a run refuses the case for it, and the authored compile census
+    /// compiles it only as the probe of that refusal (`authored_compile`).
+    pub fn layoutless_raised(&self) -> bool {
+        self.layoutless_raised
+    }
 }
 
 /// An admitted case in the terms of the executor that runs it (boxed: the two differ in size).
@@ -1392,7 +1404,10 @@ pub fn prepare_case(
 /// its creation after the translator's compile ([`ToolingRequirement::MeshThreadgroupMemory`]), is
 /// prepared too, its draw mapped ([`mesh::mesh_case`]), so [`case_compile`] compiles the pipeline
 /// the translator compiles for it. A run's preparation refuses such a case before any device, its
-/// device worker's included.
+/// device worker's included. A case whose only stop is a handle read out of a plain buffer that
+/// no case places ([`ToolingRequirement::LayoutlessBufferHandle`]) is prepared too, marked
+/// ([`PreparedCase::layoutless_raised`]), so the census can probe whether the translator lowers
+/// it: the census's cell keeps the requirement's refusal.
 pub fn prepare_compile(
     device: DeviceType,
     admitted: AdmittedCase,
@@ -1411,8 +1426,34 @@ fn prepare(
     if compile_only {
         requirements.remove(&ToolingRequirement::MeshThreadgroupMemory);
     }
-    crate::executor_contract::require_executor(&requirements, Executor::EngineCandidate)
-        .map_err(NotSupported::Requirements)?;
+    let layoutless = BTreeSet::from([ToolingRequirement::LayoutlessBufferHandle]);
+    let layoutless_raised = match crate::executor_contract::require_executor(
+        &requirements,
+        Executor::EngineCandidate,
+    ) {
+        Ok(()) => false,
+        Err(stopped) if compile_only && stopped == layoutless => true,
+        Err(stopped) => return Err(NotSupported::Requirements(stopped).into()),
+    };
+    let (mapped, linked) = match map_case(&checked) {
+        Ok(mapped) => mapped,
+        // A case refused for the layoutless requirement alone keeps that refusal where it does not
+        // map: a run's preparation meets the requirement first.
+        Err(_) if layoutless_raised => return Err(NotSupported::Requirements(layoutless).into()),
+        Err(error) => return Err(error),
+    };
+    Ok(PreparedCase {
+        device,
+        checked,
+        mapped,
+        linked,
+        layoutless_raised,
+    })
+}
+
+/// What [`prepare`] maps of `checked`: its primary shader in the terms of the executor that runs
+/// it, and the libraries its function links.
+fn map_case(checked: &CheckedCase) -> Result<(Mapped, Vec<LinkedModule>), ExecutorError> {
     let case = &checked.primary.case;
     let mapped = match case.stage {
         Stage::Kernel => Mapped::Compute(Box::new(compute_case(case, &checked.primary.interface)?)),
@@ -1427,13 +1468,7 @@ fn prepare(
             checked.primary.companion.as_ref(),
         )?)),
     };
-    let linked = linked_modules(&checked.primary.linked_functions)?;
-    Ok(PreparedCase {
-        device,
-        checked,
-        mapped,
-        linked,
-    })
+    Ok((mapped, linked_modules(&checked.primary.linked_functions)?))
 }
 
 /// The one pipeline a run of a prepared case compiles, with the request and libraries the executor

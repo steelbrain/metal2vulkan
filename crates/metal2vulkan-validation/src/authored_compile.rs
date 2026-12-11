@@ -68,6 +68,13 @@
 //!   row of it the translator refuses for a cause the trace exists to predict
 //!   (`worker::compile::handle_cause`: a pointer cell, or an argument-buffer cause but
 //!   `HeapFeatures`) fails as an under-raise ([`FailureClass::UnderRaise`]), its key the cause.
+//!   A case the checker refuses for `layoutless_buffer_handle` alone keeps that refusal as its
+//!   cell, and is probed (`engine::prepare_compile` sets the requirement aside): its own row,
+//!   with no partial-threadgroups variant, compiled on each profile in order up to the first where
+//!   it does not compile, each compile in a compile worker. One that compiles on every profile is
+//!   an over-raise, reported (`authored-compile-over-raise` and the summary's `over_raises`),
+//!   never failing the run. The probe is cached with its cell. The check covers the committed
+//!   authored cases alone: a corpus row no case authors is never compiled here.
 //! - **The cache.** A table of the index holds each case's cell on each profile, with its
 //!   partial-threadgroups variant's, under the census key ([`profile_key`]): the plain census's
 //!   per-profile key (the product sources, `SEMANTICS_VERSION`, the profile's stem and
@@ -88,6 +95,7 @@ use crate::engine::bounded_detail;
 use crate::executor_contract::layoutless_handles::layoutless_handles;
 use crate::gpu::DeviceType;
 use crate::pool::parallel;
+use crate::requirement::ToolingRequirement;
 use crate::source::SourceReads;
 use crate::store::CorpusStore;
 use crate::translation_audit::CensusKey;
@@ -628,6 +636,7 @@ pub fn compile_case(
         layoutless_handles(primary.entry_ll(), &primary.reflection).family
     });
     let cells = match admitted.and_then(|admitted| prepare_compile(device, admitted)) {
+        Ok(prepared) if prepared.layoutless_raised() => probe_raised(&prepared, worker, devices),
         Ok(prepared) => devices
             .iter()
             .map(|device| compile_prepared(&prepared, worker, device))
@@ -641,6 +650,41 @@ pub fn compile_case(
         }
     };
     CaseCells { cells, family }
+}
+
+/// The cells of `prepared`, a case the checker refuses for `layoutless_buffer_handle` alone
+/// (`PreparedCase::layoutless_raised`), on `devices`: each the requirement's refusal, as a run's
+/// preparation refuses it, with the probe ([`CellResult::probe`]): the case's own row compiled on
+/// each device in order with the requirement set aside, up to the first where it does not compile.
+/// No partial-threadgroups variant is compiled and no digest kept: the probe asks only whether
+/// the translator lowers what the trace raised.
+fn probe_raised(
+    prepared: &PreparedCase,
+    worker: &CompileWorker,
+    devices: &[&WorkerDevice],
+) -> Vec<CellResult> {
+    let raised = BTreeSet::from([ToolingRequirement::LayoutlessBufferHandle]);
+    let refused = executor_outcome(
+        ExecutorError::NotSupported(NotSupported::Requirements(raised)),
+        FailureClass::Case,
+    );
+    let planned = case_compile(prepared).ok();
+    let mut compiling = planned.is_some();
+    devices
+        .iter()
+        .map(|device| {
+            let mut cell = CellResult::decided(refused.clone());
+            if let (true, Some(planned)) = (compiling, &planned) {
+                let mut artifact = CaseArtifact::default();
+                let (result, measured) = planned.compile(worker, device, &mut artifact);
+                cell.compiles = 1;
+                cell.cost.add(measured.as_ref());
+                compiling = result.is_ok();
+                cell.probe = Some(compiling);
+            }
+            cell
+        })
+        .collect()
 }
 
 /// [`compile_case`] in this process: what a case worker runs, and a test's compiler.
@@ -1502,6 +1546,10 @@ pub struct Report {
     pub variant_refused: usize,
     pub failures: Vec<Failed>,
     pub differences: Vec<Difference>,
+    /// The cases the checker refuses for `layoutless_buffer_handle` alone whose own row the probe
+    /// compiled on every profile ([`CellResult::probe`]): over-raises of the layoutless trace,
+    /// reported, never failing the run. In case order.
+    pub over_raises: Vec<String>,
     /// Whether the expectation file's artifact digests are at this build ([`ArtifactBuild`]), and
     /// how many of its cells' digests this run moved while their outcome held.
     pub artifacts_at_this_build: bool,
@@ -1561,7 +1609,7 @@ impl Report {
             None => format!("\t{name}=none"),
         };
         let mut summary = format!(
-            "authored-compile-summary\tcases={}\tprofiles={}\tcells={}\tcached_cells={}\tselected_cases={}\tselected_cells={}\tcompiles={}\tcompiled={}\trefused={}\tvariant_rows={}\tvariant_compiles={}\tvariant_compiled={}\tvariant_refused={}\tfailed={}\tdifferences={}\tregressions={}\tartifacts_at_this_build={}\tmoved_artifacts={}\tblessed={}\twritten={}\twall_ms={}",
+            "authored-compile-summary\tcases={}\tprofiles={}\tcells={}\tcached_cells={}\tselected_cases={}\tselected_cells={}\tcompiles={}\tcompiled={}\trefused={}\tvariant_rows={}\tvariant_compiles={}\tvariant_compiled={}\tvariant_refused={}\tfailed={}\tdifferences={}\tregressions={}\tover_raises={}\tartifacts_at_this_build={}\tmoved_artifacts={}\tblessed={}\twritten={}\twall_ms={}",
             self.cases,
             self.profiles.len(),
             self.cases * self.profiles.len(),
@@ -1578,6 +1626,7 @@ impl Report {
             self.failures.len(),
             self.differences.len(),
             self.differences.iter().filter(|d| d.is_regression()).count(),
+            self.over_raises.len(),
             self.artifacts_at_this_build,
             self.moved_artifacts,
             self.blessed,
@@ -1626,6 +1675,10 @@ impl Report {
             "authored-compile-difference"
         };
         out.extend(self.differences.iter().map(|d| d.line(prefix)));
+        out.extend(
+            (self.over_raises.iter())
+                .map(|case_id| format!("authored-compile-over-raise\t{case_id}")),
+        );
         if self.mode == Mode::BlessAdditions {
             let count =
                 |kind: fn(&Difference) -> bool| self.differences.iter().filter(|d| kind(d)).count();
@@ -1655,12 +1708,13 @@ impl Report {
     }
 }
 
-/// One cached cell: its outcome and its artifact digest, and its case's partial-threadgroups
-/// variant's where the case has one.
+/// One cached cell: its outcome and its artifact digest, its case's partial-threadgroups
+/// variant's where the case has one, and its probe ([`CellResult::probe`]).
 struct Cached {
     outcome: CellOutcome,
     artifact: Option<String>,
     variant: Option<(CellOutcome, Option<String>)>,
+    probe: Option<bool>,
 }
 
 /// Each row's cell on each profile, by row: `None` until the run reaches it.
@@ -1776,6 +1830,8 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
     };
     let n = profiles.len();
     let mut cells = Cells::new();
+    // Each probed case's probe on each profile, by case id.
+    let mut probes = BTreeMap::<String, Vec<Option<bool>>>::new();
     let mut work = Vec::new();
     for (position, case) in cases.iter().enumerate() {
         let own = Row::case(case.case_id.clone());
@@ -1802,6 +1858,10 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
                 uncached.push(index);
                 continue;
             };
+            if hit.probe.is_some() {
+                let probed = probes.entry(case.case_id.clone()).or_insert(vec![None; n]);
+                probed[index] = hit.probe;
+            }
             let variant = (hit.variant.as_ref())
                 .map(|(outcome, artifact)| (Form::PartialThreadgroups, outcome, artifact));
             let rows = std::iter::once((Form::Case, &hit.outcome, &hit.artifact)).chain(variant);
@@ -1890,6 +1950,10 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
             for (index, result) in selected.into_iter().zip(results) {
                 let result = under_raised(result, family);
                 let label = &labels[index];
+                if result.probe.is_some() {
+                    let probed = probes.entry(case_id.clone()).or_insert(vec![None; n]);
+                    probed[index] = result.probe;
+                }
                 for (form, compiled) in result.rows() {
                     let row = Row {
                         case_id: case_id.clone(),
@@ -2025,6 +2089,10 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
     if let Some(expected) = &expected {
         report.moved_artifacts = moved_artifacts(expected, &stems, &outcomes);
     }
+    report.over_raises = (probes.into_iter())
+        .filter(|(_, probed)| probed.iter().all(|probe| *probe == Some(true)))
+        .map(|(case_id, _)| case_id)
+        .collect();
     // A case with a failed cell has no rows to compare: it is a failure, not a removed row.
     let failed = report
         .failures
@@ -2098,6 +2166,7 @@ struct Recorded {
     outcome: CellOutcome,
     artifact: Option<String>,
     variant: Option<(CellOutcome, Option<String>)>,
+    probe: Option<bool>,
     compiles: usize,
     cost: Cost,
 }
@@ -2113,6 +2182,7 @@ impl Recorded {
             outcome: result.outcome.clone().ok()?,
             artifact: result.artifact.clone(),
             variant: None,
+            probe: result.probe,
             compiles: result.compiles,
             cost: result.cost,
         };
@@ -2129,7 +2199,8 @@ fn open(index: &Path) -> Result<Connection, String> {
     let connection = Connection::open(index)
         .map_err(|error| format!("open index {}: {error}", index.display()))?;
     // A table of census version 11 or older holds no partial-threadgroups variant's cell
-    // (`variant_outcome`); its cells are under older keys, so none is read, and it is made again.
+    // (`variant_outcome`), and one of version 16 or older no probe (`probe`); its cells are under
+    // older keys, so none is read, and it is made again.
     let column = |name: &str| {
         connection
             .prepare(&format!(
@@ -2138,7 +2209,7 @@ fn open(index: &Path) -> Result<Connection, String> {
             .and_then(|mut statement| statement.exists(params![name]))
             .map_err(|error| format!("read the authored compile census table's columns: {error}"))
     };
-    let old = column("case_id")? && !column("variant_outcome")?;
+    let old = column("case_id")? && !(column("variant_outcome")? && column("probe")?);
     if old {
         connection
             .execute_batch(&format!("DROP TABLE {TABLE};"))
@@ -2158,6 +2229,7 @@ fn open(index: &Path) -> Result<Connection, String> {
                artifact TEXT,
                variant_outcome TEXT,
                variant_artifact TEXT,
+               probe INTEGER,
                PRIMARY KEY(case_id, profile)
              );"
         ))
@@ -2173,8 +2245,8 @@ fn read_cached(
 ) -> Result<BTreeMap<String, Cached>, String> {
     let mut statement = connection
         .prepare(&format!(
-            "SELECT case_id, outcome, artifact, variant_outcome, variant_artifact FROM {TABLE} \
-             WHERE profile=?1 AND key=?2"
+            "SELECT case_id, outcome, artifact, variant_outcome, variant_artifact, probe FROM \
+             {TABLE} WHERE profile=?1 AND key=?2"
         ))
         .map_err(|error| format!("prepare the authored compile census selection: {error}"))?;
     let rows = statement
@@ -2185,12 +2257,13 @@ fn read_cached(
                 row.get::<_, Option<String>>(2)?,
                 row.get::<_, Option<String>>(3)?,
                 row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<bool>>(5)?,
             ))
         })
         .map_err(|error| format!("select authored compile census cells: {error}"))?;
     let mut out = BTreeMap::new();
     for row in rows {
-        let (case_id, outcome, artifact, variant_outcome, variant_artifact) =
+        let (case_id, outcome, artifact, variant_outcome, variant_artifact, probe) =
             row.map_err(|error| format!("read an authored compile census cell: {error}"))?;
         let variant = match variant_outcome {
             Some(outcome) => Some((CellOutcome::parse(&outcome)?, variant_artifact)),
@@ -2202,6 +2275,7 @@ fn read_cached(
                 outcome: CellOutcome::parse(&outcome)?,
                 artifact,
                 variant,
+                probe,
             },
         );
     }
@@ -2222,8 +2296,8 @@ fn write_cached(connection: &Connection, cells: &[Recorded]) -> Result<(), Strin
             .prepare(&format!(
                 "INSERT OR REPLACE INTO {TABLE} (case_id, profile, key, outcome, compiles, \
                  elapsed_ms, peak_resident_bytes, allocator_peak_bytes, artifact, \
-                 variant_outcome, variant_artifact) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+                 variant_outcome, variant_artifact, probe) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"
             ))
             .map_err(|error| format!("prepare an authored compile census write: {error}"))?;
         for cell in cells {
@@ -2245,6 +2319,7 @@ fn write_cached(connection: &Connection, cells: &[Recorded]) -> Result<(), Strin
                     cell.artifact,
                     variant_outcome,
                     variant_artifact,
+                    cell.probe,
                 ])
                 .map_err(|error| format!("record an authored compile census cell: {error}"))?;
         }
