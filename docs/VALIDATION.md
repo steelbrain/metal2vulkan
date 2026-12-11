@@ -863,7 +863,12 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   `--batch-install STORE` read and install the results. A batch starts no GPU run while the
   tripwire exists. The report prints, per case and in total, the words matched exactly, within
   each note's bound and only noted, by note, the unexcused words, and the cases with a differing
-  word the scan could not follow.
+  word the scan could not follow. A noted difference is never a match and nothing bounds its
+  words, so a change to one shows in no count: `--batch-report --base-out BASE`, with `BASE` an
+  earlier batch's out directory of the same venue, adds `noted_change=N` to the `batch-report`
+  line, the cases noted now whose run `BASE` did not note or whose output differs from `BASE`'s,
+  and a `batch-noted-change` line, with its outcome and output digest on each side and the words
+  that differ, for each case noted in either batch whose outcome or output differs.
 - **What counts.** An observation is current only for the product, executor and runtime versions
   it was made with: a row records the product fingerprint, the executor ABI and `RUNTIME_VERSION`,
   and a change of any makes it stale until it is rerun. A stored observation, a valid module or a

@@ -24,7 +24,7 @@ const USAGE: &str =
     [--jobs N] [--run-timeout SECONDS] [--limit CASES] \\\n\
     [--case-id HASH]... [--gpu-wait-timeout SECONDS] [--profiles-layer P] [--source-index FILE]\n\
   corpus-vulkan --batch-report --out DIR --metal-environment-id ID --environment-id ID \\\n\
-    [--corpus DIR] [--case-id HASH]... [--profiles-layer P]\n\
+    [--corpus DIR] [--case-id HASH]... [--profiles-layer P] [--base-out DIR]\n\
   corpus-vulkan --batch-install DIR --out DIR\n\
 Each mode records, reports, and installs the Vulkan backend's rows, never Metal's. With --profiles-layer P\n\
 every run is the executor's --profiles-layer P run (the device restricted to the committed profile\n\
@@ -53,7 +53,10 @@ the cases --batch selects with the same --case-id list (other cases' runs are no
 runs by class (match, mismatch, noted_difference, refusal, failure), then the same per family\n\
 (batch-family: the stage and first resource family) and per scope (batch-scope: public or\n\
 private AIR), and every run that did not match (batch-run, with its scope and family, and a\n\
-refusal's recorded class).\n\
+refusal's recorded class). With --base-out BASE, an earlier batch's out directory of the same\n\
+venue (any build), the report sets its noted differences against BASE's: noted_change=N on the\n\
+batch-report line, the cases noted now whose run BASE did not note or whose output differs from\n\
+BASE's, and a batch-noted-change line for each case noted in either whose outcome or output differs.\n\
 A last line of done.tsv, rows.jsonl, or refusals.jsonl without its newline (an append cut\n\
 short) is dropped. --batch-install writes into the store at DIR, for each case, the\n\
 evidence of its last run that recorded any (its row, or its refusal) through the store's\n\
@@ -95,6 +98,7 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
     let mut device_type = None;
     let mut restricted_to = None;
     let mut source_index = None;
+    let mut base_out = None;
     let mut args = args.into_iter();
     if mode == "--batch-install" {
         install = Some(PathBuf::from(required(&mut args, mode)?));
@@ -103,6 +107,9 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
         match arg.as_str() {
             "--corpus" => corpus = PathBuf::from(required(&mut args, "--corpus")?),
             "--out" => out = Some(PathBuf::from(required(&mut args, "--out")?)),
+            "--base-out" if mode == "--batch-report" => {
+                base_out = Some(PathBuf::from(required(&mut args, "--base-out")?))
+            }
             "--metal-environment-id" => {
                 metal_environment_id = Some(required(&mut args, "--metal-environment-id")?)
             }
@@ -188,6 +195,33 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
                 &case_ids,
                 &metal_environment_id,
             )?;
+            // The base is any build's batch of this venue: its rows sit in the same slots.
+            let base = match &base_out {
+                Some(base_out) => {
+                    if let Some(recorded) = BatchBuild::read(base_out)? {
+                        let venue = (
+                            recorded.backend,
+                            recorded.metal_environment_id.as_str(),
+                            recorded.environment_id.as_str(),
+                            recorded.restricted_to.as_deref(),
+                        );
+                        let ours = (
+                            BatchBackend::Vulkan,
+                            metal_environment_id.as_str(),
+                            environment_id.as_str(),
+                            restricted_to.as_deref(),
+                        );
+                        if venue != ours {
+                            return Err(format!(
+                                "{} holds a batch of another venue: {venue:?}, not {ours:?}",
+                                base_out.display()
+                            ));
+                        }
+                    }
+                    Some(BatchOutput::read(base_out)?)
+                }
+                None => None,
+            };
             for line in report(
                 &selected,
                 &metals,
@@ -195,6 +229,7 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
                 &environment_id,
                 restricted_to.as_deref(),
                 &BatchOutput::read(&out)?,
+                base.as_ref(),
             ) {
                 println!("{line}");
             }

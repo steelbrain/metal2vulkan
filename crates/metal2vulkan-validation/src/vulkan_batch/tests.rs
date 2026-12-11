@@ -921,6 +921,7 @@ fn the_report_counts_by_family_and_class_and_names_each_non_match() {
             rows: rows.to_vec(),
             refusals: vec![refusal(&refused, &slot)],
         },
+        None,
     );
     let expect = |line: &str| assert!(lines.iter().any(|l| l == line), "{line}\n{lines:#?}");
     expect(
@@ -1038,6 +1039,7 @@ fn a_report_narrowed_to_requested_cases_counts_only_them() {
             rows: Vec::new(),
             refusals: Vec::new(),
         },
+        None,
     );
     assert!(
         lines.iter().any(|line| line
@@ -1048,6 +1050,165 @@ fn a_report_narrowed_to_requested_cases_counts_only_them() {
     );
     assert!(
         !lines.iter().any(|line| line.contains(&other.case_id)),
+        "{lines:#?}"
+    );
+}
+
+/// A report against a base batch (`--base-out`) counts the selected cases noted now whose run the
+/// base did not note or whose output differs from the base's, and names each, with how many
+/// words changed: a noted case whose output keeps its bytes gives no line; one whose output
+/// changed in one word gives a line and 1; a case the base matched and that is noted now is
+/// counted too; one noted in the base and matched now is named but not counted. Without a base,
+/// the report has neither.
+#[test]
+fn a_report_against_a_base_counts_each_noted_case_that_changed() {
+    let (kept, moved, newly, left) = (case(1, "a"), case(2, "b"), case(3, "c"), case(4, "d"));
+    let golden = [1, 0, 0, 0, 2, 0, 0, 0];
+    let cases = [&kept, &moved, &newly, &left];
+    let metals = cases.map(|case| metal(case, METAL_ENV, ORACLE_ABI, &golden));
+    let slot = engine_slot(ENV, None);
+    let noted = |case: &AuthoredCase, output: &[u8]| {
+        under_note(
+            row(case, &slot, output, &golden),
+            PrecisionNote::DeviceSampling,
+            None,
+        )
+    };
+    let output = |rows: Vec<CandidateObservation>| BatchOutput {
+        done: rows
+            .iter()
+            .map(|row| {
+                let case = cases
+                    .iter()
+                    .find(|case| case.case_id == row.case_id)
+                    .unwrap();
+                let outcome = match row.status {
+                    CandidateStatus::Match => Outcome::Match,
+                    CandidateStatus::Mismatch => Outcome::Mismatch,
+                    CandidateStatus::NotedDifference => Outcome::NotedDifference,
+                };
+                done(case, Pass::Engine, outcome, 1.0, "")
+            })
+            .collect(),
+        rows,
+        refusals: Vec::new(),
+    };
+    let base = output(vec![
+        noted(&kept, &[1, 0, 0, 0, 3, 0, 0, 0]),
+        noted(&moved, &[1, 0, 0, 0, 3, 0, 0, 0]),
+        row(&newly, &slot, &golden, &golden),
+        noted(&left, &[1, 0, 0, 0, 3, 0, 0, 0]),
+    ]);
+    let now = output(vec![
+        noted(&kept, &[1, 0, 0, 0, 3, 0, 0, 0]),
+        noted(&moved, &[1, 0, 0, 0, 4, 0, 0, 0]),
+        noted(&newly, &[1, 0, 0, 0, 3, 0, 0, 0]),
+        row(&left, &slot, &golden, &golden),
+    ]);
+    let selected = qualified_cases(
+        cases.iter().map(|case| (*case).clone()).collect(),
+        &metals,
+        METAL_ENV,
+    );
+    let lines = report(&selected, &metals, METAL_ENV, ENV, None, &now, Some(&base));
+    let changes = lines
+        .iter()
+        .filter(|line| line.starts_with("batch-noted-change "))
+        .collect::<Vec<_>>();
+    assert_eq!(changes.len(), 3, "{lines:#?}");
+    let digest = |bytes: &[u8]| sha256_bytes(bytes)[..12].to_string();
+    let expect = |line: &str| assert!(lines.iter().any(|l| l == line), "{line}\n{lines:#?}");
+    expect(&format!(
+        "batch-noted-change case={} name=b base=noted_difference:{} now=noted_difference:{} \
+         changed_words=1/2 first=1:00000003/00000004",
+        moved.case_id,
+        digest(&[1, 0, 0, 0, 3, 0, 0, 0]),
+        digest(&[1, 0, 0, 0, 4, 0, 0, 0])
+    ));
+    expect(&format!(
+        "batch-noted-change case={} name=c base=match:{} now=noted_difference:{} \
+         changed_words=1/2 first=1:00000002/00000003",
+        newly.case_id,
+        digest(&golden),
+        digest(&[1, 0, 0, 0, 3, 0, 0, 0])
+    ));
+    expect(&format!(
+        "batch-noted-change case={} name=d base=noted_difference:{} now=match:{} \
+         changed_words=1/2 first=1:00000003/00000002",
+        left.case_id,
+        digest(&[1, 0, 0, 0, 3, 0, 0, 0]),
+        digest(&golden)
+    ));
+    assert!(
+        !lines
+            .iter()
+            .any(|line| line.starts_with("batch-noted-change ") && line.contains(&kept.case_id)),
+        "{lines:#?}"
+    );
+    let summary = lines
+        .iter()
+        .find(|line| line.starts_with("batch-report "))
+        .unwrap();
+    assert!(summary.ends_with(" noted_change=2"), "{summary}");
+    // A base of the same bytes changes nothing.
+    let same = report(&selected, &metals, METAL_ENV, ENV, None, &now, Some(&now));
+    assert!(
+        same.iter()
+            .any(|line| line.starts_with("batch-report ") && line.ends_with(" noted_change=0")),
+        "{same:#?}"
+    );
+    assert!(
+        !same
+            .iter()
+            .any(|line| line.starts_with("batch-noted-change ")),
+        "{same:#?}"
+    );
+    // Without a base: no count and no line.
+    let alone = report(&selected, &metals, METAL_ENV, ENV, None, &now, None);
+    assert!(
+        !alone
+            .iter()
+            .any(|line| line.contains("noted_change") || line.starts_with("batch-noted-change ")),
+        "{alone:#?}"
+    );
+}
+
+/// A noted case the base never ran (a case added since) is counted, its base side `none`.
+#[test]
+fn a_noted_case_the_base_never_ran_is_counted() {
+    let (ran, added) = (case(1, "a"), case(2, "b"));
+    let golden = [1, 0, 0, 0];
+    let metals = [&ran, &added].map(|case| metal(case, METAL_ENV, ORACLE_ABI, &golden));
+    let slot = engine_slot(ENV, None);
+    let differs = under_note(
+        row(&added, &slot, &[2, 0, 0, 0], &golden),
+        PrecisionNote::DeviceSampling,
+        None,
+    );
+    let base = BatchOutput {
+        done: vec![done(&ran, Pass::Engine, Outcome::Match, 1.0, "")],
+        rows: vec![row(&ran, &slot, &golden, &golden)],
+        refusals: Vec::new(),
+    };
+    let now = BatchOutput {
+        done: vec![
+            done(&ran, Pass::Engine, Outcome::Match, 1.0, ""),
+            done(&added, Pass::Engine, Outcome::NotedDifference, 1.0, ""),
+        ],
+        rows: vec![row(&ran, &slot, &golden, &golden), differs.clone()],
+        refusals: Vec::new(),
+    };
+    let selected = qualified_cases(vec![ran.clone(), added.clone()], &metals, METAL_ENV);
+    let lines = report(&selected, &metals, METAL_ENV, ENV, None, &now, Some(&base));
+    let line = format!(
+        "batch-noted-change case={} name=b base=none now=noted_difference:{:.12}",
+        added.case_id, differs.candidate_output_sha256
+    );
+    assert!(lines.iter().any(|l| *l == line), "{line}\n{lines:#?}");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("batch-report ") && line.ends_with(" noted_change=1")),
         "{lines:#?}"
     );
 }
