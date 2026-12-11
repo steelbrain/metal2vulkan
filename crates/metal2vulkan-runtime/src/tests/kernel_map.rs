@@ -47,9 +47,9 @@ fn the_map_holds_its_cap_and_forgets_the_least_recently_used() {
     assert_eq!(map.len(), 0);
 }
 
-/// The idle trim forgets the entries whose last use was stamped before its time, a lookup counting
-/// as a use, and keeps the rest and those `forget` refuses. The test gives each use its time, so
-/// no clock's resolution or sleep decides what goes.
+/// The idle trim forgets the entries whose last use was stamped at or before its time, a lookup
+/// counting as a use, and keeps the rest and those `forget` refuses. The test gives each use its
+/// time, so no clock's resolution or sleep decides what goes.
 #[test]
 fn the_map_forgets_entries_unused_since_a_time() {
     let start = Instant::now();
@@ -76,6 +76,15 @@ fn the_map_forgets_entries_unused_since_a_time() {
     );
     assert_eq!(map.len(), 1);
     assert_eq!(map.get(&3, at(4)), Some("three"));
+    // A use stamped at the time itself has been idle for the whole span: a trim of no span asks
+    // at the instant it reads, which the last use shares on a clock that has not advanced since.
+    map.keep(4, "four", at(5));
+    assert_eq!(
+        map.forget_unused_since(at(5), |v| *v == "four"),
+        ["four"],
+        "a use stamped at the time goes"
+    );
+    assert_eq!(map.len(), 1);
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
