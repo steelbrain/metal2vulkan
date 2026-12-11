@@ -218,10 +218,12 @@ impl UlpTable {
 /// - `RestrictedDepthRange`: unbounded: without `VK_EXT_depth_range_unrestricted` a depth image
 ///   takes no texel outside `[0, 1]`, so a comparison of one Metal holds there can answer
 ///   otherwise.
-/// - `RestrictedDepthUpload`: unbounded: a depth uploaded outside `[0, 1]` is the device's, which
-///   Vulkan does not define without `VK_EXT_depth_range_unrestricted`.
-/// - `StencilOutputOverlap`: unbounded: a sample two fragments of one draw reach stores the OR of
-///   their stencil outputs where Metal stores the later one, which moves any of its 8 bits.
+/// - `RestrictedDepthUpload`: [`Allowance::Recorded`]. A depth uploaded outside `[0, 1]` is the
+///   device's, which Vulkan does not define without `VK_EXT_depth_range_unrestricted`, where Metal
+///   keeps every `float`: a difference is a mismatch for review.
+/// - `StencilOutputOverlap`: [`Allowance::Recorded`]. A sample two fragments of one draw reach
+///   stores the OR of their stencil outputs where Metal stores the later one, which moves any of
+///   its 8 bits: a difference is a mismatch for review.
 /// - `DeviceHalfDenormals`: unbounded: a half denormal the device flushes is a zero where Metal
 ///   keeps it, which a later operation can carry to any value (a quotient, a reciprocal's sign).
 /// - `RoundedSampleDepthCopy`: unbounded: a code a device rounded up is one above Metal's, which a
@@ -284,6 +286,10 @@ impl UlpTable {
 /// - `HalfOutputPrecision`, `DevicePointSize`, `LoopedSampleOutputs`, `NativeLogicOperation` and
 ///   `UnorderedFetchWithinDraw`: [`Allowance::Recorded`]. Each note's documentation keeps a
 ///   difference a mismatch for review.
+/// - `SwizzledOpaqueBlackBorder` and `DeviceOcclusionCount`: [`Allowance::Recorded`]. Metal states
+///   the answer (a border colour in the format's channels and then the swizzle; the number of
+///   samples that passed), and the device's departs from it: a difference is a mismatch for
+///   review.
 /// - `DeviceDenormals`: [`Allowance::DenormalBoundary`]. The device's own arithmetic at the
 ///   denormal boundary: Metal flushes before rounding on some operations (a product, a fused
 ///   multiply-add, `dot` and `mix` whose exact result lies just below `2^-126` answer a zero,
@@ -366,7 +372,11 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::DevicePointSize
         | N::LoopedSampleOutputs
         | N::UnorderedFetchWithinDraw
-        | N::NativeLogicOperation => Allowance::Recorded { holds: true },
+        | N::NativeLogicOperation
+        | N::SwizzledOpaqueBlackBorder
+        | N::DeviceOcclusionCount
+        | N::RestrictedDepthUpload
+        | N::StencilOutputOverlap => Allowance::Recorded { holds: true },
         N::GradFromBias
         | N::DeviceTranscendentals
         | N::PixelSamplerScaling
@@ -415,13 +425,9 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::DeviceRoundedResolve
         | N::CompressedTexelDecode
         | N::SharedExponentKept
-        | N::SwizzledOpaqueBlackBorder
         | N::DeviceLineRasterization
         | N::DeviceFragmentRuns
-        | N::DeviceOcclusionCount
         | N::VertexSimdgroupGrouping
-        | N::RestrictedDepthUpload
-        | N::StencilOutputOverlap
         | N::DeviceHalfDenormals
         | N::RoundedSampleDepthCopy => Allowance::Unbounded,
     }

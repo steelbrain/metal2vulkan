@@ -100,14 +100,20 @@ fn every_precision_note_has_its_table_row() {
         (N::DeviceRoundedResolve, Allowance::Unbounded),
         (N::CompressedTexelDecode, Allowance::Unbounded),
         (N::SharedExponentKept, Allowance::Unbounded),
-        (N::SwizzledOpaqueBlackBorder, Allowance::Unbounded),
+        (
+            N::SwizzledOpaqueBlackBorder,
+            Allowance::Recorded { holds: true },
+        ),
         (N::SimdgroupAccessOrder, Allowance::Unbounded),
         (N::DeviceLineRasterization, Allowance::Unbounded),
         (N::DeviceFragmentRuns, Allowance::Unbounded),
-        (N::DeviceOcclusionCount, Allowance::Unbounded),
+        (N::DeviceOcclusionCount, Allowance::Recorded { holds: true }),
         (N::VertexSimdgroupGrouping, Allowance::Unbounded),
-        (N::RestrictedDepthUpload, Allowance::Unbounded),
-        (N::StencilOutputOverlap, Allowance::Unbounded),
+        (
+            N::RestrictedDepthUpload,
+            Allowance::Recorded { holds: true },
+        ),
+        (N::StencilOutputOverlap, Allowance::Recorded { holds: true }),
         (N::DeviceHalfDenormals, Allowance::Unbounded),
         (N::RoundedSampleDepthCopy, Allowance::Unbounded),
         (N::HalfOutputPrecision, Allowance::Recorded { holds: true }),
@@ -149,6 +155,10 @@ fn every_recorded_note_answers_whether_it_holds_a_word() {
         (N::LoopedSampleOutputs, true),
         (N::UnorderedFetchWithinDraw, true),
         (N::NativeLogicOperation, true),
+        (N::SwizzledOpaqueBlackBorder, true),
+        (N::DeviceOcclusionCount, true),
+        (N::RestrictedDepthUpload, true),
+        (N::StencilOutputOverlap, true),
     ]);
     let source = include_str!("../../../../metal2vulkan/src/pipeline/artifact.rs");
     let start = source.find("pub enum PrecisionNote {").expect("the enum");
