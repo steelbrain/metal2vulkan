@@ -82,8 +82,9 @@ pub fn involved(cx: &SelectCx<'_>, inst: &Inst) -> bool {
         .is_some_and(|t| cx.entry.module.types().holds_pointer(t))
 }
 
-/// The most `insertvalue`/`extractvalue` steps [`source`] follows for one `extractvalue`; a
-/// longer chain is not implemented (a bound on selection work, never a semantic limit).
+/// The most steps [`member`] follows for one `extractvalue`, and [`pointer_member`] for one
+/// member of a member-wise phi; a longer walk is not implemented (a bound on selection work,
+/// never a semantic limit).
 const MAX_STEPS: usize = 4096;
 
 /// Select the strategy of `insertvalue` or `extractvalue` `inst` (at `at`) on an aggregate that
