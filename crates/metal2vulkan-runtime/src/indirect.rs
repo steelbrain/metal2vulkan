@@ -578,7 +578,7 @@ impl Indirect {
         capacity: u32,
     ) -> Result<Shape, Error> {
         let key = (compiled.id, pipeline, layout, draw, capacity);
-        if let Some(shape) = lock(&self.shapes).get(&key) {
+        if let Some(shape) = lock(&self.shapes).get(&key, ()) {
             return Ok(shape);
         }
         let refuse = |kind| Error::Unsupported(Gap::IndirectCommandBuffers { kind });
@@ -594,7 +594,7 @@ impl Indirect {
             part,
             preprocess,
         };
-        let (kept, gone) = lock(&self.shapes).keep(key, shape);
+        let (kept, gone) = lock(&self.shapes).keep(key, shape, ());
         drop(gone);
         Ok(kept)
     }
@@ -705,7 +705,7 @@ impl Indirect {
         core: &Core,
         tokens: &Tokens,
     ) -> Result<Arc<CommandsLayout>, Error> {
-        if let Some(layout) = lock(&self.layouts).get(tokens) {
+        if let Some(layout) = lock(&self.layouts).get(tokens, ()) {
             return Ok(layout);
         }
         let range = |offset, size| dgc::PushConstantToken {
@@ -780,7 +780,7 @@ impl Indirect {
             device,
             destroy: self.dgc.destroy_layout,
         });
-        let (kept, gone) = lock(&self.layouts).keep(tokens.clone(), made);
+        let (kept, gone) = lock(&self.layouts).keep(tokens.clone(), made, ());
         drop(gone);
         Ok(kept)
     }
@@ -912,7 +912,7 @@ impl Indirect {
         core: &Arc<Core>,
         layout: IndirectDrawLayout,
     ) -> Result<Arc<Template>, Error> {
-        if let Some(template) = lock(&self.templates).get(&layout) {
+        if let Some(template) = lock(&self.templates).get(&layout, ()) {
             return Ok(template);
         }
         let stride = layout.stride();
@@ -936,7 +936,7 @@ impl Indirect {
         let template = Arc::new(Template { block, commands });
         // A template another thread kept first is the one kept; this one goes once its upload
         // retires.
-        let (kept, gone) = lock(&self.templates).keep(layout, template);
+        let (kept, gone) = lock(&self.templates).keep(layout, template, ());
         drop(gone);
         Ok(kept)
     }
