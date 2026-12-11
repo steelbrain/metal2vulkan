@@ -28,6 +28,9 @@
 //! Each run prints, per blend, how many texels equal the model and how many lie one or more codes
 //! from it, before the checks.
 //!
+//! `BGR10_XR` also has equations that need decoded values with or without a second
+//! output (`DECODED`). The four source-only cases can run without an attachment read.
+//!
 //! `BGRA10_XR` stores alpha in a fourth field. Without dual-source blending, check the
 //! function's separate color and alpha equations over random 16-bit fields, through both
 //! forms of attachment read, including a device where neither is available. Test
@@ -58,7 +61,8 @@ mod on_device {
     const H: u32 = 64;
 
     /// The blends: a name, the color's source factor, its destination factor and its operation.
-    const BLENDS: [(&str, F, F, O); 6] = [
+    type Blend = (&'static str, F, F, O);
+    const BLENDS: [Blend; 6] = [
         ("screen", F::One, F::OneMinusSourceColor, O::Add),
         ("modulate", F::Zero, F::SourceColor, O::Add),
         (
@@ -81,6 +85,47 @@ mod on_device {
             O::Subtract,
         ),
     ];
+
+    /// A destination colour factor, a saturated alpha factor or a reverse subtraction.
+    const DECODED: [Blend; 10] = {
+        use F::{
+            DestinationColor as D, One, OneMinusDestinationColor as Inverse, SourceAlpha,
+            SourceAlphaSaturated as Sat, SourceColor, Zero,
+        };
+        use O::{Add, ReverseSubtract as Rev, Subtract};
+        [
+            ("multiply", D, Zero, Add),
+            ("screen-source", Inverse, One, Add),
+            ("dst-factor", One, D, Add),
+            ("dst-inverse", SourceAlpha, Inverse, Add),
+            ("minus", D, One, Subtract),
+            ("minus-dst", Inverse, D, Subtract),
+            ("reverse", One, One, Rev),
+            ("reverse-dst", SourceAlpha, Inverse, Rev),
+            ("dest-source", D, SourceColor, Add),
+            ("saturate", Sat, D, Add),
+        ]
+    };
+
+    /// On this target destination alpha is one and saturated source alpha is zero.
+    const SOURCE_ONLY: [Blend; 4] = {
+        use F::{
+            One, OneMinusDestinationAlpha, OneMinusSourceAlpha, OneMinusSourceColor,
+            SourceAlphaSaturated as Sat, Zero,
+        };
+        use O::{ReverseSubtract as Rev, Subtract};
+        [
+            ("reverse-source", One, Zero, Rev),
+            (
+                "reverse-opaque",
+                OneMinusSourceAlpha,
+                OneMinusDestinationAlpha,
+                Rev,
+            ),
+            ("saturate-dst", One, Sat, Subtract),
+            ("sat-quiet", OneMinusSourceColor, Sat, Rev),
+        ]
+    };
 
     /// A splitmix64 stream.
     struct Rng(u64);
@@ -148,11 +193,13 @@ mod on_device {
 
     /// Metal's factor `f` of a color term for the clamped source channel `s` and alpha `a`, with
     /// `BGR10_XR`'s destination alpha 1.
-    fn factor(f: F, s: f64, a: f64) -> f64 {
+    fn factor(f: F, s: f64, a: f64, d: f64) -> f64 {
         match f {
             F::Zero | F::OneMinusDestinationAlpha => 0.0,
             F::One | F::DestinationAlpha => 1.0,
             F::SourceColor => s,
+            F::DestinationColor => d,
+            F::OneMinusDestinationColor => 1.0 - d,
             F::OneMinusSourceColor => 1.0 - s,
             F::SourceAlpha => a,
             F::OneMinusSourceAlpha => 1.0 - a,
@@ -174,10 +221,11 @@ mod on_device {
             let v = f64::from(half_value(half_bits(
                 x.read_value(stored, false).expect("a code"),
             )));
-            let (fs, fd) = (factor(src, s, a), factor(dst, s, a));
+            let (fs, fd) = (factor(src, s, a, v), factor(dst, s, a, v));
             let blended = match op {
                 O::Add => fs * s + fd * v,
                 O::Subtract => fs * s - fd * v,
+                O::ReverseSubtract => fd * v - fs * s,
                 other => panic!("{other:?}: not an operation of these blends"),
             };
             (blended * 510.0 + 384.0)
@@ -241,6 +289,8 @@ mod on_device {
         DualSource,
         /// The fragment function's blend over its own read of the destination.
         Function,
+        /// The fragment function computes the result from the source alone.
+        Source,
     }
 
     /// Whether `device` was made with `dualSrcBlend`, as its translator's profile states.
@@ -248,12 +298,16 @@ mod on_device {
         device.translator().profile().fragment().dual_src_blend
     }
 
-    /// The draws of [`BLENDS`] on `device` in `form` (the module docs), printed, then checked.
-    fn blend_all(name: &str, device: &Device, library: &Library, form: Form) {
+    /// Draw each blend and check its codes and reads against the expected form.
+    fn blend_all(
+        name: &str,
+        device: &Device,
+        library: &Library,
+        blends: impl IntoIterator<Item = (Blend, Form)>,
+    ) {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         let core = device.core();
-        let ordered = form == Form::DualSource || core.feedback_loop || core.raster_order;
         let target = target(name, device, PixelFormat::BGR10XR, (W, H));
         let outputs = outputs();
         let words = destination();
@@ -273,7 +327,8 @@ mod on_device {
         p.color_attachments[0].texture = Some(target.clone());
         p.color_attachments[0].load_action = LoadAction::Load;
         let mut failures = Vec::new();
-        for (blend, src, dst, op) in BLENDS {
+        for ((blend, src, dst, op), form) in blends {
+            let ordered = form != Form::Function || core.feedback_loop || core.raster_order;
             let what = format!("{name}: {blend}");
             let mut a = ColorAttachmentDescriptor::new(PixelFormat::BGR10XR);
             a.blending_enabled = true;
@@ -344,17 +399,21 @@ mod on_device {
                  {}, in place {}",
                 reads.0, reads.1
             );
-            if (form == Form::Function && more > 0) || tops > 0 {
+            if (form != Form::DualSource && more > 0) || tops > 0 {
                 failures.push(format!(
                     "{what}: {more} texels more than one code from Metal's blend (largest \
                      {largest}), {tops} with other top bits"
                 ));
             }
             let want_reads = match (form, core.feedback_loop && !core.tile_image_color_read) {
-                (Form::DualSource, _) => (0, 0),
+                (Form::DualSource | Form::Source, _) => (0, 0),
                 (Form::Function, true) => (1, 0),
                 (Form::Function, false) => (0, 1),
             };
+            assert_eq!(
+                after.attachment_read_copies, before.attachment_read_copies,
+                "{what}: a copy"
+            );
             if reads != want_reads {
                 failures.push(format!(
                     "{what}: reads (loop, in place) {reads:?}, where the form reads {want_reads:?}"
@@ -363,7 +422,7 @@ mod on_device {
         }
         assert!(failures.is_empty(), "{failures:#?}");
         println!(
-            "{name}: BGR10_XR blends of the source color, feedback loop {}, ordered input {}",
+            "{name}: BGR10_XR blends, feedback loop {}, ordered input {}",
             core.feedback_loop, core.raster_order
         );
     }
@@ -378,7 +437,7 @@ mod on_device {
                 true => Form::DualSource,
                 false => Form::Function,
             };
-            blend_all(name, &device, &library, form);
+            blend_all(name, &device, &library, BLENDS.map(|b| (b, form)));
         });
     }
 
@@ -396,7 +455,7 @@ mod on_device {
             options,
             |name, _, device| {
                 assert!(!dual_source(&device), "{name}: dualSrcBlend");
-                blend_all(name, &device, &library, Form::Function);
+                blend_all(name, &device, &library, BLENDS.map(|b| (b, Form::Function)));
             },
         );
     }
@@ -418,7 +477,26 @@ mod on_device {
             |name, _, device| {
                 assert!(!device.core().feedback_loop, "{name}: the loop");
                 assert!(!dual_source(&device), "{name}: dualSrcBlend");
-                blend_all(name, &device, &library, Form::Function);
+                blend_all(name, &device, &library, BLENDS.map(|b| (b, Form::Function)));
+            },
+        );
+    }
+
+    #[test]
+    fn bgr10_xr_blends_with_destination_color_and_reverse_subtraction() {
+        use crate::tests::command::on_device::{each_device_and_without, Without};
+        let Some(library) = fills() else {
+            return;
+        };
+        each_device_and_without(
+            Label::ExtendedRangeBgrDestination,
+            Without::FeedbackLoop,
+            |name, _, device| {
+                let blends = DECODED
+                    .into_iter()
+                    .map(|b| (b, Form::Function))
+                    .chain(SOURCE_ONLY.map(|b| (b, Form::Source)));
+                blend_all(name, &device, &library, blends);
             },
         );
     }
@@ -500,12 +578,11 @@ mod on_device {
         let d = loaded((field >> 6).clamp(lo, hi));
         let da = loaded((alpha >> 6).clamp(384, 894));
         let weight = |f| match f {
-            F::DestinationColor => d,
             F::DestinationAlpha => da,
             F::OneMinusDestinationAlpha => 1.0 - da,
             F::SourceAlphaSaturated if j == 3 => 1.0,
             F::SourceAlphaSaturated => a.min(1.0 - da),
-            _ => factor(f, s, a),
+            _ => factor(f, s, a, d),
         };
         let v = match op {
             O::Add => s * weight(src) + d * weight(dst),

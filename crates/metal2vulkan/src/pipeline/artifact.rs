@@ -2181,8 +2181,8 @@ pub enum PrecisionNote {
     /// A fragment function blends an XR attachment by more than storing the source
     /// (`LoweringInputs::extended_unorm_colors`). The shader blends linear values in
     /// `float` on `BGR10_XR_sRGB`, on either linear XR target when a second output would be
-    /// needed without `dualSrcBlend`, and on `BGRA10_XR` for equations outside the blend
-    /// of codes. It decodes the destination when needed (`ExtendedRangeFetch`). The alpha
+    /// needed without `dualSrcBlend`, and for equations on either linear target outside
+    /// the blend of codes. It decodes the destination when needed (`ExtendedRangeFetch`). The alpha
     /// equation on `BGRA10_XR` uses the clamped alpha values and writes a whole code.
     /// On `BGR10_XR_sRGB` Metal rounds the decoded
     /// destination to its table's step and to `half`, a factor of one minus the source's alpha to

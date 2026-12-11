@@ -935,7 +935,7 @@ pub struct LoweringInputs {
 /// there, the output is clamped first as Metal's blend clamps its source; under a blend that stores
 /// the source as it is its codes are written so. The function blends in linear light for
 /// `BGR10_XR_sRGB`, for a linear XR blend needing an unavailable second output, and for
-/// `BGRA10_XR` equations outside Vulkan's blend of codes. It fetches and decodes the
+/// either linear format's equations outside Vulkan's blend of codes. It fetches and decodes the
 /// destination as needed. A blend that needs a constant or a second Metal source is refused.
 /// Where Vulkan blends the codes, it takes a
 /// source factor of one, and the function writes the value that makes that blend Metal's blend of

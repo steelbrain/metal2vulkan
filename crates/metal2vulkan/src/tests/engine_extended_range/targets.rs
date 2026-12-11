@@ -2332,7 +2332,7 @@ const SOURCE_COLOR_BLENDS: [(
 
 /// The fragment function `entry` of `bc` and its link with `v` into one `BGR10_XR` attachment
 /// under the blend `(src, dst, op)` on `p`, given the colour's input attachment where `input`.
-fn source_color_pipeline(
+fn bgr_pipeline(
     bc: &[u8],
     (entry, v): (&str, &crate::library::FunctionArtifact),
     (src, dst, op): (
@@ -2342,6 +2342,7 @@ fn source_color_pipeline(
     ),
     p: &crate::device::DeviceProfile,
     input: bool,
+    samples: u32,
 ) -> Result<
     (
         std::sync::Arc<crate::library::FunctionArtifact>,
@@ -2354,7 +2355,9 @@ fn source_color_pipeline(
     c.source_rgb_blend_factor = src;
     c.destination_rgb_blend_factor = dst;
     c.rgb_blend_operation = op;
+    r.raster_sample_count = samples;
     let mut inputs = fragment_inputs(&r, p);
+    inputs.multisampled = samples > 1;
     if input {
         inputs.input_attachments =
             crate::pipeline::color_writes::input_attachments(&r.color_attachments, false, p);
@@ -2366,6 +2369,79 @@ fn source_color_pipeline(
         check_words_valid(&w, &s.requirements, p).unwrap_or_else(|e| panic!("L3: {e}"));
     }
     Ok((f, l))
+}
+
+/// A destination colour factor needs a decoded channel even with dual-source blending.
+/// With destination alpha one, a zero destination term in a reverse subtraction needs no read.
+#[test]
+fn bgr10_xr_decoded_blends_read_only_the_destination_they_use() {
+    use crate::device::VkFeature;
+    use crate::metal::{BlendFactor as F, BlendOperation as O};
+    use crate::pipeline::PrecisionNote as N;
+
+    let Some(bc) = fixture() else { return };
+    for dual in [false, true] {
+        for (feedback, ordered) in [(true, false), (false, true), (false, false)] {
+            let device = xr_device(dual, feedback, ordered);
+            let p = device.profile();
+            let v = compile(&bc, "rt6_fill_vertex", p).unwrap();
+            for (src, dst, op, read) in [
+                (F::DestinationColor, F::Zero, O::Add, true),
+                (
+                    F::One,
+                    F::OneMinusDestinationColor,
+                    O::ReverseSubtract,
+                    true,
+                ),
+                (F::One, F::SourceAlphaSaturated, O::Subtract, false),
+                (
+                    F::One,
+                    F::OneMinusDestinationAlpha,
+                    O::ReverseSubtract,
+                    false,
+                ),
+            ] {
+                let input = read && !feedback && ordered;
+                for samples in [1, 4] {
+                    let made = bgr_pipeline(
+                        &bc,
+                        ("rt6_fill_rgba16float", &v),
+                        (src, dst, op),
+                        p,
+                        input,
+                        samples,
+                    );
+                    if read && !feedback && !ordered {
+                        assert!(
+                            matches!(made, Err(Error::Unsupported(u)) if u.feature == Feature::FramebufferFetch)
+                        );
+                        continue;
+                    }
+                    let (f, l) = made.expect("single-plane blend");
+                    assert!(l.graphics.as_ref().unwrap().color_attachments[0]
+                        .unwrap()
+                        .blend
+                        .is_none());
+                    assert!(f.interface.io.rotated_factors.is_empty());
+                    assert!(f.precision.contains(&N::ExtendedRangeBlend));
+                    assert!(!f.precision.contains(&N::ExtendedRangeBlendWindow));
+                    assert_eq!(f.precision.contains(&N::ExtendedRangeFetch), read);
+                    assert_eq!(
+                        f.precision.contains(&N::UnorderedFetchWithinDraw),
+                        read && feedback
+                    );
+                    assert_eq!(
+                        f.requirements
+                            .features
+                            .contains(&VkFeature::RasterizationOrderColorAttachmentAccess),
+                        input
+                    );
+                    assert!(!f.requirements.features.contains(&VkFeature::DualSrcBlend));
+                    assert_eq!(f.interface.in_place_colors.contains(&0), input);
+                }
+            }
+        }
+    }
 }
 
 /// `BGR10_XR` under a blend whose color's destination factor is the source's color or one minus it
@@ -2426,7 +2502,7 @@ fn bgr10_xr_source_color_blends_are_dual_source_or_the_functions() {
         for (name, src, dst, op) in SOURCE_COLOR_BLENDS {
             for entry in ["rt6_fill_rgba32float", "rt6_fill_rgba16float"] {
                 let what = format!("{device} {name} {entry}");
-                let made = source_color_pipeline(&bc, (entry, &*v), (src, dst, op), p, false);
+                let made = bgr_pipeline(&bc, (entry, &*v), (src, dst, op), p, false, 1);
                 if dual {
                     let (f, l) = made.unwrap_or_else(|e| panic!("{what}: {e}"));
                     assert!(
@@ -2502,7 +2578,7 @@ fn bgr10_xr_source_color_blends_are_dual_source_or_the_functions() {
                             "{what}: {:?}",
                             made.map(|_| ())
                         );
-                        source_color_pipeline(&bc, (entry, &*v), (src, dst, op), p, true)
+                        bgr_pipeline(&bc, (entry, &*v), (src, dst, op), p, true, 1)
                             .unwrap_or_else(|e| panic!("{what}: with the input: {e}"))
                     }
                 };
