@@ -123,7 +123,6 @@ fn the_runtime_sources_are_the_committed_ones() {
         ("metal2vulkan/src/error/mod.rs", "the error vocabulary: the runtime's code decides which error a run reports, and a record keeps the error as reported"),
         ("metal2vulkan/src/lower/access/imageblock.rs", compile),
         ("metal2vulkan/src/lower/access/tile.rs", "compile-time translation, reached only from the compile-time parts of mixed runtime files; what it produces is in the pipeline the artifact digests"),
-        ("metal2vulkan/src/lower/arith/aggregate.rs", compile),
         // The block decode (`bind/block_decode.rs`) and its exact division
         // (`lower/arith/exact_division.rs`) reach the numeric forms and the constant emission at
         // run time.
