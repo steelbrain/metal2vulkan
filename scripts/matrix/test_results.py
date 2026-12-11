@@ -1271,5 +1271,26 @@ class RecordOnlyTests(unittest.TestCase):
             self.assertIn("one level in 3 processes", why)
 
 
+    def test_the_5080_s_row_tail_27730_keeps_its_p50_judged_and_records_its_steady(self):
+        # Its GPU p50 held within 1.2% across six processes: a bar. Its steady and p10 did not.
+        steady, p50 = results.HARNESS_NEW + "row_tail_27730", results.HARNESS_GPU + "new/row_tail_27730"
+        bases = {leg: {steady: 1500.0, p50: 2440.0} for leg in self.LEGS}
+        # Its steady at twice the base's: no outlier, nothing parked.
+        times = dict(bases, **{self.CARD: {steady: 3000.0, p50: 2440.0}})
+        self.assertEqual(results.time_outliers(times, bases), ({}, {}))
+        # Its p50 at twice the base's: it fails on the 5080.
+        times = dict(bases, **{self.CARD: {steady: 1500.0, p50: 4880.0}})
+        failing, parked = results.time_outliers(times, bases)
+        self.assertEqual((list(failing), parked), ([self.CARD], {}))
+        self.assertEqual([line.startswith(f"time {p50}: 2.00x its base") for line in failing[self.CARD]], [True])
+        # The same p50 on the RTX 3090, and row_tail_49's p50 on the 5080, stay parked.
+        times = dict(bases, **{"10de:2204": {steady: 1500.0, p50: 4880.0}})
+        self.assertEqual(results.time_outliers(times, bases)[0], {})
+        p50_49 = results.HARNESS_GPU + "new/row_tail_49"
+        bases = {leg: {p50_49: 19400.0} for leg in self.LEGS}
+        times = dict(bases, **{self.CARD: {p50_49: 38800.0}})
+        self.assertEqual(results.time_outliers(times, bases)[0], {})
+
+
 if __name__ == "__main__":
     unittest.main()
