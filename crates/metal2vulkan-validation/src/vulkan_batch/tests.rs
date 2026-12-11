@@ -1204,7 +1204,7 @@ fn a_noted_case_the_base_never_ran_is_counted() {
         "batch-noted-change case={} name=b base=none now=noted_difference:{:.12}",
         added.case_id, differs.candidate_output_sha256
     );
-    assert!(lines.iter().any(|l| *l == line), "{line}\n{lines:#?}");
+    assert!(lines.contains(&line), "{line}\n{lines:#?}");
     assert!(
         lines
             .iter()
