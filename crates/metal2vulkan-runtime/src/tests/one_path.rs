@@ -194,6 +194,17 @@ const ALLOWED: &[(&str, &str)] = &[
         "5348 => Self::HitObjectGetShaderBindingTableRecordIndexEXT,",
     ),
     ("metal2vulkan/src/spv.rs", "PhysicalStorageBuffer64 = 5348,"),
+    // The operator's capture-replay gate: an opt-out at the floor and a force at device open.
+    // It never branches a translation; it only keeps (or skips) the empirical probe's mode on
+    // this process's devices, as the translator's registry entries above do for tool paths.
+    (
+        "metal2vulkan-runtime/src/floor.rs",
+        "&& std::env::var_os(\"METAL2VULKAN_CAPTURE_REPLAY\").is_none_or(|v| v != \"0\");",
+    ),
+    (
+        "metal2vulkan-runtime/src/device.rs",
+        "&& (std::env::var_os(\"METAL2VULKAN_CAPTURE_REPLAY\").is_some_and(|value| value == \"1\")",
+    ),
 ];
 
 /// One finding: the file, the 1-based line and what it named.

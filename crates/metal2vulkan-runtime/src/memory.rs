@@ -371,8 +371,28 @@ impl AllocationId {
 /// device is torn down. It is a range of one allocation, whose one `VkBuffer`, with every buffer
 /// usage and a device address, spans it; an imported or exported block is the whole of an
 /// allocation of its own. Only an exported block is exportable.
+/// Capture/replay address metadata for restoring a block at its exact Vulkan device address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockCaptureInfo {
+    /// Storage mode (`Shared` or `Private`).
+    pub class: MemoryClass,
+    /// Full parent Vulkan allocation length in bytes.
+    pub alloc_len: u64,
+    /// Offset of this block inside its parent allocation.
+    pub offset: u64,
+    /// Block length in bytes.
+    pub len: u64,
+    /// Guest-visible `VkDeviceAddress` of this block's first byte.
+    pub gpu_address: u64,
+    /// Opaque capture address of the parent `VkBuffer`.
+    pub opaque_buffer_address: u64,
+    /// Opaque capture address of the parent `VkDeviceMemory`.
+    pub opaque_memory_address: u64,
+}
+
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
+/// Metadata describing an allocated GPU memory block.
 pub struct BlockInfo {
     /// The block's number.
     pub id: BlockId,
@@ -804,6 +824,10 @@ struct Allocation {
     buffer: vk::Buffer,
     /// The device address of its first byte.
     address: u64,
+    /// Opaque capture address of `buffer` (0 if capture-replay unsupported).
+    opaque_buffer_address: u64,
+    /// Opaque capture address of `memory` (0 if capture-replay unsupported).
+    opaque_memory_address: u64,
     len: u64,
     mapping: Option<Mapping>,
     device_local: bool,
@@ -1172,6 +1196,8 @@ struct State {
     /// The internal the block-maker thread took up and is making ([`run`]).
     making: Option<Internal>,
     stop: bool,
+    replaying: bool,
+    making_ahead: bool,
     /// The wakes given the block-maker thread, each counted under the lock as it is given
     /// ([`Pool::wake`]): a pass reads the count as it begins, and one that finds it moved as it
     /// would sleep passes again, for a wake given while the pass had the lock dropped met no
@@ -1377,6 +1403,8 @@ impl Pool {
                 asked: [true; INTERNALS],
                 making: None,
                 stop: false,
+                replaying: false,
+                making_ahead: false,
                 wakes: 0,
                 next_id: 1,
                 next_allocation: 1,
@@ -2196,6 +2224,160 @@ impl Pool {
         }
     }
 
+    /// Returns capture/replay info for a pool block, if capture-replay is enabled.
+    pub(crate) fn capture_info(&self, memory: &Memory) -> Option<BlockCaptureInfo> {
+        if memory.own.is_some() {
+            return None;
+        }
+        let state = self.lock();
+        let alloc = state.allocations[memory.class.index()]
+            .iter()
+            .find(|a| a.memory == memory.memory)?;
+
+        Some(BlockCaptureInfo {
+            class: memory.class,
+            alloc_len: alloc.len,
+            offset: memory.base,
+            len: memory.len,
+            gpu_address: memory.address,
+            opaque_buffer_address: alloc.opaque_buffer_address,
+            opaque_memory_address: alloc.opaque_memory_address,
+        })
+    }
+
+    /// Replays a previously captured pool block at its exact Vulkan device address.
+    pub(crate) fn take_replayed(
+        &self,
+        core: &Core,
+        cap: BlockCaptureInfo,
+        site: Site,
+    ) -> Result<Memory, Error> {
+        let index = cap.class.index();
+        // 1. Check if the parent allocation is already present (e.g. another sub-block restored it,
+        //    or a pre-stocked idle reserve landed at the exact same address!).
+        {
+            let mut state = self.lock();
+            if state.stop {
+                return Err(Error::Quiesced);
+            }
+            let id = number(&mut state)?;
+            let want_base = cap.gpu_address.saturating_sub(cap.offset);
+            if let Some(alloc) = state.allocations[index].iter_mut().find(|a| {
+                a.address == want_base
+                    && a.opaque_buffer_address == cap.opaque_buffer_address
+                    && a.opaque_memory_address == cap.opaque_memory_address
+                    && a.len == cap.alloc_len
+            }) {
+                if alloc.free.take_at(cap.offset, cap.len) {
+                    let carve = alloc.carve(cap.offset);
+                    alloc.live += 1;
+                    alloc.placed += cap.len;
+                    alloc.ahead = false;
+                    self.counters.rise_by(cap.class.placed_gauge(), cap.len);
+                    self.settle(&mut state, cap.class);
+                    self.changed.notify_all();
+                    return Ok(carve.block(id, cap.class, cap.len));
+                }
+            }
+        }
+        // 2. Pause block-maker ahead allocations, wait for any in-flight ahead make,
+        //    and purge idle reserve slabs so none collide with the target opaque VA!
+        let idle_allocs: Vec<Allocation> = {
+            let mut state = self.lock();
+            state.replaying = true;
+            while state.making_ahead {
+                state = self.wait(state);
+            }
+            // Re-check if an ahead allocation that just finished landed at the exact target VA!
+            let want_base = cap.gpu_address.saturating_sub(cap.offset);
+            let hit = state.allocations[index].iter_mut().find_map(|a| {
+                if a.address == want_base
+                    && a.opaque_buffer_address == cap.opaque_buffer_address
+                    && a.opaque_memory_address == cap.opaque_memory_address
+                    && a.len == cap.alloc_len
+                    && a.free.take_at(cap.offset, cap.len)
+                {
+                    let carve = a.carve(cap.offset);
+                    a.live += 1;
+                    a.placed += cap.len;
+                    a.ahead = false;
+                    Some(carve)
+                } else {
+                    None
+                }
+            });
+            if let Some(carve) = hit {
+                let id = number(&mut state)?;
+                state.replaying = false;
+                self.counters.rise_by(cap.class.placed_gauge(), cap.len);
+                self.settle(&mut state, cap.class);
+                self.changed.notify_all();
+                return Ok(carve.block(id, cap.class, cap.len));
+            }
+            let mut drained = Vec::new();
+            for c in MemoryClass::ALL {
+                let ci = c.index();
+                let mut kept = Vec::new();
+                for a in state.allocations[ci].drain(..) {
+                    if a.live == 0 {
+                        drained.push(a);
+                    } else {
+                        kept.push(a);
+                    }
+                }
+                state.allocations[ci] = kept;
+                self.settle(&mut state, c);
+            }
+            drained
+        };
+        for a in idle_allocs {
+            // Counted as [`Cause::Short`]: this call, short of its exact-address allocation,
+            // frees every idle allocation whatever its age.
+            free_idle(core, a, Cause::Short);
+        }
+        // 3. Allocate at the exact captured opaque buffer + memory addresses.
+        let alloc_res = make_allocation_ex(
+            core,
+            cap.class,
+            cap.alloc_len,
+            Some(site),
+            Some((cap.opaque_buffer_address, cap.opaque_memory_address)),
+        );
+        let mut allocation = match alloc_res {
+            Ok(a) => a,
+            Err(e) => {
+                let mut state = self.lock();
+                state.replaying = false;
+                self.changed.notify_all();
+                return Err(e);
+            }
+        };
+        let mapped = self.map(&allocation, cap.class, true);
+        if !mapped {
+            free_allocation(core, allocation);
+            let mut state = self.lock();
+            state.replaying = false;
+            self.changed.notify_all();
+            return Err(Error::Limit(Limit::AllocationNotMapped {
+                class: cap.class,
+                len: cap.alloc_len,
+            }));
+        }
+        let ok = allocation.free.take_at(cap.offset, cap.len);
+        debug_assert!(ok, "fresh allocation must contain captured block range");
+        let mut state = self.lock();
+        let id = number(&mut state)?;
+        let memory = allocation.carve(cap.offset).block(id, cap.class, cap.len);
+        allocation.live = 1;
+        allocation.placed = cap.len;
+        state.allocations[index].push(allocation);
+        state.replaying = false;
+        self.counters.rise_by(cap.class.placed_gauge(), cap.len);
+        self.settle(&mut state, cap.class);
+        self.changed.notify_all();
+        Ok(memory)
+    }
+
     /// Takes back a block taken with [`take`](Self::take): its bytes are a free range of its
     /// allocation at once.
     pub(crate) fn give_back(&self, memory: Memory) {
@@ -2750,6 +2932,7 @@ pub(crate) fn run(core: Arc<Core>) {
         let wanted = (MemoryClass::ALL.into_iter()).find(|&class| {
             let index = class.index();
             !quiet
+                && !state.replaying
                 && !state.failed[index]
                 && state.limited[index].is_none_or(|held| charge < held)
                 && !state.whole(class)
@@ -2758,6 +2941,7 @@ pub(crate) fn run(core: Arc<Core>) {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let wanted = wanted.filter(|_| !state.ahead_held);
         if let Some(class) = wanted {
+            state.making_ahead = true;
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             {
                 state.ahead_making = true;
@@ -2769,6 +2953,7 @@ pub(crate) fn run(core: Arc<Core>) {
             {
                 state.ahead_making = false;
             }
+            state.making_ahead = false;
             match made {
                 // Idle from now: the reserve, which the idle rule does not weigh.
                 Ok(mut allocation) => {
@@ -3317,6 +3502,16 @@ fn make_allocation(
     len: u64,
     site: Option<Site>,
 ) -> Result<Allocation, Error> {
+    make_allocation_ex(core, class, len, site, None)
+}
+
+fn make_allocation_ex(
+    core: &Core,
+    class: MemoryClass,
+    len: u64,
+    site: Option<Site>,
+    replay: Option<(u64, u64)>,
+) -> Result<Allocation, Error> {
     let device = &core.device;
     let (id, freed_at) = {
         let mut state = core.pool.lock();
@@ -3325,22 +3520,38 @@ fn make_allocation(
             state.freed_at[class.index()],
         )
     };
-    let info = vk::BufferCreateInfo::default()
+    let mut buf_opaque = vk::BufferOpaqueCaptureAddressCreateInfo::default()
+        .opaque_capture_address(replay.map_or(0, |(b, _)| b));
+    let mut info = vk::BufferCreateInfo::default()
         .size(len)
         .usage(floor::BUFFER_USAGE)
         .sharing_mode(vk::SharingMode::EXCLUSIVE);
+    if core.capture_replay {
+        info = info.flags(vk::BufferCreateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY);
+        if replay.is_some_and(|(b, _)| b != 0) {
+            info = info.push_next(&mut buf_opaque);
+        }
+    }
     // SAFETY: the device is live, and the create info valid: `len` is at most its
     // `maxBufferSize`.
     let buffer =
         unsafe { device.create_buffer(&info, None) }.map_err(Error::vulkan("vkCreateBuffer"))?;
     // SAFETY: the buffer is the device's.
     let requirements = unsafe { device.get_buffer_memory_requirements(buffer) };
-    let mut flags =
-        vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
-    let allocate_info = vk::MemoryAllocateInfo::default()
+    let mut mem_flags = vk::MemoryAllocateFlags::DEVICE_ADDRESS;
+    if core.capture_replay {
+        mem_flags |= vk::MemoryAllocateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY;
+    }
+    let mut flags = vk::MemoryAllocateFlagsInfo::default().flags(mem_flags);
+    let mut mem_opaque = vk::MemoryOpaqueCaptureAddressAllocateInfo::default()
+        .opaque_capture_address(replay.map_or(0, |(_, m)| m));
+    let mut allocate_info = vk::MemoryAllocateInfo::default()
         .allocation_size(requirements.size.max(len))
         .memory_type_index(core.memory_type(class))
         .push_next(&mut flags);
+    if core.capture_replay && replay.is_some_and(|(_, m)| m != 0) {
+        allocate_info = allocate_info.push_next(&mut mem_opaque);
+    }
     let bits = requirements.memory_type_bits;
     // SAFETY: the floor chose the memory type for buffers of this usage on this device, and
     // `bufferDeviceAddress` is enabled; a spill takes a type the buffer's requirements allow.
@@ -3359,6 +3570,8 @@ fn make_allocation(
         memory,
         buffer,
         address: 0,
+        opaque_buffer_address: 0,
+        opaque_memory_address: 0,
         len,
         mapping: None,
         device_local: !spilled && core.device_local & (1 << core.memory_type(class)) != 0,
@@ -3401,6 +3614,12 @@ fn make_allocation(
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     {
         allocation.address += core.placed_past;
+    }
+    if core.capture_replay {
+        allocation.opaque_buffer_address = unsafe { device.get_buffer_opaque_capture_address(&of) };
+        let mof = vk::DeviceMemoryOpaqueCaptureAddressInfo::default().memory(memory);
+        allocation.opaque_memory_address =
+            unsafe { device.get_device_memory_opaque_capture_address(&mof) };
     }
     (core.spans).made(
         buffer,

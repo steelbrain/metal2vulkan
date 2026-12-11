@@ -70,3 +70,20 @@ pub(crate) unsafe fn texels(
         };
     }
 }
+
+/// Whether every byte the GPU copied into a mapped probe buffer equals `expected`, for the
+/// capture-replay probe at device creation (the call that fills, binds an image in place over
+/// the fill and copies back out; see `device.rs`).
+///
+/// Bound: the answer only decides whether this device's allocations carry capture-replay
+/// flags. A false answer in either direction costs or keeps that one allocation mode; no
+/// byte read here reaches the guest, a buffer, or any index.
+///
+/// # Safety
+///
+/// `mapped` holds `expected.len()` host-visible bytes the completed copy wrote, unshared
+/// until the caller unmaps them.
+pub(crate) unsafe fn probe_pattern_matches(mapped: *const u8, expected: &[u8]) -> bool {
+    // SAFETY: by the caller.
+    unsafe { std::slice::from_raw_parts(mapped, expected.len()) == expected }
+}

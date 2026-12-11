@@ -289,6 +289,11 @@ pub(crate) struct Core {
     /// Without the loop, every pass renders through a render pass object (`crate::render_pass`):
     /// the render pass objects the device keeps.
     pub(crate) render_passes: crate::render_pass::RenderPasses,
+    /// Device creation enabled `bufferDeviceAddressCaptureReplay`
+    /// (`floor::Capabilities::buffer_device_address_capture_replay`): allocations and buffers
+    /// carry their opaque capture addresses, and a block's capture (`Device::capture_info`)
+    /// can be replayed on a new device to restore the same device addresses.
+    pub(crate) capture_replay: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
     pub(crate) fault: Option<ash::ext::device_fault::Device>,
@@ -662,6 +667,415 @@ pub struct DeviceOptions {
 /// pool's lists, the claims), so the lock is taken whatever that thread left behind.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether `device` copies through a capture-replay allocation without corrupting a linear
+/// texture bound in place over it: the measured fault (conformance's
+/// `fresh-texture-over-buffer-private`, divergent on Turing/Ampere with driver 620.70.06 and
+/// exact on Blackwell) where the image read back only part of each row's fill. The probe fills a
+/// capture-replay buffer, binds a linear image at the fill's offset in the same allocation,
+/// copies buffer-to-image-to-staging and compares every byte; any error or mismatch answers
+/// false, so capture-replay stays off on devices it does not survive. It runs at device
+/// creation, before any pool allocation exists.
+///
+/// The measured divergence is probabilistic (3 of 6 runs on the faulty driver), so one round
+/// can pass by luck: the probe runs five rounds (varying offset, height and fill pattern; the
+/// width stays 64, whose 256-byte rows a linear image stores unpacked) and needs every round
+/// exact. The first mismatch answers false at once.
+///
+/// SAFETY: the caller passes the device the queue was made on, live for the call, and a queue of
+/// `family` on it.
+fn capture_replay_probe(
+    device: &ash::Device,
+    queue: vk::Queue,
+    family: u32,
+    memory_types: &[vk::MemoryType],
+) -> bool {
+    const ROUNDS: [(u64, u32, u32, u32); 5] = [
+        (131_072, 64, 16, 1),
+        (65_536, 64, 8, 7),
+        (262_144, 64, 32, 13),
+        (196_608, 64, 4, 29),
+        (32_768, 64, 24, 43),
+    ];
+    ROUNDS.iter().all(|&(offset, width, height, seed)| {
+        capture_replay_probe_round(
+            device,
+            queue,
+            family,
+            memory_types,
+            offset,
+            width,
+            height,
+            seed,
+        )
+    })
+}
+
+/// One probe round at one offset, height and fill pattern; see [`capture_replay_probe`].
+///
+/// SAFETY: as [`capture_replay_probe`].
+#[allow(clippy::too_many_arguments)]
+fn capture_replay_probe_round(
+    device: &ash::Device,
+    queue: vk::Queue,
+    family: u32,
+    memory_types: &[vk::MemoryType],
+    offset: u64,
+    width: u32,
+    height: u32,
+    seed: u32,
+) -> bool {
+    let offset: u64 = offset;
+    let width: u32 = width;
+    let height: u32 = height;
+    let size = width as usize * height as usize * 4;
+
+    fn host_type(memory_types: &[vk::MemoryType], bits: u32) -> Option<u32> {
+        memory_types.iter().enumerate().find_map(|(index, kind)| {
+            let index = index as u32;
+            (index < 32
+                && bits & (1 << index) != 0
+                && kind.property_flags.contains(
+                    vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
+                ))
+            .then_some(index)
+        })
+    }
+
+    let pattern: Vec<u8> = (0..size)
+        .map(|byte| ((byte * 31 + seed as usize * 17) % 251) as u8)
+        .collect();
+    let mut pool = vk::CommandPool::null();
+    let mut fence = vk::Fence::null();
+    let mut staging = vk::Buffer::null();
+    let mut staging_memory = vk::DeviceMemory::null();
+    let mut capture_buffer = vk::Buffer::null();
+    let mut capture_memory = vk::DeviceMemory::null();
+    let mut image = vk::Image::null();
+    let mut readback = vk::Buffer::null();
+    let mut readback_memory = vk::DeviceMemory::null();
+
+    let matched = (|| -> Result<bool, ()> {
+        let buffer_info = vk::BufferCreateInfo::default()
+            .size(size as u64)
+            .usage(vk::BufferUsageFlags::TRANSFER_SRC);
+        // SAFETY: the device is live and the info names a plain transfer buffer.
+        staging = unsafe { device.create_buffer(&buffer_info, None).map_err(|_| ())? };
+        let staging_req = unsafe { device.get_buffer_memory_requirements(staging) };
+        let staging_type = host_type(memory_types, staging_req.memory_type_bits).ok_or(())?;
+        let mut flags_info =
+            vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::empty());
+        let alloc_info = vk::MemoryAllocateInfo::default()
+            .allocation_size(staging_req.size)
+            .memory_type_index(staging_type)
+            .push_next(&mut flags_info);
+        // SAFETY: the type index is within `memory_types` and the size is the requirement's.
+        staging_memory = unsafe { device.allocate_memory(&alloc_info, None).map_err(|_| ())? };
+        // SAFETY: the memory is unbound and at least the buffer's requirement.
+        unsafe {
+            device
+                .bind_buffer_memory(staging, staging_memory, 0)
+                .map_err(|_| ())?
+        };
+        // SAFETY: the memory is host-visible and coherent, and the range is the buffer's.
+        let mapped = unsafe {
+            device
+                .map_memory(staging_memory, 0, size as u64, vk::MemoryMapFlags::empty())
+                .map_err(|_| ())?
+        };
+        // SAFETY: `mapped` holds size mapped bytes, unshared until the unmap below.
+        unsafe {
+            std::ptr::copy_nonoverlapping(pattern.as_ptr(), mapped as *mut u8, size);
+            device.unmap_memory(staging_memory);
+        }
+
+        let image_info = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(vk::Format::R8G8B8A8_UNORM)
+            .extent(vk::Extent3D {
+                width,
+                height,
+                depth: 1,
+            })
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::LINEAR)
+            .usage(vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .initial_layout(vk::ImageLayout::UNDEFINED);
+        // SAFETY: the info names one linear 2D image of the stated extent.
+        image = unsafe { device.create_image(&image_info, None).map_err(|_| ())? };
+        let image_req = unsafe { device.get_image_memory_requirements(image) };
+
+        let capture_info = vk::BufferCreateInfo::default()
+            .size(offset + size as u64)
+            .usage(
+                vk::BufferUsageFlags::TRANSFER_SRC
+                    | vk::BufferUsageFlags::TRANSFER_DST
+                    | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS,
+            )
+            .flags(vk::BufferCreateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY);
+        // SAFETY: the info names a transfer buffer with the capture-replay flag under test.
+        capture_buffer = unsafe { device.create_buffer(&capture_info, None).map_err(|_| ())? };
+        let capture_req = unsafe { device.get_buffer_memory_requirements(capture_buffer) };
+        let needed = capture_req
+            .size
+            .max(offset + image_req.size)
+            .next_multiple_of(capture_req.alignment.max(image_req.alignment).max(1));
+        let capture_type = memory_types
+            .iter()
+            .enumerate()
+            .find_map(|(index, kind)| {
+                let index = index as u32;
+                (index < 32
+                    && capture_req.memory_type_bits & (1 << index) != 0
+                    && image_req.memory_type_bits & (1 << index) != 0
+                    && kind
+                        .property_flags
+                        .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL))
+                .then_some(index)
+            })
+            .or_else(|| {
+                memory_types.iter().enumerate().find_map(|(index, _)| {
+                    let index = index as u32;
+                    (index < 32
+                        && capture_req.memory_type_bits & (1 << index) != 0
+                        && image_req.memory_type_bits & (1 << index) != 0)
+                        .then_some(index)
+                })
+            })
+            .ok_or(())?;
+        let mut capture_flags = vk::MemoryAllocateFlagsInfo::default().flags(
+            vk::MemoryAllocateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY
+                | vk::MemoryAllocateFlags::DEVICE_ADDRESS,
+        );
+        let alloc_info = vk::MemoryAllocateInfo::default()
+            .allocation_size(needed)
+            .memory_type_index(capture_type)
+            .push_next(&mut capture_flags);
+        // SAFETY: the type index satisfies both requirements by construction above.
+        capture_memory = unsafe { device.allocate_memory(&alloc_info, None).map_err(|_| ())? };
+        // SAFETY: the memory is unbound and at least both requirements, each bound aligned:
+        // the buffer at 0, the image at offset, a multiple of every alignment up to its own.
+        unsafe {
+            device
+                .bind_buffer_memory(capture_buffer, capture_memory, 0)
+                .map_err(|_| ())?;
+            device
+                .bind_image_memory(image, capture_memory, offset)
+                .map_err(|_| ())?;
+        }
+
+        let readback_info = vk::BufferCreateInfo::default()
+            .size(size as u64)
+            .usage(vk::BufferUsageFlags::TRANSFER_DST);
+        // SAFETY: the info names a plain transfer-destination buffer.
+        readback = unsafe { device.create_buffer(&readback_info, None).map_err(|_| ())? };
+        let readback_req = unsafe { device.get_buffer_memory_requirements(readback) };
+        let readback_type = host_type(memory_types, readback_req.memory_type_bits).ok_or(())?;
+        let mut readback_flags =
+            vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::empty());
+        let alloc_info = vk::MemoryAllocateInfo::default()
+            .allocation_size(readback_req.size)
+            .memory_type_index(readback_type)
+            .push_next(&mut readback_flags);
+        // SAFETY: the type index is within `memory_types` and the size is the requirement's.
+        readback_memory = unsafe { device.allocate_memory(&alloc_info, None).map_err(|_| ())? };
+        // SAFETY: the memory is unbound and at least the buffer's requirement.
+        unsafe {
+            device
+                .bind_buffer_memory(readback, readback_memory, 0)
+                .map_err(|_| ())?
+        };
+
+        let pool_info = vk::CommandPoolCreateInfo::default().queue_family_index(family);
+        // SAFETY: the family is the queue's.
+        pool = unsafe {
+            device
+                .create_command_pool(&pool_info, None)
+                .map_err(|_| ())?
+        };
+        let alloc_cmd = vk::CommandBufferAllocateInfo::default()
+            .command_pool(pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(1);
+        // SAFETY: the pool is live.
+        let command = unsafe {
+            device
+                .allocate_command_buffers(&alloc_cmd)
+                .map_err(|_| ())?
+        }[0];
+        // SAFETY: the command buffer is new.
+        unsafe {
+            device
+                .begin_command_buffer(
+                    command,
+                    &vk::CommandBufferBeginInfo::default()
+                        .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
+                )
+                .map_err(|_| ())?;
+            let subresource = vk::ImageSubresourceLayers {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            };
+            let range = vk::ImageSubresourceRange {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                base_mip_level: 0,
+                level_count: 1,
+                base_array_layer: 0,
+                layer_count: 1,
+            };
+            let barrier = vk::ImageMemoryBarrier::default()
+                .src_access_mask(vk::AccessFlags::empty())
+                .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                .old_layout(vk::ImageLayout::UNDEFINED)
+                .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .image(image)
+                .subresource_range(range);
+            device.cmd_pipeline_barrier(
+                command,
+                vk::PipelineStageFlags::TOP_OF_PIPE,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[barrier],
+            );
+            let fill = vk::BufferCopy {
+                src_offset: 0,
+                dst_offset: offset,
+                size: size as u64,
+            };
+            device.cmd_copy_buffer(command, staging, capture_buffer, &[fill]);
+            let to_image = vk::BufferImageCopy::default()
+                .buffer_offset(offset)
+                .buffer_row_length(0)
+                .buffer_image_height(0)
+                .image_subresource(subresource)
+                .image_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
+                .image_extent(vk::Extent3D {
+                    width,
+                    height,
+                    depth: 1,
+                });
+            device.cmd_copy_buffer_to_image(
+                command,
+                capture_buffer,
+                image,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                &[to_image],
+            );
+            let barrier = vk::ImageMemoryBarrier::default()
+                .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                .dst_access_mask(vk::AccessFlags::TRANSFER_READ)
+                .old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+                .new_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .image(image)
+                .subresource_range(range);
+            device.cmd_pipeline_barrier(
+                command,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[barrier],
+            );
+            let from_image = vk::BufferImageCopy::default()
+                .buffer_offset(0)
+                .buffer_row_length(0)
+                .buffer_image_height(0)
+                .image_subresource(subresource)
+                .image_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
+                .image_extent(vk::Extent3D {
+                    width,
+                    height,
+                    depth: 1,
+                });
+            device.cmd_copy_image_to_buffer(
+                command,
+                image,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                readback,
+                &[from_image],
+            );
+            device.end_command_buffer(command).map_err(|_| ())?;
+        }
+        // SAFETY: the command buffer is recorded and not pending.
+        fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None) }
+            .map_err(|_| ())?;
+        let commands = [vk::CommandBufferSubmitInfo::default().command_buffer(command)];
+        let submit = [vk::SubmitInfo2::default().command_buffer_infos(&commands)];
+        // SAFETY: the command buffer is executable and not pending; the queue is held.
+        unsafe {
+            device
+                .queue_submit2(queue, &submit, fence)
+                .map_err(|_| ())?
+        };
+        // SAFETY: the fence was submitted.
+        unsafe {
+            device
+                .wait_for_fences(&[fence], true, u64::MAX)
+                .map_err(|_| ())?
+        };
+
+        // SAFETY: the readback memory is host-visible and coherent, and the range is the
+        // buffer's; the fence waited for the copy.
+        let mapped = unsafe {
+            device
+                .map_memory(readback_memory, 0, size as u64, vk::MemoryMapFlags::empty())
+                .map_err(|_| ())?
+        };
+        // SAFETY: `mapped` holds size mapped bytes the completed copy wrote; the read itself
+        // is readback's.
+        let matches =
+            unsafe { crate::readback::probe_pattern_matches(mapped as *const u8, &pattern) };
+        // SAFETY: the mapping is this call's.
+        unsafe { device.unmap_memory(readback_memory) };
+        Ok(matches)
+    })();
+
+    // SAFETY: every handle destroyed here was made above; once any submitted work was fenced
+    // (the success path) nothing is in flight, and on an error before the submit nothing was
+    // submitted, so no destroy races the GPU either way.
+    unsafe {
+        if fence != vk::Fence::null() {
+            device.destroy_fence(fence, None);
+        }
+        if pool != vk::CommandPool::null() {
+            device.destroy_command_pool(pool, None);
+        }
+        if readback != vk::Buffer::null() {
+            device.destroy_buffer(readback, None);
+        }
+        if readback_memory != vk::DeviceMemory::null() {
+            device.free_memory(readback_memory, None);
+        }
+        if image != vk::Image::null() {
+            device.destroy_image(image, None);
+        }
+        if capture_buffer != vk::Buffer::null() {
+            device.destroy_buffer(capture_buffer, None);
+        }
+        if capture_memory != vk::DeviceMemory::null() {
+            device.free_memory(capture_memory, None);
+        }
+        if staging != vk::Buffer::null() {
+            device.destroy_buffer(staging, None);
+        }
+        if staging_memory != vk::DeviceMemory::null() {
+            device.free_memory(staging_memory, None);
+        }
+    }
+    matched.unwrap_or(false)
 }
 
 impl Device {
@@ -1076,6 +1490,17 @@ impl Device {
         let submit_calls = Arc::new(SubmitCalls::new(counters.clone()));
         let reaper = Reaper::new(counters.clone());
         let live = instance.teardowns().live();
+        // Capture-replay stays on only where it survives the probe (or the
+        // consumer forces it with METAL2VULKAN_CAPTURE_REPLAY=1); the floor
+        // already turned it off for =0 and for devices without the feature.
+        let capture_replay = capabilities.buffer_device_address_capture_replay
+            && (std::env::var_os("METAL2VULKAN_CAPTURE_REPLAY").is_some_and(|value| value == "1")
+                || capture_replay_probe(
+                    &device,
+                    *lock(&queue),
+                    family,
+                    capabilities.memory.memory_types_as_slice(),
+                ));
         let core = Arc::new(Core {
             instance,
             physical: raw,
@@ -1093,6 +1518,7 @@ impl Device {
             calibrated,
             feedback_loop: capabilities.feedback_loop,
             render_passes,
+            capture_replay,
             fault,
             mesh,
             indirect,
@@ -1499,6 +1925,25 @@ impl Device {
             }),
             None => Ok(idle),
         }
+    }
+
+    /// Whether Vulkan `bufferDeviceAddressCaptureReplay` is enabled on this device.
+    pub fn buffer_device_address_capture_replay(&self) -> bool {
+        self.shared.core.capture_replay
+    }
+
+    /// Replays a previously captured block at its exact Vulkan device address.
+    pub fn take_block_replayed(&self, capture: memory::BlockCaptureInfo) -> Result<Block, Error> {
+        let core = &self.shared.core;
+        if core.closed() {
+            return Err(Error::Quiesced);
+        }
+        let memory =
+            core.pool
+                .take_replayed(core, capture, crate::counters::Site::take(capture.class))?;
+        let info = memory.info();
+        let block = memory::Block::new(memory, Arc::clone(core));
+        Ok(Block::claim(core, info, block))
     }
 
     /// No Metal counterpart: takes a block of `class` memory of `len` bytes rounded up to 64 KiB
