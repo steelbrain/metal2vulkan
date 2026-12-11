@@ -17,6 +17,7 @@ mod engine_access;
 mod engine_access_offsets;
 mod engine_access_size;
 mod engine_aggregate_access;
+mod engine_aggregate_refusals;
 mod engine_agx;
 mod engine_air_2_1;
 mod engine_air_2_2;
