@@ -158,6 +158,11 @@ cases=(
     # results of two out-of-line helpers; each thread reads the chosen texture and scales it.
     a4ec5a1dab0a1418ca6aad93cc6bb14e65df850dceb746f833efdd61810e6426
     59e56562f54d8365f6814cbf886298cfc3ec4800dc7fa1ef42e19e1db6965255
+    # A struct of a device pointer and a count that an out-of-line helper returns on a buffer
+    # argument's pointer or on the pointer an argument buffer holds, each thread's choice set at
+    # run time (engine/joined_view_pointers): the two results joined in one phi, each thread
+    # reading through the joined pointer.
+    7bfc1095def38c6d16631a954bd1c0cec8f4b931492994e42ac1e7356865a2d7
 )
 
 for case_id in "${cases[@]}"; do
