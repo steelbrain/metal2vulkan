@@ -11,6 +11,8 @@
 //! - `k_select_late`: the same `select` in a block laid out after the extraction that reads it,
 //!   which names the same cause whichever of the two the selection meets first;
 //! - `k_load`: a pack loaded from `raw`, refused at the load;
+//! - `k_load_wide`: a pack loaded through a pointer loaded from `raw` (a wide pointer, which the
+//!   dynamic access takes), refused at the same leaf;
 //! - `k_freeze`: a `freeze` of a pack, another instruction, refused at the `freeze`.
 //!
 //! A parameter that is such an aggregate has no input: no IR is known to reach it (`UNREACHED`).
@@ -62,6 +64,12 @@ define void @k_load(ptr addrspace(1) %t0, ptr addrspace(1) %t1, ptr addrspace(1)
   %t = extractvalue { ptr addrspace(1), i32 } %pl, 0
 {read}}
 
+define void @k_load_wide(ptr addrspace(1) %t0, ptr addrspace(1) %t1, ptr addrspace(1) %out, i32 %gid, ptr addrspace(2) %raw) {
+  %q = load ptr addrspace(2), ptr addrspace(2) %raw, align 8
+  %pl = load { ptr addrspace(1), i32 }, ptr addrspace(2) %q, align 8
+  %t = extractvalue { ptr addrspace(1), i32 } %pl, 0
+{read}}
+
 define void @k_freeze(ptr addrspace(1) %t0, ptr addrspace(1) %t1, ptr addrspace(1) %out, i32 %gid, ptr addrspace(2) %raw) {
   %a0 = insertvalue { ptr addrspace(1), i32 } poison, ptr addrspace(1) %t0, 0
   %a = insertvalue { ptr addrspace(1), i32 } %a0, i32 0, 1
@@ -72,7 +80,7 @@ define void @k_freeze(ptr addrspace(1) %t0, ptr addrspace(1) %t1, ptr addrspace(
 declare ptr addrspace(2) @air.get_read_sampler()
 declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
 
-!air.kernel = !{!0, !1, !2, !3}
+!air.kernel = !{!0, !1, !2, !3, !13}
 !air.version = !{!9}
 !air.language_version = !{!10}
 !0 = !{ptr @k_select, !4, !5}
@@ -88,6 +96,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 !11 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}
 !12 = !{i32 4, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_name", !"void", !"air.arg_name", !"raw"}
+!13 = !{ptr @k_load_wide, !4, !5}
 "#;
 
 /// The causes no IR is known to reach, each with why it has no input. An input that reaches one
@@ -119,6 +128,7 @@ fn each_pointer_aggregate_refusal_names_its_supplier() {
         ("PointerAggregateSelect", "k_select"),
         ("PointerAggregateSelect", "k_select_late"),
         ("PointerAggregateLoad", "k_load"),
+        ("PointerAggregateLoad", "k_load_wide"),
         ("PointerAggregateOther", "k_freeze"),
     ] {
         let line = match compile(&bitcode, entry, &m3) {
