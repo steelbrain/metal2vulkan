@@ -245,11 +245,12 @@ impl<'a> Text<'a> {
                         .iter()
                         .any(|arg| arg.starts_with("ptr") && self.reaches_plain(func, arg))
                 {
-                    answer.family = true;
                     answer.unplaced = true;
                 }
             }
         }
+        // A row that raises the requirement is in the family, so the focused audit selects it.
+        answer.family |= answer.unplaced;
         answer
     }
 
@@ -390,9 +391,11 @@ impl<'a> Text<'a> {
             })
     }
 
-    /// Whether some value read out of a plain buffer is stored to memory as a pointer or a
-    /// 64-bit word, or some plain buffer's bytes are copied (`llvm.memcpy`, `llvm.memmove`):
-    /// thread memory may then hold one of its handles. Computed once per module.
+    /// Whether some value read out of a plain buffer is stored to thread memory as a pointer or a
+    /// 64-bit word, or some plain buffer's bytes are copied there (`llvm.memcpy`, `llvm.memmove`):
+    /// thread memory may then hold one of its handles. Thread memory is address space 0, the one
+    /// an `alloca` gives; a store or copy into a buffer's memory puts nothing a load from thread
+    /// memory reads. Computed once per module.
     fn plain_escapes(&self, escapes: &mut Option<bool>) -> bool {
         if let Some(known) = *escapes {
             return known;
@@ -401,9 +404,11 @@ impl<'a> Text<'a> {
         'functions: for (&func, function) in &self.functions {
             for &text in &function.body {
                 if let Some(stored) = text.strip_prefix("store ") {
-                    let value = split_top_level(stored).into_iter().next().unwrap_or("");
+                    let operands = split_top_level(stored);
+                    let value = operands.first().copied().unwrap_or("");
+                    let to = operands.get(1).copied().unwrap_or("");
                     let word = value.starts_with("ptr") || value.starts_with("i64 ");
-                    if word && self.reaches_plain(func, value) {
+                    if word && thread_pointer(to) && self.reaches_plain(func, value) {
                         found = true;
                         break 'functions;
                     }
@@ -411,6 +416,7 @@ impl<'a> Text<'a> {
                     let copy =
                         callee.starts_with("llvm.memcpy") || callee.starts_with("llvm.memmove");
                     if copy
+                        && args.first().is_some_and(|to| thread_pointer(to))
                         && args
                             .get(1)
                             .is_some_and(|source| self.reaches_plain(func, source))
@@ -642,6 +648,13 @@ fn global_name(text: &str) -> Option<(&str, &str)> {
     Some((&text[..end], &text[end..]))
 }
 
+/// Whether the typed pointer operand `operand` points into thread memory: address space 0, which
+/// LLVM's text spells `ptr` with no address space or `ptr addrspace(0)`.
+fn thread_pointer(operand: &str) -> bool {
+    operand.starts_with("ptr addrspace(0)")
+        || (operand.starts_with("ptr ") && !operand.starts_with("ptr addrspace("))
+}
+
 /// The text inside the parenthesized list that `text` starts with, and the text after it.
 fn parenthesized(text: &str) -> Option<(&str, &str)> {
     let inner = text.strip_prefix('(')?;
@@ -801,11 +814,29 @@ mod tests {
     }
 
     /// A handle loaded from thread memory raises the requirement where a value read out of a plain
-    /// buffer may have been stored there; a buffer the reflection does not bind as a plain buffer
-    /// gives no family.
+    /// buffer may have been stored there, and not where that value is stored to a buffer's memory
+    /// only; a buffer the reflection does not bind as a plain buffer gives no family.
     #[test]
     fn thread_memory_raises_where_a_plain_buffer_s_word_escapes_to_it() {
         let module = fixture();
+        let to_device = edited(
+            &module,
+            "  %6 = bitcast ptr addrspace(2) %0 to ptr addrspace(2)\n",
+            "  %6 = alloca ptr addrspace(1), align 8\n  %word = load ptr addrspace(1), ptr addrspace(2) %0, align 8\n  store ptr addrspace(1) %word, ptr addrspace(1) %1, align 8\n",
+        );
+        let text = crate::air::entry_text(&to_device, "ubh_sampled")
+            .unwrap()
+            .into_owned();
+        let reflection = inspect(&text, Stage::Kernel, "ubh_sampled", &[]).unwrap();
+        assert_eq!(
+            layoutless_handles(&text, &reflection),
+            LayoutlessHandles {
+                family: true,
+                unplaced: false
+            },
+            "a word stored to device memory"
+        );
+
         let stored = edited(
             &module,
             "  %6 = bitcast ptr addrspace(2) %0 to ptr addrspace(2)\n",
@@ -836,9 +867,13 @@ mod tests {
         );
     }
 
-    /// The trace reads calls, global names and parenthesized lists as LLVM's text spells them.
+    /// The trace reads calls, global names, parenthesized lists and pointer address spaces as
+    /// LLVM's text spells them.
     #[test]
     fn calls_read_their_callee_and_operands() {
+        assert!(thread_pointer("ptr %6") && thread_pointer("ptr addrspace(0) %6"));
+        assert!(thread_pointer("ptr noundef align 8 %6"));
+        assert!(!thread_pointer("ptr addrspace(1) %1") && !thread_pointer("i64 %1"));
         assert_eq!(
             call("tail call void @\"a b\"(ptr addrspace(2) noundef %0, i32 1) #3"),
             Some((
