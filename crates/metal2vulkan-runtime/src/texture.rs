@@ -7988,7 +7988,33 @@ pub(crate) trait TextureObject {
     /// ([`BufferObject::shared_range`]): what the flushes and invalidates of Shared memory name
     /// (`crate::coherence`).
     fn shared_range(&self, atom: u64) -> Option<crate::coherence::Range> {
-        (self.object().named.as_ref()).and_then(|named| named.buffer.shared_range(atom))
+        if let Some(named) = &self.object().named {
+            return named.buffer.shared_range(atom);
+        }
+        if let Body::Image(image) = &self.object().body {
+            if let Some(Under::Heap {
+                block,
+                at: Some(at),
+            }) = &image._under
+            {
+                return crate::coherence::Range::of_block(&block.memory, *at, image.bytes, atom);
+            }
+        }
+        None
+    }
+
+    /// The Shared block ID backing this texture, if it lies over a Shared buffer or directly in a
+    /// Shared heap block.
+    fn shared_block(&self) -> Option<crate::memory::BlockId> {
+        if let Some(named) = &self.object().named {
+            return named.buffer.shared_block();
+        }
+        if let Body::Image(image) = &self.object().body {
+            if let Some(Under::Heap { block, at: Some(_) }) = &image._under {
+                return (block.memory.class == MemoryClass::Shared).then_some(block.memory.id);
+            }
+        }
+        None
     }
 
     /// Whether the host reads the GPU's writes to it with no copy: a texture in place over a

@@ -731,7 +731,9 @@ at these points:
 - Before each submission, it flushes the Shared memory the submission's command buffers reach, as
   each commit found it: every buffer the command buffer keeps (bound, declared with
   `use_resource`, a blit's or a pass's), the buffer under every texture over a Shared buffer it
-  keeps, every heap it uses, and the bytes each Managed copy-in it carries reads. A Managed buffer
+  keeps, every texture placed directly in a Shared heap block it keeps, every heap it uses, every
+  block declared read-only via `CommandBuffer::declare_read_block`, and the bytes each Managed
+  copy-in it carries reads. A Managed buffer
   with a device copy is not among them: its commands reach the copy, and only its copy-ins (which
   flush the bytes they read) and its synchronize (a write, below) touch the block of its bytes.
 - Before the host can see the GPU's progress, it flushes the Shared memory a command buffer may
@@ -742,14 +744,24 @@ at these points:
   not yet completed. A command buffer may write: a blit's destination, a binding its function's
   interface writes, a resource it declares with `use_resource` for writing, a render pass's
   attachments and resolve targets, a visibility result buffer, a synchronize's buffer, the
-  whole Shared memory of every heap it uses, and every texture over a Shared buffer in an image
-  of its own. A texture over a Shared buffer among these counts as the whole buffer it lies over,
-  not only its own bytes in it. The flush comes first because Vulkan leaves a range undefined when
-  the host wrote it and it is invalidated without a flush.
+  whole Shared memory of every heap it uses, and (when a command writes unbound resources) every
+  kept texture over a Shared buffer in an image of its own. A texture over a Shared buffer among
+  these counts as the whole buffer it lies over, not only its own bytes in it; a texture placed
+  directly in a Shared heap block counts over its image's bytes there. The flush comes first
+  because Vulkan leaves a range undefined when the host wrote it and it is invalidated without a
+  flush.
 - Around its own host accesses: the bytes `Texture::replace_region` stages are flushed before
   their copy, and so are the bytes `Texture::upload_region` copies from a Managed texture's
   named buffer, at the call; the bytes a copy stages for `Texture::get_bytes` are flushed and
   invalidated before it reads them; the zero source of fills is flushed once, when it is made.
+
+On every device (coherent and non-coherent alike), consumers that mirror guest memory into Shared
+blocks can query what an uncommitted command buffer touches before calling `commit`:
+`CommandBuffer::reads_unbound` and `writes_unbound` report whether any recorded command reaches
+resources outside its bound slots; `CommandBuffer::wrote_block` reports whether any recorded
+command may write a given Shared block; and `CommandBuffer::declare_read_block` keeps and flushes a
+Shared block for submission without marking it written (it does not perform `use_heap`'s alias
+transitions). None of the four has a Metal counterpart.
 
 Each range is widened to whole multiples of the device's `nonCoherentAtomSize`, inside the
 pool's allocation, which the runtime maps whole. `Metrics::shared_flushes` and

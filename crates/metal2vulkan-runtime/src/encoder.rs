@@ -4,7 +4,6 @@ use crate::alias::Placement;
 use crate::arena;
 use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
-use crate::coherence::Range;
 use crate::command::{Building, CommandBuffer, Owed, Unbound};
 use crate::counters::{Gauge, Metric};
 use crate::device::Core;
@@ -1078,13 +1077,11 @@ impl ComputeCommandEncoder {
         };
         // What it writes of Shared memory is settled before the host sees its progress, where
         // the Shared type is not host-coherent (`crate::coherence`).
-        if let Some(held) = self.building().coherence() {
-            if access.writes() {
-                held.wrote(match resource {
-                    Resource::Buffer(buffer) => buffer.shared_range(held.atom),
-                    Resource::Texture(texture) => texture.shared_range(held.atom),
-                    Resource::IndirectCommandBuffer(_) => None,
-                });
+        if access.writes() {
+            match resource {
+                Resource::Buffer(buffer) => self.building().wrote_shared_buffer(buffer),
+                Resource::Texture(texture) => self.building().wrote_shared_texture(texture),
+                Resource::IndirectCommandBuffer(_) => {}
             }
         }
         self.declared_shared_write |= access.writes() && shared;
@@ -1590,9 +1587,21 @@ impl ComputeCommandEncoder {
             // The Shared memory its bound slots write, once for the facts: the bindings are the
             // same until they change, which finds the facts again (`crate::coherence`).
             if self.facts.host {
-                if let Some(held) = (self.building.as_deref_mut()).and_then(Building::coherence) {
-                    for range in shared_writes(&self.slots, &self.textures, interface, held.atom) {
-                        held.wrote(Some(range));
+                if let Some(building) = self.building.as_deref_mut() {
+                    for &(slot, access) in &interface.buffers {
+                        if access.writes() {
+                            if let Some(Slot::Buffer { buffer, .. }) = self.slots.get(slot as usize)
+                            {
+                                building.wrote_shared_buffer(&**buffer);
+                            }
+                        }
+                    }
+                    for &(slot, access) in &interface.textures {
+                        if access.writes() {
+                            if let Some(Some(texture)) = self.textures.get(slot as usize) {
+                                building.wrote_shared_texture(&**texture);
+                            }
+                        }
                     }
                 }
             }
@@ -1661,6 +1670,12 @@ impl ComputeCommandEncoder {
             let wrote = building.dispatch_hazards(self.serial, interface, &accesses)?;
             let written = accesses.overs(interface, true, true);
             building.overs_after(written, interface.writes_unbound);
+            if interface.reads_unbound {
+                building.note_reads_unbound();
+            }
+            if interface.writes_unbound {
+                building.note_writes_unbound();
+            }
             // Marked after the hazards' barrier, which may have split the recording at a signal:
             // the mark is the dispatch's own segment's.
             if self.facts.host {
@@ -1818,31 +1833,10 @@ impl ComputeCommandEncoder {
                 access.writes()
                     && matches!(
                         self.textures.get(slot as usize),
-                        Some(Some(texture)) if texture.host_reads()
+                        Some(Some(texture)) if texture.shared_block().is_some()
                     )
             })
     }
-}
-
-/// The Shared memory a dispatch of a kernel of `interface` writes through its bound slots: each
-/// buffer slot it writes bound to a Shared buffer, and each texture slot it writes bound to a
-/// texture over one (`crate::coherence`).
-fn shared_writes<'a>(
-    slots: &'a [Slot],
-    textures: &'a [Option<Lent<Texture>>],
-    interface: &'a Interface,
-    atom: u64,
-) -> impl Iterator<Item = Range> + 'a {
-    let buffers = (interface.buffers.iter())
-        .filter(|(_, access)| access.writes())
-        .filter_map(move |&(slot, _)| match slots.get(slot as usize) {
-            Some(Slot::Buffer { buffer, .. }) => buffer.shared_range(atom),
-            _ => None,
-        });
-    let textures = (interface.textures.iter())
-        .filter(|(_, access)| access.writes())
-        .filter_map(move |&(slot, _)| textures.get(slot as usize)?.as_deref()?.shared_range(atom));
-    buffers.chain(textures)
 }
 
 /// The length `set` gives threadgroup memory index `index`, 0 where it gives none.
