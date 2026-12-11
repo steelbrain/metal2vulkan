@@ -145,7 +145,12 @@ mod tests;
 ///    not a whole number of threadgroups (`metal2vulkan_runtime::Dispatch::partial_threadgroups`),
 ///    its partial-threadgroups variant, the module its variant row compiles, where the case row
 ///    compiled the plain module the case's run never executes (`engine::kernel_request`).
-pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 15;
+/// 16: the case checker raises `layoutless_buffer_handle`'s thread-memory reason per alloca, and
+///    only where a value read out of a plain buffer reaches that alloca (the buffer's own address
+///    stored there is none), and follows a defined callee's result into its returns, so a case
+///    whose thread struct holds its constant buffers' addresses beside its texture parameters is
+///    admitted and compiles, where it failed the check.
+pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 16;
 
 /// The expectation file's name under the corpus root (`validation/corpus`).
 pub const EXPECTATIONS: &str = "authored-compile.tsv";
