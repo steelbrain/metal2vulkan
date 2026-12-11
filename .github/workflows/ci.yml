@@ -40,12 +40,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          # Only Ubuntu's archive is read: the image's Microsoft package source is dropped first,
-          # since nothing here installs from it and its failure fails `apt-get update`.
-          for f in $(grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ || true); do
-            sudo rm -f "$f"
-          done
-          sudo apt-get update
+          # apt-get update reads Ubuntu's own source file alone: this step installs only from
+          # Ubuntu's archive, so another source the runner image lists cannot fail it, and a
+          # failure of Ubuntu's archive still fails the step.
+          ubuntu=/etc/apt/sources.list.d/ubuntu.sources
+          test -f "$ubuntu" || { echo "$ubuntu: not on this image" >&2; exit 1; }
+          sudo apt-get update -o Dir::Etc::SourceList="$ubuntu" -o Dir::Etc::SourceParts=- \
+            -o APT::Get::List-Cleanup=0
           # llvm: llvm-dis; spirv-tools: spirv-val + the product passthrough path's spirv-as.
           # libvulkan1 is the loader alone: this host has no Vulkan driver, and the steps that run
           # on one (lavapipe) run in the lavapipe image below.
