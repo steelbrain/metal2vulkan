@@ -660,7 +660,8 @@ mod on_device {
             let memory = device.linear_memory_alignment(&alpha).unwrap_or(4096);
             let colour_end = rows[0] * u64::from(ROWS - 1) + u64::from(WIDE) * 4;
             let at = [0, colour_end.next_multiple_of(memory)];
-            let len = at[1] + rows[1] * u64::from(ROWS - 1) + u64::from(WIDE);
+            // Whole 4-byte words, which a blit's fill takes.
+            let len = (at[1] + rows[1] * u64::from(ROWS - 1) + u64::from(WIDE)).next_multiple_of(4);
             let block = (device.take_block(MemoryClass::Shared, AT + len))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let buffer = (device.new_buffer(block.id, AT, len, None))
