@@ -831,8 +831,9 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   `DeviceNanEncoding`, whose documentation keeps no difference a mismatch, holds none). A
   row whose differing words are all within bounds is a `Match`; one with a noted word and no
   unexcused word is a `NotedDifference`, counted in its own `noted_difference` column; a word no
-  reaching note excuses makes it a `Mismatch`. A difference of a case the C3 reviewed list holds under an answer gap its structure meets stays a
-  `Mismatch`, its row and batch line naming the gap (`held_open_by`): the user's decision of
+  reaching note excuses makes it a `Mismatch`. A difference of a case the C3 reviewed list holds under an answer gap its structure meets, noted
+  or a mismatch, stays a `Mismatch`, its row and batch line naming the gap (`held_open_by`) before
+  any gap its words decide, as C3 reads it: the user's decision of
   2026-10-06 keeps answer gaps open until an exact emulation exists. Two gaps are decided by a
   row's words, never listed by case: a mismatch whose every unexcused word is reached by
   `FragmentSimdgroupGrouping`, or every one by `QuadsSplitByClipping`, is held open as

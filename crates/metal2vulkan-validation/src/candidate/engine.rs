@@ -1825,34 +1825,38 @@ pub fn execute_prepared(
 }
 
 /// The status of a run of `checked` whose words were judged `judgement`, and the answer gap that
-/// holds it open: a match; a mismatch, held open by the gap whose note reaches every word no note
-/// excuses ([`AnswerGap::held_by_words`]), if one does; or a noted difference unless the C3
-/// reviewed list (`list`, read only then) holds the case under an answer gap its structure meets
-/// ([`AnswerGap::met_by`]), which keeps it a mismatch (the user's decision of 2026-10-06). Which
-/// venues' devices have the gap is C3's to judge; here the case's difference is a mismatch on every
-/// device, which hides none.
+/// holds it open: a match; or, for a difference of outputs of one length, the C3 reviewed list's
+/// answer gap first (`list`, read only then): where the list holds the case under a gap its
+/// structure meets ([`AnswerGap::met_by`]), a noted or a mismatching verdict is a mismatch naming
+/// the gap (the user's decision of 2026-10-06), as C3 reads a mismatch's reason from the list
+/// before the row's words (`ReviewedList::holding_open`, the one lookup both make). Otherwise a
+/// mismatch is held open by the gap whose note reaches every word no note excuses
+/// ([`AnswerGap::held_by_words`]), if one does, and a noted verdict is a noted difference. Outputs
+/// of different lengths, or a run whose out-of-bounds targets escaped, are a mismatch the list
+/// holds open under no gap. Which venues' devices have the gap is C3's to judge; here the case's
+/// difference is a mismatch on every device, which hides none.
 pub fn difference_status(
     checked: &CheckedCase,
     judgement: &Judgement,
     list: impl FnOnce() -> Result<ReviewedList, String>,
 ) -> Result<(CandidateStatus, Option<AnswerGap>), String> {
-    match judgement.verdict() {
-        Verdict::Match => return Ok((CandidateStatus::Match, None)),
-        Verdict::Mismatch => {
-            return Ok((
-                CandidateStatus::Mismatch,
-                AnswerGap::held_by_words(judgement),
-            ))
-        }
-        Verdict::Noted => {}
+    let verdict = judgement.verdict();
+    if verdict == Verdict::Match {
+        return Ok((CandidateStatus::Match, None));
     }
-    let case_id = &checked.primary.case.case_id;
-    Ok(
-        match list()?.holding_open(case_id, |gap| gap.met_by(checked)) {
-            Some(gap) => (CandidateStatus::Mismatch, Some(gap)),
-            None => (CandidateStatus::NotedDifference, None),
-        },
-    )
+    if !judgement.lengths_differ {
+        let case_id = &checked.primary.case.case_id;
+        if let Some(gap) = list()?.holding_open(case_id, |gap| gap.met_by(checked)) {
+            return Ok((CandidateStatus::Mismatch, Some(gap)));
+        }
+    }
+    Ok(match verdict {
+        Verdict::Noted => (CandidateStatus::NotedDifference, None),
+        _ => (
+            CandidateStatus::Mismatch,
+            AnswerGap::held_by_words(judgement),
+        ),
+    })
 }
 
 /// The bytes of `output` from the final buffer contents and the final texture contents, by Metal

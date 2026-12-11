@@ -213,11 +213,11 @@ pub struct CandidateObservation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<CaseTiming>,
     pub status: CandidateStatus,
-    /// The C3 answer gap that holds a difference open as a mismatch: one its notes could explain,
-    /// where the C3 reviewed list holds the case under the gap and the case's structure meets it;
-    /// or one no note excuses, where the gap's note reaches every differing word no note excuses
-    /// (`c3::AnswerGap::held_by_words`). Decided by `candidate::engine::difference_status`.
-    /// `None` for every other row.
+    /// The C3 answer gap that holds a difference open as a mismatch: any difference of outputs of
+    /// one length, where the C3 reviewed list holds the case under the gap and the case's
+    /// structure meets it; else a mismatch whose gap's note reaches every differing word no note
+    /// excuses (`c3::AnswerGap::held_by_words`). Decided by
+    /// `candidate::engine::difference_status`. `None` for every other row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_open_by: Option<crate::c3::AnswerGap>,
 }
@@ -408,11 +408,12 @@ impl CandidateObservation {
         // guard. `dependency_matches` re-decides each from the Metal bytes.
         let tolerated = self.census.as_ref().is_some_and(ExecutedCensus::bounds_any)
             || run.is_some_and(OutOfBoundsRun::tolerates_differences);
-        // A noted difference is one that may be noted, and only such a difference is held open by
-        // a gap the list holds; a gap a row's words decide holds differing bytes of a run that
-        // recorded its note. A mismatch under notes that may explain a difference is a word they do
-        // not reach, a word a note for review reaches beside them, or a row of an executor before
-        // the noted status, stale by its executor ABI; `status_holds` re-judges the words.
+        // A noted difference is one that may be noted. A gap the list holds holds open differing
+        // bytes of a run whose out-of-bounds targets did not escape, noted or not; a gap a row's
+        // words decide holds differing bytes of a run that recorded its note. A mismatch under
+        // notes that may explain a difference is a word they do not reach, a word a note for review
+        // reaches beside them, or a row of an executor before the noted status, stale by its
+        // executor ABI; `status_holds` re-judges the words.
         let explains = self
             .census
             .as_ref()
@@ -429,7 +430,7 @@ impl CandidateObservation {
                                     census.all_notes().any(|note| gap.notes().contains(&note))
                                 })
                         } else {
-                            !noted
+                            hashes_match || run.is_some_and(OutOfBoundsRun::escapes)
                         }
                     })
             }
@@ -512,7 +513,8 @@ impl CandidateObservation {
     /// observation of `case`: each word judged by the recorded notes that reach it
     /// ([`ExecutedCensus::judge`]), for a case with out-of-bounds targets after their containment
     /// property over the recorded census; a noted verdict an answer gap holds open is a mismatch,
-    /// and a mismatch names the gap its words decide, if any (`c3::AnswerGap::held_by_words`).
+    /// and a mismatch names a gap the list holds, or else the gap its words decide, if any
+    /// (`c3::AnswerGap::held_by_words`).
     pub fn status_holds(&self, case: &AuthoredCase, golden: &[u8]) -> bool {
         let Ok(output) = base64::engine::general_purpose::STANDARD.decode(&self.output_b64) else {
             return false;
@@ -524,9 +526,10 @@ impl CandidateObservation {
             (CandidateStatus::Mismatch, Verdict::Noted) => {
                 self.held_open_by.is_some_and(|gap| !gap.decided_by_words())
             }
-            (CandidateStatus::Mismatch, Verdict::Mismatch) => {
-                self.held_open_by == crate::c3::AnswerGap::held_by_words(&judgement)
-            }
+            (CandidateStatus::Mismatch, Verdict::Mismatch) => match self.held_open_by {
+                Some(gap) if !gap.decided_by_words() => !judgement.lengths_differ,
+                held => held == crate::c3::AnswerGap::held_by_words(&judgement),
+            },
             _ => false,
         }
     }
@@ -1238,12 +1241,31 @@ mod tests {
             CandidateStatus::NotedDifference,
             None
         ));
-        assert!(!valid(
+        // A gap the list holds holds any difference of its case open, one no note explains too
+        // (a word a note for review holds, or one no note reaches): never equal bytes. Its row is
+        // current where the words are a mismatch or a noted difference.
+        assert!(valid(
             &far,
             &ComparisonClass::Exact,
             CandidateStatus::Mismatch,
             gap
         ));
+        assert!(!valid(
+            &golden,
+            &ComparisonClass::Exact,
+            CandidateStatus::Mismatch,
+            gap
+        ));
+        let mut listed = row(&far, ComparisonClass::Exact, CandidateStatus::Mismatch);
+        listed.held_open_by = gap;
+        assert!(listed.dependency_matches(&dependencies));
+        let mut noted_listed = row(&far, unbounded.clone(), CandidateStatus::Mismatch);
+        noted_listed.census = Some(sampled.clone());
+        noted_listed.held_open_by = gap;
+        assert!(noted_listed.dependency_matches(&dependencies));
+        // A gap a row's words decide is current only where the words decide it.
+        listed.held_open_by = Some(crate::c3::AnswerGap::HelperThreadWords);
+        assert!(!listed.dependency_matches(&dependencies));
 
         // A gap a row's words decide holds the differing bytes of a run that recorded one of its
         // notes, a note no class is derived from; never equal bytes, nor a run without the note.
