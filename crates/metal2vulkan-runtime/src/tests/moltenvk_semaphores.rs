@@ -1,5 +1,5 @@
-//! x86Sim: MoltenVK's MTLEvent-based Vulkan semaphores, as x86Sim's mtlvk replays them: every
-//! event a shared event, one queue, and per frame three command buffers committed in order:
+//! The pattern of MoltenVK's MTLEvent-based Vulkan semaphores: every event a shared event, one
+//! queue, and per frame three command buffers committed in order:
 //!   acquire: signal A = n                    (vkAcquireNextImageKHR)
 //!   submit:  wait A >= n, work, signal R = m (vkQueueSubmit)
 //!   present: wait R >= m, signal A = n       (vkQueuePresentKHR: re-signals a value A reached)
@@ -7,9 +7,8 @@
 //! frames back (vkWaitForFences). Every wait is for a value an earlier commit of the same queue
 //! signals, so nothing may stall.
 //!
-//! The second test adds what x86Sim's metalhostd does besides: another thread reads every event's
-//! value (`signaled_value`) while the frames run, as Apple's simulator server does to answer
-//! listeners.
+//! The second test adds a second thread that reads every event's value (`signaled_value`) while
+//! the frames run.
 //!
 //! Device test: compiled only under `m2v_gpu` / `m2v_cpu_icd`, on every device of the cfg's kind.
 

@@ -211,9 +211,9 @@ impl KernelMap {
         drop(held);
     }
 
-    /// x86Sim: forgets every entry whose last lookup or keep is at least `idle` old and that
-    /// nothing else holds, for a long-lived consumer's trim: it goes now, and a later state of its
-    /// content compiles it again from the cache directory. An entry a live state holds stays, so a
+    /// Forgets every entry whose last lookup or keep is at least `idle` old and that nothing else
+    /// holds, for a long-lived consumer's trim: it goes now, and a later state of its content
+    /// compiles it again from the cache directory. An entry a live state holds stays, so a
     /// later state of its content shares it rather than compiling a second. Answers the entries
     /// forgotten. The map otherwise keeps its last [`KERNEL_ENTRIES`] contents, with their
     /// `VkPipeline`s and shader modules, for as long as the device lives, though every state of

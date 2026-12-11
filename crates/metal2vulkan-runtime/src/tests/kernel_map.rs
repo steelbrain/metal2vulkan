@@ -360,8 +360,8 @@ mod on_device {
         });
     }
 
-    /// x86Sim: `Device::forget_idle_contents` forgets the map's idle entries no state holds, which
-    /// go at once; an entry a state holds stays and is shared by a later state of its content; a
+    /// `Device::forget_idle_contents` forgets the map's idle entries no state holds, which go at
+    /// once; an entry a state holds stays and is shared by a later state of its content; a
     /// forgotten content compiles again.
     #[test]
     fn every_device_forgets_idle_contents_and_frees_those_no_state_holds() {
