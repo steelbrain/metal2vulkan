@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1436 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9392 |
+| ledger rows (a case whose gap is recorded) | 9395 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -5092,8 +5092,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `render-then-sample-magnified-linear` | The device's own answer (rule 1): a linear magnified sample of a rendered 8-bit target, codes a step apart (Metal 0xda, ours 0xd9 at the first differing element… |
 | `render-then-sample-magnified-linear` | The device's own answer (rule 1): a linear magnified sample of a rendered 8-bit target lands a code from Metal's (Metal 0xe7, ours 0xe6 at the first differing e… |
 | `command-buffer-error-times` | An accepted difference (docs/API.md section 10, Queues and command buffers): which of a command buffer's other commands take effect once it ends with InvalidRes… |
+| `command-buffer-error-times` | The device's own answer (rule 1): on KosmicKrisp (Mesa 26.3.1) the two timestamps of a command buffer whose only GPU work is fills read the same tick. The runti… |
+| `command-buffer-error-times` | The device's own answer (rule 1): on KosmicKrisp (Mesa 26.3.1) the two timestamps of a command buffer whose only GPU work is fills read the same tick. The runti… |
 | `command-buffer-error-work` | An accepted difference (docs/API.md section 10, Queues and command buffers): which of a command buffer's other commands take effect once it ends with InvalidRes… |
 | `command-buffer-error-work` | An accepted difference (docs/API.md section 10, Queues and command buffers): which of a command buffer's other commands take effect once it ends with InvalidRes… |
+| `command-buffer-error-work` | The device's own answer (rule 1): on KosmicKrisp (Mesa 26.3.1) the two timestamps of a command buffer whose only GPU work is fills read the same tick. The runti… |
 | `command-buffer-facts` | The consumer's, not a gap: a queue's label and a command buffer's `device` and `commandQueue` are the consumer's own objects and never reach the GPU, so metal2v… |
 | `command-buffer-facts` | The consumer's, not a gap: a queue's label and a command buffer's `device` and `commandQueue` are the consumer's own objects and never reach the GPU, so metal2v… |
 | `command-buffer-facts` | The consumer's, not a gap: a queue's label and a command buffer's `device` and `commandQueue` are the consumer's own objects and never reach the GPU, so metal2v… |
