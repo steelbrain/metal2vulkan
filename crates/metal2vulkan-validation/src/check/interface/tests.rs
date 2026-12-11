@@ -600,6 +600,24 @@ fn plain_buffers_hold_the_handles_their_loads_read() {
     assert!(typed.member_at(0, 0).is_some());
 }
 
+/// A handle a defined helper hands back in an aggregate keeps the origin of the load that read it,
+/// member by member: `ubh_returned_sampled`'s texture, loaded from the plain buffer at offset 0 and
+/// returned in a nested pack beside the buffer's own pointer, is sampled, read and queried there;
+/// the sampler the entry loads through the returned pointer at offset 8 samples it. The buffer
+/// pointer in the pack's other member reaches no texture operation.
+#[test]
+fn a_handle_returned_in_an_aggregate_keeps_its_load_s_origin() {
+    let ll = fixture("engine/ubh_returned_pack.ll");
+    let interface = of_text(&ll, "ubh_returned_sampled", &BTreeMap::new()).unwrap();
+    assert_eq!(interface.plain_buffer_at(0).unwrap().binding.param, 0);
+    assert!(interface.loaded_uses(0, 0).next().is_some());
+    assert!(interface.loaded_sampler(0, 8));
+    assert!(!interface.loaded_sampler(0, 0));
+    assert!(!interface.loaded_texture_written(0, 0));
+    assert!(!interface.loaded_at_dynamic_offset(0));
+    assert!(interface.texture_uses(Root::Param(0)).next().is_none());
+}
+
 /// The handles a linked function reads out of a plain buffer the entry passes it count as the
 /// entry's: a visible-function reference reaches the function of its symbol, an indirect call
 /// each table entry. The entry's own scan reads no handle in either.
