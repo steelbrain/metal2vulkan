@@ -1782,6 +1782,10 @@ mod tests {
                     ]
                 ),
                 (
+                    "public/linked/ubh_visible_handles.ll",
+                    vec!["ubh_shade".to_string(), "ubh_store".to_string()]
+                ),
+                (
                     "public/linked/visible_table_ops.ll",
                     vec![
                         "table_add".to_string(),
