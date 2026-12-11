@@ -1655,11 +1655,13 @@ mod tests {
     ///   handle is loaded, written once by the copy or written null first: raised, and refused the
     ///   same way (the translator forwards no load through a copy).
     ///
-    /// No shape the translator refuses goes unraised. `llvm-as` assembles the modules for the
-    /// translator; without it that half skips visibly.
+    /// No shape the translator refuses goes unraised. Each refusal's cause is one the authored
+    /// compile census names as the trace's to predict (`worker::compile::handle_cause`).
+    /// `llvm-as` assembles the modules for the translator; without it that half skips visibly.
     #[test]
     fn thread_memory_raises_where_the_translator_refuses_the_handle() {
         use crate::acceptance::{compile_pipeline, PipelineCompileError, PipelineRequest};
+        use crate::worker::compile::handle_cause;
         use metal2vulkan::error::{AccessCause, Cause, Error};
 
         let address = {
@@ -1731,8 +1733,9 @@ mod tests {
         let memcpy_once = memcpy("");
         let memcpy_into_twice = memcpy("  store ptr addrspace(1) null, ptr %at, align 8\n");
         let pointer_cell = format!(
-            "refused {:?}",
-            Some(Cause::Access(AccessCause::PointerCell))
+            "refused {:?} {:?}",
+            Some(Cause::Access(AccessCause::PointerCell)),
+            Some("Access(PointerCell)")
         );
         let raised = vec![Unplaced::ThreadMemory];
         let shapes = [
@@ -1851,9 +1854,12 @@ mod tests {
                 };
                 let got = match compile_pipeline(&[bitcode.as_slice()], &request, &device, None) {
                     Ok(_) => "compiled".to_string(),
-                    Err(PipelineCompileError::Product(Error::Unsupported(refusal))) => {
-                        format!("refused {:?}", refusal.cause)
-                    }
+                    Err(PipelineCompileError::Product(error)) => match &error {
+                        Error::Unsupported(refusal) => {
+                            format!("refused {:?} {:?}", refusal.cause, handle_cause(&error))
+                        }
+                        other => format!("failed {other:?}"),
+                    },
                     Err(other) => format!("failed {other:?}"),
                 };
                 outcomes.push((profile, got));
@@ -1888,11 +1894,14 @@ mod tests {
     /// - the buffer pointer extracted and used as `ubh_sampled`'s sampler, at once or through its
     ///   nested struct: buffer_as_handle, and the translator refuses it (`HandleAsPointer`).
     ///
-    /// No shape the translator refuses goes unraised. `llvm-as` assembles the modules for the
-    /// translator; without it that half skips visibly.
+    /// No shape the translator refuses goes unraised. The authored compile census names the
+    /// handle-definition refusal's cause as the trace's to predict, and the handle-as-pointer
+    /// refusal's as none (`worker::compile::handle_cause`). `llvm-as` assembles the modules for
+    /// the translator; without it that half skips visibly.
     #[test]
     fn an_aggregate_s_member_is_traced_alone() {
         use crate::acceptance::{compile_pipeline, PipelineCompileError, PipelineRequest};
+        use crate::worker::compile::handle_cause;
         use metal2vulkan::error::Error;
 
         const PACK: &str = "{ ptr addrspace(1), { ptr addrspace(2) }, float }";
@@ -1927,8 +1936,8 @@ mod tests {
             &format!("{pack}  %inner = extractvalue {PACK} %pack, 1\n  %5 = extractvalue {{ ptr addrspace(2) }} %inner, 0\n"),
         );
         let handle_definition =
-            "refused ArgumentBufferTextures Some(ArgumentBuffer(HandleDefinition))";
-        let handle_as_pointer = "refused HandleAsPointer None";
+            "refused ArgumentBufferTextures Some(ArgumentBuffer(HandleDefinition)) Some(\"ArgumentBuffer(HandleDefinition)\")";
+        let handle_as_pointer = "refused HandleAsPointer None None";
         let buffer = vec![Unplaced::BufferAsHandle];
         let fmul = BTreeSet::from(["opcode:fmul".to_string()]);
         let shapes = [
@@ -1994,9 +2003,15 @@ mod tests {
                 };
                 let got = match compile_pipeline(&[bitcode.as_slice()], &request, &device, None) {
                     Ok(_) => "compiled".to_string(),
-                    Err(PipelineCompileError::Product(Error::Unsupported(refusal))) => {
-                        format!("refused {:?} {:?}", refusal.feature, refusal.cause)
-                    }
+                    Err(PipelineCompileError::Product(error)) => match &error {
+                        Error::Unsupported(refusal) => format!(
+                            "refused {:?} {:?} {:?}",
+                            refusal.feature,
+                            refusal.cause,
+                            handle_cause(&error)
+                        ),
+                        other => format!("failed {other:?}"),
+                    },
                     Err(other) => format!("failed {other:?}"),
                 };
                 outcomes.push((profile, got));

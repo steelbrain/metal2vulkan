@@ -35,7 +35,8 @@
 //!    bytes with `PipelineArtifact::from_bytes` for the kind it asked for against its own `Device`
 //!    (so bytes of another profile are `WrongDevice`, and stale, corrupt, or other-kind bytes are
 //!    refused), and re-checks the deadline after decoding.
-//! 5. A typed product refusal comes back as its [`Outcome`] (deterministic), a library whose
+//! 5. A typed product refusal comes back as its [`Outcome`] (deterministic), with its cause where
+//!    [`handle_cause`] names one, a library whose
 //!    source gives no bitcode as the row's outcome (`BitcodeError::attempt`), and pipeline
 //!    inputs the tool does not build for the function as [`NotCompiled::Unmodelled`]; a stop at
 //!    the boundary is a [`WorkerFailure`] (the caller reports it, never retries with another
@@ -58,7 +59,7 @@ use crate::observation::TRANSLATOR_FINGERPRINT;
 use crate::ScratchDir;
 use metal2vulkan::cache::{ArtifactError, PipelineArtifact};
 use metal2vulkan::device::{Device, DeviceDescription};
-use metal2vulkan::error::Error;
+use metal2vulkan::error::{AccessCause, ArgumentBufferCause, Cause, Error};
 use metal2vulkan::library::FunctionConstantValues;
 use metal2vulkan::pipeline::{ComputePipeline, RenderPipeline};
 use serde::{Deserialize, Serialize};
@@ -200,9 +201,14 @@ impl WorkerDevice {
 /// Why a worker compile built no pipeline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotCompiled {
-    /// The product refused or failed, or a library gave no bitcode: the typed outcome and a
-    /// bounded detail.
-    Product(Outcome, String),
+    /// The product refused or failed, or a library gave no bitcode: the typed outcome, a bounded
+    /// detail, and the refusal's cause where it is one the case checker's layoutless trace exists
+    /// to predict ([`handle_cause`]).
+    Product {
+        outcome: Outcome,
+        detail: String,
+        handle_cause: Option<String>,
+    },
     /// The request asks for pipeline inputs the tool does not build for this function (an L4
     /// row's vertex descriptor or companion, `acceptance::row`): a modelled limit of the tool.
     Unmodelled(crate::acceptance::row::Unmodelled),
@@ -288,9 +294,14 @@ enum CompileResult {
     /// The length of the pipeline's cache artifact (`PipelineArtifact::to_bytes`), which the
     /// worker wrote to its [`ARTIFACT_FILE`].
     Compiled { artifact_bytes: u64 },
-    /// The product refused or failed, or a library gave no bitcode: its typed outcome and a
-    /// bounded detail.
-    NotCompiled { outcome: Outcome, detail: String },
+    /// The product refused or failed, or a library gave no bitcode: its typed outcome, a bounded
+    /// detail, and its refusal's cause where [`handle_cause`] names one.
+    NotCompiled {
+        outcome: Outcome,
+        detail: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        handle_cause: Option<String>,
+    },
     /// The tool does not build the request's pipeline inputs for this function: its kind and
     /// detail.
     Unmodelled {
@@ -435,9 +446,15 @@ fn accept<P: PipelineArtifact>(
         ));
     }
     match &output.result {
-        CompileResult::NotCompiled { outcome, detail } => {
-            Ok(Err(NotCompiled::Product(outcome.clone(), detail.clone())))
-        }
+        CompileResult::NotCompiled {
+            outcome,
+            detail,
+            handle_cause,
+        } => Ok(Err(NotCompiled::Product {
+            outcome: outcome.clone(),
+            detail: detail.clone(),
+            handle_cause: handle_cause.clone(),
+        })),
         CompileResult::Unmodelled { reason } => Ok(Err(NotCompiled::Unmodelled(reason.clone()))),
         CompileResult::Compiled { artifact_bytes } => {
             if u64::try_from(artifact.len()).ok() != Some(*artifact_bytes) {
@@ -450,6 +467,28 @@ fn accept<P: PipelineArtifact>(
                 .map(Ok)
                 .map_err(artifact_refused)
         }
+    }
+}
+
+/// The cause of the product refusal `error`, by its name (`Cause`'s `Debug`), where it is one the
+/// case checker's layoutless trace (`executor_contract::layoutless_handles`) exists to predict for
+/// an entry that reads handles out of a plain buffer: a pointer held in a memory cell in a form the
+/// lowering does not hold (`AccessCause::PointerCell`; for a handle, one of a dynamic root, which
+/// the thread-memory reason predicts), or a texture or sampler handle the handle domain does not
+/// lower (`Cause::ArgumentBuffer`), but `ArgumentBufferCause::HeapFeatures`, which names device
+/// capabilities a profile lacks, not a structure. `AccessCause::HandleUse` is none: it also names
+/// uses of handle arrays and of handle parameters of no slot, which no plain buffer's handle
+/// reaches, so its refusal says nothing of what the trace raises.
+pub fn handle_cause(error: &Error) -> Option<String> {
+    let Error::Unsupported(refusal) = error else {
+        return None;
+    };
+    match refusal.cause? {
+        Cause::ArgumentBuffer(ArgumentBufferCause::HeapFeatures) => None,
+        cause @ (Cause::Access(AccessCause::PointerCell) | Cause::ArgumentBuffer(_)) => {
+            Some(format!("{cause:?}"))
+        }
+        _ => None,
     }
 }
 
@@ -517,6 +556,7 @@ fn serve(
     let not_compiled = |error: &Error| CompileResult::NotCompiled {
         outcome: Outcome::from(error),
         detail: bounded_detail(&error.to_string()),
+        handle_cause: handle_cause(error),
     };
     let output = |result, allocator_peak| CompileOutput {
         product_fingerprint: TRANSLATOR_FINGERPRINT.into(),
@@ -536,6 +576,7 @@ fn serve(
                     CompileResult::NotCompiled {
                         outcome: attempt.outcome,
                         detail: attempt.detail.unwrap_or_default(),
+                        handle_cause: None,
                     },
                     None,
                 ));
@@ -583,6 +624,7 @@ fn serve(
                 failure: crate::engine::FailureKind::Tooling,
             },
             detail: bounded_detail(&detail),
+            handle_cause: None,
         },
         // Another number of libraries than the request takes is the exchange's error, refused
         // by `compile_pipeline` before any library is decoded as AIR, never a compile outcome.
@@ -896,7 +938,9 @@ mod tests {
             );
             let (output, artifact) = served(&bytes, Instant::now()).unwrap();
             match accept::<ComputePipeline>(&output, &artifact, &digest, device.device()).unwrap() {
-                Err(NotCompiled::Product(outcome, detail)) => {
+                Err(NotCompiled::Product {
+                    outcome, detail, ..
+                }) => {
                     assert_eq!(outcome.label(), label, "{detail}")
                 }
                 Err(other) => panic!("{entry}: {other:?}"),
@@ -1028,7 +1072,9 @@ mod tests {
         );
         let (output, artifact) = served(&bytes, Instant::now()).unwrap();
         match accept::<ComputePipeline>(&output, &artifact, &digest, device.device()).unwrap() {
-            Err(NotCompiled::Product(outcome, detail)) => {
+            Err(NotCompiled::Product {
+                outcome, detail, ..
+            }) => {
                 assert_eq!(outcome.key(), "no_bitcode", "{detail}")
             }
             other => panic!("{other:?}"),
@@ -1096,7 +1142,9 @@ mod tests {
             .expect("the host's monotonic clock reaches back past the deadline");
         let (output, artifact) = served(&bytes, expired).unwrap();
         match accept::<ComputePipeline>(&output, &artifact, &digest, device.device()).unwrap() {
-            Err(NotCompiled::Product(outcome, detail)) => {
+            Err(NotCompiled::Product {
+                outcome, detail, ..
+            }) => {
                 assert_eq!(outcome.key(), "timeout", "{detail}")
             }
             other => panic!("a compile past its deadline: {other:?}"),

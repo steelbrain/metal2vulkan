@@ -1228,7 +1228,9 @@ fn worker_stopped(failure: WorkerFailure) -> ExecutorError {
 /// tool does not build is a failure.
 fn not_compiled(refusal: NotCompiled) -> ExecutorError {
     match refusal {
-        NotCompiled::Product(outcome, detail) => outcome_refusal(outcome, detail),
+        NotCompiled::Product {
+            outcome, detail, ..
+        } => outcome_refusal(outcome, detail),
         NotCompiled::Unmodelled(why) => {
             ExecutorError::Failed(format!("the compile worker built no inputs: {why}"))
         }

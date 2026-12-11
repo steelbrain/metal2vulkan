@@ -362,7 +362,7 @@ fn the_census_refuses_command_buffer_cases_by_their_requirements() {
     .unwrap();
     let (scratch, case) =
         corpus_with_templates("gpu-encoded-buffers-keep-the-host-encoded-dispatches");
-    let cells = compile_case(scratch.path(), &worker, &case, &[&lavapipe]);
+    let cells = compile_case(scratch.path(), &worker, &case, &[&lavapipe]).cells;
     assert_eq!(cells.len(), 1, "{cells:?}");
     assert_eq!(
         cells[0].outcome,
@@ -442,7 +442,7 @@ fn the_census_compiles_the_mesh_pipelines() {
         let prepared = prepare_compile(device, admitted())
             .unwrap_or_else(|error| panic!("{name}: preparation: {error}"));
         case_compile(&prepared).unwrap();
-        let cells = compile_case(scratch.path(), &worker, &case, &[&lavapipe]);
+        let cells = compile_case(scratch.path(), &worker, &case, &[&lavapipe]).cells;
         assert_eq!(cells.len(), 1, "{name}");
         assert_eq!(
             cells[0].outcome,
@@ -490,7 +490,7 @@ fn the_census_compiles_a_texture_buffer_an_argument_buffer_holds() {
     );
     for held in &holding {
         let (scratch, case) = corpus_with_templates(&held.name);
-        let cells = compile_case(scratch.path(), &worker, &case, &[&lavapipe]);
+        let cells = compile_case(scratch.path(), &worker, &case, &[&lavapipe]).cells;
         assert_eq!(cells.len(), 1, "{}", case.name);
         assert_eq!(
             cells[0].outcome,

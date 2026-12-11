@@ -78,6 +78,7 @@ use crate::candidate::engine::{
 use crate::case::AuthoredCase;
 use crate::check::admission::{admit, ExecutionRequest, ExecutorError, NotSupported};
 use crate::engine::bounded_detail;
+use crate::executor_contract::layoutless_handles::layoutless_handles;
 use crate::gpu::DeviceType;
 use crate::pool::parallel;
 use crate::source::SourceReads;
@@ -530,6 +531,15 @@ pub struct CellResult {
     /// draw, or a case decided before its compile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant: Option<Box<CellResult>>,
+    /// The cause of the row's refusal, by name, where it is one the case checker's layoutless
+    /// trace exists to predict (`worker::compile::handle_cause`): `None` for any other outcome.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle_cause: Option<String>,
+    /// For a case the checker refuses for `layoutless_buffer_handle` alone, whether its own row
+    /// compiles on the profile with that requirement set aside (the census's probe): `None` for
+    /// any other case, and for a profile the probe did not reach.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<bool>,
 }
 
 impl CellResult {
@@ -541,6 +551,8 @@ impl CellResult {
             cost: Cost::default(),
             artifact: None,
             variant: None,
+            handle_cause: None,
+            probe: None,
         }
     }
 
@@ -551,14 +563,26 @@ impl CellResult {
     }
 }
 
-/// What compiling one case came to: a cell per profile, what the parent measured around the
-/// case worker that compiled it, and how that worker found the private sources it read (`None`
-/// for a compiler that runs no case worker, or a worker that reported nothing).
+/// What compiling one case came to: a cell per profile, whether the case is in the layoutless
+/// trace's family ([`CaseCells::family`]), what the parent measured around the case worker that
+/// compiled it, and how that worker found the private sources it read (`None` for a compiler that
+/// runs no case worker, or a worker that reported nothing).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CaseResult {
     pub cells: Vec<CellResult>,
+    pub family: bool,
     pub worker: Option<Measured>,
     pub sources: Option<SourceReads>,
+}
+
+/// One case's cells, one per profile, and whether its entry reads a texture or sampler handle out
+/// of a buffer that binds no argument buffer (the layoutless trace's family,
+/// `executor_contract::layoutless_handles::LayoutlessHandles::family`): `false` for a case that
+/// does not check.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaseCells {
+    pub cells: Vec<CellResult>,
+    pub family: bool,
 }
 
 /// What compiles a case on profiles: a case worker per case ([`CaseWorkers`], the census's),
@@ -571,23 +595,27 @@ pub trait CaseCompiler: Sync {
 
 /// The executor's admission and compile preparation ([`prepare_compile`]) of `case` over the
 /// corpus at `root`, then the pipeline [`case_compile`] plans for each of `devices`, each in a
-/// compile worker of `worker`: one cell per device, in order.
+/// compile worker of `worker`: one cell per device, in order, and whether the case is in the
+/// layoutless trace's family.
 pub fn compile_case(
     root: &Path,
     worker: &CompileWorker,
     case: &AuthoredCase,
     devices: &[&WorkerDevice],
-) -> Vec<CellResult> {
+) -> CaseCells {
     // The device type is the admission's only device input, and the engine is refused on
     // neither.
     let device = DeviceType::Cpu;
-    let prepared = admit(
+    let admitted = admit(
         root,
         case.clone(),
         ExecutionRequest::EngineCandidate { device },
-    )
-    .and_then(|admitted| prepare_compile(device, admitted));
-    match prepared {
+    );
+    let family = admitted.as_ref().is_ok_and(|admitted| {
+        let primary = &admitted.checked().primary;
+        layoutless_handles(primary.entry_ll(), &primary.reflection).family
+    });
+    let cells = match admitted.and_then(|admitted| prepare_compile(device, admitted)) {
         Ok(prepared) => devices
             .iter()
             .map(|device| compile_prepared(&prepared, worker, device))
@@ -599,7 +627,8 @@ pub fn compile_case(
                 .map(|_| CellResult::decided(outcome.clone()))
                 .collect()
         }
-    }
+    };
+    CaseCells { cells, family }
 }
 
 /// [`compile_case`] in this process: what a case worker runs, and a test's compiler.
@@ -614,8 +643,10 @@ impl CaseCompiler for WorkerCompiler {
             .iter()
             .map(|profile| &profile.device)
             .collect::<Vec<_>>();
+        let CaseCells { cells, family } = compile_case(&self.root, &self.worker, case, &devices);
         CaseResult {
-            cells: compile_case(&self.root, &self.worker, case, &devices),
+            cells,
+            family,
             worker: None,
             sources: None,
         }
@@ -668,10 +699,10 @@ struct CaseInputOwned {
     profiles: Vec<DeviceDescription>,
 }
 
-/// A case worker's report: its cells, and how it found the private sources it read.
+/// A case worker's report: its cells and family, and how it found the private sources it read.
 #[derive(Serialize, Deserialize)]
 struct CaseOutput {
-    cells: Vec<CellResult>,
+    case: CaseCells,
     sources: SourceReads,
 }
 
@@ -698,6 +729,7 @@ impl CaseCompiler for CaseWorkers {
             },
         );
         let stopped = |key: String, detail: String, worker: Option<Measured>| CaseResult {
+            family: false,
             cells: profiles
                 .iter()
                 .map(|_| {
@@ -712,10 +744,11 @@ impl CaseCompiler for CaseWorkers {
             sources: None,
         };
         match run {
-            Ok(run) if run.result.cells.len() == profiles.len() => {
+            Ok(run) if run.result.case.cells.len() == profiles.len() => {
                 let worker = Some(run.measured());
                 CaseResult {
-                    cells: run.result.cells,
+                    cells: run.result.case.cells,
+                    family: run.result.case.family,
                     worker,
                     sources: Some(run.result.sources),
                 }
@@ -724,7 +757,7 @@ impl CaseCompiler for CaseWorkers {
                 "case_worker".into(),
                 format!(
                     "the case worker returned {} cells for {} profiles",
-                    run.result.cells.len(),
+                    run.result.case.cells.len(),
                     profiles.len()
                 ),
                 Some(run.measured()),
@@ -765,9 +798,9 @@ pub fn serve_if_requested() {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let devices = devices.iter().collect::<Vec<_>>();
-            let cells = compile_case(&input.root, &worker, &input.case, &devices);
+            let case = compile_case(&input.root, &worker, &input.case, &devices);
             Ok(CaseOutput {
-                cells,
+                case,
                 sources: crate::source::source_reads(),
             })
         },
@@ -795,11 +828,20 @@ pub fn compile_prepared(
             cost: Cost::default(),
             artifact: None,
             variant: None,
+            handle_cause: None,
+            probe: None,
         };
         cell.cost.add(measured.as_ref());
         match result {
             Ok(()) => cell.artifact = artifact.sha256(),
-            Err(failure) => cell.outcome = compile_outcome(failure),
+            Err(failure) => {
+                if let CompileFailure::NotCompiled(NotCompiled::Product { handle_cause, .. }) =
+                    &failure
+                {
+                    cell.handle_cause = handle_cause.clone();
+                }
+                cell.outcome = compile_outcome(failure);
+            }
         }
         cell
     };
@@ -839,7 +881,9 @@ fn compile_outcome(failure: CompileFailure) -> Result<CellOutcome, CellFailure> 
             key: stop.outcome().key(),
             detail: bounded_detail(&stop.message()),
         }),
-        CompileFailure::NotCompiled(NotCompiled::Product(outcome, detail)) => {
+        CompileFailure::NotCompiled(NotCompiled::Product {
+            outcome, detail, ..
+        }) => {
             if outcome.is_defect() {
                 Err(CellFailure {
                     class: FailureClass::Internal,
@@ -1794,6 +1838,7 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
         |(position, selected, results)| {
             let CaseResult {
                 cells: results,
+                family: _,
                 worker,
                 sources,
             } = results;

@@ -233,13 +233,18 @@ impl CaseCompiler for Scripted {
                             cost,
                             artifact,
                             variant: None,
+                            handle_cause: None,
+                            probe: None,
                         })
                     }),
+                    handle_cause: None,
+                    probe: None,
                 }
             })
             .collect();
         CaseResult {
             cells,
+            family: false,
             worker: Some(Measured {
                 elapsed: Duration::from_millis(9),
                 peak_resident_bytes: Some(3 << 20),
@@ -392,12 +397,13 @@ fn a_worker_stop_fails() {
 /// with the executor's label.
 #[test]
 fn product_outcomes_classify_as_the_executor_classifies_them() {
-    let internal = compile_outcome(CompileFailure::NotCompiled(NotCompiled::Product(
-        Outcome::Failed {
+    let internal = compile_outcome(CompileFailure::NotCompiled(NotCompiled::Product {
+        outcome: Outcome::Failed {
             failure: FailureKind::Internal,
         },
-        "Invariant".into(),
-    )));
+        detail: "Invariant".into(),
+        handle_cause: None,
+    }));
     assert_eq!(internal.unwrap_err().class, FailureClass::Internal);
     let typed = Outcome::Failed {
         failure: FailureKind::Cancelled,
@@ -410,10 +416,11 @@ fn product_outcomes_classify_as_the_executor_classifies_them() {
     }
     .outcome();
     assert_eq!(
-        compile_outcome(CompileFailure::NotCompiled(NotCompiled::Product(
-            typed,
-            "detail".into()
-        ))),
+        compile_outcome(CompileFailure::NotCompiled(NotCompiled::Product {
+            outcome: typed,
+            detail: "detail".into(),
+            handle_cause: None,
+        })),
         Ok(CellOutcome::Refused(label))
     );
     assert_eq!(
@@ -831,10 +838,11 @@ fn every_outcome_kind_round_trips_through_a_bless() {
     use crate::engine::{LimitKind, UnsupportedReason};
     use crate::requirement::ToolingRequirement;
     let product = |outcome: Outcome| {
-        compile_outcome(CompileFailure::NotCompiled(NotCompiled::Product(
+        compile_outcome(CompileFailure::NotCompiled(NotCompiled::Product {
             outcome,
-            "a detail\twith a tab\nand a line".into(),
-        )))
+            detail: "a detail\twith a tab\nand a line".into(),
+            handle_cause: None,
+        }))
     };
     let missing = |feature: &str, capability: &str| {
         product(Outcome::DeviceCapabilityMissing {
