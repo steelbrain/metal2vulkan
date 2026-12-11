@@ -1799,6 +1799,22 @@
           "decision": "C3 answer gap: lavapipe shades a triangle it clips as several, splitting a quad on the seam; open until an exact emulation exists (the user's decision of 2026-10-06)"
         }
       }
+    },
+    {
+      "case_id": "7c0b2d6349d10e832b505478180ce212672d1bb5378957e1d95697a5607bc836",
+      "name": "memory-write-per-sample-4x",
+      "gap": "fragment_runs",
+      "review": {
+        "evidence": [
+          "the authored case's Metal row (apple-m3-max-macos27.0.1): word 0 is 0x10",
+          "lavapipe public batch, job m3-max-97382 at 554df02823 (ci-lavapipe): word 0 is 0x6, reached only through the unknown family (fallback=1)"
+        ],
+        "note": "A fragment function that writes memory counts its runs with an atomic at 4 samples in a 2x2 target: the M3 Max answers 0x10, once per covered sample, and lavapipe 0x6. Documented Metal names no run count for a memory-writing fragment, and the device runs one as it runs it (PrecisionNote::DeviceFragmentRuns, the on-subject note, which stays a note with no bound), so the count is the device's own answer. The word is reached only through the unknown family, where every recorded note reaches it; held open under this gap as ruled on 2026-12-10, while that reach stays an open bug. Open until an exact emulation exists (the user's decision of 2026-10-06): the mismatch stays counted, its reason naming the gap.",
+        "sign_off": {
+          "state": "awaiting_user",
+          "decision": "C3 answer gap: the device's count of a memory-writing fragment function's runs; open until an exact emulation exists (the user's decision of 2026-10-06)"
+        }
+      }
     }
   ]
 }

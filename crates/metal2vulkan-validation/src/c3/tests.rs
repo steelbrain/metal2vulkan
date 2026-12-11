@@ -2375,8 +2375,9 @@ fn each_venue_keys_its_slots_with_its_profiles_key() {
 
 /// Each answer gap is decided from each venue's committed profile. Of the committed venues, arm64
 /// lavapipe alone runs fragment subgroups of fewer than two quads (its 4-lane subgroups); x86
-/// lavapipe's 8 and the GPUs' hold two or more. Every venue has the clipped-primitive split, and
-/// the two gaps a row's words decide. The venue keys record each for the venue's slot.
+/// lavapipe's 8 and the GPUs' hold two or more. Every venue has the clipped-primitive split, the
+/// fragment runs, and the two gaps a row's words decide. The venue keys record each for the
+/// venue's slot.
 #[test]
 fn each_answer_gap_is_decided_from_each_venues_profile() {
     let committed = Venues::load(&Venues::committed_path()).unwrap();
@@ -2398,6 +2399,7 @@ fn each_answer_gap_is_decided_from_each_venues_profile() {
         ),
         (AnswerGap::HelperThreadWords, all.clone()),
         (AnswerGap::OrderedFetchWithinDraw, all.clone()),
+        (AnswerGap::FragmentRuns, all.clone()),
     ] {
         let mut with = BTreeSet::new();
         for venue in &committed.venues {
