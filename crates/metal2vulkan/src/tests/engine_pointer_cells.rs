@@ -1717,6 +1717,58 @@ body:
     }
 }
 
+/// A member of a constant aggregate an insertion chain starts from (`{ ptr addrspace(1) poison,
+/// float 1.5 }`, a pointer inserted over it, or a float over it) is that constant where no
+/// insertion supplies it: the float member is the forwarded `1.5`, and the poison pointer member
+/// the null pointer in the extraction's representation, as an undefined base's member is
+/// (`lower::arith::aggregate`, through its member walk). Each thread stores the float's bits and
+/// whether the pointer compares equal to null.
+#[test]
+fn a_constant_base_s_member_is_its_constant() {
+    let text = kernel(
+        "constmember",
+        1,
+        "%A = type { ptr addrspace(1), float }",
+        r#"entry:
+  %g = insertvalue %A { ptr addrspace(1) poison, float 1.500000e+00 }, ptr addrspace(1) %b0, 0
+  %f = extractvalue %A %g, 1
+  %tf = uitofp i32 %t to float
+  %h = insertvalue %A { ptr addrspace(1) poison, float 1.500000e+00 }, float %tf, 1
+  %u = extractvalue %A %h, 0
+  %z = icmp eq ptr addrspace(1) %u, null
+  %v = select i1 %z, i32 7, i32 9
+  %bits = bitcast float %f to i32
+  %i = zext i32 %t to i64
+  %i2 = shl i64 %i, 1
+  %o0 = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %i2
+  store i32 %bits, ptr addrspace(1) %o0, align 4
+  %o1 = getelementptr inbounds i32, ptr addrspace(1) %o0, i64 1
+  store i32 %v, ptr addrspace(1) %o1, align 4
+  ret void
+"#,
+    );
+    let Some(bc) = assemble("constmember", &text) else {
+        return;
+    };
+    let want: Vec<u32> = (0..THREADS).flat_map(|_| [1.5f32.to_bits(), 7]).collect();
+    let bufs = [vec![0; 2 * THREADS as usize]];
+    for (stem, out) in run_everywhere(&bc, "constmember", &bufs, (0, 0)) {
+        assert_eq!(out[0], want, "{stem}");
+    }
+    for stem in PROFILES {
+        let (plan, _) = typed_module(&bc, "constmember", &p(stem)).expect("module");
+        assert_eq!(
+            (
+                count(&plan, "arith.aggregate.forward"),
+                count(&plan, "arith.aggregate.null")
+            ),
+            (1, 1),
+            "{stem}: {:?}",
+            plan.census()
+        );
+    }
+}
+
 /// The `fsSFBCompose*` shape: a struct of textures whose other members are null or never inserted
 /// (the chain's `poison` base), each member extracted and spilled into a private struct. Those
 /// members are the null handle in their cells: a write through each, read back, is a switch with no

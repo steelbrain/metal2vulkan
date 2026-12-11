@@ -28,7 +28,7 @@ use crate::error::Error;
 use crate::library::FunctionArtifact;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::testing::{
-    compile_with, engine_dir, link_and_validate, llvm_assemble, AssembleError,
+    compile_with, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, AssembleError,
 };
 use crate::spirv_binary::{parse_bytes, Operand};
 use crate::spv::{Decoration, Op};
@@ -215,4 +215,175 @@ fn an_untyped_buffer_s_handles_lower_as_its_typed_twin_s() {
         compared > 0 && refused > 0,
         "compared {compared}, refused {refused}"
     );
+}
+
+/// A plain buffer's texture handle that a defined helper hands back in an aggregate, against the
+/// direct load it comes from (`ubh_sampled`'s texture, at offset 0 of its plain buffer). The
+/// translator inlines the helper, and the handle reaches its operations through the `phi` the
+/// inlined return leaves: `memory::provenance`'s resolver follows it along the member's path, for
+/// provenance itself and for `memory::handles`' heap groups and plain-buffer offsets alike. On
+/// every committed identity profile and form ([`runs`]):
+/// - the handle in a three-member pack beside the buffer's own pointer and a float, or in a pack
+///   of one member: compiles, passes L3, and lowers every access as the direct load does;
+/// - the handle in one of two packs a helper returns from two branches (the buffer's handles at
+///   offsets 0 and 16): compiles and passes L3;
+/// - `engine/ubh_returned_pack` (Metal's own form: the pack returned by value, its sampler loaded
+///   through the packed pointer at offset 8): compiles and passes L3.
+///
+/// The kept refusals:
+/// - the handle read out of an aggregate loaded from the buffer, or out of a `select` of two
+///   packs: `Lowering(Arith)`, no cause (the arith family has no model for such an aggregate's
+///   members, `lower::arith::aggregate`);
+/// - the handle in one of two packs whose other texture is made from an integer, merged by a
+///   `select` or by a helper's two returns: `Lowering(Access)`, `HandleUse`.
+///
+/// `llvm-as` assembles the modules; without it the test skips visibly.
+#[test]
+fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
+    let Some(direct) = assembled("ubh_untyped_buffer_handles") else {
+        return;
+    };
+    let Some(metal) = assembled("ubh_returned_pack") else {
+        return;
+    };
+    let module = std::fs::read_to_string(engine_dir().join("ubh_untyped_buffer_handles.ll"))
+        .expect("fixture");
+    const PACK: &str = "{ ptr addrspace(1), { ptr addrspace(2) }, float }";
+    const ONE: &str = "{ ptr addrspace(1) }";
+    let triple = "target triple = \"air64_v28-apple-macosx26.0.0\"\n";
+    let pack_fn = format!("define internal {PACK} @pack(ptr addrspace(1) %t, ptr addrspace(2) %b, float %f) {{\n  %scaled = fmul float %f, 2.000000e+00\n  %a0 = insertvalue {PACK} undef, ptr addrspace(1) %t, 0\n  %a1 = insertvalue {PACK} %a0, ptr addrspace(2) %b, 1, 0\n  %a2 = insertvalue {PACK} %a1, float %scaled, 2\n  ret {PACK} %a2\n}}\n");
+    let one_fn = format!("define internal {ONE} @one(ptr addrspace(1) %t) {{\n  %a0 = insertvalue {ONE} undef, ptr addrspace(1) %t, 0\n  ret {ONE} %a0\n}}\n");
+    let pick_fn = format!("define internal {PACK} @pick(i1 %c, ptr addrspace(1) %t, ptr addrspace(1) %u, ptr addrspace(2) %b) {{\n  br i1 %c, label %first, label %second\n\nfirst:\n  %f0 = insertvalue {PACK} undef, ptr addrspace(1) %t, 0\n  %f1 = insertvalue {PACK} %f0, ptr addrspace(2) %b, 1, 0\n  %f2 = insertvalue {PACK} %f1, float 2.000000e+00, 2\n  ret {PACK} %f2\n\nsecond:\n  %s0 = insertvalue {PACK} undef, ptr addrspace(1) %u, 0\n  %s1 = insertvalue {PACK} %s0, ptr addrspace(2) %b, 1, 0\n  %s2 = insertvalue {PACK} %s1, float 6.000000e+00, 2\n  ret {PACK} %s2\n}}\n");
+    let texture_line = "  %7 = load ptr addrspace(1), ptr addrspace(2) %6, align 8, !tbaa !40, !alias.scope !35, !noalias !38\n";
+    // `ubh_sampled` with `helper` defined and its texture's load replaced by `lines`.
+    let texture = |helper: &str, lines: &str| {
+        assert_eq!(module.matches(texture_line).count(), 1);
+        module
+            .replacen(triple, &format!("{triple}\n{helper}"), 1)
+            .replacen(texture_line, lines, 1)
+    };
+    let word = "  %word = load ptr addrspace(1), ptr addrspace(2) %0, align 8\n";
+    // A second handle of the buffer at offset 16, and a flag it holds at offset 24.
+    let second = "  %at16 = getelementptr inbounds i8, ptr addrspace(2) %0, i64 16\n  %word2 = load ptr addrspace(1), ptr addrspace(2) %at16, align 8\n  %at24 = getelementptr inbounds i8, ptr addrspace(2) %0, i64 24\n  %flag = load i32, ptr addrspace(2) %at24, align 4\n  %which = icmp eq i32 %flag, 0\n";
+    // A texture made from an integer the buffer holds at offset 32.
+    let made = "  %at32 = getelementptr inbounds i8, ptr addrspace(2) %0, i64 32\n  %bits = load i64, ptr addrspace(2) %at32, align 8\n  %more = add i64 %bits, 1\n  %made = inttoptr i64 %more to ptr addrspace(1)\n";
+    let packs = format!("  %p1 = call {PACK} @pack(ptr addrspace(1) %word, ptr addrspace(2) %0, float 1.000000e+00)\n  %p2 = call {PACK} @pack(ptr addrspace(1) %word2, ptr addrspace(2) %0, float 3.000000e+00)\n");
+    let as_load = "lowers as the load";
+    let compiled = "compiled";
+    let arith = "refused Lowering(Arith) None";
+    let handle_use = "refused Lowering(Access) Some(Access(HandleUse))";
+    let forms = [
+        (
+            "the handle in a three-member pack",
+            texture(
+                &pack_fn,
+                &format!("{word}  %pack = call {PACK} @pack(ptr addrspace(1) %word, ptr addrspace(2) %0, float 1.000000e+00)\n  %7 = extractvalue {PACK} %pack, 0\n"),
+            ),
+            as_load,
+        ),
+        (
+            "the handle in a pack of one member",
+            texture(
+                &one_fn,
+                &format!("{word}  %single = call {ONE} @one(ptr addrspace(1) %word)\n  %7 = extractvalue {ONE} %single, 0\n"),
+            ),
+            as_load,
+        ),
+        (
+            "the handle in one of two packs returned",
+            texture(
+                &pick_fn,
+                &format!("{word}{second}  %picked = call {PACK} @pick(i1 %which, ptr addrspace(1) %word, ptr addrspace(1) %word2, ptr addrspace(2) %0)\n  %7 = extractvalue {PACK} %picked, 0\n"),
+            ),
+            compiled,
+        ),
+        (
+            "the handle in a loaded aggregate",
+            texture(
+                "",
+                "  %agg = load { ptr addrspace(1), float }, ptr addrspace(2) %0, align 8\n  %7 = extractvalue { ptr addrspace(1), float } %agg, 0\n",
+            ),
+            arith,
+        ),
+        (
+            "the handle in a select of two packs",
+            texture(
+                &pack_fn,
+                &format!("{word}{second}{packs}  %pp = select i1 %which, {PACK} %p1, {PACK} %p2\n  %7 = extractvalue {PACK} %pp, 0\n"),
+            ),
+            arith,
+        ),
+        (
+            "a select of a pack and a pack holding an integer's texture",
+            texture(
+                &pack_fn,
+                &format!("{word}{second}{made}  %p1 = call {PACK} @pack(ptr addrspace(1) %word, ptr addrspace(2) %0, float 1.000000e+00)\n  %p2 = insertvalue {PACK} %p1, ptr addrspace(1) %made, 0\n  %pp = select i1 %which, {PACK} %p1, {PACK} %p2\n  %7 = extractvalue {PACK} %pp, 0\n"),
+            ),
+            handle_use,
+        ),
+        (
+            "two packs returned, one holding an integer's texture",
+            texture(
+                &pick_fn,
+                &format!("{word}{second}{made}  %picked = call {PACK} @pick(i1 %which, ptr addrspace(1) %word, ptr addrspace(1) %made, ptr addrspace(2) %0)\n  %7 = extractvalue {PACK} %picked, 0\n"),
+            ),
+            handle_use,
+        ),
+    ];
+    let mut bitcode = Vec::new();
+    for (name, text, _) in &forms {
+        match llvm_assemble_text(text) {
+            Ok(b) => bitcode.push(b),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(e) => panic!("{name}: {e:?}"),
+        }
+    }
+    let mut seen = Vec::new();
+    let mut want = Vec::new();
+    for (run, p, inputs) in runs() {
+        let load = compile_with(&direct, "ubh_sampled", &p, &inputs)
+            .unwrap_or_else(|e| panic!("ubh_sampled on {run}: {e}"));
+        let (_, load_words) =
+            link_and_validate(&load, &p).unwrap_or_else(|e| panic!("ubh_sampled on {run}: {e}"));
+        let load_accesses = image_accesses(&load_words);
+        let outcome = |a: Result<FunctionArtifact, Error>, what: &str| match a {
+            Ok(a) => {
+                let (_, words) =
+                    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                if image_accesses(&words) == load_accesses {
+                    as_load.to_string()
+                } else {
+                    compiled.to_string()
+                }
+            }
+            Err(Error::Unsupported(u)) => format!("refused {:?} {:?}", u.feature, u.cause),
+            Err(other) => format!("failed {other}"),
+        };
+        for ((name, _, expected), b) in forms.iter().zip(&bitcode) {
+            let what = format!("{name} on {run}");
+            seen.push((
+                what.clone(),
+                outcome(compile_with(b, "ubh_sampled", &p, &inputs), &what),
+            ));
+            want.push((what, expected.to_string()));
+        }
+        let what = format!("ubh_returned_sampled on {run}");
+        let got = outcome(
+            compile_with(&metal, "ubh_returned_sampled", &p, &inputs),
+            &what,
+        );
+        // Metal's form samples, reads and queries one texture as `ubh_sampled` does, through other
+        // operations: it compiles, whatever its instructions.
+        let got = if got == as_load {
+            compiled.to_string()
+        } else {
+            got
+        };
+        seen.push((what.clone(), got));
+        want.push((what, compiled.to_string()));
+    }
+    assert_eq!(seen, want);
 }
