@@ -287,6 +287,20 @@ pub enum ToolingRequirement {
     /// source's structure, so no census row carries it. Mapping the shape waits on a guest count:
     /// it is built when a guest reaches an indirect command buffer.
     IndirectIndexedDraws,
+    /// A texture or sampler handle a function loads from a buffer argument that binds no argument
+    /// buffer (`air.buffer` with no `air.indirect_buffer` layout: a `void *` or plain-data buffer read
+    /// as a struct of handles) by a load no case places (`executor_contract::layoutless_handles`):
+    /// through a pointer itself loaded from memory (a buffer nested in the bound one), through
+    /// thread memory that buffer's bytes were copied or stored into, or in code the trace does not
+    /// follow (a function the module only declares that is no visible-function reference and no
+    /// runtime routine, passed a pointer into that buffer). A case places a handle there as the 8
+    /// bytes of its resource ID at a byte offset of the bound buffer (`argument_buffer_textures`,
+    /// `argument_buffer_samplers` naming the buffer), which each executor writes into the
+    /// buffer's bytes; a handle the entry, a function it defines, or a linked function it calls
+    /// (a visible-function reference or a table's entry) loads from the bound buffer's own bytes,
+    /// at a constant or a dynamic offset, is placed. Classification and the checker raise it from
+    /// the same text, and no case of it is authored: both executors stop.
+    LayoutlessBufferHandle,
 }
 
 /// Every executor (the requirement leaves no case to author, or none to observe).
@@ -294,7 +308,7 @@ const AUTHORING: &[Executor] = &Executor::ALL;
 const ENGINE: &[Executor] = &[Executor::EngineCandidate];
 
 impl ToolingRequirement {
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 42] = [
         Self::FunctionConstantLiteral,
         Self::VertexAttributeLiteral,
         Self::TessellationAttributeLiteral,
@@ -336,6 +350,7 @@ impl ToolingRequirement {
         Self::ArgumentBufferPipelineState,
         Self::BicubicTexels,
         Self::IndirectIndexedDraws,
+        Self::LayoutlessBufferHandle,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -383,6 +398,7 @@ impl ToolingRequirement {
             Self::ArgumentBufferPipelineState => "argument_buffer_pipeline_state",
             Self::BicubicTexels => "bicubic_texels",
             Self::IndirectIndexedDraws => "indirect_indexed_draws",
+            Self::LayoutlessBufferHandle => "layoutless_buffer_handle",
         }
     }
 
@@ -425,7 +441,8 @@ impl ToolingRequirement {
             | Self::FragmentVaryingObservationType
             | Self::FragmentOutputObservationType
             | Self::KernelMinLodClamp
-            | Self::MeshCompanion => AUTHORING,
+            | Self::MeshCompanion
+            | Self::LayoutlessBufferHandle => AUTHORING,
             Self::ArgumentBufferIntersectionFunctionTable
             | Self::LinkedIntersectionFunction
             | Self::RenderDeviceBufferArray

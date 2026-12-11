@@ -669,8 +669,10 @@ fn run_on_runtime(prepared: &PreparedCase, compute: &ComputeCase) -> RunAttempt 
 
 /// The usage each argument-buffer texture of `case` is made with in a run through the runtime,
 /// by its field, as the Metal oracle makes it (`metal::platform::argument_buffers`): its role's,
-/// narrowed by the access its AIR member declares. A field with no texture member has none, and
-/// the run fails, as the oracle's does.
+/// narrowed by the access its AIR member declares, or, for a texture placed in a plain buffer
+/// ([`AirInterface::plain_buffer_at`]), by whether an operation on the handle loaded there states
+/// a written access ([`AirInterface::loaded_texture_written`]). A field with no texture member
+/// has none, and the run fails, as the oracle's does.
 fn runtime_member_usages(
     case: &AuthoredCase,
     interface: &AirInterface,
@@ -680,6 +682,12 @@ fn runtime_member_usages(
     case.argument_buffer_textures
         .iter()
         .filter_map(|texture| {
+            if let Some(param) = interface.plain_buffer_at(texture.buffer_binding) {
+                let written = interface
+                    .loaded_texture_written(param.binding.param, u64::from(texture.field_offset));
+                let usage = texture_shader_usage(texture.role, Some(written));
+                return Some(((texture.buffer_binding, texture.field_offset), usage));
+            }
             let (_, member) = interface.member_at(texture.buffer_binding, texture.field_offset)?;
             let ParamRole::Texture(declared) = member.role else {
                 return None;

@@ -4,7 +4,7 @@ use crate::library_module::ResolvedLinkedFunctions;
 use crate::source::{find_case_source, SourceRow};
 use base64::Engine as _;
 use std::borrow::Borrow;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -388,13 +388,21 @@ fn check_shader_against_source<S: Borrow<SourceRow>>(
         }
         Err(evidence) => (Err(evidence), Vec::new()),
     };
-    let interface = match air_interface(&case, entry_module) {
+    let mut interface = match air_interface(&case, entry_module) {
         Ok(interface) => interface,
         Err(error) => {
             errors.push(error);
             return Err(errors);
         }
     };
+    if let Err(error) = record_linked(
+        &mut interface.facts,
+        source,
+        &linked_functions,
+        &linked_modules,
+    ) {
+        errors.push(error);
+    }
     conformance::validate(&case, &interface.facts, &mut errors);
     {
         let executed = std::iter::once((loop_free::ModuleRole::Entry, &interface.decoded))
@@ -979,6 +987,45 @@ fn validate_visible_reference_closure(
             }
         }
     }
+}
+
+/// Follow the entry's calls of linked functions into the modules that define them
+/// ([`interface::AirInterface::record_linked`]): each direct reference's and each visible-function
+/// table entry's function, found by its symbol in its module, which `decoded` holds in
+/// [`executed_modules`]' order after the entry.
+fn record_linked(
+    facts: &mut interface::AirInterface,
+    source: &SourceRow,
+    linked: &ResolvedLinkedFunctions,
+    decoded: &[(loop_free::ModuleRole, loop_free::DecodedModule)],
+) -> Result<(), String> {
+    let by_text = executed_modules(source, linked)
+        .skip(1)
+        .zip(decoded)
+        .map(|((_, text), (_, module))| (text.air_ll.as_ptr(), module.module()))
+        .collect::<HashMap<_, _>>();
+    let wanted = (linked.references.iter())
+        .map(|reference| (&reference.function, reference.module.air_ll.as_str(), true))
+        .chain(linked.visible.iter().flat_map(|table| {
+            (table.entries.iter())
+                .map(|entry| (&entry.function, entry.module.air_ll.as_str(), false))
+        }));
+    let mut functions = Vec::new();
+    for (function, text, referenced) in wanted {
+        let Some(module) = by_text.get(&text.as_ptr()) else {
+            continue;
+        };
+        for func in interface::functions_named(module, std::slice::from_ref(function)) {
+            functions.push(interface::LinkedFunction {
+                module,
+                func,
+                symbol: function,
+                referenced,
+                table_entry: !referenced,
+            });
+        }
+    }
+    facts.record_linked(&functions)
 }
 
 /// The entry module followed by every distinct linked module whose functions it can execute:

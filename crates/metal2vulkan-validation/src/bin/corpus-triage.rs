@@ -66,6 +66,7 @@ enum AuditKind {
     RasterizationRateMaps,
     SampleRate,
     UlongTextures,
+    LayoutlessBufferHandles,
     FragmentVaryings,
     LinkedFunctions,
     TileFunctions,
@@ -95,6 +96,7 @@ impl AuditKind {
             "rasterization-rate-maps" => Ok(Self::RasterizationRateMaps),
             "sample-rate" => Ok(Self::SampleRate),
             "ulong-textures" => Ok(Self::UlongTextures),
+            "layoutless-buffer-handles" => Ok(Self::LayoutlessBufferHandles),
             "fragment-varyings" => Ok(Self::FragmentVaryings),
             "linked-functions" => Ok(Self::LinkedFunctions),
             "tile-functions" => Ok(Self::TileFunctions),
@@ -106,7 +108,7 @@ impl AuditKind {
             "specialization" => Ok(Self::Specialization),
             "authored-compile" => Ok(Self::AuthoredCompile),
             _ => Err(format!(
-                "unknown audit {value:?}; expected authoring-capabilities, rasterization-rate-maps, sample-rate, ulong-textures, fragment-varyings, linked-functions, tile-functions, mesh-draws, barriers, translation, bitcode-reader, budgets, specialization, or authored-compile"
+                "unknown audit {value:?}; expected authoring-capabilities, rasterization-rate-maps, sample-rate, ulong-textures, layoutless-buffer-handles, fragment-varyings, linked-functions, tile-functions, mesh-draws, barriers, translation, bitcode-reader, budgets, specialization, or authored-compile"
             )),
         }
     }
@@ -167,7 +169,7 @@ fn run() -> Result<(), String> {
             }
             "-h" | "--help" => {
                 println!(
-                    "usage: corpus-triage [--corpus DIR] [--private-corpus DIR] [--index PATH] [--limit N] [--jobs N] [--summary-only] [--audit authoring-capabilities [--reclassify-all] | --audit rasterization-rate-maps|sample-rate|ulong-textures|fragment-varyings|linked-functions|tile-functions|mesh-draws|barriers|bitcode-reader [--after SHA256] | --audit bitcode-reader --library-modules [--after SHA256] | --audit translation --profile P... [--after SHA256] [--current-fingerprint | --retry-failures | --hash-file PATH] | --audit budgets --profile P... | --audit specialization --profile P... [--hash-file PATH] | --audit authored-compile [--expectations PATH] [--bless [--profile P]... | --bless-additions | --case ID... [--profile P]...]]\n\n--audit authored-compile compiles every committed authored case of --corpus without a device, with the requests the engine executor builds for it (its constants, linked modules, bind shape, dispatch, and companion stage), and each kernel case's partial-threadgroups variant (the module the runtime makes with the kernel's state for a dispatchThreads grid that is not a whole number of threadgroups), on each profile of the expectation file (--expectations, by default authored-compile.tsv under the corpus root), each pipeline in a compile worker under the 20-s and 500-MiB ceilings, --jobs cases at once. The file has a row per case and one per kernel case's variant (its case id then /partial_threadgroups), so a refused variant never changes the case's own cell. Each case's outcome on each profile (compiled, or the executor's refusal label), with its variant's, is cached in the index under the product's census key, the executor ABI, and the census's version, so a warm rerun compiles nothing; failures are never cached. It fails on any failed cell (an internal error, a worker stop, a case that does not check or map) and on any difference from the expectation file (a regression, a changed refusal, a newly compiled row, a new or removed row). --bless rewrites the file from the run and prints the differences (never with a failed cell); with --profile it compiles those profiles instead of the file's. --bless-additions (each train's gate step) compiles the file's profiles plus every C3 venue's profile the file lacks (crates/metal2vulkan-validation/cutover/c3-venues.json), fails as a check does on any failed cell and on any changed cell of a row and profile the file holds, writing nothing, and otherwise writes the file with the new rows and profiles added and the removed rows dropped, only when that changes it; its authored-compile-additions line counts what it added and removed. Each case is admitted, prepared, and compiled in its own case worker (a child of this binary under the 500-MiB ceiling, its wall ceiling 20 s plus 80 s per profile), so this process holds only the committed cases and their cells; a case worker reads each private source by the byte range --index records (read only, never repaired), and one the index does not locate by parsing its whole shard (counted as sources_by_range and sources_by_shard). --case ID (repeatable) is a probe: it compiles only those committed cases (on --profile's profiles when named, else the file's), prints an authored-compile-cell line per row and profile with its outcome or failure and what its compiles measured, and compares those cases' rows with the expectation file when it exists; it never blesses.\n\n--audit translation translates each row's retained bitcode (a public .ll row, which retains none, is assembled with llvm-as) with the engine for every --profile P (a committed profile under crates/metal2vulkan-validation/profiles, derived under the default untrusted policy), one profile after another, and records typed outcome classes under a per-profile census key (the product sources, SEMANTICS_VERSION, the lane's version, the profile, and the llvm-as and spirv-val versions; no other validation source); its summary is the non-gating shadow census. Rows stream from the index through the workers, so the parent's memory does not grow with --limit. --jobs defaults to the host's available logical CPU count (the equivalent of nproc). An explicit --jobs N overrides that default. --hash-file reads a whitespace-delimited SHA-256 from the first field of each non-empty line and audits exactly those indexed sources. --audit bitcode-reader decodes each selected row's retained bitcode with the engine's reader and compares its structure with llvm-dis (METAL2VULKAN_LLVM_DIS); it also reports the intrinsic census (calls decoded to air.*/llvm.* and every name kept as an unknown intrinsic, with rows, calls, and whether the decoder lists its family as not decoded) and every function called but declared without a body that is no intrinsic (what the module needs linked), with rows and calls; without --summary-only, each row's such functions too. Without --library-modules it only reads the index. With --library-modules it first syncs the library-module index with the module shards on disk (incrementally: only a new or changed shard is opened, and a warm index opens none), then selects the indexed library modules (the linked dependencies harvest retains apart from the sources) instead of the sources, in module-hash order after --after, at most --limit, reading only the selected modules' byte ranges. --audit bitcode-reader runs each attempt (a row's decode) in its own killable worker under the 20-s and 500-MiB ceilings: a stopped attempt is reported as worker-stopped <outcome> and counted in worker_stopped, beside the workers' peak memory, allocator peak, and slowest time. --audit budgets reports the budget gates of each --profile P from the rows the current engine fingerprint recorded (slowest row, p50/p99 attempt time, peak worker memory and the largest counting-allocator peak a worker reported, and the ledger >= 0.7 x allocator-peak check); a row stopped at the memory ceiling or by a worker abort, or refused at an in-process budget, fails it whatever its measure. It only reads the index and fails when a gate fails. Timeouts are transient and never recorded, so --audit budgets cannot see them; instead --audit translation exits non-zero when its batch has a budget stop (a timeout, OOM, worker abort, or in-process budget refusal) or a row above the 20-s or 500-MiB ceiling (its sampled memory or its allocator peak), after reporting every profile (translation-audit-budgets-failure lines name them). Its outcome classes, shadow census, and batch ledger lines stay non-gating. --audit specialization first plans, in killable workers, every indexed row without a plan under the planner key (the product's sources, the lane's version, the census tools) or whose authored cases changed: the row's declared function constants and their value sets (the authored cases' sets; zero and one, which leave optional constants undefined; zero_defined and one_defined; a strength-2 binary covering array over every constant), kept whole when over the 16-set bound and reported. It plans at most --limit rows, in hash order (a row not yet planned has no set selected; the summaries count them). Then, for each --profile P in turn, it translates each planned set of each planned row, and each row whose current plain engine census outcome (which must cover every indexed row) is needs_input other than a function constant under the inputs set (no constants), at most --limit attempts (whole rows), each attempt in its own killable worker under the 20-s and 500-MiB ceilings, deriving the inputs the row's AIR states (a kernel's stage-input descriptor, a post-tessellation vertex descriptor, tile attachment formats, a storage texture's format, a visible function's retained module). Attempts are recorded in the lane's own table under the profile's engine census key extended by the lane's version; transient outcomes are not recorded. It prints the planning batch and the plans' summary (with the fifth function-constant operand's agreement with \"required\"), then per profile the batch (with its lanes and budgets) and the report over every recorded attempt: rows by plain outcome, outcomes by kind, inputs derived and left with their reasons, refusal classes ranked by rows with their value-dependent rows (ray-tracing classes listed apart), and the recorded attempts' budgets. With --hash-file (read as the translation audit reads it) it plans and attempts only those rows, and prints, per profile, one specialization-row line per selected row: a prefix of its hash, its plain outcome and key, how many sets it was attempted and translated under, under which sets it translates (every, some, none, or unattempted), and every other outcome with the number of sets that reached it. It exits non-zero, after reporting everything, when a planning or attempt worker was stopped at or ran above a ceiling, or an attempt's ledger peak is below 7/10 of its allocator peak (each compile of an attempt is metered and measured on its own, and the attempt's cost is its last compile's)."
+                    "usage: corpus-triage [--corpus DIR] [--private-corpus DIR] [--index PATH] [--limit N] [--jobs N] [--summary-only] [--audit authoring-capabilities [--reclassify-all] | --audit rasterization-rate-maps|sample-rate|ulong-textures|layoutless-buffer-handles|fragment-varyings|linked-functions|tile-functions|mesh-draws|barriers|bitcode-reader [--after SHA256] | --audit bitcode-reader --library-modules [--after SHA256] | --audit translation --profile P... [--after SHA256] [--current-fingerprint | --retry-failures | --hash-file PATH] | --audit budgets --profile P... | --audit specialization --profile P... [--hash-file PATH] | --audit authored-compile [--expectations PATH] [--bless [--profile P]... | --bless-additions | --case ID... [--profile P]...]]\n\n--audit authored-compile compiles every committed authored case of --corpus without a device, with the requests the engine executor builds for it (its constants, linked modules, bind shape, dispatch, and companion stage), and each kernel case's partial-threadgroups variant (the module the runtime makes with the kernel's state for a dispatchThreads grid that is not a whole number of threadgroups), on each profile of the expectation file (--expectations, by default authored-compile.tsv under the corpus root), each pipeline in a compile worker under the 20-s and 500-MiB ceilings, --jobs cases at once. The file has a row per case and one per kernel case's variant (its case id then /partial_threadgroups), so a refused variant never changes the case's own cell. Each case's outcome on each profile (compiled, or the executor's refusal label), with its variant's, is cached in the index under the product's census key, the executor ABI, and the census's version, so a warm rerun compiles nothing; failures are never cached. It fails on any failed cell (an internal error, a worker stop, a case that does not check or map) and on any difference from the expectation file (a regression, a changed refusal, a newly compiled row, a new or removed row). --bless rewrites the file from the run and prints the differences (never with a failed cell); with --profile it compiles those profiles instead of the file's. --bless-additions (each train's gate step) compiles the file's profiles plus every C3 venue's profile the file lacks (crates/metal2vulkan-validation/cutover/c3-venues.json), fails as a check does on any failed cell and on any changed cell of a row and profile the file holds, writing nothing, and otherwise writes the file with the new rows and profiles added and the removed rows dropped, only when that changes it; its authored-compile-additions line counts what it added and removed. Each case is admitted, prepared, and compiled in its own case worker (a child of this binary under the 500-MiB ceiling, its wall ceiling 20 s plus 80 s per profile), so this process holds only the committed cases and their cells; a case worker reads each private source by the byte range --index records (read only, never repaired), and one the index does not locate by parsing its whole shard (counted as sources_by_range and sources_by_shard). --case ID (repeatable) is a probe: it compiles only those committed cases (on --profile's profiles when named, else the file's), prints an authored-compile-cell line per row and profile with its outcome or failure and what its compiles measured, and compares those cases' rows with the expectation file when it exists; it never blesses.\n\n--audit translation translates each row's retained bitcode (a public .ll row, which retains none, is assembled with llvm-as) with the engine for every --profile P (a committed profile under crates/metal2vulkan-validation/profiles, derived under the default untrusted policy), one profile after another, and records typed outcome classes under a per-profile census key (the product sources, SEMANTICS_VERSION, the lane's version, the profile, and the llvm-as and spirv-val versions; no other validation source); its summary is the non-gating shadow census. Rows stream from the index through the workers, so the parent's memory does not grow with --limit. --jobs defaults to the host's available logical CPU count (the equivalent of nproc). An explicit --jobs N overrides that default. --hash-file reads a whitespace-delimited SHA-256 from the first field of each non-empty line and audits exactly those indexed sources. --audit bitcode-reader decodes each selected row's retained bitcode with the engine's reader and compares its structure with llvm-dis (METAL2VULKAN_LLVM_DIS); it also reports the intrinsic census (calls decoded to air.*/llvm.* and every name kept as an unknown intrinsic, with rows, calls, and whether the decoder lists its family as not decoded) and every function called but declared without a body that is no intrinsic (what the module needs linked), with rows and calls; without --summary-only, each row's such functions too. Without --library-modules it only reads the index. With --library-modules it first syncs the library-module index with the module shards on disk (incrementally: only a new or changed shard is opened, and a warm index opens none), then selects the indexed library modules (the linked dependencies harvest retains apart from the sources) instead of the sources, in module-hash order after --after, at most --limit, reading only the selected modules' byte ranges. --audit bitcode-reader runs each attempt (a row's decode) in its own killable worker under the 20-s and 500-MiB ceilings: a stopped attempt is reported as worker-stopped <outcome> and counted in worker_stopped, beside the workers' peak memory, allocator peak, and slowest time. --audit budgets reports the budget gates of each --profile P from the rows the current engine fingerprint recorded (slowest row, p50/p99 attempt time, peak worker memory and the largest counting-allocator peak a worker reported, and the ledger >= 0.7 x allocator-peak check); a row stopped at the memory ceiling or by a worker abort, or refused at an in-process budget, fails it whatever its measure. It only reads the index and fails when a gate fails. Timeouts are transient and never recorded, so --audit budgets cannot see them; instead --audit translation exits non-zero when its batch has a budget stop (a timeout, OOM, worker abort, or in-process budget refusal) or a row above the 20-s or 500-MiB ceiling (its sampled memory or its allocator peak), after reporting every profile (translation-audit-budgets-failure lines name them). Its outcome classes, shadow census, and batch ledger lines stay non-gating. --audit specialization first plans, in killable workers, every indexed row without a plan under the planner key (the product's sources, the lane's version, the census tools) or whose authored cases changed: the row's declared function constants and their value sets (the authored cases' sets; zero and one, which leave optional constants undefined; zero_defined and one_defined; a strength-2 binary covering array over every constant), kept whole when over the 16-set bound and reported. It plans at most --limit rows, in hash order (a row not yet planned has no set selected; the summaries count them). Then, for each --profile P in turn, it translates each planned set of each planned row, and each row whose current plain engine census outcome (which must cover every indexed row) is needs_input other than a function constant under the inputs set (no constants), at most --limit attempts (whole rows), each attempt in its own killable worker under the 20-s and 500-MiB ceilings, deriving the inputs the row's AIR states (a kernel's stage-input descriptor, a post-tessellation vertex descriptor, tile attachment formats, a storage texture's format, a visible function's retained module). Attempts are recorded in the lane's own table under the profile's engine census key extended by the lane's version; transient outcomes are not recorded. It prints the planning batch and the plans' summary (with the fifth function-constant operand's agreement with \"required\"), then per profile the batch (with its lanes and budgets) and the report over every recorded attempt: rows by plain outcome, outcomes by kind, inputs derived and left with their reasons, refusal classes ranked by rows with their value-dependent rows (ray-tracing classes listed apart), and the recorded attempts' budgets. With --hash-file (read as the translation audit reads it) it plans and attempts only those rows, and prints, per profile, one specialization-row line per selected row: a prefix of its hash, its plain outcome and key, how many sets it was attempted and translated under, under which sets it translates (every, some, none, or unattempted), and every other outcome with the number of sets that reached it. It exits non-zero, after reporting everything, when a planning or attempt worker was stopped at or ran above a ceiling, or an attempt's ledger peak is below 7/10 of its allocator peak (each compile of an attempt is metered and measured on its own, and the attempt's cost is its last compile's)."
                 );
                 return Ok(());
             }
@@ -301,6 +303,13 @@ fn run() -> Result<(), String> {
             AuditKind::UlongTextures => {
                 audit_ulong_textures(&root, &index, after.as_deref(), limit, summary_only)
             }
+            AuditKind::LayoutlessBufferHandles => audit_layoutless_buffer_handles(
+                &root,
+                &index,
+                after.as_deref(),
+                limit,
+                summary_only,
+            ),
             AuditKind::FragmentVaryings => {
                 audit_fragment_varyings(&root, &index, after.as_deref(), limit, summary_only)
             }
@@ -2136,6 +2145,86 @@ fn audit_ulong_textures(
     Ok(())
 }
 
+/// The focused audit of handles read out of buffers that bind no argument buffer: the rows whose
+/// cached facts describe the family ([`AuditTarget::LayoutlessBufferHandles`], independent of any
+/// requirement), each reclassified from its source, whether it is a public fixture's row or a
+/// private one, and its requirements.
+fn audit_layoutless_buffer_handles(
+    root: &std::path::Path,
+    index: &std::path::Path,
+    after: Option<&str>,
+    limit: usize,
+    summary_only: bool,
+) -> Result<(), String> {
+    let hashes = select_cached_audit_target_after(
+        index,
+        AuditTarget::LayoutlessBufferHandles,
+        after,
+        limit,
+    )?;
+    let mut requirements = BTreeMap::<String, usize>::new();
+    let (mut public_rows, mut private_rows, mut unplaced_rows) = (0usize, 0usize, 0usize);
+    for_each_indexed_source_analysis(root, index, &hashes, |source| {
+        let classified = classify(&source)?;
+        if !classified.layoutless_buffer_handles {
+            return Err(format!(
+                "{} is described as reading handles out of a buffer that binds no argument \
+                 buffer but does not",
+                source.key()
+            ));
+        }
+        let public = metal2vulkan_validation::source::public_source_path(&source.label).is_some();
+        if public {
+            public_rows += 1;
+        } else {
+            private_rows += 1;
+        }
+        let unplaced = classified
+            .tooling_requirements
+            .contains(&ToolingRequirement::LayoutlessBufferHandle);
+        if unplaced {
+            unplaced_rows += 1;
+        }
+        for requirement in &classified.tooling_requirements {
+            *requirements.entry(requirement.to_string()).or_default() += 1;
+        }
+        if !summary_only {
+            let names = classified
+                .tooling_requirements
+                .iter()
+                .map(|requirement| requirement.as_str())
+                .collect::<Vec<_>>();
+            println!(
+                "layoutless-buffer-handles\t{}\t{}\t{}\t{}\tunplaced={unplaced}\trequirements={}",
+                source.key(),
+                source.stage,
+                source.entry,
+                if public {
+                    source.label.as_str()
+                } else {
+                    "private"
+                },
+                if names.is_empty() {
+                    "none".into()
+                } else {
+                    names.join(",")
+                }
+            );
+        }
+        Ok(())
+    })?;
+    println!(
+        "layoutless-buffer-handles-summary\tselected={}\tpublic={public_rows}\tprivate={private_rows}\tunplaced={unplaced_rows}\tfirst={}\tlast={}",
+        hashes.len(),
+        hashes.first().map_or("none", String::as_str),
+        hashes.last().map_or("none", String::as_str),
+    );
+    for (requirement, count) in requirements {
+        println!("layoutless-buffer-handles-requirement\t{requirement}\t{count}");
+    }
+    Ok(())
+}
+
 /// The focused audit of fragment functions' varyings: the rows whose cached facts describe the
 /// family ([`AuditTarget::FragmentVaryings`], independent of any requirement), each reclassified
 /// from its source with the declared types of the varyings it reads, which a case gives authored
@@ -2679,6 +2768,7 @@ mod tests {
             rasterization_rate_map: false,
             sample_rate: Vec::new(),
             ulong_texture: false,
+            layoutless_buffer_handles: false,
             fragment_varyings: Vec::new(),
             linked_functions: Vec::new(),
             unobserved_calls: BTreeMap::new(),

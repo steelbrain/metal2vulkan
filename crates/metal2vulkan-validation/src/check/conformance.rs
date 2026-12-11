@@ -26,6 +26,7 @@ const HANDLE_BYTES: u64 = 8;
 pub(super) fn validate(case: &AuthoredCase, interface: &AirInterface, errors: &mut Vec<String>) {
     validate_buffers(case, interface, errors);
     validate_argument_buffers(case, interface, errors);
+    validate_layoutless_handles(case, interface, errors);
     validate_threadgroup_memory(case, interface, errors);
     validate_stage_inputs(case, interface, errors);
     validate_objects(case, interface, errors);
@@ -457,6 +458,108 @@ pub(super) fn validate_rate_maps(
     }
 }
 
+/// The textures and samplers a case places in a plain buffer (`argument_buffer_textures` or
+/// `argument_buffer_samplers` naming a buffer argument that binds no argument buffer), each the 8
+/// bytes of its resource ID at its byte offset there, which each executor writes into the buffer's
+/// bytes. Each must sit where the function (or a linked function it calls) loads a handle of its
+/// kind out of the buffer's own bytes, its type and format must match the operations that use
+/// it, a written role needs an operation that states a written access, the buffer's role must be
+/// input and its authored bytes must cover the field, and no two fields may overlap. A handle the function loads there that the
+/// case leaves out reads the buffer's own bytes there, as Metal does.
+fn validate_layoutless_handles(
+    case: &AuthoredCase,
+    interface: &AirInterface,
+    errors: &mut Vec<String>,
+) {
+    let mut fields = BTreeMap::<u32, BTreeSet<u32>>::new();
+    let placed = (case.argument_buffer_textures.iter())
+        .map(|texture| (texture.buffer_binding, texture.field_offset))
+        .chain(
+            (case.argument_buffer_samplers.iter())
+                .map(|sampler| (sampler.buffer_binding, sampler.field_offset)),
+        );
+    for (binding, offset) in placed {
+        if interface.plain_buffer_at(binding).is_some() {
+            fields.entry(binding).or_default().insert(offset);
+        }
+    }
+    for (binding, offsets) in &fields {
+        let buffer = case
+            .buffers
+            .iter()
+            .find(|buffer| buffer.binding == *binding);
+        // Its bytes after the run hold each executor's own resource IDs, which no two runs share.
+        if buffer.is_some_and(|buffer| buffer.role != ResourceRole::Input) {
+            errors.push(format!(
+                "buffer {binding} holds placed handles, so its role must be input"
+            ));
+        }
+        let length = buffer
+            .and_then(|buffer| {
+                buffer
+                    .bytes_b64
+                    .as_ref()
+                    .or(buffer.initial_bytes_b64.as_ref())
+            })
+            .and_then(|bytes| {
+                base64::Engine::decode(&base64::engine::general_purpose::STANDARD, bytes).ok()
+            })
+            .map(|bytes| bytes.len() as u64);
+        let mut end = 0u64;
+        for &offset in offsets {
+            let offset = u64::from(offset);
+            if offset < end {
+                errors.push(format!(
+                    "buffer {binding} places two handles that overlap at offset {offset}"
+                ));
+            }
+            end = offset + HANDLE_BYTES;
+            if length.is_none_or(|length| length < end) {
+                errors.push(format!(
+                    "buffer {binding}'s authored bytes do not cover the handle placed at offset \
+                     {offset}"
+                ));
+            }
+        }
+    }
+    for texture in &case.argument_buffer_textures {
+        let Some(param) = interface.plain_buffer_at(texture.buffer_binding) else {
+            continue;
+        };
+        let (param, offset) = (param.binding.param, u64::from(texture.field_offset));
+        let label = format!(
+            "buffer texture {}+{}",
+            texture.buffer_binding, texture.field_offset
+        );
+        let uses = interface.loaded_uses(param, offset).collect::<Vec<_>>();
+        if uses.is_empty() {
+            errors.push(format!(
+                "{label}: no texture operation of the function reads a handle loaded there"
+            ));
+            continue;
+        }
+        validate_texture_uses(&label, texture.texture_type, texture.format, &uses, errors);
+        if texture.role != ResourceRole::Input && !interface.loaded_texture_written(param, offset) {
+            errors.push(format!(
+                "{label} is authored as {:?}, but no operation that reaches it writes",
+                texture.role
+            ));
+        }
+    }
+    for sampler in &case.argument_buffer_samplers {
+        let Some(param) = interface.plain_buffer_at(sampler.buffer_binding) else {
+            continue;
+        };
+        if !interface.loaded_sampler(param.binding.param, u64::from(sampler.field_offset)) {
+            errors.push(format!(
+                "buffer sampler {}+{}: no texture operation of the function samples through a \
+                 handle loaded there",
+                sampler.buffer_binding, sampler.field_offset
+            ));
+        }
+    }
+}
+
 /// Every member of the argument buffers that bind ([`AirInterface::bound_argument_buffers`]),
 /// keyed by `(buffer slot, byte offset)`, with its parameter: the one
 /// [`AirInterface::member_at`] answers with.
@@ -528,6 +631,7 @@ fn validate_argument_buffers(
     let authored = case
         .argument_buffer_textures
         .iter()
+        .filter(|texture| interface.plain_buffer_at(texture.buffer_binding).is_none())
         .map(|texture| (texture.buffer_binding, texture.field_offset))
         .collect();
     occupied.report("argument-buffer texture", &authored, errors);
@@ -596,6 +700,7 @@ fn validate_argument_buffers(
             |role: &ParamRole| matches!(role, ParamRole::Sampler { .. }),
             case.argument_buffer_samplers
                 .iter()
+                .filter(|resource| interface.plain_buffer_at(resource.buffer_binding).is_none())
                 .map(|resource| (resource.buffer_binding, resource.field_offset))
                 .collect(),
         ),
@@ -1178,13 +1283,20 @@ pub(super) fn selected_output_is_writable(
             buffer_binding,
             field_offset,
             ..
-        } => matches!(
-            members.get(&(*buffer_binding, *field_offset)),
-            Some((_, Member {
-                role: ParamRole::Texture(texture),
-                ..
-            })) if declared_writable(texture.access)
-        ),
+        } => match interface.plain_buffer_at(*buffer_binding) {
+            // A texture whose resource ID a plain buffer holds: written where an operation that
+            // reaches its handle states a written access.
+            Some(param) => {
+                interface.loaded_texture_written(param.binding.param, u64::from(*field_offset))
+            }
+            None => matches!(
+                members.get(&(*buffer_binding, *field_offset)),
+                Some((_, Member {
+                    role: ParamRole::Texture(texture),
+                    ..
+                })) if declared_writable(texture.access)
+            ),
+        },
         OutputSelection::RenderTarget { index, .. } => {
             interface.outputs.iter().any(|output| {
                 output.live

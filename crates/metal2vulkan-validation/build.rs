@@ -82,6 +82,7 @@ fn main() {
         "src/air/text.rs",
         "src/air/visible_references.rs",
         "src/executor_contract.rs",
+        "src/executor_contract/layoutless_handles.rs",
         "src/executor_contract/mesh.rs",
         "src/executor_contract/min_lod_clamp.rs",
         "src/executor_contract/rate_map.rs",

@@ -371,7 +371,13 @@ fn execute_compute(
     )?;
     encode_indirect_commands(&function, &buffers, &indirect_commands.commands, interface)?;
     encode_host_commands(case, &indirect_commands.commands, &buffers, pipelines)?;
-    encode_argument_buffer_textures(&function, &buffers, &argument_buffer_textures, interface)?;
+    encode_argument_buffer_textures(
+        &function,
+        case,
+        &buffers,
+        &argument_buffer_textures,
+        interface,
+    )?;
     let _argument_buffer_samplers =
         encode_argument_buffer_samplers(device, &function, case, &buffers, interface)?;
     encode_argument_buffer_function_tables(&function, &buffers, &metal_function_tables, interface)?;
@@ -607,7 +613,13 @@ fn execute_fragment(
     )?;
     encode_indirect_commands(&fragment, &buffers, &indirect_commands.commands, interface)?;
     encode_host_commands(case, &indirect_commands.commands, &buffers, pipelines)?;
-    encode_argument_buffer_textures(&fragment, &buffers, &argument_buffer_textures, interface)?;
+    encode_argument_buffer_textures(
+        &fragment,
+        case,
+        &buffers,
+        &argument_buffer_textures,
+        interface,
+    )?;
     let _argument_buffer_samplers =
         encode_argument_buffer_samplers(device, &fragment, case, &buffers, interface)?;
     encode_argument_buffer_function_tables(&fragment, &buffers, &metal_function_tables, interface)?;
@@ -1011,7 +1023,13 @@ fn execute_vertex(
     )?;
     encode_indirect_commands(&vertex, &buffers, &indirect_commands.commands, interface)?;
     encode_host_commands(case, &indirect_commands.commands, &buffers, pipelines)?;
-    encode_argument_buffer_textures(&vertex, &buffers, &argument_buffer_textures, interface)?;
+    encode_argument_buffer_textures(
+        &vertex,
+        case,
+        &buffers,
+        &argument_buffer_textures,
+        interface,
+    )?;
     let _argument_buffer_samplers =
         encode_argument_buffer_samplers(device, &vertex, case, &buffers, interface)?;
     encode_argument_buffer_function_tables(&vertex, &buffers, &metal_function_tables, interface)?;

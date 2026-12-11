@@ -33,8 +33,12 @@
 //!
 //! Origins are followed through casts, GEPs, `select`, `phi`, and calls to defined functions,
 //! and one level of memory: a pointer or handle loaded from a parameter's memory at a known byte
-//! offset is that parameter's member or table element there. A pointer loaded from any other
-//! memory has no origin, and a write through it is not attributed.
+//! offset is that parameter's member or table element there, and so is a 64-bit word loaded
+//! there (a handle's resource ID or a buffer's address, which an `inttoptr` makes a handle or a
+//! pointer again). A pointer loaded from any other memory has no origin, and a write through it is
+//! not attributed. The handles a linked function reads ([`AirInterface::record_linked`]: a
+//! visible-function reference's or a function table's entry, in its own module) are followed from
+//! what the entry's call passes it, by the same rules.
 
 use crate::case::{ResourceRole, ScalarType, TextureFormat, TextureType};
 use metal2vulkan::library::FunctionConstantValues;
@@ -47,7 +51,7 @@ use metal2vulkan_air::abi::{
 use metal2vulkan_air::budget::Meter;
 use metal2vulkan_air::canon::{self, ConstValue};
 use metal2vulkan_air::intrinsics::{
-    AirIntrinsic, ImageDim, ImageShape, NumTy, Sign, TexOp, TexRole,
+    Access as TexAccess, AirIntrinsic, ImageDim, ImageShape, NumTy, Sign, TexOp, TexRole,
 };
 use metal2vulkan_air::ir::{
     AddrSpace, Callee, Const, FuncId, GlobalId, Idx, InstKind, Module, Type, TypeId, TypeLayouts,
@@ -304,6 +308,14 @@ pub struct AirInterface {
     pub unresolved: Vec<UnresolvedValue>,
     /// What each texture operation used, by the handle it reached.
     texture_uses: BTreeMap<Root, BTreeSet<TextureUse>>,
+    /// The access qualifier each texture operation that states one spelled (its `air.*` access
+    /// immediate), by the handle it reached.
+    texture_accesses: BTreeMap<Root, BTreeSet<TexAccess>>,
+    /// Every handle a texture operation's sampler operand reached.
+    sampler_uses: BTreeSet<Root>,
+    /// The scanned functions' calls of code another module holds, which
+    /// [`AirInterface::record_linked`] follows.
+    linked_calls: Vec<LinkedCall>,
     /// Every handle a texture atomic (`air.atomic_*_explicit_texture_*`) reached.
     atomic_textures: BTreeSet<Root>,
     /// Every root a store, an atomic, or a call may write through.
@@ -442,6 +454,9 @@ impl AirInterface {
             function_constants,
             unresolved,
             texture_uses: BTreeMap::new(),
+            texture_accesses: BTreeMap::new(),
+            sampler_uses: BTreeSet::new(),
+            linked_calls: Vec::new(),
             atomic_textures: BTreeSet::new(),
             written: BTreeSet::new(),
             atomics: BTreeSet::new(),
@@ -454,8 +469,60 @@ impl AirInterface {
         };
         interface.stores = super::output_words::scan(module, ep.func, &interface.params, ep.stage);
         interface.vertex_id = vertex_id_use(module, ep.func, &interface.params);
-        Uses::scan(module, ep.func)?.record(&mut interface);
+        let calls = Uses::scan(module, ep.func)?.record(&mut interface);
+        // A declared function the module's visible-function references name stands for the
+        // linked function of that symbol; any other declared callee is no linked function.
+        interface.linked_calls = calls
+            .into_iter()
+            .filter_map(|(callee, args)| {
+                let target = match callee {
+                    None => LinkedTarget::Indirect,
+                    Some(stub) => LinkedTarget::Symbol(
+                        abi.visible_function_stubs()
+                            .find(|(declared, _)| *declared == stub)?
+                            .1
+                             .0
+                            .clone(),
+                    ),
+                };
+                Some(LinkedCall { target, args })
+            })
+            .collect();
         Ok(interface)
+    }
+
+    /// Follow the entry's calls of linked functions into `functions` (each defined in its own
+    /// module), recording the texture and sampler operations each reaches through what the call
+    /// passes it: a visible-function reference reaches the referenced functions of its symbol, an
+    /// indirect call every table entry. Only handle facts are recorded: what a linked function
+    /// writes is already every pointer the call passes (`Uses::record`).
+    pub fn record_linked(&mut self, functions: &[LinkedFunction<'_>]) -> Result<(), String> {
+        let mut found = Vec::new();
+        for call in &self.linked_calls {
+            let targets = functions.iter().filter(|function| match &call.target {
+                LinkedTarget::Symbol(symbol) => {
+                    function.referenced && function.symbol.as_bytes() == &symbol[..]
+                }
+                LinkedTarget::Indirect => function.table_entry,
+            });
+            for target in targets {
+                found.push(Uses::scan_seeded(target.module, target.func, &call.args)?.handles());
+            }
+        }
+        for handles in found {
+            for (root, uses) in handles.texture_uses {
+                self.texture_uses.entry(root).or_default().extend(uses);
+            }
+            for (root, accesses) in handles.texture_accesses {
+                self.texture_accesses
+                    .entry(root)
+                    .or_default()
+                    .extend(accesses);
+            }
+            self.sampler_uses.extend(handles.sampler_uses);
+            self.atomic_textures.extend(handles.atomic_textures);
+        }
+        Ok(())
     }
 
     /// Every parameter whose role `select` picks, with the role.
@@ -502,6 +569,27 @@ impl AirInterface {
             .filter_map(|param| at(param).map(|slot| (slot, param)))
             .filter(|(slot, param)| param.live || !live.contains(slot))
             .collect()
+    }
+
+    /// The plain buffer bound at `slot`: a buffer argument there (`ParamRole::Buffer`, an
+    /// `air.buffer` that binds no argument buffer) where no argument buffer binds the slot
+    /// ([`Self::bound_argument_buffers`]); a live declaration first.
+    pub fn plain_buffer_at(&self, slot: u32) -> Option<&Param> {
+        if self
+            .bound_argument_buffers()
+            .iter()
+            .any(|(at, _)| *at == slot)
+        {
+            return None;
+        }
+        let mut plain = self
+            .params
+            .iter()
+            .filter(|param| matches!(param.binding.role, ParamRole::Buffer(_)) && !param.table)
+            .filter(|param| param.slots().map(|(first, _)| first) == Some(slot))
+            .collect::<Vec<_>>();
+        plain.sort_by_key(|param| !param.live);
+        plain.first().copied()
     }
 
     /// The argument-buffer member at byte `offset` of the argument buffer bound at `slot`, with
@@ -588,6 +676,28 @@ impl AirInterface {
                     if *p == param && o.is_none_or(|o| o == offset))
             })
             .flat_map(|(_, uses)| uses.iter().copied())
+    }
+
+    /// Whether some texture operation reaching the handle loaded from parameter `param`'s memory
+    /// at byte `offset` states a written access (`write` or `read_write`), as [`Self::loaded_uses`]
+    /// reaches it.
+    pub fn loaded_texture_written(&self, param: u32, offset: u64) -> bool {
+        self.texture_accesses.iter().any(|(root, accesses)| {
+            matches!(root, Root::Loaded { param: p, offset: o }
+                if *p == param && o.is_none_or(|o| o == offset))
+                && accesses
+                    .iter()
+                    .any(|access| matches!(access, TexAccess::Write | TexAccess::ReadWrite))
+        })
+    }
+
+    /// Whether some texture operation samples through the handle loaded from parameter `param`'s
+    /// memory at byte `offset`, as [`Self::loaded_uses`] reaches it.
+    pub fn loaded_sampler(&self, param: u32, offset: u64) -> bool {
+        self.sampler_uses.iter().any(|root| {
+            matches!(root, Root::Loaded { param: p, offset: o }
+                if *p == param && o.is_none_or(|o| o == offset))
+        })
     }
 
     /// Whether the shader may write through `root`; a dynamically offset write through the same
@@ -1356,6 +1466,29 @@ const MAX_OFFSETS: usize = 64;
 
 impl<'m> Uses<'m> {
     fn scan(module: &'m Module, entry: FuncId) -> Result<Uses<'m>, String> {
+        let arity = match module.func(entry).and_then(|f| module.types().get(f.ty)) {
+            Some(Type::Function { params, .. }) => params.len(),
+            _ => 0,
+        };
+        let seeds = (0..arity)
+            .map(|param| {
+                BTreeSet::from([Origin {
+                    root: Root::Param(param as u32),
+                    offset: Some(0),
+                }])
+            })
+            .collect::<Vec<_>>();
+        Self::scan_seeded(module, entry, &seeds)
+    }
+
+    /// The origins of every value `entry` of `module` and the functions it calls reach, its
+    /// parameter `i` holding `seeds[i]` (none past the seeds): the entry's own parameters for the
+    /// entry, what a call passes for a linked function.
+    fn scan_seeded(
+        module: &'m Module,
+        entry: FuncId,
+        seeds: &[BTreeSet<Origin>],
+    ) -> Result<Uses<'m>, String> {
         let mut meter = Meter::new(&Budget::default());
         let layouts = TypeLayouts::new(module.data_layout(), module.types(), &mut meter)
             .map_err(|error| format!("AIR type layouts: {error}"))?;
@@ -1368,17 +1501,13 @@ impl<'m> Uses<'m> {
             Some(Type::Function { params, .. }) => params.len(),
             _ => 0,
         };
-        for param in 0..arity {
+        for (param, seed) in seeds.iter().enumerate().take(arity) {
             let Some(arg) = metal2vulkan_air::ir::ArgIdx::from_index(param) else {
                 continue;
             };
-            uses.origins.insert(
-                (entry, Value::Arg(arg)),
-                BTreeSet::from([Origin {
-                    root: Root::Param(param as u32),
-                    offset: Some(0),
-                }]),
-            );
+            if !seed.is_empty() {
+                uses.origins.insert((entry, Value::Arg(arg)), seed.clone());
+            }
         }
         // Each function is revisited only when one of its parameters gained an origin; the
         // origin lattice has finite height, so the worklist drains.
@@ -1468,7 +1597,10 @@ impl<'m> Uses<'m> {
                                 .collect()
                         }
                         InstKind::Load { ptr, .. }
-                            if matches!(module.types().get(inst.ty), Some(Type::Ptr { .. })) =>
+                            if matches!(
+                                module.types().get(inst.ty),
+                                Some(Type::Ptr { .. } | Type::Int(64))
+                            ) =>
                         {
                             self.get(func, *ptr)
                                 .into_iter()
@@ -1519,15 +1651,79 @@ impl<'m> Uses<'m> {
         gep_offset(self.module, &self.layouts, src_ty, indices)
     }
 
-    /// Record the texture uses and written roots of every function the scan reached.
-    fn record(self, interface: &mut AirInterface) {
+    /// The functions the scan reached.
+    fn functions(&self) -> BTreeSet<FuncId> {
+        self.origins.keys().map(|(func, _)| *func).collect()
+    }
+
+    /// The handle facts of every function the scan reached: what each texture operation used and
+    /// the access it states, and which handles a sampler operand and a texture atomic reached, by
+    /// the handle.
+    fn handles(&self) -> Handles {
         let module = self.module;
-        let functions = self
-            .origins
-            .keys()
-            .map(|(func, _)| *func)
-            .collect::<BTreeSet<_>>();
-        for func in functions {
+        let mut handles = Handles::default();
+        for func in self.functions() {
+            let Some(body) = module.func(func).and_then(|f| f.body.as_ref()) else {
+                continue;
+            };
+            for (block, _) in body.blocks.iter() {
+                for (_, inst) in body.block_insts(block) {
+                    let InstKind::Call(call) = &inst.kind else {
+                        continue;
+                    };
+                    let Callee::Air {
+                        op: AirIntrinsic::Texture(texture),
+                        ..
+                    } = &call.callee
+                    else {
+                        continue;
+                    };
+                    let texel = texture.texel.map(|texel| texel_class(texel.ty, texel.sign));
+                    let usage = TextureUse::new(texture.image, texel);
+                    let atomic = matches!(texture.op, TexOp::Atomic(_));
+                    let operand = |role| {
+                        texture
+                            .layout()
+                            .index(role)
+                            .and_then(|position| call.args.get(position))
+                            .map(|arg| self.get(func, *arg))
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|origin| origin.offset == Some(0))
+                            .map(|origin| origin.root)
+                    };
+                    for root in operand(TexRole::Texture) {
+                        handles.texture_uses.entry(root).or_default().insert(usage);
+                        if let Some(access) = texture.access {
+                            handles
+                                .texture_accesses
+                                .entry(root)
+                                .or_default()
+                                .insert(access);
+                        }
+                        if atomic {
+                            handles.atomic_textures.insert(root);
+                        }
+                    }
+                    handles.sampler_uses.extend(operand(TexRole::Sampler));
+                }
+            }
+        }
+        handles
+    }
+
+    /// Record the handle facts, written roots, reads, atomics and thread objects of every function
+    /// the scan reached, and hand back its calls of code the module does not define: each
+    /// declared callee (`Some`) or indirect call (`None`), with what each operand may be.
+    fn record(self, interface: &mut AirInterface) -> Vec<(Option<FuncId>, Vec<BTreeSet<Origin>>)> {
+        let module = self.module;
+        let handles = self.handles();
+        interface.texture_uses = handles.texture_uses;
+        interface.texture_accesses = handles.texture_accesses;
+        interface.sampler_uses = handles.sampler_uses;
+        interface.atomic_textures = handles.atomic_textures;
+        let mut external = Vec::new();
+        for func in self.functions() {
             let Some(body) = module.func(func).and_then(|f| f.body.as_ref()) else {
                 continue;
             };
@@ -1575,32 +1771,6 @@ impl<'m> Uses<'m> {
                         InstKind::Call(call) => {
                             let defined = matches!(call.callee, Callee::Direct(callee)
                                 if module.func(callee).is_some_and(|f| f.body.is_some()));
-                            if let Callee::Air {
-                                op: AirIntrinsic::Texture(texture),
-                                ..
-                            } = &call.callee
-                            {
-                                let texel =
-                                    texture.texel.map(|texel| texel_class(texel.ty, texel.sign));
-                                let usage = TextureUse::new(texture.image, texel);
-                                let atomic = matches!(texture.op, TexOp::Atomic(_));
-                                if let Some(position) = texture.layout().index(TexRole::Texture) {
-                                    if let Some(arg) = call.args.get(position) {
-                                        for origin in self.get(func, *arg) {
-                                            if origin.offset == Some(0) {
-                                                interface
-                                                    .texture_uses
-                                                    .entry(origin.root)
-                                                    .or_default()
-                                                    .insert(usage);
-                                                if atomic {
-                                                    interface.atomic_textures.insert(origin.root);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                             // A texture or sampler operation writes no memory a pointer
                             // argument names: texture writes are the declared access's.
                             let handle_op = matches!(
@@ -1615,13 +1785,60 @@ impl<'m> Uses<'m> {
                                     written(self.get(func, *arg));
                                 }
                             }
+                            let callee = match call.callee {
+                                Callee::Direct(callee) if !defined => Some(Some(callee)),
+                                Callee::Indirect { .. } => Some(None),
+                                _ => None,
+                            };
+                            if let Some(callee) = callee {
+                                let args =
+                                    call.args.iter().map(|arg| self.get(func, *arg)).collect();
+                                external.push((callee, args));
+                            }
                         }
                         _ => {}
                     }
                 }
             }
         }
+        external
     }
+}
+
+/// The handle facts of the functions a scan reached ([`Uses::handles`]).
+#[derive(Default)]
+struct Handles {
+    texture_uses: BTreeMap<Root, BTreeSet<TextureUse>>,
+    texture_accesses: BTreeMap<Root, BTreeSet<TexAccess>>,
+    sampler_uses: BTreeSet<Root>,
+    atomic_textures: BTreeSet<Root>,
+}
+
+/// What a scanned call of code another module holds reaches ([`AirInterface::record_linked`]).
+#[derive(Clone, Debug)]
+enum LinkedTarget {
+    /// A visible-function reference: the linked functions of this symbol.
+    Symbol(Box<[u8]>),
+    /// An indirect call: every function a table of the case holds.
+    Indirect,
+}
+
+/// One scanned call of code another module holds, with what each operand may be.
+#[derive(Clone, Debug)]
+struct LinkedCall {
+    target: LinkedTarget,
+    args: Vec<BTreeSet<Origin>>,
+}
+
+/// A function another module defines that the entry may call ([`AirInterface::record_linked`]):
+/// `func` of `module`, of the logical symbol `symbol`, which a direct visible-function reference
+/// names (`referenced`) or a function table of the case holds (`table_entry`).
+pub struct LinkedFunction<'m> {
+    pub module: &'m Module,
+    pub func: FuncId,
+    pub symbol: &'m str,
+    pub referenced: bool,
+    pub table_entry: bool,
 }
 
 /// The simdgroup float sums and products (`air.simd_sum`, `air.simd_product`, and their prefix

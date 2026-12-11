@@ -1,0 +1,776 @@
+//! Where an entry's texture and sampler handles come from, for the buffers that bind no argument
+//! buffer: whether the module reads handles out of such a buffer (the family,
+//! [`LayoutlessHandles::family`]), and whether a case could not place one
+//! ([`ToolingRequirement::LayoutlessBufferHandle`]).
+//!
+//! A case places a handle in a buffer argument as the 8 bytes of its resource ID at a byte offset
+//! of the buffer the argument binds (`argument_buffer_textures` or `argument_buffer_samplers`
+//! naming that buffer), and each executor writes those bytes. So a handle is placed when the load
+//! that reads it reads the bound buffer's own bytes: its address is the buffer argument displaced
+//! by `getelementptr`s (constant or dynamic indices), casts, `select`s and `phi`s, in the entry or
+//! in a function the entry module defines and calls directly. A buffer argument passed to a
+//! visible-function reference (a declared stub the `air.visible_function_reference` metadata or
+//! the `air.externally_defined` section names) or through an indirect call (a function table's
+//! entry) is placed too: the checker follows it into the case's linked module
+//! (`check::interface`), which this text does not hold.
+//!
+//! What no case places, each of which raises the requirement:
+//! - a handle loaded through a pointer itself loaded from memory that may come from a plain
+//!   buffer (a buffer nested in the bound one): the case authors no bytes behind a loaded pointer;
+//! - a handle loaded from thread memory (an `alloca`) where the module stores a value read out of
+//!   a plain buffer, or copies such a buffer's bytes (`llvm.memcpy`, `llvm.memmove`): the handle
+//!   may be one the copy holds;
+//! - a handle made from a plain buffer's bytes by anything the trace does not follow (integer
+//!   arithmetic on a loaded resource ID, a call's result, a value past the trace's bound);
+//! - a pointer into a plain buffer passed to a function the module only declares that is neither
+//!   an `air.*` or `llvm.*` intrinsic, nor a visible-function reference, nor one of the bodiless
+//!   runtime-library routines Metal's compiler links by symbol (`___metal_*`, `__tensorops_impl_*`):
+//!   that code may read handles the trace does not see.
+//!
+//! A plain buffer is an entry parameter the reflection binds as a buffer (`ResourceKind::Buffer`)
+//! that owns no argument-buffer field. Handles are the `ptr addrspace(1)` and `ptr addrspace(2)`
+//! operands of the `air.*` texture and sampler operations (callees naming `texture` or
+//! `sampler`). The trace reads the module's text, as classification does, so classification and
+//! the checker decide from the same input; it errs toward raising, and stops at
+//! [`TRACE_STEPS`] steps per question, after which the value may be anything.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use super::{instruction, split_top_level, ssa_names};
+use crate::air::reflect::{ResourceKind, ShaderInterface};
+use crate::requirement::ToolingRequirement;
+
+/// The most definitions one backward trace visits before its value may be anything.
+const TRACE_STEPS: usize = 4096;
+
+/// What a module's entry does with handles of plain buffers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LayoutlessHandles {
+    /// Some texture or sampler operation's handle may come out of a plain buffer's memory, or a
+    /// plain buffer is handed to a linked function (a visible-function reference or a table's
+    /// entry), whose handles this module does not show.
+    pub family: bool,
+    /// Some such handle, or some code a plain buffer reaches, is one no case places.
+    pub unplaced: bool,
+}
+
+impl LayoutlessHandles {
+    /// [`ToolingRequirement::LayoutlessBufferHandle`] when a handle is not placed.
+    pub fn requirement(self) -> Option<ToolingRequirement> {
+        self.unplaced
+            .then_some(ToolingRequirement::LayoutlessBufferHandle)
+    }
+}
+
+/// [`LayoutlessHandles::requirement`] of [`layoutless_handles`].
+pub fn layoutless_handle_requirement(
+    source_ll: &str,
+    reflection: &ShaderInterface,
+) -> Option<ToolingRequirement> {
+    layoutless_handles(source_ll, reflection).requirement()
+}
+
+/// The plain buffers' handles of the entry `reflection` describes in `source_ll` (the module
+/// documentation).
+pub fn layoutless_handles(source_ll: &str, reflection: &ShaderInterface) -> LayoutlessHandles {
+    let owners = reflection
+        .argument_buffer_fields
+        .iter()
+        .map(|field| field.buffer_param_index)
+        .collect::<BTreeSet<_>>();
+    let plain = reflection
+        .bindings
+        .iter()
+        .filter(|binding| binding.kind == ResourceKind::Buffer)
+        .filter_map(|binding| binding.param_index)
+        .filter(|param| !owners.contains(param))
+        .filter_map(|param| usize::try_from(param).ok())
+        .collect::<BTreeSet<_>>();
+    let Some(entry) = reflection.entry_point.as_deref() else {
+        return LayoutlessHandles::default();
+    };
+    if plain.is_empty() {
+        return LayoutlessHandles::default();
+    }
+    Text::new(source_ll, entry, plain).decide()
+}
+
+/// Where a traced value comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Source<'a> {
+    /// The entry's parameter of this index.
+    Param(usize),
+    /// A load in function `func` through the address operand `address` (its text).
+    Load { func: &'a str, address: &'a str },
+    /// Thread memory.
+    Alloca,
+    /// A call's result in function `func`: the call's text.
+    Call { func: &'a str, text: &'a str },
+    /// A constant, a global, `null`: nothing a buffer holds.
+    Constant,
+    /// Anything: a value the trace does not follow, or past its bound.
+    Unknown,
+}
+
+/// One function the module defines.
+struct Function<'a> {
+    /// Each parameter's local name (`%name`), by position.
+    params: Vec<Option<&'a str>>,
+    /// Each named value's instruction text.
+    defs: HashMap<&'a str, &'a str>,
+    /// Every instruction's text.
+    body: Vec<&'a str>,
+}
+
+/// The module text, as the trace reads it.
+struct Text<'a> {
+    entry: &'a str,
+    plain: BTreeSet<usize>,
+    functions: BTreeMap<&'a str, Function<'a>>,
+    /// Each defined function's direct call sites: the caller and its operands' texts.
+    sites: HashMap<&'a str, Vec<(&'a str, Vec<&'a str>)>>,
+    /// The declared functions that stand for linked visible functions.
+    stubs: HashSet<&'a str>,
+}
+
+impl<'a> Text<'a> {
+    fn new(source_ll: &'a str, entry: &'a str, plain: BTreeSet<usize>) -> Text<'a> {
+        let mut functions = BTreeMap::new();
+        let mut stubs = HashSet::new();
+        let mut lines = source_ll.lines();
+        while let Some(line) = lines.next() {
+            if let Some(declare) = line.strip_prefix("declare ") {
+                if declare.contains("\"air.externally_defined\"") {
+                    if let Some((name, _)) =
+                        declare.find('@').and_then(|at| global_name(&declare[at..]))
+                    {
+                        stubs.insert(name);
+                    }
+                }
+                continue;
+            }
+            if let Some(at) = line.find("!\"air.visible_function_reference\", ptr @") {
+                let rest = &line[at + "!\"air.visible_function_reference\", ptr ".len()..];
+                if let Some((name, _)) = global_name(rest) {
+                    stubs.insert(name);
+                }
+                continue;
+            }
+            let Some(define) = line.strip_prefix("define ") else {
+                continue;
+            };
+            let Some((name, rest)) = define.find('@').and_then(|at| global_name(&define[at..]))
+            else {
+                continue;
+            };
+            let params = parenthesized(rest)
+                .map(|(params, _)| {
+                    if params.trim().is_empty() {
+                        Vec::new()
+                    } else {
+                        split_top_level(params)
+                            .into_iter()
+                            .map(|param| ssa_names(param).last())
+                            .collect()
+                    }
+                })
+                .unwrap_or_default();
+            let mut defs = HashMap::new();
+            let mut body = Vec::new();
+            for line in lines.by_ref() {
+                if line.starts_with('}') {
+                    break;
+                }
+                if let Some((result, text)) = instruction(line) {
+                    if let Some(result) = result {
+                        defs.insert(result, text);
+                    }
+                    body.push(text);
+                }
+            }
+            functions.insert(name, Function { params, defs, body });
+        }
+        let mut sites = HashMap::<&str, Vec<(&str, Vec<&str>)>>::new();
+        for (&caller, function) in &functions {
+            for &text in &function.body {
+                if let Some((Callee::Global(callee), args)) = call(text) {
+                    if functions.contains_key(callee) {
+                        sites.entry(callee).or_default().push((caller, args));
+                    }
+                }
+            }
+        }
+        Text {
+            entry,
+            plain,
+            functions,
+            sites,
+            stubs,
+        }
+    }
+
+    /// The module's answer: every handle operand's sources, and every call that hands a plain
+    /// buffer to code the trace does not follow.
+    fn decide(&self) -> LayoutlessHandles {
+        let mut answer = LayoutlessHandles::default();
+        let mut escapes = None;
+        for (&func, function) in &self.functions {
+            for &text in &function.body {
+                let Some((callee, args)) = call(text) else {
+                    continue;
+                };
+                let forwards = |answer: &mut LayoutlessHandles| {
+                    answer.family |= args
+                        .iter()
+                        .any(|arg| arg.starts_with("ptr") && self.reaches_plain(func, arg));
+                };
+                let Callee::Global(callee) = callee else {
+                    forwards(&mut answer);
+                    continue;
+                };
+                if self.stubs.contains(callee) {
+                    forwards(&mut answer);
+                } else if handle_operation(callee) {
+                    for arg in args.iter().filter(|arg| handle_type(arg)) {
+                        let handle = self.handle(func, arg, &mut escapes);
+                        answer.family |= handle.family;
+                        answer.unplaced |= handle.unplaced;
+                    }
+                } else if self.unfollowed(callee)
+                    && args
+                        .iter()
+                        .any(|arg| arg.starts_with("ptr") && self.reaches_plain(func, arg))
+                {
+                    answer.unplaced = true;
+                }
+            }
+        }
+        answer
+    }
+
+    /// Whether `callee` (declared, or not in the module) is code the trace does not follow: not
+    /// a function the module defines, not an `air.*` or `llvm.*` intrinsic, not a visible-function
+    /// reference, and not a bodiless runtime-library routine.
+    fn unfollowed(&self, callee: &str) -> bool {
+        !(self.functions.contains_key(callee)
+            || callee.starts_with("air.")
+            || callee.starts_with("llvm.")
+            || callee.starts_with("___metal_")
+            || callee.starts_with("__tensorops_impl_")
+            || self.stubs.contains(callee))
+    }
+
+    /// One handle operand `operand` of function `func`: whether it may come out of a plain
+    /// buffer, and whether it is one no case places.
+    fn handle(
+        &self,
+        func: &'a str,
+        operand: &'a str,
+        escapes: &mut Option<bool>,
+    ) -> LayoutlessHandles {
+        let family = self.reaches_plain(func, operand);
+        let mut unplaced = false;
+        for source in self.sources(func, operand, false) {
+            unplaced |= match source {
+                Source::Load { func, address } => self
+                    .sources(func, address, false)
+                    .into_iter()
+                    .any(|base| match base {
+                        // The bound buffer's own bytes (placed), or another parameter's memory:
+                        // an argument buffer's member, which is no plain buffer's.
+                        Source::Param(_) => false,
+                        Source::Load { func, address } => self.reaches_plain(func, address),
+                        Source::Alloca => self.plain_escapes(escapes),
+                        Source::Call { func, text } => self.call_reaches_plain(func, text),
+                        Source::Constant => false,
+                        Source::Unknown => self.reaches_plain(func, address),
+                    }),
+                Source::Param(index) => self.plain.contains(&index),
+                Source::Alloca => self.plain_escapes(escapes),
+                Source::Call { func, text } => self.call_reaches_plain(func, text),
+                Source::Constant => false,
+                Source::Unknown => family,
+            };
+        }
+        LayoutlessHandles { family, unplaced }
+    }
+
+    /// Whether some operand of the call `text` in function `func` may come out of a plain buffer.
+    fn call_reaches_plain(&self, func: &'a str, text: &'a str) -> bool {
+        call(text).is_some_and(|(_, args)| args.iter().any(|arg| self.reaches_plain(func, arg)))
+    }
+
+    /// Whether the value of `operand` in function `func` may come out of a plain buffer, through
+    /// any number of loads.
+    fn reaches_plain(&self, func: &'a str, operand: &'a str) -> bool {
+        self.sources(func, operand, true)
+            .into_iter()
+            .any(|source| match source {
+                Source::Param(index) => self.plain.contains(&index),
+                Source::Unknown => true,
+                _ => false,
+            })
+    }
+
+    /// Whether some value read out of a plain buffer is stored to memory as a pointer or a
+    /// 64-bit word, or some plain buffer's bytes are copied (`llvm.memcpy`, `llvm.memmove`):
+    /// thread memory may then hold one of its handles. Computed once per module.
+    fn plain_escapes(&self, escapes: &mut Option<bool>) -> bool {
+        if let Some(known) = *escapes {
+            return known;
+        }
+        let mut found = false;
+        'functions: for (&func, function) in &self.functions {
+            for &text in &function.body {
+                if let Some(stored) = text.strip_prefix("store ") {
+                    let value = split_top_level(stored).into_iter().next().unwrap_or("");
+                    let word = value.starts_with("ptr") || value.starts_with("i64 ");
+                    if word && self.reaches_plain(func, value) {
+                        found = true;
+                        break 'functions;
+                    }
+                } else if let Some((Callee::Global(callee), args)) = call(text) {
+                    let copy =
+                        callee.starts_with("llvm.memcpy") || callee.starts_with("llvm.memmove");
+                    if copy
+                        && args
+                            .get(1)
+                            .is_some_and(|source| self.reaches_plain(func, source))
+                    {
+                        found = true;
+                        break 'functions;
+                    }
+                }
+            }
+        }
+        *escapes = Some(found);
+        found
+    }
+
+    /// The sources the value of `operand` in function `func` may come from: through casts,
+    /// `getelementptr` bases, `select`, `phi`, `freeze`, aggregate and vector operations, a
+    /// non-entry function's parameters to every direct call site's operand, and, where
+    /// `through_loads`, a load to its address. A function no direct call reaches, a definition of
+    /// another kind (which also hands on its operands' sources), and a trace past
+    /// [`TRACE_STEPS`] add [`Source::Unknown`].
+    fn sources(
+        &self,
+        func: &'a str,
+        operand: &'a str,
+        through_loads: bool,
+    ) -> BTreeSet<Source<'a>> {
+        let mut out = BTreeSet::new();
+        let mut visited = HashSet::new();
+        let mut pending = vec![(func, operand)];
+        while let Some((func, operand)) = pending.pop() {
+            if visited.len() >= TRACE_STEPS {
+                out.insert(Source::Unknown);
+                break;
+            }
+            let Some(name) = ssa_names(operand).last() else {
+                out.insert(Source::Constant);
+                continue;
+            };
+            if !visited.insert((func, name)) {
+                continue;
+            }
+            let Some(function) = self.functions.get(func) else {
+                out.insert(Source::Unknown);
+                continue;
+            };
+            if let Some(index) = function
+                .params
+                .iter()
+                .position(|param| *param == Some(name))
+            {
+                if func == self.entry {
+                    out.insert(Source::Param(index));
+                    continue;
+                }
+                let sites = self.sites.get(func).map(Vec::as_slice).unwrap_or_default();
+                if sites.is_empty() {
+                    out.insert(Source::Unknown);
+                }
+                for (caller, args) in sites {
+                    match args.get(index) {
+                        Some(arg) => pending.push((caller, arg)),
+                        None => {
+                            out.insert(Source::Unknown);
+                        }
+                    }
+                }
+                continue;
+            }
+            let Some(&text) = function.defs.get(name) else {
+                out.insert(Source::Unknown);
+                continue;
+            };
+            let (opcode, rest) = text.split_once(' ').unwrap_or((text, ""));
+            match opcode {
+                "bitcast" | "addrspacecast" | "inttoptr" | "ptrtoint" | "freeze" | "trunc"
+                | "zext" | "sext" => {
+                    let value = rest.split(" to ").next().unwrap_or(rest);
+                    pending.push((func, value));
+                }
+                "getelementptr" => match split_top_level(rest).get(1) {
+                    Some(base) => pending.push((func, base)),
+                    None => {
+                        out.insert(Source::Unknown);
+                    }
+                },
+                "select" => {
+                    let operands = split_top_level(rest);
+                    for value in operands.iter().skip(1) {
+                        pending.push((func, value));
+                    }
+                }
+                "phi" => {
+                    for incoming in split_top_level(rest).into_iter().skip(1) {
+                        let inner = incoming
+                            .trim()
+                            .trim_start_matches('[')
+                            .trim_end_matches(']');
+                        if let Some(value) = split_top_level(inner).first() {
+                            pending.push((func, value));
+                        }
+                    }
+                    // The first part holds the type and the first incoming pair.
+                    if let Some(first) = split_top_level(rest).first() {
+                        if let Some(open) = first.find('[') {
+                            let inner = first[open + 1..].trim_end_matches(']');
+                            if let Some(value) = split_top_level(inner).first() {
+                                pending.push((func, value));
+                            }
+                        }
+                    }
+                }
+                "extractvalue" | "extractelement" => {
+                    if let Some(aggregate) = split_top_level(rest).first() {
+                        pending.push((func, aggregate));
+                    }
+                }
+                "insertvalue" | "insertelement" | "shufflevector" => {
+                    for value in split_top_level(rest).into_iter().take(2) {
+                        pending.push((func, value));
+                    }
+                }
+                "load" => {
+                    let address = split_top_level(rest).get(1).copied();
+                    match (address, through_loads) {
+                        (Some(address), true) => pending.push((func, address)),
+                        (Some(address), false) => {
+                            out.insert(Source::Load { func, address });
+                        }
+                        (None, _) => {
+                            out.insert(Source::Unknown);
+                        }
+                    }
+                }
+                "alloca" => {
+                    out.insert(Source::Alloca);
+                }
+                "call" | "tail" | "musttail" | "notail" => {
+                    out.insert(Source::Call { func, text });
+                }
+                "icmp" | "fcmp" => {
+                    out.insert(Source::Constant);
+                }
+                // Anything else (integer arithmetic on a loaded word, among others): its result is
+                // not followed, and its operands' sources come with it.
+                _ => {
+                    out.insert(Source::Unknown);
+                    for value in ssa_names(rest) {
+                        pending.push((func, value));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Whether `callee` is an `air.*` texture or sampler operation, whose handle operands the trace
+/// reads.
+fn handle_operation(callee: &str) -> bool {
+    callee.starts_with("air.") && (callee.contains("texture") || callee.contains("sampler"))
+}
+
+/// Whether the call operand `operand` is a handle: a texture's `ptr addrspace(1)` or a sampler's
+/// `ptr addrspace(2)`.
+fn handle_type(operand: &str) -> bool {
+    operand.starts_with("ptr addrspace(1)") || operand.starts_with("ptr addrspace(2)")
+}
+
+/// A call's callee.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Callee<'a> {
+    /// A global, without its `@`.
+    Global(&'a str),
+    /// A local value (an indirect call).
+    Local,
+}
+
+/// The call an instruction's text makes: its callee (the first global named right before a
+/// parenthesized list, else a local value so named) and its operands' texts.
+fn call(text: &str) -> Option<(Callee<'_>, Vec<&str>)> {
+    let opcode = text.split_whitespace().next()?;
+    if !matches!(opcode, "call" | "tail" | "musttail" | "notail") {
+        return None;
+    }
+    let operands = |args: &'_ str| -> Vec<&'_ str> {
+        if args.trim().is_empty() {
+            Vec::new()
+        } else {
+            split_top_level(args)
+        }
+    };
+    let mut from = 0;
+    while let Some(at) = text[from..].find('@') {
+        let at = from + at;
+        let (callee, rest) = global_name(&text[at..])?;
+        if let Some((args, _)) = parenthesized(rest) {
+            return Some((Callee::Global(callee), operands(args)));
+        }
+        from = at + 1;
+    }
+    let mut from = 0;
+    while let Some(at) = text[from..].find('%') {
+        let at = from + at;
+        let name = ssa_names(&text[at..]).next()?;
+        if let Some((args, _)) = parenthesized(&text[at + name.len()..]) {
+            return Some((Callee::Local, operands(args)));
+        }
+        from = at + 1;
+    }
+    None
+}
+
+/// The global name at the start of `text` (without its `@` and quotes) and the text after it.
+fn global_name(text: &str) -> Option<(&str, &str)> {
+    let text = text.strip_prefix('@')?;
+    if let Some(quoted) = text.strip_prefix('"') {
+        let end = quoted.find('"')?;
+        return Some((&quoted[..end], &quoted[end + 1..]));
+    }
+    let end = text
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '$' | '-')))
+        .unwrap_or(text.len());
+    Some((&text[..end], &text[end..]))
+}
+
+/// The text inside the parenthesized list that `text` starts with, and the text after it.
+fn parenthesized(text: &str) -> Option<(&str, &str)> {
+    let inner = text.strip_prefix('(')?;
+    let mut depth = 1usize;
+    let mut quoted = false;
+    for (index, ch) in inner.char_indices() {
+        match ch {
+            '"' => quoted = !quoted,
+            _ if quoted => {}
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((&inner[..index], &inner[index + 1..]));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::air::reflect::inspect;
+    use crate::case::Stage;
+    use crate::source::SourceRow;
+
+    /// The owned public fixture `engine/ubh_untyped_buffer_handles.ll`.
+    fn fixture() -> String {
+        std::fs::read_to_string(
+            metal2vulkan_devtools::engine_dir().join("ubh_untyped_buffer_handles.ll"),
+        )
+        .unwrap()
+    }
+
+    /// `module` with the one occurrence of `from` replaced by `to`.
+    fn edited(module: &str, from: &str, to: &str) -> String {
+        assert_eq!(module.matches(from).count(), 1, "{from}");
+        module.replacen(from, to, 1)
+    }
+
+    /// The forms of the fixture's entries, as `(name, module, entry, family, raises)`: each
+    /// placeable form (a handle loaded from the buffer's own bytes at a constant and at a dynamic
+    /// offset, in the entry, the buffer passed to a visible-function reference, and to a table's
+    /// entry) raises nothing; a handle loaded through a pointer loaded from the buffer (a nested
+    /// buffer) and the buffer passed to a function the module only declares raise the
+    /// requirement.
+    fn forms() -> Vec<(&'static str, String, &'static str, bool, bool)> {
+        let module = fixture();
+        let dynamic = edited(
+            &module,
+            "  %3 = getelementptr inbounds i8, ptr addrspace(2) %0, i64 8\n",
+            "  %dyn = load i64, ptr addrspace(1) %1, align 8\n  %3 = getelementptr inbounds i8, ptr addrspace(2) %0, i64 %dyn\n",
+        );
+        let nested = edited(
+            &module,
+            "  %6 = bitcast ptr addrspace(2) %0 to ptr addrspace(2)\n",
+            "  %nest = load ptr addrspace(2), ptr addrspace(2) %0, align 8\n  %6 = bitcast ptr addrspace(2) %nest to ptr addrspace(2)\n",
+        );
+        let unfollowed = edited(
+            &edited(
+                &module,
+                "  tail call void @ubh_shade.MTL_VISIBLE_FN_REF(ptr addrspace(2) noundef %0, ptr addrspace(1) noundef %1) #16\n",
+                "  tail call void @ubh_opaque(ptr addrspace(2) noundef %0, ptr addrspace(1) noundef %1) #16\n",
+            ),
+            "declare void @ubh_shade.MTL_VISIBLE_FN_REF(",
+            "declare void @ubh_opaque(ptr addrspace(2), ptr addrspace(1)) local_unnamed_addr\n\ndeclare void @ubh_shade.MTL_VISIBLE_FN_REF(",
+        );
+        vec![
+            (
+                "constant offset",
+                module.clone(),
+                "ubh_sampled",
+                true,
+                false,
+            ),
+            (
+                "constant offset, written",
+                module.clone(),
+                "ubh_storage",
+                true,
+                false,
+            ),
+            ("dynamic offset", dynamic, "ubh_sampled", true, false),
+            (
+                "visible reference",
+                module.clone(),
+                "ubh_visible_sampled",
+                true,
+                false,
+            ),
+            (
+                "visible reference, written",
+                module.clone(),
+                "ubh_visible_storage",
+                true,
+                false,
+            ),
+            ("table entry", module, "ubh_table_sampled", true, false),
+            ("nested pointer", nested, "ubh_sampled", true, true),
+            (
+                "unfollowed call",
+                unfollowed,
+                "ubh_visible_sampled",
+                false,
+                true,
+            ),
+        ]
+    }
+
+    /// Classification (the census's [`crate::triage::classify`] of the source row) and the
+    /// checker ([`crate::executor_contract::checked_requirements`] over the entry's text and its
+    /// reflection) raise the requirement on the same inputs, and each form raises it as its
+    /// placement says; the family fact holds where the form reads handles out of a plain buffer
+    /// or hands one to linked code.
+    #[test]
+    fn classification_and_the_checker_agree_on_each_form() {
+        for (name, module, entry, family, raises) in forms() {
+            let row = SourceRow {
+                air_sha256: "11".repeat(32),
+                stage: Stage::Kernel.metadata_label().into(),
+                entry: entry.into(),
+                air_ll: module.clone(),
+                blob_b64: None,
+                lib_sha256s: Vec::new(),
+                label: "public/ubh_untyped_buffer_handles.ll".into(),
+            };
+            let classified = crate::triage::classify(&row).unwrap();
+            let text = crate::air::entry_text(&module, entry).unwrap().into_owned();
+            let reflection = inspect(&text, Stage::Kernel, entry, &[]).unwrap();
+            let mut case =
+                crate::case::attachmentless_fragment_test_case("11".repeat(32), entry.into());
+            case.stage = Stage::Kernel;
+            let checked = crate::executor_contract::checked_requirements(&case, &text, &reflection);
+            let requirement = ToolingRequirement::LayoutlessBufferHandle;
+            assert_eq!(
+                classified.tooling_requirements.contains(&requirement),
+                raises,
+                "{name}: classification"
+            );
+            assert_eq!(checked.contains(&requirement), raises, "{name}: checker");
+            assert_eq!(
+                classified.layoutless_buffer_handles, family,
+                "{name}: family"
+            );
+            assert_eq!(
+                layoutless_handles(&text, &reflection),
+                LayoutlessHandles {
+                    family,
+                    unplaced: raises
+                },
+                "{name}"
+            );
+        }
+    }
+
+    /// A handle loaded from thread memory raises the requirement where a value read out of a plain
+    /// buffer may have been stored there; a buffer the reflection does not bind as a plain buffer
+    /// gives no family.
+    #[test]
+    fn thread_memory_raises_where_a_plain_buffer_s_word_escapes_to_it() {
+        let module = fixture();
+        let stored = edited(
+            &module,
+            "  %6 = bitcast ptr addrspace(2) %0 to ptr addrspace(2)\n",
+            "  %6 = alloca ptr addrspace(1), align 8\n  %word = load ptr addrspace(1), ptr addrspace(2) %0, align 8\n  store ptr addrspace(1) %word, ptr %6, align 8\n",
+        );
+        let text = crate::air::entry_text(&stored, "ubh_sampled")
+            .unwrap()
+            .into_owned();
+        let reflection = inspect(&text, Stage::Kernel, "ubh_sampled", &[]).unwrap();
+        assert_eq!(
+            layoutless_handles(&text, &reflection),
+            LayoutlessHandles {
+                family: true,
+                unplaced: true
+            }
+        );
+
+        let text = crate::air::entry_text(&module, "ubh_sampled")
+            .unwrap()
+            .into_owned();
+        let mut reflection = inspect(&text, Stage::Kernel, "ubh_sampled", &[]).unwrap();
+        reflection
+            .bindings
+            .retain(|binding| binding.param_index != Some(0));
+        assert_eq!(
+            layoutless_handles(&text, &reflection),
+            LayoutlessHandles::default()
+        );
+    }
+
+    /// The trace reads calls, global names and parenthesized lists as LLVM's text spells them.
+    #[test]
+    fn calls_read_their_callee_and_operands() {
+        assert_eq!(
+            call("tail call void @\"a b\"(ptr addrspace(2) noundef %0, i32 1) #3"),
+            Some((
+                Callee::Global("a b"),
+                vec!["ptr addrspace(2) noundef %0", "i32 1"]
+            ))
+        );
+        assert_eq!(
+            call("tail call void %5(ptr addrspace(2) noundef %0) #17"),
+            Some((Callee::Local, vec!["ptr addrspace(2) noundef %0"]))
+        );
+        assert_eq!(call("load i64, ptr %0"), None);
+        assert_eq!(global_name("@air.x(i32)"), Some(("air.x", "(i32)")));
+        assert_eq!(
+            parenthesized("(a, (b), \")\") rest"),
+            Some(("a, (b), \")\"", " rest"))
+        );
+    }
+}

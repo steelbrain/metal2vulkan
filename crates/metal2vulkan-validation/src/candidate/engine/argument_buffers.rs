@@ -2,7 +2,8 @@
 //! render executor.
 //!
 //! A case authors each member by its owner (the Metal buffer index of the argument buffer that
-//! holds it) and the byte offset of its field in the owner. The Metal oracle creates the member,
+//! holds it, or of a plain buffer the function loads it from) and the byte offset of its field in
+//! the owner. The Metal oracle creates the member,
 //! writes it into the owner with its argument encoder (Tier 2), and makes it resident for reading
 //! and writing (`useResource:usage:`, on a render encoder with `stages: Vertex | Fragment`). A run
 //! through the runtime does the same: the owner, a buffer of the function's own stage, is created

@@ -1,6 +1,9 @@
 //! Argument-buffer resource allocation, residency, and handle encoding. Each member's argument
-//! index and declared access come from the AIR layout of its argument buffer.
+//! index and declared access come from the AIR layout of its argument buffer. A texture or
+//! sampler a case places in a plain buffer, whose metadata states no layout, is written into the
+//! buffer's bytes by its `gpuResourceID`, with its access from the function's operations on it.
 
+use super::buffers::shadow_offset;
 use super::{
     make_texture, texture_shader_usage, Buffer, IndirectCommands, MetalFunctionTables,
     MetalTextureLiteral, Texture,
@@ -17,7 +20,8 @@ use objc2::runtime::ProtocolObject;
 use objc2_metal::MTLComputeCommandEncoder;
 use objc2_metal::{
     MTLArgumentEncoder, MTLBuffer, MTLCommandQueue, MTLDevice, MTLFunction,
-    MTLRenderCommandEncoder, MTLRenderStages, MTLResource, MTLResourceOptions, MTLResourceUsage,
+    MTLRenderCommandEncoder, MTLRenderStages, MTLResource, MTLResourceID, MTLResourceOptions,
+    MTLResourceUsage, MTLSamplerState, MTLTexture,
 };
 
 pub(super) type ArgumentBufferTexture = ((u32, u32), Texture);
@@ -169,6 +173,11 @@ fn texture_access(role: &ParamRole) -> Option<Access> {
     }
 }
 
+/// Make each argument-buffer texture of the case. A member of an argument buffer whose layout
+/// binds takes its shader write usage from its member's declared access; a texture the case places
+/// in a plain buffer ([`AirInterface::plain_buffer_at`]), whose metadata states no access, takes it
+/// from the accesses the function's operations on the handle loaded there state
+/// ([`AirInterface::loaded_texture_written`]).
 pub(super) fn make_argument_buffer_textures(
     device: &ProtocolObject<dyn MTLDevice>,
     queue: &ProtocolObject<dyn MTLCommandQueue>,
@@ -180,19 +189,26 @@ pub(super) fn make_argument_buffer_textures(
         .iter()
         .map(|resource| {
             let label = resource.label();
-            let (_, access) = argument_member(
-                interface,
-                resource.buffer_binding,
-                resource.field_offset,
-                "argument-buffer texture",
-                texture_access,
-            )?;
+            let written = match interface.plain_buffer_at(resource.buffer_binding) {
+                Some(param) => interface
+                    .loaded_texture_written(param.binding.param, u64::from(resource.field_offset)),
+                None => {
+                    let (_, access) = argument_member(
+                        interface,
+                        resource.buffer_binding,
+                        resource.field_offset,
+                        "argument-buffer texture",
+                        texture_access,
+                    )?;
+                    declared_writable(access)
+                }
+            };
             let texture = make_texture(
                 device,
                 queue,
                 MetalTextureLiteral {
                     label: &label,
-                    usage: texture_shader_usage(resource.role, Some(declared_writable(access))),
+                    usage: texture_shader_usage(resource.role, Some(written)),
                     texture_type: resource.texture_type,
                     format: resource.format,
                     dimensions: resource.dimensions,
@@ -227,15 +243,67 @@ pub(super) fn argument_encoder(
     Ok(encoder)
 }
 
+/// Write the `gpuResourceID` of a texture or sampler the case places in the plain buffer bound at
+/// `binding` into that buffer's own bytes, its 8 bytes little-endian at byte `field_offset` from
+/// where the buffer binds (past its out-of-bounds shadow, [`shadow_offset`]). The function loads
+/// the handle out of the buffer's bytes, and Metal states no layout for the buffer, so no argument
+/// encoder has an index for it: the program writes the ID, as docs/RESOURCE-ID.md says a shader
+/// reads one "from an argument buffer or a buffer of its own". The case's buffer is
+/// `StorageModeShared` ([`super::buffers::upload_buffer`]) and no command has reached it yet.
+fn place_resource_id(
+    case: &AuthoredCase,
+    buffers: &[(u32, Buffer)],
+    binding: u32,
+    field_offset: u32,
+    id: MTLResourceID,
+) -> Result<(), String> {
+    let buffer = buffers
+        .iter()
+        .find_map(|(index, buffer)| (*index == binding).then_some(buffer))
+        .ok_or_else(|| format!("buffer {binding} was not allocated"))?;
+    let at = shadow_offset(case, binding) + field_offset as usize;
+    let bytes = id.to_raw().to_le_bytes();
+    if buffer.length() < at + bytes.len() {
+        return Err(format!(
+            "buffer {binding} has {} bytes, too few for the resource ID at offset {field_offset}",
+            buffer.length()
+        ));
+    }
+    // SAFETY: the buffer is shared, so `contents` addresses its `length()` bytes, which hold
+    // `at + 8`; no command buffer has encoded it yet.
+    unsafe {
+        let target = buffer.contents().as_ptr().cast::<u8>().add(at);
+        core::ptr::copy_nonoverlapping(bytes.as_ptr(), target, bytes.len());
+    }
+    Ok(())
+}
+
+/// Encode each argument-buffer texture into its owner: a member of an argument buffer whose
+/// layout binds with the owner's argument encoder, at its member's `[[id]]`; a texture placed in a
+/// plain buffer by its `gpuResourceID` written into the buffer's bytes ([`place_resource_id`]).
 pub(super) fn encode_argument_buffer_textures(
     function: &ProtocolObject<dyn objc2_metal::MTLFunction>,
+    case: &AuthoredCase,
     buffers: &[(u32, Buffer)],
     textures: &[ArgumentBufferTexture],
     interface: &AirInterface,
 ) -> Result<(), String> {
+    for ((buffer_binding, field_offset), texture) in textures
+        .iter()
+        .filter(|((binding, _), _)| interface.plain_buffer_at(*binding).is_some())
+    {
+        place_resource_id(
+            case,
+            buffers,
+            *buffer_binding,
+            *field_offset,
+            texture.gpuResourceID(),
+        )?;
+    }
     let buffer_bindings = textures
         .iter()
         .map(|((buffer_binding, _), _)| *buffer_binding)
+        .filter(|binding| interface.plain_buffer_at(*binding).is_none())
         .collect::<std::collections::BTreeSet<_>>();
     for buffer_binding in buffer_bindings {
         let encoder = argument_encoder(function, buffers, buffer_binding)?;
@@ -257,9 +325,10 @@ pub(super) fn encode_argument_buffer_textures(
 }
 
 /// Make each argument-buffer sampler of `case` and encode it into its owner with the owner's
-/// argument encoder, at the argument index of its AIR member, which must be a sampler. A sampler
-/// state is no `MTLResource`, so it takes no `useResource`; the returned states must live until the
-/// command completes.
+/// argument encoder, at the argument index of its AIR member, which must be a sampler; a sampler
+/// placed in a plain buffer, by its `gpuResourceID` written into the buffer's bytes
+/// ([`place_resource_id`]). A sampler state is no `MTLResource`, so it takes no `useResource`; the
+/// returned states must live until the command completes.
 pub(super) fn encode_argument_buffer_samplers(
     device: &ProtocolObject<dyn MTLDevice>,
     function: &ProtocolObject<dyn objc2_metal::MTLFunction>,
@@ -269,6 +338,18 @@ pub(super) fn encode_argument_buffer_samplers(
 ) -> Result<Vec<super::samplers::Sampler>, String> {
     let mut made = Vec::with_capacity(case.argument_buffer_samplers.len());
     for resource in &case.argument_buffer_samplers {
+        if interface.plain_buffer_at(resource.buffer_binding).is_some() {
+            let sampler = super::samplers::make_argument_buffer_sampler(device, resource)?;
+            place_resource_id(
+                case,
+                buffers,
+                resource.buffer_binding,
+                resource.field_offset,
+                sampler.gpuResourceID(),
+            )?;
+            made.push(sampler);
+            continue;
+        }
         let (index, ()) = argument_member(
             interface,
             resource.buffer_binding,

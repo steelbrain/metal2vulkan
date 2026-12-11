@@ -2,6 +2,7 @@ pub mod bicubic_texels;
 pub mod buffer_slots;
 pub mod depth_range;
 pub mod depth_stencil;
+pub mod layoutless_handles;
 pub mod mesh;
 pub mod min_lod_clamp;
 pub mod multisample;
@@ -696,6 +697,9 @@ pub fn unsupported_reflection_requirements(
 ///
 /// The Metal oracle: a compute kernel that samples with a `min_lod_clamp`, whose pipeline Apple's
 /// compiler cannot build ([`min_lod_clamp::kernel_min_lod_clamp_requirement`]).
+///
+/// Both: a texture or sampler handle read out of a buffer that binds no argument buffer by a load
+/// no case places ([`layoutless_handles::layoutless_handle_requirement`]).
 pub fn unsupported_source_requirements(
     source_ll: &str,
     reflection: &ShaderInterface,
@@ -707,6 +711,9 @@ pub fn unsupported_source_requirements(
         source_ll, reflection,
     ));
     requirements.extend(min_lod_clamp::kernel_min_lod_clamp_requirement(
+        source_ll, reflection,
+    ));
+    requirements.extend(layoutless_handles::layoutless_handle_requirement(
         source_ll, reflection,
     ));
     let calls = air_call_counts(source_ll);
