@@ -1535,17 +1535,11 @@ fn own_pixel_reads_take_their_colours_input_where_the_word_says_so() {
     }
 }
 
-#[test]
-fn tile_image_reads_emit_color_attachment_read_ext_and_validate() {
-    use crate::device::{Device, SpirvExtension, VkExtension, VkFeature};
-    use crate::pipeline::sym::PushField;
-    let (Some(fetch), Some(tob), Some(blend)) = (
-        fixture("exf_fetch_count"),
-        fixture("tob_renders"),
-        fixture("exf_fetch_blend"),
-    ) else {
-        return;
-    };
+/// Lavapipe's committed profile with the attachment feedback loop and `VK_EXT_shader_tile_image`'s
+/// colour read: a device the runtime lowers its render contents for under
+/// `VariantKey::tile_image_attachments`.
+fn tile_image_device() -> Device {
+    use crate::device::VkExtension;
     let mut desc = crate::pipeline::testing::description("lavapipe").expect("profile");
     desc.extensions.insert(VkExtension::ExtShaderTileImage);
     desc.features
@@ -1554,7 +1548,21 @@ fn tile_image_reads_emit_color_attachment_read_ext_and_validate() {
         .insert(VkExtension::ExtAttachmentFeedbackLoopLayout);
     desc.features
         .insert(VkFeature::AttachmentFeedbackLoopLayout);
-    let dev = Device::from_queries(desc).expect("device");
+    Device::from_queries(desc).expect("device")
+}
+
+#[test]
+fn tile_image_reads_emit_color_attachment_read_ext_and_validate() {
+    use crate::device::{SpirvExtension, VkExtension};
+    use crate::pipeline::sym::PushField;
+    let (Some(fetch), Some(tob), Some(blend)) = (
+        fixture("exf_fetch_count"),
+        fixture("tob_renders"),
+        fixture("exf_fetch_blend"),
+    ) else {
+        return;
+    };
+    let dev = tile_image_device();
     let p = dev.profile();
     let count_tile_ops = |words: &[u32]| {
         let (mut i, mut tile_imgs, mut tile_reads) = (5, 0usize, 0usize);
@@ -1643,4 +1651,39 @@ fn tile_image_reads_emit_color_attachment_read_ext_and_validate() {
     );
     let (_, words) = link_and_validate(&b, p).expect("exf_fetch_blend spirv-val");
     assert_eq!(count_tile_ops(&words), (0, 0));
+}
+
+/// A `[[color(n)]]` read through a tile image (`LoweringInputs::tile_image_attachments`) notes that
+/// its value is undefined in a helper invocation (`metal2vulkan-degrade-undefined-fetch-in-helpers`),
+/// which Vulkan leaves so on a device whose `shaderTileImageReadFromHelperInvocation` is false, on
+/// every device it is lowered for. The same read through the attachment's input attachment, and
+/// through its texture (the feedback loop's form), each defined in a helper, does not note it.
+#[test]
+fn a_tile_image_fetch_notes_its_value_undefined_in_helpers() {
+    let Some(fetch) = fixture("exf_fetch_count") else {
+        return;
+    };
+    let dev = tile_image_device();
+    let p = dev.profile();
+    let helpers = |notes: &[PrecisionNote]| {
+        (notes.iter()).any(|n| n.code() == "metal2vulkan-degrade-undefined-fetch-in-helpers")
+    };
+    let attachments = vec![Some(ColorAttachmentDescriptor::new(
+        PixelFormat::RGBA32Uint,
+    ))];
+    let looped = fetch_inputs(&attachments, p);
+    let mut inputs = fetch_inputs(&attachments, p);
+    inputs.input_attachments =
+        crate::pipeline::color_writes::input_attachments(&attachments, false, p);
+    let input = inputs.clone();
+    inputs.tile_image_attachments = true;
+    for (form, inputs, noted) in [
+        ("tile image", &inputs, true),
+        ("input attachment", &input, false),
+        ("feedback loop", &looped, false),
+    ] {
+        let a = compile_with(&fetch, "exf_fetch_count", p, inputs)
+            .unwrap_or_else(|e| panic!("{form}: {e}"));
+        assert_eq!(helpers(&a.precision), noted, "{form}: {:?}", a.precision);
+    }
 }
