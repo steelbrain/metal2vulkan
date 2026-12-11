@@ -2165,6 +2165,8 @@ fn audit_layoutless_buffer_handles(
     )?;
     let mut requirements = BTreeMap::<String, usize>::new();
     let mut reasons = BTreeMap::<Unplaced, usize>::new();
+    // Rows per step the trace gave up at, over the untraced rows and over the untraced-only ones.
+    let mut steps = BTreeMap::<String, (usize, usize)>::new();
     let (mut public_rows, mut private_rows, mut unplaced_rows) = (0usize, 0usize, 0usize);
     let mut untraced_only = 0usize;
     for_each_indexed_source_analysis(root, index, &hashes, |source| {
@@ -2202,6 +2204,14 @@ fn audit_layoutless_buffer_handles(
         }
         if row_reasons == [Unplaced::Untraced] {
             untraced_only += 1;
+        }
+        if row_reasons.contains(&Unplaced::Untraced) {
+            let only = row_reasons == [Unplaced::Untraced];
+            for step in metal2vulkan_validation::triage::layoutless_untraced_steps(&source)? {
+                let counts = steps.entry(step).or_default();
+                counts.0 += 1;
+                counts.1 += usize::from(only);
+            }
         }
         for requirement in &classified.tooling_requirements {
             *requirements.entry(requirement.to_string()).or_default() += 1;
@@ -2253,6 +2263,12 @@ fn audit_layoutless_buffer_handles(
             "layoutless-buffer-handles-reason\t{}\t{}",
             reason.as_str(),
             reasons.get(&reason).copied().unwrap_or(0)
+        );
+    }
+    // Where the trace gave up on the untraced rows' handles (a row may have several steps).
+    for (step, (rows, only)) in steps {
+        println!(
+            "layoutless-buffer-handles-untraced-step\t{step}\trows={rows}\tuntraced_only={only}"
         );
     }
     for (requirement, count) in requirements {

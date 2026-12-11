@@ -38,6 +38,7 @@
 //! question (`TRACE_STEPS`), after which the value may be anything. Each raise names its reason
 //! ([`Unplaced`]), which the focused audit counts.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::{instruction, split_top_level, ssa_names};
@@ -164,6 +165,68 @@ pub fn layoutless_handles(source_ll: &str, reflection: &ShaderInterface) -> Layo
     Text::new(source_ll, entry, plain).decide()
 }
 
+/// Where the trace gave up on the handles it raised as [`Unplaced::Untraced`] in the entry
+/// `reflection` describes: each step's report name, once. What the focused audit counts, to tell
+/// which steps to teach the trace; the same trace as [`layoutless_handles`], which records nothing.
+/// - `step_bound`: a trace past `TRACE_STEPS`;
+/// - `uncalled_function`: a parameter of a function the module defines that no direct call
+///   passes (one reached only through a table or a reference);
+/// - `unread_text`: a name with no definition, or an operand the text does not hold;
+/// - `call_result:<callee>`: a call's result, `<callee>` being `air` or `llvm` for an intrinsic,
+///   `defined`, `declared` or `indirect`;
+/// - `opcode:<opcode>`: an instruction whose result the trace does not follow, by its LLVM opcode.
+pub fn untraced_steps(source_ll: &str, reflection: &ShaderInterface) -> BTreeSet<String> {
+    let owners = reflection
+        .argument_buffer_fields
+        .iter()
+        .map(|field| field.buffer_param_index)
+        .collect::<BTreeSet<_>>();
+    let plain = reflection
+        .bindings
+        .iter()
+        .filter(|binding| binding.kind == ResourceKind::Buffer)
+        .filter_map(|binding| binding.param_index)
+        .filter(|param| !owners.contains(param))
+        .filter_map(|param| usize::try_from(param).ok())
+        .collect::<BTreeSet<_>>();
+    let Some(entry) = reflection.entry_point.as_deref() else {
+        return BTreeSet::new();
+    };
+    if plain.is_empty() {
+        return BTreeSet::new();
+    }
+    let text = Text::new(source_ll, entry, plain);
+    *text.steps.borrow_mut() = Some(vec![BTreeSet::new()]);
+    text.decide();
+    text.untraced
+        .into_inner()
+        .into_iter()
+        .map(GaveUp::name)
+        .collect()
+}
+
+/// Where one trace gave up and made a value [`Source::Unknown`] ([`untraced_steps`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum GaveUp<'a> {
+    StepBound,
+    UncalledFunction,
+    UnreadText,
+    CallResult(&'static str),
+    Opcode(&'a str),
+}
+
+impl GaveUp<'_> {
+    fn name(self) -> String {
+        match self {
+            Self::StepBound => "step_bound".into(),
+            Self::UncalledFunction => "uncalled_function".into(),
+            Self::UnreadText => "unread_text".into(),
+            Self::CallResult(callee) => format!("call_result:{callee}"),
+            Self::Opcode(opcode) => format!("opcode:{opcode}"),
+        }
+    }
+}
+
 /// Where a traced value comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Source<'a> {
@@ -200,6 +263,12 @@ struct Text<'a> {
     sites: HashMap<&'a str, Vec<(&'a str, Vec<&'a str>)>>,
     /// The declared functions that stand for linked visible functions.
     stubs: HashSet<&'a str>,
+    /// Where traces gave up, one frame per [`Text::traced`] check under way (the outermost the
+    /// whole answer's); `None` when nothing records ([`layoutless_handles`]), `Some` for
+    /// [`untraced_steps`].
+    steps: RefCell<Option<Vec<BTreeSet<GaveUp<'a>>>>>,
+    /// The steps behind every [`Unplaced::Untraced`] raised, where [`Text::steps`] records.
+    untraced: RefCell<BTreeSet<GaveUp<'a>>>,
 }
 
 impl<'a> Text<'a> {
@@ -275,6 +344,58 @@ impl<'a> Text<'a> {
             functions,
             sites,
             stubs,
+            steps: RefCell::new(None),
+            untraced: RefCell::new(BTreeSet::new()),
+        }
+    }
+
+    /// Notes that a trace gave up at `step`, where steps are recorded.
+    fn gave_up(&self, step: GaveUp<'a>) {
+        if let Some(frame) = self.steps.borrow_mut().as_mut().and_then(|f| f.last_mut()) {
+            frame.insert(step);
+        }
+    }
+
+    /// `check`'s answer, with the steps its traces gave up at where steps are recorded (else
+    /// none); the enclosing check's frame keeps them too.
+    fn traced<T>(&self, check: impl FnOnce() -> T) -> (T, BTreeSet<GaveUp<'a>>) {
+        if let Some(frames) = self.steps.borrow_mut().as_mut() {
+            frames.push(BTreeSet::new());
+        }
+        let answer = check();
+        let during = (self.steps.borrow_mut().as_mut())
+            .and_then(|frames| {
+                let during = frames.pop()?;
+                if let Some(parent) = frames.last_mut() {
+                    parent.extend(during.iter().copied());
+                }
+                Some(during)
+            })
+            .unwrap_or_default();
+        (answer, during)
+    }
+
+    /// The kind of the callee a call's text names, for [`GaveUp::CallResult`].
+    fn callee_kind(&self, text: &str) -> &'static str {
+        match call(text) {
+            Some((Callee::Global(callee), _)) if callee.starts_with("air.") => "air",
+            Some((Callee::Global(callee), _)) if callee.starts_with("llvm.") => "llvm",
+            Some((Callee::Global(callee), _)) if self.functions.contains_key(callee) => "defined",
+            Some((Callee::Global(_), _)) => "declared",
+            _ => "indirect",
+        }
+    }
+
+    /// Raises [`Unplaced::Untraced`] on `answer` where `hit`, keeping the steps behind it.
+    fn raise_untraced(
+        &self,
+        answer: &mut LayoutlessHandles,
+        hit: bool,
+        steps: BTreeSet<GaveUp<'a>>,
+    ) {
+        if hit {
+            answer.raise(Unplaced::Untraced);
+            self.untraced.borrow_mut().extend(steps);
         }
     }
 
@@ -343,51 +464,69 @@ impl<'a> Text<'a> {
             family: self.reaches_plain(func, operand),
             reasons: 0,
         };
-        for source in self.sources(func, operand, false) {
-            let reasons = match source {
-                Source::Load { func, address } => (self.sources(func, address, false).into_iter())
-                    .filter_map(|base| match base {
-                        // The bound buffer's own bytes, placed at a constant offset; or another
-                        // parameter's memory: an argument buffer's member, which is no plain
-                        // buffer's.
-                        Source::Param(index) => (self.plain.contains(&index)
-                            && !self.constant_offset(func, address))
-                        .then_some(Unplaced::DynamicOffset),
-                        Source::Load { func, address } => self
-                            .reaches_plain(func, address)
-                            .then_some(Unplaced::NestedPointer),
-                        Source::Alloca => self
-                            .plain_escapes(escapes)
-                            .then_some(Unplaced::ThreadMemory),
-                        Source::Call { func, text } => self
-                            .call_reaches_plain(func, text)
-                            .then_some(Unplaced::Untraced),
-                        Source::Constant => None,
-                        Source::Unknown => self
-                            .reaches_plain(func, address)
-                            .then_some(Unplaced::Untraced),
-                    })
-                    .collect(),
-                Source::Param(index) => (self.plain.contains(&index))
-                    .then_some(Unplaced::BufferAsHandle)
-                    .into_iter()
-                    .collect(),
-                Source::Alloca => (self.plain_escapes(escapes))
-                    .then_some(Unplaced::ThreadMemory)
-                    .into_iter()
-                    .collect(),
-                Source::Call { func, text } => (self.call_reaches_plain(func, text))
-                    .then_some(Unplaced::Untraced)
-                    .into_iter()
-                    .collect(),
-                Source::Constant => Vec::new(),
-                Source::Unknown => (answer.family)
-                    .then_some(Unplaced::Untraced)
-                    .into_iter()
-                    .collect(),
-            };
-            for reason in reasons {
-                answer.raise(reason);
+        let (own, own_steps) = self.traced(|| self.sources(func, operand, false));
+        for source in own {
+            match source {
+                Source::Load { func, address } => {
+                    let (bases, base_steps) = self.traced(|| self.sources(func, address, false));
+                    for base in bases {
+                        match base {
+                            // The bound buffer's own bytes, placed at a constant offset; or
+                            // another parameter's memory: an argument buffer's member, which is
+                            // no plain buffer's.
+                            Source::Param(index) => {
+                                if self.plain.contains(&index)
+                                    && !self.constant_offset(func, address)
+                                {
+                                    answer.raise(Unplaced::DynamicOffset);
+                                }
+                            }
+                            Source::Load { func, address } => {
+                                if self.reaches_plain(func, address) {
+                                    answer.raise(Unplaced::NestedPointer);
+                                }
+                            }
+                            Source::Alloca => {
+                                if self.plain_escapes(escapes) {
+                                    answer.raise(Unplaced::ThreadMemory);
+                                }
+                            }
+                            Source::Call { func, text } => {
+                                let (hit, mut steps) =
+                                    self.traced(|| self.call_reaches_plain(func, text));
+                                steps.insert(GaveUp::CallResult(self.callee_kind(text)));
+                                self.raise_untraced(&mut answer, hit, steps);
+                            }
+                            Source::Constant => {}
+                            Source::Unknown => {
+                                let (hit, mut steps) =
+                                    self.traced(|| self.reaches_plain(func, address));
+                                steps.extend(base_steps.iter().copied());
+                                self.raise_untraced(&mut answer, hit, steps);
+                            }
+                        }
+                    }
+                }
+                Source::Param(index) => {
+                    if self.plain.contains(&index) {
+                        answer.raise(Unplaced::BufferAsHandle);
+                    }
+                }
+                Source::Alloca => {
+                    if self.plain_escapes(escapes) {
+                        answer.raise(Unplaced::ThreadMemory);
+                    }
+                }
+                Source::Call { func, text } => {
+                    let (hit, mut steps) = self.traced(|| self.call_reaches_plain(func, text));
+                    steps.insert(GaveUp::CallResult(self.callee_kind(text)));
+                    self.raise_untraced(&mut answer, hit, steps);
+                }
+                Source::Constant => {}
+                Source::Unknown => {
+                    let family = answer.family;
+                    self.raise_untraced(&mut answer, family, own_steps.clone());
+                }
             }
         }
         answer
@@ -537,6 +676,7 @@ impl<'a> Text<'a> {
         let mut pending = vec![(func, operand)];
         while let Some((func, operand)) = pending.pop() {
             if visited.len() >= TRACE_STEPS {
+                self.gave_up(GaveUp::StepBound);
                 out.insert(Source::Unknown);
                 break;
             }
@@ -548,6 +688,7 @@ impl<'a> Text<'a> {
                 continue;
             }
             let Some(function) = self.functions.get(func) else {
+                self.gave_up(GaveUp::UnreadText);
                 out.insert(Source::Unknown);
                 continue;
             };
@@ -562,12 +703,14 @@ impl<'a> Text<'a> {
                 }
                 let sites = self.sites.get(func).map(Vec::as_slice).unwrap_or_default();
                 if sites.is_empty() {
+                    self.gave_up(GaveUp::UncalledFunction);
                     out.insert(Source::Unknown);
                 }
                 for (caller, args) in sites {
                     match args.get(index) {
                         Some(arg) => pending.push((caller, arg)),
                         None => {
+                            self.gave_up(GaveUp::UnreadText);
                             out.insert(Source::Unknown);
                         }
                     }
@@ -575,6 +718,7 @@ impl<'a> Text<'a> {
                 continue;
             }
             let Some(&text) = function.defs.get(name) else {
+                self.gave_up(GaveUp::UnreadText);
                 out.insert(Source::Unknown);
                 continue;
             };
@@ -588,6 +732,7 @@ impl<'a> Text<'a> {
                 "getelementptr" => match split_top_level(rest).get(1) {
                     Some(base) => pending.push((func, base)),
                     None => {
+                        self.gave_up(GaveUp::UnreadText);
                         out.insert(Source::Unknown);
                     }
                 },
@@ -620,6 +765,7 @@ impl<'a> Text<'a> {
                             out.insert(Source::Load { func, address });
                         }
                         (None, _) => {
+                            self.gave_up(GaveUp::UnreadText);
                             out.insert(Source::Unknown);
                         }
                     }
@@ -636,6 +782,7 @@ impl<'a> Text<'a> {
                 // Anything else (integer arithmetic on a loaded word, among others): its result is
                 // not followed, and its operands' sources come with it.
                 _ => {
+                    self.gave_up(GaveUp::Opcode(opcode));
                     out.insert(Source::Unknown);
                     for value in ssa_names(rest) {
                         pending.push((func, value));
@@ -971,6 +1118,37 @@ mod tests {
             layoutless_handles(&text, &reflection),
             LayoutlessHandles::default()
         );
+    }
+
+    /// A handle whose address integer arithmetic makes is raised as untraced, and the step the
+    /// trace gave up at is that arithmetic's opcode; a placed form records no step.
+    #[test]
+    fn untraced_handles_name_the_step_the_trace_gave_up_at() {
+        let module = fixture();
+        let arithmetic = edited(
+            &module,
+            "  %3 = getelementptr inbounds i8, ptr addrspace(2) %0, i64 8\n",
+            "  %word = ptrtoint ptr addrspace(2) %0 to i64\n  %moved = add i64 %word, 8\n  %3 = inttoptr i64 %moved to ptr addrspace(2)\n",
+        );
+        let text = crate::air::entry_text(&arithmetic, "ubh_sampled")
+            .unwrap()
+            .into_owned();
+        let reflection = inspect(&text, Stage::Kernel, "ubh_sampled", &[]).unwrap();
+        let handles = layoutless_handles(&text, &reflection);
+        assert!(
+            handles.reasons().any(|reason| reason == Unplaced::Untraced),
+            "{handles:?}"
+        );
+        assert_eq!(
+            untraced_steps(&text, &reflection),
+            BTreeSet::from(["opcode:add".to_string()])
+        );
+
+        let text = crate::air::entry_text(&module, "ubh_sampled")
+            .unwrap()
+            .into_owned();
+        let reflection = inspect(&text, Stage::Kernel, "ubh_sampled", &[]).unwrap();
+        assert!(untraced_steps(&text, &reflection).is_empty());
     }
 
     /// The trace reads calls, global names, parenthesized lists and pointer address spaces as

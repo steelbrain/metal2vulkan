@@ -743,6 +743,20 @@ pub fn layoutless_handles(
     }))
 }
 
+/// Where the layoutless trace gave up on the handles it raises as untraced in `source`'s entry
+/// ([`crate::executor_contract::layoutless_handles::untraced_steps`]); empty where the entry does
+/// not reflect.
+pub fn layoutless_untraced_steps(
+    source: &SourceRow,
+) -> Result<std::collections::BTreeSet<String>, String> {
+    let row = entry_row(source)?;
+    Ok(reflect(&row)
+        .map(|(_, reflection)| {
+            crate::executor_contract::layoutless_handles::untraced_steps(&row.air_ll, &reflection)
+        })
+        .unwrap_or_default())
+}
+
 /// Classify corpus-wide support requirements without deriving the expensive per-call structural
 /// signature. The blocker and tooling results are identical to [`classify`].
 pub fn classify_summary(source: &SourceRow) -> Result<StructuralTriage, String> {
