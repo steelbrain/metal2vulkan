@@ -61,6 +61,13 @@
 //!   holds, and otherwise writes the file with new rows and every C3 venue's missing profiles
 //!   added and removed rows dropped: a new row has no baseline to flip from, and a removed row
 //!   cannot regress.
+//! - **The layoutless trace.** The census checks the case checker's layoutless trace
+//!   (`executor_contract::layoutless_handles`) against the translator on the cases it compiles. A
+//!   case whose entry reads a handle out of a buffer that binds no argument buffer (the trace's
+//!   family) reached its compile only where the checker raised no `layoutless_buffer_handle`; a
+//!   row of it the translator refuses for a cause the trace exists to predict
+//!   (`worker::compile::handle_cause`: a pointer cell, or an argument-buffer cause but
+//!   `HeapFeatures`) fails as an under-raise ([`FailureClass::UnderRaise`]), its key the cause.
 //! - **The cache.** A table of the index holds each case's cell on each profile, with its
 //!   partial-threadgroups variant's, under the census key ([`profile_key`]): the plain census's
 //!   per-profile key (the product sources, `SEMANTICS_VERSION`, the profile's stem and
@@ -459,6 +466,10 @@ pub enum FailureClass {
     Case,
     /// The tool failed around a compile (inputs it does not build, tables that do not encode).
     Tool,
+    /// The case checker's layoutless trace under-raised: the case is in its family, the checker
+    /// raised no `layoutless_buffer_handle`, and the translator refused the row for a cause the
+    /// trace exists to predict ([`CellResult::handle_cause`]), which the failure's key names.
+    UnderRaise,
 }
 
 impl FailureClass {
@@ -468,6 +479,7 @@ impl FailureClass {
             FailureClass::WorkerStop => "worker_stop",
             FailureClass::Case => "case",
             FailureClass::Tool => "tool",
+            FailureClass::UnderRaise => "under_raise",
         }
     }
 }
@@ -1838,7 +1850,7 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
         |(position, selected, results)| {
             let CaseResult {
                 cells: results,
-                family: _,
+                family,
                 worker,
                 sources,
             } = results;
@@ -1876,6 +1888,7 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
                 );
             }
             for (index, result) in selected.into_iter().zip(results) {
+                let result = under_raised(result, family);
                 let label = &labels[index];
                 for (form, compiled) in result.rows() {
                     let row = Row {
@@ -2047,6 +2060,33 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
     }
     report.wall = started.elapsed();
     Ok(report)
+}
+
+/// `result` with each row the translator refused for a cause the layoutless trace exists to
+/// predict ([`CellResult::handle_cause`]) made an under-raise ([`FailureClass::UnderRaise`]),
+/// where the case is in the trace's `family`: the case reached its compile, so the checker raised
+/// no `layoutless_buffer_handle` for it. A refusal of a case outside the family stays a refused
+/// cell: a real argument buffer's handle is no plain buffer's.
+fn under_raised(mut result: CellResult, family: bool) -> CellResult {
+    fn mark(row: &mut CellResult) {
+        if let (Some(cause), Ok(CellOutcome::Refused(label))) = (&row.handle_cause, &row.outcome) {
+            row.outcome = Err(CellFailure {
+                class: FailureClass::UnderRaise,
+                key: cause.clone(),
+                detail: format!(
+                    "refused as {label} for a cause the layoutless trace exists to predict, in a \
+                     case of its family the checker raises no layoutless_buffer_handle for"
+                ),
+            });
+        }
+    }
+    if family {
+        mark(&mut result);
+        if let Some(variant) = result.variant.as_deref_mut() {
+            mark(variant);
+        }
+    }
+    result
 }
 
 /// A cell to record: its case's own outcome and digest, its partial-threadgroups variant's where
