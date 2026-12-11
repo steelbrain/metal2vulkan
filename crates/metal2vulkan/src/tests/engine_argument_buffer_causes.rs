@@ -13,6 +13,11 @@
 //!   `MemberKind`: a sampler member and a plain-data member); the heap write of `w` meets the
 //!   device's lack.
 //!
+//! `HandleDefinition` has no input: no IR is known to reach it through provenance and access
+//! (`UNREACHED`). The heap groups still refuse what they cannot follow, and `memory::plan`'s tests
+//! assert each of their arms that names it on hand-built bodies. A member-wise `phi` of two packs
+//! that hold one heap texture compiles and lowers as the load it holds (`k_member_phi`).
+//!
 //! Each outcome is printed before any is judged, so one run names every cause. A buffer of no
 //! layout read as a struct of handles at a constant offset, `engine/ubt_untyped_buffer_texture`'s
 //! `ubt_cast`, compiles (`memory::handles::plain_keys`); a pointer loaded from such a buffer is
@@ -25,12 +30,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
 use crate::device::{Device, DeviceDescription, VkFeature};
-use crate::error::{Error, Feature, Needs};
+use crate::error::{ArgumentBufferCause, Error, Feature, Needs};
 use crate::library::{FunctionConstantValue, FunctionConstantValues};
 use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::testing::{compile, engine_dir, llvm_assemble, meter, profile, AssembleError};
+use crate::pipeline::testing::{
+    compile, engine_dir, link_and_validate, llvm_assemble, meter, profile, AssembleError,
+};
+
+use super::engine_layoutless_handles::image_accesses;
 
 const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
@@ -127,7 +136,7 @@ define void @k_memory_load_form(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 
   %t = load atomic ptr addrspace(1), ptr addrspace(2) %r monotonic, align 8
 {read}}}
 
-define void @k_handle_definition(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
+define void @k_member_phi(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
 entry:
   %t0 = load ptr addrspace(1), ptr addrspace(2) %r, align 8
   %odd = trunc i32 %gid to i1
@@ -143,6 +152,24 @@ b:
 j:
   %ag = phi {{ ptr addrspace(1), i32 }} [ %a2, %a ], [ %b2, %b ]
   %t = extractvalue {{ ptr addrspace(1), i32 }} %ag, 0
+{read}}}
+
+define void @k_member_phi_direct(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
+entry:
+  %t0 = load ptr addrspace(1), ptr addrspace(2) %r, align 8
+  %odd = trunc i32 %gid to i1
+  br i1 %odd, label %a, label %b
+a:
+  %a1 = insertvalue {{ ptr addrspace(1), i32 }} poison, ptr addrspace(1) %t0, 0
+  %a2 = insertvalue {{ ptr addrspace(1), i32 }} %a1, i32 0, 1
+  br label %j
+b:
+  %b1 = insertvalue {{ ptr addrspace(1), i32 }} poison, ptr addrspace(1) %t0, 0
+  %b2 = insertvalue {{ ptr addrspace(1), i32 }} %b1, i32 1, 1
+  br label %j
+j:
+  %ag = phi {{ ptr addrspace(1), i32 }} [ %a2, %a ], [ %b2, %b ]
+  %t = freeze ptr addrspace(1) %t0
 {read}}}
 
 define void @k_pointer_roots(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
@@ -193,7 +220,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
 declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float>, i32, i32)
 
-!air.kernel = !{{!0, !11, !12, !13, !14, !15, !16, !17, !18, !19, !20, !25}}
+!air.kernel = !{{!0, !11, !12, !13, !14, !15, !16, !17, !18, !19, !20, !25, !26}}
 !air.version = !{{!9}}
 !air.language_version = !{{!10}}
 !0 = !{{ptr @k_heap_write, !1, !2}}
@@ -211,7 +238,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 !12 = !{{ptr @k_member_kind, !1, !28}}
 !13 = !{{ptr @k_member_offset, !1, !2}}
 !14 = !{{ptr @k_memory_load_form, !1, !2}}
-!15 = !{{ptr @k_handle_definition, !1, !2}}
+!15 = !{{ptr @k_member_phi, !1, !2}}
 !16 = !{{ptr @k_pointer_roots, !1, !2}}
 !17 = !{{ptr @k_nested_address, !1, !2}}
 !18 = !{{ptr @k_not_argument_buffer, !1, !2}}
@@ -222,6 +249,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 !23 = !{{!3, !7, !8, !24}}
 !24 = !{{i32 3, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"plain"}}
 !25 = !{{ptr @k_member_kind_data, !1, !31}}
+!26 = !{{ptr @k_member_phi_direct, !1, !2}}
 !28 = !{{!3, !7, !8, !29}}
 !29 = !{{i32 3, !"air.indirect_buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !32, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Q", !"air.arg_name", !"q"}}
 !31 = !{{!3, !7, !8, !33}}
@@ -281,8 +309,16 @@ fn cause_of(e: &Error) -> Option<String> {
     }
 }
 
-/// Each structure's input reaches its cause, and the device's lack of a heap array's features is
-/// that cause on each device that lacks one (at least one does).
+/// The causes no IR is known to reach through provenance and access, each with why it has no input.
+/// An input that reaches one belongs among the inputs below, and the cause leaves this list.
+const UNREACHED: [(ArgumentBufferCause, &str); 1] = [(
+    ArgumentBufferCause::HandleDefinition,
+    "no IR known to reach it through provenance and access",
+)];
+
+/// Each structure's input reaches its cause, no input reaches a cause of [`UNREACHED`], and the
+/// device's lack of a heap array's features is that cause on each device that lacks one (at least
+/// one does).
 #[test]
 fn each_argument_buffer_refusal_names_its_cause() {
     let (Some(text), Some(no_layout), Some(gmm), Some(ubt)) = (
@@ -319,7 +355,6 @@ fn each_argument_buffer_refusal_names_its_cause() {
         ("MemberKind", "k_member_kind"),
         ("MemberKind", "k_member_kind_data"),
         ("MixedAccess", "k_mixed_access"),
-        ("HandleDefinition", "k_handle_definition"),
         ("MemoryLoadForm", "k_memory_load_form"),
         ("MemberOffset", "k_member_offset"),
         ("PointerRoots", "k_pointer_roots"),
@@ -342,6 +377,15 @@ fn each_argument_buffer_refusal_names_its_cause() {
         let named = outcome.as_ref().err().and_then(cause_of);
         if named.as_deref() != Some(*cause) {
             failed.push(line);
+        }
+    }
+    for (cause, why) in UNREACHED {
+        let cause = format!("{cause:?}");
+        eprintln!("{cause}: {why}");
+        for (_, entry, outcome) in &outcomes {
+            if outcome.as_ref().err().and_then(cause_of).as_deref() == Some(cause.as_str()) {
+                failed.push(format!("{cause}: reached by {entry}"));
+            }
         }
     }
     // The heap arrays' features: the heap write of `w` on moltenvk-m3's device without each
@@ -383,4 +427,24 @@ fn each_argument_buffer_refusal_names_its_cause() {
             .push("HeapFeatures: no device without a storage feature refused k_heap_write".into());
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// A member-wise `phi` of two packs that each hold the texture one load reads from an argument
+/// buffer (`k_member_phi`) compiles for moltenvk-m3, passes L3, and lowers every image access as
+/// the same body does with the texture taken from the load itself (`k_member_phi_direct`): the heap
+/// groups follow the member's path through the `phi` as provenance resolves it.
+#[test]
+fn a_member_phi_of_one_heap_handle_lowers_as_its_load() {
+    let Some(text) = assemble_text("abc_member_phi", &kernels()) else {
+        return;
+    };
+    let m3: DeviceProfile = profile("moltenvk-m3").expect("profile");
+    let accesses = |entry: &str| {
+        let a = compile(&text, entry, &m3).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        let (_, words) = link_and_validate(&a, &m3).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        image_accesses(&words)
+    };
+    let direct = accesses("k_member_phi_direct");
+    assert!(!direct.is_empty(), "k_member_phi_direct: no image access");
+    assert_eq!(accesses("k_member_phi"), direct);
 }
