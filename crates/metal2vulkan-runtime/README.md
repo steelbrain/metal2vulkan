@@ -5124,22 +5124,25 @@ cache is answered compile-required on both.
   of the buffer and no fence or barrier on a path through that block. Each such block of four
   stores adds a ballot, two shuffles and about 70 other instructions to the kernel, and 192 to its
   weight against the stage bound below. The four word stores stay where the IR does not show that,
-  on a buffer reached at its device address, on a device without those classes, and for the words
-  of a lane whose neighbour does not store the 16 bytes after its own (the last lane of a subgroup,
-  a lane whose neighbour takes another way). Into a Shared buffer, which is host memory on a
-  discrete NVIDIA card, word stores are slow: a word took 172-219 ns of GPU time on an RTX 5080
-  Laptop GPU and 22-27 ns on an RTX 2080 (the cause of the 5080's cost is not identified). The
-  harness's `row_tail` rows store contiguous rows of floats four a thread, so a row starts at a
-  multiple of 16 bytes every row for rows of 224 floats, every other row for 27,730 floats and one
-  row in four for 27,729 and 49 floats; at the 50th percentile of their GPU time, with every row
-  that does not start at a multiple of 16 stored by word stores (a build without the exchange):
-  - rows of 27,729 floats take 26-28 ms on an RTX 2080 in some processes and 9.4-9.5 ms in others,
-    243-249 ms on an RTX 5080 Laptop GPU and 0.9 ms on an RX 7900 XTX (RADV); on an RTX 3090 they
-    take 3.7 ms in some processes and 55.7-57.7 ms in others (the cause of either card's levels is
-    not identified);
-  - rows of 27,730 floats take 18-20.3 ms on the RTX 2080, 148-156 ms on the RTX 5080 Laptop GPU
-    and 19.1-21.0 ms on the RTX 3090, whose 10th percentile is 2.4-2.6 ms in the same processes;
-  - rows of 49 floats take 27-35 ms on the RTX 2080, 187-200 ms on the RTX 5080 Laptop GPU and
+  among them every block of four stores inside a loop (the block must be in no cycle, so that each
+  invocation runs it at most once), on a buffer reached at its device address, on a device without
+  those classes, and for the words of a lane whose neighbour does not store the 16 bytes after its
+  own (the last lane of a subgroup, a lane whose neighbour takes another way). Into a Shared buffer,
+  which is host memory on a discrete NVIDIA card, word stores are slow: a word took 27-219 ns of
+  GPU time on an RTX 5080 Laptop GPU and 8-28 ns on an RTX 2080, by row and by process (the cause
+  of the 5080's cost is not identified). The harness's `row_tail` rows store contiguous rows of
+  floats four a thread, so a row starts at a multiple of 16 bytes every row for rows of 224 floats,
+  every other row for 27,730 floats and one row in four for 27,729 and 49 floats; at the 50th
+  percentile of their GPU time in processes of 200 timed runs (100 for the RTX 5080 Laptop GPU's
+  lower figures), with every row that does not start at a multiple of 16 stored by word stores (a
+  build without the exchange):
+  - rows of 27,729 floats take 26-28 ms on an RTX 2080 in some processes and 9.4-9.6 ms in others,
+    142-249 ms on an RTX 5080 Laptop GPU and 0.9 ms on an RX 7900 XTX (RADV); on an RTX 3090 they
+    take 3.5-4.1 ms in some processes and 55.7-57.7 ms in others (the cause of either card's levels
+    is not identified);
+  - rows of 27,730 floats take 18-20.6 ms on the RTX 2080, 96-156 ms on the RTX 5080 Laptop GPU
+    and 19.1-21.9 ms on the RTX 3090, whose 10th percentile is 2.4-2.6 ms in the same processes;
+  - rows of 49 floats take 13-30 ms on the RTX 2080, 30-200 ms on the RTX 5080 Laptop GPU and
     3.3 ms or 32-36 ms by process on the RTX 3090, and 0.2-0.5 ms on the three NVIDIA cards when
     they are stored into Private memory;
   - rows of 224 floats, every one at a multiple of 16, take 3.3 ms, 0.24 ms, 0.9 ms and 2.1 ms on
@@ -5163,6 +5166,12 @@ cache is answered compile-required on both.
     more on the RTX 5080 Laptop GPU and within 1.2% either way on the RX 7900 XTX, and on the Iris
     Xe 15% and 14% less for rows of 27,730 and 49 floats and the same for 224;
   - rows of 224 and 27,732 floats, every one at a multiple of 16, are within 0.1%.
+  On the RTX 5080 Laptop GPU, word stores into Shared memory vary in time from run to run: in one
+  process of 200 timed runs of the harness's rows of 49 floats with the exchange, the dispatch's
+  GPU time ranged from 7.5 to 21.6 ms (median 13.6 ms), with stretches of eight runs at 7.5-8.5 ms
+  both before and after the harness's idle wait, though the module and its work were the same in
+  every run; aligned and Private rows run at one level, and the RTX 3090 runs the same module at
+  one level, 5.4 ms. No cause is identified.
   In place of the word stores, two 8-byte stores took 21.9 ms on an RTX 3090 for rows of 27,728
   floats bound 8 bytes past a multiple of 16, and one 16-byte store at the first word's own offset
   made no difference to rows of 27,730 floats there, and left rows of 27,729 and 27,730 floats
