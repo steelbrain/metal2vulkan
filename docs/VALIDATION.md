@@ -391,9 +391,9 @@ What the matrix does not judge yet:
   leg shows its GPU p10, p50, p90 and steady (`record_only_lines`), and the row's counts and gauges
   stay judged, as do its times on every other card. On the GeForce RTX 5080 Laptop GPU `10de:2c19`,
   every time field of `row_tail_49`, `row_tail_27729` and `row_tail_27730`, whose word stores into
-  Shared memory vary in time from run to run: in one process of 200 timed runs (job m3-max-97800)
-  `row_tail_49` took 7.5 to 21.6 ms of GPU time a run, and across seven processes no band or floor
-  of it held to 5% (steady 8.0 to 13.4 ms, p10 8.1 to 10.5 ms). The three leave the list once a
+  Shared memory vary in time from run to run: in one process of 200 timed runs `row_tail_49`
+  took 7.5 to 21.6 ms of GPU time a run, and across seven processes no band or floor of it held
+  to 5% (steady 8.0 to 13.4 ms, p10 8.1 to 10.5 ms). The three leave the list once a
   round on a newer driver shows one level in 3 processes. They joined it by the planner's ruling,
   under the shrink-only rule below;
 - the return row's time (`harness-new/returns_to_fixed/took`): how soon an idle device is back at
