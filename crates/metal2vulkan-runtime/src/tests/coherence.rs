@@ -36,6 +36,8 @@
 //! - a texture over a Shared buffer that a kernel writes through its bound slot, in place and in
 //!   an image of its own: the submission flushes the texture's buffer, and the completion settles
 //!   it, which the kernel writes in place and the segment's copy back writes from the image;
+//! - the same written by a fragment function through its bound slot: the same calls, the fragment
+//!   writing in place and the segment's copy back from the image;
 //! - a Shared buffer a kernel reaches only through an address, declared with `use_resource`:
 //!   flushed before the submission, and settled at the completion where the declaration writes;
 //! - a Shared heap's block, whose buffer a kernel reaches only through an address, declared with
@@ -75,22 +77,26 @@ mod on_device {
         each_device_under_the_view, finished, on_each_device, shared_event, within, PATIENCE,
     };
     use crate::tests::copy_over::on_device::FILL;
+    use crate::tests::draw::on_device as draw;
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{coherence_calls, Recording};
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, BufferLayout, ClearColor, CommandBuffer, CommandBufferStatus, CommandQueue,
-        ComputeCommandEncoder, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DispatchType, Error, FunctionDescriptor, FunctionHandle, HeapRange, HostBytes, IndexClass,
-        Library, Limit, LinkedFunction, LoadAction, MemoryClass, Metrics, PixelFormat, Region,
-        RenderPassDescriptor, Resource, ResourceUsage, SharedEvent, StageSource, StorageMode,
+        Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
+        CommandBufferStatus, CommandQueue, ComputeCommandEncoder, ComputePipelineDescriptor,
+        ComputePipelineState, CullMode, Device, DispatchType, Error, FunctionDescriptor,
+        FunctionHandle, HeapRange, HostBytes, IndexClass, Library, Limit, LinkedFunction,
+        LoadAction, MemoryClass, Metrics, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
+        RenderPipelineDescriptor, Resource, ResourceUsage, SharedEvent, StageSource, StorageMode,
         Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
         VisibleFunctionTableDescriptor,
     };
     use metal2vulkan::bind::function_table_entry_offset;
     use metal2vulkan::pipeline::LinkedFunctions;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::{
+        engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, AssembleError,
+    };
     use std::sync::atomic::Ordering;
 
     /// From `before` to `after`: the flushes, their bytes, the invalidates, their bytes, the
@@ -1449,6 +1455,118 @@ mod on_device {
                 assert!(
                     rows(&bytes_of(&buffer), (row, pitch, HEIGHT)) == texels,
                     "{name}: {form}: the kernel's texels in the buffer"
+                );
+            }
+        });
+    }
+
+    /// Under the view: a texture over a Shared buffer that a fragment function writes through its
+    /// bound texture slot (`examples/lost_writes`' `lw_late_write` over `lw_cover`'s triangle,
+    /// which covers the target), at the device's own pitch and in an image of its own at one
+    /// alignment past it, the texture's one use in its command buffer beside a Private target and
+    /// a Private run count. The draw's submission flushes the texture's buffer over its atoms,
+    /// and its completion flushes and invalidates it: the draw's write of the texture names the
+    /// buffer, which the fragment writes where the texture is in place and the copy back that
+    /// ends the segment writes where it is an image of its own (`crate::over`). The buffer then
+    /// holds each pixel's coordinates, `(x, y, 0.25, 1)`.
+    #[test]
+    fn every_device_opened_under_the_view_settles_the_buffer_under_a_texture_a_draw_writes() {
+        let _recording = Recording::start();
+        const HEIGHT: u32 = 4;
+        let Some(writes) = draw::library(&fixtures_dir().join("examples/lost_writes.ll")) else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                writes.function(name).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function("lw_cover"));
+        d.fragment = Some(function("lw_late_write"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        each_device_under_the_view(Label::CoherenceRenderOver, |name, _, device, _| {
+            let atom = atom(name, &device);
+            let counters = Seen {
+                name,
+                device: &device,
+            };
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let drawn = draw::state(name, &device, &d);
+            let format = PixelFormat::RGBA32Float;
+            let align = (device.minimum_linear_texture_alignment(format))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            // Rows of the device's own pitch, a row of texels each.
+            let row = align.max(256);
+            let width = u32::try_from(row / 16).expect("a width");
+            let mut t = TextureDescriptor::new(TextureType::Type2D, format, width, HEIGHT);
+            t.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let mut target =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, width, HEIGHT);
+            target.usage = TextureUsage::RENDER_TARGET;
+            target.storage_mode = StorageMode::Private;
+            let target = (device.new_texture_for_views(&target))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let private = (device.take_block(MemoryClass::Private, 256)).expect("a block");
+            let runs = (device.new_buffer(private.id, 0, 4, None)).expect("a buffer");
+            let _grant = (device.grant_indices(IndexClass::Texture, 4096, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            // Each pixel's coordinates, as `lw_late_write` writes them.
+            let texels: Vec<u8> = (0..HEIGHT)
+                .flat_map(|y| (0..width).flat_map(move |x| [x as f32, y as f32, 0.25, 1.0]))
+                .flat_map(f32::to_le_bytes)
+                .collect();
+            let mut indices = 4096..;
+            let mut seeds = 1..;
+            for pitch in [row, row + align] {
+                let len = pitch * u64::from(HEIGHT);
+                let block = (device.take_block(MemoryClass::Shared, len)).expect("a block");
+                let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+                let texture = (buffer.new_texture(&t, indices.next(), 0, pitch))
+                    .unwrap_or_else(|error| panic!("{name}: pitch {pitch}: {error}"));
+                let form = match texture.copied_over() {
+                    Some(_) => "an image of its own",
+                    None => "in place",
+                };
+                assert!(
+                    pitch == row || texture.copied_over().is_some(),
+                    "{name}: one alignment past the device's pitch: an image of its own"
+                );
+                // Writes the host's bytes into the buffer, then draws the triangle that writes
+                // the texture in a command buffer of its own: the calls it made.
+                let drawing = |host: &[u8]| {
+                    write(&buffer, host);
+                    let before = counters.metrics();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer
+                        .render_command_encoder(&draw::pass(&target, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {form}: {error}"));
+                    ok(encoder.set_render_pipeline_state(&drawn));
+                    encoder.set_cull_mode(CullMode::None);
+                    ok(encoder.set_fragment_texture(Some(&texture), 0));
+                    ok(encoder.set_fragment_buffer(Some(&runs), 0, 0));
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                    calls(&before, &counters.metrics())
+                };
+                // The first draw takes the texture's first use; the second is counted.
+                drawing(&pattern(len, seeds.next().expect("a seed")));
+                let made = drawing(&pattern(len, seeds.next().expect("a seed")));
+                let own = atoms(block.offset, len, atom);
+                println!(
+                    "coherence_render_over: {name}: {form}, pitch {pitch}: {made:?}; the \
+                     texture's buffer {own} bytes"
+                );
+                assert_eq!(
+                    made,
+                    one_submission(own, own),
+                    "{name}: {form}: the submission flushes the texture's buffer; the completion \
+                     settles it, as the draw's write of the texture names it"
+                );
+                assert!(
+                    rows(&bytes_of(&buffer), (u64::from(width) * 16, pitch, HEIGHT)) == texels,
+                    "{name}: {form}: the fragments' texels in the buffer"
                 );
             }
         });

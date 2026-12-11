@@ -170,6 +170,7 @@ labels! {
     CoherenceOver = "coherence_over",
     CoherencePoints = "coherence_points",
     CoherenceReadBlock = "coherence_read_block",
+    CoherenceRenderOver = "coherence_render_over",
     CoherenceUnderTheView = "coherence_under_the_view",
     CoherenceUpload = "coherence_upload",
     CoherenceUseHeap = "coherence_use_heap",
