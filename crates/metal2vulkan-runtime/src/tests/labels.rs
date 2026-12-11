@@ -740,6 +740,7 @@ labels! {
     OwnCommandBuffers = "own_command_buffers",
     OwnImageMoves = "own_image_moves",
     OwnThreadWaits = "own_thread_waits",
+    PassCountsAlphaPlane = "pass_counts_alpha_plane",
     PassCountsCopyFirst = "pass_counts_copy_first",
     PassCountsFirstDraw = "pass_counts_first_draw",
     PassCountsNoDraw = "pass_counts_no_draw",
