@@ -154,6 +154,7 @@ mod engine_recursion;
 mod engine_refused_families;
 mod engine_region_viewports;
 mod engine_render_target_slice;
+mod engine_returned_members;
 mod engine_rgbx_storage;
 mod engine_roll;
 mod engine_rotated_colors;
