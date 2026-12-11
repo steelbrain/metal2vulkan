@@ -1368,6 +1368,90 @@ mod tests {
         }
     }
 
+    /// A call of a function the module defines is followed into the values its `ret`s hand back.
+    /// `ubh_sampled`'s sampler read through an address a helper returns, and the sampler a helper
+    /// loads and returns in an aggregate, raise nothing where the helper reads the buffer at a
+    /// constant offset, and raise dynamic_offset where it reads it at an offset its caller passes.
+    /// No form records a step. A helper on a cycle of calls is not followed: its result stays
+    /// untraced.
+    #[test]
+    fn a_defined_callee_s_result_is_followed_into_its_returns() {
+        let helpers = "define internal ptr addrspace(2) @ubh_at8(ptr addrspace(2) %b) {\n  %g = getelementptr inbounds i8, ptr addrspace(2) %b, i64 8\n  ret ptr addrspace(2) %g\n}\n\ndefine internal ptr addrspace(2) @ubh_atn(ptr addrspace(2) %b, i64 %o) {\n  %g = getelementptr inbounds i8, ptr addrspace(2) %b, i64 %o\n  ret ptr addrspace(2) %g\n}\n\ndefine internal { ptr addrspace(2) } @ubh_wrap8(ptr addrspace(2) %b) {\n  %a = getelementptr inbounds i8, ptr addrspace(2) %b, i64 8\n  %s = load ptr addrspace(2), ptr addrspace(2) %a, align 8\n  %w = insertvalue { ptr addrspace(2) } poison, ptr addrspace(2) %s, 0\n  ret { ptr addrspace(2) } %w\n}\n\ndefine internal { ptr addrspace(2) } @ubh_wrapn(ptr addrspace(2) %b, i64 %o) {\n  %a = getelementptr inbounds i8, ptr addrspace(2) %b, i64 %o\n  %s = load ptr addrspace(2), ptr addrspace(2) %a, align 8\n  %w = insertvalue { ptr addrspace(2) } poison, ptr addrspace(2) %s, 0\n  ret { ptr addrspace(2) } %w\n}\n\ndefine internal ptr addrspace(2) @ubh_loop(ptr addrspace(2) %b, i1 %again) {\n  %g = getelementptr inbounds i8, ptr addrspace(2) %b, i64 8\n  br i1 %again, label %more, label %done\nmore:\n  %r = call ptr addrspace(2) @ubh_loop(ptr addrspace(2) %b, i1 false)\n  ret ptr addrspace(2) %r\ndone:\n  ret ptr addrspace(2) %g\n}\n";
+        let module = edited(
+            &fixture(),
+            "target triple = \"air64_v28-apple-macosx26.0.0\"\n",
+            &format!("target triple = \"air64_v28-apple-macosx26.0.0\"\n\n{helpers}"),
+        );
+        let address = "  %3 = getelementptr inbounds i8, ptr addrspace(2) %0, i64 8\n";
+        let sampler = "  %5 = load ptr addrspace(2), ptr addrspace(2) %4, align 8, !tbaa.struct !30, !alias.scope !35, !noalias !38\n";
+        let dynamic = "  %dyn = load i64, ptr addrspace(1) %1, align 8\n";
+        let forms = [
+            (
+                "an address returned at a constant offset",
+                edited(
+                    &module,
+                    address,
+                    "  %3 = call ptr addrspace(2) @ubh_at8(ptr addrspace(2) %0)\n",
+                ),
+                vec![],
+            ),
+            (
+                "an address returned at a passed offset",
+                edited(
+                    &module,
+                    address,
+                    &format!("{dynamic}  %3 = call ptr addrspace(2) @ubh_atn(ptr addrspace(2) %0, i64 %dyn)\n"),
+                ),
+                vec![Unplaced::DynamicOffset],
+            ),
+            (
+                "a handle returned in an aggregate, read at a constant offset",
+                edited(
+                    &module,
+                    sampler,
+                    "  %wrapped = call { ptr addrspace(2) } @ubh_wrap8(ptr addrspace(2) %0)\n  %5 = extractvalue { ptr addrspace(2) } %wrapped, 0\n",
+                ),
+                vec![],
+            ),
+            (
+                "a handle returned in an aggregate, read at a passed offset",
+                edited(
+                    &module,
+                    sampler,
+                    &format!("{dynamic}  %wrapped = call {{ ptr addrspace(2) }} @ubh_wrapn(ptr addrspace(2) %0, i64 %dyn)\n  %5 = extractvalue {{ ptr addrspace(2) }} %wrapped, 0\n"),
+                ),
+                vec![Unplaced::DynamicOffset],
+            ),
+        ];
+        for (name, module, reasons) in forms {
+            let text = crate::air::entry_text(&module, "ubh_sampled")
+                .unwrap()
+                .into_owned();
+            let reflection = inspect(&text, Stage::Kernel, "ubh_sampled", &[]).unwrap();
+            let handles = layoutless_handles(&text, &reflection);
+            assert!(handles.family, "{name}: {handles:?}");
+            assert_eq!(handles.reasons().collect::<Vec<_>>(), reasons, "{name}");
+            assert!(untraced_steps(&text, &reflection).is_empty(), "{name}");
+        }
+
+        // A recursive helper's result is not followed: the handle stays untraced at that call.
+        let recursive = edited(
+            &module,
+            address,
+            "  %3 = call ptr addrspace(2) @ubh_loop(ptr addrspace(2) %0, i1 true)\n",
+        );
+        let text = crate::air::entry_text(&recursive, "ubh_sampled")
+            .unwrap()
+            .into_owned();
+        let reflection = inspect(&text, Stage::Kernel, "ubh_sampled", &[]).unwrap();
+        let handles = layoutless_handles(&text, &reflection);
+        assert_eq!(handles.reasons().collect::<Vec<_>>(), [Unplaced::Untraced]);
+        assert_eq!(
+            untraced_steps(&text, &reflection),
+            BTreeSet::from(["call_result:recursive".to_string()])
+        );
+    }
+
     /// A handle whose address integer arithmetic makes is raised as untraced, and the step the
     /// trace gave up at is that arithmetic's opcode; a placed form records no step.
     #[test]
