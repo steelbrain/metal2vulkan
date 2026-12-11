@@ -1261,14 +1261,22 @@ class RecordOnlyTests(unittest.TestCase):
         self.assertEqual(results.harness_budget(self.CARD, leg),
                          ([], ["time harness-new/row_tail_49 (harness): recorded, no time bar on 10de:2c19: "
                                "GPU p10 8541.0, p50 13580.0, p90 19868.7, steady 10023.7 us"]))
+        # row_tail_27730's line names its p50 as judged.
+        line_30 = line.replace("row_tail_49 ", "row_tail_27730")
+        text = job((self.CARD, "harness", 0, line_30 + "\n    M2V-MATRIX time harness-new/row_tail_27730 1500.0"))
+        self.assertEqual(results.harness_budget(self.CARD, results.parse_job(text)[self.CARD])[1],
+                         ["time harness-new/row_tail_27730 (harness): p10 and steady recorded, no time bar on "
+                          "10de:2c19; p50 judged: GPU p10 8541.0, p50 13580.0, p90 19868.7, steady 10023.7 us"])
         # On another card the row is timed as any other and shows no such line.
         text = job(("10de:2204", "harness", 0, line + "\n    M2V-MATRIX time harness-new/row_tail_49 9996.475"))
         self.assertEqual(results.harness_budget("10de:2204", results.parse_job(text)["10de:2204"]), ([], []))
         # Each entry names its evidence, its job and what removes it.
         for row in self.ROWS:
-            why = results.RECORD_ONLY_TIMES[self.CARD][row]
+            fields, why = results.RECORD_ONLY_TIMES[self.CARD][row]
             self.assertIn("m3-max-97800", why)
             self.assertIn("one level in 3 processes", why)
+            self.assertTrue(set(fields) <= set(results.TIME_FIELDS))
+        self.assertEqual(results.RECORD_ONLY_TIMES[self.CARD]["row_tail_27730"][0], ("p10", "steady"))
 
 
     def test_the_5080_s_row_tail_27730_keeps_its_p50_judged_and_records_its_steady(self):

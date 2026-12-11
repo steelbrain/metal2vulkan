@@ -386,15 +386,21 @@ What the matrix does not judge yet:
   - GeForce RTX 5080 Laptop GPU `10de:2c19`: `burst_160` 3.56%, `burst_160_shared` 3.07%;
   - Iris Xe Graphics (Raptor Lake-P) `8086:a7a0`: `frame` 5.54%;
   - Radeon RX 550 `1002:699f`: none;
-- the time of a harness row that a card records and nothing judges (`RECORD_ONLY_TIMES`): the leg
-  shows its GPU p10, p50, p90 and steady (`record_only_lines`), and the row's counts and gauges stay
-  judged, as does its time on every other card. On the GeForce RTX 5080 Laptop GPU `10de:2c19`:
-  `row_tail_49`, `row_tail_27729` and `row_tail_27730`, whose word stores into Shared memory vary in
-  time from run to run: in one process of 200 timed runs (job m3-max-97800) `row_tail_49` took 7.5
-  to 21.6 ms of GPU time a run, and across seven processes no band or floor of it held to 5%
-  (steady 8.0 to 13.4 ms, p10 8.1 to 10.5 ms). The three leave the list once a round on a newer
-  driver shows one level in 3 processes. They joined it by the planner's ruling, under the
-  shrink-only rule below;
+- the time fields of a harness row that a card records and nothing judges (`RECORD_ONLY_TIMES`,
+  which names the fields of each row): the leg shows the row's GPU p10, p50, p90 and steady
+  (`record_only_lines`), and the row's counts and gauges stay judged, as do its times on every
+  other card. On the GeForce RTX 5080 Laptop GPU `10de:2c19`, word stores into Shared memory vary
+  in time from run to run (in one process of 200 timed runs, job m3-max-97800, `row_tail_49` took
+  7.5 to 21.6 ms of GPU time a run), and these fields are record-only there until a round on a
+  newer driver shows one level in 3 processes; they joined the list by the planner's ruling, under
+  the shrink-only rule below:
+  - `row_tail_49` and `row_tail_27729`, every field: across seven processes no band or floor of
+    `row_tail_49` held to 5% (steady 8.0 to 13.4 ms, p10 8.1 to 10.5 ms), and across six
+    `row_tail_27729`'s p50 read 2.09 to 3.41 ms;
+  - `row_tail_27730`, its steady and p10 (1.45 to 1.68 ms and 1.44 to 2.39 ms across six
+    processes). Its GPU p50 (`harness-gpu-new/row_tail_27730`), 2.42 to 2.45 ms across those six,
+    is judged there as a cross-GPU outlier on its one pass, though every other card's GPU p50 is
+    parked;
 - the return row's time (`harness-new/returns_to_fixed/took`): how soon an idle device is back at
   no Private memory, held by the row's check to a minute, the minute being the check's guard
   against a device that never comes back, no bound on how soon;
