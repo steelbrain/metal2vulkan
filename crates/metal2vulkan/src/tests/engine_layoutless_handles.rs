@@ -227,9 +227,12 @@ fn an_untyped_buffer_s_handles_lower_as_its_typed_twin_s() {
 /// - the handle in a three-member pack beside the buffer's own pointer and a float, or in a pack
 ///   of one member: compiles, passes L3, and lowers every access as the direct load does;
 /// - the handle in one of two packs a helper returns from two branches (the buffer's handles at
-///   offsets 0 and 16): compiles and passes L3;
+///   offsets 0 and 16): compiles, passes L3, and lowers every access as the direct load does;
 /// - `engine/ubh_returned_pack` (Metal's own form: the pack returned by value, its sampler loaded
-///   through the packed pointer at offset 8): compiles and passes L3.
+///   through the packed pointer at offset 8): compiles and passes L3;
+/// - its typed twin, `engine/ubh_typed_returned_pack` (the same pack over an argument buffer whose
+///   metadata states its layout, its texture member at offset 0 and its sampler at 8): compiles
+///   and passes L3.
 ///
 /// The kept refusals:
 /// - the handle read out of an aggregate loaded from the buffer, or out of a `select` of two
@@ -245,6 +248,9 @@ fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
         return;
     };
     let Some(metal) = assembled("ubh_returned_pack") else {
+        return;
+    };
+    let Some(typed) = assembled("ubh_typed_returned_pack") else {
         return;
     };
     let module = std::fs::read_to_string(engine_dir().join("ubh_untyped_buffer_handles.ll"))
@@ -296,7 +302,7 @@ fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
                 &pick_fn,
                 &format!("{word}{second}  %picked = call {PACK} @pick(i1 %which, ptr addrspace(1) %word, ptr addrspace(1) %word2, ptr addrspace(2) %0)\n  %7 = extractvalue {PACK} %picked, 0\n"),
             ),
-            compiled,
+            as_load,
         ),
         (
             "the handle in a loaded aggregate",
@@ -371,20 +377,22 @@ fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
             ));
             want.push((what, expected.to_string()));
         }
-        let what = format!("ubh_returned_sampled on {run}");
-        let got = outcome(
-            compile_with(&metal, "ubh_returned_sampled", &p, &inputs),
-            &what,
-        );
-        // Metal's form samples, reads and queries one texture as `ubh_sampled` does, through other
-        // operations: it compiles, whatever its instructions.
-        let got = if got == as_load {
-            compiled.to_string()
-        } else {
-            got
-        };
-        seen.push((what.clone(), got));
-        want.push((what, compiled.to_string()));
+        // Metal's forms sample, read and query one texture as `ubh_sampled` does, through other
+        // operations: each compiles, whatever its instructions.
+        for (b, entry) in [
+            (&metal, "ubh_returned_sampled"),
+            (&typed, "ubh_typed_returned_sampled"),
+        ] {
+            let what = format!("{entry} on {run}");
+            let got = outcome(compile_with(b, entry, &p, &inputs), &what);
+            let got = if got == as_load {
+                compiled.to_string()
+            } else {
+                got
+            };
+            seen.push((what.clone(), got));
+            want.push((what, compiled.to_string()));
+        }
     }
     assert_eq!(seen, want);
 }
