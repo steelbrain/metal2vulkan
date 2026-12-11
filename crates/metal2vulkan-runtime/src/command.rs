@@ -297,9 +297,6 @@ pub(crate) struct Building {
     /// A command recorded may write through something other than its bound slots
     /// ([`CommandBuffer::writes_unbound`]).
     writes_unbound: bool,
-    /// The blocks of the Shared memory its commands write as they name it, each once, on every
-    /// device ([`CommandBuffer::wrote_block`]).
-    wrote_blocks: Vec<BlockId>,
     gpu: Gpu,
     handlers: Handlers,
     /// Whether the first command buffer began: the pair was taken, and where one was, the start
@@ -610,7 +607,6 @@ impl CommandBuffer {
                         last_draw_push: None,
                         reads_unbound: false,
                         writes_unbound: false,
-                        wrote_blocks: Vec::new(),
                         gpu: Gpu {
                             recorder: None,
                             segments: vec![Segment::default()],
@@ -906,7 +902,7 @@ impl CommandBuffer {
         if building.gpu.blocks.iter().any(|b| b.memory.id == id) {
             return true;
         }
-        building.wrote_blocks.contains(&id)
+        building.gpu.kept.wrote_blocks.contains(&id)
     }
 
     /// No Metal counterpart: declares that the command buffer's commands may read block `heap`
@@ -2101,12 +2097,11 @@ impl Building {
         self.writes_unbound = true;
     }
 
-    /// A command recorded may write Shared memory of `block`; nothing for `None`.
+    /// A command recorded may write Shared memory of `block`; nothing for `None`
+    /// ([`ByKind::wrote_blocks`](crate::kept::ByKind::wrote_blocks)).
     pub(crate) fn note_wrote_shared(&mut self, block: Option<BlockId>) {
         if let Some(id) = block {
-            if self.wrote_blocks.last() != Some(&id) && !self.wrote_blocks.contains(&id) {
-                self.wrote_blocks.push(id);
-            }
+            self.gpu.kept.wrote_blocks.insert(id);
         }
     }
 

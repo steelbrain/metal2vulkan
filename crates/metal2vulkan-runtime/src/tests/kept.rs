@@ -1,6 +1,7 @@
 //! What a recording keeps (`crate::kept`): each object once, its first use the one reference
 //! taken, of the object alone, never of the device; a later use and every borrow of it change no
-//! count; clearing releases every object, and frees a list grown past the bound.
+//! count; clearing releases every object, and frees a list grown past the bound, and the set of
+//! blocks a recording writes too.
 
 use crate::kept::{Handle, Kept, KEPT_BOUND};
 use std::sync::Arc;
@@ -117,4 +118,34 @@ fn a_list_grown_past_the_bound_is_freed_at_its_clear() {
     );
     assert!(kept.hold(&probes[0]), "the next recording keeps an object");
     assert!(kept.capacity() < KEPT_BOUND, "from no room");
+}
+
+/// The set of blocks a recording writes (`ByKind::wrote_blocks`) holds each block once however
+/// often it is written; a recording of the bound's blocks keeps the set's room for the next, and
+/// one of a single block more frees it at its clear, as a list grown past the bound is freed.
+#[test]
+fn the_written_blocks_set_grown_past_the_bound_is_freed_at_its_clear() {
+    use crate::kept::ByKind;
+    use crate::memory::BlockId;
+    let bound = u32::try_from(KEPT_BOUND).expect("a small bound");
+    let mut kept = ByKind::default();
+    for _ in 0..3 {
+        for id in 1..=bound {
+            kept.wrote_blocks.insert(BlockId(id));
+        }
+    }
+    assert_eq!(kept.wrote_blocks.len(), KEPT_BOUND, "each block once");
+    let room = kept.wrote_blocks.capacity();
+    kept.clear();
+    assert!(kept.wrote_blocks.is_empty(), "cleared");
+    assert_eq!(
+        kept.wrote_blocks.capacity(),
+        room,
+        "room kept within the bound"
+    );
+    for id in 1..=bound + 1 {
+        kept.wrote_blocks.insert(BlockId(id));
+    }
+    kept.clear();
+    assert_eq!(kept.wrote_blocks.capacity(), 0, "freed past the bound");
 }
