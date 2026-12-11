@@ -569,8 +569,9 @@ pub fn member_access(
     body: &Body,
     ptr: Value,
     align: u64,
+    m: &mut Meter,
 ) -> Result<(), Error> {
-    match loaded_member(e, mp, body, ptr, align)?.access {
+    match loaded_member(e, mp, body, ptr, align, m)?.access {
         Some(MemberHandle::Texture(_)) | None => Ok(()),
         Some(MemberHandle::Sampler) => Err(refused(Abc::MemberKind)),
     }
@@ -612,6 +613,7 @@ fn loaded_member(
     body: &Body,
     ptr: Value,
     align: u64,
+    m: &mut Meter,
 ) -> Result<LoadedMember, Error> {
     let space = e
         .module
@@ -624,7 +626,7 @@ fn loaded_member(
     if !matches!(space, Some(AddrSpace::Device | AddrSpace::Constant)) {
         return Err(Unsupported::access(AccessCause::HandleUse).into());
     }
-    if let Some(keys) = plain_keys(e, mp, body, ptr)? {
+    if let Some(keys) = plain_keys(e, mp, body, ptr, m)? {
         return Ok(LoadedMember {
             keys,
             access: None,
@@ -684,6 +686,7 @@ fn plain_keys(
     mp: &MemoryPlan,
     body: &Body,
     ptr: Value,
+    m: &mut Meter,
 ) -> Result<Option<Vec<LoadKey>>, Error> {
     let Some(Repr::BufPtr { roots, wide }) = mp.repr(ptr) else {
         return Ok(None);
@@ -713,7 +716,7 @@ fn plain_keys(
         }
     }
     let offsets =
-        plain_offsets(e, &mp.layouts, body, ptr).ok_or_else(|| refused(Abc::MemberOffset))?;
+        plain_offsets(e, &mp.layouts, body, ptr, m)?.ok_or_else(|| refused(Abc::MemberOffset))?;
     Ok(Some(
         (params.iter())
             .flat_map(|param| offsets.iter().map(|offset| LoadKey::Bytes(*param, *offset)))
@@ -722,68 +725,91 @@ fn plain_keys(
 }
 
 /// The byte offsets from its buffer argument that address `ptr` may hold: `ptr` is the argument
-/// displaced by `getelementptr`s of constant indices, through pointer casts, `freeze`, `select`s
-/// and `phi`s. `None` for any other definition (a dynamic index among them, a constant address), an
-/// offset that is negative or no multiple of a handle's 8 bytes, more than [`PLAIN_OFFSETS`]
-/// offsets, or past [`NESTED_ADDRESS_STEPS`] definitions.
+/// displaced by `getelementptr`s of constant indices, through pointer casts, `freeze`, `select`s,
+/// `phi`s and `extractvalue`s (each pointer inserted along the member's path, as provenance
+/// resolves the extraction, `provenance::resolve_member`). `None` for any other definition (a
+/// dynamic index among them, a constant address, a member a null or undefined aggregate, a load
+/// of an aggregate or an intersection may supply), an offset that is negative or no multiple of a
+/// handle's 8 bytes, more than [`PLAIN_OFFSETS`] offsets, or past [`NESTED_ADDRESS_STEPS`]
+/// definitions. Metered: one work unit per definition, and an extraction's walk's own; the
+/// visited definitions end a cycle of `phi`s.
 fn plain_offsets(
     e: &Entry,
     layouts: &crate::air::ir::TypeLayouts,
     body: &Body,
     ptr: Value,
-) -> Option<BTreeSet<u64>> {
+    m: &mut Meter,
+) -> Result<Option<BTreeSet<u64>>, Error> {
     use crate::air::ir::CastOp;
     let mut offsets = BTreeSet::new();
     let mut seen: Vec<(Value, i64)> = Vec::new();
     let mut pending = vec![(ptr, 0i64)];
     while let Some((at, konst)) = pending.pop() {
+        m.tick(1)?;
         if seen.contains(&(at, konst)) {
             continue;
         }
         if seen.len() >= NESTED_ADDRESS_STEPS {
-            return None;
+            return Ok(None);
         }
         seen.push((at, konst));
-        match at {
+        let inst = match at {
             Value::Arg(_) => {
-                let offset = u64::try_from(konst).ok().filter(|o| o.is_multiple_of(8))?;
+                let Some(offset) = u64::try_from(konst).ok().filter(|o| o.is_multiple_of(8)) else {
+                    return Ok(None);
+                };
                 offsets.insert(offset);
                 if offsets.len() > PLAIN_OFFSETS {
-                    return None;
+                    return Ok(None);
                 }
+                continue;
             }
-            Value::Inst(id) => match &body.insts.get(id)?.kind {
-                InstKind::Gep {
-                    src_ty,
-                    base,
-                    indices,
-                    ..
-                } => {
-                    let (delta, more) =
-                        super::provenance::gep_displacement(e, layouts, *src_ty, indices).ok()?;
-                    if !more.is_empty() {
-                        return None;
-                    }
-                    pending.push((*base, konst.checked_add(delta?)?));
+            Value::Inst(id) => body.insts.get(id),
+            Value::Const(_) => None,
+        };
+        let Some(inst) = inst else {
+            return Ok(None);
+        };
+        match &inst.kind {
+            InstKind::Gep {
+                src_ty,
+                base,
+                indices,
+                ..
+            } => {
+                let Ok((Some(delta), more)) =
+                    super::provenance::gep_displacement(e, layouts, *src_ty, indices)
+                else {
+                    return Ok(None);
+                };
+                let Some(at) = konst.checked_add(delta).filter(|_| more.is_empty()) else {
+                    return Ok(None);
+                };
+                pending.push((*base, at));
+            }
+            InstKind::Cast {
+                op: CastOp::Bitcast | CastOp::AddrSpaceCast,
+                v,
+            }
+            | InstKind::Freeze(v) => pending.push((*v, konst)),
+            InstKind::Select { t, f, .. } => {
+                pending.push((*t, konst));
+                pending.push((*f, konst));
+            }
+            InstKind::Phi { incoming, .. } => {
+                pending.extend(incoming.iter().map(|(v, _)| (*v, konst)));
+            }
+            InstKind::ExtractValue { agg, indices } => {
+                let x = super::provenance::resolve_member(e, body, *agg, indices, m)?;
+                if x.null || x.dynamic || !x.intersections.is_empty() {
+                    return Ok(None);
                 }
-                InstKind::Cast {
-                    op: CastOp::Bitcast | CastOp::AddrSpaceCast,
-                    v,
-                }
-                | InstKind::Freeze(v) => pending.push((*v, konst)),
-                InstKind::Select { t, f, .. } => {
-                    pending.push((*t, konst));
-                    pending.push((*f, konst));
-                }
-                InstKind::Phi { incoming, .. } => {
-                    pending.extend(incoming.iter().map(|(v, _)| (*v, konst)));
-                }
-                _ => return None,
-            },
-            Value::Const(_) => return None,
+                pending.extend(x.sources.iter().map(|v| (*v, konst)));
+            }
+            _ => return Ok(None),
         }
     }
-    (!offsets.is_empty()).then_some(offsets)
+    Ok((!offsets.is_empty()).then_some(offsets))
 }
 
 /// The argument-buffer member a load through buffer pointer `ptr` with alignment `align` reads:
@@ -1111,8 +1137,9 @@ pub fn sampler_member(
     body: &Body,
     ptr: Value,
     align: u64,
+    m: &mut Meter,
 ) -> Result<(), Error> {
-    match loaded_member(e, mp, body, ptr, align)?.access {
+    match loaded_member(e, mp, body, ptr, align, m)?.access {
         Some(MemberHandle::Sampler) | None => Ok(()),
         Some(MemberHandle::Texture(_)) => Err(refused(Abc::MemberKind)),
     }
@@ -1204,16 +1231,20 @@ pub struct HeapGroups {
 impl HeapGroups {
     /// Group the heap texture handles of `body`. A load (or the integer round trip of one,
     /// `member_load`) whose member access is not known, a merge
-    /// of a heap handle with anything but heap and null handles, an `extractvalue` that no one
-    /// `insertvalue` supplies, another instruction defining a heap handle, and a group whose
+    /// of a heap handle with anything but heap and null handles (an `extractvalue` merges the
+    /// values inserted along its member's path, `provenance::resolve_member`), an `extractvalue`
+    /// whose member a load of an aggregate may supply, another instruction defining a heap
+    /// handle, and a group whose
     /// members disagree on their access are refused; so are a group of a plain buffer's handles
     /// whose operations state both a sampled access (`sample`, `read`) and a written one
     /// (`write`, `read_write`), `MixedAccess`, and one an operation reaches whose declaration
     /// states no access (an emitter before AIR 2.0), `NotArgumentBuffer`.
     ///
     /// Metered: one work unit per instruction of the body, per heap handle, per value a handle
-    /// merges, and per step of every find of the union-find ([`UnionFind`]); the working tables are
-    /// charged to the ledger and returned, and the groups, which the plan keeps, stay charged.
+    /// merges, per step of an `extractvalue`'s walk along its member's path (whose visited set ends
+    /// a cycle of `phi`s), and per step of every find of the union-find ([`UnionFind`]); the working
+    /// tables are charged to the ledger and returned, and the groups, which the plan keeps, stay
+    /// charged.
     pub fn analyze(
         e: &Entry,
         body: &Body,
@@ -1337,7 +1368,7 @@ impl Working {
             // A load of a member, or the integer round trip of one.
             match (member_load(e, mp, body, inst), &inst.kind) {
                 (Some((ptr, align)), _) => {
-                    let member = loaded_member(e, mp, body, ptr, align)?;
+                    let member = loaded_member(e, mp, body, ptr, align, m)?;
                     match member.access {
                         Some(MemberHandle::Texture(access)) => {
                             if let Some(s) = self.seed.get_mut(me as usize) {
@@ -1382,11 +1413,18 @@ impl Working {
                 (None, InstKind::Freeze(v) | InstKind::Cast { v, .. }) => {
                     self.link(e, mp, me, *v, m)?
                 }
-                // A handle read out of an aggregate is the value inserted there.
+                // A handle read out of an aggregate is each value inserted along the member's
+                // path (through insertions, extractions, `phi`s, `select`s and `freeze`s, as
+                // provenance resolves the extraction): each joins it as a merge's operand does,
+                // and an undefined or null member joins nothing. A member a load of an aggregate
+                // or an intersection may supply is refused.
                 (None, InstKind::ExtractValue { agg, indices }) => {
-                    match crate::lower::arith::aggregate::source(body, *agg, indices) {
-                        Some(v) => self.link(e, mp, me, v, m)?,
-                        None => return Err(refused(Abc::HandleDefinition)),
+                    let x = super::provenance::resolve_member(e, body, *agg, indices, m)?;
+                    if x.dynamic || !x.intersections.is_empty() {
+                        return Err(refused(Abc::HandleDefinition));
+                    }
+                    for v in x.sources {
+                        self.link(e, mp, me, v, m)?;
                     }
                 }
                 _ => return Err(refused(Abc::HandleDefinition)),

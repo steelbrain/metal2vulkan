@@ -1185,7 +1185,7 @@ pub enum ArgumentBufferCause {
     MixedAccess,
     /// A texture loaded from an argument buffer and then made or merged by an instruction the
     /// heap groups do not follow: an integer that is no member's resource ID made a texture, or
-    /// a value read out of an aggregate whose insert is not known.
+    /// a value read out of an aggregate member that a load of an aggregate may supply.
     HandleDefinition,
     /// A handle loaded from an argument buffer by a load the handle domain does not take: an
     /// atomic load.

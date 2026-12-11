@@ -1130,11 +1130,15 @@ fn find_extract(extracts: &[(InstId, Extract)], id: InstId) -> Option<&Extract> 
 /// undefined or null aggregate or a load of an aggregate supplies it, and the intersect calls
 /// whose primitive-data pointer it is.
 #[derive(Clone, Debug, Default)]
-struct Extract {
-    sources: Vec<Value>,
-    null: bool,
-    dynamic: bool,
-    intersections: Vec<InstId>,
+pub(crate) struct Extract {
+    /// The pointer values inserted along the member's path, sorted.
+    pub(crate) sources: Vec<Value>,
+    /// Whether an undefined or null aggregate or pointer constant supplies it.
+    pub(crate) null: bool,
+    /// Whether a load of an aggregate supplies it.
+    pub(crate) dynamic: bool,
+    /// The intersect calls whose primitive-data pointer it is, sorted.
+    pub(crate) intersections: Vec<InstId>,
 }
 
 /// The ledger bytes of one entry of a map from `K` to `V`: twice the entry, which covers B-tree
@@ -1255,6 +1259,24 @@ impl Chains {
             None => (chain.base, path.into()),
         })
     }
+}
+
+/// [`resolve_extract`] for one extraction outside provenance's own pass, with a chain table of
+/// its own, released on return: the heap groups and the plain-buffer offsets of
+/// `memory::handles` resolve a pointer read out of an aggregate with it, so they follow the
+/// member's path exactly as provenance does. Metered as [`resolve_extract`] is: one work unit per
+/// step, the visited set and the chains charged to the ledger and returned.
+pub(crate) fn resolve_member(
+    e: &Entry,
+    body: &crate::air::ir::Body,
+    agg: Value,
+    path: &[u32],
+    m: &mut Meter,
+) -> Result<Extract, Error> {
+    let mut chains = Chains::default();
+    let resolved = resolve_extract(e, body, agg, path, &mut chains, m);
+    chains.release(m);
+    resolved
 }
 
 /// Resolve the pointer at `path` of aggregate `agg` through `insertvalue`, `extractvalue`,

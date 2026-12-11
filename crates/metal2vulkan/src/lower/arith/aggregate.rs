@@ -21,7 +21,10 @@
 //! - any other `extractvalue` whose member one `insertvalue` of the chain supplies wholly (a heap
 //!   handle loaded from an argument buffer, a handle with several candidates, a buffer, arena,
 //!   or buffer-table pointer, a non-pointer member) is that inserted value itself
-//!   ([`ArithStrategy::Forward`]), in the representation its own family gave it. The value is
+//!   ([`ArithStrategy::Forward`]), in the representation its own family gave it; one whose
+//!   member a constant aggregate holds where no insertion supplies it (the chain's base, or a
+//!   constant aggregate an insertion inserts) is that constant member, a null or undefined
+//!   pointer one the null pointer as above. The chains are read by [`member`]. The value is
 //!   read where the `extractvalue` stands, so it is carried there like any operand
 //!   ([`forwarded`], which `select` and `emit` consult for the block-crossing values). A pointer's
 //!   value is its provenance's encoding (a root and offset, an arena or table offset, a handle
@@ -53,7 +56,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use crate::air::ir::{
-    AddrSpace, BlockId, Body, Const, ConstId, Inst, InstId, InstKind, Type, TypeId, Value, ValueId,
+    AddrSpace, BlockId, Const, ConstId, Inst, InstId, InstKind, Type, TypeId, Value, ValueId,
 };
 use crate::budget::Meter;
 use crate::error::Error;
@@ -99,8 +102,13 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<ArithStr
             return Ok(ArithStrategy::Handle(k));
         }
     }
-    let Some(src) = source(cx.body, *agg, indices) else {
-        return member_extract(cx, at, inst, *agg, indices);
+    // The value or constant that holds the member wholly, along the insertion and extraction
+    // chains (a constant aggregate's element where no insertion supplies it); any other member
+    // (a member-wise phi's, an undefined or null aggregate's) is a member extraction.
+    let src = match member(cx, *agg, indices) {
+        Some(Member::Value(v)) => v,
+        Some(Member::Const(c)) => Value::Const(c),
+        found => return member_extract(cx, at, inst, found),
     };
     // A null or undefined pointer constant is the null pointer in the result's representation,
     // as it is a member-wise phi's member.
@@ -159,49 +167,6 @@ fn static_handle(cx: &SelectCx<'_>, at: InstId) -> Result<Option<u32>, Error> {
             handles::DomainKind::Heap => None,
         },
     )
-}
-
-/// The value that supplies the member at `path` of aggregate `agg` wholly: the latest
-/// `insertvalue` of the chain whose indices are `path` or a prefix of it (the rest of the path
-/// then inside its inserted value), seen through `extractvalue`s of aggregates. `None` when no
-/// insertion supplies it (the chain's base does), when a later insertion overwrites only part of
-/// it, or past `MAX_STEPS`.
-pub fn source(body: &Body, agg: Value, path: &[u32]) -> Option<Value> {
-    let mut agg = agg;
-    let mut path: Vec<u32> = path.to_vec();
-    for _ in 0..MAX_STEPS {
-        let Value::Inst(id) = agg else { return None };
-        match &body.insts.get(id)?.kind {
-            InstKind::InsertValue {
-                agg: base,
-                val,
-                indices,
-            } => {
-                if path.starts_with(indices) {
-                    if indices.len() == path.len() {
-                        return Some(*val);
-                    }
-                    path.drain(..indices.len());
-                    agg = *val;
-                } else if indices.starts_with(&path) {
-                    return None;
-                } else {
-                    agg = *base;
-                }
-            }
-            InstKind::ExtractValue {
-                agg: inner,
-                indices,
-            } => {
-                let mut full = indices.to_vec();
-                full.extend_from_slice(&path);
-                path = full;
-                agg = *inner;
-            }
-            _ => return None,
-        }
-    }
-    None
 }
 
 // ---- Member-wise phis ----
@@ -661,21 +626,20 @@ pub fn incoming(plan: &ArithPlan, phi: InstId, from: BlockId) -> Option<&Build> 
     plan.incoming.get(&(phi, from))
 }
 
-/// Select the extraction `at` of member `path` of aggregate `agg`, when no insertion supplies
-/// the member wholly. A member that comes from a member-wise phi is a composite extract of the
-/// phi's value, in the member's representation, which must be the extraction's own (for a
-/// pointer, provenance's representation of it). A pointer member of an undefined aggregate (an
-/// insertion chain's `undef` or `poison` base), or a device or constant pointer member of a
-/// null one, is the null pointer, as such a member of a member-wise phi is.
+/// Select the extraction `at`, whose member no value or constant holds wholly, from where the
+/// member comes from (`found`, [`member`]). A member that comes from a member-wise phi is a
+/// composite extract of the phi's value, in the member's representation, which must be the
+/// extraction's own (for a pointer, provenance's representation of it). A pointer member of an
+/// undefined aggregate (an insertion chain's `undef` or `poison` base), or a device or constant
+/// pointer member of a null one, is the null pointer, as such a member of a member-wise phi is.
 fn member_extract(
     cx: &mut SelectCx<'_>,
     at: InstId,
     inst: &Inst,
-    agg: Value,
-    path: &[u32],
+    found: Option<Member>,
 ) -> Result<ArithStrategy, Error> {
     let is_ptr = matches!(cx.entry.module.types().get(inst.ty), Some(Type::Ptr { .. }));
-    let (phi, path) = match member(cx, agg, path) {
+    let (phi, path) = match found {
         Some(Member::Phi { phi, path }) => (phi, path),
         Some(Member::Undef) if is_ptr => return null_member(cx, at, inst.ty),
         Some(Member::Zero) if is_ptr && null_pointer(cx, inst.ty) => {
