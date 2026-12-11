@@ -142,17 +142,42 @@ const PROFILES: [&str; 2] = ["lavapipe", "gate-lavapipe"];
 type ScriptedVariant = (Result<CellOutcome, CellFailure>, Option<String>);
 
 /// A compiler that compiles nothing: each cell is its scripted outcome (compiled when it has
-/// none), with the partial-threadgroups variant scripted for it where one is, and every cell it
-/// is asked for is recorded.
+/// none), with the partial-threadgroups variant, the refusal's handle cause and the probe scripted
+/// for it where one is, each case in the layoutless family where it is scripted so, and every cell
+/// it is asked for is recorded.
 #[derive(Default)]
 struct Scripted {
     outcomes: Mutex<BTreeMap<(String, String), Result<CellOutcome, CellFailure>>>,
     artifacts: Mutex<BTreeMap<(String, String), String>>,
     variants: Mutex<BTreeMap<(String, String), ScriptedVariant>>,
+    families: Mutex<BTreeSet<String>>,
+    causes: Mutex<BTreeMap<(String, String), String>>,
+    probes: Mutex<BTreeMap<(String, String), bool>>,
     asked: Mutex<Vec<(String, String)>>,
 }
 
 impl Scripted {
+    /// Script `name`'s case as one in the layoutless trace's family.
+    fn family(&self, name: &str) {
+        self.families.lock().unwrap().insert(name.into());
+    }
+
+    /// Script the handle cause a refusal of `name` on `label` names.
+    fn cause(&self, name: &str, label: &str, cause: &str) {
+        self.causes
+            .lock()
+            .unwrap()
+            .insert((name.into(), label.into()), cause.into());
+    }
+
+    /// Script whether the probe of `name`'s own row compiles on `label`.
+    fn probe(&self, name: &str, label: &str, compiled: bool) {
+        self.probes
+            .lock()
+            .unwrap()
+            .insert((name.into(), label.into()), compiled);
+    }
+
     /// Script the partial-threadgroups variant a compile of `name` on `label` reports: its
     /// outcome and digest.
     fn variant(
@@ -237,14 +262,14 @@ impl CaseCompiler for Scripted {
                             probe: None,
                         })
                     }),
-                    handle_cause: None,
-                    probe: None,
+                    handle_cause: self.causes.lock().unwrap().get(&key).cloned(),
+                    probe: self.probes.lock().unwrap().get(&key).copied(),
                 }
             })
             .collect();
         CaseResult {
             cells,
-            family: false,
+            family: self.families.lock().unwrap().contains(&case.name),
             worker: Some(Measured {
                 elapsed: Duration::from_millis(9),
                 peak_resident_bytes: Some(3 << 20),
@@ -471,6 +496,137 @@ fn a_compiled_case_that_is_refused_now_fails_as_a_regression() {
         .run(&compiler, None, false, Some(&fresh))
         .unwrap()
         .passed());
+}
+
+/// A refusal the layoutless trace exists to predict, of a case in its family, fails as an
+/// under-raise whose line names the case, the profile and the refusal's cause, and is never
+/// cached. The same refusal of a case outside the family, and a refusal of a family case that
+/// names no such cause, stay refused cells: differences, no failure.
+#[test]
+fn a_family_case_refused_as_the_trace_predicts_fails_as_an_under_raise() {
+    let corpus = Corpus::new(&["plain", "layout", "matrix"]);
+    let compiler = Scripted::default();
+    corpus.run(&compiler, Some(&PROFILES), true, None).unwrap();
+    compiler.take_asked();
+
+    let cell = "not_supported{unsupported:not_implemented Lowering(Access)}";
+    compiler.family("plain");
+    compiler.set("plain", PROFILES[1], refused(cell));
+    compiler.cause("plain", PROFILES[1], "Access(PointerCell)");
+    let member = "not_supported{unsupported:not_implemented ArgumentBufferTextures}";
+    compiler.set("layout", PROFILES[1], refused(member));
+    compiler.cause("layout", PROFILES[1], "ArgumentBuffer(MemberKind)");
+    let matrix = "not_supported{unsupported:not_implemented SimdgroupMatrix16x16x16}";
+    compiler.family("matrix");
+    compiler.set("matrix", PROFILES[0], refused(matrix));
+    let fresh = corpus.root().join("fresh.sqlite");
+    let report = corpus.run(&compiler, None, false, Some(&fresh)).unwrap();
+    assert!(!report.passed());
+    let plain = case("plain").case_id;
+    let failed = (report.failures.iter())
+        .map(|failed| {
+            (
+                failed.row.to_string(),
+                failed.profile.clone(),
+                failed.failure.class.as_str(),
+                failed.failure.key.clone(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        failed,
+        vec![(
+            plain.clone(),
+            PROFILES[1].to_string(),
+            "under_raise",
+            "Access(PointerCell)".to_string()
+        )]
+    );
+    let line = format!(
+        "authored-compile-failure\t{plain}\tprofile={}\tclass=under_raise\tkey=Access(PointerCell)\tdetail=",
+        PROFILES[1]
+    );
+    assert!(
+        (report.lines().iter())
+            .any(|reported| reported.starts_with(&line) && reported.contains(cell)),
+        "{:#?}",
+        report.lines()
+    );
+    let changed = |name: &str, profile: &str, label: &str| Difference::Changed {
+        row: Row::case(case(name).case_id),
+        profile: profile.into(),
+        was: Cell::bare(CellOutcome::Compiled),
+        now: Cell::bare(CellOutcome::Refused(label.into())),
+    };
+    let mut differences = report.differences.clone();
+    differences.sort();
+    let mut wanted = vec![
+        changed("layout", PROFILES[1], member),
+        changed("matrix", PROFILES[0], matrix),
+    ];
+    wanted.sort();
+    assert_eq!(differences, wanted);
+    compiler.take_asked();
+
+    // The under-raise is never cached: the next run compiles its cell again.
+    let again = corpus.run(&compiler, None, false, Some(&fresh)).unwrap();
+    assert_eq!(
+        compiler.take_asked(),
+        vec![("plain".to_string(), PROFILES[1].to_string())]
+    );
+    assert_eq!(again.failures.len(), 1);
+}
+
+/// A case the checker refuses for `layoutless_buffer_handle` alone whose own row compiles on
+/// every profile with the requirement set aside is reported as an over-raise, a line and a count
+/// that never fail the run; one whose probe is refused on some profile, or stopped before it, is
+/// not. The probe is cached with the cell: a warm rerun compiles nothing and reports the same.
+#[test]
+fn a_raised_case_that_compiles_on_every_profile_is_reported_as_an_over_raise() {
+    let names = ["over", "held", "stopped"];
+    let corpus = Corpus::new(&names);
+    let compiler = Scripted::default();
+    let raised = "not_supported{tooling_requirement:layoutless_buffer_handle}";
+    for name in names {
+        for label in PROFILES {
+            compiler.set(name, label, refused(raised));
+        }
+    }
+    compiler.probe("over", PROFILES[0], true);
+    compiler.probe("over", PROFILES[1], true);
+    compiler.probe("held", PROFILES[0], true);
+    compiler.probe("held", PROFILES[1], false);
+    compiler.probe("stopped", PROFILES[0], false);
+    let over = case("over").case_id;
+    let reported = |report: &Report| {
+        (report.lines().into_iter())
+            .filter(|line| line.starts_with("authored-compile-over-raise\t"))
+            .collect::<Vec<_>>()
+    };
+    let blessed = corpus.run(&compiler, Some(&PROFILES), true, None).unwrap();
+    assert!(
+        blessed.blessed && blessed.passed(),
+        "{:#?}",
+        blessed.lines()
+    );
+    assert_eq!(
+        reported(&blessed),
+        vec![format!("authored-compile-over-raise\t{over}")]
+    );
+    assert!(
+        blessed.lines()[1].contains("\tover_raises=1\t"),
+        "{}",
+        blessed.lines()[1]
+    );
+    compiler.take_asked();
+
+    let warm = corpus.run(&compiler, None, false, None).unwrap();
+    assert!(warm.passed(), "{:#?}", warm.lines());
+    assert!(compiler.take_asked().is_empty());
+    assert_eq!(
+        reported(&warm),
+        vec![format!("authored-compile-over-raise\t{over}")]
+    );
 }
 
 /// A case added since the bless and a case removed since are differences; only the new case
