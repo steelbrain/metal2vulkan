@@ -1583,7 +1583,19 @@ mod tests {
     /// - the same word through the alloca's address stored into a second alloca and loaded back:
     ///   not raised, compiled. The translator forwards both allocas, so the handle is the buffer's
     ///   own load, and the trace reads a handle loaded through a pointer loaded from thread memory as
-    ///   placed: the checker does not raise where the translator lowers through a forwarded pointer.
+    ///   placed: the checker does not raise where the translator lowers through a forwarded pointer;
+    /// - the same word stored to one alloca, loaded back and stored to a second, from which the
+    ///   handle is loaded, each alloca written once: raised, compiled. The over-raise of the
+    ///   forwarded word, once per alloca: the translator forwards both;
+    /// - the same copy into a field written twice, or out of one: raised, and refused as a pointer
+    ///   cell;
+    /// - the same copy into two allocas whose addresses a `select` merges before the load: raised,
+    ///   and refused the same way;
+    /// - the word copied twice over, through three allocas, the last a field written twice: raised,
+    ///   and refused the same way;
+    /// - the word's bytes copied by `llvm.memcpy` from its alloca into a second, from which the
+    ///   handle is loaded, written once by the copy or written null first: raised, and refused the
+    ///   same way (the translator forwards no load through a copy).
     ///
     /// No shape the translator refuses goes unraised. `llvm-as` assembles the modules for the
     /// translator; without it that half skips visibly.
@@ -1625,6 +1637,41 @@ mod tests {
         let stored = word(
             "  %cell = alloca ptr addrspace(1), align 8\n  %ref = alloca ptr, align 8\n  store ptr addrspace(1) %word, ptr %cell, align 8\n  store ptr %cell, ptr %ref, align 8\n  %at = load ptr, ptr %ref, align 8\n",
         );
+        // The word stored to `%cell` and loaded back as `%copy`, which reaches the handle's load
+        // through thread memory as `rest` puts it.
+        let copied = |first: &str, rest: &str| {
+            word(&format!(
+                "  %cell = alloca ptr addrspace(1), align 8\n{first}  store ptr addrspace(1) %word, ptr %cell, align 8\n  %copy = load ptr addrspace(1), ptr %cell, align 8\n{rest}"
+            ))
+        };
+        let copy_once = copied(
+            "",
+            "  %at = alloca ptr addrspace(1), align 8\n  store ptr addrspace(1) %copy, ptr %at, align 8\n",
+        );
+        let copy_into_twice = copied(
+            "",
+            "  %at = alloca ptr addrspace(1), align 8\n  store ptr addrspace(1) null, ptr %at, align 8\n  store ptr addrspace(1) %copy, ptr %at, align 8\n",
+        );
+        let copy_out_of_twice = copied(
+            "  store ptr addrspace(1) null, ptr %cell, align 8\n",
+            "  %at = alloca ptr addrspace(1), align 8\n  store ptr addrspace(1) %copy, ptr %at, align 8\n",
+        );
+        let copy_merged = copied(
+            "",
+            "  %one = alloca ptr addrspace(1), align 8\n  %other = alloca ptr addrspace(1), align 8\n  store ptr addrspace(1) %copy, ptr %one, align 8\n  store ptr addrspace(1) %copy, ptr %other, align 8\n  %flag = load i32, ptr addrspace(1) %1, align 4\n  %pick = icmp eq i32 %flag, 0\n  %at = select i1 %pick, ptr %one, ptr %other\n",
+        );
+        let copy_chain = copied(
+            "",
+            "  %mid = alloca ptr addrspace(1), align 8\n  store ptr addrspace(1) %copy, ptr %mid, align 8\n  %again = load ptr addrspace(1), ptr %mid, align 8\n  %at = alloca ptr addrspace(1), align 8\n  store ptr addrspace(1) null, ptr %at, align 8\n  store ptr addrspace(1) %again, ptr %at, align 8\n",
+        );
+        // The word stored to `%cell`, whose bytes `llvm.memcpy` copies into `%at` after `first`.
+        let memcpy = |first: &str| {
+            word(&format!(
+                "  %cell = alloca ptr addrspace(1), align 8\n  store ptr addrspace(1) %word, ptr %cell, align 8\n  %at = alloca ptr addrspace(1), align 8\n{first}  call void @llvm.memcpy.p0.p0.i64(ptr %at, ptr %cell, i64 8, i1 false)\n"
+            )) + "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+        };
+        let memcpy_once = memcpy("");
+        let memcpy_into_twice = memcpy("  store ptr addrspace(1) null, ptr %at, align 8\n");
         let pointer_cell = format!(
             "refused {:?}",
             Some(Cause::Access(AccessCause::PointerCell))
@@ -1656,7 +1703,7 @@ mod tests {
                 "a word behind a select of allocas",
                 "ubh_sampled",
                 merged,
-                raised,
+                raised.clone(),
                 pointer_cell.as_str(),
             ),
             (
@@ -1665,6 +1712,57 @@ mod tests {
                 stored,
                 vec![],
                 "compiled",
+            ),
+            // A second forwarding over-raise: the translator forwards the copy's load and the
+            // handle's, so the handle is the buffer's own load.
+            (
+                "a word copied, each alloca written once",
+                "ubh_sampled",
+                copy_once,
+                raised.clone(),
+                "compiled",
+            ),
+            (
+                "a word copied into a field written twice",
+                "ubh_sampled",
+                copy_into_twice,
+                raised.clone(),
+                pointer_cell.as_str(),
+            ),
+            (
+                "a word copied out of a field written twice",
+                "ubh_sampled",
+                copy_out_of_twice,
+                raised.clone(),
+                pointer_cell.as_str(),
+            ),
+            (
+                "a word copied behind a select of allocas",
+                "ubh_sampled",
+                copy_merged,
+                raised.clone(),
+                pointer_cell.as_str(),
+            ),
+            (
+                "a word copied twice over",
+                "ubh_sampled",
+                copy_chain,
+                raised.clone(),
+                pointer_cell.as_str(),
+            ),
+            (
+                "a word's bytes copied, each alloca written once",
+                "ubh_sampled",
+                memcpy_once,
+                raised.clone(),
+                pointer_cell.as_str(),
+            ),
+            (
+                "a word's bytes copied into a field written twice",
+                "ubh_sampled",
+                memcpy_into_twice,
+                raised,
+                pointer_cell.as_str(),
             ),
         ];
         let profiles = ["gate-lavapipe", "amd-780m-radv"];
