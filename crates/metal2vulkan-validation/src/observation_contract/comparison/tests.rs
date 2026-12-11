@@ -49,27 +49,48 @@ fn every_precision_note_has_its_table_row() {
         (N::MultisamplePosition, Allowance::Unbounded),
         (N::BicubicFilterArithmetic, Allowance::Unbounded),
         (N::PlaneSampleConversion, Allowance::Unbounded),
-        (N::DeviceNanEncoding, Allowance::Recorded),
+        (N::DeviceNanEncoding, Allowance::Recorded { holds: false }),
         (N::RestrictedDepthRange, Allowance::Unbounded),
         (N::CubeGradientFootprint, Allowance::Unbounded),
         (N::HalfTexelConversion, Allowance::HalfTexel),
         (N::SrgbTexelDecode, Allowance::Unbounded),
-        (N::FunctionStorageAssumed, Allowance::Recorded),
-        (N::ViewBaseTexelOffset, Allowance::Recorded),
-        (N::DeviceColorConversion, Allowance::Recorded),
-        (N::DeviceInterpolation, Allowance::Recorded),
-        (N::ExtrapolatedInterpolation, Allowance::Recorded),
-        (N::QuadsSplitByClipping, Allowance::Recorded),
-        (N::FragmentSimdgroupGrouping, Allowance::Recorded),
-        (N::BlendedWriteRounding, Allowance::Recorded),
-        (N::CoverageReadsRoundedAlpha, Allowance::Recorded),
-        (N::DeviceAlphaCoverage, Allowance::Recorded),
-        (N::RotatedBlendRounding, Allowance::Recorded),
-        (N::ExtendedRangeBlend, Allowance::Recorded),
-        (N::ExtendedRangeBlendWindow, Allowance::Recorded),
-        (N::ExtendedRangeFetch, Allowance::Recorded),
-        (N::UnorderedFetchWithinDraw, Allowance::Recorded),
-        (N::NativeLogicOperation, Allowance::Recorded),
+        (
+            N::FunctionStorageAssumed,
+            Allowance::Recorded { holds: true },
+        ),
+        (N::ViewBaseTexelOffset, Allowance::Recorded { holds: true }),
+        (
+            N::DeviceColorConversion,
+            Allowance::Recorded { holds: true },
+        ),
+        (N::DeviceInterpolation, Allowance::Recorded { holds: true }),
+        (
+            N::ExtrapolatedInterpolation,
+            Allowance::Recorded { holds: true },
+        ),
+        (N::QuadsSplitByClipping, Allowance::Recorded { holds: true }),
+        (
+            N::FragmentSimdgroupGrouping,
+            Allowance::Recorded { holds: true },
+        ),
+        (N::BlendedWriteRounding, Allowance::Recorded { holds: true }),
+        (
+            N::CoverageReadsRoundedAlpha,
+            Allowance::Recorded { holds: true },
+        ),
+        (N::DeviceAlphaCoverage, Allowance::Recorded { holds: true }),
+        (N::RotatedBlendRounding, Allowance::Recorded { holds: true }),
+        (N::ExtendedRangeBlend, Allowance::Recorded { holds: true }),
+        (
+            N::ExtendedRangeBlendWindow,
+            Allowance::Recorded { holds: true },
+        ),
+        (N::ExtendedRangeFetch, Allowance::Recorded { holds: true }),
+        (
+            N::UnorderedFetchWithinDraw,
+            Allowance::Recorded { holds: true },
+        ),
+        (N::NativeLogicOperation, Allowance::Recorded { holds: true }),
         (N::CappedLodBias, Allowance::Unbounded),
         (N::DeviceReconvergence, Allowance::Unbounded),
         (N::SnormMinimumKept, Allowance::Unbounded),
@@ -89,13 +110,73 @@ fn every_precision_note_has_its_table_row() {
         (N::StencilOutputOverlap, Allowance::Unbounded),
         (N::DeviceHalfDenormals, Allowance::Unbounded),
         (N::RoundedSampleDepthCopy, Allowance::Unbounded),
-        (N::HalfOutputPrecision, Allowance::Recorded),
-        (N::DevicePointSize, Allowance::Recorded),
-        (N::LoopedSampleOutputs, Allowance::Recorded),
+        (N::HalfOutputPrecision, Allowance::Recorded { holds: true }),
+        (N::DevicePointSize, Allowance::Recorded { holds: true }),
+        (N::LoopedSampleOutputs, Allowance::Recorded { holds: true }),
     ];
     for (note, expected) in rows {
         assert_eq!(allowance(note), expected, "{note:?}");
     }
+}
+
+/// Every note only recorded answers for itself whether it holds a word for review: each whose
+/// documentation keeps a difference a mismatch holds one, and `DeviceNanEncoding`, whose
+/// documentation keeps none, holds none. The notes are read from the enum's source, each made from
+/// its name through serde, so a note added as only recorded fails here until this table names its
+/// answer.
+#[test]
+fn every_recorded_note_answers_whether_it_holds_a_word() {
+    let expected = std::collections::BTreeMap::from([
+        (N::DeviceNanEncoding, false),
+        (N::FunctionStorageAssumed, true),
+        (N::ViewBaseTexelOffset, true),
+        (N::DeviceColorConversion, true),
+        (N::LinkedSamplerNumbering, true),
+        (N::DeviceInterpolationOffset, true),
+        (N::DeviceInterpolation, true),
+        (N::QuadsSplitByClipping, true),
+        (N::ExtrapolatedInterpolation, true),
+        (N::FragmentSimdgroupGrouping, true),
+        (N::BlendedWriteRounding, true),
+        (N::CoverageReadsRoundedAlpha, true),
+        (N::DeviceAlphaCoverage, true),
+        (N::RotatedBlendRounding, true),
+        (N::ExtendedRangeBlend, true),
+        (N::ExtendedRangeBlendWindow, true),
+        (N::ExtendedRangeFetch, true),
+        (N::HalfOutputPrecision, true),
+        (N::DevicePointSize, true),
+        (N::LoopedSampleOutputs, true),
+        (N::UnorderedFetchWithinDraw, true),
+        (N::NativeLogicOperation, true),
+    ]);
+    let source = include_str!("../../../../metal2vulkan/src/pipeline/artifact.rs");
+    let start = source.find("pub enum PrecisionNote {").expect("the enum");
+    let body = &source[start..];
+    let body = &body[..body.find("\n}\n").expect("the enum's end")];
+    let mut notes = 0;
+    let mut recorded = std::collections::BTreeMap::new();
+    for line in body.lines().skip(1) {
+        let Some(name) = line.strip_prefix("    ").and_then(|l| l.strip_suffix(',')) else {
+            continue;
+        };
+        if !name.starts_with(|c: char| c.is_ascii_uppercase())
+            || !name.chars().all(|c| c.is_ascii_alphanumeric())
+        {
+            continue;
+        }
+        let note: PrecisionNote =
+            serde_json::from_str(&format!("\"{name}\"")).expect("a variant's name");
+        notes += 1;
+        if let Allowance::Recorded { holds } = allowance(note) {
+            recorded.insert(note, holds);
+        }
+    }
+    assert!(
+        notes > expected.len(),
+        "{notes} notes read from the enum's source"
+    );
+    assert_eq!(recorded, expected);
 }
 
 /// Two notes' differences can be told value by value; no other note's is judged so.

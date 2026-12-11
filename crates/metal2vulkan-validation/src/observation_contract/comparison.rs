@@ -76,13 +76,18 @@ pub enum Allowance {
     /// where the other is the infinity of its sign.
     HalfTexel,
     /// No bound on the stored value follows from the note: a word it reaches that differs is a
-    /// noted difference, unless a [`Allowance::Recorded`] note reaches the word too, which keeps it
-    /// a mismatch.
+    /// noted difference, unless a note that holds a word for review ([`Allowance::Recorded`] with
+    /// `holds`) reaches the word too, which keeps it a mismatch.
     Unbounded,
     /// The note records a device behavior a word comparison does not excuse: it neither widens a
-    /// lane nor explains a difference, and the class is derived as if it were absent. A
-    /// difference stays a mismatch for review.
-    Recorded,
+    /// lane nor explains a difference, and the class is derived as if it were absent.
+    Recorded {
+        /// The note's own answer to whether a word it reaches stays a mismatch for review: `true`
+        /// where its documentation keeps a difference a mismatch, which holds the word unexcused
+        /// though a note with no bound reaches it too; `false` where it does not, so the note
+        /// neither excuses a word nor holds one.
+        holds: bool,
+    },
 }
 
 impl Allowance {
@@ -162,6 +167,10 @@ impl UlpTable {
 }
 
 /// The class derivation table: what each precision note allows.
+///
+/// A note only recorded ([`Allowance::Recorded`]) answers for itself whether it holds a word for
+/// review: each one below holds a word it reaches, as its documentation keeps a difference a
+/// mismatch, except `DeviceNanEncoding`, whose entry says it holds none.
 ///
 /// - `F16FmaDoubleRounding`: rounding the exact result to `f32` and then to `half` lands on one of
 ///   the two `half` values around it, as correct rounding does, so the two differ by at most one
@@ -286,11 +295,13 @@ impl UlpTable {
 /// - `NativeNanEncoding`: [`Allowance::BothNan`]. A NaN's sign and payload are the device's, in a
 ///   result and in a payload moved through loads, stores and selects: a word where both answers
 ///   are NaNs is excused, and no other.
-/// - `DeviceNanEncoding`: [`Allowance::Recorded`]. Metal canonicalizes NaNs, a device need not, and
-///   every `float` operation the device performs is exposed to it; a `half` texel's NaN is the
-///   device's decode where Metal hands back the texel's own: a difference it causes stays a
-///   mismatch for review, never accepted or explained by the class. C3 tells which differing
-///   values it causes ([`value_difference`]).
+/// - `DeviceNanEncoding`: [`Allowance::Recorded`], holding no word. Metal canonicalizes NaNs, a
+///   device need not, and every `float` operation the device performs is exposed to it; a `half`
+///   texel's NaN is the device's decode where Metal hands back the texel's own. The note's
+///   documentation says validation derives no tolerance and no explanation from it, as for
+///   `DeviceDenormals`, and keeps no difference a mismatch: it neither excuses a word nor holds
+///   one beside a note with no bound. C3 tells which differing values it causes
+///   ([`value_difference`]).
 /// - `FunctionStorageAssumed`: [`Allowance::Recorded`]. A vertex or fragment function's private
 ///   memory passes the floor of a device not measured, resting on no measurement; a difference is
 ///   a mismatch for review, never accepted or explained by the note.
@@ -332,15 +343,17 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         N::DeviceDenormals => Allowance::DenormalBoundary,
         N::NativeNanEncoding => Allowance::BothNan,
         N::HalfTexelConversion => Allowance::HalfTexel,
-        N::DeviceNanEncoding | N::FunctionStorageAssumed | N::ViewBaseTexelOffset => {
-            Allowance::Recorded
-        }
-        N::DeviceColorConversion => Allowance::Recorded,
-        N::LinkedSamplerNumbering => Allowance::Recorded,
-        N::DeviceInterpolationOffset => Allowance::Recorded,
-        N::DeviceInterpolation | N::QuadsSplitByClipping => Allowance::Recorded,
-        // Each note's documentation keeps a difference a mismatch for review.
-        N::ExtrapolatedInterpolation
+        // The note's documentation keeps no difference a mismatch.
+        N::DeviceNanEncoding => Allowance::Recorded { holds: false },
+        // Each note's documentation keeps a difference a mismatch.
+        N::FunctionStorageAssumed
+        | N::ViewBaseTexelOffset
+        | N::DeviceColorConversion
+        | N::LinkedSamplerNumbering
+        | N::DeviceInterpolationOffset
+        | N::DeviceInterpolation
+        | N::QuadsSplitByClipping
+        | N::ExtrapolatedInterpolation
         | N::FragmentSimdgroupGrouping
         | N::BlendedWriteRounding
         | N::CoverageReadsRoundedAlpha
@@ -353,7 +366,7 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::DevicePointSize
         | N::LoopedSampleOutputs
         | N::UnorderedFetchWithinDraw
-        | N::NativeLogicOperation => Allowance::Recorded,
+        | N::NativeLogicOperation => Allowance::Recorded { holds: true },
         N::GradFromBias
         | N::DeviceTranscendentals
         | N::PixelSamplerScaling
@@ -546,7 +559,7 @@ impl ComparisonClass {
     ) -> ComparisonClass {
         let notes = notes
             .into_iter()
-            .filter(|note| allowance(*note) != Allowance::Recorded)
+            .filter(|note| !matches!(allowance(*note), Allowance::Recorded { .. }))
             .collect::<BTreeSet<_>>();
         let mut table = UlpTable::EXACT;
         let mut unbounded = BTreeSet::new();
@@ -561,7 +574,7 @@ impl ComparisonClass {
                 Allowance::DenormalBoundary
                 | Allowance::BothNan
                 | Allowance::HalfTexel
-                | Allowance::Recorded => {}
+                | Allowance::Recorded { .. } => {}
             }
         }
         if reduction {

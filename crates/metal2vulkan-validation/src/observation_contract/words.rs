@@ -3,10 +3,9 @@
 //! A candidate's output is judged one 32-bit little-endian word at a time against Metal's
 //! ([`judge`]). An equal word matches. A word that differs is excused only by a note that reaches
 //! it ([`reach`]) and allows its difference ([`super::allowance`]): a bounded note within its bound
-//! makes the word a match; a note with no bound makes it a noted difference, unless a note whose
-//! difference stays a mismatch for review reaches the word too (one only recorded,
-//! [`Allowance::Recorded`], with no difference told value by value); otherwise the word is a
-//! mismatch, and so is the observation.
+//! makes the word a match; a note with no bound makes it a noted difference, unless a note that
+//! holds a word for review reaches the word too (one only recorded whose own answer is that it
+//! holds, [`Allowance::Recorded`]); otherwise the word is a mismatch, and so is the observation.
 //!
 //! What reaches a word is read from the case's AIR ([`OutputWords`]): for each word of the output,
 //! the float lanes it holds ([`WordShape`]) and the operation families whose results feed it
@@ -15,9 +14,7 @@
 //! reaches every word, as does any note of a word the scan could not follow
 //! ([`Family::Unknown`]).
 
-use super::comparison::{
-    allowance, lane_within, value_difference, Allowance, FloatLane, LaneTolerance, UlpTable,
-};
+use super::comparison::{allowance, lane_within, Allowance, FloatLane, LaneTolerance, UlpTable};
 use metal2vulkan::pipeline::PrecisionNote;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, BTreeSet};
@@ -379,9 +376,9 @@ pub struct Judgement {
     pub noted: BTreeMap<PrecisionNote, usize>,
     /// The differing words no reaching note excuses.
     pub unexcused: usize,
-    /// For each note whose allowance is only recorded ([`Allowance::Recorded`]), the unexcused
-    /// words it reaches: it excuses none of them, but an answer gap of the note holds them open
-    /// (`c3::AnswerGap::held_by_words`).
+    /// For each note that holds a word for review ([`Allowance::Recorded`] with `holds`), the
+    /// unexcused words it reaches: it excuses none of them, but an answer gap of the note holds
+    /// them open (`c3::AnswerGap::held_by_words`).
     pub recorded: BTreeMap<PrecisionNote, usize>,
     /// The differing words the scan could not follow ([`Family::Unknown`]): every note reaches
     /// them.
@@ -494,7 +491,7 @@ pub fn judge(
                 let recorded = notes
                     .iter()
                     .filter(|recorded| {
-                        allowance(recorded.note) == Allowance::Recorded
+                        allowance(recorded.note) == Allowance::Recorded { holds: true }
                             && reaches(**recorded, facts.fed_by)
                     })
                     .map(|recorded| recorded.note)
@@ -538,11 +535,10 @@ fn bits(bytes: &[u8]) -> u32 {
 
 /// The first excuse a reaching note gives lane `lane` (Metal's bits `metal`, the device's
 /// `device`) of a word `fed_by` feeds: a bounded note within its bound before any note with no
-/// bound. A reaching note whose difference stays a mismatch for review leaves no excuse but a
-/// bound's: a note with no bound excuses nothing beside it. Such a note is only recorded
-/// ([`Allowance::Recorded`]) and has no difference told value by value ([`value_difference`]):
-/// `DeviceNanEncoding`, whose NaN encodings C3 judges value by value, neither excuses a word nor
-/// holds one.
+/// bound. A reaching note that holds a word for review, by its own answer
+/// ([`Allowance::Recorded`] with `holds`), leaves no excuse but a bound's: a note with no bound
+/// excuses nothing beside it. A recorded note that does not hold one (`DeviceNanEncoding`)
+/// neither excuses a word nor holds one.
 fn excuse(
     notes: &BTreeSet<RecordedNote>,
     reduction: Option<UlpTable>,
@@ -587,8 +583,8 @@ fn excuse(
                 noted.get_or_insert(note);
                 false
             }
-            (Allowance::Recorded, _) => {
-                for_review |= value_difference(note).is_none();
+            (Allowance::Recorded { holds }, _) => {
+                for_review |= holds;
                 false
             }
             _ => false,
