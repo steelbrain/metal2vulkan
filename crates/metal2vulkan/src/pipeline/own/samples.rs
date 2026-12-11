@@ -130,6 +130,152 @@ pub struct OwnDrawModules {
     pub fragment: Vec<u32>,
 }
 
+/// Which two-plane YCbCr helper draw the runtime runs for `RGB8_444_2P` render targets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum YCbCrDraw {
+    /// Stores an `R32G32B32A32_SFLOAT` backing image (read from set 1 binding 0 at the block's
+    /// `u32` index) into `RGB8_444_2P`'s two planes: `Location(0)` (`R8_UNORM` luma) = green,
+    /// `Location(1)` (`RG8_UNORM` chroma) = `(blue, red)`.
+    StoreRgb84442p,
+    /// Loads `RGB8_444_2P`'s two planes (luma in set 1 binding 0 and chroma in set 2 binding 0,
+    /// both at the block's `u32` index) into its `R32G32B32A32_SFLOAT` backing target:
+    /// `Location(0)` = `(chroma.g, luma.r, chroma.r, 1.0)`.
+    LoadRgb84442p,
+}
+
+/// The modules of a two-plane YCbCr helper draw, for a device of `profile`.
+pub fn own_ycbcr_draw(draw: YCbCrDraw, profile: &DeviceProfile) -> Result<OwnDrawModules, Error> {
+    Ok(OwnDrawModules {
+        vertex: verified(triangle()?, profile)?,
+        fragment: verified(ycbcr_fragment(draw)?, profile)?,
+    })
+}
+
+/// The fragment stage for [`YCbCrDraw`]: fetches at `ivec2(FragCoord.xy)` and maps between RGB
+/// and `RGB8_444_2P`'s two planes (`Y = G`, `Cb = B`, `Cr = R`).
+pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
+    let mut mb = ModuleBuilder::new();
+    let t = types(&mut mb)?;
+    let vec4 = mb.ty(Type::Vector {
+        elem: t.f32_,
+        len: 4,
+    })?;
+    let ivec2 = mb.ty(Type::Vector {
+        elem: t.i32_,
+        len: 2,
+    })?;
+    let void = mb.ty(Type::Void)?;
+    let image = mb.ty(Type::Image(ImageType {
+        sampled_type: t.f32_,
+        dim: Dim::D2,
+        depth: false,
+        arrayed: false,
+        multisampled: false,
+        usage: ImageUsage::Sampled,
+        format: crate::spv::ImageFormat::Unknown,
+    }))?;
+    let images = mb.ty(Type::RuntimeArray {
+        elem: image,
+        stride: None,
+    })?;
+    let img_class = ImageHandleClass {
+        dim: ImageDim::D2,
+        arrayed: false,
+        multisampled: false,
+        sampled_type: SampledType::Float,
+        depth_compare: false,
+        access: ImageAccess::Sampled,
+        format: StorageFormatClass::NotStorage,
+    };
+    let heap = mb.resource(
+        ResourceSlot {
+            stage: Stage::Fragment,
+            kind: ResourceKind::Heap(HandleClass::Image(img_class)),
+            index: 0,
+        },
+        StorageClass::UniformConstant,
+        images,
+    )?;
+    let planes_heap = match draw {
+        YCbCrDraw::LoadRgb84442p => Some(mb.resource(
+            ResourceSlot {
+                stage: Stage::Fragment,
+                kind: ResourceKind::Heap(HandleClass::SecondPlane(img_class)),
+                index: 0,
+            },
+            StorageClass::UniformConstant,
+            images,
+        )?),
+        YCbCrDraw::StoreRgb84442p => None,
+    };
+    let field = mb.push_member(PushField::ArgumentTableAddress, t.u64_, 0)?;
+    let push = mb.push_global()?;
+    let frag_coord = mb.builtin(crate::spv::BuiltIn::FragCoord, IoDir::Input, vec4)?;
+    let out0 = mb.fixed_io(0, IoDir::Output, vec4, false)?;
+    let out1 = match draw {
+        YCbCrDraw::StoreRgb84442p => Some(mb.fixed_io(1, IoDir::Output, vec4, false)?),
+        YCbCrDraw::LoadRgb84442p => None,
+    };
+    let mut fb = mb.function(void)?;
+    let push = fb.module().global_value(push)?;
+    let block = block_address(&mut fb, push, field.index)?;
+    let coord = fb.module().global_value(frag_coord)?;
+    let coord = fb.load(coord, MemAccess::default())?;
+    let fx = fb.composite_extract(coord, &[0])?;
+    let fy = fb.composite_extract(coord, &[1])?;
+    let ix = fb.convert(ConvOp::ConvertFToS, fx, t.i32_)?;
+    let iy = fb.convert(ConvOp::ConvertFToS, fy, t.i32_)?;
+    let xy = fb.composite_construct(ivec2, &[ix, iy])?;
+    let zero_u = k32(&mut fb, 0)?;
+    let zero_i = fb.convert(ConvOp::Bitcast, zero_u, t.i32_)?;
+    let ops = ImageOperands {
+        lod: Some(zero_i),
+        ..ImageOperands::default()
+    };
+    let heap = fb.module().global_value(heap)?;
+    let zero_f = f32_value(&mut fb, t.f32_, 0.0)?;
+    let one_f = f32_value(&mut fb, t.f32_, 1.0)?;
+    let idx = word(&mut fb, &t, block, 0)?;
+    let elem0 = fb.access_chain(heap, &[idx])?;
+    let img0 = fb.load(elem0, MemAccess::default())?;
+    let texel0 = fb.fetch(img0, xy, &ops)?;
+    let out0 = fb.module().global_value(out0)?;
+    match draw {
+        YCbCrDraw::StoreRgb84442p => {
+            let mut clamp = |ch: u32| -> BResult<Value> {
+                let v = fb.composite_extract(texel0, &[ch])?;
+                let v = fb.glsl(GlslOp::NMax, &[v, zero_f])?;
+                fb.glsl(GlslOp::NMin, &[v, one_f])
+            };
+            let r = clamp(0)?;
+            let g = clamp(1)?;
+            let b = clamp(2)?;
+            let luma = fb.composite_construct(vec4, &[g, zero_f, zero_f, one_f])?;
+            let chroma = fb.composite_construct(vec4, &[b, r, zero_f, one_f])?;
+            fb.store(out0, luma, MemAccess::default())?;
+            let out1 = fb.module().global_value(out1.expect("store has out1"))?;
+            fb.store(out1, chroma, MemAccess::default())?;
+        }
+        YCbCrDraw::LoadRgb84442p => {
+            let planes_heap = fb
+                .module()
+                .global_value(planes_heap.expect("load has second plane heap"))?;
+            let elem1 = fb.access_chain(planes_heap, &[idx])?;
+            let img1 = fb.load(elem1, MemAccess::default())?;
+            let chroma = fb.fetch(img1, xy, &ops)?;
+            let g = fb.composite_extract(texel0, &[0])?;
+            let b = fb.composite_extract(chroma, &[0])?;
+            let r = fb.composite_extract(chroma, &[1])?;
+            let rgba = fb.composite_construct(vec4, &[r, g, b, one_f])?;
+            fb.store(out0, rgba, MemAccess::default())?;
+        }
+    }
+    fb.ret(None)?;
+    let f = fb.finish()?;
+    mb.entry(ExecModel::Fragment, f, Vec::new())?;
+    mb.finalize()
+}
+
 /// The modules of the copy in that writes as `write` says, for a device of `profile`.
 ///
 /// Err: what the verifier finds the profile lacks: `sampleRateShading`, the 8- or 16-bit storage
@@ -147,10 +293,14 @@ pub(super) fn verified(module: TypedModule, profile: &DeviceProfile) -> Result<V
     let mut meter = Meter::new(&Budget::default());
     crate::spirv::verify::verify(&module, profile, &mut meter)?;
     let relocatable = crate::spirv::serialize::serialize(module)?;
-    let heap = |slot: &ResourceSlot| matches!(slot.kind, ResourceKind::Heap(HandleClass::Image(_)));
+    let set = |slot: &ResourceSlot| match slot.kind {
+        ResourceKind::Heap(HandleClass::Image(_)) => Some(1),
+        ResourceKind::Heap(HandleClass::SecondPlane(_)) => Some(crate::pipeline::SECOND_PLANE_SET),
+        _ => None,
+    };
     let link = |symbol: &Symbol| match symbol {
-        Symbol::DescriptorSet(slot) if heap(slot) => Some(1),
-        Symbol::Binding(slot) if heap(slot) => Some(0),
+        Symbol::DescriptorSet(slot) => set(slot),
+        Symbol::Binding(slot) if set(slot).is_some() => Some(0),
         _ => None,
     };
     Ok(crate::spirv::serialize::relocate(&relocatable, &link)?)
@@ -373,7 +523,7 @@ pub(super) fn samples_to_bytes(aspect: SampleAspect, arrayed: bool) -> BResult<T
 
 /// The vertex stage: `VertexIndex` 0, 1 and 2 at (-1, -1), (3, -1) and (-1, 3), a triangle over
 /// the whole viewport.
-fn triangle() -> BResult<TypedModule> {
+pub(super) fn triangle() -> BResult<TypedModule> {
     let mut mb = ModuleBuilder::new();
     let t = types(&mut mb)?;
     let vec4 = mb.ty(Type::Vector {

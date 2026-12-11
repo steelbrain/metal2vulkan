@@ -316,6 +316,9 @@ struct Planes {
     /// sampled view: an alpha plane's, read with its byte in every lane (the mapping
     /// `metal::format::second_plane` names). It goes before the plane's image.
     element: Option<vk::ImageView>,
+    /// Lazily allocated `RGBA32Float` backing image for rendering into `RGB8_444_2P`; its sampled
+    /// view is placed in the luma texture's second set-1 element (`luma_index + TEXTURES`).
+    render_target: Mutex<Option<Texture>>,
 }
 
 impl Drop for Planes {
@@ -1477,7 +1480,13 @@ impl Drop for TextureInner {
         }
         match (self.index, &self.body) {
             (Some(at), Body::Image(image)) => {
-                let second = image.attachment_reads;
+                let has_ycbcr_rt = self.planes.as_mut().is_some_and(|p| {
+                    p.render_target
+                        .get_mut()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .is_some()
+                });
+                let second = image.attachment_reads || has_ycbcr_rt;
                 core.pool.release(core, Free::TextureIndex(at, second));
             }
             (Some(at), Body::Texels(_)) => core.pool.release(core, Free::TexelIndex(at)),
@@ -5999,6 +6008,59 @@ impl Texture {
         self.view(pixel_format, texture_type, levels, slices, swizzle, index)
     }
 
+    /// Lazily allocates and returns `(rgba32f_rt, chroma, rt_set1_index)` for an `RGB8_444_2P`
+    /// texture with `RenderTarget` usage; `Ok(None)` for any other format. Places `rt`'s sampled
+    /// view in the luma texture's second set-1 element (`luma_index + TEXTURES`), requiring no
+    /// extra consumer texture index.
+    pub(crate) fn ycbcr_render_target(
+        &self,
+        device: &Device,
+    ) -> Result<Option<(Texture, Texture, u32)>, Error> {
+        let d = &self.inner.descriptor;
+        if d.pixel_format != PixelFormat::RGB84442P {
+            return Ok(None);
+        }
+        if !d.usage.contains(TextureUsage::RENDER_TARGET) {
+            return Err(Error::Refused(Refusal::AttachmentUsage {
+                pixel_format: d.pixel_format,
+            }));
+        }
+        let (Some(planes), Some(luma_at)) = (&self.inner.planes, self.inner.index) else {
+            return Ok(None);
+        };
+        let core = &self.inner.core;
+        if !core.arrays.owns_texture(luma_at) {
+            return Err(Error::Refused(Refusal::TextureIndex {
+                index: Some(luma_at.0),
+            }));
+        }
+        let rt_index = luma_at.0 + crate::floor::TEXTURES;
+        let mut guard = lock(&planes.render_target);
+        if let Some(rt) = guard.as_ref() {
+            return Ok(Some((rt.clone(), planes.plane.clone(), rt_index)));
+        }
+        let mut rt_desc = TextureDescriptor::new(
+            TextureType::Type2D,
+            PixelFormat::RGBA32Float,
+            d.width,
+            d.height,
+        );
+        rt_desc.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+        rt_desc.storage_mode = StorageMode::Private;
+        let rt = device.new_texture_for_views(&rt_desc)?;
+        let rt_view = rt
+            .inner
+            .imaged()
+            .sampled
+            .expect("SHADER_READ RGBA32Float backing target has sampled view");
+        // SAFETY: set 1 holds `SAMPLED_ELEMENTS = 2 * TEXTURES`; `luma_at` is owned above; `rt` is
+        // kept in `planes.render_target` until `self` drops and vacates `luma_at` with
+        // `second = true`; `rt` is in `SHADER_READ_ONLY_OPTIMAL` whenever `StoreRgb84442p` reads it.
+        unsafe { core.arrays.place_shadow(&core.device, luma_at, rt_view) };
+        *guard = Some(rt.clone());
+        Ok(Some((rt, planes.plane.clone(), rt_index)))
+    }
+
     /// The view [`Texture::new_texture_view_with_swizzle`] makes, of `swizzle` where the call
     /// states one, else reading as this texture does ([`Texture::new_texture_view`]).
     fn view(
@@ -8454,12 +8516,12 @@ impl Buffer {
     ///
     /// Err: [`Gap::TextureFormat`] for a format not held as its planes; [`Gap::YCbCrPlanes`] on a
     /// device whose limits hold no second-plane array (`DeviceProfile::second_planes`), and for
-    /// `RenderTarget` or `ShaderWrite` usage or a swizzle other than each channel's own, which the
-    /// planes do not hold; [`Gap::TextureOverBuffer`] for a texture other than 2D of one level,
-    /// sample and slice, and for `RGB10A8_2P_XR10` with `ShaderWrite` usage (Metal's unknown usage
-    /// included); for `RGB10A8_2P_XR10`, what [`Device::new_texture`] answers of a texture of the
-    /// format ([`Gap::TwoPlaneUse`] among them); and what [`Buffer::new_texture`] answers of
-    /// either plane's texture.
+    /// `RenderTarget` (other than `RGB8_444_2P`) or `ShaderWrite` usage or a swizzle other than
+    /// each channel's own, which the planes do not hold; [`Gap::TextureOverBuffer`] for a texture
+    /// other than 2D of one level, sample and slice, and for `RGB10A8_2P_XR10` with `ShaderWrite`
+    /// usage (Metal's unknown usage included); for `RGB10A8_2P_XR10`, what [`Device::new_texture`]
+    /// answers of a texture of the format ([`Gap::TwoPlaneUse`] among them); and what
+    /// [`Buffer::new_texture`] answers of either plane's texture.
     pub fn new_ycbcr_texture(
         &self,
         descriptor: &TextureDescriptor,
@@ -8492,7 +8554,8 @@ impl Buffer {
         if !device.core().translator.profile().second_planes() {
             return planes_gap(YCbCrPlanesGap::SecondPlaneArray);
         }
-        if d.usage.contains(TextureUsage::RENDER_TARGET) {
+        let renders_444 = pf == PixelFormat::RGB84442P;
+        if !renders_444 && d.usage.contains(TextureUsage::RENDER_TARGET) {
             return planes_gap(YCbCrPlanesGap::RenderTarget);
         }
         if d.usage.contains(TextureUsage::SHADER_WRITE) {
@@ -8511,18 +8574,22 @@ impl Buffer {
             }));
         }
         let word = TextureWord::of_ycbcr(pf, d.swizzle, range, matrix).ok_or_else(gap)?;
-        let read = TextureUsage::SHADER_READ;
+        let keep_rt = renders_444 && d.usage.contains(TextureUsage::RENDER_TARGET);
+        let plane_usage = match keep_rt {
+            true => TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET,
+            false => TextureUsage::SHADER_READ,
+        };
         let chroma = TextureDescriptor {
             pixel_format: chroma,
             width: d.width.div_ceil(1 + u32::from(halved[0])),
             height: d.height.div_ceil(1 + u32::from(halved[1])),
-            usage: read,
+            usage: plane_usage,
             ..d
         };
         let chroma = self.texture_over(&chroma, Reach::Views, planes[1], Unplaced::Copy, None)?;
         let luma = TextureDescriptor {
             pixel_format: luma,
-            usage: read,
+            usage: plane_usage,
             ..d
         };
         let answered = Answered {
@@ -8531,6 +8598,7 @@ impl Buffer {
             planes: Box::new(Planes {
                 plane: chroma,
                 element: None,
+                render_target: Mutex::new(None),
             }),
         };
         let (offset, bytes_per_row) = planes[0];
@@ -8606,6 +8674,7 @@ impl Buffer {
             planes: Box::new(Planes {
                 plane: alpha,
                 element,
+                render_target: Mutex::new(None),
             }),
         };
         let (offset, bytes_per_row) = planes[0];

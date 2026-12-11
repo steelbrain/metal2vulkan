@@ -331,10 +331,12 @@ surface! {
         struct ExecutionCounts E;
         enum OwnKernel N;
         fn own_draw;
+        fn own_ycbcr_draw;
         struct OwnDrawModules N;
         enum SampleAspect E;
         struct SampleBytes E;
         enum SampleWrite E;
+        enum YCbCrDraw E;
         struct ComputePipeline N;
         struct ComputePipelineMetalInfo N;
         struct CompileReport N;

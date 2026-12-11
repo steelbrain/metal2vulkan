@@ -1516,7 +1516,7 @@ pub enum Gap {
     /// Metal's texels.
     ///
     /// Basis: ours (the runtime builds the texture's reads and samples through its slots and
-    /// handles, and nothing else of it).
+    /// handles, and `RGB8_444_2P` render targets, and nothing else of it).
     YCbCrPlanes {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
@@ -2576,7 +2576,8 @@ pub enum YCbCrPlanesGap {
     /// whose element is the chroma plane a function reads: a device can meet the runtime's floor
     /// and not hold it.
     SecondPlaneArray,
-    /// `RenderTarget` usage: a render pass's store into the planes is not built.
+    /// `RenderTarget` usage on a two-plane YCbCr format other than `RGB8_444_2P`: a render pass's
+    /// store into those planes is not built.
     RenderTarget,
     /// `ShaderWrite` usage: a function's write of a texel into the planes is not built.
     ShaderWrite,

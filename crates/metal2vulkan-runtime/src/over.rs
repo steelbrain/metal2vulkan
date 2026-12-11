@@ -122,7 +122,7 @@ pub(crate) enum Reached<'a> {
     /// `DontCare` over its level, the one level and slice of a texture over a buffer): as
     /// `Texture`, but that one in an image of its own takes no copy in, its image's bytes
     /// overwritten, and its first use in a segment leans on no leading copy. Its second plane, if
-    /// it has one, is a `Texture`'s.
+    /// it has one, is `Whole` as well.
     Whole(&'a Arc<TextureInner>),
     /// A buffer, by the bytes of memory it lies in
     /// ([`BufferObject::span`](crate::buffer::BufferObject::span)).
@@ -237,8 +237,9 @@ impl Overs {
     /// its, every one where `unbound` (the command reaches memory through an address outside its
     /// resources). While no image is ahead of its buffer ([`ahead`](Self::ahead)), a buffer
     /// reached owes nothing. A texture over a surface's two planes reaches its second plane as
-    /// well: a two-plane YCbCr texture's chroma plane, which commands only read, or an alpha
-    /// plane, which a pass writes as an attachment of its own and so reaches itself.
+    /// well: a two-plane YCbCr texture's chroma plane (read by shaders or written by an
+    /// `RGB8_444_2P` pass's store), or an alpha plane, which a pass writes as an attachment of its
+    /// own and so reaches itself.
     pub(crate) fn before<'a>(
         &mut self,
         reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
@@ -249,7 +250,7 @@ impl Overs {
             let spans = match reached {
                 Reached::Texture(texture) | Reached::Whole(texture) => {
                     let whole = matches!(reached, Reached::Whole(_));
-                    [(Some(texture), whole), (texture.plane_texture(), false)].map(
+                    [(Some(texture), whole), (texture.plane_texture(), whole)].map(
                         |(plane, whole)| {
                             let plane = plane?;
                             match self.uses(plane, whole, &mut copies) {

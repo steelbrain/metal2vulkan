@@ -183,10 +183,10 @@ pub enum FormatEmulation {
     /// ([`ycbcr_renders`]): `R32G32B32A32_SFLOAT` of the values the pass leaves in each texel (the
     /// fragment function's output, the clear color through `float`, or the texel the pass loads),
     /// under any write mask (a masked channel keeps the texel's value, as Metal's tile keeps it).
-    /// The pass's store of those values into the surface's planes is not implemented:
-    /// `metal2vulkan-runtime` refuses such a texture (`Gap::TextureFormat`), so the pipeline is
-    /// made and no pass renders into one. Admitted for a color attachment and its blend (where the
-    /// device blends `R32G32B32A32_SFLOAT`).
+    /// `metal2vulkan-runtime` renders `RGB8_444_2P` through a lazy private `R32G32B32A32_SFLOAT`
+    /// backing target and stores back into its `R8_UNORM` and `RG8_UNORM` planes at pass end;
+    /// other YCbCr formats remain unstored (`Gap::YCbCrPlanes`). Admitted for a color attachment
+    /// and its blend (where the device blends `R32G32B32A32_SFLOAT`).
     YCbCrRendered,
     /// A pipeline's color attachment of a packed 10-bit two-plane YCbCr format whose pass is
     /// refused ([`ycbcr_pass_refused`]): `R32G32B32A32_SFLOAT`, which no pass renders into.

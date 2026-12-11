@@ -1199,10 +1199,51 @@ fn begin(
     core: &Arc<Core>,
     descriptor: &RenderPassDescriptor,
 ) -> Result<(Pass, vk::CommandBuffer, Option<Lent<Buffer>>), Error> {
-    let mut pass = Pass::check(core, descriptor)?;
+    let mut pass = Pass::check(&building.device, descriptor)?;
+    let ycbcr_load_pipe = match pass
+        .colors
+        .iter()
+        .flatten()
+        .any(|t| t.ycbcr.as_ref().is_some_and(|y| y.load))
+    {
+        true => Some(
+            core.own
+                .ycbcr_draw(core, metal2vulkan::pipeline::YCbCrDraw::LoadRgb84442p)?,
+        ),
+        false => None,
+    };
+    let ycbcr_store_pipe = match pass
+        .colors
+        .iter()
+        .flatten()
+        .any(|t| t.ycbcr.as_ref().is_some_and(|y| y.store))
+    {
+        true => Some(
+            core.own
+                .ycbcr_draw(core, metal2vulkan::pipeline::YCbCrDraw::StoreRgb84442p)?,
+        ),
+        false => None,
+    };
     // Without the loop, the pass renders through render pass objects (`crate::render_pass`).
     if !core.feedback_loop {
         pass.objects = Some(crate::render_pass::begun(core, &pass)?);
+    }
+    // Pre-allocate all YCbCr helper parameter blocks before any state marks or layout moves so a
+    // ring allocation failure leaves the command buffer untouched.
+    for t in pass.colors.iter_mut().flatten() {
+        let luma_idx = t.texture.gpu_resource_id().index;
+        let Some(y) = &mut t.ycbcr else { continue };
+        if y.load {
+            let placed = building.write_ring_placed(&luma_idx.to_le_bytes())?;
+            y.load_push = placed.address.to_le_bytes();
+        }
+        if let Some(store_pipe) = ycbcr_store_pipe {
+            if y.store {
+                let placed = building.write_ring_placed(&y.rt_index.to_le_bytes())?;
+                y.store_push = placed.address.to_le_bytes();
+                y.store_pipe = store_pipe;
+            }
+        }
     }
     // The attachments, and where the pass resolves the resolve textures, which the pass writes:
     // a pass that resolves nothing walks no resolve.
@@ -1212,16 +1253,48 @@ fn begin(
             .into_iter()
             .flatten()
     };
-    let overs = || {
+    let ycbcr_chromas = || {
+        pass.colors
+            .iter()
+            .flatten()
+            .filter_map(|t| t.ycbcr.as_deref().map(|y| &y.chroma))
+    };
+    let overs_before = || {
+        let chroma_reached = pass.colors.iter().flatten().filter_map(|t| {
+            let y = t.ycbcr.as_deref()?;
+            let obj = TextureObject::object(&y.chroma);
+            Some(match t.writes_whole(pass.reach) {
+                true => Reached::Whole(obj),
+                false => Reached::Texture(obj),
+            })
+        });
         (pass.targets().map(|t| reached(t, pass.reach)))
             .chain(resolves().map(|r| Reached::Texture(TextureObject::object(&r.texture))))
+            .chain(chroma_reached)
             .map(|reached| (reached, Access::ReadWrite))
+    };
+    // Direct attachments (non-YCbCr) and resolves are written by the pass itself; YCbCr planes are
+    // written by `StoreRgb84442p` in `end()` and marked for copy-back there so an in-pass
+    // `reads_unbound` draw cannot clear their owed writeback early.
+    let overs_after_direct = || {
+        (pass
+            .targets()
+            .filter(|t| t.ycbcr.is_none())
+            .map(|t| reached(t, pass.reach)))
+        .chain(resolves().map(|r| Reached::Texture(TextureObject::object(&r.texture))))
+        .map(|reached| (reached, Access::ReadWrite))
     };
     // Each attachment's texture, and its view, which the texture evicts only once no command
     // buffer keeps it. A stencil target that `targets` skips shares the depth target's view.
     for t in pass.targets() {
         building.keep_texture(&t.texture);
         building.hold_attachment_view(&t.attachment);
+        if let Some(y) = &t.ycbcr {
+            building.keep_texture(&y.rt);
+            building.keep_texture(&y.chroma);
+            building.hold_attachment_view(&y.luma_att);
+            building.hold_attachment_view(&y.chroma_att);
+        }
     }
     if pass.resolving {
         for r in pass.resolves() {
@@ -1253,31 +1326,51 @@ fn begin(
     // Of the copies in the begin records, those into an image its load writes whole, counted
     // (`Metrics::over_copies_before_clears`): none, `Reached::Whole` taking none.
     let whole = |image: vk::Image| {
-        (pass.targets()).any(|t| t.attachment.image == image && t.writes_whole(pass.reach))
+        (pass.targets()).any(|t| {
+            t.writes_whole(pass.reach)
+                && (t.attachment.image == image
+                    || t.ycbcr
+                        .as_deref()
+                        .is_some_and(|y| y.luma_att.image == image || y.chroma_att.image == image))
+        })
     };
-    building.overs_before_pass(overs(), whole)?;
+    building.overs_before_pass(overs_before(), whole)?;
     let opens = building.opens_command_buffer();
     let command = building.ordered_command()?;
+    // Bind set 2 before state marks and layout moves so nothing after this point can fail.
+    if ycbcr_load_pipe.is_some() {
+        // SAFETY: `command` is the current segment's, recording.
+        unsafe { building.bind_planes(core, command, vk::PipelineBindPoint::GRAPHICS) }?;
+    }
     // The attachments and resolve textures the pass writes, marked after `ordered_command`, which
     // may have split the recording at a signal: the marks are the pass's own segment's
-    // (`crate::over::ManagedOvers`).
-    for texture in (pass.targets().map(|t| &t.texture)).chain(resolves().map(|r| &r.texture)) {
+    // (`crate::over::ManagedOvers`). YCbCr planes are marked in `end()` after `StoreRgb84442p`.
+    for texture in (pass
+        .targets()
+        .filter(|t| t.ycbcr.is_none())
+        .map(|t| &t.texture))
+    .chain(resolves().map(|r| &r.texture))
+    {
         building.wrote_texture_managed(texture);
     }
     // Marked after `ordered_command`, as a blit's copy marks it: the host reads a texture over a
     // Shared buffer's bytes in the buffer.
     let host_reads = pass.targets().any(|t| t.texture.host_reads())
-        || (pass.resolving && pass.resolves().any(|r| r.texture.host_reads()));
+        || (pass.resolving && pass.resolves().any(|r| r.texture.host_reads()))
+        || ycbcr_chromas().any(|c| c.host_reads());
     if host_reads {
         building.wrote_host();
     }
     // Every attachment over a Shared buffer is the pass's to write (`crate::coherence`).
     if let Some(held) = building.coherence() {
-        for texture in (pass.targets().map(|t| &t.texture)).chain(resolves().map(|r| &r.texture)) {
+        for texture in (pass.targets().map(|t| &t.texture))
+            .chain(resolves().map(|r| &r.texture))
+            .chain(ycbcr_chromas())
+        {
             held.wrote(texture.shared_range(held.atom));
         }
     }
-    building.overs_after(overs(), false);
+    building.overs_after(overs_after_direct(), false);
     building.count(Metric::Passes);
     let earlier = [memory_barrier(Reach::Commands)];
     let mut away: Vec<vk::ImageMemoryBarrier2> = (pass.targets())
@@ -1352,7 +1445,104 @@ fn begin(
         }
         building.count(Metric::OtherBarriers);
     }
+    if let Some(pipeline) = ycbcr_load_pipe {
+        let sync = [vk::MemoryBarrier2::default()
+            .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+            .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
+            .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+            .dst_access_mask(
+                vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+            )];
+        for t in pass.colors.iter().flatten() {
+            let Some(y) = &t.ycbcr else { continue };
+            if !y.load {
+                continue;
+            }
+            let atts = [vk::RenderingAttachmentInfo::default()
+                .image_view(t.attachment.view)
+                .image_layout(t.layout)
+                .load_op(vk::AttachmentLoadOp::DONT_CARE)
+                .store_op(vk::AttachmentStoreOp::STORE)];
+            // SAFETY: outside any render pass; luma & chroma are at home and rt is in
+            // ATTACHMENT_OPTIMAL after `away`; set 2 was bound above.
+            unsafe {
+                record_ycbcr_draw(
+                    core,
+                    building,
+                    command,
+                    pipeline,
+                    &y.load_push,
+                    &atts,
+                    t.attachment.extent,
+                );
+                device.cmd_pipeline_barrier2(
+                    command,
+                    &vk::DependencyInfo::default().memory_barriers(&sync),
+                );
+            }
+            building.count(Metric::OtherBarriers);
+        }
+    }
     Ok((pass, command, visibility))
+}
+
+/// Records one fullscreen helper draw (`LoadRgb84442p` or `StoreRgb84442p`) over `extent`.
+///
+/// # Safety
+///
+/// `command` is recording outside any render pass; `attachments` are in their declared layouts,
+/// the textures referenced by `push` are at home, and set 2 is bound if `pipeline` reads it.
+unsafe fn record_ycbcr_draw(
+    core: &Core,
+    building: &mut Building,
+    command: vk::CommandBuffer,
+    pipeline: vk::Pipeline,
+    push: &[u8; 8],
+    attachments: &[vk::RenderingAttachmentInfo<'_>],
+    [width, height]: [u32; 2],
+) {
+    let device = &core.device;
+    let area = vk::Rect2D {
+        offset: vk::Offset2D { x: 0, y: 0 },
+        extent: vk::Extent2D { width, height },
+    };
+    let viewport = vk::Viewport {
+        x: 0.0,
+        y: 0.0,
+        width: width as f32,
+        height: height as f32,
+        min_depth: 0.0,
+        max_depth: 1.0,
+    };
+    let info = vk::RenderingInfo::default()
+        .render_area(area)
+        .layer_count(1)
+        .color_attachments(attachments);
+    let (bind, first) = building.bind_graphics(pipeline, false);
+    // SAFETY: caller's contract.
+    unsafe {
+        device.cmd_begin_rendering(command, &info);
+        if first {
+            device.cmd_bind_descriptor_sets(
+                command,
+                vk::PipelineBindPoint::GRAPHICS,
+                core.layout,
+                1,
+                &[core.arrays.set()],
+                &[],
+            );
+        }
+        if bind {
+            device.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
+        }
+        device.cmd_set_viewport(command, 0, &[viewport]);
+        device.cmd_set_scissor(command, 0, &[area]);
+        if building.push_needed(push) {
+            device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, push);
+        }
+        device.cmd_draw(command, 3, 1, 0, 0);
+        device.cmd_end_rendering(command);
+    }
 }
 
 impl RenderCommandEncoder {
@@ -2867,8 +3057,13 @@ impl RenderCommandEncoder {
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let resolves = || (pass.resolving.then(|| pass.resolves()).into_iter()).flatten();
-        let textures =
-            || (pass.targets().map(|t| &t.texture)).chain(resolves().map(|r| &r.texture));
+        let textures = || {
+            (pass
+                .targets()
+                .filter(|t| t.ycbcr.is_none())
+                .map(|t| &t.texture))
+            .chain(resolves().map(|r| &r.texture))
+        };
         let reached = textures().map(|texture| {
             (
                 Reached::Texture(TextureObject::object(texture)),
@@ -4844,12 +5039,18 @@ impl RenderCommandEncoder {
             // read of another of the surface's planes (which share one hazard id) does not reach
             // what the stand-in renders.
             let image = (!texture.texels()).then(|| texture.image());
-            if (shared().filter_map(|t| t.stand_in.as_ref())).any(|s| Some(s.plane) == image) {
+            if (shared().filter_map(|t| t.stand_in.as_ref())).any(|s| Some(s.plane) == image)
+                || shared().any(|t| {
+                    t.ycbcr.as_deref().is_some_and(|y| {
+                        Some(y.luma_att.image) == image || Some(y.chroma_att.image) == image
+                    })
+                })
+            {
                 return Err(Error::Unsupported(Gap::Draw {
                     kind: DrawKind::AttachmentRead,
                 }));
             }
-            let mut rendered = shared().filter(|t| t.stand_in.is_none());
+            let mut rendered = shared().filter(|t| t.stand_in.is_none() && t.ycbcr.is_none());
             let Some(target) = rendered.next() else {
                 continue;
             };
@@ -4963,6 +5164,7 @@ impl RenderCommandEncoder {
             };
             let readable = shaped
                 && target.stand_in.is_none()
+                && target.ycbcr.is_none()
                 && texture.attachment_reads()
                 && texture.base() == [a.level, a.layer]
                 && texture.second_resource_id().index != 0
@@ -5673,6 +5875,115 @@ impl RenderCommandEncoder {
             };
             (core.counters).plane_copied(false, s.bytes(self.pass.reach));
             building.owe_pass();
+        }
+        if self.begun {
+            let sub = vk::ImageSubresourceRange {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                base_mip_level: 0,
+                level_count: 1,
+                base_array_layer: 0,
+                layer_count: 1,
+            };
+            let plane_layout = |home: vk::ImageLayout| match home {
+                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL => vk::ImageLayout::ATTACHMENT_OPTIMAL,
+                home => home,
+            };
+            for t in self.pass.colors.iter().flatten() {
+                let Some(y) = &t.ycbcr else { continue };
+                if !y.store {
+                    continue;
+                }
+                let partial = self.pass.reach != y.luma_att.extent;
+                let load_op = match partial {
+                    true => vk::AttachmentLoadOp::LOAD,
+                    false => vk::AttachmentLoadOp::DONT_CARE,
+                };
+                let luma_layout = plane_layout(y.luma_att.home);
+                let chroma_layout = plane_layout(y.chroma_att.home);
+                let mut to_att = Vec::with_capacity(2);
+                let mut to_home = Vec::with_capacity(2);
+                if luma_layout != y.luma_att.home {
+                    to_att.push(layout_barrier(
+                        y.luma_att.image,
+                        sub,
+                        y.luma_att.home,
+                        luma_layout,
+                    ));
+                    to_home.push(layout_barrier(
+                        y.luma_att.image,
+                        sub,
+                        luma_layout,
+                        y.luma_att.home,
+                    ));
+                }
+                if chroma_layout != y.chroma_att.home {
+                    to_att.push(layout_barrier(
+                        y.chroma_att.image,
+                        sub,
+                        y.chroma_att.home,
+                        chroma_layout,
+                    ));
+                    to_home.push(layout_barrier(
+                        y.chroma_att.image,
+                        sub,
+                        chroma_layout,
+                        y.chroma_att.home,
+                    ));
+                }
+                let atts = [
+                    vk::RenderingAttachmentInfo::default()
+                        .image_view(y.luma_att.view)
+                        .image_layout(luma_layout)
+                        .load_op(load_op)
+                        .store_op(vk::AttachmentStoreOp::STORE),
+                    vk::RenderingAttachmentInfo::default()
+                        .image_view(y.chroma_att.view)
+                        .image_layout(chroma_layout)
+                        .load_op(load_op)
+                        .store_op(vk::AttachmentStoreOp::STORE),
+                ];
+                // SAFETY: outside any render pass; `y.rt` is at home (`SHADER_READ_ONLY_OPTIMAL`)
+                // after `back`, and both planes are kept by `building` until retirement.
+                unsafe {
+                    if !to_att.is_empty() {
+                        device.cmd_pipeline_barrier2(
+                            self.command,
+                            &vk::DependencyInfo::default().image_memory_barriers(&to_att),
+                        );
+                        building.count(Metric::OtherBarriers);
+                    }
+                    record_ycbcr_draw(
+                        core,
+                        &mut building,
+                        self.command,
+                        y.store_pipe,
+                        &y.store_push,
+                        &atts,
+                        self.pass.reach,
+                    );
+                    if !to_home.is_empty() {
+                        device.cmd_pipeline_barrier2(
+                            self.command,
+                            &vk::DependencyInfo::default().image_memory_barriers(&to_home),
+                        );
+                        building.count(Metric::OtherBarriers);
+                    }
+                }
+                building.overs_after(
+                    [&t.texture, &y.chroma].map(|tex| {
+                        let obj = TextureObject::object(tex);
+                        let reached = match partial {
+                            true => Reached::Texture(obj),
+                            false => Reached::Whole(obj),
+                        };
+                        (reached, Access::ReadWrite)
+                    }),
+                    false,
+                );
+                building.wrote_texture_managed(&t.texture);
+                building.wrote_texture_managed(&y.chroma);
+                building.owe_pass();
+            }
         }
         self.command_buffer.close_encoder(building);
     }
