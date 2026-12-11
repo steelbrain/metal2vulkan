@@ -17,6 +17,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::labels::Label;
     use crate::{CommandBuffer, CommandBufferStatus, MemoryClass};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
@@ -27,14 +28,14 @@ mod on_device {
 
     #[test]
     fn moltenvk_event_semaphores_never_stall() {
-        each_device("moltenvk_semaphores", |name, _, device| {
+        each_device(Label::MoltenvkSemaphores, |name, _, device| {
             frames(name, &device, false)
         });
     }
 
     #[test]
     fn moltenvk_event_semaphores_never_stall_while_values_are_read() {
-        each_device("moltenvk_semaphores_read", |name, _, device| {
+        each_device(Label::MoltenvkSemaphoresRead, |name, _, device| {
             frames(name, &device, true)
         });
     }

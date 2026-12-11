@@ -356,7 +356,7 @@ mod on_device {
         let Some(constant) = products() else {
             return;
         };
-        each_device("kernel_map_idle", |name, _, device| {
+        each_device(Label::KernelMapIdle, |name, _, device| {
             let counters = device.counters();
             let gauges = || {
                 let gauges = counters.gauges();
