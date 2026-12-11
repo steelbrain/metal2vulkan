@@ -137,6 +137,27 @@ cases=(
     # round's zeros (engine/round_signed_zeros): +0 for every operand that rounds to a zero, -0
     # and the negatives above -0.5 included, in float and half, scalar and four wide.
     a5cb5181314dcb6089363aee7e3533f1487a7a92973c307cc3c415f9b9ccb72a
+    # An optional argument buffer (engine/gab_gated_argument_buffer) that a bool function constant
+    # removes, in its unsupplied-constant form: the constant is not supplied and the run-time mode
+    # is 0, so the removed argument is translated but never read. A read of a removed argument,
+    # which Metal does not define, is not here.
+    dfa6b3ec472f59e73f0d4b7cf3f979a63d8b12d926f2f08adc6ec859ca11f967
+    # A constant buffer declared void * read as a struct of a texture, a sampler and a texture left
+    # nil (engine/ubh_untyped_buffer_handles): the texture sampled through the sampler member, read
+    # and queried, and both textures asked whether they are null.
+    3aa6517110528ade52850a7b2b8662621dcd93701e544b7bb6c34d469652a00e
+    # A texture handle that an out-of-line helper returns in a nested struct, packed with the
+    # buffer's own pointer and a scaled float, from a constant buffer declared void *
+    # (engine/ubh_returned_pack) and from a typed argument buffer (engine/ubh_typed_returned_pack):
+    # the packed texture sampled through the sampler read through the packed pointer, read and
+    # queried.
+    e37bad6d453f066d3f7f0e9365e8185a7bdb05e407957c69c9afa7e29b15f604
+    d945fdfb5120f750098e8bba5348d0f8db6329ebd9f98de2823dc56e36ccb6cb
+    # A struct of a texture and a scale chosen between two at run time
+    # (engine/selected_texture_packs): between an argument buffer's two members, and between the
+    # results of two out-of-line helpers; each thread reads the chosen texture and scales it.
+    a4ec5a1dab0a1418ca6aad93cc6bb14e65df850dceb746f833efdd61810e6426
+    59e56562f54d8365f6814cbf886298cfc3ec4800dc7fa1ef42e19e1db6965255
 )
 
 for case_id in "${cases[@]}"; do
