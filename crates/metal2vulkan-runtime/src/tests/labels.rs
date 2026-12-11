@@ -967,6 +967,7 @@ labels! {
     YcbcrPlanesMake = "ycbcr_planes_make",
     YcbcrPlanesProbe = "ycbcr_planes_probe",
     YcbcrPlanesRenderTarget = "ycbcr_planes_render_target",
+    YcbcrPlanesUnrendered = "ycbcr_planes_unrendered",
     ZeroTimeoutWait = "zero_timeout_wait",
 }
 
