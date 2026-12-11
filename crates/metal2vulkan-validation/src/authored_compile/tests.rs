@@ -631,8 +631,8 @@ fn the_expectation_file_round_trips_and_refuses_malformed_lines() {
     assert!(ProfileStem::parse("lavapipe+robustness-off").is_err());
 }
 
-/// The key of a profile moves with the product's census key, the executor ABI, and the census's
-/// version, and differs between profiles.
+/// The key of a profile moves with the product's census key, the executor ABI, the checker, and
+/// the census's version, and differs between profiles.
 #[test]
 fn each_profile_has_its_own_key() {
     let stated = CensusProfile::load(&ProfileStem::parse(PROFILES[0]).unwrap()).unwrap();
@@ -640,11 +640,49 @@ fn each_profile_has_its_own_key() {
     assert_ne!(stated.key, other.key);
     let census = CensusKey::engine(PROFILES[0], stated.device.device().profile());
     assert_eq!(stated.key, profile_key(&census));
+    assert_eq!(stated.key, profile_key_under(&census, CHECKER));
+    assert_ne!(profile_key_under(&census, "another checker"), stated.key);
     let other_product = CensusKey {
         product: "another product".into(),
         ..census
     };
     assert_ne!(profile_key(&other_product), stated.key);
+}
+
+/// A cell another checker recorded is not read. Here every cached cell is moved under the key
+/// another build of this crate would record it under. The case is then checked and compiled
+/// again, its cells are recorded under this checker's key, and a warm rerun reads those.
+#[test]
+fn a_cell_another_checker_recorded_is_not_read() {
+    let corpus = Corpus::new(&["alpha"]);
+    let compiler = Scripted::default();
+    let blessed = corpus.run(&compiler, Some(&PROFILES), true, None).unwrap();
+    assert!(blessed.passed(), "{:#?}", blessed.lines());
+    assert_eq!(compiler.take_asked(), every(&["alpha"]));
+    let connection = Connection::open(corpus.index()).unwrap();
+    for label in PROFILES {
+        let profile = CensusProfile::load(&ProfileStem::parse(label).unwrap()).unwrap();
+        let census = CensusKey::engine(label, profile.device.device().profile());
+        let another = profile_key_under(&census, "another checker");
+        assert_ne!(another, profile.key);
+        let moved = connection
+            .execute(
+                &format!("UPDATE {TABLE} SET key=?1 WHERE profile=?2 AND key=?3"),
+                params![another, label, profile.key],
+            )
+            .unwrap();
+        assert_eq!(moved, 1, "{label}");
+    }
+    drop(connection);
+
+    let again = corpus.run(&compiler, None, false, None).unwrap();
+    assert!(again.passed(), "{:#?}", again.lines());
+    assert_eq!(again.cached_cells, 0);
+    assert_eq!(compiler.take_asked(), every(&["alpha"]));
+    let warm = corpus.run(&compiler, None, false, None).unwrap();
+    assert!(warm.passed(), "{:#?}", warm.lines());
+    assert_eq!((warm.cached_cells, warm.compiles), (2, 0));
+    assert!(compiler.take_asked().is_empty());
 }
 
 /// A probe compiles only its cases, reports each cell, compares only their rows (nothing when no

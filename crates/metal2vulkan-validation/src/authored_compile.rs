@@ -64,7 +64,8 @@
 //! - **The cache.** A table of the index holds each case's cell on each profile, with its
 //!   partial-threadgroups variant's, under the census key ([`profile_key`]): the plain census's
 //!   per-profile key (the product sources, `SEMANTICS_VERSION`, the profile's stem and
-//!   fingerprint, the tools), the executor's ABI (which covers how it builds requests), and
+//!   fingerprint, the tools), the executor's ABI (which covers how it builds requests), the
+//!   checker that admits a case to be compiled (this crate's sources), and
 //!   [`AUTHORED_COMPILE_CENSUS_VERSION`]. A case's id is content-addressed over its manifest (its
 //!   AIR, linked modules, and templates by hash), so selection reads only the committed case
 //!   shards and the table: a warm rerun admits, reads, and compiles nothing. Failures are never
@@ -210,15 +211,29 @@ impl CensusProfile {
     }
 }
 
-/// The key a profile's cells are recorded under: SHA-256 over a domain tag, the plain
-/// census's key for the profile (`census`), the executor's ABI, and
-/// [`AUTHORED_COMPILE_CENSUS_VERSION`], each length-prefixed.
+/// The key a profile's cells are recorded under by this build's checker ([`CHECKER`]):
+/// [`profile_key_under`].
 pub fn profile_key(census: &CensusKey) -> String {
+    profile_key_under(census, CHECKER)
+}
+
+/// The code that checks a case before the census compiles it: this crate, every source of it, as
+/// for the facts a case's check derives (`c3::reference::CASE_FACTS_ABI`), since the check reaches
+/// through most of this crate. Only a case that checks is compiled, and a cached cell is not
+/// checked again, so a cell one checker recorded is not read under another, which may refuse the
+/// case.
+const CHECKER: &str = env!("METAL2VULKAN_VALIDATION_FINGERPRINT");
+
+/// SHA-256 over a domain tag, the plain census's key for the profile (`census`), the executor's
+/// ABI, the checker (`checker`, [`CHECKER`]), and [`AUTHORED_COMPILE_CENSUS_VERSION`], each
+/// length-prefixed.
+fn profile_key_under(census: &CensusKey, checker: &str) -> String {
     let mut bytes = Vec::new();
     for field in [
         b"metal2vulkan-authored-compile-census-key".as_slice(),
         census.fingerprint().as_bytes(),
         ENGINE_EXECUTOR_ABI.as_bytes(),
+        checker.as_bytes(),
         &AUTHORED_COMPILE_CENSUS_VERSION.to_le_bytes(),
     ] {
         bytes.extend_from_slice(&(field.len() as u64).to_le_bytes());
