@@ -34,9 +34,9 @@
 //! that owns no argument-buffer field. Handles are the `ptr addrspace(1)` and `ptr addrspace(2)`
 //! operands of the `air.*` texture and sampler operations (callees naming `texture` or
 //! `sampler`). The trace reads the module's text, as classification does, so classification and
-//! the checker decide from the same input; it errs toward raising, and stops at
-//! [`TRACE_STEPS`] steps per question, after which the value may be anything. Each raise names
-//! its reason ([`Unplaced`]), which the focused audit counts.
+//! the checker decide from the same input; it errs toward raising, and stops at 4096 steps per
+//! question (`TRACE_STEPS`), after which the value may be anything. Each raise names its reason
+//! ([`Unplaced`]), which the focused audit counts.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
