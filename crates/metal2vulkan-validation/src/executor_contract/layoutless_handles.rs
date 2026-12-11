@@ -25,7 +25,9 @@
 //!   a plain buffer to that alloca (a load through an address into the buffer; the buffer's own
 //!   address stored there is none), or copies such a buffer's bytes there (`llvm.memcpy`,
 //!   `llvm.memmove`), or writes either through an address the trace does not tie to one alloca
-//!   while that alloca's address leaves its sight: the handle may be one the copy holds;
+//!   while that alloca's address leaves its sight: the handle may be one the copy holds. A value
+//!   loaded from an alloca that may hold such a value, and a copy of such an alloca's bytes, count
+//!   as such a value and such bytes, through any number of allocas;
 //! - a handle made from a plain buffer's bytes by anything the trace does not follow (integer
 //!   arithmetic on a loaded resource ID, the result of a call of a function the module does not
 //!   define, a value past the trace's bound);
@@ -776,12 +778,19 @@ impl<'a> Text<'a> {
     /// ([`Text::read_out_of_plain`]: never the buffer's own address), or a copy of a
     /// plain buffer's bytes (`llvm.memcpy`, `llvm.memmove`), to thread memory (address space 0,
     /// the one an `alloca` gives); a store or copy into a buffer's memory puts nothing a load from
-    /// thread memory reads. An alloca's address leaves the trace's sight where it is stored as a
+    /// thread memory reads. A copy within thread memory writes too: a store of a word loaded from
+    /// an alloca that may hold such a value ([`ThreadWrites::hold_plain`]), or a copy of such an
+    /// alloca's bytes, through any number of allocas (the writes are taken to a fixed point). An
+    /// alloca's address leaves the trace's sight where it is stored as a
     /// value, turned into an integer, handed to a function the module does not define (other than
     /// an `air.*` or `llvm.*` intrinsic) or through an indirect call, or returned.
     fn thread_writes<'w>(&self, writes: &'w mut Option<ThreadWrites<'a>>) -> &'w ThreadWrites<'a> {
         writes.get_or_insert_with(|| {
             let mut out = ThreadWrites::default();
+            // The stores and copies to thread memory of no plain buffer's value or bytes by
+            // themselves: each one's function, address, and the allocas its value is loaded from
+            // or its bytes copied from.
+            let mut copies = Vec::new();
             for (&func, function) in &self.functions {
                 for &text in &function.body {
                     let (opcode, rest) = text.split_once(' ').unwrap_or((text, ""));
@@ -793,8 +802,24 @@ impl<'a> Text<'a> {
                             self.escape(func, value, &mut out);
                         }
                         let word = value.starts_with("ptr") || value.starts_with("i64 ");
-                        if word && thread_pointer(to) && self.read_out_of_plain(func, value) {
-                            self.written(func, to, &mut out);
+                        if word && thread_pointer(to) {
+                            if self.read_out_of_plain(func, value) {
+                                self.written(func, to, &mut out);
+                            } else {
+                                let from = self
+                                    .sources(func, value, false)
+                                    .into_iter()
+                                    .flat_map(|source| match source {
+                                        Source::Load { func, address } => {
+                                            self.allocas(func, address)
+                                        }
+                                        _ => Vec::new(),
+                                    })
+                                    .collect::<Vec<_>>();
+                                if !from.is_empty() {
+                                    copies.push((func, to, from));
+                                }
+                            }
                         }
                     } else if opcode == "ptrtoint" {
                         self.escape(func, rest.split(" to ").next().unwrap_or(rest), &mut out);
@@ -805,13 +830,19 @@ impl<'a> Text<'a> {
                             Callee::Global(callee) => {
                                 let copy = callee.starts_with("llvm.memcpy")
                                     || callee.starts_with("llvm.memmove");
-                                if copy
-                                    && args.first().is_some_and(|to| thread_pointer(to))
-                                    && args
-                                        .get(1)
-                                        .is_some_and(|source| self.reaches_plain(func, source))
+                                if let (true, Some(&to), Some(&source)) =
+                                    (copy, args.first(), args.get(1))
                                 {
-                                    self.written(func, args[0], &mut out);
+                                    if thread_pointer(to) {
+                                        if self.reaches_plain(func, source) {
+                                            self.written(func, to, &mut out);
+                                        } else {
+                                            let from = self.allocas(func, source);
+                                            if !from.is_empty() {
+                                                copies.push((func, to, from));
+                                            }
+                                        }
+                                    }
                                 }
                                 self.functions.contains_key(callee)
                                     || callee.starts_with("air.")
@@ -827,8 +858,35 @@ impl<'a> Text<'a> {
                     }
                 }
             }
-            out
+            // A copy out of an alloca that may hold a plain buffer's value writes it in turn, once
+            // every escape and every direct write is known. A round that writes no new alloca and
+            // unties nothing ends the rounds; the allocas are finite.
+            loop {
+                let before = (out.written.len(), out.untied);
+                copies.retain(|&(func, to, ref from)| {
+                    let holds = from.iter().any(|&(func, name)| out.hold_plain(func, name));
+                    if holds {
+                        self.written(func, to, &mut out);
+                    }
+                    !holds
+                });
+                if (out.written.len(), out.untied) == before {
+                    break out;
+                }
+            }
         })
+    }
+
+    /// The allocas the address `operand` in function `func` may point into ([`Text::sources`],
+    /// without loads).
+    fn allocas(&self, func: &'a str, operand: &'a str) -> Vec<(&'a str, &'a str)> {
+        self.sources(func, operand, false)
+            .into_iter()
+            .filter_map(|source| match source {
+                Source::Alloca { func, name } => Some((func, name)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Records a write of a plain buffer's word or bytes through the address `to` in function
