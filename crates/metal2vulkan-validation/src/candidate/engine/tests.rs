@@ -19,10 +19,11 @@ fn device(stem: &str) -> Device {
 }
 
 /// A noted verdict is a noted difference unless the C3 reviewed list holds its case under an
-/// answer gap the case's structure meets: then it stays a mismatch naming the gap. Judged over the
-/// committed list's every answer gap over a public fixture and its committed case, and a committed
-/// public case it does not hold; a mismatching verdict is a mismatch for either, and a matching
-/// one a match.
+/// answer gap the case's structure meets: then it stays a mismatch naming the gap, and so does a
+/// mismatching verdict of such a case, whose words no gap's note holds (as C3 reads a mismatch's
+/// reason from the list first). Judged over the committed list's every answer gap over a public
+/// fixture and its committed case, and a committed public case it does not hold, whose
+/// mismatching verdict is a mismatch no gap holds; a matching verdict is a match for either.
 #[test]
 fn a_difference_under_notes_is_noted_unless_an_answer_gap_holds_its_case_open() {
     let root = crate::source::corpus_root();
@@ -42,7 +43,7 @@ fn a_difference_under_notes_is_noted_unless_an_answer_gap_holds_its_case_open() 
         }
         let held = (CandidateStatus::Mismatch, Some(entry.gap));
         assert_eq!(status(&case, Verdict::Noted), held, "{}", case.name);
-        assert_eq!(status(&case, Verdict::Mismatch), unexplained);
+        assert_eq!(status(&case, Verdict::Mismatch), held, "{}", case.name);
         assert_eq!(
             status(&case, Verdict::Match),
             (CandidateStatus::Match, None)
