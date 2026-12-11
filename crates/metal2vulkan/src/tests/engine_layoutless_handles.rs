@@ -21,6 +21,7 @@
 //! `llvm-as` assembles the fixtures; without it the test skips visibly. No GPU is used.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use super::engine_word_phases::{bound_identity_profiles, identity_profiles};
 use crate::device::profile::DeviceProfile;
@@ -349,7 +350,7 @@ fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
         let (_, load_words) =
             link_and_validate(&load, &p).unwrap_or_else(|e| panic!("ubh_sampled on {run}: {e}"));
         let load_accesses = image_accesses(&load_words);
-        let outcome = |a: Result<FunctionArtifact, Error>, what: &str| match a {
+        let outcome = |a: Result<Arc<FunctionArtifact>, Error>, what: &str| match a {
             Ok(a) => {
                 let (_, words) =
                     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
