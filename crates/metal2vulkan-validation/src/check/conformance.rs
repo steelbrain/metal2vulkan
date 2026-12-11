@@ -464,13 +464,28 @@ pub(super) fn validate_rate_maps(
 /// bytes. Each must sit where the function (or a linked function it calls) loads a handle of its
 /// kind out of the buffer's own bytes, its type and format must match the operations that use
 /// it, a written role needs an operation that states a written access, the buffer's role must be
-/// input and its authored bytes must cover the field, and no two fields may overlap. A handle the function loads there that the
+/// input and its authored bytes must cover the field, and no two fields may overlap. A handle
+/// loaded from a plain buffer at an offset that is not a constant is refused. A handle the function loads there that the
 /// case leaves out reads the buffer's own bytes there, as Metal does.
 fn validate_layoutless_handles(
     case: &AuthoredCase,
     interface: &AirInterface,
     errors: &mut Vec<String>,
 ) {
+    // No Metal record covers a handle loaded at a run-time offset (an array of handles indexed at
+    // run time), so no case places one; `LayoutlessBufferHandle` names it.
+    for param in &interface.params {
+        if matches!(param.binding.role, ParamRole::Buffer(_))
+            && !param.table
+            && interface.loaded_at_dynamic_offset(param.binding.param)
+        {
+            errors.push(format!(
+                "parameter {}: a handle is loaded from the buffer at an offset that is not a \
+                 constant, which no case places",
+                param.binding.param
+            ));
+        }
+    }
     let mut fields = BTreeMap::<u32, BTreeSet<u32>>::new();
     let placed = (case.argument_buffer_textures.iter())
         .map(|texture| (texture.buffer_binding, texture.field_offset))

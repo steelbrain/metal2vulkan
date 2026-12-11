@@ -6,15 +6,18 @@
 //! A case places a handle in a buffer argument as the 8 bytes of its resource ID at a byte offset
 //! of the buffer the argument binds (`argument_buffer_textures` or `argument_buffer_samplers`
 //! naming that buffer), and each executor writes those bytes. So a handle is placed when the load
-//! that reads it reads the bound buffer's own bytes: its address is the buffer argument displaced
-//! by `getelementptr`s (constant or dynamic indices), casts, `select`s and `phi`s, in the entry or
-//! in a function the entry module defines and calls directly. A buffer argument passed to a
+//! that reads it reads the bound buffer's own bytes at a constant offset: its address is the
+//! buffer argument displaced by `getelementptr`s of constant indices, casts, `select`s and `phi`s,
+//! in the entry or in a function the entry module defines and calls directly. A buffer argument passed to a
 //! visible-function reference (a declared stub the `air.visible_function_reference` metadata or
 //! the `air.externally_defined` section names) or through an indirect call (a function table's
 //! entry) is placed too: the checker follows it into the case's linked module
 //! (`check::interface`), which this text does not hold.
 //!
 //! What no case places, each of which raises the requirement:
+//! - a handle loaded from a plain buffer at an offset that is not a constant (a `getelementptr`
+//!   index that is no constant on the way from the buffer argument): an array of handles indexed
+//!   at run time, which no Metal record covers yet;
 //! - a handle loaded through a pointer itself loaded from memory that may come from a plain
 //!   buffer (a buffer nested in the bound one): the case authors no bytes behind a loaded pointer;
 //! - a handle loaded from thread memory (an `alloca`) where the module stores a value read out of
@@ -276,9 +279,12 @@ impl<'a> Text<'a> {
                     .sources(func, address, false)
                     .into_iter()
                     .any(|base| match base {
-                        // The bound buffer's own bytes (placed), or another parameter's memory:
-                        // an argument buffer's member, which is no plain buffer's.
-                        Source::Param(_) => false,
+                        // The bound buffer's own bytes, placed at a constant offset; or another
+                        // parameter's memory: an argument buffer's member, which is no plain
+                        // buffer's.
+                        Source::Param(index) => {
+                            self.plain.contains(&index) && !self.constant_offset(func, address)
+                        }
                         Source::Load { func, address } => self.reaches_plain(func, address),
                         Source::Alloca => self.plain_escapes(escapes),
                         Source::Call { func, text } => self.call_reaches_plain(func, text),
@@ -293,6 +299,76 @@ impl<'a> Text<'a> {
             };
         }
         LayoutlessHandles { family, unplaced }
+    }
+
+    /// Whether the address `operand` in function `func` is a constant displacement of what it is
+    /// derived from: every `getelementptr` on the way back through casts, `freeze`, `select`s,
+    /// `phi`s and the direct calls' parameters indexes by constants alone.
+    fn constant_offset(&self, func: &'a str, operand: &'a str) -> bool {
+        let mut visited = HashSet::new();
+        let mut pending = vec![(func, operand)];
+        while let Some((func, operand)) = pending.pop() {
+            if visited.len() >= TRACE_STEPS {
+                return false;
+            }
+            let Some(name) = ssa_names(operand).last() else {
+                continue;
+            };
+            if !visited.insert((func, name)) {
+                continue;
+            }
+            let Some(function) = self.functions.get(func) else {
+                return false;
+            };
+            if let Some(index) = function
+                .params
+                .iter()
+                .position(|param| *param == Some(name))
+            {
+                if func != self.entry {
+                    let sites = self.sites.get(func).map(Vec::as_slice).unwrap_or_default();
+                    for (caller, args) in sites {
+                        match args.get(index) {
+                            Some(arg) => pending.push((caller, arg)),
+                            None => return false,
+                        }
+                    }
+                }
+                continue;
+            }
+            let Some(&text) = function.defs.get(name) else {
+                return false;
+            };
+            let (opcode, rest) = text.split_once(' ').unwrap_or((text, ""));
+            match opcode {
+                "bitcast" | "addrspacecast" | "freeze" => {
+                    pending.push((func, rest.split(" to ").next().unwrap_or(rest)));
+                }
+                "getelementptr" => {
+                    let operands = split_top_level(rest);
+                    if (operands.iter().skip(2)).any(|index| ssa_names(index).next().is_some()) {
+                        return false;
+                    }
+                    match operands.get(1) {
+                        Some(base) => pending.push((func, base)),
+                        None => return false,
+                    }
+                }
+                "select" => {
+                    for value in split_top_level(rest).into_iter().skip(1) {
+                        pending.push((func, value));
+                    }
+                }
+                "phi" => {
+                    for value in phi_incoming(rest) {
+                        pending.push((func, value));
+                    }
+                }
+                // A load, an alloca, a call: the address's base, whose own sources decide.
+                _ => {}
+            }
+        }
+        true
     }
 
     /// Whether some operand of the call `text` in function `func` may come out of a plain buffer.
@@ -425,23 +501,8 @@ impl<'a> Text<'a> {
                     }
                 }
                 "phi" => {
-                    for incoming in split_top_level(rest).into_iter().skip(1) {
-                        let inner = incoming
-                            .trim()
-                            .trim_start_matches('[')
-                            .trim_end_matches(']');
-                        if let Some(value) = split_top_level(inner).first() {
-                            pending.push((func, value));
-                        }
-                    }
-                    // The first part holds the type and the first incoming pair.
-                    if let Some(first) = split_top_level(rest).first() {
-                        if let Some(open) = first.find('[') {
-                            let inner = first[open + 1..].trim_end_matches(']');
-                            if let Some(value) = split_top_level(inner).first() {
-                                pending.push((func, value));
-                            }
-                        }
+                    for value in phi_incoming(rest) {
+                        pending.push((func, value));
                     }
                 }
                 "extractvalue" | "extractelement" => {
@@ -487,6 +548,27 @@ impl<'a> Text<'a> {
         }
         out
     }
+}
+
+/// The incoming values of a `phi` whose text after the opcode is `rest`
+/// (`ty [ %a, %bb ], [ %b, %bb2 ]`).
+fn phi_incoming(rest: &str) -> Vec<&str> {
+    let mut values = Vec::new();
+    for (position, incoming) in split_top_level(rest).into_iter().enumerate() {
+        // The first part holds the type and the first incoming pair.
+        let pair = match position {
+            0 => match incoming.find('[') {
+                Some(open) => &incoming[open..],
+                None => continue,
+            },
+            _ => incoming,
+        };
+        let inner = pair.trim().trim_start_matches('[').trim_end_matches(']');
+        if let Some(value) = split_top_level(inner).first() {
+            values.push(*value);
+        }
+    }
+    values
 }
 
 /// Whether `callee` is an `air.*` texture or sampler operation, whose handle operands the trace
@@ -602,11 +684,11 @@ mod tests {
     }
 
     /// The forms of the fixture's entries, as `(name, module, entry, family, raises)`: each
-    /// placeable form (a handle loaded from the buffer's own bytes at a constant and at a dynamic
-    /// offset, in the entry, the buffer passed to a visible-function reference, and to a table's
-    /// entry) raises nothing; a handle loaded through a pointer loaded from the buffer (a nested
-    /// buffer) and the buffer passed to a function the module only declares raise the
-    /// requirement.
+    /// placeable form (a handle loaded from the buffer's own bytes at a constant offset, in the
+    /// entry, the buffer passed to a visible-function reference, and to a table's entry) raises
+    /// nothing; a handle loaded at a dynamic offset (no Metal record covers it), one loaded
+    /// through a pointer loaded from the buffer (a nested buffer), and the buffer passed to a
+    /// function the module only declares raise the requirement.
     fn forms() -> Vec<(&'static str, String, &'static str, bool, bool)> {
         let module = fixture();
         let dynamic = edited(
@@ -643,7 +725,7 @@ mod tests {
                 true,
                 false,
             ),
-            ("dynamic offset", dynamic, "ubh_sampled", true, false),
+            ("dynamic offset", dynamic, "ubh_sampled", true, true),
             (
                 "visible reference",
                 module.clone(),
@@ -767,6 +849,7 @@ mod tests {
             Some((Callee::Local, vec!["ptr addrspace(2) noundef %0"]))
         );
         assert_eq!(call("load i64, ptr %0"), None);
+        assert_eq!(phi_incoming("ptr [ %a, %bb ], [ %b, %c ]"), ["%a", "%b"]);
         assert_eq!(global_name("@air.x(i32)"), Some(("air.x", "(i32)")));
         assert_eq!(
             parenthesized("(a, (b), \")\") rest"),

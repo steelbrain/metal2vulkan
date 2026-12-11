@@ -179,8 +179,9 @@ the handle from; both executors write the object's `gpuResourceID` into the buff
 (Metal from the object it made, with `useResource` for a texture), and the texture's shader write
 usage comes from whether an operation on the loaded handle states a written access, in the entry or
 in a linked function it hands the buffer to. The buffer's role is input. A handle no case can place
-this way (read through a pointer loaded from the buffer, from thread memory a value of it was
-stored to, or by code the module only declares) raises `layoutless_buffer_handle`.
+this way (read at an offset that is not a constant, which no Metal record covers yet, through a
+pointer loaded from the buffer, from thread memory a value of it was stored to, or by code the
+module only declares) raises `layoutless_buffer_handle`.
 
 A top-level `array_ref<void>` uses `device_buffer_arrays`: its literal base binding and extent own a
 sorted sparse list of separately allocated device-buffer elements. Unauthored slots are null, and

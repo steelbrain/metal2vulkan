@@ -575,6 +575,16 @@ fn plain_buffers_hold_the_handles_their_loads_read() {
     assert!(!sampled.loaded_sampler(0, 0));
     assert!(!sampled.loaded_texture_written(0, 0));
 
+    assert!(!sampled.loaded_at_dynamic_offset(0));
+    let dynamic = ll.replacen(
+        "  %3 = getelementptr inbounds i8, ptr addrspace(2) %0, i64 8\n",
+        "  %dyn = load i64, ptr addrspace(1) %1, align 8\n  %3 = getelementptr inbounds i8, ptr addrspace(2) %0, i64 %dyn\n",
+        1,
+    );
+    assert_ne!(dynamic, ll);
+    let dynamic = of_text(&dynamic, "ubh_sampled", &BTreeMap::new()).unwrap();
+    assert!(dynamic.loaded_at_dynamic_offset(0));
+
     let storage = of_text(&ll, "ubh_storage", &BTreeMap::new()).unwrap();
     assert!(storage.loaded_texture_written(0, 0));
     assert!(storage.loaded_texture_written(0, 8));

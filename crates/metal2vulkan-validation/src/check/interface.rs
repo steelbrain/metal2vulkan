@@ -716,6 +716,16 @@ impl AirInterface {
         })
     }
 
+    /// Whether a texture or sampler operation reaches a handle loaded from parameter `param`'s
+    /// memory at an offset that is not a constant.
+    pub fn loaded_at_dynamic_offset(&self, param: u32) -> bool {
+        let dynamic = Root::Loaded {
+            param,
+            offset: None,
+        };
+        self.texture_uses.contains_key(&dynamic) || self.sampler_uses.contains(&dynamic)
+    }
+
     /// Whether some texture operation samples through the handle loaded from parameter `param`'s
     /// memory at byte `offset`, as [`Self::loaded_uses`] reaches it.
     pub fn loaded_sampler(&self, param: u32, offset: u64) -> bool {
