@@ -3569,7 +3569,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   keeps its times, so a later one keeps its order against it only where the move is no larger
   than the gap between them on the GPU: with clock calibration a move needs a calibration that
   trails its tick by more than a completion's latency, and without it each later completion seen
-  sooner after its end than the pairing's makes one (Known gaps). A command
+  sooner after its end than the pairing's makes one (Known gaps). Over 2,000 calibrated timestamps
+  calls on each card, read as the runtime reads them, the GPU's domain first, 1,000 of them 1 ms
+  apart with the GPU idle and 1,000 right after a completion, the host clock read around the calls
+  showed the host value taken after the GPU tick it pairs in 557 of them on an Iris Xe with Mesa
+  26.2.6 (i915), in one at least 142.6 µs after it, and the call's median maxDeviation was 7.2 µs
+  on an RTX 3090 (NVIDIA 620.70.06), 2.6 µs on an RTX 5080 Laptop GPU (NVIDIA 615.71.09) and
+  72.6 µs on the Iris Xe with its GPU idle. A command
   buffer with nothing for the GPU, whether it took no submission or a Managed copy-in's, writes no
   query: its `gpu_start_time` and `gpu_end_time` are one time, never 0: the latest `gpu_end_time`
   of its queue's command buffers before it, or its `kernel_end_time` where that is later, the shape Metal
