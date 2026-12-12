@@ -64,6 +64,26 @@ type. Under the view every card refuses every dma-buf import (`Limit::ImportCohe
 card whose host-pointer query offers only its cached types refuses every pointer import too; run
 it with the import families filtered.
 
+A test build with no such cfg, a consumer's among them, reads its devices' types the same way
+through devtools' driver shim `cached_types_incoherent_icd`
+(`crates/metal2vulkan-devtools/examples/cached_types_incoherent_icd.rs`, Linux alone): a driver
+for the loader that wraps the driver `M2V_SHIM_DRIVER` names and answers its memory properties
+queries with `HOST_COHERENT` taken from the same types, every other entry point and object the
+driver's. Build it with `cargo build -p metal2vulkan-devtools --example
+cached_types_incoherent_icd`, write a manifest that names the built library,
+
+```json
+{"file_format_version": "1.0.1", "ICD": {"library_path": "/abs/target/debug/examples/libcached_types_incoherent_icd.so", "api_version": "1.3.0"}}
+```
+
+and run the tests with `VK_DRIVER_FILES` naming that manifest and `M2V_SHIM_DRIVER` naming the
+driver's library (the `library_path` of the driver's own manifest, such as
+`/usr/lib/libvulkan_intel.so`). Every device the process makes through the loader then reads its
+types so, the floor's check among them, and nothing in a published crate reads either variable.
+The view's limits hold through the shim too: the memory stays coherent, so a run shows which
+flushes and invalidates are made and counted, never that a missed one loses bytes; lavapipe is
+below the floor through it; and the import families are refused as under the cfg.
+
 A Managed buffer's two copies need no cfg. Under `m2v_cpu_icd` and `m2v_gpu` alike, the device
 tests of `metal2vulkan-runtime` whose work a Managed buffer's form decides (those of
 `tests::managed` that make a Managed buffer, and those of `tests::copy_over`, `tests::blit`,
