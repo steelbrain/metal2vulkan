@@ -1105,6 +1105,7 @@ fn a_two_queue_gap_holds_a_b_where_the_recorded_times_put_a_run_of_b_in_it() {
         rt::Gaps {
             no_b: vec![30.0],
             with_b: vec![4.0, 3.0],
+            crossed: 0,
         }
     );
     // No B at all: every gap is without one.
@@ -1113,6 +1114,7 @@ fn a_two_queue_gap_holds_a_b_where_the_recorded_times_put_a_run_of_b_in_it() {
         rt::Gaps {
             no_b: vec![10.0, 30.0, 5.0],
             with_b: Vec::new(),
+            crossed: 0,
         }
     );
 }
@@ -1126,7 +1128,11 @@ fn a_two_queue_report_holds_its_gaps_with_and_without_a_b_apart_with_their_count
         b: vec![16_000.0],
         after: vec![40.0],
         a_run: vec![20_000.0],
-        a_gap: rt::Gaps { no_b, with_b },
+        a_gap: rt::Gaps {
+            no_b,
+            with_b,
+            crossed: 0,
+        },
         a_per_cb: 20_050.0,
         held: 0,
     };

@@ -202,9 +202,13 @@
 //! (`a_gap_with_b_p50`, `a_gap_with_b_p90`; `wait_a_gap_with_b_p50`, `wait_a_gap_with_b_p90`),
 //! with each kind's count (`a_gap_no_b_count`, `a_gap_with_b_count`, `wait_a_gap_no_b_count`,
 //! `wait_a_gap_with_b_count`). A kind with no gap in a part records its count, 0, and no
-//! percentile. The matrix records the gaps with a run of the other queue's and the counts, and
-//! judges them by nothing. The row's check is that every command buffer completes, each waiter
-//! after its signaller.
+//! percentile. A gap whose recorded times cross, the backlog's next start placed before its last
+//! end where the runtime's pairing of the GPU's clock with the host's moved or was read again
+//! between the two placements, is in neither kind: each part counts such gaps apart
+//! (`a_gap_crossed_count`, `wait_a_gap_crossed_count`), and a gap's idle counts each moment under
+//! the other queue's runs once, so no gap time is negative. The matrix records the gaps with a run
+//! of the other queue's and the counts, and judges them by nothing. The row's check is that every
+//! command buffer completes, each waiter after its signaller.
 //! `churn_all_day` and `churn_rest` make and release every object kind of their group together
 //! in each iteration, 1,200 or more, and record no time: they print the device's gauges, read
 //! once it settled and went quiet, its idle memory freed and no free in flight, after the 100th

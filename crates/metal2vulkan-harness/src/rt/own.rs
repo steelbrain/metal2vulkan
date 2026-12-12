@@ -45,7 +45,8 @@
 //! stays full throughout. A's gaps, the GPU idle between two of its command buffers less B's
 //! runs within it, are split by the GPU times recorded: those where one of B's runs falls in the
 //! gap, at least in part, and those where none does ([`a_gaps`]); each kind has its percentiles
-//! and its count.
+//! and its count. A gap whose recorded times cross, A's next start placed before its last end, is
+//! in neither kind and has a count of its own.
 
 use super::{churn, error};
 use crate::authored::OwnRow;
@@ -223,26 +224,33 @@ fn two_queues(device: &rt::Device) -> Result<OwnReport> {
 }
 
 /// The keys of a part's gaps ([`Gaps`]): for those without a B, then those with one, their 50th
-/// and 90th percentiles, times, and their count, a metric.
-type GapKeys = [[&'static str; 3]; 2];
+/// and 90th percentiles, times, and their count, a metric; then the count of those whose times
+/// cross, a metric.
+type GapKeys = ([[&'static str; 3]; 2], &'static str);
 
 /// The unrelated part's gap keys, and the signalled part's.
-const GAPS: GapKeys = [
-    ["a_gap_no_b_p50", "a_gap_no_b_p90", "a_gap_no_b_count"],
-    ["a_gap_with_b_p50", "a_gap_with_b_p90", "a_gap_with_b_count"],
-];
-const WAIT_GAPS: GapKeys = [
+const GAPS: GapKeys = (
     [
-        "wait_a_gap_no_b_p50",
-        "wait_a_gap_no_b_p90",
-        "wait_a_gap_no_b_count",
+        ["a_gap_no_b_p50", "a_gap_no_b_p90", "a_gap_no_b_count"],
+        ["a_gap_with_b_p50", "a_gap_with_b_p90", "a_gap_with_b_count"],
     ],
+    "a_gap_crossed_count",
+);
+const WAIT_GAPS: GapKeys = (
     [
-        "wait_a_gap_with_b_p50",
-        "wait_a_gap_with_b_p90",
-        "wait_a_gap_with_b_count",
+        [
+            "wait_a_gap_no_b_p50",
+            "wait_a_gap_no_b_p90",
+            "wait_a_gap_no_b_count",
+        ],
+        [
+            "wait_a_gap_with_b_p50",
+            "wait_a_gap_with_b_p90",
+            "wait_a_gap_with_b_count",
+        ],
     ],
-];
+    "wait_a_gap_crossed_count",
+);
 
 /// The two-queue row's report of its two parts, `unrelated` and `signalled`, A's command buffers
 /// `fills` fills each.
@@ -301,10 +309,10 @@ pub(crate) fn two_queues_report(fills: u64, unrelated: &Part, signalled: &Part) 
 
 /// `gaps`' records under `keys` ([`GapKeys`]) into `times` and `metrics`: for those without a B,
 /// then those with one, the 50th and 90th percentiles where there is a gap of the kind, and the
-/// count.
+/// count; then the count of those whose times cross.
 fn gap_records(
     gaps: &Gaps,
-    keys: GapKeys,
+    (keys, crossed): GapKeys,
     times: &mut Vec<(&'static str, f64)>,
     metrics: &mut Vec<(&'static str, u64)>,
 ) {
@@ -315,10 +323,11 @@ fn gap_records(
         }
         metrics.push((count, values.len() as u64));
     }
+    metrics.push((crossed, gaps.crossed));
 }
 
 /// `gaps` on the row's line: each kind's count, and its 50th and 90th percentiles where it has a
-/// gap.
+/// gap; then the count of those whose times cross.
 fn gaps_shown(gaps: &Gaps) -> String {
     let kind = |values: &[f64], what: &str| {
         let at = |p| crate::run::percentile(values, p);
@@ -333,9 +342,10 @@ fn gaps_shown(gaps: &Gaps) -> String {
         }
     };
     format!(
-        "{}; {}",
+        "{}; {}; {} crossed, the next start placed before the last end",
         kind(gaps.no_b.as_slice(), "gaps with no run of B's in them"),
-        kind(gaps.with_b.as_slice(), "with one")
+        kind(gaps.with_b.as_slice(), "with one"),
+        gaps.crossed
     )
 }
 
@@ -353,33 +363,50 @@ pub(crate) struct Part {
 }
 
 /// A's gaps in a part of the two-queue row ([`a_gaps`]), in microseconds: those with no run of
-/// B's command buffers in them, and those with one.
+/// B's command buffers in them, and those with one; and how many crossed, timed in neither.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Gaps {
     pub(crate) no_b: Vec<f64>,
     pub(crate) with_b: Vec<f64>,
+    pub(crate) crossed: u64,
 }
 
 /// A's gaps, from `a`, A's command buffers' GPU runs in commit order, and `b`, B's, each its
 /// `GPUStartTime` and `GPUEndTime` in nanoseconds of the runtime's host clock: the GPU idle from
-/// the end of each of A's to the start of the next, less B's runs within it, in microseconds. A
-/// gap holds a B where the recorded times put one of B's runs in it, at least in part: the run
-/// started before the gap's end and ended after its start. Submission order decides nothing: a
-/// B committed between two of A's whose run the GPU placed elsewhere leaves the gap without one.
+/// the end of each of A's to the start of the next, less the time B's runs cover within it, each
+/// moment once, in microseconds. A gap holds a B where the recorded times put one of B's runs in
+/// it, at least in part: the run started before the gap's end and ended after its start.
+/// Submission order decides nothing: a B committed between two of A's whose run the GPU placed
+/// elsewhere leaves the gap without one. A gap whose times cross, the next start placed before the
+/// last end, is only counted ([`Gaps::crossed`]): the runtime places a command buffer's GPU times
+/// by its pairing of the GPU's clock with the host's as it stands when the command buffer
+/// completes, and a pairing moved earlier or read again between two placements can put the later
+/// start before the earlier end (the runtime's README, Known gaps), so such a gap has no time.
 pub(crate) fn a_gaps(a: &[(u64, u64)], b: &[(u64, u64)]) -> Gaps {
     let mut gaps = Gaps::default();
     for pair in a.windows(2) {
         let (from, to) = (pair[0].1, pair[1].0);
-        let in_gap = (b.iter()).filter(|&&(start, end)| start < to && end > from);
-        let (mut met, mut within) = (false, 0);
-        for &(start, end) in in_gap {
-            met = true;
-            within += end.min(to) - start.max(from);
+        if to < from {
+            gaps.crossed += 1;
+            continue;
         }
-        let idle = (to as f64 - from as f64 - within as f64) / 1000.0;
-        match met {
-            true => gaps.with_b.push(idle),
-            false => gaps.no_b.push(idle),
+        let mut in_gap: Vec<(u64, u64)> = (b.iter())
+            .filter(|&&(start, end)| start < to && end > from)
+            .map(|&(start, end)| (start.max(from), end.min(to)))
+            .collect();
+        in_gap.sort_unstable();
+        let (mut within, mut reached) = (0, from);
+        for &(start, end) in &in_gap {
+            let start = start.max(reached);
+            if start < end {
+                within += end - start;
+                reached = end;
+            }
+        }
+        let idle = (to - from - within) as f64 / 1000.0;
+        match in_gap.is_empty() {
+            false => gaps.with_b.push(idle),
+            true => gaps.no_b.push(idle),
         }
     }
     gaps
