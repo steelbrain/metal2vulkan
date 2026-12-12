@@ -968,6 +968,8 @@ labels! {
     WordTargets = "word_targets",
     WordTargetsOverABuffer = "word_targets_over_a_buffer",
     WordTargetsWithoutTheExtendedImage = "word_targets_without_the_extended_image",
+    YcbcrPlanesHalves = "ycbcr_planes_halves",
+    YcbcrPlanesLoadStore = "ycbcr_planes_load_store",
     YcbcrPlanesMake = "ycbcr_planes_make",
     YcbcrPlanesProbe = "ycbcr_planes_probe",
     YcbcrPlanesRenderTarget = "ycbcr_planes_render_target",

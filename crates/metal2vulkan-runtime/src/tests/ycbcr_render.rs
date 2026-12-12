@@ -10,25 +10,28 @@
 //! second attachment before it, a load and a store with no draw, and a pass that never begins its
 //! rendering, each with the runtime's own draws it counts (`Metrics::ycbcr_load_draws`,
 //! `Metrics::ycbcr_store_draws`) and the one image of floats the texture keeps
-//! (`Gauges::ycbcr_float_images`); a texture of Metal's unknown usage renders too; and once a
+//! (`Gauges::ycbcr_float_images`), whose bytes are the device's `RGBA16Float` image's of its size
+//! (`Gauges::ycbcr_float_image_bytes`); a texture of Metal's unknown usage renders too; and once a
 //! texture made later took the texture's index, a pass into it is refused
 //! (`YCbCrPlanesGap::Displaced`). Every clear and draw writes values on a code's grid, so the
 //! device's conversion stores exactly the code (`PrecisionNote::DeviceColorConversion`, which the
-//! pass carries, is about the ties). The tests run under the layer, its synchronization
-//! validation where the job turns it on.
+//! pass carries, is about the ties). A load and a store with no draw keep every code of each
+//! plane, and a pass cleared to 0.5 that blends one and one of a quarter of a `half`'s unit, and
+//! of two units, stores Metal's codes, its values 16-bit floats in the pass as Metal's are. The
+//! tests run under the layer, its synchronization validation where the job turns it on.
 //!
 //! `llvm-as` assembles the pipeline's functions; without it the draws skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::draw::on_device::{descriptor, examples, state, vertices, Buffers};
+    use crate::tests::draw::on_device::{descriptor, examples, floats, state, vertices, Buffers};
     use crate::tests::labels::Label;
     use crate::{
         Buffer, ClearColor, Device, Error, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat,
-        PrimitiveType, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineState,
-        StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
-        YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
+        PrimitiveType, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, StorageMode, StoreAction, Texture, TextureDescriptor, TextureType,
+        TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
     };
     use metal2vulkan::metal::BlendFactor;
     use metal2vulkan::pipeline::PrecisionNote;
@@ -160,6 +163,30 @@ mod on_device {
         drew(encoder.draw_primitives(PrimitiveType::Triangle, first, 3, 1, 0));
     }
 
+    /// `d` blending its colour attachment 0 by one and one, added.
+    fn one_and_one(d: &RenderPipelineDescriptor) -> RenderPipelineDescriptor {
+        let mut blended = d.clone();
+        if let Some(a) = blended.color_attachments[0].as_mut() {
+            a.blending_enabled = true;
+            a.source_rgb_blend_factor = BlendFactor::One;
+            a.destination_rgb_blend_factor = BlendFactor::One;
+            a.source_alpha_blend_factor = BlendFactor::One;
+            a.destination_alpha_blend_factor = BlendFactor::One;
+        }
+        blended
+    }
+
+    /// An `RGBA8Unorm` render target of the textures' size, Shared, a pass's attachment 0 beside
+    /// an `RGB8_444_2P` attachment 1, whose clear begins the pass's rendering.
+    fn beside(name: &str, device: &Device) -> Texture {
+        let mut other =
+            TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+        other.usage = TextureUsage::RENDER_TARGET;
+        other.storage_mode = StorageMode::Shared;
+        (device.new_texture_for_views(&other))
+            .unwrap_or_else(|error| panic!("{name}: a second target: {error}"))
+    }
+
     /// Whether `pass` carries the device's colour conversion note.
     fn converts(pass: &RenderPassDescriptor) -> bool {
         (pass.precision_notes().into_iter()).any(|n| n == PrecisionNote::DeviceColorConversion)
@@ -174,14 +201,7 @@ mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGB84442P);
-        let mut blended = d.clone();
-        if let Some(a) = blended.color_attachments[0].as_mut() {
-            a.blending_enabled = true;
-            a.source_rgb_blend_factor = BlendFactor::One;
-            a.destination_rgb_blend_factor = BlendFactor::One;
-            a.source_alpha_blend_factor = BlendFactor::One;
-            a.destination_alpha_blend_factor = BlendFactor::One;
-        }
+        let blended = one_and_one(&d);
         each_device(Label::YcbcrPlanesRenderTarget, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 println!("{name}: no second-plane array, no texture held as its planes");
@@ -220,9 +240,21 @@ mod on_device {
             assert_eq!(own, [0, 1], "{name}: a clear's own draws, loads and stores");
             let (made, bytes) = floats();
             assert_eq!(made, images + 1, "{name}: one image of floats");
+            // The image is the device's `RGBA16Float` image of the texture's size, 8 bytes a
+            // texel and whatever the device lays past them.
+            let mut halves =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA16Float, SIDE, SIDE);
+            halves.usage = usage;
+            halves.storage_mode = StorageMode::Private;
+            let (halves, _) = (device.image_bytes(&halves))
+                .unwrap_or_else(|error| panic!("{name}: an RGBA16Float image's bytes: {error}"));
             assert!(
-                bytes >= u64::from(SIDE * SIDE) * 16,
-                "{name}: its {bytes} bytes"
+                halves >= u64::from(SIDE * SIDE) * 8,
+                "{name}: {halves} bytes"
+            );
+            assert_eq!(
+                bytes, halves,
+                "{name}: the image of floats' bytes, an RGBA16Float image's"
             );
             check(name, "a clear", &codes(&surface), &want(|_, _| base));
 
@@ -293,12 +325,7 @@ mod on_device {
             assert_eq!(own, [0, 0], "{name}: an unstored clear's own draws");
 
             // A second attachment before it: both cleared.
-            let mut other =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
-            other.usage = TextureUsage::RENDER_TARGET;
-            other.storage_mode = StorageMode::Shared;
-            let other = (device.new_texture_for_views(&other))
-                .unwrap_or_else(|error| panic!("{name}: a second target: {error}"));
+            let other = beside(name, &device);
             let second = [40, 50, 60];
             let mut pass = cleared(&other);
             pass.color_attachments[0].clear_color = ClearColor::new(1.0, 0.0, 0.0, 1.0);
@@ -386,6 +413,134 @@ mod on_device {
                 "{name}: RGB8_444_2P rendered through one image of floats of {bytes} bytes; \
                  displaced refused"
             );
+        });
+    }
+
+    /// The draws of [`every_device_holds_an_rgb8_444_2p_pass_in_16_bit_floats`]'s passes.
+    const ADDS: [u32; 5] = [0, 1, 8, 64, 256];
+
+    /// Metal's codes for a pass into an `RGB8_444_2P` texture cleared to 0.5 whose draws each
+    /// blend one and one of a value over it, for each count of [`ADDS`], every channel of both
+    /// planes alike (an Apple M3 Max, macOS 27.0.1): of a quarter of a `half`'s unit at 0.5,
+    /// `2^-13`, which a tile of 16-bit floats rounds away at each add and one of 32-bit floats
+    /// would keep (129 at 64 adds, 135 at 256); and of two units, `2^-10`, which both keep.
+    const METAL_ADDS: [(f32, [u8; 5]); 2] = [
+        (1.0 / 8192.0, [128; 5]),
+        (1.0 / 1024.0, [128, 128, 129, 143, 191]),
+    ];
+
+    /// In a pass, an `RGB8_444_2P` texture's values are 16-bit floats, as Metal's tile holds them:
+    /// [`METAL_ADDS`]'s passes store Metal's codes. The texture renders through an image of
+    /// `RGBA16Float`; the device rounds each blend's sum to it by its own rule, which Vulkan leaves
+    /// open, and a quarter of a unit away rounds the same by every rule but upward. Each pass's
+    /// codes are printed.
+    #[test]
+    fn every_device_holds_an_rgb8_444_2p_pass_in_16_bit_floats() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGB84442P);
+        let d = one_and_one(&d);
+        each_device(Label::YcbcrPlanesHalves, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array, no texture held as its planes");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let surface = surface(name, &device);
+            let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let texture = planes(&surface, PixelFormat::RGB84442P, usage, first)
+                .unwrap_or_else(|error| panic!("{name}: the texture: {error}"));
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+            let queue = (device.new_command_queue(4)).expect("a queue");
+            let mut stored = Vec::new();
+            for (add, metal) in METAL_ADDS {
+                let colors = buffers.of(&device, &floats(&[add, add, add, 1.0].repeat(3)));
+                let at_counts = ADDS.map(|n| {
+                    let mut pass = cleared(&texture);
+                    pass.color_attachments[0].clear_color = ClearColor::new(0.5, 0.5, 0.5, 1.0);
+                    run(name, &device, &queue, &pass, |encoder| {
+                        let drew = |result: Result<(), Error>| {
+                            result.unwrap_or_else(|e| panic!("{name}: {n} adds of {add}: {e}"))
+                        };
+                        drew(encoder.set_render_pipeline_state(&state));
+                        drew(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                        drew(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                        for _ in 0..n {
+                            drew(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                        }
+                    });
+                    let got = codes(&surface);
+                    // Every texel's channels hold one code, which the pass stands for.
+                    let code = got[0][0];
+                    let what = format!("{n} adds of {add}");
+                    check(name, &what, &got, &want(|_, _| [code; 3]));
+                    code
+                });
+                println!(
+                    "{name}: RGB8_444_2P cleared to 0.5, adds of {add} at counts {ADDS:?}: \
+                     stored {at_counts:?}, Metal {metal:?}"
+                );
+                stored.push((add, at_counts, metal));
+            }
+            for (add, codes, metal) in stored {
+                assert_eq!(codes, metal, "{name}: adds of {add} at counts {ADDS:?}");
+            }
+        });
+    }
+
+    /// A pass that loads an `RGB8_444_2P` texture and stores it with no draw, its rendering begun
+    /// by a second attachment's clear, leaves every code of each plane as it was: the load's
+    /// 16-bit float of a code `k`, `k / 255` rounded either way, lies under one unit of `2^-11`
+    /// from it, under an eighth of a code's step, and the store's conversion to nearest gives
+    /// back `k`.
+    #[test]
+    fn every_device_loads_and_stores_every_code_of_an_rgb8_444_2p_texture() {
+        each_device(Label::YcbcrPlanesLoadStore, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array, no texture held as its planes");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let surface = surface(name, &device);
+            let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let texture = planes(&surface, PixelFormat::RGB84442P, usage, first)
+                .unwrap_or_else(|error| panic!("{name}: the texture: {error}"));
+            // Every code at 16 texels of each plane, the planes' codes apart at each texel.
+            let texel = |x: u32, y: u32| {
+                let at = y * SIDE + x;
+                [at, at + 85, at + 170].map(|code| (code % 256) as u8)
+            };
+            let bytes = (surface.contents()).expect("a Shared buffer's bytes");
+            for (x, y) in (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (x, y))) {
+                let [r, g, b] = texel(x, y);
+                let (row, x) = (u64::from(y) * PITCH, u64::from(x));
+                for (at, code) in [
+                    (row + x, g),
+                    (CHROMA + row + 2 * x, b),
+                    (CHROMA + row + 2 * x + 1, r),
+                ] {
+                    // SAFETY: the byte lies in the Shared buffer, which no GPU work uses.
+                    unsafe { bytes.as_ptr().add(at as usize).write(code) };
+                }
+            }
+            let other = beside(name, &device);
+            let mut pass = cleared(&other);
+            let c = &mut pass.color_attachments[1];
+            c.texture = Some(texture.clone());
+            c.load_action = LoadAction::Load;
+            c.store_action = StoreAction::Store;
+            let queue = (device.new_command_queue(4)).expect("a queue");
+            let own = run(name, &device, &queue, &pass, |_| {});
+            assert_eq!(own, [1, 1], "{name}: a load and store's own draws");
+            check(name, "every code", &codes(&surface), &want(texel));
+            println!("{name}: RGB8_444_2P loaded and stored every code of each plane as it was");
         });
     }
 
