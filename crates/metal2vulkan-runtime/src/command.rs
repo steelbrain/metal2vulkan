@@ -2591,7 +2591,7 @@ pub(crate) fn retire(
             None => CommandBufferStatus::Completed,
         };
         state.error = error;
-        inner.queue.recent.retired(state.recent);
+        inner.queue.recent.retired(state.recent, error);
         inner.changed.notify_all();
         (state.stamps.take(), stages)
     };

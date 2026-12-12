@@ -3,10 +3,11 @@
 //! among the runtime's own ranges a shader reaches by device address ([`Spans`]): the live ones
 //! and the last [`FREED`] freed, noted as each is made and freed. With it, each queue's last
 //! [`RECENT`] command buffers committed ([`Recent`]), each with the pipeline states its encoders
-//! set ([`Binds`]): written as each state is set and as each command buffer commits and retires.
-//! Nothing is read beside the work.
+//! set ([`Binds`]) and how it retired: written as each state is set and as each command buffer
+//! commits and retires. Nothing is read beside the work. A lost device's [`LossTiming`] is the
+//! completion thread's (`crate::complete`).
 
-use crate::command::DeviceLoss;
+use crate::command::{CommandBufferError, DeviceLoss};
 use crate::device::{lock, Core};
 use crate::memory::{AllocationId, BlockId, MemoryClass};
 use ash::vk;
@@ -81,9 +82,12 @@ pub struct RecentCommandBuffer {
     pub tag: u64,
     /// The host time of its commit ([`host_time`](crate::host_time)).
     pub committed: u64,
-    /// Whether it had retired as the report was read: it completed, or ended with an error,
-    /// and its handlers were to run.
+    /// Whether it had retired as the report was read: it completed, or ended with an error
+    /// ([`error`](Self::error)), and its handlers were to run.
     pub retired: bool,
+    /// The error it ended with, as its [`CommandBuffer::error`](crate::CommandBuffer::error)
+    /// answers it, where it had retired with one; None where it completed or had not retired.
+    pub error: Option<CommandBufferError>,
     /// How many pipeline states its encoders set: each call that set a state other than the one
     /// its encoder had, a compute or a render one; the same state set again is none.
     pub binds: u64,
@@ -95,6 +99,48 @@ pub struct RecentCommandBuffer {
     /// The host time the report was read ([`host_time`](crate::host_time)), which its `Display`
     /// counts the commit's age back from.
     pub at: u64,
+}
+
+/// When a device's first loss came, against the last time the completion thread saw the GPU
+/// complete the device's work before it, as
+/// [`Device::loss_timing`](crate::Device::loss_timing) reads it: how long the GPU had gone without
+/// a completion the runtime saw, and how many command buffers were then still in flight. Its
+/// `Display` is one line.
+///
+/// No Metal counterpart: Metal reports a fault by the error of each command buffer it ends
+/// (`MTLCommandBufferError`'s `PageFault`, `Timeout`, ...), with no time of the fault and no
+/// record of the last completion before it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LossTiming {
+    /// The host time the runtime learned of the loss ([`host_time`](crate::host_time)): its
+    /// own Vulkan call's failure, or the consumer's report
+    /// ([`Device::report_loss`](crate::Device::report_loss)).
+    pub at: u64,
+    /// The host time the completion thread last saw work of the device's complete before the
+    /// loss: a command buffer, a part of one, or the runtime's own uploads and copies, as a host
+    /// wait confirmed the progress value they signal. None where it saw none.
+    pub last_completion: Option<u64>,
+    /// The command buffers still in flight just after that completion: each submitted, whole or
+    /// in part, and not yet seen complete. 0 where the completion thread saw none.
+    pub in_flight: u64,
+}
+
+/// "the completion thread last saw a completion 2.345 s before the loss, with 0 command buffers
+/// in flight then", or "the completion thread saw no completion before the loss".
+impl fmt::Display for LossTiming {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.last_completion {
+            Some(last) => write!(
+                f,
+                "the completion thread last saw a completion {:.3} s before the loss, with {} \
+                 command buffers in flight then",
+                self.at.saturating_sub(last) as f64 / 1e9,
+                self.in_flight
+            ),
+            None => f.write_str("the completion thread saw no completion before the loss"),
+        }
+    }
 }
 
 /// A pipeline state a command buffer's encoder set ([`RecentCommandBuffer`]), by its tag
@@ -120,22 +166,21 @@ impl fmt::Display for BoundState {
     }
 }
 
+/// How it retired: "completed", "ended" with its error by its `Debug`, or "not retired".
 impl fmt::Display for RecentCommandBuffer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let ago = self.at.saturating_sub(self.committed) as f64 / 1e9;
         write!(
             f,
-            "command buffer {:#x} of queue {}, committed {ago:.3} s before, {}; {} pipeline \
-             states set",
-            self.tag,
-            self.queue,
-            if self.retired {
-                "retired"
-            } else {
-                "not retired"
-            },
-            self.binds
+            "command buffer {:#x} of queue {}, committed {ago:.3} s before, ",
+            self.tag, self.queue
         )?;
+        match (self.retired, self.error) {
+            (false, _) => f.write_str("not retired")?,
+            (true, None) => f.write_str("completed")?,
+            (true, Some(error)) => write!(f, "ended {error:?}")?,
+        }
+        write!(f, "; {} pipeline states set", self.binds)?;
         for (name, states) in [("first", &self.first), ("last", &self.last)] {
             for (n, state) in states.iter().enumerate() {
                 match n {
@@ -189,7 +234,8 @@ impl Binds {
 }
 
 /// A queue's last [`RECENT`] command buffers committed, each as its commit wrote it into a slot,
-/// the `n`-th commit into slot `n % RECENT`, with its retirement marked there. Commits write under
+/// the `n`-th commit into slot `n % RECENT`, with its retirement and its error marked there in one
+/// word ([`Slot::retired`]). Commits write under
 /// the device's work lock, and a lost device's fault report reads under it ([`recent`]), so no
 /// slot it reads is half written; a retirement marks its slot from the completion thread.
 #[derive(Default)]
@@ -211,9 +257,41 @@ struct Slot {
     render: AtomicU64,
     first: [AtomicU64; BINDS_KEPT],
     last: [AtomicU64; BINDS_KEPT],
-    /// The mark of the last command buffer of this slot that retired: this one's, once it has.
-    /// A queue's command buffers retire in its order, so an earlier one's never comes after.
+    /// The mark of the last command buffer of this slot that retired, shifted left by
+    /// [`ERROR_BITS`], with the code of the error it ended with below ([`code`]): this one's,
+    /// once it has. A queue's command buffers retire in its order, so an earlier one's never comes
+    /// after.
     retired: AtomicU64,
+}
+
+/// The bits of [`Slot::retired`] below its mark: a retirement's error's [`code`].
+const ERROR_BITS: u32 = 3;
+
+/// A retirement's error as [`Slot::retired`] keeps it below the mark: 0 where it completed. Every
+/// error has its own code, so a new [`CommandBufferError`] has none until it is given one here
+/// and in [`error`].
+fn code(error: Option<CommandBufferError>) -> u64 {
+    match error {
+        None => 0,
+        Some(CommandBufferError::DeviceLost { in_flight: false }) => 1,
+        Some(CommandBufferError::DeviceLost { in_flight: true }) => 2,
+        Some(CommandBufferError::NotRun) => 3,
+        Some(CommandBufferError::InvalidResource) => 4,
+        Some(CommandBufferError::OutOfMemory) => 5,
+    }
+}
+
+/// The error of a retirement's [`code`]: None for 0, which is a completion, and for the codes
+/// [`code`] gives none.
+fn error(code: u64) -> Option<CommandBufferError> {
+    match code {
+        1 => Some(CommandBufferError::DeviceLost { in_flight: false }),
+        2 => Some(CommandBufferError::DeviceLost { in_flight: true }),
+        3 => Some(CommandBufferError::NotRun),
+        4 => Some(CommandBufferError::InvalidResource),
+        5 => Some(CommandBufferError::OutOfMemory),
+        _ => None,
+    }
 }
 
 impl Recent {
@@ -237,10 +315,12 @@ impl Recent {
         mark
     }
 
-    /// The command buffer of `mark` retired; 0, the mark of one never written, marks nothing.
-    pub(crate) fn retired(&self, mark: u64) {
+    /// The command buffer of `mark` retired, with the `error` it ended with, None where it
+    /// completed; 0, the mark of one never written, marks nothing.
+    pub(crate) fn retired(&self, mark: u64, error: Option<CommandBufferError>) {
         if mark != 0 {
-            (self.slots[(mark % RECENT as u64) as usize].retired).store(mark, Relaxed);
+            let word = (mark << ERROR_BITS) | code(error);
+            (self.slots[(mark % RECENT as u64) as usize].retired).store(word, Relaxed);
         }
     }
 
@@ -270,11 +350,14 @@ impl Recent {
             let last = (past.saturating_sub(kept)..past)
                 .map(|n| state(&slot.last, BINDS_KEPT, (n % kept) as usize))
                 .collect();
+            let word = slot.retired.load(Relaxed);
+            let retired = word >> ERROR_BITS == mark;
             let cb = RecentCommandBuffer {
                 queue,
                 tag: slot.tag.load(Relaxed),
                 committed: slot.committed.load(Relaxed),
-                retired: slot.retired.load(Relaxed) == mark,
+                retired,
+                error: error(word & ((1 << ERROR_BITS) - 1)).filter(|_| retired),
                 binds,
                 first,
                 last,

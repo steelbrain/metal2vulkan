@@ -10,7 +10,7 @@ use crate::counters::{Counters, Gauge, Site};
 use crate::error::{Error, Refusal};
 use crate::export::Exports;
 use crate::extension::{self, ConsumerFeature, DeviceExtension};
-use crate::fault::RecentCommandBuffer;
+use crate::fault::{LossTiming, RecentCommandBuffer};
 use crate::fill::Filler;
 use crate::floor;
 use crate::hazard::{HeapIds, Ids};
@@ -1452,6 +1452,20 @@ impl Device {
     /// exceptions ([`DeviceLoss`]).
     pub fn loss(&self) -> Option<DeviceLoss> {
         self.shared.core.work.lock().loss()
+    }
+
+    /// No Metal counterpart: when the device's first loss came, against the last time the
+    /// completion thread saw the GPU complete the device's work before it, with the command
+    /// buffers then still in flight ([`LossTiming`]); None while the device is not lost. It is
+    /// set as the runtime learns of the loss, its own Vulkan call's or one the consumer reports
+    /// ([`Device::report_loss`]), before [`Device::loss`] answers it and before any command
+    /// buffer ends [`CommandBufferError::DeviceLost`](crate::CommandBufferError::DeviceLost) by
+    /// it, and a later loss never changes it. The completion side keeps it under the lock it
+    /// already takes: a count of the command buffers in flight, and the host time each round that
+    /// sees a completion already reads, with no clock read, atomic or allocation of its own. A
+    /// read takes that lock and changes nothing.
+    pub fn loss_timing(&self) -> Option<LossTiming> {
+        self.shared.core.done.loss_timing()
     }
 
     /// No Metal counterpart: each live queue's last 8 command buffers committed, in commit

@@ -3741,10 +3741,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   Queues, command buffers and events); `Device::loss()` names the call and result, and, at the
   runtime's own `ERROR_DEVICE_LOST` on a device that lists `VK_EXT_device_fault`, the driver's
   fault report as given (`DeviceLoss::fault`), each address placed among the runtime's own
-  ranges (`DeviceFault::places`, under Fault reports), with each queue's last command buffers and
-  the pipeline states they set (`DeviceFault::recent`; on any device,
+  ranges (`DeviceFault::places`, under Fault reports), with each queue's last command buffers, how
+  each retired and the pipeline states they set (`DeviceFault::recent`; on any device,
   `Device::recent_command_buffers`), and the consumer places the addresses among its own blocks and
-  buffers.
+  buffers. `Device::loss_timing` names when the loss came against the completion thread's last
+  completion before it.
 - A recording call of rt's own command buffers that fails for want of memory twice still loses the
   device, and two do at their first such failure, where Metal would end one command buffer
   `OutOfMemory`: an upload's `vkEndCommandBuffer`, since rt holds no record of an upload's
@@ -8222,14 +8223,17 @@ zero source and staging memory, which only copies reach, are not placed.
 
 The report also names each live queue's last 8 command buffers committed (`DeviceFault::recent`, one
 line each by `RecentCommandBuffer`'s `Display`), in commit order. Each is named by the tag the
-consumer gave it (`CommandBuffer::set_tag`, 0 where none), with its commit's host time, whether it
-had retired, how many pipeline states its encoders set, and the first 4 states and the last 4 after
+consumer gave it (`CommandBuffer::set_tag`, 0 where none), with its commit's host time, how it
+had retired (its line says "completed", "ended" with the `CommandBufferError` it ended with, such as
+"ended DeviceLost { in_flight: true }", or "not retired"; `RecentCommandBuffer::retired` and
+`::error`), how many pipeline states its encoders set, and the first 4 states and the last 4 after
 them, each by its kind and the tag the consumer gave the state (`ComputePipelineState::set_tag`,
 `RenderPipelineState::set_tag`). A tag changes no behaviour; it is only reported, and read back by
 each type's `tag()`. Setting the state an encoder already has is not counted. The record is fixed
 memory: an encoder's state set writes a word and a count into its command buffer, with no lock; a
 commit writes its command buffer into one of its queue's 8 slots under the work lock it already
-holds; a retirement marks the slot. The report reads them under the same lock, and so does
+holds; a retirement marks the slot with its mark and its error's code in one word. The report reads
+them under the same lock, and so does
 `Device::recent_command_buffers`, which the consumer may call at any time; nothing else reads them.
 Not recorded: a command buffer committed after the loss, which ends at once; one ended before it
 ran; and a queue dropped before the loss. Its cost, measured on a Radeon 780M (RADV, Mesa 26.2.6)
@@ -8242,6 +8246,17 @@ A device that does not list `VK_EXT_device_fault` gives no fault report (`Device
 None). Its record of recent command buffers is kept all the same, and
 `Device::recent_command_buffers` reads it; after a loss, it names the command buffers committed up
 to the loss. Lavapipe (Mesa 26.2.4) lists none.
+
+On every device, `Device::loss_timing` names when the first loss came against the last time the
+completion thread saw the GPU complete the device's work (`LossTiming`, one line by its `Display`:
+"the completion thread last saw a completion 2.345 s before the loss, with 0 command buffers in
+flight then", or "the completion thread saw no completion before the loss"). The loss's host time
+is read once, as the runtime learns of the loss, before `Device::loss` answers it. The completion
+side keeps the rest under the lock it already takes: a count of the command buffers submitted and
+not yet seen complete, one add per submission; and in each round that sees work complete, one
+subtraction of the command buffers the round took, and that count stored with the host time the
+round already reads. No clock read, atomic or allocation is added. It is None while the device is
+not lost.
 
 | Fault-report feature | Structure | Used for |
 |---|---|---|

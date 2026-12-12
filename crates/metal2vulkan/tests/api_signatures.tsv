@@ -1508,6 +1508,9 @@ field	metal2vulkan-runtime::LinkedFunction.function	pub function: Function
 field	metal2vulkan-runtime::LinkedFunction.precompiled	pub precompiled: bool
 field	metal2vulkan-runtime::LinkedFunction.specialized	pub specialized: bool
 field	metal2vulkan-runtime::LinkedFunction.specialized_name	pub specialized_name: Option<String>
+field	metal2vulkan-runtime::LossTiming.at	pub at: u64
+field	metal2vulkan-runtime::LossTiming.in_flight	pub in_flight: u64
+field	metal2vulkan-runtime::LossTiming.last_completion	pub last_completion: Option<u64>
 field	metal2vulkan-runtime::MeshPipelineDescriptor.alpha_to_coverage	pub alpha_to_coverage: bool
 field	metal2vulkan-runtime::MeshPipelineDescriptor.alpha_to_one	pub alpha_to_one: bool
 field	metal2vulkan-runtime::MeshPipelineDescriptor.color_attachments	pub color_attachments: [Option<ColorAttachmentDescriptor>; 8]
@@ -1872,6 +1875,7 @@ field	metal2vulkan-runtime::RawDevice.queue_family_index	pub queue_family_index:
 field	metal2vulkan-runtime::RecentCommandBuffer.at	pub at: u64
 field	metal2vulkan-runtime::RecentCommandBuffer.binds	pub binds: u64
 field	metal2vulkan-runtime::RecentCommandBuffer.committed	pub committed: u64
+field	metal2vulkan-runtime::RecentCommandBuffer.error	pub error: Option<CommandBufferError>
 field	metal2vulkan-runtime::RecentCommandBuffer.first	pub first: Vec<BoundState>
 field	metal2vulkan-runtime::RecentCommandBuffer.last	pub last: Vec<BoundState>
 field	metal2vulkan-runtime::RecentCommandBuffer.queue	pub queue: u64
@@ -6264,6 +6268,7 @@ method	metal2vulkan-runtime::Device::import_dma_buf	#[cfg(unix)] pub fn import_d
 method	metal2vulkan-runtime::Device::import_dma_bufs	#[cfg(unix)] pub fn import_dma_bufs(&self, chunks: Vec<(std::os::fd::OwnedFd, u64)>, release: Option<Box<dyn FnOnce() + Send>>) -> Result<(Block, u32), Error>
 method	metal2vulkan-runtime::Device::import_host_memory	pub unsafe fn import_host_memory(&self, pointer: NonNull<u8>, len: u64, release: Option<Box<dyn FnOnce() + Send>>) -> Result<(Block, u32), Error>
 method	metal2vulkan-runtime::Device::loss	pub fn loss(&self) -> Option<DeviceLoss>
+method	metal2vulkan-runtime::Device::loss_timing	pub fn loss_timing(&self) -> Option<LossTiming>
 method	metal2vulkan-runtime::Device::max_threadgroup_memory_length	pub fn max_threadgroup_memory_length(&self) -> u32
 method	metal2vulkan-runtime::Device::memory_types	pub fn memory_types(&self) -> floor::MemoryTypes
 method	metal2vulkan-runtime::Device::minimum_linear_texture_alignment	pub fn minimum_linear_texture_alignment(&self, pixel_format: PixelFormat) -> Result<u64, Error>
@@ -7178,6 +7183,7 @@ struct	metal2vulkan-runtime::Instance	#[derive(Clone)] pub struct Instance
 struct	metal2vulkan-runtime::LenMakes	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct LenMakes
 struct	metal2vulkan-runtime::Library	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct Library(Arc<LibraryInner>)
 struct	metal2vulkan-runtime::LinkedFunction	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunction
+struct	metal2vulkan-runtime::LossTiming	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LossTiming
 struct	metal2vulkan-runtime::MeshPipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct MeshPipelineDescriptor
 struct	metal2vulkan-runtime::Metrics	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct Metrics
 struct	metal2vulkan-runtime::OverCopyKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct OverCopyKind
@@ -7465,6 +7471,7 @@ trait-impl	metal2vulkan-runtime::HostBytes impl From<&'a [u8]>	impl<'a> From<&'a
 trait-impl	metal2vulkan-runtime::IndirectCommandType impl std::ops::BitOr	impl std::ops::BitOr for IndirectCommandType
 trait-impl	metal2vulkan-runtime::Limit impl fmt::Display	impl fmt::Display for Limit
 trait-impl	metal2vulkan-runtime::LinkedFunction impl From<Function>	impl From<Function> for LinkedFunction
+trait-impl	metal2vulkan-runtime::LossTiming impl fmt::Display	impl fmt::Display for LossTiming
 trait-impl	metal2vulkan-runtime::PassNotes impl IntoIterator	impl IntoIterator for PassNotes
 trait-impl	metal2vulkan-runtime::PassNotesIter impl Iterator	impl Iterator for PassNotesIter
 trait-impl	metal2vulkan-runtime::RangeKind impl fmt::Display	impl fmt::Display for RangeKind

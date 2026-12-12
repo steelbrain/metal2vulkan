@@ -30,7 +30,7 @@ use crate::counters::{Metric, HANDLER_STEPS};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::event::{self, EventInner, Listener};
-use crate::fault;
+use crate::fault::{self, LossTiming};
 use crate::queue::QueueInner;
 use crate::submit::{Ended, Finished, Upload};
 use crate::times::{self, Calibration, OwnEnd, Spans};
@@ -108,6 +108,16 @@ struct DoneState {
     owed: bool,
     stop: bool,
     lost: bool,
+    /// The command buffers in flight: submitted, whole or in part, and not yet seen complete, each
+    /// an [`Item::Command`] of `flight`. One per command buffer, whatever its parts.
+    cbs_in_flight: u64,
+    /// The host time of the last round that saw work complete, the round's `seen_at`, with the
+    /// command buffers in flight once it took what completed from `flight`
+    /// ([`Done::loss_timing`]).
+    last_reached: Option<(u64, u64)>,
+    /// The host time the completion side learned of the device's first loss
+    /// ([`Done::loss_timing`]), read once.
+    loss_time: Option<u64>,
     /// For the device tests: the values the completion thread's last GPU wait waits for, in its
     /// order: the progress semaphore's where it waits for it, each watched event's next pending
     /// signal's count, then the wake semaphore's ([`Done::stall`]).
@@ -238,6 +248,9 @@ impl Done {
                 owed: false,
                 stop: false,
                 lost: false,
+                cbs_in_flight: 0,
+                last_reached: None,
+                loss_time: None,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 waits_for: Vec::new(),
             }),
@@ -271,6 +284,23 @@ impl Done {
     /// the lost device's idle wait covered.
     pub(crate) fn completed(&self) -> u64 {
         self.completed.load(Ordering::SeqCst)
+    }
+
+    /// When the device's first loss came, against the completion thread's last completion before
+    /// it; None while the completion side has not learned of a loss
+    /// ([`Device::loss_timing`](crate::Device::loss_timing)).
+    pub(crate) fn loss_timing(&self) -> Option<LossTiming> {
+        let state = self.lock();
+        let at = state.loss_time?;
+        let (last_completion, in_flight) = match state.last_reached {
+            Some((seen, in_flight)) => (Some(seen), in_flight),
+            None => (None, 0),
+        };
+        Some(LossTiming {
+            at,
+            last_completion,
+            in_flight,
+        })
     }
 
     /// For the device tests: the completion thread enters `step` of its round, which a timed-out
@@ -440,6 +470,7 @@ impl Done {
         let part = uploads.is_empty() && copy_ins.is_empty() && finished.is_empty();
         let mut state = self.lock();
         let flight_only = watch.is_empty();
+        state.cbs_in_flight += finished.len() as u64;
         if part {
             state.flight.push_back(Retiree {
                 value,
@@ -533,6 +564,7 @@ impl Done {
             if value == 0 {
                 state.ended.push(retiree);
             } else {
+                state.cbs_in_flight += 1;
                 let at = state.flight.partition_point(|other| other.value <= value);
                 state.flight.insert(at, retiree);
             }
@@ -561,12 +593,30 @@ impl Done {
 
 /// The device is lost, or a submission failed, from `loss`: the submit thread ends what it holds
 /// and every later commit, and the completion thread ends what is in flight once the device is
-/// idle, without waiting on the GPU again.
+/// idle, without waiting on the GPU again. The loss's time is kept first, so it is set before
+/// [`Device::loss`](crate::Device::loss) answers the loss and before any command buffer ends with
+/// it ([`Done::loss_timing`]).
 pub(crate) fn lose(core: &Core, loss: DeviceLoss) {
+    core.done.lock().loss_seen();
     core.work.lose(loss);
     let mut state = core.done.lock();
     state.lost = true;
     core.done.wake(&mut state, core, false);
+}
+
+impl DoneState {
+    /// A loss came: the first one's host time is kept, read once.
+    fn loss_seen(&mut self) {
+        if self.loss_time.is_none() {
+            self.loss_time = Some(times::host_time());
+        }
+    }
+
+    /// The device is lost, as the completion thread finds it.
+    fn lose(&mut self) {
+        self.lost = true;
+        self.loss_seen();
+    }
 }
 
 impl Retiree {
@@ -771,6 +821,10 @@ pub(crate) fn run(core: Arc<Core>) {
                 let idle = state
                     .flight
                     .partition_point(|retiree| retiree.value <= last);
+                let commands = (state.flight.range(..idle))
+                    .filter(|retiree| matches!(retiree.item, Item::Command { .. }))
+                    .count();
+                state.cbs_in_flight -= commands as u64;
                 retire.extend(state.flight.drain(..idle).map(Retiree::lost));
             }
         } else {
@@ -802,16 +856,27 @@ pub(crate) fn run(core: Arc<Core>) {
                 };
                 match seen {
                     Ok(Seen::Reached(reached)) => {
-                        seen_at = Some(times::host_time());
+                        let seen = times::host_time();
+                        seen_at = Some(seen);
                         behind = None;
                         // Before the submit thread's mark is read (`Work::completed`).
                         done.completed.fetch_max(reached, Ordering::SeqCst);
+                        let before = retire.len();
                         while state
                             .flight
                             .front()
                             .is_some_and(|retiree| retiree.value <= reached)
                         {
                             retire.extend(state.flight.pop_front());
+                        }
+                        // A round that took work: its time, with the command buffers still in
+                        // flight, for a loss's timing (`Done::loss_timing`).
+                        if retire.len() > before {
+                            let commands = (retire[before..].iter())
+                                .filter(|retiree| matches!(retiree.item, Item::Command { .. }))
+                                .count();
+                            state.cbs_in_flight -= commands as u64;
+                            state.last_reached = Some((seen, state.cbs_in_flight));
                         }
                     }
                     Ok(Seen::Behind(read)) => {
@@ -820,7 +885,7 @@ pub(crate) fn run(core: Arc<Core>) {
                         core.counters.count(Metric::WaitsBehindCounter);
                     }
                     Err(loss) => {
-                        state.lost = true;
+                        state.lose();
                         newly_lost = Some(loss);
                     }
                 }
@@ -1027,7 +1092,7 @@ pub(crate) fn run(core: Arc<Core>) {
         match result {
             Err(vk::Result::TIMEOUT) | Ok(()) => {}
             Err(result) => {
-                state.lost = true;
+                state.lose();
                 drop(state);
                 core.work.lose(fault::report(
                     &core,
