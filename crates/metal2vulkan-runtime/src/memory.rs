@@ -2963,7 +2963,11 @@ enum Idle {
 /// ([`crate::ring::Ring::due`]); else the next allocation the rule gives ([`Pool::rule`]) whose
 /// wait is over, a class whose next one waits for work moving on to the other and setting `held`;
 /// else, where the device is quiet, the staging region where no copy uses it
-/// ([`crate::submit::Work::idle_region`]). The pool's lock is dropped for each free. In the
+/// ([`crate::submit::Work::idle_region`]). The pool's lock is dropped for each free, and to learn
+/// whether an allocation's wait is over (`Wait::over`): the allocation goes only where it is still
+/// in the idle time whose wait was checked, by its stamp, so one that a take landed in meanwhile
+/// and whose last block came back is weighed again in a later pass, by the wait that give-back
+/// noted, and the older wait is never written over it. In the
 /// block-maker thread's pass ([`run`]), and in the pass of an allocation that failed for want of
 /// memory, on its own thread ([`free_idle_inline`]).
 fn idle_step<'a>(
@@ -3004,7 +3008,9 @@ fn idle_step<'a>(
     for class in MemoryClass::ALL {
         let due = match pool.rule(&state, class, pass) {
             Rule::Free(memory, cause) => {
-                let Some(mut wait) = state.find(class, memory).map(|a| a.wait) else {
+                let Some((since, mut wait)) =
+                    (state.find(class, memory)).map(|a| (a.idle_since, a.wait))
+                else {
                     continue;
                 };
                 pool.awaiting.store(true, Ordering::SeqCst);
@@ -3014,15 +3020,23 @@ fn idle_step<'a>(
                 pool.meet_window();
                 let over = wait.over(core);
                 state = pool.lock();
+                // Its idle time is the one the wait was read in while its stamp is the same: a
+                // take counts one of the device's events under the lock, so the give-back that
+                // makes it idle again stamps a later idle time, with the wait it noted.
                 match state.find(class, memory) {
-                    // Still idle: no take landed in it while the lock was dropped.
-                    Some(allocation) if allocation.live == 0 && over => {}
-                    Some(allocation) => {
+                    // Idle since the wait was read, and the work it waits for completed.
+                    Some(allocation)
+                        if allocation.idle_since == since && allocation.live == 0 && over => {}
+                    // The same idle time, its work not complete, or a take that still holds a
+                    // block in it: the wait checked is this idle time's, moved on by the check.
+                    Some(allocation) if allocation.idle_since == since => {
                         allocation.wait = wait;
                         *held |= allocation.live == 0;
                         continue;
                     }
-                    None => continue,
+                    // A take landed in it and its last block came back while the lock was
+                    // dropped: a later idle time, whose own wait stays and the next pass weighs.
+                    Some(_) | None => continue,
                 }
                 gone = (state.take_out(class, memory)).map(|allocation| (allocation, cause));
                 pool.settle(&mut state, class);
