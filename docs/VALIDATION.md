@@ -49,28 +49,21 @@ hang the host. So everything that opens a device is explicit, bounded and refusa
 | `--cfg m2v_cpu_icd` | Vulkan execution tests | a CPU ICD only (lavapipe) | Linux CI, with `LP_NUM_THREADS=1` |
 | `--cfg m2v_gpu` | Vulkan and Metal execution tests | a real GPU | explicitly, on a host with a GPU |
 | `--cfg m2v_gpu --cfg m2v_gpu_hazards` | the GPU hazards too | a real GPU | only to test that feature, by name |
-| `--cfg m2v_gpu --cfg m2v_shared_view` | `metal2vulkan-runtime`'s devices read their memory types as the refused device's | a real GPU | to test Shared memory's coherence, in its own target directory |
 
 `m2v_cpu_icd` and `m2v_gpu` are mutually exclusive; `m2v_gpu_hazards` adds to `m2v_gpu` and means
-nothing alone. So does `m2v_shared_view`: every device `metal2vulkan-runtime`'s tests make with no
-memory view of their own (`DeviceOptions`'s test-only `memory`) reads its memory types through
-`tests::command::on_device::cached_types_incoherent`, which takes `HOST_COHERENT` from every
-host-visible, host-coherent, host-cached type, as a Meteor Lake GPU under Mesa's Intel driver and
-i915 lists them. Shared storage then takes a cached type that is not coherent, so the unchanged
-device suite runs Shared memory's flushes and invalidates (the runtime README, "Shared memory's
-coherence") on a GPU whose memory is coherent in fact; Vulkan allows both calls on a coherent type.
-Lavapipe cannot run it: its one memory type also holds the parameter ring, which needs a coherent
-type. Under the view every card refuses every dma-buf import (`Limit::ImportCoherence`), and a
-card whose host-pointer query offers only its cached types refuses every pointer import too; run
-it with the import families filtered.
+nothing alone.
 
-A test build with no such cfg, a consumer's among them, reads its devices' types the same way
-through devtools' driver shim `cached_types_incoherent_icd`
+Shared memory's coherence needs no cfg. Its flushes and invalidates (the runtime README, "Shared
+memory's coherence") run only on a device whose Shared type is cached and not coherent, which none
+of ours is, and a test run reaches them on a real GPU through devtools' driver shim
+`cached_types_incoherent_icd`
 (`crates/metal2vulkan-devtools/examples/cached_types_incoherent_icd.rs`, Linux alone): a driver
 for the loader that wraps the driver `M2V_SHIM_DRIVER` names and answers its memory properties
-queries with `HOST_COHERENT` taken from the same types, every other entry point and object the
-driver's. Build it with `cargo build -p metal2vulkan-devtools --example
-cached_types_incoherent_icd`, write a manifest that names the built library,
+queries with `HOST_COHERENT` taken from every host-visible, host-coherent, host-cached type, as a
+Meteor Lake GPU under Mesa's Intel driver and i915 lists them, every other entry point and object
+the driver's. Any test build takes it, a consumer's among them. Build it
+with `cargo build -p metal2vulkan-devtools --example cached_types_incoherent_icd`, write a
+manifest that names the built library,
 
 ```json
 {"file_format_version": "1.0.1", "ICD": {"library_path": "/abs/target/debug/examples/libcached_types_incoherent_icd.so", "api_version": "1.3.0"}}
@@ -78,11 +71,25 @@ cached_types_incoherent_icd`, write a manifest that names the built library,
 
 and run the tests with `VK_DRIVER_FILES` naming that manifest and `M2V_SHIM_DRIVER` naming the
 driver's library (the `library_path` of the driver's own manifest, such as
-`/usr/lib/libvulkan_intel.so`). Every device the process makes through the loader then reads its
-types so, the floor's check among them, and nothing in a published crate reads either variable.
-The view's limits hold through the shim too: the memory stays coherent, so a run shows which
-flushes and invalidates are made and counted, never that a missed one loses bytes; lavapipe is
-below the floor through it; and the import families are refused as under the cfg.
+`/usr/lib/libvulkan_intel.so`). Nothing in a published crate reads either variable. Every device
+the process makes through the loader then reads its types so, the floor's check among them: Shared
+storage takes a cached type that is not coherent, so the unchanged `--cfg m2v_gpu` suite runs the
+calls on a GPU whose memory is coherent in fact; Vulkan allows both calls on a coherent type.
+
+The view is on only in a job that runs the shim, and such a job proves it or fails. Before the
+suite, `vulkaninfo` under the job's variables shows no memory type that is both `HOST_CACHED` and
+`HOST_COHERENT`. After it, `tests::coherence`'s
+`every_device_flushes_and_invalidates_only_where_its_shared_type_is_not_coherent` prints
+`coherence state built` for the device, and flush and invalidate counts above 0 over the device's
+life. A run without the shim passes that test with the state never built, so only these two checks
+tell it from a run through the shim.
+
+The view changes only what the device answers: the memory stays coherent, so a run shows which
+flushes and invalidates are made and counted, never that a missed one loses bytes. Lavapipe cannot
+take it: its one memory type also holds the parameter ring, which needs a coherent type, so through
+the shim it is below the floor. Under the view every card refuses every dma-buf import
+(`Limit::ImportCoherence`), and a card whose host-pointer query offers only its cached types
+refuses every pointer import too.
 
 A Managed buffer's two copies need no cfg. Under `m2v_cpu_icd` and `m2v_gpu` alike, the device
 tests of `metal2vulkan-runtime` whose work a Managed buffer's form decides (those of

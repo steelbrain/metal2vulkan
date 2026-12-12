@@ -1364,8 +1364,8 @@ pub(crate) mod on_device {
     /// then a GPU fill is read through the same mapping, each byte compared. Elsewhere it is
     /// refused at the query with nothing imported, and an ordinary Shared allocation and a
     /// host-memory import still succeed after it. A device that does not import a dma-buf refuses
-    /// it typed, and so does a device whose Shared type is not host-coherent (under
-    /// `m2v_shared_view`).
+    /// it typed, and so does a device whose Shared type is not host-coherent (through devtools'
+    /// `cached_types_incoherent_icd`).
     #[cfg(target_os = "linux")]
     #[test]
     fn every_device_imports_a_dma_buf_by_the_rule_and_each_side_reads_the_other_s_write() {

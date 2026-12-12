@@ -1492,10 +1492,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   of ours has a host-visible, host-coherent, host-cached type, which Shared takes, so none makes
   these calls, and none can show a flush the runtime missed: only a device whose Shared type is
   cached and not coherent can. The device tests run the calls on our devices through a view that
-  reads their cached types as not coherent (`--cfg m2v_shared_view`, or in any test build devtools'
-  driver shim `cached_types_incoherent_icd`; docs/VALIDATION.md), on memory that is coherent in
-  fact; neither the calls' time nor their effect has been measured on a device whose memory is
-  not. On a device that makes the calls, `Metrics::shared_reach_flushed_bytes`,
+  reads their cached types as not coherent (devtools' driver shim `cached_types_incoherent_icd`,
+  which any test build takes; docs/VALIDATION.md), on memory that is coherent in fact; neither
+  the calls' time nor their effect has been measured on a device whose memory is not. On a device
+  that makes the calls, `Metrics::shared_reach_flushed_bytes`,
   `shared_retire_flushed_bytes`, `shared_event_flushed_bytes` and `shared_staging_flushed_bytes`
   measure which of those points carries their bytes, and `shared_flush_nanos` and
   `shared_invalidate_nanos` the host time inside them.

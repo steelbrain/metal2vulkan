@@ -534,10 +534,10 @@ pub(crate) mod on_device {
     /// every type that is host-visible, host-coherent and host-cached, so no type is both cached
     /// and coherent; every other type keeps its flags.
     ///
-    /// The tests reach it through three doors alone: a device opens through it only in
-    /// [`each_device_under_the_view`], as the floor's choice over the view decides; [`viewed`]
-    /// reads a device's types through it; and [`suite_view`] is the `m2v_shared_view` suite's
-    /// hook in `Device::new`.
+    /// The tests reach it through two doors alone: a device opens through it only in
+    /// [`each_device_under_the_view`], as the floor's choice over the view decides; and [`viewed`]
+    /// reads a device's types through it. A whole test run reads every device's types so through
+    /// devtools' driver shim `cached_types_incoherent_icd` (docs/VALIDATION.md).
     fn cached_types_incoherent(memory: &mut vk::PhysicalDeviceMemoryProperties) {
         use ash::vk::MemoryPropertyFlags as F;
         let all = F::HOST_VISIBLE | F::HOST_COHERENT | F::HOST_CACHED;
@@ -550,19 +550,12 @@ pub(crate) mod on_device {
     }
 
     /// `memory` read through the refused device's view ([`cached_types_incoherent`]): the types a
-    /// device made under `m2v_shared_view` reads.
+    /// device made through devtools' `cached_types_incoherent_icd` reads.
     pub(crate) fn viewed(
         mut memory: vk::PhysicalDeviceMemoryProperties,
     ) -> vk::PhysicalDeviceMemoryProperties {
         cached_types_incoherent(&mut memory);
         memory
-    }
-
-    /// The view every device the tests make reads its types through under `m2v_shared_view`, where
-    /// the test gives none of its own (`Device::new`; docs/VALIDATION.md).
-    #[cfg(m2v_shared_view)]
-    pub(crate) fn suite_view(memory: &mut vk::PhysicalDeviceMemoryProperties) {
-        cached_types_incoherent(memory);
     }
 
     /// Runs `body` on `device` of `instance`, just made, once the block-maker thread's first work
@@ -5475,7 +5468,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_settles_an_early_members_shared_writes_at_its_own_completion() {
         each_device(Label::CommandGroupApartSettles, early_member_settles);
-        if cfg!(m2v_gpu) && !cfg!(m2v_shared_view) {
+        if cfg!(m2v_gpu) {
             let view = Label::CommandGroupApartSettlesUnderTheView;
             each_device_under_the_view(view, |name, instance, device, _| {
                 early_member_settles(name, instance, device)

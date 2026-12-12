@@ -11,7 +11,9 @@
 //!
 //! It changes only what the device answers: the memory under those types stays coherent, and
 //! Vulkan allows both calls on coherent memory. So a run through it shows which flush and
-//! invalidate calls the runtime makes and counts, never that a missed one loses bytes.
+//! invalidate calls the runtime makes and counts, never that a missed one loses bytes. Lavapipe
+//! cannot take it: its one memory type also holds the parameter ring, which needs a coherent type,
+//! so through the shim it is below the runtime's floor.
 //!
 //! The loader takes it through a manifest whose `library_path` names this library
 //! (`VK_DRIVER_FILES`). Linux alone; elsewhere the library is empty. The driver's loading and the

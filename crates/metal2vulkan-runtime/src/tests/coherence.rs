@@ -457,8 +457,10 @@ mod on_device {
 
     /// Every device of the cfg's kind, made as the device tests make it: it holds a coherence
     /// state exactly where its Shared type lacks `HOST_COHERENT` as it reads it, and its work's
-    /// calls follow. Under `m2v_shared_view` the device reads its types through the suite's view,
-    /// which leaves no cached type coherent, so there every device builds the state.
+    /// calls follow. Through devtools' `cached_types_incoherent_icd` the device reads its types
+    /// through the refused device's view, which leaves no cached type coherent, so there every
+    /// device builds the state; the job that runs the shim fails where this test's line does not
+    /// say so (docs/VALIDATION.md).
     #[test]
     fn every_device_flushes_and_invalidates_only_where_its_shared_type_is_not_coherent() {
         let _recording = Recording::start();
@@ -468,10 +470,7 @@ mod on_device {
         on_each_device(Label::Coherence, &runtime, |name, _, device| {
             let physical = device.raw().physical_device;
             // SAFETY: the device's physical device is one of the instance's.
-            let mut memory = unsafe { vk_instance.get_physical_device_memory_properties(physical) };
-            if cfg!(m2v_shared_view) {
-                memory = crate::tests::command::on_device::viewed(memory);
-            }
+            let memory = unsafe { vk_instance.get_physical_device_memory_properties(physical) };
             let index = device.memory_types().shared;
             let shared = memory.memory_types_as_slice()[index as usize].property_flags;
             let atom = (device.core().coherence.as_ref()).map(|coherence| coherence.atom);
@@ -484,10 +483,6 @@ mod on_device {
                 atom.is_some(),
                 !shared.contains(F::HOST_COHERENT),
                 "{name}: the coherence state is built exactly where Shared's type is not coherent"
-            );
-            assert!(
-                atom.is_some() || !cfg!(m2v_shared_view),
-                "{name}: under m2v_shared_view every device builds the coherence state"
             );
             calls_of_the_work(name, &device, atom);
         });
