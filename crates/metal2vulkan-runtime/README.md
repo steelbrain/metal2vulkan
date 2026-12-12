@@ -2745,14 +2745,15 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   read of an `RGB10A8_2P_XR10` attachment whose function may use the input's alpha lane reads it
   from the attachment's alpha plane, within `1 / 510 + 2^-11` of Metal's (half a byte step and
   the roundings to `half`), under the same note. On a device with the attachment
-  feedback loop, every `RGB10A8_2P_XR10` render target's alpha plane is at home in the feedback
-  layout, read or not, and its pass renders it there; RADV keeps an image in that layout
-  uncompressed (no DCC), so a pass that renders such a plane may cost more there than one in the
-  attachment layout. A device without the loop refuses that read at creation (needing
-  `VkFeature::AttachmentFeedbackLoopLayout`, at the attachment), and a draw whose plane the
-  device's image format query did not make in that layout is `Gap::Draw` of
-  `FetchedAttachment`. Trigger for the refusal: a guest's walk or kept stream on such a device
-  that meets it.
+  feedback loop, every `RGB10A8_2P_XR10` render target the device makes (`Device::new_texture`,
+  `Device::new_heap_texture`) has its alpha plane at home in the feedback layout, read or not, and its pass renders
+  it there; RADV keeps an image in that layout uncompressed (no DCC), so a pass that renders such
+  a plane may cost more there than one in the attachment layout. A device without the loop
+  refuses that read at creation (needing `VkFeature::AttachmentFeedbackLoopLayout`, at the
+  attachment), and a draw whose plane the device's image format query did not make in that
+  layout, or whose texture lies over a surface's two planes (`Buffer::new_ycbcr_texture`, whose
+  alpha plane is never at home there), is `Gap::Draw` of `FetchedAttachment`. Trigger for the
+  refusals: a guest's walk or kept stream that meets one.
 - The runtime makes no texture of a padded 10-bit format (`R10Unorm_X6`, `RG10Unorm_X12`, their
   `_sRGB` twins, `RGB10A2Unorm_sRGB`), a bfloat format or an extended-range `_sRGB` twin
   (`BGR10_XR_sRGB`, `BGRA10_XR_sRGB`, `RGB10A8_2P_XR10_sRGB`) (`Gap::TextureFormat`, above), and
@@ -3294,7 +3295,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - A texture of `RGB10A8_2P_XR10` over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`)
   is the format's own image over the first plane, its colour words, and an `R8Unorm` texture over
   the second, its alpha bytes, whose view with its byte in every lane is the texture's element of
-  set 2. Each is the image `Buffer::new_texture` makes at its plane's start and pitch: in place
+  set 2 where its usage has `ShaderRead`; that of a texture of `RenderTarget` usage alone is
+  null. Each is the image `Buffer::new_texture` makes at its plane's start and pitch: in place
   where the device's linear image lies there, and otherwise that plane's counted copy
   (`Metrics::over_copies`, of its cause), an image of the runtime's that the submissions copy the
   surface's bytes into and back, copies Metal does not make. A pass renders both planes as two
