@@ -961,7 +961,7 @@ pub(crate) struct Pool {
     /// For the device tests: the gates a release of each kind meets once as it begins
     /// ([`gate_release`](Self::gate_release)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    release_gates: Mutex<Vec<(fn(&Free) -> bool, WindowGate)>>,
+    release_gates: Mutex<Vec<ReleaseGate>>,
 }
 
 /// For the device tests: a gate in a window of the pool's, where a step of the idle rule
@@ -973,6 +973,11 @@ pub(crate) struct Pool {
 /// first as it arrives, then waits on the second until the test sends or drops its end.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) type WindowGate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
+
+/// For the device tests: a gate a release meets as it begins, for the objects the function holds
+/// true for ([`Pool::gate_release`]).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+type ReleaseGate = (fn(&Free) -> bool, WindowGate);
 
 /// For the device tests: meets the gate in `slot`, where one is set, and takes it away.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
