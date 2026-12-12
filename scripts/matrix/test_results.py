@@ -624,6 +624,23 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.problems(recs(metric={key: 40 for key in counts}), recs(metric={key: 9 for key in counts})),
                          [])
 
+    def test_two_queues_crossed_gaps_are_recorded_shown_on_the_leg_s_line_and_fail_nothing(self):
+        # A gap of the two-queue row's backlog whose placed GPU times cross (its next start before
+        # its last end) is counted apart in each part: recorded, shown on the leg's line, judged by
+        # nothing. A count of 1 over a base's 0 passes.
+        row = results.HARNESS_NEW + "two_queues/"
+        crossed = {f"{row}a_gap_crossed_count": 0, f"{row}wait_a_gap_crossed_count": 1}
+        for key in crossed:
+            self.assertTrue(key.startswith(results.PARKED_RECORDS), key)
+        self.assertEqual(self.problems(recs(metric=crossed), recs(metric={key: 0 for key in crossed})), [])
+        leg = dict(verdict="pass", device="Intel(R) Iris(R) Xe Graphics (RPL-P)", driver="Mesa", node="n",
+                   suites={"harness": dict(exit=0, run=0, passed=0)}, records=recs(metric=crossed),
+                   base={"harness": "0123456789abc"}, jobs=["m3-max-1"], problems=[], parked=[])
+        self.assertEqual(results.verdict_line("8086:a7a0", leg),
+                         "PASS 8086:a7a0  Intel(R) Iris(R) Xe Graphics (RPL-P) Mesa on n: "
+                         "harness exit 0; 2 records; base 0123456789; jobs m3-max-1; two_queues crossed gaps: "
+                         "a_gap_crossed_count 0, wait_a_gap_crossed_count 1")
+
     def test_two_queues_gaps_without_a_b_fail_as_any_harness_row_s_time(self):
         row = results.HARNESS_NEW + "two_queues/"
         for key in (f"{row}a_gap_no_b_p50", f"{row}a_gap_no_b_p90", f"{row}wait_a_gap_no_b_p50",
