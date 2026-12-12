@@ -219,6 +219,8 @@ mod on_device {
                 (g.ycbcr_float_images, g.ycbcr_float_image_bytes)
             };
             let (images, _) = floats();
+            // Every device blends the image's format, as Vulkan requires.
+            let blend = state(name, &device, &blended);
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -269,9 +271,7 @@ mod on_device {
             let drawn = |_: u32, y: u32| if top(y) { green } else { base };
             check(name, "a draw", &codes(&surface), &want(drawn));
 
-            // A blend of one and one of blue over the whole: past 1.0, the store clamps it. Every
-            // device blends the image's format, as Vulkan requires.
-            let blend = state(name, &device, &blended);
+            // A blend of one and one of blue over the whole: past 1.0, the store clamps it.
             run(name, &device, &queue, &pass, |encoder| {
                 triangle(name, encoder, &blend, vertices, 3)
             });
