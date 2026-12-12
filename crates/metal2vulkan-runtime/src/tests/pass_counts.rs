@@ -24,8 +24,10 @@
 //!   own, none before a pass whose load writes it whole (`Clear` or `DontCare`), at its first use
 //!   in a submission or after a write of its buffer, each `Metrics::over_copies` counted and the
 //!   buffer's texels read back; and of an `RGB10A8_2P_XR10` texture over a surface's two planes,
-//!   each in an image of its own, none into its alpha plane before a pass that clears it whole,
-//!   and both planes' before a pass that clears part of it.
+//!   each in an image of its own, of render-target usage with shader-read usage and without it,
+//!   none into its alpha plane before a pass that clears it whole, and both planes' before a pass
+//!   that clears part of it; the alpha plane is the texture's element of set 2 only where shaders
+//!   read it.
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads its texture at the fragment's own
 //! pixel and `colored_fragment` writes the vertices' colour. `llvm-as` assembles them; without it
@@ -630,19 +632,43 @@ mod on_device {
     }
 
     /// A texture of `RGB10A8_2P_XR10` over a surface's two planes (`Buffer::new_ycbcr_texture`), of
-    /// render-target and shader-read usage, each plane's rows one rounding past the device's pitch, which every device holds in an
-    /// image of its own (`OverCause::Pitch`): its alpha plane, which a pass renders as an
-    /// attachment of its own under the colour's load and store actions over the pass's reach,
-    /// takes no copy in before a pass that clears the texture whole, though a blit fill wrote the
-    /// buffer first (`Metrics::over_copies_before_clears` 0, and the two copies back at the end),
-    /// and both planes take their copy in before a pass that clears part of it (8 pixels wide)
-    /// after a fill (2 copies in, 2 back). The buffer's bytes: the clear's in both planes after the
-    /// whole clear; after the part, the clear's within its reach, 32 pixels wide, and the fill's
-    /// past it.
+    /// render-target and shader-read usage, each plane's rows one rounding past the device's pitch,
+    /// which every device holds in an image of its own (`OverCause::Pitch`), as
+    /// [`alpha_plane_copies`] counts it.
     #[test]
     fn every_device_copies_no_alpha_plane_into_a_two_plane_target_its_pass_writes_whole() {
+        alpha_plane_copies(
+            Label::PassCountsAlphaPlane,
+            TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+        );
+    }
+
+    /// The same texture of render-target usage alone, which shaders do not read: its alpha plane
+    /// is at home in the attachment layout on a device with the attachment feedback loop, so it
+    /// is no element of set 2, whose sampled-image elements no such layout may name
+    /// (`VUID-VkWriteDescriptorSet-descriptorType-04149`); its passes copy as the shader-read
+    /// target's do ([`alpha_plane_copies`]).
+    #[test]
+    fn every_device_copies_no_alpha_plane_into_a_two_plane_target_shaders_do_not_read() {
+        alpha_plane_copies(
+            Label::PassCountsAlphaPlaneUnread,
+            TextureUsage::RENDER_TARGET,
+        );
+    }
+
+    /// Under `label`, on every device, a texture of `RGB10A8_2P_XR10` over a surface's two planes
+    /// of `usage`, each plane's rows one rounding past the device's pitch, in an image of its own:
+    /// its alpha plane, which a pass renders as an attachment of its own under the colour's load
+    /// and store actions over the pass's reach, takes no copy in before a pass that clears the
+    /// texture whole, though a blit fill wrote the buffer first
+    /// (`Metrics::over_copies_before_clears` 0, and the two copies back at the end), and both
+    /// planes take their copy in before a pass that clears part of it (8 pixels wide) after a fill
+    /// (2 copies in, 2 back). The buffer's bytes: the clear's in both planes after the whole clear;
+    /// after the part, the clear's within its reach, 32 pixels wide, and the fill's past it. Its
+    /// alpha plane is its element of set 2 where shaders read it, its usage's `ShaderRead`, and
+    /// none elsewhere (`Gauges::two_plane_textures` rises by one, or by none).
+    fn alpha_plane_copies(label: Label, usage: TextureUsage) {
         use metal2vulkan::metal::format::ExtendedRange;
-        let label = Label::PassCountsAlphaPlane;
         each_device(label, |name, _, device| {
             let two = PixelFormat::RGB10A82PXR10;
             let align = |format| {
@@ -656,7 +682,7 @@ mod on_device {
             ];
             let mut alpha =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::R8Unorm, WIDE, ROWS);
-            alpha.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            alpha.usage = usage;
             let memory = device.linear_memory_alignment(&alpha).unwrap_or(4096);
             let colour_end = rows[0] * u64::from(ROWS - 1) + u64::from(WIDE) * 4;
             let at = [0, colour_end.next_multiple_of(memory)];
@@ -673,8 +699,16 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let planes = [(at[0], rows[0]), (at[1], rows[1])];
             let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+            let planed = || device.counters().gauges().two_plane_textures;
+            let unplaned = planed();
             let surfaced = (buffer.new_ycbcr_texture(&d, Some(index), planes, conversion))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let read = usage.contains(TextureUsage::SHADER_READ);
+            assert_eq!(
+                planed() - unplaned,
+                u64::from(read),
+                "{name}: {usage:?}: textures whose alpha plane is their element of set 2"
+            );
             let alpha_plane = (surfaced.object().alpha_plane()).expect("its alpha plane");
             if surfaced.copied_over().is_none() || alpha_plane.copied_over().is_none() {
                 panic!("{name}: a plane one rounding past its pitch is in place");
@@ -753,8 +787,9 @@ mod on_device {
                 }
             });
             println!(
-                "pass_counts: {name}: an RGB10A8_2P_XR10 surface's planes in images of their own: \
-                 no copy in before a whole clear, 2 before a part's"
+                "pass_counts: {name}: an RGB10A8_2P_XR10 surface's planes in images of their own, \
+                 {usage:?}: no copy in before a whole clear, 2 before a part's; an element of set \
+                 2: {read}"
             );
             drop((surfaced, buffer, command_buffer, queue, grant));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
