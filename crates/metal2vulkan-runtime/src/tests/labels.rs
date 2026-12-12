@@ -465,6 +465,8 @@ labels! {
     Floor = "floor",
     FragmentSimdFills = "fragment_simd_fills",
     FragmentSubgroupSize = "fragment_subgroup_size",
+    FreeWindowGiveBacks = "free_window_give_backs",
+    FreeWindowTake = "free_window_take",
     FunctionTables = "function_tables",
     HalfSimdReductions = "half_simd_reductions",
     HandlerOrders = "handler_orders",

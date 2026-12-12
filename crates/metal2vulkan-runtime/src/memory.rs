@@ -946,12 +946,17 @@ pub(crate) struct Pool {
     /// meets once before its own pass ([`gate_failed`](Self::gate_failed)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     failed: Mutex<Option<WindowGate>>,
+    /// For the device tests: the gate the give-back of one block meets once, before it takes the
+    /// pool's lock ([`gate_give_back`](Self::gate_give_back)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    give_back_gate: Mutex<Option<(BlockId, WindowGate)>>,
 }
 
 /// For the device tests: a gate in a window of the pool's, where a step of the idle rule
-/// ([`idle_step`]) has dropped the pool's lock to learn whether an allocation's wait is over, or
-/// where an allocation's first call failed ([`allocate_spilling`]): the thread there sends on the
-/// first as it arrives, then waits on the second until the test sends or drops its end.
+/// ([`idle_step`]) has dropped the pool's lock to learn whether an allocation's wait is over,
+/// where an allocation's first call failed ([`allocate_spilling`]), or where a block's give-back
+/// has not yet taken the pool's lock ([`Pool::give_back`]): the thread there sends on the first
+/// as it arrives, then waits on the second until the test sends or drops its end.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) type WindowGate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
 
@@ -1427,6 +1432,8 @@ impl Pool {
             window: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             failed: Mutex::new(None),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            give_back_gate: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             held_clock: AtomicU64::new(0),
         }
@@ -1913,6 +1920,25 @@ impl Pool {
         *lock(&self.failed) = Some(gate);
     }
 
+    /// For the device tests: the give-back of `block` ([`give_back`](Self::give_back)) meets
+    /// `gate` once, before it takes the pool's lock, as [`gate_window`](Self::gate_window)'s step
+    /// meets its gate; the give-back of any other block passes.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gate_give_back(&self, block: BlockId, gate: WindowGate) {
+        *lock(&self.give_back_gate) = Some((block, gate));
+    }
+
+    /// For the device tests: meets the gate of [`gate_give_back`](Self::gate_give_back), where
+    /// one is set for `block`, and takes it away.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    fn meet_give_back(&self, block: BlockId) {
+        let gate = lock(&self.give_back_gate).take_if(|(at, _)| *at == block);
+        if let Some((_, (arrived, go))) = gate {
+            let _ = arrived.send(());
+            let _ = go.recv();
+        }
+    }
+
     /// The length and alignment of a block for a take of `len` bytes: `len` rounded up to the
     /// granule, at a multiple of that rounded up to a power of two (at most [`BASE_ALIGN`]), of
     /// the alignment of the pool's buffers and of the granule. No Vulkan call.
@@ -2201,6 +2227,9 @@ impl Pool {
     pub(crate) fn give_back(&self, memory: Memory) {
         let class = memory.class;
         let wait = self.noted();
+        // The device tests' gate before the pool's lock, where they set one for this block.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.meet_give_back(memory.id);
         self.counters.fall_by(class.placed_gauge(), memory.len);
         let mut state = self.lock();
         state.failed[class.index()] = false;

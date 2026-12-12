@@ -70,7 +70,7 @@ use std::time::{Duration, Instant};
 
 /// Waits until the device made its internals and holds a wholly free unit of each class, so the
 /// block-maker thread makes nothing while the test runs.
-fn settle(device: &Device) {
+pub(crate) fn settle(device: &Device) {
     let core = device.core();
     core.pool.await_internals();
     within("a wholly free unit in each class", || {
@@ -80,7 +80,7 @@ fn settle(device: &Device) {
 
 /// Takes a block of `class` and `len` bytes, longer than a unit, so an allocation of its own, and
 /// gives it back: the allocation is idle, and the idle rule weighs it. Its number.
-fn idle(name: &str, device: &Device, class: MemoryClass, len: u64) -> AllocationId {
+pub(crate) fn idle(name: &str, device: &Device, class: MemoryClass, len: u64) -> AllocationId {
     let block = (device.take_block(class, len))
         .unwrap_or_else(|error| panic!("{name}: a block to give back: {error}"));
     let (id, allocation) = (block.id, block.allocation);
@@ -96,7 +96,7 @@ fn late() {
 }
 
 /// Whether the pool still holds `allocation` of `class`.
-fn holds(device: &Device, class: MemoryClass, allocation: AllocationId) -> bool {
+pub(crate) fn holds(device: &Device, class: MemoryClass, allocation: AllocationId) -> bool {
     (device.core().pool.allocations(class).iter()).any(|&(id, ..)| id == allocation)
 }
 
@@ -869,7 +869,7 @@ fn a_shared_allocation_out_of_memory_retries_after_a_free_ended_before_its_pass(
 /// Wakes the block-maker thread as it drops (`Pool::nudge`): a test that ends in a panic with the
 /// thread asleep through a wake it missed lets the thread go on, so the device's teardown, which
 /// joins it, returns.
-struct Nudge<'a>(&'a Pool);
+pub(crate) struct Nudge<'a>(pub(crate) &'a Pool);
 
 impl Drop for Nudge<'_> {
     fn drop(&mut self) {

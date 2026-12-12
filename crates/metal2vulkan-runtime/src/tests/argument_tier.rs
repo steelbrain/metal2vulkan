@@ -575,7 +575,41 @@ pub(crate) mod on_device {
             device,
             &u32_bytes((0..THREADS + 2).map(|k| 0xA000_0000 | k)),
         );
-        let held = shared.of(device, &(read_from.gpu_address() + 8).to_le_bytes());
+        read_at(
+            name,
+            device,
+            read,
+            command_buffer,
+            &mut shared,
+            read_from.gpu_address() + 8,
+        )
+    }
+
+    /// Encodes in `command_buffer` a dispatch of `read`, `ab_address`'s state, that reads the
+    /// [`THREADS`] words at device address `address`, which the program wrote into a buffer and no
+    /// encoder call names, so the command buffer may reach past what it keeps
+    /// (`crate::command::Unbound::Pipeline`). Returns the buffer it writes the words to.
+    pub(crate) fn read_through(
+        name: &str,
+        device: &Device,
+        read: &ComputePipelineState,
+        command_buffer: &CommandBuffer,
+        address: u64,
+    ) -> Buffer {
+        let mut shared = Shared::new(device);
+        read_at(name, device, read, command_buffer, &mut shared, address)
+    }
+
+    /// [`read_through`], its two buffers placed in `shared`.
+    fn read_at(
+        name: &str,
+        device: &Device,
+        read: &ComputePipelineState,
+        command_buffer: &CommandBuffer,
+        shared: &mut Shared,
+        address: u64,
+    ) -> Buffer {
+        let held = shared.of(device, &address.to_le_bytes());
         let out = shared.of(device, &u32_bytes((0..THREADS).map(|_| 0)));
         let mut encoder =
             (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
