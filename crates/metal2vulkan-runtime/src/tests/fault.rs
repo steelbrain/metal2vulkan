@@ -347,7 +347,7 @@ mod on_device {
     use crate::tests::draw::on_device::{descriptor, examples, pass, run, state, target};
     use crate::tests::labels::Label;
     use crate::{host_time, BoundState, CommandBufferError, DeviceLoss, DispatchType};
-    use crate::{CommandBuffer, CommandBufferStatus, PixelFormat, RecentCommandBuffer};
+    use crate::{CommandBuffer, PixelFormat, RecentCommandBuffer};
     use crate::{Device, TextureUsage};
     use ash::vk;
     use std::thread;
@@ -642,8 +642,11 @@ mod on_device {
     /// an event wait ended `DeviceLost` not in flight, each with its error. The device's loss
     /// timing, None before the loss, names the loss's host time, between the host times read
     /// around the report, and the completion thread's last completion before it, between the
-    /// gate's opening and the completed command buffer's end, with the command buffers then in
-    /// flight: the one held on the GPU behind a second gate.
+    /// first gate's opening and the completion thread's seeing that command buffer's progress
+    /// value, with the command buffers then in flight: the one held on the GPU behind a second
+    /// gate. The loss comes once the completion thread has seen that value, not once the command
+    /// buffer has retired: on lavapipe the round that saw it stays in its read of the timestamps
+    /// until the second gate opens.
     #[test]
     fn a_lost_device_names_how_its_command_buffers_ended_and_its_last_completion() {
         each_device(Label::FaultLossTiming, |name, _, device| {
@@ -667,6 +670,7 @@ mod on_device {
             completed.set_tag(0x700);
             fill(&completed, &x, 1);
             submitted(&completed, "the submission of the one that completes");
+            let completes_at = device.core().work.progress();
             let second_gate = Busy::new(&device);
             let in_flight = other.command_buffer().expect("a command buffer");
             in_flight.set_tag(0x701);
@@ -685,12 +689,13 @@ mod on_device {
 
             let opened = host_time();
             first_gate.open();
-            waited(name, &device, "the one that completes", || {
-                completed.status() == CommandBufferStatus::Completed
-            });
-            finished(name, &completed);
-            let ended = host_time();
-            assert_eq!(completed.error(), None, "{name}: completed");
+            waited(
+                name,
+                &device,
+                "the one that completes seen complete",
+                || device.core().done.completed() >= completes_at,
+            );
+            let seen = host_time();
             assert_eq!(device.loss_timing(), None, "{name}: none before the loss");
             let reported = host_time();
             device.report_loss(DeviceLoss {
@@ -710,8 +715,8 @@ mod on_device {
                 .last_completion
                 .expect("a completion before the loss");
             assert!(
-                (opened..=ended).contains(&last),
-                "{name}: the last completion at {last} not within {opened}..={ended}"
+                (opened..=seen).contains(&last),
+                "{name}: the last completion at {last} not within {opened}..={seen}"
             );
             assert_eq!(
                 timing.in_flight, 1,
@@ -728,6 +733,8 @@ mod on_device {
             );
 
             second_gate.open();
+            finished(name, &completed);
+            assert_eq!(completed.error(), None, "{name}: completed");
             finished(name, &in_flight);
             finished(name, &held);
             assert_eq!(
