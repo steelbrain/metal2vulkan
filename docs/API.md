@@ -2431,7 +2431,10 @@ category, and says what makes an operation carry the note and what may differ. E
   texture in `float`s (`FormatEmulation::YCbCrRendered`), and its end stores them into the
   texture's two planes, the device converting each channel, clamped to `[0, 1]`, to its 8-bit
   code, either code nearest the value, where Metal re-encodes the texels into the planes by its own
-  rule (`metal::format::ycbcr_renders`), whose ties are unmeasured.
+  rule (`metal::format::ycbcr_renders`), which rounds the value to `half`, to nearest even, before
+  its 8-bit code: of the 255 ties of a channel it stores the higher code at 128 (an M3 Max, macOS
+  27.0.1), so a device that rounds the value's product itself would store the other code at about
+  half of them.
 - `metal2vulkan-degrade-device-interpolation` (precision). `PrecisionNote::DeviceInterpolation`: A
   fragment function reads a varying the device interpolates (`center_perspective`, `centroid`,
   `sample` or `no_perspective`, not `flat`), on every device. Vulkan states no precision for
