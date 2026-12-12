@@ -471,6 +471,7 @@ labels! {
     FunctionTables = "function_tables",
     HalfSimdReductions = "half_simd_reductions",
     HandlerOrders = "handler_orders",
+    HandlerSetsLaterWait = "handler_sets_later_wait",
     Heap = "heap",
     HeapAliasAcross = "heap_alias_across",
     HeapAliasArraysAcross = "heap_alias_arrays_across",

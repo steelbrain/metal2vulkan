@@ -11,6 +11,9 @@
 //!   handlers returned before a later one's of its queue start; and a command buffer that waited on
 //!   the GPU for another queue's signal starts its handlers after the signaller's first returned,
 //!   reading it `Completed`.
+//! - **A handler's signal.** A command buffer whose completed handler sets the value a later
+//!   command buffer of its queue waits for completes, its handler runs, and the later one
+//!   completes.
 //! - **The commit.** Metal's `commit` returns at once, and so does the runtime's while other queues
 //!   are in use: no commit of a run's 1,800, less the committing thread's wait for a CPU where the
 //!   kernel counts it, takes [`STALL`] or more.
@@ -421,6 +424,71 @@ fn handlers_run_in_their_command_buffer_s_queue_s_and_signaller_s_order() {
             2 * ORDER_ROUNDS
         );
         drop((buffer, block, event, first, second, device));
+    });
+}
+
+/// A, whose completed handler sets a shared event's value, and B, committed after it on its
+/// queue, which waits for that value: both complete, A first, its handler having set the value.
+/// Metal runs A's completed handler once A completes, whatever waits behind it in its queue. Past
+/// [`PATIENCE`], the test fails naming what the submit and completion threads hold.
+#[test]
+fn a_completed_handler_sets_the_value_a_later_command_buffer_of_its_queue_waits_for() {
+    each_device(Label::HandlerSetsLaterWait, |name, _, device| {
+        let queue = queue(&device);
+        let (block, buffer) = private(&device, 4096);
+        let event = device.new_shared_event().expect("a shared event");
+        let a = queue.command_buffer().expect("a command buffer");
+        blit_fill(&a, &buffer, 1);
+        let (signal, set) = (event.clone(), Arc::new(Mutex::new(None)));
+        let seen = Arc::clone(&set);
+        a.add_completed_handler(move |cb| {
+            signal.set_signaled_value(1);
+            *seen.lock().expect("the handler's record") = Some(cb.status());
+        })
+        .expect("a completed handler");
+        let b = queue.command_buffer().expect("a command buffer");
+        b.encode_wait_for_event(event.as_event(), 1)
+            .expect("a wait");
+        blit_fill(&b, &buffer, 2);
+        a.commit().expect("a commit");
+        b.commit().expect("a commit");
+        for (what, command_buffer) in [("A", &a), ("B", &b)] {
+            let deadline = Instant::now() + PATIENCE;
+            while !matches!(
+                command_buffer.status(),
+                CommandBufferStatus::Completed | CommandBufferStatus::Error
+            ) {
+                if Instant::now() >= deadline {
+                    let core = device.core();
+                    panic!(
+                        "{name}: timed out waiting for {what}; the submit thread: {}; the \
+                         completion thread: {}",
+                        core.work.stall(),
+                        core.done.stall(&core.device)
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            finished(name, command_buffer);
+        }
+        println!("{name}: A and B completed");
+        assert_eq!(
+            (a.status(), a.error(), b.status(), b.error()),
+            (
+                CommandBufferStatus::Completed,
+                None,
+                CommandBufferStatus::Completed,
+                None
+            ),
+            "{name}"
+        );
+        assert_eq!(
+            *set.lock().expect("the handler's record"),
+            Some(CommandBufferStatus::Completed),
+            "{name}: A's handler ran, reading A completed"
+        );
+        assert_eq!(event.signaled_value(), 1, "{name}");
+        drop((a, b, buffer, block, event, queue, device));
     });
 }
 
