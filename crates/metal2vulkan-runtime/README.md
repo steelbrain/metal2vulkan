@@ -3279,15 +3279,17 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   into a texture of a format other than `RGB8_444_2P` (render-target usage at its making, and a
   pass into one of Metal's unknown usage at its start), a swizzle, a view and a copy of its bytes.
 - A texture of `RGB8_444_2P` held as its planes, of render-target usage or Metal's unknown usage,
-  renders through an image of floats of the runtime's: an `R32G32B32A32_SFLOAT` image of its size,
-  16 bytes a texel, made private at the first pass that attaches the texture and kept for the
-  texture's life (`Gauges::ycbcr_float_images` and `Gauges::ycbcr_float_image_bytes`), its view at
-  the texture's second element of set 1, which no consumer index takes. A pass that loads the
+  renders through an image of floats of the runtime's: an `R16G16B16A16_SFLOAT` image of its size,
+  8 bytes a texel, whose `half`s hold the pass's values as Metal's tile holds them, each the
+  device's rounding of the `float` written there, made private at the first pass that attaches the
+  texture and kept for the texture's life (`Gauges::ycbcr_float_images` and
+  `Gauges::ycbcr_float_image_bytes`), its view at the texture's second element of set 1, which no
+  consumer index takes. A pass that loads the
   texture first draws its planes' texels into the image, before its rendering
   (`Metrics::ycbcr_load_draws`); a pass that stores it, by an action other than `DontCare`, and
   begins its rendering draws the image into both planes at its end, over the pass's reach, keeping
   the planes past it (`Metrics::ycbcr_store_draws`): each channel the device's conversion of its
-  `float`, clamped to `[0, 1]`, to its 8-bit code (`PrecisionNote::DeviceColorConversion`). A pass
+  `half`, clamped to `[0, 1]`, to its 8-bit code (`PrecisionNote::DeviceColorConversion`). A pass
   that never begins its rendering stores nothing, its image holding the texels it loaded. The image
   and both draws are copies Metal does not make. A draw's read of the planes inside the pass is
   refused (`Gap::Draw` of `AttachmentRead`), and so is a pass into the texture once a texture made

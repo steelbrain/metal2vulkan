@@ -4840,7 +4840,7 @@ pub struct Gauges {
     pub plane_stand_ins: u64,
     /// The bytes of the plane stand-ins' memory.
     pub plane_stand_in_bytes: u64,
-    /// Images of floats: one `RGBA32Float` image, 16 bytes a texel, for each texture of
+    /// Images of floats: one `RGBA16Float` image, 8 bytes a texel, for each texture of
     /// `RGB8_444_2P` over a surface's two planes
     /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) a pass rendered, made at
     /// the first such pass and freed with the texture: the pass renders it in the texture's place

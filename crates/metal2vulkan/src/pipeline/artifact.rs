@@ -883,13 +883,19 @@ pub enum PrecisionNote {
     /// is nearest.
     ///
     /// Also (the runtime records it): a render pass stores an `RGB8_444_2P` attachment, by a store
-    /// action other than `DontCare`, into its two planes from the `float`s it rendered
-    /// (`metal::format::FormatEmulation::YCbCrRendered`): the device converts each channel,
-    /// clamped to `[0, 1]`, to its 8-bit code, either code nearest the value, where Metal
-    /// re-encodes the texels into the planes by its own rule (`metal::format::ycbcr_renders`),
-    /// which rounds the value to `half`, to nearest even, before its 8-bit code: of the 255 ties
-    /// of a channel it stores the higher code at 128 (an M3 Max, macOS 27.0.1), so a device that
-    /// rounds the value's product itself would store the other code at about half of them.
+    /// action other than `DontCare`, into its two planes. The pass holds the texture's values as
+    /// `half`s, as Metal's tile does (an M3 Max, macOS 27.0.1: a pass cleared to 0.5 that blends
+    /// `2^-13`, a quarter of a `half`'s unit there, 256 times stores what 0.5 stores), each the
+    /// device's rounding of the `float` written there (the clear colour, the function's output, a
+    /// blend's sum, a loaded texel; `metal::format::FormatEmulation::YCbCrRendered`), which
+    /// Vulkan leaves to the device, where Metal rounds to nearest even. The pass's end converts
+    /// each channel, clamped to `[0, 1]`, to its 8-bit code, either code nearest the `half`'s
+    /// product, where Metal re-encodes the texels into the planes by its own rule
+    /// (`metal::format::ycbcr_renders`), the `half`'s product rounded to nearest: of the 255
+    /// `float` ties of a channel it stores the higher code at 128, each but 0.5 off its tie once
+    /// rounded to `half`, and 0.5, the one tie among the `half`s, as 128. A device whose rounding
+    /// to `half` is not to nearest even, or whose conversion to the code is not to nearest (127 at
+    /// 0.5 included), may store a code one apart from Metal's.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.

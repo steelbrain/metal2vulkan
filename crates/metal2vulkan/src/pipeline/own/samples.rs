@@ -133,12 +133,12 @@ pub struct OwnDrawModules {
 /// Which two-plane YCbCr helper draw the runtime runs for `RGB8_444_2P` render targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum YCbCrDraw {
-    /// Stores an `R32G32B32A32_SFLOAT` backing image (read from set 1 binding 0 at the block's
+    /// Stores an `R16G16B16A16_SFLOAT` backing image (read from set 1 binding 0 at the block's
     /// `u32` index) into `RGB8_444_2P`'s two planes: `Location(0)` (`R8_UNORM` luma) = green,
     /// `Location(1)` (`RG8_UNORM` chroma) = `(blue, red)`.
     StoreRgb84442p,
     /// Loads `RGB8_444_2P`'s two planes (luma in set 1 binding 0 and chroma in set 2 binding 0,
-    /// both at the block's `u32` index) into its `R32G32B32A32_SFLOAT` backing target:
+    /// both at the block's `u32` index) into its `R16G16B16A16_SFLOAT` backing target:
     /// `Location(0)` = `(chroma.g, luma.r, chroma.r, 1.0)`.
     LoadRgb84442p,
 }

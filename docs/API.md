@@ -2427,14 +2427,19 @@ category, and says what makes an operation carry the note and what may differ. E
   which Vulkan converts the same way, and a clear of a half-float or small-float channel, which
   the device narrows from `f32` by its own rounding.
   Also a render pass's store of an `RGB8_444_2P` attachment by an action other than `DontCare`,
-  whatever its load (the runtime's `RenderPassDescriptor::precision_notes`): the pass renders the
-  texture in `float`s (`FormatEmulation::YCbCrRendered`), and its end stores them into the
-  texture's two planes, the device converting each channel, clamped to `[0, 1]`, to its 8-bit
-  code, either code nearest the value, where Metal re-encodes the texels into the planes by its own
-  rule (`metal::format::ycbcr_renders`), which rounds the value to `half`, to nearest even, before
-  its 8-bit code: of the 255 ties of a channel it stores the higher code at 128 (an M3 Max, macOS
-  27.0.1), so a device that rounds the value's product itself would store the other code at about
-  half of them.
+  whatever its load (the runtime's `RenderPassDescriptor::precision_notes`): the pass holds the
+  texture's values as `half`s (`FormatEmulation::YCbCrRendered`), as Metal's tile does (an M3 Max,
+  macOS 27.0.1: a pass cleared to 0.5 that blends `2^-13`, a quarter of a `half`'s unit there, one
+  and one 256 times stores what 0.5 stores, where `2^-10` adds up), each the device's rounding of
+  the `float` written there (the clear colour, the function's output, a blend's sum, a loaded
+  texel), which Vulkan leaves to the device (section 3.9.2), where Metal rounds to nearest even.
+  Its end stores them into the texture's two planes, the device converting each channel, clamped
+  to `[0, 1]`, to its 8-bit code, either code nearest the `half`'s product, where Metal re-encodes
+  the texels into the planes by its own rule (`metal::format::ycbcr_renders`), the `half`'s
+  product rounded to nearest: of the 255 `float` ties of a channel it stores the higher code at
+  128, each but 0.5 off its tie once rounded to `half`, and 0.5, the one tie among the `half`s, as
+  128. A device whose rounding to `half` is not to nearest even, or whose conversion to the code is
+  not to nearest (127 at 0.5 included), may store a code one apart from Metal's.
 - `metal2vulkan-degrade-device-interpolation` (precision). `PrecisionNote::DeviceInterpolation`: A
   fragment function reads a varying the device interpolates (`center_perspective`, `centroid`,
   `sample` or `no_perspective`, not `flat`), on every device. Vulkan states no precision for

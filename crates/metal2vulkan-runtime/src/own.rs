@@ -243,7 +243,7 @@ impl OwnKernels {
         let blends_store = [att_blend, att_blend];
         let blends_load = [att_blend];
         let formats_store = [vk::Format::R8_UNORM, vk::Format::R8G8_UNORM];
-        let formats_load = [vk::Format::R32G32B32A32_SFLOAT];
+        let formats_load = [vk::Format::R16G16B16A16_SFLOAT];
         let (attachments, formats, layout): (
             &[vk::PipelineColorBlendAttachmentState],
             &[vk::Format],

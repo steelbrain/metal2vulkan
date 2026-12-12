@@ -482,11 +482,13 @@ impl RenderPassDescriptor {
     /// Metal stores its own clear's code (an sRGB channel's through its twelve-bit table); and a
     /// target rendered through its 8-bit sRGB word stores the codes of the sRGB transfer in
     /// `f64`. Metal's codes for such a clear are unmeasured. Also where a color attachment's texture
-    /// is `RGB8_444_2P` and its store action is not `DontCare`, whatever its load: the pass's end
-    /// stores its image of floats into the planes, the device converting each channel's `float` to
-    /// its 8-bit code, which Vulkan lets be either code nearest the value, where Metal re-encodes
-    /// the texels into the planes by its own rule (`metal::format::ycbcr_renders`), whose ties are
-    /// unmeasured.
+    /// is `RGB8_444_2P` and its store action is not `DontCare`, whatever its load: the pass holds
+    /// the texture's values in its image of floats as `half`s, as Metal's tile does, each the
+    /// device's rounding of the `float` written there, which Vulkan leaves to the device, where
+    /// Metal rounds to nearest even; and its end stores the image into the planes, the device
+    /// converting each channel's `half` to its 8-bit code, which Vulkan lets be either code nearest
+    /// the value, where Metal rounds to nearest (`metal::format::ycbcr_renders`), 0.5, its one tie,
+    /// to 128.
     /// [`PrecisionNote::DeviceRoundedResolve`] where a color attachment's store action resolves
     /// (or is `Unknown` with a resolve texture), as Vulkan's `AVERAGE` leaves the average's
     /// rounding, and an sRGB format's conversion, to the device. Empty where neither holds: an
@@ -791,7 +793,7 @@ pub(crate) struct Target {
     /// Where it is a marked plane in a pass that mixes it ([`mixes_linear`]): the stand-in the pass
     /// renders into in its place. Its own layout stays its home, general.
     pub(crate) stand_in: Option<StandIn>,
-    /// Present for `RGB8_444_2P` color attachments rendered through a backing `RGBA32Float` image.
+    /// Present for `RGB8_444_2P` color attachments rendered through a backing `RGBA16Float` image.
     pub(crate) ycbcr: Option<Box<YCbCrTarget>>,
 }
 
@@ -1236,8 +1238,9 @@ impl Pass {
             let clear = match c.load_action {
                 LoadAction::Clear => vk::ClearValue {
                     color: match (&ycbcr, attachment.word) {
-                        // The image of floats holds the clear colour through `float`, as
-                        // Metal's tile holds it (`FormatEmulation::YCbCrRendered`).
+                        // The image of floats holds the device's `half` of the clear colour's
+                        // `float`, as Metal's tile holds a `half`
+                        // (`FormatEmulation::YCbCrRendered`).
                         (Some(_), _) => vk::ClearColorValue {
                             float32: [
                                 c.clear_color.red as f32,

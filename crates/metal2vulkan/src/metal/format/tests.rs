@@ -2264,10 +2264,10 @@ fn only_subsampled_and_packed_ycbcr_formats_drop_writes() {
 
 /// A pass renders exactly the YCbCr formats whose store a rule matches (the 8- and 10-bit
 /// unpacked ones read converted or as codes, and the 4:4:4 ones read through the sRGB curve) into
-/// `R32G32B32A32_SFLOAT`, blended where the device blends it (an `_sRGB` twin's blend is refused
-/// at the pipeline's link); the packed 10-bit formats held make their pipelines in the same
-/// floats, a pass into one refused; their images stay the converted texels, and every other YCbCr
-/// format renders into nothing.
+/// `R16G16B16A16_SFLOAT`, blended on every device, as Vulkan requires the format's blend (an
+/// `_sRGB` twin's blend is refused at the pipeline's link); the packed 10-bit formats
+/// held make their pipelines in `R32G32B32A32_SFLOAT`, a pass into one refused; their images stay
+/// the converted texels, and every other YCbCr format renders into nothing.
 #[test]
 fn a_pass_renders_only_the_ycbcr_formats_whose_store_is_matched() {
     use FormatUsage as U;
@@ -2322,20 +2322,16 @@ fn a_pass_renders_only_the_ycbcr_formats_whose_store_is_matched() {
             );
             let not_implemented: Result<FormatMapping, Error> =
                 Err(Unsupported::not_implemented(Feature::Format).into());
-            // A blend is the device's blend of the floats, where it blends them.
-            let floats_blend = vk_format(
-                P::RGBA32Float,
+            // A blend is the device's blend of the `half`s, which every device blends.
+            let halves_blend = vk_format(
+                P::RGBA16Float,
                 &usages(&[U::ColorAttachment, U::ColorAttachmentBlend]),
                 dev.profile(),
-            )
-            .is_ok();
-            match (ycbcr_renders(pf), floats_blend) {
-                (true, true) => assert_eq!(blended, attachment, "{stem} {pf:?}"),
-                (true, false) => assert!(
-                    matches!(&blended, Err(Error::Unsupported(u)) if u.feature == Feature::Format),
-                    "{stem} {pf:?}: {blended:?}"
-                ),
-                (false, _) => assert_eq!(blended, not_implemented, "{stem} {pf:?}"),
+            );
+            assert!(halves_blend.is_ok(), "{stem}: {halves_blend:?}");
+            match ycbcr_renders(pf) {
+                true => assert_eq!(blended, attachment, "{stem} {pf:?}"),
+                false => assert_eq!(blended, not_implemented, "{stem} {pf:?}"),
             }
             let emulation = match (ycbcr_renders(pf), ycbcr_pass_refused(pf)) {
                 (true, false) => FormatEmulation::YCbCrRendered,
@@ -2347,7 +2343,11 @@ fn a_pass_renders_only_the_ycbcr_formats_whose_store_is_matched() {
                 (true, true) => panic!("{pf:?} both renders and is refused"),
             };
             let m = attachment.unwrap_or_else(|e| panic!("{stem} {pf:?}: {e:?}"));
-            assert_eq!(m.format, vk::Format::R32G32B32A32_SFLOAT, "{stem} {pf:?}");
+            let format = match emulation {
+                FormatEmulation::YCbCrRendered => vk::Format::R16G16B16A16_SFLOAT,
+                _ => vk::Format::R32G32B32A32_SFLOAT,
+            };
+            assert_eq!(m.format, format, "{stem} {pf:?}");
             assert_eq!(m.emulation, emulation, "{stem} {pf:?}");
             assert_eq!(color_output_components(pf), Some(3), "{pf:?}");
             assert_eq!(write_conversion(pf), Some(WriteConversion::Exact), "{pf:?}");

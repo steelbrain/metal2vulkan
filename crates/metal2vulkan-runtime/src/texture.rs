@@ -324,7 +324,7 @@ struct Planes {
 }
 
 /// An `RGB8_444_2P` texture's image of floats ([`Planes`]'s `floats`), which a pass renders in the
-/// texture's place ([`Texture::ycbcr_floats`]): an `RGBA32Float` texture of the runtime's, 16 bytes
+/// texture's place ([`Texture::ycbcr_floats`]): an `RGBA16Float` texture of the runtime's, 8 bytes
 /// a texel, made at the first pass that renders the texture and kept for its life, whose sampled
 /// view is the texture's second element of set 1, `element`.
 struct Floats {
@@ -6067,11 +6067,12 @@ impl Texture {
     }
 
     /// The image of floats a pass renders an `RGB8_444_2P` texture through, made on `device` at
-    /// the first pass that renders the texture and kept for its life: an `RGBA32Float` texture of
-    /// the runtime's of the texture's size, whose sampled view becomes the texture's second
-    /// element, which the texture's placement left null or its view through the feedback loop; an
-    /// `RGB8_444_2P` attachment is read through neither (`DrawKind::AttachmentRead`,
-    /// `DrawKind::FetchedAttachment`).
+    /// the first pass that renders the texture and kept for its life: an `RGBA16Float` texture of
+    /// the runtime's of the texture's size, its 16-bit floats the pass's values as Metal's tile
+    /// holds them (`metal::format::FormatEmulation::YCbCrRendered`), whose sampled view becomes
+    /// the texture's second element, which the texture's placement left null or its view through
+    /// the feedback loop; an `RGB8_444_2P` attachment is read through neither
+    /// (`DrawKind::AttachmentRead`, `DrawKind::FetchedAttachment`).
     ///
     /// Err: [`Gap::YCbCrPlanes`] of [`YCbCrPlanesGap::RenderTarget`] for a texture without one
     /// ([`ycbcr_target`](Self::ycbcr_target) answers `None`), and where the image has no sampled
@@ -6092,7 +6093,7 @@ impl Texture {
         }
         let mut f = TextureDescriptor::new(
             TextureType::Type2D,
-            PixelFormat::RGBA32Float,
+            PixelFormat::RGBA16Float,
             d.width,
             d.height,
         );

@@ -269,25 +269,19 @@ mod on_device {
             let drawn = |_: u32, y: u32| if top(y) { green } else { base };
             check(name, "a draw", &codes(&surface), &want(drawn));
 
-            // A blend of one and one of blue over the whole: past 1.0, the store clamps it.
-            let blend =
-                device.new_render_pipeline_state(&blended, crate::tests::no_constexpr_samplers);
-            let blend = blend.and_then(|blend| blend.finish_pipeline().map(|()| blend));
-            match blend {
-                Ok(blend) => {
-                    run(name, &device, &queue, &pass, |encoder| {
-                        triangle(name, encoder, &blend, vertices, 3)
-                    });
-                    let blue = |[r, g, _]: [u8; 3]| [r, g, 255];
-                    check(
-                        name,
-                        "a blend",
-                        &codes(&surface),
-                        &want(|x, y| blue(drawn(x, y))),
-                    );
-                }
-                Err(error) => println!("{name}: no blend into the format's attachment: {error}"),
-            }
+            // A blend of one and one of blue over the whole: past 1.0, the store clamps it. Every
+            // device blends the image's format, as Vulkan requires.
+            let blend = state(name, &device, &blended);
+            run(name, &device, &queue, &pass, |encoder| {
+                triangle(name, encoder, &blend, vertices, 3)
+            });
+            let blue = |[r, g, _]: [u8; 3]| [r, g, 255];
+            check(
+                name,
+                "a blend",
+                &codes(&surface),
+                &want(|x, y| blue(drawn(x, y))),
+            );
             let before = codes(&surface);
 
             // A clear of a render area of 20 x 20 pixels: its rounding, 32 x 32, cleared, the
