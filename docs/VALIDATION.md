@@ -419,7 +419,12 @@ of the commits: a gap that a run of the other queue's falls in, at least in part
 two levels, so its percentiles (`harness-new/two_queues/a_gap_with_b_p50` and `_p90`,
 `wait_a_gap_with_b_p50` and `_p90`) move between processes on unchanged code, and each part's
 counts of gaps with such a run and without (`..._count`) follow timing; a gap with none
-(`a_gap_no_b_p50` and its kin) is a time judged as any harness row's. A
+(`a_gap_no_b_p50` and its kin) is a time judged as any harness row's. Each part also counts the
+gaps whose placed GPU times cross, the next start before the last end, which it times in neither
+kind (`a_gap_crossed_count`, `wait_a_gap_crossed_count`): the count follows how the card's clock
+reads move the runtime's pairing of its GPU clock with the host's, so it is recorded only, as a
+driver's threads' instruction counts are, and each leg's line in the round shows it
+(`TWO_QUEUE_CROSSED`). A
 parked gauge's change between `@100` and `@200`, a parked count's change against the base, or a
 parked time's cross-GPU outlier, is named on the leg's line and fails no leg, and a parked time's
 outlier is never timed once more; a parked gauge's `@drop` still fails.

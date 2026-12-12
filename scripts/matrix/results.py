@@ -141,7 +141,7 @@ FIRST_READING = "harness-first/"
 #: row's time (`harness-new/returns_to_fixed/took`), recorded and bounded by nothing; a harness
 #: set's first-use times (FIRST_USE_TIMES); a re-timed row's first reading (FIRST_READING); and the
 #: two-queue row's gaps with a run of the other queue's in them and its counts of gaps
-#: (TWO_QUEUE_GAPS).
+#: (TWO_QUEUE_GAPS), its crossed gaps' among them (TWO_QUEUE_CROSSED).
 #: Beside a row's own instructions per timed run (`harness-<runtime>/<row>/own_per_run`, the p50,
 #: which the instructions gate holds), the same runs' 25th and 75th percentiles and their mean
 #: (`instructions harness-p25-`, `harness-p75-`, `harness-mean-<runtime>/<row>/own_per_run`), and
@@ -164,7 +164,15 @@ FIRST_USE_TIMES = ("harness-new/authored/first_use_wait_", "harness-new/describe
 #: decides. Recorded and shown, judged by nothing. The gaps without a run of B's in them
 #: (`a_gap_no_b_p50` and its kin) are judged as any harness row's time.
 TWO_QUEUE_GAPS = tuple(f"harness-new/two_queues/{part}a_gap_{kind}"
-                       for part in ("", "wait_") for kind in ("with_b", "no_b_count"))
+                       for part in ("", "wait_") for kind in ("with_b", "no_b_count", "crossed_count"))
+#: The two-queue row's counts, per part, of its backlog's gaps whose placed GPU times cross, the
+#: next start before the last end (`harness-new/two_queues/a_gap_crossed_count`, and in its
+#: signalled part `wait_a_gap_crossed_count`), which the harness times in neither kind: how often
+#: the runtime's pairing of the GPU's clock with the host's moved or was read again between two
+#: placements on one queue, which follows the card's clock reads, not the runtime's work. Record
+#: only, as a driver's threads' instruction counts are (`.../others_per_run`): parked
+#: (TWO_QUEUE_GAPS), never gated, and shown on the leg's line (verdict_line).
+TWO_QUEUE_CROSSED = tuple(f"harness-new/two_queues/{part}a_gap_crossed_count" for part in ("", "wait_"))
 PARKED_RECORDS = ("harness-gpu-", "harness-p50-", *OWN_SPREAD, HARNESS_AGAIN,
                   "harness-new/returns_to_fixed/took", *FIRST_USE_TIMES, FIRST_READING, *TWO_QUEUE_GAPS)
 #: The return row's most Private bytes (RETURN_MOST): at most RETURN_BOUND on every card, the
@@ -1170,7 +1178,8 @@ def harness_rows(records):
 def verdict_line(leg_id, leg):
     """A judged leg's one line: its verdict, device, node, suites, records, base (its suites' bases,
     `{suite: sha}`: one sha where they share it, each with its suite where not, `no base` where it
-    has none), jobs, its first problems, the records it did not count and its parked lines."""
+    has none), jobs, the two-queue row's crossed-gap counts where it recorded them
+    (TWO_QUEUE_CROSSED), its first problems, the records it did not count and its parked lines."""
     tests = ", ".join(f"{name} {s['passed']}/{s['run']}" if s["run"] else f"{name} exit {s['exit']}"
                       for name, s in leg.get("suites", {}).items())
     counted = sum(len(values) for values in leg.get("records", {}).values())
@@ -1181,6 +1190,10 @@ def verdict_line(leg_id, leg):
     base = ("no base" if not shas else f"base {next(iter(shas.values()))[:10]}" if len(set(shas.values())) == 1
             else "base " + ", ".join(f"{sha[:10]} ({name})" for name, sha in shas.items()))
     tail = f"{tests or 'no suite ran'}; {counted} records; {base}; jobs {' '.join(leg.get('jobs', [])) or '-'}"
+    metrics = leg.get("records", {}).get("metric", {})
+    crossed = [f"{key.rpartition('/')[2]} {metrics[key]}" for key in TWO_QUEUE_CROSSED if key in metrics]
+    if crossed:
+        tail += "; two_queues crossed gaps: " + ", ".join(crossed)
     if leg["problems"]:
         tail += " | " + " | ".join(leg["problems"][:4]) + (" ..." if len(leg["problems"]) > 4 else "")
     if leg.get("uncounted"):
