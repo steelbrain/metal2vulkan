@@ -271,6 +271,16 @@ pub enum ArithStrategy {
         form: Form,
         contract: Contraction,
     },
+    /// `pow` / `fast_pow` / `powr` / `fast_powr` raised to a small positive integer constant
+    /// exponent `k` (`2..=16`) via binary exponentiation (`FMul` chain), avoiding `log2`/`exp2`
+    /// transcendentals and runtime exponent classification while preserving Metal's special values
+    /// (`x < 0 => NaN` and `powr(-0, odd) = +0` when `non_negative` is true).
+    PowConstInt {
+        k: u8,
+        non_negative: bool,
+        form: Form,
+        contract: Contraction,
+    },
     /// A fused multiply-add on `float` or `half` lanes ([`fma`]): the device's 16-bit `Fma`, or
     /// the device's `Fma`.
     Fma(fma::Fma),
@@ -438,6 +448,8 @@ impl FamilyStrategy for ArithStrategy {
                 FloatPrecision::DeviceArithmetic => "arith.float_fn.device_arithmetic",
                 FloatPrecision::DeviceTranscendental => "arith.float_fn.device_transcendental",
             },
+            S::PowConstInt { form, .. } if form.is_narrow() => "arith.float_fn.narrow",
+            S::PowConstInt { .. } => "arith.float_fn.pow_const_int",
             S::Fma(f) => f.name(),
             S::FastFmod { .. } => FAST_FMOD,
             S::Convert {
@@ -537,6 +549,7 @@ impl FamilyStrategy for ArithStrategy {
             }
             S::IntFn { f, form } | S::IntFnBy { f, form, .. } => f.words(form.bits()),
             S::FloatFn { f, form, .. } => f.words(*form),
+            S::PowConstInt { form, .. } => 96 + narrow::round_words(*form),
             S::Fma(f) => f.words(),
             // The device's division, the truncation, its negation, and the fused multiply-add.
             S::FastFmod { fma } => 80 + fma.words(),
@@ -869,6 +882,40 @@ fn const_int(cx: &SelectCx<'_>, v: Value) -> Option<u64> {
     match cx.entry.module.consts().get(c)?.value {
         Const::Int(b) => Some(b),
         _ => None,
+    }
+}
+
+/// A uniform small positive integer (`2..=16`) represented as a float scalar or splat vector
+/// constant of `f`'s format (`float` or `half`), if `v` is one.
+fn const_small_pow_int(cx: &SelectCx<'_>, v: Value, f: Form) -> Option<u8> {
+    let fmt = match f.float_fmt()? {
+        fmt @ (FloatFmt::F32 | FloatFmt::Half) => fmt,
+        _ => return None,
+    };
+    let Value::Const(c) = v else { return None };
+    let decode = |cid| -> Option<f64> {
+        match &cx.entry.module.consts().get(cid)?.value {
+            Const::Float(b) => Some(f64::from(f32::from_bits(fmt.widen_bits(*b) as u32))),
+            _ => None,
+        }
+    };
+    let val = match &cx.entry.module.consts().get(c)?.value {
+        Const::Float(b) => f64::from(f32::from_bits(fmt.widen_bits(*b) as u32)),
+        Const::Aggregate(elems) => {
+            let (&head, rest) = elems.split_first()?;
+            let first = decode(head)?;
+            if rest.iter().all(|&e| decode(e) == Some(first)) {
+                first
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    if val.is_finite() && (2.0..=16.0).contains(&val) && val.fract() == 0.0 {
+        Some(val as u8)
+    } else {
+        None
     }
 }
 
@@ -1812,7 +1859,30 @@ fn select_call(
                 None => ArithStrategy::IntFn { f: op, form: f },
             }
         }
-        Fun::Float(op) => select_float_fn(cx, (op, fast), call.fmf, f)?,
+        Fun::Float(op) => {
+            let s = select_float_fn(cx, (op, fast), call.fmf, f)?;
+            if let ArithStrategy::FloatFn {
+                f: refined,
+                form,
+                contract,
+            } = s
+            {
+                if matches!(
+                    refined,
+                    FloatFn::Pow | FloatFn::FastPow | FloatFn::Powr | FloatFn::FastPowr
+                ) {
+                    if let Some(k) = args.get(1).and_then(|v| const_small_pow_int(cx, *v, form)) {
+                        return Ok(ArithStrategy::PowConstInt {
+                            k,
+                            non_negative: matches!(refined, FloatFn::Powr | FloatFn::FastPowr),
+                            form,
+                            contract,
+                        });
+                    }
+                }
+            }
+            s
+        }
     })
 }
 
@@ -2567,6 +2637,7 @@ fn arity(s: &ArithStrategy) -> Option<usize> {
         // The constant amount is the last operand, and the shifts take it from `k`.
         S::IntFnBy { f, .. } => Some(f.arity() - 1),
         S::FloatFn { f, .. } => Some(f.arity()),
+        S::PowConstInt { .. } => Some(1),
         // A constant element index is a literal, never materialized.
         S::Copy
         | S::Freeze(_)
@@ -2766,6 +2837,15 @@ fn value(
         S::FloatFn { f, form, contract } => {
             let lib = lib(cx);
             math::float_fn(fb, *f, *form, *contract, xs, &lib)?
+        }
+        S::PowConstInt {
+            k,
+            non_negative,
+            form,
+            contract,
+        } => {
+            let x = a(cx, 0)?;
+            math::pow_const_int(fb, *form, x, *k, *non_negative, *contract)?
         }
         S::Fma(f) => fma::emit(fb, *f, xs)?,
         S::FastFmod { fma: f } => {
