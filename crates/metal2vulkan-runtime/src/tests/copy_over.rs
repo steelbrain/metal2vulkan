@@ -61,7 +61,7 @@ pub(crate) mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, finished, on_each_device, Arena,
     };
-    use crate::tests::compute::on_device::{add, step, WORDS};
+    use crate::tests::compute::on_device::{add, step, words, WORDS};
     use crate::tests::draw::on_device as draw;
     use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT};
@@ -1811,12 +1811,6 @@ entry:
                 TextureUsage::RENDER_TARGET,
             );
             let queue = device.new_command_queue(4).expect("a queue");
-            let words = |buffer: &Buffer| -> Vec<u32> {
-                (held(buffer).chunks_exact(4))
-                    .map(|word| u32::from_le_bytes(word.try_into().expect("a word")))
-                    .take(WORDS)
-                    .collect()
-            };
             let want: [Vec<u32>; 2] = [
                 (0..WORDS as u32).collect(),
                 (0..WORDS as u32).map(|index| !index).collect(),
