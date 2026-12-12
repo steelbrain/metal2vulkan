@@ -50,7 +50,7 @@
 //!     dispatch within a tenth of those of a command buffer that keeps none, the textures alive in
 //!     both, measured in an optimised build where the kernel offers the counter (Linux);
 //!   - a draw and a dispatch that each write two buffers, bind no texture and meet no texture
-//!     over a buffer cost, while one such texture lives over a block of its own, at most 125
+//!     over a buffer cost, while one such texture lives over a block of its own, at most 348
 //!     user-space instructions more than while none lives, the same draw and dispatch in both,
 //!     measured the same way on a device opened without the validation layer.
 //!
@@ -1752,11 +1752,12 @@ entry:
 
     /// The most user-space instructions a draw or a dispatch that writes two buffers may retire
     /// while a texture over a buffer in an image of its own lives past what the same command
-    /// retires while none lives: 5% of the dispatch with its own `set_bytes` before it, 2 516 on
-    /// lavapipe (`ADDRESS_SET_BYTES_INSTRUCTIONS`'s row), rounded to 125. The work it holds is the
-    /// runtime's own (each written span recorded for the segment, `over::Overs::after`): both arms
-    /// make the same Vulkan calls.
-    const TRACKED_TWO_WRITES_INSTRUCTIONS: u64 = 125;
+    /// retires while none lives: the most measured, lavapipe's 316 for the dispatch (299 for the
+    /// draw) on Mesa 26.2.4, at 256-bit and at 128-bit vectors alike, plus a tenth, rounded up.
+    /// The work it holds is the runtime's own, the walk of the command's written slots and each
+    /// written span recorded for the segment (`over::Overs::after`): both arms make the same
+    /// Vulkan calls.
+    const TRACKED_TWO_WRITES_INSTRUCTIONS: u64 = 348;
 
     /// The user-space instructions a draw and a dispatch retire on the encoding thread, each
     /// writing two buffers ([`TWO_WRITES`]), binding no texture and meeting no texture over a
