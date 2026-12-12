@@ -466,6 +466,7 @@ labels! {
     FragmentSimdFills = "fragment_simd_fills",
     FragmentSubgroupSize = "fragment_subgroup_size",
     FreeWindowGiveBacks = "free_window_give_backs",
+    FreeWindowMark = "free_window_mark",
     FreeWindowTake = "free_window_take",
     FunctionTables = "function_tables",
     HalfSimdReductions = "half_simd_reductions",

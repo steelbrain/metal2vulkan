@@ -622,6 +622,31 @@ pub(crate) mod on_device {
         out
     }
 
+    /// Encodes in `command_buffer` a dispatch of `read`, `ab_tier2`'s `ab_read` state, that reads
+    /// texel (0, 0) of the texture whose resource ID's bits are `id`, which the program wrote into
+    /// an argument buffer and no encoder call names, so the command buffer may reach past what it
+    /// keeps (`crate::command::Unbound::Pipeline`). Returns the buffer it writes the texel to.
+    pub(crate) fn read_texture_through(
+        name: &str,
+        device: &Device,
+        read: &ComputePipelineState,
+        command_buffer: &CommandBuffer,
+        id: u64,
+    ) -> Buffer {
+        let mut shared = Shared::new(device);
+        let held = shared.of(device, &id.to_le_bytes());
+        let out = shared.of(device, &[0; 16]);
+        let mut encoder =
+            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+        encoder.set_compute_pipeline_state(read).expect("a state");
+        encoder.set_buffer(Some(&held), 0, 0).expect("held");
+        encoder.set_buffer(Some(&out), 0, 1).expect("out");
+        (encoder.dispatch_threadgroups([1, 1, 1], [1, 1, 1]))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        encoder.end_encoding();
+        out
+    }
+
     /// What [`reaching`]'s command buffer writes, once it completed.
     fn read_by_address(name: &str, command_buffer: &CommandBuffer, out: &Buffer) {
         assert_eq!(

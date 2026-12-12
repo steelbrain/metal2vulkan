@@ -16,16 +16,23 @@
 //!   give-back is held before the pool's lock (`Pool::gate_give_back`) while the reaching command
 //!   buffer commits and the second comes back; the first's, the allocation's last, then makes it
 //!   idle, and the allocation waits for that command buffer.
+//! - (c) A texture's image goes by the later of its handles' marks (`Pool::mark`): a view's drop
+//!   is held between its mark's two reads (`Pool::gate_mark`) while a command buffer that reads
+//!   the texture through its resource ID commits, then before its own views' release
+//!   (`Pool::gate_release`); the texture's drop, the image's last holder, gives its index's
+//!   release to the queue, which the block-maker thread takes out to weigh (`Pool::gate_held`),
+//!   and then releases the image: the image's release waits in the queue for that command buffer.
 //!
-//! `llvm-as` assembles the fixture; without it the tests skip visibly.
+//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
+use crate::reaper::Free;
 use crate::tests::allocation_retries::{holds, idle, settle, Nudge};
-use crate::tests::argument_tier::on_device::{library, read_through, state};
+use crate::tests::argument_tier::on_device::{library, read_texture_through, read_through, state};
 use crate::tests::command::on_device::{each_device, finished, shared_event, within, PATIENCE};
 use crate::tests::labels::Label;
 use crate::{
-    AllocationId, CommandBuffer, CommandQueue, ComputePipelineState, Device, MemoryClass,
-    SharedEvent,
+    AllocationId, CommandBuffer, CommandQueue, ComputePipelineState, Device, IndexClass,
+    MemoryClass, PixelFormat, SharedEvent, TextureDescriptor, TextureType, TextureUsage,
 };
 use std::sync::mpsc;
 use std::thread;
@@ -253,6 +260,115 @@ fn every_device_keeps_an_allocation_whose_two_blocks_came_back_at_once_under_rea
             &command_buffer,
             &event,
             freed,
+        );
+    });
+}
+
+/// (c) A texture at index 1 and a view of it at index 2, nothing in flight and no release waiting.
+/// The view drops on a thread of its own, held between its mark's two reads, the count in flight
+/// read and the place in the commit order not yet (`Pool::gate_mark`); meanwhile a command buffer
+/// that reads the texture through its resource ID in an argument buffer commits and is held at its
+/// event wait. The view's drop goes on, lets go of its image and of its texture, and is held as
+/// its own image views' release begins (`Pool::gate_release`). The texture then drops on another
+/// thread, the image's last holder: its index's release waits in the queue, the block-maker thread
+/// takes it out to weigh it (`Pool::gate_held`), and the image's release, held as it begins until
+/// then, goes on. The image's release is then in the queue, waiting for that command buffer, not
+/// handed on, and the command buffer completes once the event is set.
+#[test]
+fn every_device_keeps_an_image_whose_views_mark_crossed_a_commit_under_reaching_work() {
+    let Some(library) = library("ab_tier2") else {
+        return;
+    };
+    each_device(Label::FreeWindowMark, |name, _, device| {
+        let read = state(name, &device, &library, "ab_read");
+        let pool = &device.core().pool;
+        settle(&device);
+        let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA32Float, 1, 1);
+        d.usage = TextureUsage::SHADER_READ;
+        let texture =
+            (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let view = (texture.new_texture_view(
+            PixelFormat::RGBA32Float,
+            TextureType::Type2D,
+            0..1,
+            0..1,
+            Some(2),
+        ))
+        .unwrap_or_else(|error| panic!("{name}: a view: {error}"));
+        let id = texture.gpu_resource_id().to_bits();
+        let queue = device.new_command_queue(1).expect("a queue");
+        // Carries and retires what the textures' making left in flight.
+        let carry = queue.command_buffer().expect("a command buffer");
+        carry.commit().expect("a commit");
+        finished(name, &carry);
+        assert_eq!(
+            (pool.unbound_in_flight(), pool.releases_queued()),
+            (0, 0),
+            "{name}: command buffers in flight that reach past what they keep, releases waiting"
+        );
+        let event = shared_event(&device);
+        let _abandon = Abandon(&queue);
+        let channel = || {
+            let (arrived, at) = mpsc::channel::<()>();
+            let (go, gate) = mpsc::channel::<()>();
+            ((arrived, gate), at, go)
+        };
+        let wait = |at: &mpsc::Receiver<()>, what: &str| {
+            (at.recv_timeout(PATIENCE)).unwrap_or_else(|_| panic!("{name}: {what} at its gate"))
+        };
+        let (command_buffer, queued) = thread::scope(|scope| {
+            let (gate, at_mark, mark) = channel();
+            pool.gate_mark(gate);
+            let (gate, at_views, views) = channel();
+            pool.gate_release(|object| matches!(object, Free::Views(_)), gate);
+            let one = scope.spawn(move || drop(view));
+            wait(&at_mark, "the view's mark");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            let _out = read_texture_through(name, &device, &read, &command_buffer, id);
+            command_buffer.commit().expect("a commit");
+            assert_eq!(
+                pool.unbound_in_flight(),
+                1,
+                "{name}: the command buffer in flight that reaches past what it keeps"
+            );
+            drop(mark);
+            wait(&at_views, "the view's image views' release");
+            let (gate, at_held, held) = channel();
+            pool.gate_held(gate);
+            let (gate, at_image, image) = channel();
+            pool.gate_release(|object| matches!(object, Free::Texture { .. }), gate);
+            let two = scope.spawn(move || drop(texture));
+            wait(
+                &at_held,
+                "the block-maker thread, the index's release out of the queue,",
+            );
+            wait(&at_image, "the image's release");
+            drop(image);
+            two.join().expect("the texture's drop");
+            let queued = pool.releases_queued();
+            drop(held);
+            drop(views);
+            one.join().expect("the view's drop");
+            (command_buffer, queued)
+        });
+        assert_eq!(
+            queued, 1,
+            "{name}: the image's release handed on under a command buffer in flight that reaches \
+             it, the index's release out of the queue"
+        );
+        event.set_signaled_value(1);
+        finished(name, &command_buffer);
+        assert_eq!(
+            command_buffer.error(),
+            None,
+            "{name}: the reaching command buffer"
+        );
+        assert_eq!(device.loss(), None, "{name}: the device");
+        println!(
+            "free windows: {name}: the image's release waited for the reaching command buffer"
         );
     });
 }
