@@ -2226,7 +2226,6 @@ impl Pool {
     /// allocation at once.
     pub(crate) fn give_back(&self, memory: Memory) {
         let class = memory.class;
-        let wait = self.noted();
         // The device tests' gate before the pool's lock, where they set one for this block.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.meet_give_back(memory.id);
@@ -2242,7 +2241,10 @@ impl Pool {
                 allocation.texture = false;
                 // Its idle time starts now, however long ago the block was released.
                 allocation.idle_since = self.stamp();
-                allocation.wait = wait;
+                // Noted under the lock, by the give-back that makes it idle: each earlier
+                // give-back of its blocks held the lock before this one, so the work committed
+                // before any of them was committed before this read, which waits for it.
+                allocation.wait = self.noted();
                 allocation.retiring = allocation.spilled;
                 allocation.reused = false;
             }
