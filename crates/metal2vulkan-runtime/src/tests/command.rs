@@ -2117,7 +2117,10 @@ pub(crate) mod on_device {
     /// with `vkSignalSemaphore` (an event the host sets while a command buffer waiting on it is
     /// pending is not: `VUID-vkSetEvent-event-09543`). Dropped, it opens the work and waits for
     /// each busy command buffer and for its own batch, so a failed check does not leave the
-    /// device's work waiting forever.
+    /// device's work waiting forever. A device test must not wait for an earlier command buffer's
+    /// completion while a later raw batch, such as this gate, waits for the test's host: on a
+    /// driver whose query read waits for the device's idle (lavapipe, `lvp_query.c:122`), the
+    /// earlier command buffer's status and handlers trail that batch.
     pub(crate) struct Busy {
         device: Device,
         semaphore: vk::Semaphore,

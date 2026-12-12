@@ -1400,7 +1400,9 @@ impl Device {
     /// scheduled
     /// ([`CommandBuffer::wait_until_scheduled`](crate::CommandBuffer::wait_until_scheduled) has
     /// returned for it, or `f` runs in its scheduled handler). A present that blocks holds the
-    /// runtime's submissions while it blocks.
+    /// runtime's submissions while it blocks. A batch `f` submits that waits for a host signal
+    /// given later delays the completion of earlier command buffers on a driver whose query read
+    /// waits for the device's idle, lavapipe being the one read (Mesa's `lvp_query.c`).
     ///
     /// One queue on every device, as presenting on a second queue of the family lost the device
     /// within seconds on GTX 10-series cards under NVIDIA's Windows drivers 581 and 582 (the

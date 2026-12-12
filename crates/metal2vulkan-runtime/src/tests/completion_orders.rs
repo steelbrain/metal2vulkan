@@ -12,8 +12,8 @@
 //!   the GPU for another queue's signal starts its handlers after the signaller's first returned,
 //!   reading it `Completed`.
 //! - **A handler's signal.** A command buffer whose completed handler sets the value a later
-//!   command buffer of its queue waits for completes, its handler runs, and the later one
-//!   completes.
+//!   command buffer of its queue waits for completes, its handler runs, and the later one, held
+//!   on the host until then, completes.
 //! - **The commit.** Metal's `commit` returns at once, and so does the runtime's while other queues
 //!   are in use: no commit of a run's 1,800, less the committing thread's wait for a CPU where the
 //!   kernel counts it, takes [`STALL`] or more.
@@ -429,21 +429,33 @@ fn handlers_run_in_their_command_buffer_s_queue_s_and_signaller_s_order() {
 
 /// A, whose completed handler sets a shared event's value, and B, committed after it on its
 /// queue, which waits for that value: both complete, A first, its handler having set the value.
-/// Metal runs A's completed handler once A completes, whatever waits behind it in its queue. Past
-/// [`PATIENCE`], the test fails naming what the submit and completion threads hold.
+/// Metal runs A's completed handler once A completes, whatever waits behind it in its queue. It
+/// passes because the submit thread holds B on the host, not on the device's queue, until the
+/// value is set: A's handler, before it sets the value, finds B's queue held for it
+/// (`Work::holding`, waiting up to [`PATIENCE`] for the submit thread to mark it), and the hold
+/// is counted once in `Metrics::event_holds` as B goes. Past [`PATIENCE`], the test fails naming
+/// what the submit and completion threads hold.
 #[test]
 fn a_completed_handler_sets_the_value_a_later_command_buffer_of_its_queue_waits_for() {
     each_device(Label::HandlerSetsLaterWait, |name, _, device| {
         let queue = queue(&device);
         let (block, buffer) = private(&device, 4096);
         let event = device.new_shared_event().expect("a shared event");
+        let holds = || device.counters().metrics().event_holds.iter().sum::<u64>();
+        let held_before = holds();
         let a = queue.command_buffer().expect("a command buffer");
         blit_fill(&a, &buffer, 1);
         let (signal, set) = (event.clone(), Arc::new(Mutex::new(None)));
-        let seen = Arc::clone(&set);
+        let (seen, core) = (Arc::clone(&set), Arc::clone(device.core()));
         a.add_completed_handler(move |cb| {
+            let deadline = Instant::now() + PATIENCE;
+            let mut holding = core.work.holding();
+            while holding == 0 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+                holding = core.work.holding();
+            }
             signal.set_signaled_value(1);
-            *seen.lock().expect("the handler's record") = Some(cb.status());
+            *seen.lock().expect("the handler's record") = Some((cb.status(), holding));
         })
         .expect("a completed handler");
         let b = queue.command_buffer().expect("a command buffer");
@@ -484,10 +496,11 @@ fn a_completed_handler_sets_the_value_a_later_command_buffer_of_its_queue_waits_
         );
         assert_eq!(
             *set.lock().expect("the handler's record"),
-            Some(CommandBufferStatus::Completed),
-            "{name}: A's handler ran, reading A completed"
+            Some((CommandBufferStatus::Completed, 1)),
+            "{name}: A's handler ran, reading A completed and B's queue held for the value"
         );
         assert_eq!(event.signaled_value(), 1, "{name}");
+        assert_eq!(holds() - held_before, 1, "{name}: B held once");
         drop((a, b, buffer, block, event, queue, device));
     });
 }

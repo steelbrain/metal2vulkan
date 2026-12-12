@@ -989,7 +989,10 @@ impl Work {
 
     /// For the device tests: the first segment of the next submission of a group's command
     /// buffers, behind its uploads, waits on the GPU for `semaphore` to reach `value`, which the
-    /// test signals.
+    /// test signals. A device test must not wait for an earlier command buffer's completion while
+    /// a later raw batch, such as the one this holds, waits for the test's host: on a driver whose
+    /// query read waits for the device's idle (lavapipe, `lvp_query.c:122`), the earlier command
+    /// buffer's status and handlers trail that batch.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn hold_next(&self, semaphore: vk::Semaphore, value: u64) {
         *lock(&self.held_back) = Some((semaphore, value));
