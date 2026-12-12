@@ -1170,6 +1170,65 @@ fn a_two_queue_report_holds_its_gaps_with_and_without_a_b_apart_with_their_count
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')));
 }
 
+/// A gap of A's whose recorded GPU times cross, A's next start placed before its last end (the
+/// runtime's pairing of the GPU's clock with the host's moved or was read again between the two
+/// placements), is counted apart in each part of the two-queue row (`a_gap_crossed_count`,
+/// `wait_a_gap_crossed_count`) and is in neither kind's durations; and a gap's idle less B's runs
+/// counts the time B's runs cover once where their recorded times overlap. So no gap's time is
+/// negative.
+#[test]
+fn a_two_queue_gap_whose_times_cross_is_counted_apart_and_in_no_duration() {
+    let ns = |runs: &[(u64, u64)]| -> Vec<(u64, u64)> {
+        (runs.iter())
+            .map(|&(start, end)| (start * 1000, end * 1000))
+            .collect()
+    };
+    // A's next start placed 10 us before its last end, then a gap of 40 us and one of 5 us.
+    let a = ns(&[(0, 100), (90, 200), (240, 300), (305, 400)]);
+    // Two of B's runs whose recorded times overlap, both over the whole 5 us gap.
+    let b = ns(&[(300, 305), (300, 305)]);
+    let part = |a_gap| rt::Part {
+        b: vec![16_000.0],
+        after: vec![40.0],
+        a_run: vec![20_000.0],
+        a_gap,
+        a_per_cb: 20_050.0,
+        held: 0,
+    };
+    let report = rt::two_queues_report(64, &part(rt::a_gaps(&a, &b)), &part(rt::a_gaps(&a, &[])));
+    let time = |key: &str| (report.times.iter()).find(|(name, _)| *name == key);
+    let count = |key: &str| (report.metrics.iter()).find(|(name, _)| *name == key);
+    assert_eq!(
+        count("a_gap_crossed_count"),
+        Some(&("a_gap_crossed_count", 1))
+    );
+    assert_eq!(
+        count("wait_a_gap_crossed_count"),
+        Some(&("wait_a_gap_crossed_count", 1))
+    );
+    // The crossed gap is in no kind: the unrelated part keeps its 40 us gap without a B and its
+    // 5 us gap with one, all of it under B's runs; the signalled part, with no B, keeps both
+    // gaps without one.
+    assert_eq!(count("a_gap_no_b_count"), Some(&("a_gap_no_b_count", 1)));
+    assert_eq!(time("a_gap_no_b_p50"), Some(&("a_gap_no_b_p50", 40.0)));
+    assert_eq!(
+        count("a_gap_with_b_count"),
+        Some(&("a_gap_with_b_count", 1))
+    );
+    assert_eq!(time("a_gap_with_b_p50"), Some(&("a_gap_with_b_p50", 0.0)));
+    assert_eq!(
+        count("wait_a_gap_no_b_count"),
+        Some(&("wait_a_gap_no_b_count", 2))
+    );
+    assert_eq!(
+        time("wait_a_gap_no_b_p50"),
+        Some(&("wait_a_gap_no_b_p50", 5.0))
+    );
+    for (key, value) in &report.times {
+        assert!(*value >= 0.0, "{key}: {value}");
+    }
+}
+
 #[test]
 fn a_time_settles_once_its_last_two_windows_agree_within_three_percent() {
     let ramp: Vec<f64> = (0..20).map(|run| 200.0 - run as f64 * 5.0).collect();
