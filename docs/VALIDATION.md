@@ -93,7 +93,7 @@ the 2 GiB and 15 bytes the query needs there (the harness on lavapipe: `bound_di
 
 **The instruction budgets** are optimised-build figures. The runtime's device tests that hold a
 count of CPU instructions to a bar (the twelve-slot dispatch, the dispatch after its own
-`setBytes`, the stage-in region, the patch draw, the stream-shaped draw, the two
+`setBytes`, the stage-in region, the patch draw, the stream-shaped draw, the three
 texture-over-buffer tests and the three lock-budget tests; `scripts/instruction-budgets` lists
 them) measure only where `debug_assertions` is off, decided when the test compiles
 (`crates/metal2vulkan-runtime/src/tests/budget.rs`). An unoptimised build counts other code: on

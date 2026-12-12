@@ -48,14 +48,18 @@
 //!   - 512 such textures, bound once and unbound in the command buffer before its draws, cost the
 //!     draws and dispatches that bind none of them nothing: user-space instructions a draw and a
 //!     dispatch within a tenth of those of a command buffer that keeps none, the textures alive in
-//!     both, measured in an optimised build where the kernel offers the counter (Linux).
+//!     both, measured in an optimised build where the kernel offers the counter (Linux);
+//!   - a draw and a dispatch that each write two buffers, bind no texture and meet no texture
+//!     over a buffer cost, while one such texture lives over a block of its own, within a tenth
+//!     of what they cost while none lives, the same draw and dispatch in both, measured the same
+//!     way on a device opened without the validation layer.
 //!
 //! `llvm-as` assembles the kernels and the draws' functions; without it those tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, Arena,
+        each_device, each_device_in_both_forms, finished, on_each_device, Arena,
     };
     use crate::tests::compute::on_device::{add, step, WORDS};
     use crate::tests::draw::on_device as draw;
@@ -70,6 +74,7 @@ pub(crate) mod on_device {
         TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble_text, AssembleError};
+    use std::sync::atomic::Ordering;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -1698,6 +1703,195 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             drop((texture, buffer, written, words, arena, kernel, queue));
             (device.release_block(small)).unwrap_or_else(|e| panic!("{name}: {e}"));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// A kernel and a vertex function that each write two buffers, written for this test as AIR
+    /// text (no MSL source): thread `gid` of `two_writes`, and vertex `vid` of `two_writes_vertex`,
+    /// stores its index into that word of buffer 0 and the index's complement into that word of
+    /// buffer 1. The vertex function returns nothing: its state draws with rasterization disabled.
+    const TWO_WRITES: &str = "; Owned synthetic kernel and vertex function.
+source_filename = \"two_writes.metal\"
+
+define void @two_writes(ptr addrspace(1) %b0, ptr addrspace(1) %b1, i32 %gid) {
+entry:
+  %w = zext i32 %gid to i64
+  %p0 = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %w
+  store i32 %gid, ptr addrspace(1) %p0, align 4
+  %n = xor i32 %gid, -1
+  %p1 = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %w
+  store i32 %n, ptr addrspace(1) %p1, align 4
+  ret void
+}
+
+define void @two_writes_vertex(i32 %vid, ptr addrspace(1) %b0, ptr addrspace(1) %b1) {
+entry:
+  %w = zext i32 %vid to i64
+  %p0 = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %w
+  store i32 %vid, ptr addrspace(1) %p0, align 4
+  %n = xor i32 %vid, -1
+  %p1 = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %w
+  store i32 %n, ptr addrspace(1) %p1, align 4
+  ret void
+}
+
+!air.kernel = !{!0}
+!air.vertex = !{!6}
+!0 = !{ptr @two_writes, !1, !2}
+!1 = !{}
+!2 = !{!3, !4, !5}
+!3 = !{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"b0\"}
+!4 = !{i32 1, !\"air.buffer\", !\"air.location_index\", i32 1, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"b1\"}
+!5 = !{i32 2, !\"air.thread_position_in_grid\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"gid\"}
+!6 = !{ptr @two_writes_vertex, !1, !7}
+!7 = !{!8, !9, !10}
+!8 = !{i32 0, !\"air.vertex_id\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"vid\"}
+!9 = !{i32 1, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"b0\"}
+!10 = !{i32 2, !\"air.buffer\", !\"air.location_index\", i32 1, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"b1\"}
+";
+
+    /// The user-space instructions a draw and a dispatch retire on the encoding thread, each
+    /// writing two buffers ([`TWO_WRITES`]), binding no texture and meeting no texture over a
+    /// buffer, 512 of each after one uncounted, on a device opened without the validation layer:
+    /// while no texture over a buffer in an image of its own lives, their writes untracked
+    /// (`over::Overs::untracked`), and while one lives over a block of its own that none of their
+    /// buffers lies in, each write's span recorded (`over::Overs::after`). The same state, kernel
+    /// and buffers in each arm; the untracked arm runs before the tracked one and again after the
+    /// texture is gone, each arm checking the words it wrote. Printed, and held within a tenth of
+    /// the lesser untracked count, in an optimised build where the kernel offers the counter
+    /// (Linux; `crate::tests::budget`).
+    #[test]
+    fn every_device_tracks_writes_while_a_texture_over_a_buffer_lives_at_little_cost() {
+        const COUNTED: u32 = 512;
+        let bitcode = match llvm_assemble_text(TWO_WRITES) {
+            Ok(bitcode) => bitcode,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("two_writes: {error:?}"),
+        };
+        let library = Library::from_air(&bitcode).expect("the library");
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(name).expect("the function"),
+            ))
+        };
+        let dispatch = ComputePipelineDescriptor::new(function("two_writes"));
+        let mut d = RenderPipelineDescriptor::new(function("two_writes_vertex"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        d.rasterization_enabled = false;
+        let test = Label::OverAliveInstructions;
+        let instance = crate::tests::validation::unlayered(test.name());
+        on_each_device(test, &instance, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let kernel = (device
+                .new_compute_pipeline_state(&dispatch, crate::tests::no_constexpr_samplers))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let state = draw::state(name, &device, &d);
+            let mut arena = Arena::new(&device);
+            let dispatched = [arena.buffer(), arena.buffer()];
+            let drawn = [arena.buffer(), arena.buffer()];
+            let color = draw::target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let words = |buffer: &Buffer| -> Vec<u32> {
+                (held(buffer).chunks_exact(4))
+                    .map(|word| u32::from_le_bytes(word.try_into().expect("a word")))
+                    .take(WORDS)
+                    .collect()
+            };
+            let want: [Vec<u32>; 2] = [
+                (0..WORDS as u32).collect(),
+                (0..WORDS as u32).map(|index| !index).collect(),
+            ];
+            let mut over = None;
+            // [draw, dispatch] per arm: untracked, tracked, untracked again.
+            let mut per: Vec<[u64; 2]> = Vec::new();
+            for tracked in [false, true, false] {
+                if tracked {
+                    over = Some(copied(name, &device, TextureUsage::SHADER_READ));
+                } else if let Some((cpu, buffer, texture)) = over.take() {
+                    drop((texture, buffer));
+                    (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+                }
+                assert_eq!(
+                    device.core().copied_overs.load(Ordering::Relaxed),
+                    usize::from(tracked),
+                    "{name}: textures over a buffer in an image of their own alive"
+                );
+                for buffer in dispatched.iter().chain(&drawn) {
+                    write(buffer, &[0; 256]);
+                }
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer
+                    .render_command_encoder(&draw::pass(&color, None)))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+                ok(encoder.set_render_pipeline_state(&state));
+                for (slot, buffer) in (0..).zip(&drawn) {
+                    ok(encoder.set_vertex_buffer(Some(buffer), 0, slot));
+                }
+                // One draw first, so the counted ones record what a draw records alone.
+                ok(encoder.draw_primitives(PrimitiveType::Point, 0, WORDS as u32, 1, 0));
+                let ((), draws) = (counter.measure(|| {
+                    for _ in 0..COUNTED {
+                        ok(encoder.draw_primitives(PrimitiveType::Point, 0, WORDS as u32, 1, 0));
+                    }
+                }))
+                .expect("a count");
+                encoder.end_encoding();
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                ok(encoder.set_compute_pipeline_state(&kernel));
+                for (slot, buffer) in (0..).zip(&dispatched) {
+                    ok(encoder.set_buffer(Some(buffer), 0, slot));
+                }
+                ok(encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1]));
+                let ((), dispatches) = (counter.measure(|| {
+                    for _ in 0..COUNTED {
+                        ok(encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1]));
+                    }
+                }))
+                .expect("a count");
+                encoder.end_encoding();
+                draw::run(name, &command_buffer);
+                for (what, buffers) in [("drawn", &drawn), ("dispatched", &dispatched)] {
+                    for (buffer, want) in buffers.iter().zip(&want) {
+                        assert!(
+                            words(buffer) == *want,
+                            "{name}: tracked {tracked}: the {what} words"
+                        );
+                    }
+                }
+                per.push([draws, dispatches].map(|count| count / u64::from(COUNTED)));
+            }
+            let (before, alive, after) = (per[0], per[1], per[2]);
+            let untracked = [0, 1].map(|at| before[at].min(after[at]));
+            let more = [0, 1].map(|at| alive[at].saturating_sub(untracked[at]));
+            println!(
+                "{name}: user-space instructions a draw and a dispatch, each writing two buffers: \
+                 {} and {} while no texture over a buffer in an image of its own lives, {} and {} \
+                 while one lives over another block, {} and {} once it is gone; {} and {} more \
+                 while it lives",
+                before[0], before[1], alive[0], alive[1], after[0], after[1], more[0], more[1]
+            );
+            crate::tests::budget::measured(test.name(), name);
+            for (what, at) in [("draw", 0), ("dispatch", 1)] {
+                assert!(
+                    alive[at] * 10 <= untracked[at] * 11,
+                    "{name}: a {what} while a texture over a buffer lives: {} instructions \
+                     against {} while none lives",
+                    alive[at],
+                    untracked[at]
+                );
+            }
+            drop((dispatched, drawn, arena, color, state, kernel, queue));
         });
     }
 }
