@@ -1756,7 +1756,9 @@ entry:
     /// draw) on Mesa 26.2.4, at 256-bit and at 128-bit vectors alike, plus a tenth, rounded up.
     /// The work it holds is the runtime's own, the walk of the command's written slots and each
     /// written span recorded for the segment (`over::Overs::after`): both arms make the same
-    /// Vulkan calls.
+    /// Vulkan calls, though a driver's own instructions on the encoding thread for them may differ
+    /// between two arms that are alike (the RTX 5080 Laptop's two untracked dispatch arms under
+    /// 615.71.09: 8,651 and 8,564), which the test allows as the untracked arms' spread.
     const TRACKED_TWO_WRITES_INSTRUCTIONS: u64 = 348;
 
     /// The user-space instructions a draw and a dispatch retire on the encoding thread, each
@@ -1768,8 +1770,9 @@ entry:
     /// state, kernel and buffers in each arm; the untracked arm runs before the tracked one and
     /// again after the texture is gone, each arm checking the words it wrote. Printed, and the
     /// tracked arm held to at most [`TRACKED_TWO_WRITES_INSTRUCTIONS`] past the lesser untracked
-    /// count, in an optimised build where the kernel offers the counter (Linux;
-    /// `crate::tests::budget`).
+    /// count, and the untracked arms' spread (the greater less the lesser) beside it, a spread
+    /// past the bar itself failing as a measure too noisy to read on the device, in an optimised
+    /// build where the kernel offers the counter (Linux; `crate::tests::budget`).
     #[test]
     fn every_device_tracks_writes_while_a_texture_over_a_buffer_lives_at_little_cost() {
         const COUNTED: u32 = 512;
@@ -1877,23 +1880,42 @@ entry:
             }
             let (before, alive, after) = (per[0], per[1], per[2]);
             let untracked = [0, 1].map(|at| before[at].min(after[at]));
+            let spread = [0, 1].map(|at| before[at].abs_diff(after[at]));
             let more = [0, 1].map(|at| alive[at].saturating_sub(untracked[at]));
             println!(
                 "{name}: user-space instructions a draw and a dispatch, each writing two buffers: \
                  {} and {} while no texture over a buffer in an image of its own lives, {} and {} \
                  while one lives over another block, {} and {} once it is gone; {} and {} more \
-                 while it lives",
-                before[0], before[1], alive[0], alive[1], after[0], after[1], more[0], more[1]
+                 while it lives, the untracked arms {} and {} apart",
+                before[0],
+                before[1],
+                alive[0],
+                alive[1],
+                after[0],
+                after[1],
+                more[0],
+                more[1],
+                spread[0],
+                spread[1]
             );
             crate::tests::budget::measured(test.name(), name);
             for (what, at) in [("draw", 0), ("dispatch", 1)] {
                 assert!(
-                    more[at] <= TRACKED_TWO_WRITES_INSTRUCTIONS,
+                    spread[at] <= TRACKED_TWO_WRITES_INSTRUCTIONS,
+                    "{name}: a {what}'s untracked arms {} apart, past the bar \
+                     {TRACKED_TWO_WRITES_INSTRUCTIONS} itself: the measure is too noisy to read \
+                     on this device",
+                    spread[at]
+                );
+                assert!(
+                    more[at] <= TRACKED_TWO_WRITES_INSTRUCTIONS + spread[at],
                     "{name}: a {what} while a texture over a buffer lives: {} instructions \
-                     against {} while none lives, {} more, over {TRACKED_TWO_WRITES_INSTRUCTIONS}",
+                     against {} while none lives, {} more, over {TRACKED_TWO_WRITES_INSTRUCTIONS} \
+                     and the untracked arms' spread, {}",
                     alive[at],
                     untracked[at],
-                    more[at]
+                    more[at],
+                    spread[at]
                 );
             }
             drop((dispatched, drawn, arena, color, state, kernel, queue));
