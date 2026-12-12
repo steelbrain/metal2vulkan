@@ -17,8 +17,9 @@
 //! device's conversion stores exactly the code (`PrecisionNote::DeviceColorConversion`, which the
 //! pass carries, is about the ties). A load and a store with no draw keep every code of each
 //! plane, and a pass cleared to 0.5 that blends one and one of a quarter of a `half`'s unit, and
-//! of two units, stores Metal's codes, its values 16-bit floats in the pass as Metal's are. The
-//! tests run under the layer, its synchronization validation where the job turns it on.
+//! of two units, stores what 16-bit floats in the pass give, as Metal's are: Metal's codes but at
+//! 0.5, a tie the device may store as 127. The tests run under the layer, its synchronization
+//! validation where the job turns it on.
 //!
 //! `llvm-as` assembles the pipeline's functions; without it the draws skip visibly.
 
@@ -417,17 +418,22 @@ mod on_device {
     /// blend one and one of a value over it, for each count of [`ADDS`], every channel of both
     /// planes alike (an Apple M3 Max, macOS 27.0.1): of a quarter of a `half`'s unit at 0.5,
     /// `2^-13`, which a tile of 16-bit floats rounds away at each add and one of 32-bit floats
-    /// would keep (129 at 64 adds, 135 at 256); and of two units, `2^-10`, which both keep.
+    /// would keep (129 at 64 adds, 135 at 256); and of two units, `2^-10`, which both keep. 0.5's
+    /// code is 128, at a tie between 127 and 128.
     const METAL_ADDS: [(f32, [u8; 5]); 2] = [
         (1.0 / 8192.0, [128; 5]),
         (1.0 / 1024.0, [128, 128, 129, 143, 191]),
     ];
 
-    /// In a pass, an `RGB8_444_2P` texture's values are 16-bit floats, as Metal's tile holds them:
-    /// [`METAL_ADDS`]'s passes store Metal's codes. The texture renders through an image of
-    /// `RGBA16Float`; the device rounds each blend's sum to it by its own rule, which Vulkan leaves
-    /// open, and a quarter of a unit away rounds the same by every rule but upward. Each pass's
-    /// codes are printed.
+    /// In a pass, an `RGB8_444_2P` texture's values are 16-bit floats, as Metal's tile holds them,
+    /// decided by the passes' own codes on every device: every pass of a quarter unit stores what
+    /// the clear alone stores, and the passes of two units store Metal's codes past the clear (a
+    /// wider image would move the first at 64 and 256 adds, a narrower one would not move the
+    /// second). The clear's 0.5 is a tie, whose code Vulkan lets the device take either side of
+    /// (3.10.2): 127 or 128; where it is Metal's 128, every pass stores Metal's code. The texture
+    /// renders through an image of `RGBA16Float`; the device rounds each blend's sum to it by its
+    /// own rule, which Vulkan leaves open, and a quarter of a unit away rounds the same by every
+    /// rule but upward. Each pass's codes are printed.
     #[test]
     fn every_device_holds_an_rgb8_444_2p_pass_in_16_bit_floats() {
         let Some(library) = examples() else {
@@ -451,8 +457,7 @@ mod on_device {
             let mut buffers = Buffers::new(&device);
             let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
             let queue = (device.new_command_queue(4)).expect("a queue");
-            let mut stored = Vec::new();
-            for (add, metal) in METAL_ADDS {
+            let stored = METAL_ADDS.map(|(add, metal)| {
                 let colors = buffers.of(&device, &floats(&[add, add, add, 1.0].repeat(3)));
                 let at_counts = ADDS.map(|n| {
                     let mut pass = cleared(&texture);
@@ -479,10 +484,31 @@ mod on_device {
                     "{name}: RGB8_444_2P cleared to 0.5, adds of {add} at counts {ADDS:?}: \
                      stored {at_counts:?}, Metal {metal:?}"
                 );
-                stored.push((add, at_counts, metal));
-            }
-            for (add, codes, metal) in stored {
-                assert_eq!(codes, metal, "{name}: adds of {add} at counts {ADDS:?}");
+                (add, at_counts, metal)
+            });
+            let [(quarter, dropped, metal_dropped), (units, kept, metal_kept)] = stored;
+            let tie = dropped[0];
+            println!("{name}: 0.5, a tie between codes 127 and 128, stored as {tie}; Metal 128");
+            assert!(
+                matches!(tie, 127 | 128) && kept[0] == tie,
+                "{name}: the clear's 0.5 stored as {tie} and {}",
+                kept[0]
+            );
+            assert_eq!(
+                dropped, [tie; 5],
+                "{name}: adds of {quarter} at counts {ADDS:?}, each the clear's code"
+            );
+            assert_eq!(
+                kept[1..],
+                metal_kept[1..],
+                "{name}: adds of {units} at counts {ADDS:?}, past the clear"
+            );
+            if tie == 128 {
+                assert_eq!(
+                    (dropped, kept),
+                    (metal_dropped, metal_kept),
+                    "{name}: Metal's"
+                );
             }
         });
     }

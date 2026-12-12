@@ -2358,7 +2358,9 @@ category, and says what makes an operation carry the note and what may differ. E
   states. Near a tie between two codes the device may store the other one: the RTX 5080 Laptop
   GPU (NVIDIA 615.71.09) stores 0.5 in an 8-bit unorm channel as `0x7f`, and the lower code of
   every input up to two `f32` steps above a tie, where Metal stores `0x80` and rounds the exact
-  product to nearest, a tie up; ANV, RADV and lavapipe round the `f32` product with ties to even.
+  product to nearest, a tie up; the RTX 3090 (NVIDIA 620.70.06) stores an `RGB8_444_2P` pass's
+  0.5 as code 127 too, where Metal stores 128; ANV, RADV and lavapipe round the `f32` product with
+  ties to even.
   Also a `float` texel a function writes to a storage texture that may hold a normalized or
   half-float format, or `ARGB8Unorm`; an integer texel written into a storage texture of
   the float class that may hold a half-float or small-float format, which Metal rounds to nearest
@@ -2438,8 +2440,9 @@ category, and says what makes an operation carry the note and what may differ. E
   the texels into the planes by its own rule (`metal::format::ycbcr_renders`), the `half`'s
   product rounded to nearest: of the 255 `float` ties of a channel it stores the higher code at
   128, each but 0.5 off its tie once rounded to `half`, and 0.5, the one tie among the `half`s, as
-  128. A device whose rounding to `half` is not to nearest even, or whose conversion to the code is
-  not to nearest (127 at 0.5 included), may store a code one apart from Metal's.
+  128. A device whose rounding to `half` is not to nearest even, whose conversion to the code is not
+  to nearest, or that stores 127 at 0.5 (the RTX 3090, NVIDIA 620.70.06), may store a code one
+  apart from Metal's.
 - `metal2vulkan-degrade-device-interpolation` (precision). `PrecisionNote::DeviceInterpolation`: A
   fragment function reads a varying the device interpolates (`center_perspective`, `centroid`,
   `sample` or `no_perspective`, not `flat`), on every device. Vulkan states no precision for

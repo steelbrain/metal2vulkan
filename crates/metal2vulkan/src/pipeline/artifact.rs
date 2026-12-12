@@ -793,7 +793,9 @@ pub enum PrecisionNote {
     /// `f32` nearest 1.5/255 as 1 and the one nearest 2.5/255 as 2, where Metal stores `0x80`, 2
     /// and 3), and Metal's code elsewhere: measured against an Apple M3 Max under macOS 27.0.1 over
     /// every code's exact value and every tie with two `f32` steps either side, in `BGRA8Unorm`
-    /// and `RGBA8Unorm`, a draw of an indirect command buffer's as a plain draw. A device may
+    /// and `RGBA8Unorm`, a draw of an indirect command buffer's as a plain draw. NVIDIA's
+    /// 620.70.06 on an RTX 3090 stores an `RGB8_444_2P` pass's 0.5 as 127 too, where Metal stores
+    /// 128. A device may
     /// round a small float channel otherwise. A NaN stores as its conversion makes it (Metal stores a normalized
     /// channel's as 0, a blended snorm channel's as -1.0's code). A 32-bit float attachment that so blends
     /// stores the device's blend arithmetic (NVIDIA's 615.71.09 one `f32` ulp from Metal's in some
@@ -894,8 +896,8 @@ pub enum PrecisionNote {
     /// (`metal::format::ycbcr_renders`), the `half`'s product rounded to nearest: of the 255
     /// `float` ties of a channel it stores the higher code at 128, each but 0.5 off its tie once
     /// rounded to `half`, and 0.5, the one tie among the `half`s, as 128. A device whose rounding
-    /// to `half` is not to nearest even, or whose conversion to the code is not to nearest (127 at
-    /// 0.5 included), may store a code one apart from Metal's.
+    /// to `half` is not to nearest even, whose conversion to the code is not to nearest, or that
+    /// stores 127 at 0.5 (an RTX 3090, NVIDIA 620.70.06), may store a code one apart from Metal's.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.
