@@ -341,14 +341,35 @@ fn a_loss_timing_names_the_last_completion_before_the_loss() {
 mod on_device {
     use crate::fault::{recent, BINDS_KEPT, RECENT};
     use crate::tests::command::on_device::{
-        each_device, fill, finished, shared_event, within, Arena, Busy,
+        each_device, fill, finished, shared_event, Arena, Busy, PATIENCE,
     };
     use crate::tests::compute::on_device::step;
     use crate::tests::draw::on_device::{descriptor, examples, pass, run, state, target};
     use crate::tests::labels::Label;
     use crate::{host_time, BoundState, CommandBufferError, DeviceLoss, DispatchType};
-    use crate::{CommandBuffer, PixelFormat, RecentCommandBuffer, TextureUsage};
+    use crate::{CommandBuffer, CommandBufferStatus, PixelFormat, RecentCommandBuffer};
+    use crate::{Device, TextureUsage};
     use ash::vk;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    /// Waits up to [`PATIENCE`] for `done`; past it, fails naming `what` and what the submit and
+    /// completion threads hold.
+    fn waited(name: &str, device: &Device, what: &str, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + PATIENCE;
+        while !done() {
+            if Instant::now() >= deadline {
+                let core = device.core();
+                panic!(
+                    "{name}: timed out waiting for {what}; the submit thread: {}; the completion \
+                     thread: {}",
+                    core.work.stall(),
+                    core.done.stall(&core.device)
+                );
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
 
     /// The binds the record keeps of `set`, the states set in order: the first [`BINDS_KEPT`],
     /// then the last [`BINDS_KEPT`] of those after them.
@@ -627,28 +648,33 @@ mod on_device {
     fn a_lost_device_names_how_its_command_buffers_ended_and_its_last_completion() {
         each_device(Label::FaultLossTiming, |name, _, device| {
             let mut arena = Arena::new(&device);
-            let x = arena.buffer();
+            let (x, y) = (arena.buffer(), arena.buffer());
             let queue = device.new_command_queue(4).expect("a queue");
             let other = device.new_command_queue(4).expect("a queue");
             assert_eq!(device.loss_timing(), None, "{name}: none before the loss");
             // Each a submission of its own behind a gate of its own, in this order on the GPU's
             // queue: the first gate, the command buffer that completes, the second gate, the one
             // in flight at the loss.
-            let submitted = |command_buffer: &CommandBuffer| {
+            let submitted = |command_buffer: &CommandBuffer, what: &str| {
                 let before = device.counters().metrics().submissions;
                 command_buffer.commit().expect("a commit");
-                within(name, || device.counters().metrics().submissions > before);
+                waited(name, &device, what, || {
+                    device.counters().metrics().submissions > before
+                });
             };
             let first_gate = Busy::new(&device);
             let completed = queue.command_buffer().expect("a command buffer");
             completed.set_tag(0x700);
             fill(&completed, &x, 1);
-            submitted(&completed);
+            submitted(&completed, "the submission of the one that completes");
             let second_gate = Busy::new(&device);
             let in_flight = other.command_buffer().expect("a command buffer");
             in_flight.set_tag(0x701);
-            fill(&in_flight, &x, 2);
-            submitted(&in_flight);
+            fill(&in_flight, &y, 2);
+            submitted(
+                &in_flight,
+                "the submission of the one in flight at the loss",
+            );
             // Held at a wait for a value not yet set.
             let event = shared_event(&device);
             let held = queue.command_buffer().expect("a command buffer");
@@ -659,6 +685,9 @@ mod on_device {
 
             let opened = host_time();
             first_gate.open();
+            waited(name, &device, "the one that completes", || {
+                completed.status() == CommandBufferStatus::Completed
+            });
             finished(name, &completed);
             let ended = host_time();
             assert_eq!(completed.error(), None, "{name}: completed");
@@ -740,6 +769,7 @@ mod on_device {
                 held,
                 event,
                 x,
+                y,
                 arena,
                 queue,
                 other,
