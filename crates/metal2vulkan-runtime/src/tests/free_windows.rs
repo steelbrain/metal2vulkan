@@ -265,8 +265,8 @@ fn every_device_keeps_an_allocation_whose_two_blocks_came_back_at_once_under_rea
 }
 
 /// (c) A texture at index 1 and a view of it at index 2, nothing in flight and no release waiting.
-/// The view drops on a thread of its own, held between its mark's two reads, the count in flight
-/// read and the place in the commit order not yet (`Pool::gate_mark`); meanwhile a command buffer
+/// The view drops on a thread of its own, held between its mark's two reads, of the count in
+/// flight and of the place in the commit order (`Pool::gate_mark`); meanwhile a command buffer
 /// that reads the texture through its resource ID in an argument buffer commits and is held at its
 /// event wait. The view's drop goes on, lets go of its image and of its texture, and is held as
 /// its own image views' release begins (`Pool::gate_release`). The texture then drops on another

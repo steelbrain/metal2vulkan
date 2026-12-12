@@ -1644,15 +1644,20 @@ impl Pool {
     }
 
     /// What a release noted now waits for, with the place in the commit order it is noted at
-    /// ([`Mark`]): the last command buffer's that may reach past what it keeps.
+    /// ([`Mark`]): the last command buffer's that may reach past what it keeps. The place is read
+    /// first, and the mark waits for the command buffers up to it, or for nothing where none is in
+    /// flight after: each command buffer the place counts was counted in flight before it
+    /// ([`committed`](Self::committed)), so a mark never waits for nothing at a place that counts
+    /// a command buffer still in flight, and the later of two marks ([`Mark::later`]) waits for
+    /// every command buffer either does.
     pub(crate) fn mark(&self) -> Mark {
-        let wait = self.noted();
+        let commits = self.unbound_commits.load(Ordering::SeqCst);
         // The device tests' gate between the two reads, where they set one.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         meet(&self.mark_gate);
-        let commits = match wait {
-            Wait::Commits(commits) => commits,
-            Wait::Progress(_) => self.unbound_commits.load(Ordering::SeqCst),
+        let wait = match self.unbound_in_flight.load(Ordering::SeqCst) {
+            0 => Wait::Progress(0),
+            _ => Wait::Commits(commits),
         };
         Mark { wait, commits }
     }
