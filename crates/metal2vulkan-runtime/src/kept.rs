@@ -307,8 +307,9 @@ impl ByKind {
     }
 }
 
-/// Hashes an object's address: its bits mixed so that the low bits, which an allocation's
-/// alignment leaves zero, are not the set's only index.
+/// Hashes an object's address, or a key of integers (a block's number, a span's two ends): each
+/// integer's bits mixed into the hash so that its low bits, which an allocation's alignment
+/// leaves zero and which pick a set's bucket, depend on every bit of every integer.
 #[derive(Default)]
 pub(crate) struct AddressHasher(u64);
 
@@ -319,9 +320,17 @@ impl Hasher for AddressHasher {
         }
     }
 
-    fn write_usize(&mut self, address: usize) {
-        let mixed = (address as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    fn write_u32(&mut self, word: u32) {
+        self.write_u64(u64::from(word));
+    }
+
+    fn write_u64(&mut self, word: u64) {
+        let mixed = (self.0.rotate_left(26) ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         self.0 = mixed ^ (mixed >> 29);
+    }
+
+    fn write_usize(&mut self, address: usize) {
+        self.write_u64(address as u64);
     }
 
     fn finish(&self) -> u64 {

@@ -50,9 +50,9 @@
 //!     dispatch within a tenth of those of a command buffer that keeps none, the textures alive in
 //!     both, measured in an optimised build where the kernel offers the counter (Linux);
 //!   - a draw and a dispatch that each write two buffers, bind no texture and meet no texture
-//!     over a buffer cost, while one such texture lives over a block of its own, within a tenth
-//!     of what they cost while none lives, the same draw and dispatch in both, measured the same
-//!     way on a device opened without the validation layer.
+//!     over a buffer cost, while one such texture lives over a block of its own, at most 125
+//!     user-space instructions more than while none lives, the same draw and dispatch in both,
+//!     measured the same way on a device opened without the validation layer.
 //!
 //! `llvm-as` assembles the kernels and the draws' functions; without it those tests skip visibly.
 
@@ -1750,16 +1750,25 @@ entry:
 !10 = !{i32 2, !\"air.buffer\", !\"air.location_index\", i32 1, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"b1\"}
 ";
 
+    /// The most user-space instructions a draw or a dispatch that writes two buffers may retire
+    /// while a texture over a buffer in an image of its own lives past what the same command
+    /// retires while none lives: 5% of the dispatch with its own `set_bytes` before it, 2 516 on
+    /// lavapipe (`ADDRESS_SET_BYTES_INSTRUCTIONS`'s row), rounded to 125. The work it holds is the
+    /// runtime's own (each written span recorded for the segment, `over::Overs::after`): both arms
+    /// make the same Vulkan calls.
+    const TRACKED_TWO_WRITES_INSTRUCTIONS: u64 = 125;
+
     /// The user-space instructions a draw and a dispatch retire on the encoding thread, each
     /// writing two buffers ([`TWO_WRITES`]), binding no texture and meeting no texture over a
-    /// buffer, 512 of each after one uncounted, on a device opened without the validation layer:
-    /// while no texture over a buffer in an image of its own lives, their writes untracked
-    /// (`over::Overs::untracked`), and while one lives over a block of its own that none of their
-    /// buffers lies in, each write's span recorded (`over::Overs::after`). The same state, kernel
-    /// and buffers in each arm; the untracked arm runs before the tracked one and again after the
-    /// texture is gone, each arm checking the words it wrote. Printed, and held within a tenth of
-    /// the lesser untracked count, in an optimised build where the kernel offers the counter
-    /// (Linux; `crate::tests::budget`).
+    /// buffer, 512 of each after one uncounted, all in one segment, on a device opened without the
+    /// validation layer: while no texture over a buffer in an image of its own lives, their writes
+    /// untracked (`over::Overs::untracked`), and while one lives over a block of its own that none
+    /// of their buffers lies in, each write's span recorded (`over::Overs::after`). The same
+    /// state, kernel and buffers in each arm; the untracked arm runs before the tracked one and
+    /// again after the texture is gone, each arm checking the words it wrote. Printed, and the
+    /// tracked arm held to at most [`TRACKED_TWO_WRITES_INSTRUCTIONS`] past the lesser untracked
+    /// count, in an optimised build where the kernel offers the counter (Linux;
+    /// `crate::tests::budget`).
     #[test]
     fn every_device_tracks_writes_while_a_texture_over_a_buffer_lives_at_little_cost() {
         const COUNTED: u32 = 512;
@@ -1884,11 +1893,12 @@ entry:
             crate::tests::budget::measured(test.name(), name);
             for (what, at) in [("draw", 0), ("dispatch", 1)] {
                 assert!(
-                    alive[at] * 10 <= untracked[at] * 11,
+                    more[at] <= TRACKED_TWO_WRITES_INSTRUCTIONS,
                     "{name}: a {what} while a texture over a buffer lives: {} instructions \
-                     against {} while none lives",
+                     against {} while none lives, {} more, over {TRACKED_TWO_WRITES_INSTRUCTIONS}",
                     alive[at],
-                    untracked[at]
+                    untracked[at],
+                    more[at]
                 );
             }
             drop((dispatched, drawn, arena, color, state, kernel, queue));

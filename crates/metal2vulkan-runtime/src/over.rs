@@ -50,8 +50,9 @@
 //! A command hands over what it reaches ([`Reached`]): each texture says itself whether it is such
 //! a texture, and a buffer it only reads owes nothing while no texture the segment used has an
 //! image ahead of its buffer ([`Overs::ahead`]), so a command looks at nothing else. What a
-//! segment wrote is kept in sets by block ([`Written`]), so a write costs one lookup however many
-//! the segment made.
+//! segment wrote is kept in sets by block ([`Written`]), with the spans written last beside them,
+//! so a write costs one lookup however many the segment made, and a write of a span written just
+//! before costs a scan of a few spans.
 
 use crate::copy_out;
 use crate::counters::{Counters, Gauge, Metric};
@@ -83,17 +84,34 @@ impl Span {
     }
 }
 
-/// The spans a segment's commands wrote, each once, in a set for each block: a write costs one
-/// lookup however many the segment made, and a texture's first use looks only through its
-/// block's.
+/// How many of the spans written last [`Written`] keeps beside its sets: a command that writes up
+/// to this many buffers, recorded again and again in one segment, finds each of their spans
+/// among them and looks in no set.
+const RECENT: usize = 8;
+
+/// A set keyed by the crate's address hasher, which mixes each integer it is given.
+type AddressSet<T> = HashSet<T, BuildHasherDefault<AddressHasher>>;
+
+/// The spans a segment's commands wrote, each once, in a set for each block, the last
+/// [`RECENT`] written beside them: a write of a span among those costs their scan, any other
+/// write one lookup however many the segment made, and a texture's first use looks only through
+/// its block's set. Nothing is allocated for a span already written.
 #[derive(Default)]
 struct Written {
-    blocks: HashMap<BlockId, HashSet<(u64, u64)>>,
+    blocks: HashMap<BlockId, AddressSet<(u64, u64)>, BuildHasherDefault<AddressHasher>>,
+    /// Spans inserted last, each in `blocks`, the oldest replaced first, at `next`.
+    recent: [Option<Span>; RECENT],
+    next: usize,
 }
 
 impl Written {
     fn insert(&mut self, span: Span) {
+        if self.recent.contains(&Some(span)) {
+            return;
+        }
         (self.blocks.entry(span.block).or_default()).insert((span.start, span.end));
+        self.recent[self.next] = Some(span);
+        self.next = (self.next + 1) % RECENT;
     }
 
     /// Whether a span written meets `span`.
