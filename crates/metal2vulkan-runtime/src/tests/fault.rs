@@ -1,13 +1,17 @@
 //! A lost device's fault report keeps the driver's addresses as reported, the instruction pointers
 //! apart from the accesses, each list in the driver's order, and places them among the runtime's
-//! ranges. A queue's record keeps its last commits, each with the first and last states it set.
-//! Under a device cfg, the report names each queue's last command buffers and the pipeline states
-//! they set, and the device's own read names them too, after a loss without a fault report.
+//! ranges. A queue's record keeps its last commits, each with the first and last states it set,
+//! and how each retired: completed, or ended with its error. A lost device's timing names its
+//! last completion before the loss. Under a device cfg, the report names each queue's last command
+//! buffers and the pipeline states they set, and the device's own read names them too, after a
+//! loss without a fault report; at a loss the record says how each command buffer ended, and the
+//! device's timing names the completion thread's last completion and the command buffers then in
+//! flight.
 
 use crate::fault::{
     split, Binds, FaultAddress, RangeKind, Recent, Spans, BINDS_KEPT, FREED, RECENT,
 };
-use crate::{BlockId, BoundState};
+use crate::{BlockId, BoundState, CommandBufferError, LossTiming};
 use ash::vk::{self, DeviceFaultAddressInfoEXT, DeviceFaultAddressTypeEXT as Kind, Handle};
 
 #[test]
@@ -178,8 +182,8 @@ fn an_address_is_placed_among_the_live_and_the_last_freed_ranges() {
 
 /// A queue's record keeps its last [`RECENT`] commits, oldest dropped first, each with how many
 /// states it set, the first [`BINDS_KEPT`] and the last [`BINDS_KEPT`] after them, each by its
-/// kind. A retirement marks its own commit only: a slot an earlier commit retired in reads as not
-/// retired once a later commit takes it.
+/// kind. A retirement marks its own commit only, with its error: a slot an earlier commit retired
+/// in, with an error or none, reads as not retired and with no error once a later commit takes it.
 #[test]
 fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
     let recent = Recent::default();
@@ -192,11 +196,12 @@ fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
         }
         marks.push(recent.committed(0x100 + n, 1_000 + n, &binds));
     }
-    // In the queue's order, all but the last two.
-    for &mark in &marks[..marks.len() - 2] {
-        recent.retired(mark);
+    // In the queue's order, all but the last two, every other one ended.
+    let ended = |n: u64| (n % 2 == 1).then_some(CommandBufferError::NotRun);
+    for (n, &mark) in (0..).zip(&marks[..marks.len() - 2]) {
+        recent.retired(mark, ended(n));
     }
-    recent.retired(0);
+    recent.retired(0, Some(CommandBufferError::OutOfMemory));
     let mut read = Vec::new();
     recent.read(7, 2_000, &mut read);
     read.sort_by_key(|(mark, _)| *mark);
@@ -209,11 +214,13 @@ fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
         .map(|n| {
             let first: Vec<_> = (0..n.min(kept)).map(state).collect();
             let last: Vec<_> = (kept.max(n.saturating_sub(kept))..n).map(state).collect();
+            let retired = n < commits - 2;
             (
                 7,
                 0x100 + n,
                 1_000 + n,
-                n < commits - 2,
+                retired,
+                ended(n).filter(|_| retired),
                 n,
                 first,
                 last,
@@ -229,6 +236,7 @@ fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
                 c.tag,
                 c.committed,
                 c.retired,
+                c.error,
                 c.binds,
                 c.first,
                 c.last,
@@ -246,17 +254,100 @@ fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
     );
 }
 
+/// A retirement keeps its error, each of [`CommandBufferError`]'s: read back, each command buffer
+/// retired with the error it ended with, None where it completed, and its line says "completed"
+/// or "ended" with the error. One not retired has none, and its line says so.
+#[test]
+fn a_retirement_keeps_the_error_it_ended_with() {
+    let recent = Recent::default();
+    let errors = [
+        None,
+        Some(CommandBufferError::DeviceLost { in_flight: false }),
+        Some(CommandBufferError::DeviceLost { in_flight: true }),
+        Some(CommandBufferError::NotRun),
+        Some(CommandBufferError::InvalidResource),
+        Some(CommandBufferError::OutOfMemory),
+    ];
+    let mut want = Vec::new();
+    for (n, error) in (0..).zip(errors) {
+        let mark = recent.committed(0x600 + n, 1_000, &Binds::default());
+        recent.retired(mark, error);
+        want.push((0x600 + n, true, error));
+    }
+    recent.committed(0x6ff, 1_000, &Binds::default());
+    want.push((0x6ff, false, None));
+    assert!(want.len() <= RECENT, "every commit kept");
+    let mut read = Vec::new();
+    recent.read(1, 1_000, &mut read);
+    read.sort_by_key(|(mark, _)| *mark);
+    let got: Vec<_> = (read.iter())
+        .map(|(_, cb)| (cb.tag, cb.retired, cb.error))
+        .collect();
+    assert_eq!(got, want);
+    let lines: Vec<String> = read.iter().map(|(_, cb)| cb.to_string()).collect();
+    let line = |tag: &str, how: &str| {
+        format!(
+            "command buffer {tag} of queue 1, committed 0.000 s before, {how}; 0 pipeline states \
+             set"
+        )
+    };
+    let hows = [
+        "completed",
+        "ended DeviceLost { in_flight: false }",
+        "ended DeviceLost { in_flight: true }",
+        "ended NotRun",
+        "ended InvalidResource",
+        "ended OutOfMemory",
+        "not retired",
+    ];
+    let tags = [
+        "0x600", "0x601", "0x602", "0x603", "0x604", "0x605", "0x6ff",
+    ];
+    let want: Vec<String> = (tags.iter().zip(hows))
+        .map(|(tag, how)| line(tag, how))
+        .collect();
+    assert_eq!(lines, want);
+}
+
+/// A lost device's timing says how long before the loss the completion thread last saw a
+/// completion, in seconds to the millisecond, and how many command buffers were then in flight;
+/// or that it saw none.
+#[test]
+fn a_loss_timing_names_the_last_completion_before_the_loss() {
+    let seen = LossTiming {
+        at: 7_000_000_000,
+        last_completion: Some(4_655_000_000),
+        in_flight: 3,
+    };
+    assert_eq!(
+        seen.to_string(),
+        "the completion thread last saw a completion 2.345 s before the loss, with 3 command \
+         buffers in flight then"
+    );
+    let none = LossTiming {
+        at: 7_000_000_000,
+        last_completion: None,
+        in_flight: 0,
+    };
+    assert_eq!(
+        none.to_string(),
+        "the completion thread saw no completion before the loss"
+    );
+}
+
 /// Under a device cfg, on every device of the cfg's kind: the fault report's record of each
 /// queue's last command buffers, read as the report reads it and as the device's own read does.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::fault::{recent, BINDS_KEPT, RECENT};
-    use crate::tests::command::on_device::{each_device, finished, shared_event, Arena};
+    use crate::tests::command::on_device::{
+        each_device, fill, finished, shared_event, within, Arena, Busy,
+    };
     use crate::tests::compute::on_device::step;
     use crate::tests::draw::on_device::{descriptor, examples, pass, run, state, target};
     use crate::tests::labels::Label;
-    use crate::{BoundState, CommandBufferError, DeviceLoss, DispatchType, PixelFormat};
-    use crate::{RecentCommandBuffer, TextureUsage};
+    use crate::{host_time, BoundState, CommandBufferError, DeviceLoss, DispatchType};
+    use crate::{CommandBuffer, PixelFormat, RecentCommandBuffer, TextureUsage};
     use ash::vk;
 
     /// The binds the record keeps of `set`, the states set in order: the first [`BINDS_KEPT`],
@@ -522,6 +613,138 @@ mod on_device {
                 "{name}: {line}"
             );
             drop((drawn, compute, x, arena, first, late, queue, device));
+        });
+    }
+
+    /// At a loss, the record says how each command buffer retired: the one that completed
+    /// before it says so, the one in flight at it ended `DeviceLost` in flight, and the one held at
+    /// an event wait ended `DeviceLost` not in flight, each with its error. The device's loss
+    /// timing, None before the loss, names the loss's host time, between the host times read
+    /// around the report, and the completion thread's last completion before it, between the
+    /// gate's opening and the completed command buffer's end, with the command buffers then in
+    /// flight: the one held on the GPU behind a second gate.
+    #[test]
+    fn a_lost_device_names_how_its_command_buffers_ended_and_its_last_completion() {
+        each_device(Label::FaultLossTiming, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let x = arena.buffer();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let other = device.new_command_queue(4).expect("a queue");
+            assert_eq!(device.loss_timing(), None, "{name}: none before the loss");
+            // Each a submission of its own behind a gate of its own, in this order on the GPU's
+            // queue: the first gate, the command buffer that completes, the second gate, the one
+            // in flight at the loss.
+            let submitted = |command_buffer: &CommandBuffer| {
+                let before = device.counters().metrics().submissions;
+                command_buffer.commit().expect("a commit");
+                within(name, || device.counters().metrics().submissions > before);
+            };
+            let first_gate = Busy::new(&device);
+            let completed = queue.command_buffer().expect("a command buffer");
+            completed.set_tag(0x700);
+            fill(&completed, &x, 1);
+            submitted(&completed);
+            let second_gate = Busy::new(&device);
+            let in_flight = other.command_buffer().expect("a command buffer");
+            in_flight.set_tag(0x701);
+            fill(&in_flight, &x, 2);
+            submitted(&in_flight);
+            // Held at a wait for a value not yet set.
+            let event = shared_event(&device);
+            let held = queue.command_buffer().expect("a command buffer");
+            held.set_tag(0x702);
+            held.encode_wait_for_event(event.as_event(), 1)
+                .expect("a wait");
+            held.commit().expect("a commit");
+
+            let opened = host_time();
+            first_gate.open();
+            finished(name, &completed);
+            let ended = host_time();
+            assert_eq!(completed.error(), None, "{name}: completed");
+            assert_eq!(device.loss_timing(), None, "{name}: none before the loss");
+            let reported = host_time();
+            device.report_loss(DeviceLoss {
+                call: "vkQueuePresentKHR",
+                result: vk::Result::ERROR_DEVICE_LOST,
+                fault: None,
+            });
+            let returned = host_time();
+            let timing = device.loss_timing().expect("the loss's timing");
+            println!("{name}: {timing}");
+            assert!(
+                (reported..=returned).contains(&timing.at),
+                "{name}: the loss at {} not within the report's {reported}..={returned}",
+                timing.at
+            );
+            let last = timing
+                .last_completion
+                .expect("a completion before the loss");
+            assert!(
+                (opened..=ended).contains(&last),
+                "{name}: the last completion at {last} not within {opened}..={ended}"
+            );
+            assert_eq!(
+                timing.in_flight, 1,
+                "{name}: the one behind the second gate in flight then"
+            );
+            assert_eq!(
+                timing.to_string(),
+                format!(
+                    "the completion thread last saw a completion {:.3} s before the loss, with 1 \
+                     command buffers in flight then",
+                    (timing.at - last) as f64 / 1e9
+                ),
+                "{name}"
+            );
+
+            second_gate.open();
+            finished(name, &in_flight);
+            finished(name, &held);
+            assert_eq!(
+                device.loss_timing(),
+                Some(timing),
+                "{name}: the timing stays as the loss left it"
+            );
+            let report = device.recent_command_buffers();
+            for cb in &report {
+                println!("{name}: after the loss: {cb}");
+            }
+            let of = |tag: u64| {
+                let cb = (report.iter().find(|cb| cb.tag == tag))
+                    .unwrap_or_else(|| panic!("{name}: {tag:#x} in the record: {report:?}"));
+                (cb.retired, cb.error, cb.to_string())
+            };
+            for (tag, error, how) in [
+                (0x700, None, ", completed; "),
+                (
+                    0x701,
+                    Some(CommandBufferError::DeviceLost { in_flight: true }),
+                    ", ended DeviceLost { in_flight: true }; ",
+                ),
+                (
+                    0x702,
+                    Some(CommandBufferError::DeviceLost { in_flight: false }),
+                    ", ended DeviceLost { in_flight: false }; ",
+                ),
+            ] {
+                let (retired, got, line) = of(tag);
+                assert_eq!((retired, got), (true, error), "{name}: {line}");
+                assert!(line.contains(how), "{name}: {line}");
+            }
+            drop((
+                first_gate,
+                second_gate,
+                completed,
+                in_flight,
+                held,
+                event,
+                x,
+                arena,
+                queue,
+                other,
+                device,
+            ));
         });
     }
 }
