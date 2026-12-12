@@ -1328,6 +1328,53 @@ pub fn float_fn(
     Ok(r)
 }
 
+/// `pow(x, k)` / `powr(x, k)` for a small positive integer constant `k` (`2..=16`) via binary
+/// exponentiation (`FMul` chain).
+///
+/// - For `pow` / `fast_pow` (`non_negative == false`), the `FMul` chain matches C99 Annex F on
+///   every special value (`±0`, `±1`, `±inf`, `NaN`, negative bases) without any special-case
+///   selects or transcendentals.
+/// - For `powr` / `fast_powr` (`non_negative == true`), negative bases (`x < 0`, including `-inf`)
+///   produce quiet `NaN`, and odd `k` maps `-0.0` to `+0.0` (even `k` already squares `-0.0` to
+///   `+0.0`).
+pub(super) fn pow_const_int(
+    fb: &mut FunctionBuilder<'_>,
+    f: Form,
+    x: Value,
+    k: u8,
+    non_negative: bool,
+    contract: Contraction,
+) -> BResult<Value> {
+    debug_assert!((2..=16).contains(&k));
+    let mut acc: Option<Value> = None;
+    let mut base = x;
+    let mut n = k;
+    while n > 0 {
+        if n & 1 != 0 {
+            acc = Some(match acc {
+                None => base,
+                Some(a) => fb.binary_with(BinOp::FMul, a, base, contract)?,
+            });
+        }
+        n >>= 1;
+        if n > 0 {
+            base = fb.binary_with(BinOp::FMul, base, base, contract)?;
+        }
+    }
+    let mut r = acc.expect("k >= 2");
+    if non_negative {
+        if k & 1 != 0 {
+            let xz = is_zero(fb, f, x)?;
+            let zero = wide_splat(fb, f, 0.0)?;
+            r = fb.select(xz, zero, r)?;
+        }
+        let neg = below_zero(fb, f, x)?;
+        let nan = fsplat(fb, f, f64::NAN)?;
+        r = fb.select(neg, nan, r)?;
+    }
+    narrow::round(fb, f, r)
+}
+
 /// `half` `sqrt(a)` (a `half` held in a `float` of form `f`) by the device's 16-bit `Sqrt`: the
 /// operand narrowed to 16 bits, exactly since it is a `half`, the instruction, and its result
 /// widened, exactly. Vulkan bounds the 16-bit `Sqrt` as it does the `float` one, inherited from

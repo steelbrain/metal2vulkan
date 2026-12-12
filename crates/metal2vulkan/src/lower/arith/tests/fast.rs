@@ -238,3 +238,175 @@ fn fast_functions_are_metals_compositions() {
         assert_eq!(read(op).0, want, "{op:?}");
     }
 }
+
+/// `pow_const_int` lowers `pow(x, k)` and `powr(x, k)` for small integer `k` (`2..=16`) to an
+/// `FMul` binary-exponentiation chain with zero transcendentals (`Pow`/`Exp2`/`Log2`), matching
+/// Metal's exact special values (`±0`, `±1`, `±inf`, `NaN`, negative bases).
+#[test]
+fn pow_const_int_emits_fmul_chain_without_transcendentals() {
+    const OP_EXT_INST: u32 = 12;
+    const OP_FMUL: u32 = 133;
+    let f = float(32);
+    for (k, non_negative, want_fmuls) in [
+        (2u8, false, 1u32),
+        (3, false, 2),
+        (4, false, 2),
+        (8, false, 3),
+        (8, true, 3),
+        (15, true, 6),
+        (16, true, 4),
+    ] {
+        let m = kernel(&[f], f, &|fb, a| {
+            math::pow_const_int(fb, f, a[0], k, non_negative, Contraction::Allowed)
+        })
+        .expect("kernel");
+        let words = crate::spirv::serialize::serialize(m).expect("words").words;
+        let (mut ext, mut fmul) = (0u32, 0u32);
+        let mut i = 5;
+        while i < words.len() {
+            let (n, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+            if code == OP_EXT_INST {
+                ext += 1;
+            }
+            if code == OP_FMUL {
+                fmul += 1;
+            }
+            i += n.max(1);
+        }
+        assert_eq!(ext, 0, "k={k} non_negative={non_negative} emitted ExtInst");
+        assert_eq!(
+            fmul, want_fmuls,
+            "k={k} non_negative={non_negative} fmul count"
+        );
+    }
+}
+
+/// `pow_const_int` matches C99 Annex F (`pow`) and MSL (`powr`) bit for bit at every special and
+/// finite operand across even and odd exponents (`2..=16`), on both `float` and `half`, under
+/// `spirv-val` and the SPIR-V interpreter.
+#[test]
+fn pow_const_int_answers_as_metal_at_every_special_operand() {
+    let f = float(32);
+    let inputs_f32: [u32; 14] = [
+        0x0000_0000, // +0.0
+        0x8000_0000, // -0.0
+        0x3F80_0000, // +1.0
+        0xBF80_0000, // -1.0
+        0x4000_0000, // +2.0
+        0xC000_0000, // -2.0
+        0x3F00_0000, // +0.5
+        0xBF00_0000, // -0.5
+        0x7F80_0000, // +inf
+        0xFF80_0000, // -inf
+        0x7FC0_0000, // +qNaN
+        0xFFC0_0000, // -qNaN
+        0x60AD_78EC, // 1e20 (overflows to +inf)
+        0x1EA6_CE36, // 1e-20 (underflows to +0)
+    ];
+    let cases_f32: Vec<Case> = inputs_f32
+        .iter()
+        .map(|&b| vec![vec![u64::from(b)]])
+        .collect();
+    let expected = |x: f32, k: u8, non_negative: bool| -> u32 {
+        if x.is_nan() {
+            return f32::NAN.to_bits();
+        }
+        if non_negative {
+            if x < 0.0 {
+                return f32::NAN.to_bits();
+            }
+            if x == 0.0 {
+                return 0.0f32.to_bits(); // +0.0 even for -0.0 and odd k
+            }
+        }
+        x.powi(i32::from(k)).to_bits()
+    };
+    for k in [2u8, 3, 4, 5, 7, 8, 15, 16] {
+        for non_negative in [false, true] {
+            check_accept(
+                &format!("pow_const_int f32 k={k} non_negative={non_negative}"),
+                &[f],
+                f,
+                &|fb, a| math::pow_const_int(fb, f, a[0], k, non_negative, Contraction::Forbidden),
+                &cases_f32,
+                &|c| {
+                    let x = f32::from_bits(arg(c, 0) as u32);
+                    Some(vec![u64::from(expected(x, k, non_negative))])
+                },
+                &|g, w| g == w || (is_nan(f, g) && is_nan(f, w)),
+            );
+        }
+    }
+
+    // Verify `half` widening/rounding also matches bit for bit under `spirv-val` + interpreter.
+    let h = float(16);
+    let cases_h: Vec<Case> = [
+        0x0000u16, // +0
+        0x8000,    // -0
+        0x3C00,    // +1
+        0xBC00,    // -1
+        0x4000,    // +2
+        0xC000,    // -2
+        0x3800,    // +0.5
+        0xB800,    // -0.5
+        0x7C00,    // +inf
+        0xFC00,    // -inf
+        0x7E00,    // qNaN
+    ]
+    .iter()
+    .map(|&b| vec![vec![u64::from(b)]])
+    .collect();
+    for k in [3u8, 8] {
+        for non_negative in [false, true] {
+            check_accept(
+                &format!("pow_const_int half k={k} non_negative={non_negative}"),
+                &[h],
+                h,
+                &|fb, a| math::pow_const_int(fb, h, a[0], k, non_negative, Contraction::Forbidden),
+                &cases_h,
+                &|c| {
+                    let x = f16_to_f64(arg(c, 0) as u16) as f32;
+                    let w = f32::from_bits(expected(x, k, non_negative));
+                    Some(vec![u64::from(f64_to_f16(f64::from(w)))])
+                },
+                &|g, w| g == w || (is_nan(h, g) && is_nan(h, w)),
+            );
+        }
+    }
+}
+
+/// `ArithStrategy::PowConstInt::words` bounds what `pow_const_int` emits on scalar and vector
+/// `float` and `half` forms.
+#[test]
+fn pow_const_int_stays_within_its_word_estimate() {
+    use crate::lower::strategy::FamilyStrategy;
+    let module_words = |f: Form, body: Body<'_>| {
+        let m = kernel(&[f], f, body).expect("kernel");
+        crate::spirv::serialize::serialize(m)
+            .expect("words")
+            .words
+            .len()
+    };
+    for f in [float(32), vec(float(32), 4), float(16), vec(float(16), 4)] {
+        let bare = module_words(f, &|_, x| Ok(x[0]));
+        for k in [2u8, 3, 8, 15, 16] {
+            for non_negative in [false, true] {
+                let used = module_words(f, &|fb, x| {
+                    math::pow_const_int(fb, f, x[0], k, non_negative, Contraction::Allowed)
+                });
+                let emitted = used - bare;
+                let bound = crate::lower::arith::ArithStrategy::PowConstInt {
+                    k,
+                    non_negative,
+                    form: f,
+                    contract: Contraction::Allowed,
+                }
+                .words() as usize;
+                assert!(
+                    emitted <= bound,
+                    "PowConstInt(k={k}, non_negative={non_negative}, {f:?}): {emitted} words > {bound}"
+                );
+            }
+        }
+    }
+}
