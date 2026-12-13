@@ -42,6 +42,9 @@
 //!   resolves (probe `resolve_depth_planes.m`): a 4-sample colour, depth and stencil each resolve
 //!   into a one-sample 2D texture at `resolveDepthPlane` 3 as at 0, the same resolves and texels;
 //!   a 3D resolve texture is `TextureType` at either plane.
+//! - With transient memory available and the attachment feedback loop hidden, only an uninterrupted
+//!   `MultisampleResolve` of a transient colour discards the source. Check both store operations
+//!   and the resolved pixels, including after a late change of the store action.
 //! - Under a device cfg, on every device of the cfg's kind, as Metal keeps a memoryless
 //!   attachment's contents for its whole render encoder: a 4-sample `RGBA8Unorm` attachment of
 //!   `Memoryless` storage keeps what a draw rendered into it across a rendering its encoder ends
@@ -88,7 +91,9 @@ fn a_resolving_action_needs_a_resolve_texture_and_unknown_resolves_where_one_is_
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, each_device_in_both_forms};
+    use crate::tests::command::on_device::{
+        each_device, each_device_in_both_forms, each_device_with,
+    };
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, pass, run, state, target, Buffers, SIDE,
     };
@@ -1320,6 +1325,90 @@ mod on_device {
         });
     }
 
+    /// Use render pass objects even where the device offers the attachment feedback loop.
+    fn transient_options() -> crate::DeviceOptions {
+        crate::DeviceOptions {
+            without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
+            ..Default::default()
+        }
+    }
+
+    /// Check the render pass object's two stores as well as the resolved pixels. A redundant
+    /// store leaves the same pixels. A late store must keep the source even after a draw.
+    #[test]
+    fn only_the_final_transient_resolve_may_drop_its_source() {
+        use crate::tests::draw::on_device::{read, texels, vertices, BLACK, GREEN};
+        use std::sync::atomic::Ordering;
+        let Some(lib) = examples() else { return };
+        let format = PixelFormat::RGBA8Unorm;
+        let mut pipeline = descriptor(&lib, "colored_fragment", format);
+        pipeline.raster_sample_count = 4;
+        each_device_with(
+            Label::MemorylessResolveStores,
+            transient_options,
+            |name, _, device| {
+                let core = device.core();
+                core.simulate_lazily_allocated
+                    .store(true, Ordering::Relaxed);
+                let mut td =
+                    TextureDescriptor::new(TextureType::Type2DMultisample, format, SIDE, SIDE);
+                td.sample_count = 4;
+                td.usage = TextureUsage::RENDER_TARGET;
+                td.storage_mode = StorageMode::Memoryless;
+                let source = device.new_texture_for_views(&td).unwrap();
+                let transient = vk::ImageUsageFlags::TRANSIENT_ATTACHMENT;
+                assert!(source.object().image_usage().contains(transient), "{name}");
+                let output = target(&device, format, TextureUsage::RENDER_TARGET);
+                let pso = state(name, &device, &pipeline);
+                let mut buffers = Buffers::new(&device);
+                let (positions, colors) = vertices(&device, &mut buffers);
+                let queue = device.new_command_queue(4).unwrap();
+                let store = vk::AttachmentStoreOp::STORE;
+                let skip = vk::AttachmentStoreOp::DONT_CARE;
+                let resolve = StoreAction::MultisampleResolve;
+                let both = StoreAction::StoreAndMultisampleResolve;
+                let expected = texels(|_, y| if y < SIDE / 2 { GREEN } else { BLACK });
+                let private = four(name, &device, format).unwrap();
+                for (texture, action, late, wanted) in [
+                    (&private, resolve, false, store),
+                    (&source, both, false, store),
+                    (&source, StoreAction::Unknown, true, store),
+                    (&source, resolve, true, store),
+                    (&source, resolve, false, skip),
+                    (&source, resolve, true, store),
+                    (&source, resolve, false, skip),
+                ] {
+                    let mut p = pass(texture, None);
+                    p.color_attachments[0].resolve_texture = Some(output.clone());
+                    p.color_attachments[0].store_action = action;
+                    let cmd = queue.command_buffer().unwrap();
+                    let mut enc = cmd.render_command_encoder(&p).unwrap();
+                    enc.set_render_pipeline_state(&pso).unwrap();
+                    enc.set_vertex_buffer(Some(&positions), 0, 0).unwrap();
+                    enc.set_vertex_buffer(Some(&colors), 0, 1).unwrap();
+                    enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                        .unwrap();
+                    if late {
+                        enc.set_color_store_action(both, 0).unwrap();
+                    }
+                    enc.end_encoding();
+                    let stores = core.render_passes.last_stores();
+                    run(name, &cmd);
+                    assert!(
+                        stores == [wanted, store],
+                        "{name}: {action:?}, late={late}, stores {:?}",
+                        stores.iter().map(|s| s.as_raw()).collect::<Vec<_>>()
+                    );
+                    assert_eq!(
+                        read(&output, 4),
+                        expected,
+                        "{name}: {action:?}, late={late}"
+                    );
+                }
+            },
+        );
+    }
+
     /// A `Memoryless` 4-sample attachment keeps what its encoder rendered across a rendering the
     /// encoder ends and begins again, as Metal keeps a memoryless attachment's contents for its
     /// whole render encoder. Cleared to opaque black, its top half is drawn green; then a draw
@@ -1354,7 +1443,7 @@ mod on_device {
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         storing.raster_sample_count = 4;
         storing.rasterization_enabled = false;
-        each_device(Label::Memoryless, |name, _, device| {
+        let check = |name: &str, device: Device| {
             let plain = state(name, &device, &plain);
             let storing = state(name, &device, &storing);
             let mut td = TextureDescriptor::new(
@@ -1445,6 +1534,19 @@ mod on_device {
                 after.resolves - before.resolves
             );
             drop((memoryless, resolved));
-        });
+        };
+        each_device(Label::Memoryless, |name, _, device| check(name, device));
+        // Force the deferred first rendering even on a device with no lazy memory type.
+        each_device_with(
+            Label::MemorylessResolveResume,
+            transient_options,
+            |name, _, device| {
+                device
+                    .core()
+                    .simulate_lazily_allocated
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                check(name, device);
+            },
+        );
     }
 }

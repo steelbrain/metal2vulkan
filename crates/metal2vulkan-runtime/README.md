@@ -3157,9 +3157,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   XTX, the Radeon 780M, the Iris Xe and the RTX 3090), for heap-placed memoryless textures, for
   textures with other usages or views, or after a transient allocation fallback, it holds device
   memory, a Private texture's image, where Metal's on an Apple GPU holds none: Metal keeps its
-  contents in tile memory for its render pass. In addition, the runtime stores attachments at every
-  end of a rendering, including mid-encoder interrupts, so its contents last the whole encoder, as
-  Metal's do, and even a transient lazily allocated attachment may be backed on store. Each
+  contents in tile memory for its render pass. A rendering interrupted mid-encoder stores every
+  attachment so the next rendering can load it. Even a transient lazily allocated attachment
+  may then need backing. An uninterrupted resolve can omit the final store of the multisample
+  colours (Render encoders below). Each
   non-transient memoryless texture alive holds its image's bytes. At 1920 x 1080, one sample and `RenderTarget`
   usage, `RG16Float` and `BGRA8Unorm` take 7.9 MiB (lavapipe) to 8.5 MiB (the RX 7900 XTX),
   `RGBA16Float` 15.8 MiB (lavapipe) to 16.9 MiB (the RTX 3090), and `Depth32Float_Stencil8`
@@ -7046,8 +7047,8 @@ cache is answered compile-required on both.
   encoder ends and begin it again, loading what it stored (below), so a `DontCare` store keeps the
   texels, one of the outcomes Metal allows. Vulkan fixes the store as the rendering begins, so an
   `Unknown` store action stores, and the encoder's `set_color_store_action`,
-  `set_depth_store_action` and `set_stencil_store_action` change nothing the device does: on a
-  tile-based device this stores a target Metal would have discarded. A clear color is a `float` in a
+  `set_depth_store_action` and `set_stencil_store_action` keep the texels even for a late
+  `DontCare`. On a tile-based device this stores a target Metal could discard. A clear color is a `float` in a
   float, normalized or sRGB channel, which the device converts to the format by its own rules
   (Vulkan clamps a normalized value and asks for rounding to nearest; Metal rounds to nearest
   even); an integer channel's is truncated toward zero and saturated to the channel's width, NaN
@@ -7059,9 +7060,9 @@ cache is answered compile-required on both.
   `resolve_level` and `resolve_slice` and a resolve mode, so no pass, copy or barrier of its own
   is added; a resolve texture whose home is shader-read-only moves to the attachment layout and
   back with the pass, as an attachment does (on a device with unified image layouts its home is
-  general, which the pass resolves into). Both actions also store the samples, as `DontCare`
-  keeps them: a rendering the encoder ends early and begins again resolves again as it ends, and
-  its last resolve holds the whole pass. `Metrics::resolves` counts each resolve the GPU runs:
+  general, which the pass resolves into). A rendering the encoder ends early stores all samples
+  for the next rendering to load. Each rendering resolves as it ends, so the last resolve holds
+  the whole pass. `Metrics::resolves` counts each resolve the GPU runs:
   one per attachment the pass resolves for each rendering that ends with the resolve, so 1 plus
   the encoder's rendering interrupts. A color attachment resolves by `AVERAGE`, the mode
   Vulkan requires of a float, normalized or sRGB format, under the static note
@@ -7102,6 +7103,15 @@ cache is answered compile-required on both.
   image. Refused as Metal refuses it: a resolving action with no resolve texture (`Refusal::ResolveTexture`, also
   where an encoder sets it later) and an integer format's resolve (`Refusal::ResolveFormat`).
   `Metrics::resolves` counts the attachments passes resolved.
+- On a device without the attachment feedback loop, a pass can resolve directly into persistent
+  textures and discard the samples (`VK_ATTACHMENT_STORE_OP_DONT_CARE`). The pass has one layer
+  and only transient `Memoryless` colours, each with a `Clear` or `DontCare` load of the whole
+  level and `MultisampleResolve`. It has no visibility results, stand-ins or copy-out resolves.
+  The first draw starts a secondary command buffer. When the encoder ends, the primary begins
+  a compatible render pass that stores only the resolve targets, then executes the secondary.
+  A late store action or an interruption keeps every sample. The resumed rendering records
+  inline, as does a pass with no draw. If the secondary or the compatible render pass cannot
+  be allocated, the pass keeps the usual stores.
 - A depth attachment is loaded, cleared and stored as a color attachment is, its clear depth a
   `float`: an optimal image in its real layout, of the Vulkan format the translator's format table
   chooses by the device's format query (`Depth32Float` is `D32_SFLOAT`, `Depth32Float_Stencil8`
@@ -8080,16 +8090,14 @@ cache is answered compile-required on both.
   a pass may become several renderings: it ends its rendering before the encoder ends and begins
   it again, loading what it stored, for commands the encoder meets after the pass begins (a
   memory barrier after a draw that wrote memory, or a copy a draw needs first). So on a
-  tile-based GPU the runtime writes back attachments Metal lets a program discard. Not measured
-  on a tile-based phone GPU; no such device in the lab. Two replay streams of guest programs
+  tile-based GPU the runtime writes back attachments Metal lets a program discard. Two replay
+  streams of guest programs
   begin 5.74 and 4.72 passes a frame with a `DontCare` store (6,401 of 80,906 passes over 1,115
   frames, 7.9%, and 4,886 of 73,212 over 1,036 frames, 6.7%); each of those passes stores one
-  colour attachment and does not care about a second one or its stencil attachment. The form
-  that stores only what Metal keeps records each rendering into a secondary command buffer of
-  its own and records the rendering's begin as the rendering ends, when its store operations are
-  known; it would also take the late store action `RenderPassKind::LateStore` refuses. It is not
-  built while no tile-based phone GPU is in the lab, no measurement on one shows the write-back
-  as a cost, and no guest program is known to meet that refusal.
+  colour attachment and does not care about a second one or its stencil attachment. The
+  secondary command buffer above is confined to transient colour resolves. Its measurements
+  do not establish a gain for those mixed passes. A late change of whether to resolve still
+  gets `RenderPassKind::LateStore`.
 - On a device without unified image layouts (`unifiedImageLayouts`, `VK_KHR_unified_image_layouts`;
   Floor: Image layouts), an attachment whose home layout is shader-read-only (a texture of
   shader-read and render-target usage) is moved to the attachment layout and back by every pass that

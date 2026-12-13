@@ -6,12 +6,10 @@
 //! level and layer with the identity swizzle, which the texture keeps. Its load actions are
 //! Vulkan's of the same name: `Load`, `Clear` and `DontCare`; a `Clear` of a unorm, snorm or sRGB
 //! attachment stores the device's conversion of the clear colour
-//! ([`PrecisionNote::DeviceColorConversion`], [`RenderPassDescriptor::precision_notes`]). Every
-//! store action the runtime builds stores: a pass may end its rendering before the encoder ends and
-//! begin it again, loading what it stored (a memory barrier after a draw that wrote memory, or a
-//! copy a draw needs first), so a `DontCare` store keeps the texels too, one of the outcomes Metal
-//! allows. An `Unknown` one, which the encoder sets later, stores too, as Vulkan fixes the store as
-//! the rendering begins: on a tile-based device that stores a target Metal would have discarded.
+//! ([`PrecisionNote::DeviceColorConversion`], [`RenderPassDescriptor::precision_notes`]). A memory
+//! barrier after a draw that wrote memory, or a copy a draw needs first, may end the rendering
+//! early. The next rendering loads what the first stored. So a `DontCare` store keeps the texels,
+//! one of the outcomes Metal allows. An `Unknown` one, which the encoder sets later, stores too.
 //!
 //! A texture of a format the device samples but does not render, whose word's integer format it
 //! renders (`metal::format::WordAttachment`: `RGB9E5Float`, a packed 16-bit format, or an 8-bit
@@ -41,10 +39,11 @@
 //! texture's `resolveLevel` and `resolveSlice` and a resolve mode. A color attachment resolves by
 //! `AVERAGE`, the device's average ([`PrecisionNote::DeviceRoundedResolve`]); a depth attachment
 //! by its [`MultisampleDepthResolveFilter`]'s mode and a stencil attachment by its
-//! [`MultisampleStencilResolveFilter`]'s, where the device's resolve modes offer them. Either
-//! action stores the multisample texels too, as a `DontCare` store does: a rendering the encoder
-//! ends early and begins again resolves again as it ends, and its last resolve holds the pass's
-//! whole result. A texture in place over a buffer whose linear image takes no attachment usage is
+//! [`MultisampleStencilResolveFilter`]'s, where the device's resolve modes offer them. Each
+//! rendering resolves as it ends, so the last resolve holds the pass's whole result. An
+//! uninterrupted `MultisampleResolve` of transient colours can discard the samples at that end
+//! ([`crate::render_pass::transient_resolve`]). Other resolves store them too.
+//! A texture in place over a buffer whose linear image takes no attachment usage is
 //! resolved into through its resolve image (`Resolve::copy`): the pass moves the image from
 //! undefined, resolves into it, moves it to the transfer source layout as it ends, and the
 //! encoder's end copies Vulkan's render area of it into the buffer's bytes at the texture's pitch.
@@ -129,12 +128,10 @@ pub enum StoreAction {
     #[default]
     Store,
     /// `MTLStoreActionMultisampleResolve`: the pass resolves the attachment into its resolve
-    /// texture as its rendering ends (the module's documentation), and keeps the multisample
-    /// texels too, `VK_ATTACHMENT_STORE_OP_STORE`, as `DontCare` does. Refused with no resolve
-    /// texture, [`Refusal::ResolveTexture`].
+    /// texture as its rendering ends. A final resolve can discard the multisample texels of
+    /// a transient colour attachment. Refused with no resolve texture, [`Refusal::ResolveTexture`].
     MultisampleResolve,
-    /// `MTLStoreActionStoreAndMultisampleResolve`: the pass keeps the texels and resolves them, as
-    /// `MultisampleResolve` does.
+    /// `MTLStoreActionStoreAndMultisampleResolve`: the pass keeps the texels and resolves them.
     StoreAndMultisampleResolve,
     /// `MTLStoreActionUnknown`, left to the encoder to decide before it ends
     /// ([`RenderCommandEncoder::set_color_store_action`](crate::RenderCommandEncoder::set_color_store_action)
@@ -1784,7 +1781,8 @@ pub(crate) fn mixes_linear(
 /// The Vulkan load and store operations of Metal's `load` and `store` actions: the load one to
 /// one, and `STORE` for `Store`, `DontCare` ([`StoreAction::DontCare`]), `Unknown`
 /// ([`StoreAction::Unknown`]) and the two that resolve, whose resolve is the attachment's
-/// ([`Target::info`]).
+/// ([`Target::info`]). A compatible render pass object can omit the final store of transient
+/// multisample colours ([`crate::render_pass::transient_resolve`]).
 ///
 /// Err: [`Gap::RenderPass`] of [`RenderPassKind::StoreAction`].
 pub(crate) fn ops(
