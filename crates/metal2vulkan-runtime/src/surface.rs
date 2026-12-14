@@ -195,7 +195,8 @@ pub struct SurfaceSpec<'a> {
 }
 
 impl<'a> SurfaceSpec<'a> {
-    /// A spec of `planes` shared through `handle`, with multiples of 1 and no modifiers.
+    /// No Metal counterpart: a spec of `planes` shared through `handle`, with multiples of 1 and
+    /// no modifiers.
     pub fn new(handle: ExportHandle, planes: &'a [PlaneSpec]) -> SurfaceSpec<'a> {
         SurfaceSpec {
             handle,
