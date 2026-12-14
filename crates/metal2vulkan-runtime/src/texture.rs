@@ -1460,6 +1460,10 @@ pub(crate) enum Backing {
     /// (`Device::import_d3d11_surface`, on Windows), of its bytes, counted in the surface imports
     /// gauges.
     Import(vk::DeviceMemory, u64),
+    /// A texture over a dma-buf's buffer as an explicit `DRM_FORMAT_MOD_LINEAR` image: its own
+    /// dedicated import of the dma-buf ([`explicit_import`]), counted in the over imports gauge
+    /// and the blocks gauge, its pages the dma-buf's import's, counted there alone.
+    OverImport(vk::DeviceMemory),
 }
 
 /// The unit of a copy between an image and bytes or another image: the aspect, an element's
@@ -2375,8 +2379,10 @@ impl Device {
         // A texture the runtime places reads zero until written ([`Zero`]): not one in a heap's
         // memory or over a buffer's bytes.
         let placed = matches!(source, Source::Plain);
-        // Over an import in place, the import's buffer and the image's offset in it.
+        // Over an import in place, the import's buffer and the image's offset in it, and, for an
+        // explicit `DRM_FORMAT_MOD_LINEAR` image, the bytes from there its move home acquires.
         let mut acquired = None;
+        let mut span = None;
         // In place, where its linear image takes the attachment usage for resolves, the bytes
         // from its first texel a resolve into it may reach (`render_reach`).
         let mut resolve_reach = None;
@@ -2434,7 +2440,7 @@ impl Device {
                 if let Bind::InPlace { handle: None, .. } = over.bind {
                     first = vk::ImageLayout::PREINITIALIZED;
                 }
-                (acquired, resolve_reach) = (over.acquired, over.resolve_reach);
+                (acquired, resolve_reach, span) = (over.acquired, over.resolve_reach, over.span);
                 let under = Under::Buffer {
                     _buffer: buffer.clone(),
                 };
@@ -2467,7 +2473,7 @@ impl Device {
         let imported = acquired.map(|(buffer, offset)| Imported {
             buffer,
             offset,
-            size: bytes,
+            size: span.unwrap_or(bytes),
             keep: match laid {
                 Some(Laid::HostMemory { .. }) => Keep::Restore {
                     scratch: Mutex::new(None),
@@ -3356,7 +3362,7 @@ fn check_over(
     // crate's README, known gaps of memory blocks). Over several dma-bufs, the copy: the block's
     // buffer is sparse, bound to many imports. Over an exported block, the copy too: its memory is
     // dedicated to its buffer, and no image is bound in it (VUID-vkBindImageMemory-memory-10926).
-    let laid = match (copy, block.memory.own) {
+    let mut laid = match (copy, block.memory.own) {
         (Some(_), _) | (None, None) => Laid::Own,
         (
             None,
@@ -3364,7 +3370,10 @@ fn check_over(
                 handle: ImportHandle::DmaBuf,
                 memory_type,
             }),
-        ) if core.exports.foreign => Laid::DmaBuf { memory_type },
+        ) if core.exports.foreign => Laid::DmaBuf {
+            memory_type,
+            explicit: false,
+        },
         (
             None,
             Some(Own::Import {
@@ -3378,21 +3387,46 @@ fn check_over(
     let fits = |max: Option<vk::Extent3D>| {
         max.is_some_and(|max| d.width <= max.width && d.height <= max.height)
     };
-    let (linear, _) = core.format_features(plan.format);
-    // Its linear image's query, and whether its linear tiling keeps the features of each use its
-    // optimal tiling holds ([`linear_keeps`]).
-    let held = |plan: &Plan| {
-        let extent = fits(linear_extent(core, shape, plan, laid.handle()));
+    // Its image's query ([`laid_extent`]), and whether its tiling keeps the features of each use
+    // its optimal tiling holds ([`linear_keeps`]): the linear tiling's, or, for an explicit
+    // `DRM_FORMAT_MOD_LINEAR` image, that modifier's (a view's format features are its format's
+    // in its image's own tiling, Vulkan's "Image View Format Features").
+    let held = |plan: &Plan, laid: Laid| {
+        let extent = fits(laid_extent(core, shape, plan, laid));
         (
             extent,
-            linear_keeps(plan, |format| core.format_features(format)),
+            linear_keeps(plan, |format| tiling_features(core, laid, format)),
         )
     };
-    let (extent, features) = held(plan);
+    let (mut extent, mut features) = held(plan, laid);
+    // Over a dma-buf's one import whose linear image the device does not make for the texture's
+    // format, usage and size, or does not make binding in the import, or whose linear tiling
+    // lacks a feature: the explicit `DRM_FORMAT_MOD_LINEAR` image, on the texture's own import of
+    // the dma-buf, where the device lists that modifier for each format with one plane and the
+    // features, and its external image query offers that modifier's image for the dma-buf, and
+    // the block holds the dma-buf's fd (`memory::Block::dma_buf`). The same question the linear
+    // image's, asked of the one other in-place image a dma-buf takes before the copy.
+    if let Laid::DmaBuf {
+        memory_type,
+        explicit: false,
+    } = laid
+    {
+        let explicit = Laid::DmaBuf {
+            memory_type,
+            explicit: true,
+        };
+        if !(extent && features) && core.exports.modifiers && holds_dma_buf(block) {
+            let (explicit_extent, explicit_features) = held(plan, explicit);
+            if explicit_extent && explicit_features {
+                (laid, extent, features) = (explicit, true, true);
+            }
+        }
+    }
+    let (linear, _) = tiling_features(core, laid, plan.format);
     // An extended plan's linear image the device makes plain but not extended is the counted
     // copy, whose optimal image the plan's query made extended (`plan`), so that a write through
     // the view it is extended for lands; plain, in place, that view would have no storage element.
-    if plan.extended && !(extent && features) && held(&plan.unextended()) == (true, true) {
+    if plan.extended && !(extent && features) && held(&plan.unextended(), laid) == (true, true) {
         return Ok(Err(match spilled {
             true => OverCause::Spilled,
             false => OverCause::ViewStorage,
@@ -3413,7 +3447,7 @@ fn check_over(
     let sampled = linear.contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE);
     if !spilled && extent && features && plan.attachment_reads && core.feedback_loop && sampled {
         plan.linear_loop = true;
-        plan.linear_loop = fits(linear_extent(core, shape, plan, laid.handle()));
+        plan.linear_loop = fits(laid_extent(core, shape, plan, laid));
     }
     // In place, on a device without the loop, its linear image takes the input attachment usage
     // where it renders a colour format, its tiling's features hold the colour attachment and the
@@ -3423,7 +3457,7 @@ fn check_over(
         && plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
     if !spilled && extent && features && !core.feedback_loop && renders && attached {
         plan.linear_inputs = true;
-        plan.linear_inputs = fits(linear_extent(core, shape, plan, laid.handle()));
+        plan.linear_inputs = fits(laid_extent(core, shape, plan, laid));
     }
     Ok(if spilled {
         Err(OverCause::Spilled)
@@ -3515,6 +3549,109 @@ fn memory_cause(own: Own) -> OverCause {
     }
 }
 
+/// Whether `block` holds its dma-buf's fd, from which a texture over it as an explicit
+/// `DRM_FORMAT_MOD_LINEAR` image makes its own import (`memory::Block::dma_buf`).
+fn holds_dma_buf(block: &memory::Block) -> bool {
+    #[cfg(unix)]
+    return block.dma_buf.is_some();
+    #[cfg(not(unix))]
+    {
+        let _ = block;
+        false
+    }
+}
+
+/// The raw fd `buffer`'s block holds of its dma-buf ([`holds_dma_buf`]); `None` where it holds
+/// none.
+fn dma_buf_fd(buffer: &Buffer) -> Option<i32> {
+    let (block, _) = buffer.held();
+    #[cfg(unix)]
+    return (block.dma_buf.as_ref()).map(std::os::fd::AsRawFd::as_raw_fd);
+    #[cfg(not(unix))]
+    {
+        let _ = block;
+        None
+    }
+}
+
+/// The format features of `format` in the tiling of the image `laid` makes, and in the optimal
+/// tiling: the linear tiling's (`VkFormatProperties3::linearTilingFeatures`), or, for an explicit
+/// `DRM_FORMAT_MOD_LINEAR` image, that modifier's tiling features with one memory plane, none
+/// where the device lists no such entry for the format
+/// ([`crate::surface::mod_linear_features`]).
+fn tiling_features(
+    core: &Core,
+    laid: Laid,
+    format: vk::Format,
+) -> (vk::FormatFeatureFlags2, vk::FormatFeatureFlags2) {
+    let (linear, optimal) = core.format_features(format);
+    match laid {
+        Laid::DmaBuf { explicit: true, .. } => (
+            crate::surface::mod_linear_features(core, format).unwrap_or_default(),
+            optimal,
+        ),
+        _ => (linear, optimal),
+    }
+}
+
+/// The largest extent of the in-place image `laid` makes of `plan` ([`check_over`]): its linear
+/// image's ([`linear_extent`]), or, for an explicit `DRM_FORMAT_MOD_LINEAR` image, the external
+/// image query's for the dma-buf's handle of that modifier's image
+/// (`VkPhysicalDeviceImageDrmFormatModifierInfoEXT`), importable and compatible. Such an image
+/// is always bound in an import of its own, dedicated to it, so an answer of dedicated only is no
+/// bar.
+fn laid_extent(core: &Core, shape: &Shape, plan: &Plan, laid: Laid) -> Option<vk::Extent3D> {
+    let Laid::DmaBuf { explicit: true, .. } = laid else {
+        return linear_extent(core, shape, plan, laid.handle());
+    };
+    // The device tests' stand-ins, as for the linear image ([`linear_extent`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if plan.extended && (core.extended_linear_refused).load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if plan.linear_inputs && (core.linear_inputs_refused).load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return None;
+    }
+    let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
+    let mut list = plan.format_list();
+    let mut modifier = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
+        .drm_format_modifier(0)
+        .sharing_mode(vk::SharingMode::EXCLUSIVE);
+    let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
+        .format(plan.image_format())
+        .ty(shape.image_type)
+        .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+        .usage(plan.linear_usage())
+        .flags(plan.flags(shape));
+    if !plan.view_formats.is_empty() {
+        info = info.push_next(&mut list);
+    }
+    let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(handle);
+    let info = info.push_next(&mut external).push_next(&mut modifier);
+    let mut answer = vk::ExternalImageFormatProperties::default();
+    let max = {
+        let mut properties = vk::ImageFormatProperties2::default().push_next(&mut answer);
+        // SAFETY: the physical device is the instance's, which is Vulkan 1.3; the dma-buf's
+        // extensions are enabled (the import was made) and so is the modifier extension.
+        unsafe {
+            (core.instance.vk()).get_physical_device_image_format_properties2(
+                core.physical,
+                &info,
+                &mut properties,
+            )
+        }
+        .ok()?;
+        properties.image_format_properties.max_extent
+    };
+    let memory = answer.external_memory_properties;
+    let binds = (memory.external_memory_features)
+        .contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
+        && memory.compatible_handle_types.contains(handle);
+    binds.then_some(max)
+}
+
 /// The memory a texture over a buffer in place lies in ([`check_over`]).
 #[derive(Clone, Copy)]
 enum Laid {
@@ -3523,8 +3660,12 @@ enum Laid {
     Own,
     /// A dma-buf's one import (`Device::import_dma_buf`, on Unix), in its memory type: the image
     /// is made for the dma-buf, undefined, and its move home acquires the bytes from the foreign
-    /// queue family, from the general layout ([`Image::homing`]).
-    DmaBuf { memory_type: u32 },
+    /// queue family, from the general layout ([`Image::homing`]). `explicit`: the image is an
+    /// explicit `DRM_FORMAT_MOD_LINEAR` one, its one plane at the texture's place in the dma-buf
+    /// at its pitch, bound at the start of the texture's own import of the dma-buf, where the
+    /// device makes no linear image for the dma-buf that binds in its import
+    /// ([`check_over`]); else a linear image bound in the import.
+    DmaBuf { memory_type: u32, explicit: bool },
     /// Host memory's import (`Device::import_host_memory`), in its memory type: the image is made
     /// for host memory's handle, undefined, and its move home comes between a save of the bytes
     /// under it and their write-back ([`Image::homing`]).
@@ -4963,9 +5104,16 @@ unsafe fn in_place_fit(
     plan: &Plan,
     bind: Bind,
 ) -> Result<(), Unmade> {
-    let Bind::InPlace { handle, .. } = bind else {
+    let Bind::InPlace {
+        handle, dma_buf, ..
+    } = bind
+    else {
         return Ok(());
     };
+    if let Some(fd) = dma_buf {
+        // SAFETY: the caller's contract.
+        return unsafe { explicit_fit(core, d, shape, plan, bind, fd) };
+    }
     let device = &core.device;
     let mut list = plan.format_list();
     let mut external = vk::ExternalMemoryImageCreateInfo::default();
@@ -4996,6 +5144,241 @@ unsafe fn in_place_fit(
     }
 }
 
+/// The one plane of the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind`, where it is one
+/// ([`Bind::InPlace`] with its `dma_buf`): at the texture's place in the dma-buf, `base + at`,
+/// its rows `bytes_per_row` apart; the driver reads no size (`VUID-VkImageDrmFormatModifierExplicitCreateInfoEXT-size-02267`).
+fn explicit_planes(bind: Bind) -> Option<[vk::SubresourceLayout; 1]> {
+    let Bind::InPlace {
+        dma_buf: Some(_),
+        base,
+        at,
+        bytes_per_row,
+        ..
+    } = bind
+    else {
+        return None;
+    };
+    Some([vk::SubresourceLayout {
+        offset: base + at,
+        size: 0,
+        row_pitch: bytes_per_row,
+        array_pitch: 0,
+        depth_pitch: 0,
+    }])
+}
+
+/// The explicit `DRM_FORMAT_MOD_LINEAR` image of a texture over a dma-buf in place, from `info`:
+/// of that tiling and modifier, its one plane `planes`'s ([`explicit_planes`]), of the plan's
+/// linear usage, made for the dma-buf's handle through `external`, so undefined
+/// (`VUID-VkImageCreateInfo-pNext-01443`).
+fn explicit_info<'a>(
+    info: vk::ImageCreateInfo<'a>,
+    plan: &Plan,
+    planes: &'a Option<[vk::SubresourceLayout; 1]>,
+    external: &'a mut vk::ExternalMemoryImageCreateInfo<'a>,
+    explicit: &'a mut vk::ImageDrmFormatModifierExplicitCreateInfoEXT<'a>,
+) -> vk::ImageCreateInfo<'a> {
+    external.handle_types = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
+    *explicit = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default()
+        .drm_format_modifier(0)
+        .plane_layouts(planes.as_ref().map_or(&[], |planes| &planes[..]));
+    info.tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+        .usage(plan.linear_usage())
+        .initial_layout(vk::ImageLayout::UNDEFINED)
+        .push_next(external)
+        .push_next(explicit)
+}
+
+/// Whether the explicit `DRM_FORMAT_MOD_LINEAR` image `image` of `bind`, a render target's, has
+/// its plane, as the device advertises it (`VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT`,
+/// `VUID-vkGetImageSubresourceLayout-tiling-09433`), end past its `reach` ([`in_reach`]): a store,
+/// a clear or a resolve may write back any byte of it ([`OverCause::RenderReach`]).
+///
+/// # Safety
+///
+/// `image` is the device's, of that tiling, of one plane.
+unsafe fn explicit_past_reach(device: &ash::Device, image: vk::Image, bind: Bind) -> bool {
+    let Bind::InPlace { reach, .. } = bind else {
+        return false;
+    };
+    let plane = vk::ImageSubresource {
+        aspect_mask: vk::ImageAspectFlags::MEMORY_PLANE_0_EXT,
+        mip_level: 0,
+        array_layer: 0,
+    };
+    // SAFETY: the caller's contract.
+    let layout = unsafe { device.get_image_subresource_layout(image, plane) };
+    !in_reach(layout.size, reach)
+}
+
+/// The count of live allocations a texture's own import of a dma-buf is held to: the device's
+/// `maxMemoryAllocationCount`, or the device tests' lower cap where they set one
+/// (`Core::allocation_cap`).
+fn over_import_max(core: &Core) -> u32 {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    return core.spill_max_allocations();
+    #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+    core.max_allocations
+}
+
+/// Why the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind` would not lie in place, as
+/// [`Made::make`] finds it: the driver refuses its plane ([`OverCause::PlaneLayout`]); its size
+/// passes the dma-buf's import, or no memory type both the fd and the image take
+/// ([`OverCause::ImageMemory`]); its own import would pass the allocation bound
+/// ([`OverCause::Allocations`], [`over_import_max`]). The image is made, read and destroyed,
+/// never bound. `Ok` where it lies there.
+///
+/// # Safety
+///
+/// As [`make`]; `fd` is open.
+unsafe fn explicit_fit(
+    core: &Core,
+    d: &TextureDescriptor,
+    shape: &Shape,
+    plan: &Plan,
+    bind: Bind,
+    fd: i32,
+) -> Result<(), Unmade> {
+    let Bind::InPlace { block_len, .. } = bind else {
+        return Ok(());
+    };
+    let device = &core.device;
+    let mut list = plan.format_list();
+    let mut external = vk::ExternalMemoryImageCreateInfo::default();
+    let planes = explicit_planes(bind);
+    let mut explicit = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default();
+    let info = explicit_info(
+        image_info(d, shape, plan, &mut list),
+        plan,
+        &planes,
+        &mut external,
+        &mut explicit,
+    );
+    // SAFETY: the caller's contract: the device's queries offer the modifier's image.
+    let image = match unsafe { device.create_image(&info, None) } {
+        Ok(image) => image,
+        Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT) => {
+            return Err(Unmade::Unfit(OverCause::PlaneLayout));
+        }
+        Err(result) => return Err(Error::vulkan("vkCreateImage")(result).into()),
+    };
+    // SAFETY: the image is the device's.
+    let requirements = unsafe { device.get_image_memory_requirements(image) };
+    // SAFETY: the image is the device's, of the modifier tiling, of one plane.
+    let past = unsafe { explicit_past_reach(device, image, bind) };
+    // SAFETY: nothing else holds the image, which is bound to nothing.
+    unsafe { device.destroy_image(image, None) };
+    let types = dma_buf_types(core, fd)?;
+    let max = u64::from(over_import_max(core));
+    if past {
+        Err(Unmade::Unfit(OverCause::RenderReach))
+    } else if requirements.size > block_len || types & requirements.memory_type_bits == 0 {
+        Err(Unmade::Unfit(OverCause::ImageMemory))
+    } else if core.counters.live(Gauge::Blocks) >= max {
+        Err(Unmade::Unfit(OverCause::Allocations))
+    } else {
+        Ok(())
+    }
+}
+
+/// The memory types the device imports the dma-buf `fd` into (`vkGetMemoryFdPropertiesKHR`);
+/// none off Unix, where no block holds a dma-buf.
+///
+/// Err: [`Error::Vulkan`] where the query fails.
+fn dma_buf_types(core: &Core, fd: i32) -> Result<u32, Error> {
+    #[cfg(unix)]
+    {
+        let Some(fds) = &core.imports.dma_buf else {
+            return Ok(0);
+        };
+        let mut properties = vk::MemoryFdPropertiesKHR::default();
+        let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
+        // SAFETY: the extensions are enabled; `fd` is open (its block holds it), and the query
+        // takes no ownership.
+        unsafe { fds.get_memory_fd_properties(handle, fd, &mut properties) }
+            .map_err(Error::vulkan("vkGetMemoryFdPropertiesKHR"))?;
+        Ok(properties.memory_type_bits)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (core, fd);
+        Ok(0)
+    }
+}
+
+/// The explicit `DRM_FORMAT_MOD_LINEAR` image `image`'s own import of the dma-buf `fd` names, of
+/// the dma-buf import's `len` bytes, dedicated to the image, in `memory_type` where the fd's
+/// query and the image take it, else the first type both take: the dma-buf's pages, imported
+/// once more, counted in the over imports and blocks gauges and in no bytes gauge (the block's
+/// import counts them). The import takes a duplicate of `fd`, which Vulkan owns once it succeeds.
+///
+/// Err: [`Unmade::Unfit`] of [`OverCause::ImageMemory`] where the image's size passes `len` or no
+/// type both take, of [`OverCause::Allocations`] where the import would pass
+/// [`over_import_max`], and of [`OverCause::DmaBuf`] where the process has no fd to spare;
+/// [`Error::Vulkan`] where the query or the import fails.
+///
+/// # Safety
+///
+/// `image` is the device's, unbound, made for the dma-buf's handle; `fd` is open.
+unsafe fn explicit_import(
+    core: &Core,
+    image: vk::Image,
+    fd: i32,
+    len: u64,
+    memory_type: u32,
+    requirements: &vk::MemoryRequirements,
+) -> Result<vk::DeviceMemory, Unmade> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::{AsRawFd, BorrowedFd, IntoRawFd};
+        if requirements.size > len {
+            return Err(Unmade::Unfit(OverCause::ImageMemory));
+        }
+        let bits = dma_buf_types(core, fd)? & requirements.memory_type_bits;
+        let index = match bits & (1 << memory_type) {
+            _ if bits == 0 => return Err(Unmade::Unfit(OverCause::ImageMemory)),
+            0 => bits.trailing_zeros(),
+            _ => memory_type,
+        };
+        // SAFETY: the block that holds `fd` holds it open (the caller's contract).
+        let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
+        let Ok(duplicate) = borrowed.try_clone_to_owned() else {
+            return Err(Unmade::Unfit(OverCause::DmaBuf));
+        };
+        let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
+        let mut import = vk::ImportMemoryFdInfoKHR::default()
+            .handle_type(handle)
+            .fd(duplicate.as_raw_fd());
+        let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
+        let info = vk::MemoryAllocateInfo::default()
+            .allocation_size(len)
+            .memory_type_index(index)
+            .push_next(&mut import)
+            .push_next(&mut dedicated);
+        let max = over_import_max(core);
+        // SAFETY: an import of the dma-buf, dedicated to the image, in a type the fd's query and
+        // the image take, at least the image's size (`VUID-VkMemoryDedicatedAllocateInfo-image-02964`).
+        let memory =
+            match unsafe { memory::allocate(&core.device, &core.counters, max, &info, None) } {
+                Ok(memory) => memory,
+                // The duplicate is still ours, closed here.
+                Err(Error::Limit(Limit::MemoryAllocations { .. })) => {
+                    return Err(Unmade::Unfit(OverCause::Allocations));
+                }
+                Err(error) => return Err(Unmade::Failed(error)),
+            };
+        // A successful import owns the duplicate.
+        let _ = duplicate.into_raw_fd();
+        core.counters.rise(Gauge::OverImports);
+        Ok(memory)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (core, image, fd, len, memory_type, requirements);
+        Err(Unmade::Unfit(OverCause::DmaBuf))
+    }
+}
+
 /// A texture over a buffer in place, as [`over_bind`] lays it.
 struct OverBind {
     bind: Bind,
@@ -5005,6 +5388,10 @@ struct OverBind {
     /// Where its linear image takes the attachment usage for resolves, the bytes from its first
     /// texel a resolve into it may reach ([`render_reach`]).
     resolve_reach: Option<u64>,
+    /// Of an explicit `DRM_FORMAT_MOD_LINEAR` image ([`Laid::DmaBuf`]), which lies at the start
+    /// of an import of its own, the bytes of the import's buffer its move home acquires from its
+    /// place: its rows, within the buffer ([`render_reach`]); else its memory requirements' size.
+    span: Option<u64>,
 }
 
 /// Where a texture of `d` and `usage` over `buffer` at `offset`, rows `bytes_per_row` apart, lies
@@ -5025,13 +5412,17 @@ fn over_bind(
         (block, None) => (&block.memory, block.memory.class, buffer.offset()),
     };
     let (memory_type, handle, acquired) = match laid {
-        Some(laid @ (Laid::DmaBuf { memory_type } | Laid::HostMemory { memory_type })) => {
+        Some(laid @ (Laid::DmaBuf { memory_type, .. } | Laid::HostMemory { memory_type })) => {
             (memory_type, laid.handle(), Some(memory.range(at + offset)))
         }
         _ => (core.memory_type(class), None, None),
     };
     let rows = u64::from(d.height) * bytes_per_row;
     let reach = render_reach(rows, buffer.length() - offset);
+    let dma_buf = match laid {
+        Some(Laid::DmaBuf { explicit: true, .. }) => dma_buf_fd(buffer),
+        _ => None,
+    };
     OverBind {
         bind: Bind::InPlace {
             memory: memory.device_memory(),
@@ -5042,9 +5433,11 @@ fn over_bind(
             at: at + offset,
             bytes_per_row,
             reach: (usage.contains(TextureUsage::RENDER_TARGET)).then_some(reach),
+            dma_buf,
         },
         acquired,
         resolve_reach: plan.linear_resolves.then_some(reach),
+        span: dma_buf.map(|_| reach),
     }
 }
 
@@ -5090,7 +5483,10 @@ enum Bind {
     /// memory is an import's), at `at` in a block at `base` in the allocation `memory`, of type
     /// `memory_type` and of `block_len` bytes, where the device lays its rows `bytes_per_row`
     /// apart from there; of a render target, where its subresource ends within `reach` bytes of
-    /// there ([`in_reach`]).
+    /// there ([`in_reach`]). Over a dma-buf's one import, where `dma_buf` names the fd its block
+    /// holds of the dma-buf (`memory::Block::dma_buf`), an explicit `DRM_FORMAT_MOD_LINEAR` image
+    /// instead, its one plane at `base + at` at `bytes_per_row`, bound at the start of an import
+    /// of its own of the dma-buf's `block_len` bytes ([`explicit_import`]).
     InPlace {
         memory: vk::DeviceMemory,
         base: u64,
@@ -5100,6 +5496,7 @@ enum Bind {
         at: u64,
         bytes_per_row: u64,
         reach: Option<u64>,
+        dma_buf: Option<i32>,
     },
     /// `offset` in `heap`, whose block of `block_len` bytes and of the memory class `class` lies
     /// at `base` in the allocation `memory`.
@@ -5254,14 +5651,27 @@ impl Made {
         let mut list = plan.format_list();
         let info = image_info(d, shape, plan, &mut list);
         let mut external = vk::ExternalMemoryImageCreateInfo::default();
+        let planes = explicit_planes(bind);
+        let mut explicit = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default();
         let info = match bind {
+            Bind::InPlace {
+                dma_buf: Some(_), ..
+            } => explicit_info(info, plan, &planes, &mut external, &mut explicit),
             Bind::InPlace { handle, .. } => linear_info(info, plan, handle, &mut external),
             Bind::Pooled | Bind::Heap { .. } => info,
         };
         let started = crate::host_time();
-        // SAFETY: the caller's contract: the device makes such an image.
-        let image =
-            unsafe { device.create_image(&info, None) }.map_err(Error::vulkan("vkCreateImage"))?;
+        // SAFETY: the caller's contract: the device makes such an image; an explicit one's plane
+        // the driver judges, and refuses as `VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`.
+        let image = match unsafe { device.create_image(&info, None) } {
+            Ok(image) => image,
+            Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT)
+                if planes.is_some() =>
+            {
+                return Err(Unmade::Unfit(OverCause::PlaneLayout));
+            }
+            Err(result) => return Err(Error::vulkan("vkCreateImage")(result).into()),
+        };
         let created = crate::host_time() - started;
         self.image = Some(image);
         let mut dedicated = vk::MemoryDedicatedRequirements::default();
@@ -5287,6 +5697,22 @@ impl Made {
             false => None,
         };
         let (backing, memory, offset) = if let Bind::InPlace {
+            dma_buf: Some(fd),
+            block_len,
+            memory_type,
+            ..
+        } = bind
+        {
+            // SAFETY: the image is the device's, of the modifier tiling, of one plane.
+            if unsafe { explicit_past_reach(device, image, bind) } {
+                return Err(Unmade::Unfit(OverCause::RenderReach));
+            }
+            // SAFETY: the image is the device's, unbound, made for the dma-buf's handle; the
+            // block that holds `fd` lives while the texture is made (its buffer holds it).
+            let memory =
+                unsafe { explicit_import(core, image, fd, block_len, memory_type, &requirements) }?;
+            (Backing::OverImport(memory), memory, 0)
+        } else if let Bind::InPlace {
             memory, base, at, ..
         } = bind
         {
@@ -5433,6 +5859,11 @@ impl Made {
                     core.counters.fall_by(Gauge::HostBytes, spilled);
                 }
                 Some(Backing::Placed(place)) => core.places.release(core, place),
+                Some(Backing::OverImport(memory)) => {
+                    device.free_memory(memory, None);
+                    core.counters.fall(Gauge::Blocks);
+                    core.counters.fall(Gauge::OverImports);
+                }
                 // A surface's plane images are made by `crate::surface` and `crate::d3d11`,
                 // never here.
                 Some(Backing::Import(..)) => {}

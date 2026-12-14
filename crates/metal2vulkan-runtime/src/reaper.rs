@@ -225,6 +225,10 @@ pub(crate) unsafe fn free_backing(core: &Core, backing: Backing) {
                     .give_back_loose(Loose::SurfaceImport { memory, bytes })
             };
         }
+        Backing::OverImport(memory) => {
+            // SAFETY: as above.
+            unsafe { core.pool.give_back_loose(Loose::OverImport { memory }) };
+        }
         Backing::Placed(place) => core.places.release(core, place),
         Backing::InBlock | Backing::Drawable => {}
     }

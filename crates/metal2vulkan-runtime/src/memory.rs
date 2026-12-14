@@ -727,6 +727,14 @@ pub(crate) struct Block {
     /// memory, which its planes alias and which a part hands over whole
     /// (`crate::handed::Aliases`). `None` for every other block.
     pub(crate) aliases: Option<Arc<crate::handed::Aliases>>,
+    /// Of a dma-buf's one import (`crate::Device::import_dma_buf`) on a device that may lay a
+    /// texture over it as an explicit `DRM_FORMAT_MOD_LINEAR` image (the foreign queue family and
+    /// the modifier extension): a duplicate of the dma-buf's fd, the block's own, from which each
+    /// such texture's own import of the dma-buf is made (`crate::texture`'s `Bind::InPlace`).
+    /// Closed with the block, once the consumer's hold, its buffers and the textures over them
+    /// are gone. `None` for every other block.
+    #[cfg(unix)]
+    pub(crate) dma_buf: Option<std::os::fd::OwnedFd>,
 }
 
 impl Block {
@@ -741,6 +749,8 @@ impl Block {
             _under: None,
             _chunks: Vec::new(),
             aliases: None,
+            #[cfg(unix)]
+            dma_buf: None,
         }
     }
 
@@ -767,6 +777,18 @@ impl Block {
             addressed: None,
             unseen_writers: AtomicBool::new(false),
             aliases: None,
+            #[cfg(unix)]
+            dma_buf: None,
+        }
+    }
+
+    /// This dma-buf import's block, holding `fd`, a duplicate of the dma-buf's fd
+    /// ([`dma_buf`](Self::dma_buf)).
+    #[cfg(unix)]
+    pub(crate) fn holding_dma_buf(self, fd: Option<std::os::fd::OwnedFd>) -> Block {
+        Block {
+            dma_buf: fd,
+            ..self
         }
     }
 
@@ -782,6 +804,8 @@ impl Block {
             addressed: None,
             unseen_writers: AtomicBool::new(false),
             aliases: None,
+            #[cfg(unix)]
+            dma_buf: None,
         }
     }
 }
@@ -1205,6 +1229,9 @@ pub(crate) enum Loose {
         memory: vk::DeviceMemory,
         bytes: u64,
     },
+    /// A texture's own import of the dma-buf its buffer lies in
+    /// (`crate::texture::Backing::OverImport`), whose pages the dma-buf's import counts.
+    OverImport { memory: vk::DeviceMemory },
     /// An idle preprocess region of `bytes`, its buffer and memory (`crate::indirect::Region`).
     Preprocess {
         buffer: vk::Buffer,
@@ -1230,6 +1257,8 @@ impl Loose {
             | Loose::SurfaceImport { bytes, .. }
             | Loose::Preprocess { bytes, .. }
             | Loose::RingBlock { bytes, .. } => *bytes,
+            // Its pages are the dma-buf import's, counted there.
+            Loose::OverImport { .. } => 0,
         }
     }
 }
@@ -4115,6 +4144,8 @@ pub(crate) fn sparse_block(
         addressed: None,
         unseen_writers: AtomicBool::new(false),
         aliases: None,
+        #[cfg(unix)]
+        dma_buf: None,
     }
 }
 
@@ -4484,6 +4515,12 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
             unsafe { free(&core.device, memory) };
             counters.fall(Gauge::Blocks);
             counters.surface_import_freed(bytes);
+        }
+        Loose::OverImport { memory } => {
+            // SAFETY: the caller's.
+            unsafe { free(&core.device, memory) };
+            counters.fall(Gauge::Blocks);
+            counters.fall(Gauge::OverImports);
         }
         Loose::Preprocess {
             buffer,

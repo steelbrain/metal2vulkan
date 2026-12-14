@@ -650,6 +650,12 @@ impl Device {
         )
         .map_err(Error::Limit)?;
         check_size(handle, len, &needs)?;
+        // On a device that may lay a texture over the import as an explicit
+        // `DRM_FORMAT_MOD_LINEAR` image, the block's own duplicate of the fd, from which each such
+        // texture's own import is made (`memory::Block::dma_buf`); where the process has no fd to
+        // spare, none, and such textures are the counted copy.
+        let explicit = core.exports.foreign && core.exports.modifiers;
+        let duplicate = explicit.then(|| fd.try_clone().ok()).flatten();
         let identity = identity(fd.as_raw_fd());
         let raw = fd.into_raw_fd();
         let mut import = vk::ImportMemoryFdInfoKHR::default()
@@ -668,7 +674,12 @@ impl Device {
             memory_type: index,
         };
         match unsafe { memory::import(core, &info, handle.vk(), None, own) } {
-            Ok(memory) => Ok((claim(core, memory, release), index)),
+            Ok(memory) => {
+                let info = memory.info();
+                let block = memory::Block::imported(memory, Arc::clone(core), release)
+                    .holding_dma_buf(duplicate);
+                Ok((Block::claim(core, info, block), index))
+            }
             Err(ImportFailed::Before(error)) => {
                 // Nothing was imported, so the fd is still ours: closed, where it is still the
                 // dma-buf.
