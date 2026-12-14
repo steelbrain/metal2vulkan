@@ -82,7 +82,7 @@ use crate::error::Error;
 use crate::event::EventInner;
 use crate::fault;
 use crate::fill;
-use crate::handed::{self, Hand, Handed, Owed};
+use crate::handed::{self, Hand, Handed, HandedList, Owed};
 use crate::memory::{Block, BlockId, Due, Pass, Wake, QUIET_NANOS};
 use crate::over::{self, Leans, PrivateOvers};
 use crate::queue::QueueInner;
@@ -866,7 +866,7 @@ struct Batch {
     /// What its segments use of memory another API shares (`Segment::handed`), by the part each
     /// segment is in where it goes member by member: the leads before it, 0 for the part ahead of
     /// the first lead's ([`parts`]). Empty where none uses any.
-    handed: Vec<Vec<Handed>>,
+    handed: Vec<HandedList>,
     /// What it flushes before it is submitted, where the Shared type is not host-coherent and
     /// a command buffer with a segment in it or a copy-in it carries reaches Shared memory
     /// (`crate::coherence`); `None` where none does.
@@ -2664,7 +2664,7 @@ impl WorkState {
         if !segment.handed.is_empty() {
             let part = group.starts.len();
             if group.handed.len() <= part {
-                group.handed.resize_with(part + 1, Vec::new);
+                group.handed.resize_with(part + 1, HandedList::default);
             }
             for item in &segment.handed {
                 item.keep(&mut group.handed[part]);
@@ -3387,12 +3387,12 @@ pub(crate) fn put_ahead<S, C>(
 /// that part's last signals, its progress value among them, so it adds no submit info
 /// ([`infos`]) and the part's command buffers are seen complete only after it. An empty list
 /// takes no command buffer.
-pub(crate) fn parts<P>(
+pub(crate) fn parts<L: std::ops::Deref<Target = [P]>, P>(
     mut segments: Vec<Staged>,
     ahead: usize,
     leads: &[usize],
     (progress, value): (vk::Semaphore, u64),
-    (acquired, released): (&[Vec<P>], &[Vec<P>]),
+    (acquired, released): (&[L], &[L]),
     mut hand: impl FnMut(&[P], bool) -> Option<vk::CommandBuffer>,
 ) -> Vec<(u64, Vec<Staged>)> {
     let staged = |command: vk::CommandBuffer| Staged {
@@ -3409,12 +3409,12 @@ pub(crate) fn parts<P>(
     }
     parts.push((value - count as u64, segments));
     parts.reverse();
-    let none = Vec::new();
+    let none: &[P] = &[];
     for (at, (_, part)) in parts.iter_mut().enumerate() {
         part.retain(|staged| staged.command.is_some() || !staged.signals.is_empty());
         let (acquire, release) = (
-            acquired.get(at).unwrap_or(&none),
-            released.get(at).unwrap_or(&none),
+            acquired.get(at).map_or(none, |list| &**list),
+            released.get(at).map_or(none, |list| &**list),
         );
         let head = match acquire.is_empty() {
             true => None,
@@ -3640,7 +3640,7 @@ fn submit(
     // unless the host waits for them (below), and where the group goes as one part, every
     // segment's go with it.
     if !apart && handed.len() > 1 {
-        let mut one = Vec::new();
+        let mut one = HandedList::default();
         for item in handed.iter().flatten() {
             item.keep(&mut one);
         }
@@ -3648,7 +3648,7 @@ fn submit(
     }
     // What the uploads use of memory another API shares: the blocks another API shares that
     // their copies into textures over a buffer in one read, and what they write or hold.
-    let mut used: Vec<Handed> = Vec::new();
+    let mut used = HandedList::default();
     for item in handed.iter().flatten() {
         let read = match item {
             Handed::Block(block) => (overs.iter()).any(|copy| copy.memory.block == block.memory.id),
@@ -3683,23 +3683,18 @@ fn submit(
     let mut released = None;
     if own {
         let next = handed.first().cloned().unwrap_or_default();
-        let apart_from = |list: &[Handed], other: &[Handed]| -> Vec<Handed> {
-            let mut kept = list.to_vec();
-            kept.retain(|item| !other.iter().any(|them| them.is(item)));
-            kept
-        };
         let mut releases = handed.clone();
-        releases.insert(0, apart_from(&used, &next));
+        releases.insert(0, used.without(&next));
         if let Some(next) = handed.first_mut() {
-            *next = apart_from(next, &used);
+            *next = next.without(&used);
         }
         handed.insert(0, used);
         released = Some(releases);
     } else if !used.is_empty() {
         if handed.is_empty() {
-            handed.push(Vec::new());
+            handed.push(HandedList::default());
         }
-        for item in used {
+        for item in &used {
             item.keep(&mut handed[0]);
         }
     }

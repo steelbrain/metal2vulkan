@@ -1608,6 +1608,110 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A member that joins an exported surface's resources in place while a segment records is
+    /// handed over by that segment's part where the segment keeps another member after it joined:
+    /// the surface's buffer, made between two blits that read its plane, is named by the part's
+    /// one acquire and its one release beside the plane, though the plane was kept before the
+    /// buffer was made (`crate::handed::HandedList`).
+    #[test]
+    fn every_device_hands_over_a_buffer_made_between_two_reads_of_its_plane() {
+        let _recording = Recording::start();
+        each_device(Label::SurfaceJoin, |name, _, device| {
+            let vk_device = device.core().device.handle();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let (width, height) = (256, 64);
+            let (_out_block, out) = shared(&device, u64::from(width * height));
+            let mut ran = 0;
+            for handle in ExportHandle::ALL {
+                let exports = &device.core().exports;
+                if !exports.offers(handle) || (handle.foreign() && !exports.foreign) {
+                    continue;
+                }
+                let label = format!("{name}: {handle:?}");
+                let mut descriptor = TextureDescriptor::new(
+                    TextureType::Type2D,
+                    PixelFormat::R8Unorm,
+                    width,
+                    height,
+                );
+                descriptor.usage = TextureUsage::SHADER_READ;
+                let planes = [PlaneSpec {
+                    descriptor,
+                    index: None,
+                    rows_below: 0,
+                }];
+                let spec = SurfaceSpec {
+                    handle,
+                    pitch_multiple: 1,
+                    start_multiple: 1,
+                    planes: &planes,
+                };
+                let (surface, export) = (device.new_exported_surface(&spec))
+                    .unwrap_or_else(|error| panic!("{label}: {error}"));
+                (surface.wait_until_ready())
+                    .unwrap_or_else(|error| panic!("{label}: the ready wait: {error}"));
+                if export.form != SurfaceForm::InPlace {
+                    println!("surface-join: {label}: form {:?}", export.form);
+                    continue;
+                }
+                let plane = &surface.planes()[0];
+                let at = transfers(vk_device).len();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                let read = |encoder: &mut crate::BlitCommandEncoder| {
+                    let layout = BufferLayout {
+                        offset: 0,
+                        bytes_per_row: u64::from(width),
+                        bytes_per_image: 0,
+                    };
+                    (encoder.copy_from_texture_to_buffer(
+                        plane,
+                        TexturePlace::default(),
+                        [width, height, 1],
+                        &out,
+                        layout,
+                    ))
+                    .unwrap_or_else(|error| panic!("{label}: the read: {error}"));
+                };
+                read(&mut encoder);
+                let buffer = (surface.buffer())
+                    .unwrap_or_else(|error| panic!("{label}: the buffer: {error}"));
+                read(&mut encoder);
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(&label, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{label}");
+                let handed = transfers(vk_device).split_off(at);
+                let named = |acquire: bool| -> (usize, bool, bool) {
+                    let of: Vec<&Transfer> =
+                        handed.iter().filter(|t| t.acquire == acquire).collect();
+                    let first = of.first();
+                    (
+                        of.len(),
+                        first.is_some_and(|t| t.images.iter().any(|e| e.0 == plane.image())),
+                        first.is_some_and(|t| t.buffers.contains(&buffer.device_range().0)),
+                    )
+                };
+                let (acquires, releases) = (named(true), named(false));
+                println!(
+                    "surface-join: {label}: the part's acquires and releases, each as its count \
+                     and whether the first names the plane and the buffer: {acquires:?} \
+                     {releases:?}"
+                );
+                assert_eq!(
+                    (acquires, releases),
+                    ((1, true, true), (1, true, true)),
+                    "{label}: the part hands the plane and the buffer made after its first read \
+                     over once each way"
+                );
+                ran += 1;
+                drop(buffer);
+                drop(surface);
+            }
+            println!("surface-join: {name}: {ran} handles in place");
+        });
+    }
+
     /// Every hand-over of an exported surface's plane in place names the general layout as its
     /// old and its new layout, the making's release included: a release's layouts are its
     /// acquire's (Vulkan 1.4, section 7.7.6), and every acquire names the general layout, so the

@@ -47,7 +47,7 @@ use crate::error::{
     StorageElementCase, TextureBacking, TextureBytesCause, TextureFormatCause, TextureViewKind,
     TwoPlaneGap, YCbCrPlanesGap,
 };
-use crate::handed::{Aliases, Handed};
+use crate::handed::{Aliases, HandedList};
 use crate::hazard::HeapId;
 use crate::host_bytes::HostBytes;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own};
@@ -1056,9 +1056,9 @@ impl Image {
     /// Direct3D 11 texture's, `Device::import_d3d11_surface` on Windows, or an exported
     /// surface's in place) not yet there: each `vkQueueSubmit2` part that reaches such an image
     /// hands it over at its start and its end ([`handed`](Self::handed)).
-    pub(crate) fn keep_handed(self: &Arc<Image>, handed: &mut Vec<Handed>) {
+    pub(crate) fn keep_handed(self: &Arc<Image>, handed: &mut HandedList) {
         if self.surface() {
-            Handed::Image(Arc::clone(self)).keep(handed);
+            handed.keep_image(self);
         }
     }
 
@@ -9820,14 +9820,14 @@ impl Texture {
     /// image, where it is a surface's plane ([`Image::keep_handed`]), or the exported block of
     /// the buffer it lies over, where it is a texture over a buffer in one, whose copies in and
     /// back read and write that block.
-    pub(crate) fn keep_handed(&self, handed: &mut Vec<Handed>) {
+    pub(crate) fn keep_handed(&self, handed: &mut HandedList) {
         if let Some(image) = self.inner.image_of() {
             image.keep_handed(handed);
         }
         if let Some(buffer) = self.inner.over() {
             let (block, _) = buffer.held();
             if block.memory.handed_family().is_some() {
-                Handed::Block(Arc::clone(block)).keep(handed);
+                handed.keep_block(block);
             }
         }
     }

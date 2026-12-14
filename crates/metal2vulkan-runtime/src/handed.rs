@@ -23,6 +23,7 @@ use crate::memory::Block;
 use crate::submit::Held;
 use crate::texture::Image;
 use ash::vk;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, Weak};
 
 /// Which of a resource's hand-overs a barrier records.
@@ -77,6 +78,9 @@ impl Owed {
 #[derive(Default)]
 pub(crate) struct Aliases {
     members: Mutex<Vec<Owed>>,
+    /// The joins so far, raised under `members`' lock: a list that took the set whole at a
+    /// version holds every member that had joined by then ([`HandedList`]).
+    version: AtomicU64,
 }
 
 impl Aliases {
@@ -85,6 +89,7 @@ impl Aliases {
         let mut members = lock(&self.members);
         members.retain(Owed::lives);
         members.push(member.owed());
+        self.version.fetch_add(1, Relaxed);
     }
 
     /// The members that live.
@@ -106,21 +111,9 @@ impl Handed {
     }
 
     /// Adds it to `list` where it is not there yet, with each living resource that aliases its
-    /// memory ([`Aliases`]) not there yet.
-    pub(crate) fn keep(&self, list: &mut Vec<Handed>) {
-        self.keep_alone(list);
-        if let Some(aliases) = self.aliases() {
-            for member in aliases.living() {
-                member.keep_alone(list);
-            }
-        }
-    }
-
-    /// Adds it alone to `list` where it is not there yet.
-    fn keep_alone(&self, list: &mut Vec<Handed>) {
-        if !list.iter().any(|kept| kept.is(self)) {
-            list.push(self.clone());
-        }
+    /// memory ([`Aliases`]) not there yet, as a list keeps it ([`HandedList`]).
+    pub(crate) fn keep(&self, list: &mut HandedList) {
+        list.keep(self.aliases(), |kept| kept.is(self), || self.clone());
     }
 
     /// The resources that alias its memory: an exported surface's in place.
@@ -150,6 +143,96 @@ impl Handed {
             Handed::Image(image) => Held::Texture(Arc::clone(image)),
             Handed::Block(block) => Held::Block(Arc::clone(block)),
         }
+    }
+}
+
+/// What a segment or a part hands over ([`Handed`]), each resource once, with the version of each
+/// set of aliases ([`Aliases`]) at which the list last took it whole: a keep of a listed member of
+/// a set whose version has not moved since returns at once, with no lock taken and no member
+/// upgraded, as every member that had joined by then is listed; a member that joins moves the
+/// version, so the next keep of any member takes it.
+#[derive(Clone, Default)]
+pub(crate) struct HandedList {
+    items: Vec<Handed>,
+    sets: Vec<(Arc<Aliases>, u64)>,
+}
+
+impl HandedList {
+    /// Adds the resource `is` finds, made by `make`, where it is not there yet, and where it has
+    /// `aliases`, each of the set's living members not there yet, unless it is there and the
+    /// list took the set whole at its version now.
+    fn keep(
+        &mut self,
+        aliases: Option<&Arc<Aliases>>,
+        is: impl Fn(&Handed) -> bool,
+        make: impl FnOnce() -> Handed,
+    ) {
+        let Some(aliases) = aliases else {
+            if !self.items.iter().any(is) {
+                self.items.push(make());
+            }
+            return;
+        };
+        // Read ahead of the members, so a join between the two is taken again at the next keep.
+        let version = aliases.version.load(Relaxed);
+        let at = (self.sets.iter()).position(|(set, _)| Arc::ptr_eq(set, aliases));
+        let listed = self.items.iter().any(&is);
+        if listed && at.is_some_and(|at| self.sets[at].1 == version) {
+            return;
+        }
+        if !listed {
+            self.items.push(make());
+        }
+        for member in aliases.living() {
+            if !self.items.iter().any(|kept| kept.is(&member)) {
+                self.items.push(member);
+            }
+        }
+        match at {
+            Some(at) => self.sets[at].1 = version,
+            None => self.sets.push((Arc::clone(aliases), version)),
+        }
+    }
+
+    /// Adds `image` as [`Handed::keep`] does, cloning it only where it is not there yet.
+    pub(crate) fn keep_image(&mut self, image: &Arc<Image>) {
+        let is = |kept: &Handed| matches!(kept, Handed::Image(kept) if Arc::ptr_eq(kept, image));
+        self.keep(image.aliases(), is, || Handed::Image(Arc::clone(image)));
+    }
+
+    /// Adds `block` as [`Handed::keep`] does, cloning it only where it is not there yet.
+    pub(crate) fn keep_block(&mut self, block: &Arc<Block>) {
+        let is = |kept: &Handed| matches!(kept, Handed::Block(kept) if Arc::ptr_eq(kept, block));
+        self.keep(block.aliases.as_ref(), is, || {
+            Handed::Block(Arc::clone(block))
+        });
+    }
+
+    /// The list less what `other` holds, taking no set whole, so a later keep takes each again.
+    pub(crate) fn without(&self, other: &[Handed]) -> HandedList {
+        let mut items = self.items.clone();
+        items.retain(|item| !other.iter().any(|them| them.is(item)));
+        HandedList {
+            items,
+            sets: Vec::new(),
+        }
+    }
+}
+
+impl std::ops::Deref for HandedList {
+    type Target = [Handed];
+
+    fn deref(&self) -> &[Handed] {
+        &self.items
+    }
+}
+
+impl<'a> IntoIterator for &'a HandedList {
+    type Item = &'a Handed;
+    type IntoIter = std::slice::Iter<'a, Handed>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.iter()
     }
 }
 

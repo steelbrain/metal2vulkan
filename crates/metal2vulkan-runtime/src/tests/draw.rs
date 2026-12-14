@@ -1127,6 +1127,96 @@ pub(crate) mod on_device {
         });
     }
 
+    /// The lock budget of binds of a plane in memory another API shares (`crate::tests::locks`):
+    /// a recording of 4,000 draws, each with a fragment texture set before it that alternates
+    /// between two views of an exported surface's plane in place, so that every set changes its
+    /// slot and keeps the plane for its segment's hand-over (`crate::handed`), executes no more
+    /// locked instructions than one of 2,000. A device that exports no surface in place says so
+    /// and measures nothing.
+    #[test]
+    #[cfg(m2v_gpu)]
+    fn every_gpu_adds_no_locked_instruction_per_bind_of_a_plane_in_place() {
+        use crate::tests::locks::Locks;
+        use crate::{ExportHandle, PlaneSpec, SurfaceForm, SurfaceSpec};
+        let Some(library) = examples() else {
+            return;
+        };
+        let Some(locks) = Locks::open(Label::PlaneBindLocks, "plane_bound_draw") else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        locks.each_device(|name, _, device| {
+            let mut descriptor =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
+            descriptor.usage = TextureUsage::SHADER_READ;
+            let planes = [PlaneSpec {
+                descriptor,
+                index: None,
+                rows_below: 0,
+            }];
+            let exports = &device.core().exports;
+            let surface = (ExportHandle::ALL.into_iter())
+                .filter(|&handle| exports.offers(handle) && (!handle.foreign() || exports.foreign))
+                .find_map(|handle| {
+                    let spec = SurfaceSpec {
+                        handle,
+                        pitch_multiple: 1,
+                        start_multiple: 1,
+                        planes: &planes,
+                    };
+                    let (surface, export) = (device.new_exported_surface(&spec))
+                        .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+                    (export.form == SurfaceForm::InPlace).then_some(surface)
+                });
+            let Some(surface) = surface else {
+                println!("plane-bind-locks: {name}: no surface exported in place");
+                return;
+            };
+            (surface.wait_until_ready())
+                .unwrap_or_else(|error| panic!("{name}: the ready wait: {error}"));
+            (device.grant_indices(IndexClass::Texture, 4096, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let plane = &surface.planes()[0];
+            let views = [4096, 4097].map(|index| {
+                (plane.new_texture_view(
+                    PixelFormat::RGBA8Unorm,
+                    TextureType::Type2D,
+                    0..1,
+                    0..1,
+                    Some(index),
+                ))
+                .unwrap_or_else(|error| panic!("{name}: a view: {error}"))
+            });
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let what = ("plane bound draw", "plane_bound_draw");
+            locks.per_added(name, what, 2_000, |count| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                draw(encoder.set_render_pipeline_state(&state));
+                draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                for at in 0..count as usize {
+                    draw(encoder.set_fragment_texture(Some(&views[at % 2]), 0));
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+            });
+            drop(views);
+            drop(surface);
+        });
+    }
+
     /// A draw of lines makes the line pipeline once and draws its row.
     #[test]
     fn every_device_makes_its_line_pipeline_at_the_first_draw_of_lines() {

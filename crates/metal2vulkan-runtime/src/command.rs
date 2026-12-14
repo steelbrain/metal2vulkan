@@ -12,7 +12,7 @@ use crate::error::{Error, Refusal};
 use crate::event::{Event, EventInner};
 use crate::fault::{Binds, DeviceFault};
 use crate::fence::Fences;
-use crate::handed::Handed;
+use crate::handed::HandedList;
 use crate::hazard::{Access, Hazards};
 use crate::kept::{Handle, Lent, Objects};
 use crate::memory::{Block, BlockId};
@@ -565,7 +565,7 @@ pub(crate) struct Segment {
     /// `vkQueueSubmit2` part that carries it acquires each from the other API's queue family at
     /// its start and releases it to that family at its end, before its signals
     /// (`crate::submit::parts`).
-    pub(crate) handed: Vec<Handed>,
+    pub(crate) handed: HandedList,
     /// The checks at its head and its writes of heap placements with links (`crate::alias`),
     /// where it has any: staged, a command buffer of moves leads it where the checks find one
     /// owed.
@@ -2150,7 +2150,7 @@ impl Building {
     /// ([`Segment::handed`]).
     fn hand_block(&mut self, block: &Arc<Block>) {
         if block.memory.handed_family().is_some() {
-            Handed::Block(Arc::clone(block)).keep(&mut self.last().handed);
+            self.last().handed.keep_block(block);
         }
     }
 
