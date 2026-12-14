@@ -434,6 +434,12 @@ pub(crate) struct Core {
     /// ([`Core::format_features`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) linear_attachments_dropped: AtomicBool,
+    /// For the device tests: the external image query refuses a linear image made for a
+    /// dma-buf, as RADV's does, so a texture over a dma-buf's import takes the explicit
+    /// `DRM_FORMAT_MOD_LINEAR` image where the device offers that one. It exists in device test
+    /// builds alone, and so does its read (`texture::linear_extent`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) linear_dma_buf_refused: AtomicBool,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
@@ -1183,6 +1189,8 @@ impl Device {
             linear_atomics_dropped: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_attachments_dropped: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            linear_dma_buf_refused: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             calibration_lateness: std::sync::atomic::AtomicU64::new(0),

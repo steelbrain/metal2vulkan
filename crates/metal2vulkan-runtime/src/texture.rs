@@ -3802,6 +3802,14 @@ fn linear_extent(
     {
         return None;
     }
+    // The device tests' stand-in for a device whose external image query refuses a linear image
+    // made for a dma-buf.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if handle == Some(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
+        && (core.linear_dma_buf_refused).load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return None;
+    }
     let tiling = vk::ImageTiling::LINEAR;
     let Some(handle) = handle else {
         let query = plan.query(shape, tiling, plan.linear_usage(), plan.flags(shape));

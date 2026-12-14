@@ -7,7 +7,10 @@
 //! writes the dma-buf again, and the copies it counts.
 //!
 //! The test asks the device's queries itself, in the order the runtime asks them, and prints the
-//! form each texture takes, so lavapipe's leg says which one it takes there.
+//! form each texture takes, so lavapipe's leg says which one it takes there. Each test runs two
+//! arms: the device's own queries, and the device tests' stand-in for an external image query
+//! that refuses a linear image made for a dma-buf (`Core::linear_dma_buf_refused`), under which
+//! a device that offers the explicit modifier image takes it, lavapipe among them.
 
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
@@ -90,6 +93,16 @@ mod on_device {
         Explicit,
         /// The counted copy.
         Copy,
+    }
+
+    /// The arms each test runs: the device's own queries, and the device tests' stand-in for an
+    /// external image query that refuses a linear image made for a dma-buf
+    /// (`Core::linear_dma_buf_refused`), set while the arm runs ([`refusing`]).
+    const ARMS: [(bool, &str); 2] = [(false, "its own query"), (true, "the linear image refused")];
+
+    /// Sets the stand-in that refuses a linear image made for a dma-buf (`refused`).
+    fn refusing(device: &Device, refused: bool) {
+        (device.core().linear_dma_buf_refused).store(refused, Ordering::Relaxed);
     }
 
     /// The usage of a sampled texture's linear image: sampled, and both transfers, as a blit's
@@ -200,8 +213,9 @@ mod on_device {
     /// tiling keeps the features; else the explicit modifier image where the device has the
     /// foreign queue family and the modifier extension, lists `DRM_FORMAT_MOD_LINEAR` for the
     /// format with one plane and the features, and the external query offers its image; else the
-    /// copy. A device without the foreign queue family takes the copy.
-    fn route(device: &Device, shape: Shape) -> Route {
+    /// copy. A device without the foreign queue family takes the copy. Under the stand-in that
+    /// refuses the linear image (`refused`, [`ARMS`]), the linear image is not asked.
+    fn route(device: &Device, shape: Shape, refused: bool) -> Route {
         let core = device.core();
         if !core.exports.foreign {
             return Route::Copy;
@@ -210,7 +224,8 @@ mod on_device {
         let needed = kept(device, shape.format);
         let (linear, _) = core.format_features(shape.format);
         let linear_image = external(device, shape.format, vk::ImageTiling::LINEAR, None);
-        if linear_image.is_some_and(|(max, dedicated)| fits(max) && !dedicated)
+        if !refused
+            && linear_image.is_some_and(|(max, dedicated)| fits(max) && !dedicated)
             && linear.contains(needed)
         {
             return Route::Linear;
@@ -328,10 +343,12 @@ mod on_device {
     /// A texture of each shape over a dma-buf's buffer, at a pitch of its row rounded up to the
     /// runtime's linear alignment answer and at a place in the dma-buf that is a multiple of it
     /// (the dma-buf's first byte, and two rows into a buffer 4,096 bytes in), takes the form the
-    /// device's queries give ([`route`]): in place over the linear image or the explicit
-    /// modifier image, with one acquire and no copy, else the counted copy. Its texels read
-    /// exact; the CPU then writes the dma-buf again after that use, and the next read sees the
-    /// new bytes, in place with no copy counted.
+    /// device's queries give ([`route`]), in each arm ([`ARMS`]): in place over the linear image
+    /// or the explicit modifier image, with one acquire and no copy, else the counted copy. A
+    /// texture in place over the explicit image holds one over import
+    /// (`Gauges::over_imports`), one over the linear image or copied none. Its texels read exact;
+    /// the CPU then writes the dma-buf again after that use, and the next read sees the new
+    /// bytes, in place with no copy counted.
     #[test]
     fn every_device_lays_a_texture_over_a_dma_buf_in_the_form_its_queries_give() {
         each_device(Label::DmaBufModifierForms, |name, _, device| {
@@ -353,8 +370,8 @@ mod on_device {
                 return;
             };
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 2 * SHAPES.len() as u32))
-                .expect("a grant");
+            let places = 2 * SHAPES.len() as u32;
+            (device.grant_indices(IndexClass::Texture, first, 2 * places)).expect("a grant");
             let whole = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
             let inner =
                 (device.new_buffer(block.id, BUFFER_AT, len - BUFFER_AT, None)).expect("a buffer");
@@ -362,65 +379,88 @@ mod on_device {
             let counters = device.counters();
             let mut index = first;
             let mut round = 0;
-            for (&shape, &pitch) in SHAPES.iter().zip(&pitches) {
-                let routed = route(&device, shape);
-                for (buffer, base, offset) in [(&whole, 0, 0), (&inner, BUFFER_AT, 2 * pitch)] {
-                    let at = base + offset;
-                    let before = counters.metrics();
-                    let texture =
-                        (buffer.new_texture(&shape.descriptor(), Some(index), offset, pitch))
-                            .unwrap_or_else(|error| {
-                                panic!("{name}: a texture over the dma-buf: {error}")
-                            });
-                    index += 1;
-                    assert_eq!(
-                        texture.descriptor().storage_mode,
-                        StorageMode::Shared,
-                        "{name}"
-                    );
-                    let taken = form(&texture);
-                    let what = format!(
-                        "{name}: {:?} {}x{} at {at}, pitch {pitch}",
-                        shape.pixel_format, shape.width, shape.height
-                    );
-                    let want = match routed {
-                        Route::Linear | Route::Explicit => "in place",
-                        Route::Copy => "copied, DmaBuf",
-                    };
-                    assert_eq!(
-                        taken, want,
-                        "{what}: the form the queries give ({routed:?})"
-                    );
-                    let got = read(name, &device, &queue, &texture, shape);
-                    assert!(
-                        got == texels(shape, at, pitch, round),
-                        "{what}: the blit read the CPU's texels"
-                    );
-                    // The CPU writes the dma-buf again after that use.
-                    round += 1;
-                    (file.write_all_at(&round_bytes(len, round), 0)).expect("the CPU's bytes");
-                    let got = read(name, &device, &queue, &texture, shape);
-                    assert!(
-                        got == texels(shape, at, pitch, round),
-                        "{what}: the blit read the CPU's next write"
-                    );
-                    let after = counters.metrics();
-                    let copies = after.over_copies - before.over_copies;
-                    let acquires = after.external_acquires - before.external_acquires;
-                    match routed {
-                        Route::Linear | Route::Explicit => assert_eq!(
-                            (copies, acquires),
-                            (0, 1),
-                            "{what}: in place: copies, acquires"
-                        ),
-                        Route::Copy => assert!(copies >= 2, "{what}: copied: {copies} copies"),
+            for (refused, arm) in ARMS {
+                refusing(&device, refused);
+                let held = counters.gauges().over_imports;
+                // Every texture of the arm lives until its end, so the over imports only rise.
+                let mut textures = Vec::new();
+                for (&shape, &pitch) in SHAPES.iter().zip(&pitches) {
+                    let routed = route(&device, shape, refused);
+                    for (buffer, base, offset) in [(&whole, 0, 0), (&inner, BUFFER_AT, 2 * pitch)] {
+                        let at = base + offset;
+                        let before = counters.metrics();
+                        let imports = counters.gauges().over_imports;
+                        let texture =
+                            (buffer.new_texture(&shape.descriptor(), Some(index), offset, pitch))
+                                .unwrap_or_else(|error| {
+                                    panic!("{name}: a texture over the dma-buf: {error}")
+                                });
+                        index += 1;
+                        let imported =
+                            i128::from(counters.gauges().over_imports) - i128::from(imports);
+                        assert_eq!(
+                            texture.descriptor().storage_mode,
+                            StorageMode::Shared,
+                            "{name}"
+                        );
+                        let taken = form(&texture);
+                        let what = format!(
+                            "{name}: {arm}: {:?} {}x{} at {at}, pitch {pitch}",
+                            shape.pixel_format, shape.width, shape.height
+                        );
+                        let (want, imports_wanted) = match routed {
+                            Route::Linear => ("in place", 0),
+                            Route::Explicit => ("in place", 1),
+                            Route::Copy => ("copied, DmaBuf", 0),
+                        };
+                        assert_eq!(
+                            taken, want,
+                            "{what}: the form the queries give ({routed:?})"
+                        );
+                        assert_eq!(
+                            imported, imports_wanted,
+                            "{what}: the over imports the texture holds ({routed:?})"
+                        );
+                        let got = read(name, &device, &queue, &texture, shape);
+                        assert!(
+                            got == texels(shape, at, pitch, round),
+                            "{what}: the blit read the CPU's texels"
+                        );
+                        // The CPU writes the dma-buf again after that use.
+                        round += 1;
+                        (file.write_all_at(&round_bytes(len, round), 0)).expect("the CPU's bytes");
+                        let got = read(name, &device, &queue, &texture, shape);
+                        assert!(
+                            got == texels(shape, at, pitch, round),
+                            "{what}: the blit read the CPU's next write"
+                        );
+                        let after = counters.metrics();
+                        let copies = after.over_copies - before.over_copies;
+                        let acquires = after.external_acquires - before.external_acquires;
+                        match routed {
+                            Route::Linear | Route::Explicit => assert_eq!(
+                                (copies, acquires),
+                                (0, 1),
+                                "{what}: in place: copies, acquires"
+                            ),
+                            Route::Copy => {
+                                assert!(copies >= 2, "{what}: copied: {copies} copies")
+                            }
+                        }
+                        println!(
+                            "dma_buf_modifier: {what}: route {routed:?}, {taken}, {imported} over \
+                             imports, {copies} copies, {acquires} acquires; two reads exact, the \
+                             second after the CPU's write"
+                        );
+                        textures.push(texture);
                     }
-                    println!(
-                        "dma_buf_modifier: {what}: route {routed:?}, {taken}, {copies} copies, \
-                         {acquires} acquires; two reads exact, the second after the CPU's write"
-                    );
                 }
+                drop(textures);
+                wait_until(&device, "the over imports' free", || {
+                    counters.gauges().over_imports == held
+                });
             }
+            refusing(&device, false);
             drop((queue, whole, inner, block));
             wait_until(&device, "the release", || released.load(Ordering::SeqCst));
             drop(file);
@@ -474,9 +514,9 @@ mod on_device {
     }
 
     /// Where the device's queries give a texture over a dma-buf its explicit modifier image
-    /// ([`Route::Explicit`]), a texture whose plane the driver refuses at its place or pitch
-    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`, asked here of the device) is the
-    /// counted copy under `OverCause::PlaneLayout`, its copies counted in
+    /// ([`Route::Explicit`]), in either arm ([`ARMS`]), a texture whose plane the driver refuses
+    /// at its place or pitch (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`, asked here
+    /// of the device) is the counted copy under `OverCause::PlaneLayout`, its copies counted in
     /// `Metrics::over_copies_plane_layout`; one the driver takes is in place. Asked: an `A8Unorm`
     /// 96x24 at its tight row of 96 bytes, and at its row rounded up to the linear alignment
     /// answer, 64 bytes into the dma-buf. Its texels read exact either way.
@@ -484,71 +524,81 @@ mod on_device {
     fn a_texture_over_a_dma_buf_off_its_drivers_plane_layout_is_copied_under_its_cause() {
         each_device(Label::DmaBufModifierPlaneLayout, |name, _, device| {
             let shape = SHAPES[0];
-            let routed = route(&device, shape);
             let test = "dma_buf_modifier plane layout";
-            if routed != Route::Explicit {
-                println!("{test}: {name}: route {routed:?}, not the explicit image; not run");
-                return;
-            }
             let answer = (device.minimum_linear_texture_alignment(shape.pixel_format))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let rounded = shape.row().next_multiple_of(answer);
             let len = (64 + rounded * u64::from(shape.height)).next_multiple_of(4096);
-            let Some((block, file, released)) = imported(test, name, &device, &round_bytes(len, 0))
-            else {
-                return;
-            };
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 2)).expect("a grant");
-            let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
-            let queue = device.new_command_queue(4).expect("a queue");
-            let counters = device.counters();
-            for (at, (offset, pitch)) in [(0, shape.row()), (64, rounded)].into_iter().enumerate() {
-                let taken_by_driver = takes_layout(name, &device, shape, offset, pitch);
-                let before = counters.metrics();
-                let texture = (buffer.new_texture(
-                    &shape.descriptor(),
-                    Some(first + at as u32),
-                    offset,
-                    pitch,
-                ))
-                .unwrap_or_else(|error| panic!("{name}: a texture over the dma-buf: {error}"));
-                let taken = form(&texture);
-                let what = format!("{name}: A8Unorm 96x24 at {offset}, pitch {pitch}");
-                let want = match taken_by_driver {
-                    true => "in place",
-                    false => "copied, PlaneLayout",
-                };
-                assert_eq!(
-                    taken, want,
-                    "{what}: the driver takes the plane: {taken_by_driver}"
-                );
-                let got = read(name, &device, &queue, &texture, shape);
-                assert!(
-                    got == texels(shape, offset, pitch, 0),
-                    "{what}: the blit read the CPU's texels"
-                );
-                let after = counters.metrics();
-                let counted = after.over_copies_plane_layout - before.over_copies_plane_layout;
-                match taken_by_driver {
-                    true => assert_eq!(counted, 0, "{what}"),
-                    false => assert!(counted >= 1, "{what}: {counted} copies under PlaneLayout"),
+            (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
+            let mut index = first;
+            for (refused, arm) in ARMS {
+                let routed = route(&device, shape, refused);
+                if routed != Route::Explicit {
+                    println!(
+                        "{test}: {name}: {arm}: route {routed:?}, not the explicit image; not run"
+                    );
+                    continue;
                 }
-                println!(
-                    "{test}: {what}: the driver takes the plane: {taken_by_driver}; {taken}, \
-                     {counted} copies under PlaneLayout"
-                );
+                refusing(&device, refused);
+                let Some((block, file, released)) =
+                    imported(test, name, &device, &round_bytes(len, 0))
+                else {
+                    refusing(&device, false);
+                    return;
+                };
+                let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+                let queue = device.new_command_queue(4).expect("a queue");
+                let counters = device.counters();
+                for (offset, pitch) in [(0, shape.row()), (64, rounded)] {
+                    let taken_by_driver = takes_layout(name, &device, shape, offset, pitch);
+                    let before = counters.metrics();
+                    let texture =
+                        (buffer.new_texture(&shape.descriptor(), Some(index), offset, pitch))
+                            .unwrap_or_else(|error| {
+                                panic!("{name}: a texture over the dma-buf: {error}")
+                            });
+                    index += 1;
+                    let taken = form(&texture);
+                    let what = format!("{name}: {arm}: A8Unorm 96x24 at {offset}, pitch {pitch}");
+                    let want = match taken_by_driver {
+                        true => "in place",
+                        false => "copied, PlaneLayout",
+                    };
+                    assert_eq!(
+                        taken, want,
+                        "{what}: the driver takes the plane: {taken_by_driver}"
+                    );
+                    let got = read(name, &device, &queue, &texture, shape);
+                    assert!(
+                        got == texels(shape, offset, pitch, 0),
+                        "{what}: the blit read the CPU's texels"
+                    );
+                    let after = counters.metrics();
+                    let counted = after.over_copies_plane_layout - before.over_copies_plane_layout;
+                    match taken_by_driver {
+                        true => assert_eq!(counted, 0, "{what}"),
+                        false => {
+                            assert!(counted >= 1, "{what}: {counted} copies under PlaneLayout")
+                        }
+                    }
+                    println!(
+                        "{test}: {what}: route {routed:?}, the driver takes the plane: \
+                         {taken_by_driver}; {taken}, {counted} copies under PlaneLayout"
+                    );
+                }
+                refusing(&device, false);
+                drop((queue, buffer, block));
+                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+                drop(file);
             }
-            drop((queue, buffer, block));
-            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
-            drop(file);
         });
     }
 
     /// Where the device's queries give a texture over a dma-buf its explicit modifier image
-    /// ([`Route::Explicit`]), each such texture in place holds its own import of the dma-buf,
-    /// one live allocation ([`Gauges::blocks`](crate::Gauges::blocks)) and one of
-    /// `Gauges::over_imports`, its pages counted once: the dma-buf's import's bytes and the
+    /// ([`Route::Explicit`]), in either arm ([`ARMS`]), each such texture in place holds its own
+    /// import of the dma-buf, one live allocation ([`Gauges::blocks`](crate::Gauges::blocks)) and
+    /// one of `Gauges::over_imports`, its pages counted once: the dma-buf's import's bytes and the
     /// surface imports' gauges do not move. With the device tests' allocation cap two past the
     /// live allocations, as a device at its `maxMemoryAllocationCount` would be, four such
     /// textures take two imports, and the next two are the counted copy under
@@ -559,111 +609,126 @@ mod on_device {
     ) {
         each_device(Label::DmaBufModifierAllocations, |name, _, device| {
             let shape = SHAPES[0];
-            let routed = route(&device, shape);
             let test = "dma_buf_modifier allocations";
-            if routed != Route::Explicit {
-                println!("{test}: {name}: route {routed:?}, not the explicit image; not run");
-                return;
-            }
             let answer = (device.minimum_linear_texture_alignment(shape.pixel_format))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let pitch = shape.row().next_multiple_of(answer);
             let len = (pitch * u64::from(shape.height)).next_multiple_of(4096);
-            let Some((block, file, released)) = imported(test, name, &device, &round_bytes(len, 0))
-            else {
-                return;
-            };
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 5)).expect("a grant");
-            let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
-            let queue = device.new_command_queue(4).expect("a queue");
-            let counters = device.counters();
-            // A copied texture made and read first, so the copies below take no allocation the
-            // cap would refuse: its place in a texture block, and its upload's.
-            let warm = (buffer.new_texture(&shape.descriptor(), Some(first + 4), 0, shape.row()))
-                .unwrap_or_else(|error| panic!("{name}: a texture over the dma-buf: {error}"));
-            read(name, &device, &queue, &warm, shape);
-            let before = counters.gauges();
-            let core = std::sync::Arc::clone(device.core());
-            let cap = u32::try_from(before.blocks + 2).expect("a cap");
-            core.allocation_cap.store(cap, Ordering::Relaxed);
-            let metrics = counters.metrics();
-            let textures: Vec<Texture> = (0..4)
-                .map(|at| {
-                    (buffer.new_texture(&shape.descriptor(), Some(first + at), 0, pitch))
-                        .unwrap_or_else(|error| {
-                            panic!("{name}: a texture over the dma-buf: {error}")
-                        })
-                })
-                .collect();
-            let forms: Vec<String> = textures.iter().map(form).collect();
-            let during = counters.gauges();
-            for texture in &textures {
-                let got = read(name, &device, &queue, texture, shape);
-                assert!(
-                    got == texels(shape, 0, pitch, 0),
-                    "{name}: the blit read the CPU's texels"
-                );
-            }
-            let counted =
-                counters.metrics().over_copies_allocations - metrics.over_copies_allocations;
-            core.allocation_cap.store(0, Ordering::Relaxed);
-            println!(
-                "{test}: {name}: cap {cap}: forms {forms:?}; blocks {} -> {}, over imports {} -> \
-                 {}, import bytes {} -> {}, surface import bytes {} -> {}; {counted} copies \
-                 under Allocations",
-                before.blocks,
-                during.blocks,
-                before.over_imports,
-                during.over_imports,
-                before.import_bytes,
-                during.import_bytes,
-                before.surface_import_bytes,
-                during.surface_import_bytes,
-            );
-            assert_eq!(
-                forms,
-                [
-                    "in place",
-                    "in place",
-                    "copied, Allocations",
-                    "copied, Allocations"
-                ],
-                "{name}: the forms below the cap and past it"
-            );
-            assert_eq!(
-                (during.blocks, during.over_imports),
-                (before.blocks + 2, before.over_imports + 2),
-                "{name}: one allocation and one over import a texture in place"
-            );
-            assert_eq!(
-                (
-                    during.imports,
-                    during.import_bytes,
-                    during.surface_imports,
-                    during.surface_import_bytes
-                ),
-                (
-                    before.imports,
+            (device.grant_indices(IndexClass::Texture, first, 10)).expect("a grant");
+            let mut index = first;
+            for (refused, arm) in ARMS {
+                let routed = route(&device, shape, refused);
+                if routed != Route::Explicit {
+                    println!(
+                        "{test}: {name}: {arm}: route {routed:?}, not the explicit image; not run"
+                    );
+                    continue;
+                }
+                refusing(&device, refused);
+                let Some((block, file, released)) =
+                    imported(test, name, &device, &round_bytes(len, 0))
+                else {
+                    refusing(&device, false);
+                    return;
+                };
+                let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+                let queue = device.new_command_queue(4).expect("a queue");
+                let counters = device.counters();
+                // A Private texture of the shape made and read first, so the copies below take no
+                // allocation the cap would refuse: their images' place in a texture block, and the
+                // reads' Shared memory.
+                let warm = (device.new_texture(&shape.descriptor(), Some(index)))
+                    .unwrap_or_else(|error| panic!("{name}: a Private texture: {error}"));
+                index += 1;
+                read(name, &device, &queue, &warm, shape);
+                let before = counters.gauges();
+                let core = std::sync::Arc::clone(device.core());
+                let cap = u32::try_from(before.blocks + 2).expect("a cap");
+                core.allocation_cap.store(cap, Ordering::Relaxed);
+                let metrics = counters.metrics();
+                let textures: Vec<Texture> = (0..4)
+                    .map(|at| {
+                        (buffer.new_texture(&shape.descriptor(), Some(index + at), 0, pitch))
+                            .unwrap_or_else(|error| {
+                                panic!("{name}: a texture over the dma-buf: {error}")
+                            })
+                    })
+                    .collect();
+                index += 4;
+                let forms: Vec<String> = textures.iter().map(form).collect();
+                let during = counters.gauges();
+                for texture in &textures {
+                    let got = read(name, &device, &queue, texture, shape);
+                    assert!(
+                        got == texels(shape, 0, pitch, 0),
+                        "{name}: {arm}: the blit read the CPU's texels"
+                    );
+                }
+                let counted =
+                    counters.metrics().over_copies_allocations - metrics.over_copies_allocations;
+                core.allocation_cap.store(0, Ordering::Relaxed);
+                println!(
+                    "{test}: {name}: {arm}: route {routed:?}, cap {cap}: forms {forms:?}; blocks \
+                     {} -> {}, over imports {} -> {}, import bytes {} -> {}, surface import bytes \
+                     {} -> {}; {counted} copies under Allocations",
+                    before.blocks,
+                    during.blocks,
+                    before.over_imports,
+                    during.over_imports,
                     before.import_bytes,
-                    before.surface_imports,
-                    before.surface_import_bytes
-                ),
-                "{name}: the dma-buf's pages counted once"
-            );
-            assert!(counted >= 2, "{name}: {counted} copies under Allocations");
-            drop(textures);
-            wait_until(&device, "the over imports' free", || {
-                counters.gauges().over_imports == before.over_imports
-            });
-            assert_eq!(
-                counters.gauges().blocks,
-                before.blocks,
-                "{name}: the blocks fall back"
-            );
-            drop((queue, warm, buffer, block));
-            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
-            drop(file);
+                    during.import_bytes,
+                    before.surface_import_bytes,
+                    during.surface_import_bytes,
+                );
+                assert_eq!(
+                    forms,
+                    [
+                        "in place",
+                        "in place",
+                        "copied, Allocations",
+                        "copied, Allocations"
+                    ],
+                    "{name}: {arm}: the forms below the cap and past it"
+                );
+                assert_eq!(
+                    (during.blocks, during.over_imports),
+                    (before.blocks + 2, before.over_imports + 2),
+                    "{name}: {arm}: one allocation and one over import a texture in place"
+                );
+                assert_eq!(
+                    (
+                        during.imports,
+                        during.import_bytes,
+                        during.surface_imports,
+                        during.surface_import_bytes
+                    ),
+                    (
+                        before.imports,
+                        before.import_bytes,
+                        before.surface_imports,
+                        before.surface_import_bytes
+                    ),
+                    "{name}: {arm}: the dma-buf's pages counted once"
+                );
+                assert!(
+                    counted >= 2,
+                    "{name}: {arm}: {counted} copies under Allocations"
+                );
+                drop(textures);
+                wait_until(&device, "the over imports' free", || {
+                    counters.gauges().over_imports == before.over_imports
+                });
+                assert_eq!(
+                    counters.gauges().blocks,
+                    before.blocks,
+                    "{name}: {arm}: the blocks fall back"
+                );
+                refusing(&device, false);
+                drop((queue, warm, buffer, block));
+                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+                drop(file);
+            }
         });
     }
 
@@ -705,75 +770,88 @@ mod on_device {
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
             let queue = device.new_command_queue(4).expect("a queue");
-            let mut counts = Vec::new();
-            for iteration in 1..=200 {
-                if device.core().imports.dma_buf.is_none() {
-                    println!("{test}: {name}: imports no dma-buf; not run");
-                    return;
-                }
-                let memfd = memfd(len);
-                let Some(fd) = udmabuf(&memfd, 0, len) else {
-                    println!("{test}: {name}: no /dev/udmabuf here; not run");
-                    return;
-                };
-                let of = {
-                    use std::os::unix::fs::MetadataExt;
-                    let meta = File::from(fd.try_clone().expect("a duplicate"))
-                        .metadata()
-                        .expect("the dma-buf's metadata");
-                    (meta.dev(), meta.ino())
-                };
-                let file = File::from(memfd);
-                file.write_all_at(&round_bytes(len, 0), 0)
-                    .expect("the CPU's bytes");
-                let (release, released) = releasing();
-                let block = match device.import_dma_buf(fd, len, release) {
-                    Ok((block, _)) => block,
-                    Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
-                        println!("{test}: {name}: no type taken for the dma-buf; not run");
+            for (refused, arm) in ARMS {
+                let routed = route(&device, shape, refused);
+                refusing(&device, refused);
+                let mut counts = Vec::new();
+                for iteration in 1..=200 {
+                    if device.core().imports.dma_buf.is_none() {
+                        println!("{test}: {name}: imports no dma-buf; not run");
                         return;
                     }
-                    Err(error) => panic!("{name}: the import: {error}"),
-                };
-                let (_, imported) = open_fds(of);
-                let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
-                let texture = (buffer.new_texture(&shape.descriptor(), Some(first), 0, pitch))
-                    .unwrap_or_else(|error| panic!("{name}: a texture over the dma-buf: {error}"));
-                let got = read(name, &device, &queue, &texture, shape);
-                assert!(
-                    got == texels(shape, 0, pitch, 0),
-                    "{name}: iteration {iteration}: the blit read the CPU's texels"
-                );
-                drop((buffer, block));
-                let (_, held) = open_fds(of);
-                let taken = form(&texture);
-                drop(texture);
-                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
-                wait_until(&device, "the dma-buf's fds closed", || open_fds(of).1 == 0);
-                drop(file);
-                if iteration == 1 {
-                    println!(
-                        "{test}: {name}: {taken}: {imported} fds name the dma-buf once \
-                         imported, {held} while the texture alone holds the import, 0 after"
+                    let memfd = memfd(len);
+                    let Some(fd) = udmabuf(&memfd, 0, len) else {
+                        println!("{test}: {name}: no /dev/udmabuf here; not run");
+                        return;
+                    };
+                    let of = {
+                        use std::os::unix::fs::MetadataExt;
+                        let meta = File::from(fd.try_clone().expect("a duplicate"))
+                            .metadata()
+                            .expect("the dma-buf's metadata");
+                        (meta.dev(), meta.ino())
+                    };
+                    let file = File::from(memfd);
+                    file.write_all_at(&round_bytes(len, 0), 0)
+                        .expect("the CPU's bytes");
+                    let (release, released) = releasing();
+                    let block = match device.import_dma_buf(fd, len, release) {
+                        Ok((block, _)) => block,
+                        Err(Error::Limit(
+                            Limit::ImportType { .. } | Limit::ImportCoherence { .. },
+                        )) => {
+                            println!("{test}: {name}: no type taken for the dma-buf; not run");
+                            return;
+                        }
+                        Err(error) => panic!("{name}: the import: {error}"),
+                    };
+                    let (_, imported) = open_fds(of);
+                    let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+                    let texture = (buffer.new_texture(&shape.descriptor(), Some(first), 0, pitch))
+                        .unwrap_or_else(|error| {
+                            panic!("{name}: a texture over the dma-buf: {error}")
+                        });
+                    let got = read(name, &device, &queue, &texture, shape);
+                    assert!(
+                        got == texels(shape, 0, pitch, 0),
+                        "{name}: iteration {iteration}: the blit read the CPU's texels"
                     );
+                    drop((buffer, block));
+                    let (_, held) = open_fds(of);
+                    let taken = form(&texture);
+                    drop(texture);
+                    wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+                    wait_until(&device, "the dma-buf's fds closed", || open_fds(of).1 == 0);
+                    drop(file);
+                    if iteration == 1 {
+                        println!(
+                        "{test}: {name}: {arm}: route {routed:?}, {taken}: {imported} fds name \
+                         the dma-buf once imported, {held} while the texture alone holds the \
+                         import, 0 after"
+                    );
+                    }
+                    assert!(
+                        imported >= 1,
+                        "{name}: {arm}: iteration {iteration}: the import's own fd"
+                    );
+                    assert!(
+                        held >= 1,
+                        "{name}: {arm}: iteration {iteration}: the fd while the texture lives"
+                    );
+                    if iteration == 100 || iteration == 200 {
+                        counts.push(open_fds(of).0);
+                    }
                 }
-                assert!(
-                    imported >= 1,
-                    "{name}: iteration {iteration}: the import's own fd"
-                );
-                assert!(
-                    held >= 1,
-                    "{name}: iteration {iteration}: the fd while the texture lives"
-                );
-                if iteration == 100 || iteration == 200 {
-                    counts.push(open_fds(of).0);
-                }
-            }
-            println!("{test}: {name}: open fds after iterations 100 and 200: {counts:?}");
-            assert_eq!(
-                counts[0], counts[1],
-                "{name}: the open fds flat from 100 to 200"
+                refusing(&device, false);
+                println!(
+                "{test}: {name}: {arm}: route {routed:?}, open fds after iterations 100 and 200: \
+                 {counts:?}"
             );
+                assert_eq!(
+                    counts[0], counts[1],
+                    "{name}: {arm}: the open fds flat from 100 to 200"
+                );
+            }
         });
     }
 }
