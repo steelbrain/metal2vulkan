@@ -983,6 +983,7 @@ labels! {
     WordTargets = "word_targets",
     WordTargetsOverABuffer = "word_targets_over_a_buffer",
     WordTargetsWithoutTheExtendedImage = "word_targets_without_the_extended_image",
+    YcbcrIntegerGreen = "ycbcr_integer_green",
     YcbcrPlanesHalves = "ycbcr_planes_halves",
     YcbcrPlanesLoadStore = "ycbcr_planes_load_store",
     YcbcrPlanesMake = "ycbcr_planes_make",

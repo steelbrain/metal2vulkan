@@ -663,6 +663,93 @@ mod on_device {
         [r, g, b, 1.0]
     }
 
+    /// Both green coefficients are negative. Read the converted codes, sample with nearest
+    /// filtering and gather green independently of the device's linear filter. Exercise both
+    /// signs of each chroma offset and compare all four lanes exactly.
+    #[test]
+    fn every_device_converts_the_green_of_integer_ycbcr_reads_samples_and_gathers() {
+        use crate::tests::chroma_pairs::on_device::{
+            bits, buffer_of, library as swizzled, point, run, state, texel_at,
+        };
+        use crate::SamplerDescriptor;
+        use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
+        let Some(library) = swizzled() else {
+            return;
+        };
+        each_device(Label::YcbcrIntegerGreen, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("PROBE integer-green {name}: refused, no second-plane array");
+                return;
+            }
+            let _textures = device
+                .grant_indices(IndexClass::Texture, 1, 2)
+                .expect("textures");
+            let _samplers = device
+                .grant_indices(IndexClass::Sampler, 1, 1)
+                .expect("sampler");
+            let nearest = device
+                .new_sampler_state(&SamplerDescriptor::new(), 1)
+                .expect("nearest");
+            let surface = Bytes {
+                size: (64, 16),
+                pitch: 64,
+                chroma: 1024,
+                chroma_pitch: 128,
+                halved: false,
+            };
+            let buffer = buffer_of(name, &device, MemoryClass::Shared, &surface.bytes());
+            let pf = PixelFormat::YCBCR84442P;
+            let (width, height) = surface.size;
+            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, width, height);
+            d.usage = TextureUsage::SHADER_READ;
+            let planes = [(0, surface.pitch), (surface.chroma, surface.chroma_pitch)];
+            let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+            let texture = buffer
+                .new_ycbcr_texture(&d, Some(1), planes, conversion)
+                .expect("texture");
+            let texel = |x, y| byte_texel(pf, surface.codes(x, y));
+            let positions = |w, h| (0..h).flat_map(move |y| (0..w).map(move |x| (x, y)));
+            let at = |x, y| point(x / width as f32, y / height as f32);
+            let dispatch = |entry: &str, points: Vec<[u8; 8]>| {
+                let pipeline = state(&device, &library, entry);
+                run(name, &device, (&pipeline, &texture, &nearest), &points)
+            };
+            let all = positions(width, height);
+            let reads = dispatch(
+                "fpv_swz_read",
+                all.clone().map(|(x, y)| texel_at(x, y)).collect(),
+            );
+            let samples = dispatch(
+                "fpv_swz_sample",
+                all.clone()
+                    .map(|(x, y)| at(x as f32 + 0.5, y as f32 + 0.5))
+                    .collect(),
+            );
+            for (i, (x, y)) in all.enumerate() {
+                let want = bits(texel(x, y));
+                assert_eq!(bits(reads[i]), want, "{name}: read ({x}, {y})");
+                assert_eq!(bits(samples[i]), want, "{name}: nearest ({x}, {y})");
+            }
+            let corners = positions(width - 1, height - 1);
+            let green = dispatch(
+                "fpv_swz_gather_y",
+                corners
+                    .clone()
+                    .map(|(x, y)| at((x + 1) as f32, (y + 1) as f32))
+                    .collect(),
+            );
+            for (i, (x, y)) in corners.enumerate() {
+                let g = |x, y| texel(x, y)[1];
+                let want = [g(x, y + 1), g(x + 1, y + 1), g(x + 1, y), g(x, y)];
+                assert_eq!(
+                    bits(green[i]),
+                    bits(want),
+                    "{name}: green gather ({x}, {y})"
+                );
+            }
+        });
+    }
+
     /// Textures of the 8-bit formats held as their planes over byte surfaces: `RGB8_420_2P` over a
     /// 64 x 16 one (rows 64 bytes apart, the chroma plane from byte 1024) and over the 1024 x 1024
     /// `420f` one, `RGB8_444_2P` over the 512 x 512 `444f` one and `YCBCR8_444_2P` over the 3840 x

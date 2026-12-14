@@ -586,9 +586,22 @@ pub(crate) fn chroma_image(
     fb.load(p, MemAccess::default())
 }
 
-/// The `(kb, kr)` of red, green and blue as two `ivec3`s, of the range `full` selects and the
-/// matrix `matrix` (`TextureWord::YCBCR_MATRIX`'s value: 0 BT.601, 1 BT.709, 2 BT.2020), as the
-/// measured model holds them (`bind::ycbcr_convert::coefficients`); in floats where `float`.
+/// Green's two integer coefficients are negative for every range and matrix. A compiler
+/// zero-extended these lanes from 16 bits between `OpSelect` and `OpIMul`. Select their
+/// magnitudes and subtract the green term in [`converted_codes`]. The floating-point filter
+/// keeps the signed coefficients and its order of operations.
+fn selected_coefficients(range: YCbCrRange, matrix: YCbCrMatrix, float: bool) -> [(i32, i32); 3] {
+    let mut c = coefficients(range, matrix);
+    if !float {
+        let (kb, kr) = c[1];
+        c[1] = (-kb, -kr);
+    }
+    c
+}
+
+/// The `(kb, kr)` of red, green and blue as two three-lane vectors, of the range `full` selects
+/// and the matrix `matrix` (`TextureWord::YCBCR_MATRIX`'s value: 0 BT.601, 1 BT.709, 2 BT.2020).
+/// Only integer green uses magnitudes (see [`selected_coefficients`]).
 fn weights(fb: &mut FunctionBuilder<'_>, held: &Held, float: bool) -> BResult<[SValue; 2]> {
     let elem = match float {
         true => f32_ty(fb)?,
@@ -609,7 +622,7 @@ fn weights(fb: &mut FunctionBuilder<'_>, held: &Held, float: bool) -> BResult<[S
     let mut weight = |blue: bool| -> BResult<SValue> {
         let mut of_range = |range| -> BResult<SValue> {
             let mut of = |matrix| -> BResult<SValue> {
-                let c = coefficients(range, matrix);
+                let c = selected_coefficients(range, matrix, float);
                 let v = c.map(|(kb, kr)| bits(if blue { kb } else { kr }));
                 lanes(fb, elem, &v)
             };
@@ -726,8 +739,12 @@ fn converted_codes(
     let cri = fb.composite_construct(iv3, &[cri; 3])?;
     let b = fb.binary(BinOp::IMul, kb, cbi)?;
     let r = fb.binary(BinOp::IMul, kr, cri)?;
-    let t = fb.binary(BinOp::IAdd, l, b)?;
-    let t = fb.binary(BinOp::IAdd, t, r)?;
+    // |Cb'| and |Cr'| are at most 512. The largest sum of the two green magnitudes is
+    // 9904, so changing the sign and grouping the products is exact in i32.
+    let chroma = fb.binary(BinOp::IAdd, b, r)?;
+    let added = fb.binary(BinOp::IAdd, l, chroma)?;
+    let subtracted = fb.binary(BinOp::ISub, l, chroma)?;
+    let t = fb.vector_shuffle(added, subtracted, &[0, 4, 2])?;
     let half = lanes(fb, i, &[2048; 3])?;
     let t = fb.binary(BinOp::IAdd, t, half)?;
     let twelve = lanes(fb, i, &[12; 3])?;
@@ -1633,6 +1650,28 @@ mod tests {
     use crate::lower::texture::HANDLE_WORD_SHIFT;
     use crate::metal::format::ycbcr_format;
     use crate::metal::PixelFormat;
+
+    #[test]
+    fn only_integer_green_subtracts_the_magnitudes_of_its_weights() {
+        use super::{coefficients, selected_coefficients, YCbCrMatrix, YCbCrRange};
+        for range in [YCbCrRange::Full, YCbCrRange::Video] {
+            for matrix in [YCbCrMatrix::Bt601, YCbCrMatrix::Bt709, YCbCrMatrix::Bt2020] {
+                let signed = coefficients(range, matrix);
+                assert_eq!(selected_coefficients(range, matrix, true), signed);
+                let integer = selected_coefficients(range, matrix, false);
+                assert_eq!(integer[0], signed[0]);
+                assert_eq!(integer[2], signed[2]);
+                let (b, r) = integer[1];
+                let (kb, kr) = signed[1];
+                assert!(b > 0 && r > 0 && b + r <= 9904);
+                for cb in [-512, 0, 511] {
+                    for cr in [-512, 0, 511] {
+                        assert_eq!(-(b * cb + r * cr), kb * cb + kr * cr);
+                    }
+                }
+            }
+        }
+    }
 
     /// The two-plane formats whose handles carry shape bits: those held as their planes and those
     /// the next to be held, by raw value.
