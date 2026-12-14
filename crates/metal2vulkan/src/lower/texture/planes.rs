@@ -52,9 +52,9 @@
 //! itself, alpha 1: a nearest sample there reads that colour, and a linear one weighs its taps
 //! within the texture by their own converted values and the rest by the colour, a subsampled
 //! texture's chroma taps by their weight on the chroma plane's grid scaled to the luma taps'
-//! ([`converted_bordered`]). A 4:4:4 converted texture honours every other mode too. The mirror modes
-//! on 4:4:4, unmeasured on these formats, keep their own addressing. An implicit-level sample's
-//! level comes from the derivatives of the coordinate it takes.
+//! ([`converted_bordered`]). A 4:4:4 converted texture honours every other mode too, and a 4:4:4
+//! texture's mirror modes mirror, where a subsampled one clamps to its edge under both. An
+//! implicit-level sample's level comes from the derivatives of the coordinate it takes.
 //!
 //! **Where a function converts.** The function is lowered for its bindings
 //! (`LoweringInputs::two_plane_slots` at a slot, `LoweringInputs::two_plane_handles` through a
