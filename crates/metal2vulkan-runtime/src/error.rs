@@ -1152,8 +1152,9 @@ pub enum Refusal {
         /// depth plane.
         slice: u32,
     },
-    /// A render pass color attachment of a depth or stencil pixel format, a depth attachment of a
-    /// format without depth, or a stencil attachment of a format without stencil.
+    /// A render pass color attachment of a block-compressed, depth or stencil pixel format, a
+    /// depth attachment of a format without depth, or a stencil attachment of a format without
+    /// stencil.
     ///
     /// Basis: metal-documented (a color attachment takes a color-renderable format, a depth
     /// attachment a format with depth and a stencil attachment a format with stencil; Metal's

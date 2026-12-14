@@ -4135,11 +4135,14 @@ fn form(
     let word = (TextureWord::of(pf, d.swizzle))
         .ok_or_else(|| gap(TextureFormatCause::Word))?
         .0;
-    let render = usage.contains(TextureUsage::RENDER_TARGET);
+    // Use the same attachment requirement for the format query, image flags and home layout.
+    // A compressed texture can declare RenderTarget without ever being attached.
+    let mut usages = formats::texture_usages(pf, usage);
+    let render = usages.contains(&FormatUsage::ColorAttachment)
+        || usages.contains(&FormatUsage::DepthStencilAttachment);
     let attachment_word = (render && !multisampled(d.texture_type))
         .then(|| WordAttachment::of(pf, profile))
         .flatten();
-    let mut usages = formats::texture_usages(pf, usage);
     if attachment_word.is_some() {
         usages.remove(&FormatUsage::ColorAttachment);
     }

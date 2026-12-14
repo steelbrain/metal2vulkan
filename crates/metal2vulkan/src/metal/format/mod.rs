@@ -2730,14 +2730,16 @@ pub fn swizzle_reads_unchanged(pf: PixelFormat, swizzle: TextureSwizzleChannels)
 }
 
 /// The non-storage format usages a texture created with Metal `usage` needs: `ShaderRead` →
-/// sampled image; `RenderTarget` → color or depth/stencil attachment. Shader writes and atomics go
-/// through [`storage_image_choice`], and filtering is checked against the sampler at plan time.
+/// sampled image; `RenderTarget` → color or depth/stencil attachment, except on a block-compressed
+/// format. Metal accepts that bit on the texture but the format cannot be a render attachment.
+/// Shader writes and atomics go through [`storage_image_choice`], and filtering is checked against
+/// the sampler at plan time.
 pub fn texture_usages(pf: PixelFormat, usage: TextureUsage) -> BTreeSet<FormatUsage> {
     let mut out = BTreeSet::new();
     if usage.contains(TextureUsage::SHADER_READ) {
         out.insert(FormatUsage::SampledImage);
     }
-    if usage.contains(TextureUsage::RENDER_TARGET) {
+    if usage.contains(TextureUsage::RENDER_TARGET) && block_extent(pf).is_none() {
         out.insert(if is_depth_stencil(pf) {
             FormatUsage::DepthStencilAttachment
         } else {

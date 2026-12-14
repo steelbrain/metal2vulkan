@@ -2631,7 +2631,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   static note `PrecisionNote::CompressedTexelDecode` (`Texture::precision_note`), decided by the
   pixel format alone on every device. Its blocks' bytes, copies and sizes are Metal's. The
   largest differences measured are in docs/API.md's catalogue
-  (`metal2vulkan-degrade-compressed-texel-decode`).
+  (`metal2vulkan-degrade-compressed-texel-decode`). Metal accepts `RenderTarget` in the usage of
+  a block-compressed texture. The texture keeps that bit, but its image needs no attachment usage.
+  A render pass that names it as a colour attachment is refused (`Refusal::AttachmentFormat`).
 - `Device::pixel_format_info(raw)` is `MTLPixelFormatGetInfoForDevice` (Apple SPI): Metal's
   description of a raw pixel format value, its name, Apple's flags word, cast class and four
   words (a block's bytes and extent for a format of blocks), as an Apple M3 Max answers it under

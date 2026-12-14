@@ -88,3 +88,24 @@ fn a_shader_read_texture_the_device_does_not_sample_is_refused_at_its_making() {
         "write: a sampled view"
     );
 }
+
+/// Metal accepts `RenderTarget` on a block-compressed texture. Neither an explicit bit nor
+/// one taken for unknown usage should prevent a device from sampling its blocks.
+#[test]
+fn a_compressed_texture_with_render_target_usage_keeps_its_sampled_view() {
+    use ash::vk::{ImageLayout, ImageUsageFlags as U};
+    let (_, sampling) = profile("lavapipe");
+    for usage in [
+        TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET,
+        TextureUsage::empty(),
+    ] {
+        let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::BC1RGBA, 8, 8);
+        d.usage = usage;
+        let (_, taken) = checked(&d).expect("a texture");
+        let plan = form(&sampling, &d, taken).unwrap_or_else(|e| panic!("{usage:?}: {e}"));
+        assert!(plan.read && plan.sampled.is_some());
+        assert!(plan.usage == (U::SAMPLED | U::TRANSFER_SRC | U::TRANSFER_DST));
+        assert!(plan.home == ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+        assert!(plan.attachment_word.is_none());
+    }
+}

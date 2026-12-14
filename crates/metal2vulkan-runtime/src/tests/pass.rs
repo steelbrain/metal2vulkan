@@ -851,6 +851,29 @@ mod on_device {
                 d.color_attachments[0].level = level;
                 d
             };
+            // Where the device samples BC1, declaring RenderTarget still makes the texture.
+            // Actually attaching it fails at the pass, before any attachment view is made.
+            let pf = PixelFormat::BC1RGBA;
+            let mut bc = TextureDescriptor::new(TextureType::Type2D, pf, 8, 8);
+            bc.usage = TextureUsage::SHADER_READ;
+            match device.new_texture(&bc, Some(4098)) {
+                Ok(_sampled) => {
+                    bc.usage |= TextureUsage::RENDER_TARGET;
+                    let image = device.new_texture(&bc, Some(4099)).expect("sampleable BC1");
+                    assert_eq!(image.descriptor().usage, bc.usage);
+                    assert!(
+                        matches!(
+                            command_buffer.render_command_encoder(&color(&image, 0)),
+                            Err(Error::Refused(Refusal::AttachmentFormat {
+                                pixel_format: PixelFormat::BC1RGBA,
+                            }))
+                        ),
+                        "{name}: BC1 as a colour attachment"
+                    );
+                }
+                Err(Error::Unsupported(Gap::TextureFormat { .. })) => {}
+                Err(error) => panic!("{name}: BC1: {error}"),
+            }
             let mut store = color(&colors, 0);
             store.color_attachments[0].store_action = StoreAction::CustomSampleDepthStore;
             let mut depth_of_color = color(&colors, 0);
