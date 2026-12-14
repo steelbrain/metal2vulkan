@@ -6918,8 +6918,8 @@ impl Texture {
     /// them. The upload copies them to the device's staging region, the call submits it at once
     /// and waits for it, and copies them out; a read past 4 MiB goes in bands of whole rows of at
     /// most 4 MiB, each submitted, waited for and copied out before the next. Metal's contract
-    /// holds: the program has waited for the work that writes
-    /// the texture. Counted in [`Metrics::bytes_copied`].
+    /// holds: the program has waited for the work that writes the texture. Counted in
+    /// [`Metrics::bytes_copied`].
     ///
     /// A texture over a buffer ([`Buffer::new_texture`]) reads them in
     /// the buffer, with no submission or wait: the GPU's writes are there once the work that
