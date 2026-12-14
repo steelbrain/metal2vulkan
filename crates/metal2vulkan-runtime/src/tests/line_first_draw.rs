@@ -77,15 +77,16 @@ mod on_device {
             ))
             .unwrap_or_else(|error| panic!("{name}: lines: {error}"));
             let lines = lock(&compiled.handed)[finished..].to_vec();
+            let raw: Vec<u32> = (lines.iter()).map(|stages| stages.as_raw()).collect();
             assert!(
                 (lines.iter()).any(|stages| stages.contains(vk::ShaderStageFlags::VERTEX)),
-                "{name}: the first draw of lines compiled its class's vertex stage: {lines:?}"
+                "{name}: the first draw of lines compiled its class's vertex stage: {raw:?}"
             );
             if offered {
                 assert_eq!(
                     fragment(&lines),
                     0,
-                    "{name}: the stages the first draw of lines handed the driver: {lines:?}"
+                    "{name}: the stages the first draw of lines handed the driver: {raw:?}"
                 );
             }
         });
