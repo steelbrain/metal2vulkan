@@ -514,6 +514,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::InPassBarriers,
     Metric::UnslottedAttachmentReads,
     Metric::SparseBinds,
+    Metric::SparseBindReads,
     Metric::Resolves,
     Metric::PreprocessRegionsRemade,
     Metric::StageFills,
