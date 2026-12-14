@@ -3610,6 +3610,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   to Normalized Fixed-Point"): KosmicKrisp (Mesa 26.3.1, on an Apple M3 Max) clears a `Depth16Unorm`
   texture to 0.25 as code 16383, where rounding to nearest gives 16384. No static note covers a
   clear's conversion.
+- A texture's placement and its vacating write, in their one `vkUpdateDescriptorSets` call, the
+  elements that name a view before the null ones, the second element first among each: on an RTX
+  2080 (NVIDIA 620.85.02, Linux), after calls that wrote an index's null sampled element before
+  its second element's view, precise occlusion queries counted one of two back-to-back draws, in
+  bursts, and with the view first they counted both. The order is a workaround, held by the test
+  `every_device_writes_an_index_s_views_before_its_nulls_in_its_call` (`tests::arrays`), until the
+  driver is fixed.
 
 ## Sampler states
 

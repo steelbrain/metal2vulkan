@@ -13,7 +13,8 @@
 //! set is pending, and each element has one owner, which writes it alone. Writes still take the
 //! grants' lock: Vulkan asks that the host's access to a set `vkUpdateDescriptorSets` writes be
 //! externally synchronized (`VUID-vkUpdateDescriptorSets-pDescriptorWrites-06993`), so a
-//! placement or a vacating writes all its elements, set 2's among them, in one call under it.
+//! placement or a vacating writes all its elements, set 2's among them, in one call under it, its
+//! views before its null descriptors ([`Arrays::write`]).
 //!
 //! A variant element holds a sampler state bound with LOD clamps of its own (`crate::sampler`): the
 //! runtime places it at an index from 4,000 to 7,999, which no grant reaches, and pushes that
@@ -717,7 +718,11 @@ impl Arrays {
     }
 
     /// Writes `elements` at `index` in one `vkUpdateDescriptorSets` call, set 1's and set 2's
-    /// together; none where it names none.
+    /// together; none where it names none. The writes that name a view go first, then the null
+    /// ones, each in the order second element, sampled, storage, set 2's, texel buffers: one
+    /// driver miscounts occlusion samples, in bursts, after a call that writes an index's null
+    /// sampled element before its second element's view, and counts them right with the view
+    /// first (the runtime's README, Known gaps of textures).
     ///
     /// # Safety
     ///
@@ -740,33 +745,51 @@ impl Arrays {
             vk::DescriptorType::SAMPLED_IMAGE,
             vk::DescriptorType::STORAGE_IMAGE,
         );
+        let null_image =
+            |info: &[vk::DescriptorImageInfo; 1]| info[0].image_view == vk::ImageView::null();
         let named = [
+            (second.as_ref()).map(|info| {
+                let write = write(self.set, SAMPLED_BINDING, sampled_type, info);
+                (write.dst_array_element(index + TEXTURES), null_image(info))
+            }),
             (sampled.as_ref()).map(|info| {
-                write(self.set, SAMPLED_BINDING, sampled_type, info).dst_array_element(index)
+                let write = write(self.set, SAMPLED_BINDING, sampled_type, info);
+                (write.dst_array_element(index), null_image(info))
             }),
             (storage.as_ref()).map(|info| {
-                write(self.set, STORAGE_BINDING, storage_type, info).dst_array_element(index)
+                let write = write(self.set, STORAGE_BINDING, storage_type, info);
+                (write.dst_array_element(index), null_image(info))
             }),
-            (second.as_ref()).map(|info| {
-                write(self.set, SAMPLED_BINDING, sampled_type, info)
-                    .dst_array_element(index + TEXTURES)
+            (plane.as_ref()).map(|(set, info)| {
+                let write = write(*set, 0, sampled_type, info);
+                (write.dst_array_element(index), null_image(info))
             }),
-            (plane.as_ref())
-                .map(|(set, info)| write(*set, 0, sampled_type, info).dst_array_element(index)),
             (texels.as_ref()).map(|(uniform, _)| {
                 let ty = vk::DescriptorType::UNIFORM_TEXEL_BUFFER;
-                texel_write(self.set, UNIFORM_TEXELS_BINDING, ty, uniform).dst_array_element(index)
+                let write = texel_write(self.set, UNIFORM_TEXELS_BINDING, ty, uniform);
+                (
+                    write.dst_array_element(index),
+                    uniform[0] == vk::BufferView::null(),
+                )
             }),
             (texels.as_ref()).map(|(_, storage)| {
                 let ty = vk::DescriptorType::STORAGE_TEXEL_BUFFER;
-                texel_write(self.set, STORAGE_TEXELS_BINDING, ty, storage).dst_array_element(index)
+                let write = texel_write(self.set, STORAGE_TEXELS_BINDING, ty, storage);
+                (
+                    write.dst_array_element(index),
+                    storage[0] == vk::BufferView::null(),
+                )
             }),
         ];
         let mut writes = [vk::WriteDescriptorSet::default(); 6];
         let mut count = 0;
-        for write in named.into_iter().flatten() {
-            writes[count] = write;
-            count += 1;
+        for nulls in [false, true] {
+            for &(write, null) in named.iter().flatten() {
+                if null == nulls {
+                    writes[count] = write;
+                    count += 1;
+                }
+            }
         }
         if count == 0 {
             return;
