@@ -3280,9 +3280,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   of `CloseRows`: one Vulkan copy region takes no row stride below its width, and one region a
   row, each at its row's own buffer offset, would build it with no extra copy.
 - A texture of a two-plane YCbCr format held as its planes (`Buffer::new_ycbcr_texture`:
-  `YCBCR10_420_2P`, `RGB8_420_2P`, `RGB8_444_2P` and `YCBCR8_444_2P`) is two images over its
-  surface's bytes, its luma plane at its index's element of set 1 and its chroma plane at the same
-  element of set 2, each the image `Buffer::new_texture` makes of the plane's own format
+  `YCBCR10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P` and `YCBCR8_444_2P`) is two
+  images over its surface's bytes, its luma plane at its index's element of set 1 and its chroma
+  plane at the same element of set 2, each the image `Buffer::new_texture` makes of the plane's
+  own format
   (`R16Unorm` and `RG16Unorm`, or `R8Unorm` and `RG8Unorm`) at the plane's start and pitch: in
   place where the device's linear image lies there, and otherwise that plane's counted copy
   (`Metrics::over_copies`, of its cause). Only a function lowered for the texture reads its texels

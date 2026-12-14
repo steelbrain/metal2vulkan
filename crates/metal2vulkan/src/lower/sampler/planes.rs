@@ -130,7 +130,6 @@ fn sampler_flags(
 ) -> BResult<SamplerFlags> {
     use SamplerAddressMode as M;
     const BORDER: [M; 2] = [M::ClampToZero, M::ClampToBorderColor];
-    const MIRROR: [M; 2] = [M::MirrorClampToEdge, M::MirrorRepeat];
     let [s_shift, t_shift, _] = SamplerWord::ADDRESS_SHIFT;
     let white = SamplerBorderColor::OpaqueWhite.as_raw();
     let k = |fb: &mut FunctionBuilder<'_>, v: u32| -> BResult<SValue> {
@@ -141,11 +140,10 @@ fn sampler_flags(
         Word::Known(w) => {
             let axis = |fb: &mut FunctionBuilder<'_>, shift: u32| -> BResult<Axis> {
                 let mode = (w >> shift) & 0b111;
-                let among = |modes: [M; 2]| modes.iter().any(|m| m.as_raw() == mode);
+                let border = BORDER.iter().any(|m| m.as_raw() == mode);
                 Ok(Axis {
                     mode: k(fb, mode)?,
-                    border: Flag::Known(among(BORDER)),
-                    mirror: Flag::Known(among(MIRROR)),
+                    border: Flag::Known(border),
                 })
             };
             let border = (w & SamplerWord::BORDER) >> SamplerWord::BORDER_SHIFT;
@@ -182,7 +180,6 @@ fn sampler_flags(
                 Ok(Axis {
                     mode,
                     border: among(fb, mode, &BORDER.map(M::as_raw))?,
-                    mirror: among(fb, mode, &MIRROR.map(M::as_raw))?,
                 })
             };
             let filter = k(fb, SamplerWord::LINEAR)?;

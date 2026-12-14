@@ -267,7 +267,16 @@ mod tests {
             Ok(Some((YCbCrRange::Full, YCbCrMatrix::Bt709)))
         );
         let eight = PixelFormat::YCBCR84202P;
-        let none = TextureWord::of_ycbcr(eight, d, YCbCrRange::Video, YCbCrMatrix::Bt601);
+        let eight_plain = TextureWord::of(eight, d).expect("a word").0;
+        let eight_word = TextureWord::of_ycbcr(eight, d, YCbCrRange::Full, YCbCrMatrix::Bt601)
+            .expect("8-bit 4:2:0 plane word");
+        assert_eq!(eight_word.0, eight_plain | 1 << 13);
+        assert_eq!(
+            eight_word.ycbcr_conversion(),
+            Ok(Some((YCbCrRange::Full, YCbCrMatrix::Bt601)))
+        );
+        let unheld = PixelFormat::YCBCR84222P;
+        let none = TextureWord::of_ycbcr(unheld, d, YCbCrRange::Video, YCbCrMatrix::Bt601);
         assert_eq!(none, None);
         assert_eq!(
             TextureWord(plain | 3 << 14).ycbcr_conversion(),

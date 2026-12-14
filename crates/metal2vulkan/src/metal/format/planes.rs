@@ -43,18 +43,20 @@ pub enum YCbCrMatrix {
 /// x 2 luma texels of a 4:2:0 format and for each luma texel of a 4:4:4 one
 /// (`ChromaSubsampling::halved`): `R16Unorm` and `RG16Unorm` for `YCBCR10_420_2P`, whose codes are
 /// the high 10 bits of 16-bit words, and `R8Unorm` and `RG8Unorm`, a byte a code, for
-/// `RGB8_420_2P`, `RGB8_444_2P` and `YCBCR8_444_2P`. `None` for every other format: the other
-/// two-plane formats are not held so.
+/// `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P` and `YCBCR8_444_2P`. `None` for every other
+/// format.
 pub fn plane_formats(pf: PixelFormat) -> Option<[PixelFormat; 2]> {
     let f = ycbcr_format(pf)?;
     match (f.bits, f.packed, f.subsampling, f.reads) {
         (10, false, ChromaSubsampling::Chroma420, YCbCrReads::Converted) => {
             Some([PixelFormat::R16Unorm, PixelFormat::RG16Unorm])
         }
-        (8, false, ChromaSubsampling::Chroma420, YCbCrReads::Codes)
-        | (8, false, ChromaSubsampling::Chroma444, YCbCrReads::Codes | YCbCrReads::Converted) => {
-            Some([PixelFormat::R8Unorm, PixelFormat::RG8Unorm])
-        }
+        (
+            8,
+            false,
+            ChromaSubsampling::Chroma420 | ChromaSubsampling::Chroma444,
+            YCbCrReads::Codes | YCbCrReads::Converted,
+        ) => Some([PixelFormat::R8Unorm, PixelFormat::RG8Unorm]),
         _ => None,
     }
 }

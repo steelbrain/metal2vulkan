@@ -416,9 +416,10 @@ mod on_device {
     }
 
     /// A 4K `x420` surface's texture of `YCBCR10_420_2P`, a 1024 x 1024 `420f` one's of
-    /// `RGB8_420_2P`, a 512 x 512 `444f` one's of `RGB8_444_2P` and a 3840 x 2160 `444f` one's of
-    /// `YCBCR8_444_2P`, made over its buffer: each plane in place where the device's answer for the
-    /// plane's own format is in place, nothing copied at the make; the texture answers its own
+    /// `RGB8_420_2P` and `YCBCR8_420_2P`, a 512 x 512 `444f` one's of `RGB8_444_2P` and a 3840 x 2160
+    /// `444f` one's of `YCBCR8_444_2P`, made over its buffer: each plane in place where the
+    /// device's answer for the plane's own format is in place, nothing copied at the make; the
+    /// texture answers its own
     /// format and its word the surface's range and matrix; its bytes and views are refused. A
     /// device whose limits hold no second-plane array refuses the make.
     #[test]
@@ -426,7 +427,7 @@ mod on_device {
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
         each_device(Label::YcbcrPlanesMake, |name, _, device| {
             let first = IndexClass::Texture.range().start;
-            let _grant = (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 5)).expect("a grant");
             let luma = Plane {
                 what: "4K x420 luma",
                 format: PixelFormat::R16Unorm,
@@ -450,6 +451,7 @@ mod on_device {
                     (YCbCrRange::Video, YCbCrMatrix::Bt709),
                 ),
                 (PixelFormat::RGB84202P, [&nv12[0], &nv12[1]], full_601),
+                (PixelFormat::YCBCR84202P, [&nv12[0], &nv12[1]], full_601),
                 (PixelFormat::RGB84442P, [&yuv444[0], &yuv444[1]], full_601),
                 (
                     PixelFormat::YCBCR84442P,
@@ -644,12 +646,12 @@ mod on_device {
 
     /// Metal's texel of 8-bit codes `[y, cb, cr]` of a texture of `pf` over a full-range BT.601
     /// surface (`bind::ycbcr_convert`): for `RGB8_*` red `Cr`, green `Y` and blue `Cb`, each code
-    /// over 255 correctly rounded; for `YCBCR8_444_2P` the codes counted as 10-bit, the luma term
+    /// over 255 correctly rounded; for `YCBCR8_*` the codes counted as 10-bit, the luma term
     /// `256 floor((32768 Y + 127) / 255)`, the sums `T = L + kb Cb' + kr Cr'` with `Cb' = 4 Cb - 512`
     /// and full range BT.601's `(kb, kr)`, each channel `clamp((T + 2048) >> 12, 0, 2048) / 2048`;
     /// alpha 1.
     fn byte_texel(pf: PixelFormat, [y, cb, cr]: [u32; 3]) -> [f32; 4] {
-        if pf != PixelFormat::YCBCR84442P {
+        if !matches!(pf, PixelFormat::YCBCR84202P | PixelFormat::YCBCR84442P) {
             return [cr, y, cb, 255].map(|c| (f64::from(c) / 255.0) as f32);
         }
         // `bind::ycbcr_convert::coefficients(Full, Bt601)`: red, green, blue.
@@ -665,7 +667,9 @@ mod on_device {
     /// 64 x 16 one (rows 64 bytes apart, the chroma plane from byte 1024) and over the 1024 x 1024
     /// `420f` one, `RGB8_444_2P` over the 512 x 512 `444f` one and `YCBCR8_444_2P` over the 3840 x
     /// 2160 `444f` one, at the offsets and pitches of the consumer's surfaces: a read of each texel
-    /// reached answers Metal's texel exactly, and a linear sample at its centre (which filters a
+    /// reached answers Metal's texel exactly. The 64 x 16 surface is also read as `YCBCR8_420_2P`,
+    /// with nearest samples at texel centres checked exactly. For the other formats a linear
+    /// sample at the texel centre (which filters a
     /// 4:2:0 chroma axis 3 to 1, as Metal's chroma filter does) answers it within one and a half of
     /// the format's steps, a code or `1 / 2048` (`PrecisionNote::PlaneSampleConversion`), alpha
     /// exactly 1; a gather of red and of blue at a texel corner answers the four Metal texels
@@ -709,6 +713,10 @@ mod on_device {
                 halved,
             };
             let cases = [
+                (
+                    PixelFormat::YCBCR84202P,
+                    surface((64, 16), 64, 1024, 64, true),
+                ),
                 (
                     PixelFormat::RGB84202P,
                     surface((64, 16), 64, 1024, 64, true),
@@ -760,7 +768,9 @@ mod on_device {
                     .map(|&(x, y)| point((x as f32 + 0.5) / w, (y as f32 + 0.5) / h))
                     .collect();
                 let got = run(&label, &device, (&read, &texture, &nearest), &reads);
-                let sampled = run(&label, &device, (&sample, &texture, &linear), &centres);
+                let exact = pf == PixelFormat::YCBCR84202P;
+                let sampler = if exact { &nearest } else { &linear };
+                let sampled = run(&label, &device, (&sample, &texture, sampler), &centres);
                 assert_eq!(
                     launches() - before,
                     2,
@@ -797,12 +807,16 @@ mod on_device {
                     assert_eq!(copied, 0, "{label}: in place, nothing is copied");
                 }
                 let steps = match pf {
-                    PixelFormat::YCBCR84442P => 2048.0,
+                    PixelFormat::YCBCR84202P | PixelFormat::YCBCR84442P => 2048.0,
                     _ => 255.0,
                 };
                 let mut worst = 0.0f64;
                 for (i, (want, &(x, y))) in want.iter().zip(&at).enumerate() {
                     assert_eq!(bits(got[i]), bits(*want), "{label}: read ({x}, {y})");
+                    if exact {
+                        assert_eq!(bits(sampled[i]), bits(*want), "{label}: nearest ({x}, {y})");
+                        continue;
+                    }
                     assert_eq!(sampled[i][3], 1.0, "{label}: sample ({x}, {y}) alpha");
                     for c in 0..3 {
                         let off = (f64::from(sampled[i][c]) - f64::from(want[c])).abs() * steps;
@@ -817,11 +831,12 @@ mod on_device {
                 }
                 println!(
                     "PROBE byte-planes {label}: luma {}, chroma {}, {copied} copies counted; {} \
-                     reads exact, linear samples at texel centres within {worst:.3} of a step \
+                     reads exact, {} samples at texel centres within {worst:.3} of a step \
                      (1/{steps}), {} gathers exact",
                     forms[0],
                     forms[1],
                     at.len(),
+                    if exact { "nearest" } else { "linear" },
                     2 * corners.len()
                 );
             }

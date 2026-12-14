@@ -2592,7 +2592,7 @@ category, and says what makes an operation carry the note and what may differ. E
   count of differing elements.
 - `metal2vulkan-degrade-plane-sample-conversion` (precision).
   `PrecisionNote::PlaneSampleConversion`: A sample of a texture held as its planes
-  (`YCBCR10_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`; the runtime's
+  (`YCBCR10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`; the runtime's
   `Buffer::new_ycbcr_texture`) through a sampler that may filter linearly is the device's bilinear
   sample of its luma plane and of its chroma plane by the program's sampler (a texel offset moves
   both planes' coordinate by as many luma texels), the sampled codes converted by the surface's
@@ -2600,10 +2600,11 @@ category, and says what makes an operation carry the note and what may differ. E
   Metal filters its own texels: a 4:2:0 texel's chroma is the `9 / 3 / 3 / 1` filter of the four
   nearest chroma texels, and a converted texel lies on the grid of `1 / 2048`, clamped to `[0, 1]`,
   before the filter. The addressing is each format's own, as Metal's (`RGB8_420_2P` clamps to its
-  edge under every mode but a mirror one, `RGB8_444_2P` under a border mode, `YCBCR8_444_2P`
-  takes every mode, its border texel the border colour with alpha 1, and `YCBCR10_420_2P` takes
-  both border modes so and clamps to its edge under clamp to edge and repeat), and a nearest
-  sample, a read and a pixel fetch are Metal's texel exactly and record nothing. The bound is the largest
+  edge under every mode, `RGB8_444_2P` under a border mode, `YCBCR8_444_2P`
+  takes every mode, its border texel the border colour with alpha 1, and `YCBCR8_420_2P` and
+  `YCBCR10_420_2P` take both border modes so and clamp to the edge under every other mode), and a
+  nearest sample, a read and a pixel fetch are Metal's texel exactly and record nothing. The bound
+  is the largest
   difference from Metal's sample, recorded on an Apple M3 Max, over 12 x 6 texels of noise codes
   (the conformance suite's `ycbcr-plane-samples-*`) under edge, border and repeat addressing, on
   lavapipe, the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080, and
@@ -2614,7 +2615,8 @@ category, and says what makes an operation carry the note and what may differ. E
   (`ycbcr-plane-samples-gradient`, a few codes a texel) the largest difference on the cards and
   KosmicKrisp is 0.0074 for `RGB8_420_2P`, 0.00013 for `RGB8_444_2P` and 0.021 for `YCBCR8_444_2P`
   (on lavapipe 0.0083, 0.0027 and 0.0225). At a texel's centre a linear sample is within one code,
-  or `1.022 / 2048`, of Metal's. `YCBCR10_420_2P`'s bound depends on the surface's range and
+  or `1.022 / 2048`, of Metal's for those three formats. No linear sample bound is recorded
+  for `YCBCR8_420_2P`. `YCBCR10_420_2P`'s bound depends on the surface's range and
   matrix, which decide the texels whose conversion clamps. Two are recorded, each over 12 x 6
   texels of 10-bit noise codes under edge, border and repeat addressing and over a smooth gradient
   (a few codes a texel), where the device filters the half-size chroma plane on its own grid. Full
