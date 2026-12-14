@@ -578,7 +578,7 @@ impl Device {
     /// the buffer's memory requirements; [`Limit::BlockLen`] past the
     /// device's longest allocation or buffer;
     /// [`Limit::MemoryAllocations`];
-    /// [`Limit::BlockIds`]; [`Error::Vulkan`] where the query or the
+    /// [`Error::Vulkan`] where the query or the
     /// import fails (the fd is no dma-buf of `len` bytes or more, or the device is out of memory
     /// or lost); [`Error::Quiesced`].
     #[cfg(unix)]
@@ -705,7 +705,7 @@ impl Device {
     /// [`Limit::ImportType`] where the rule takes no type for an fd, or
     /// another type than the first fd's (then `listed` names that type alone);
     /// [`Limit::MemoryAllocations`];
-    /// [`Limit::BlockIds`]; [`Error::Vulkan`] where a query, the buffer,
+    /// [`Error::Vulkan`] where a query, the buffer,
     /// an import or the bind fails (an fd is no dma-buf of its length or more, or the device is out
     /// of memory or lost); [`Error::Quiesced`].
     #[cfg(unix)]
@@ -802,13 +802,7 @@ impl Device {
             sparse.unreserve(needs.size);
             destroy();
         };
-        let numbers = match core.pool.own_numbers() {
-            Ok(numbers) => numbers,
-            Err(error) => {
-                undo(&[]);
-                return Err(error);
-            }
-        };
+        let numbers = core.pool.own_numbers();
         let mut made = Vec::with_capacity(chunks.len());
         let mut rest = chunks.into_iter();
         for (fd, chunk) in rest.by_ref() {
@@ -909,7 +903,7 @@ impl Device {
     /// below the buffer's memory requirements); [`Limit::BlockLen`] past
     /// the device's longest allocation or buffer;
     /// [`Limit::MemoryAllocations`];
-    /// [`Limit::BlockIds`]; [`Error::Vulkan`] where the query or the
+    /// [`Error::Vulkan`] where the query or the
     /// import fails; [`Error::Quiesced`].
     ///
     /// # Safety
@@ -1004,7 +998,7 @@ impl Device {
 ///
 /// Err: [`Limit::NoImport`] where the device's buffers import no dma-buf; [`Limit::ExportType`]
 /// where the type or the length is refused; [`Error::Fd`]; [`Limit::MemoryAllocations`];
-/// [`Limit::BlockIds`]; [`Error::Vulkan`] where the query or the import fails.
+/// [`Error::Vulkan`] where the query or the import fails.
 #[cfg(unix)]
 pub(crate) fn surface_import(
     core: &Arc<Core>,

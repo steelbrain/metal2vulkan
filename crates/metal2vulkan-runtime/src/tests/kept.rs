@@ -127,7 +127,7 @@ fn a_list_grown_past_the_bound_is_freed_at_its_clear() {
 fn the_written_blocks_set_grown_past_the_bound_is_freed_at_its_clear() {
     use crate::kept::ByKind;
     use crate::memory::BlockId;
-    let bound = u32::try_from(KEPT_BOUND).expect("a small bound");
+    let bound = u64::try_from(KEPT_BOUND).expect("a small bound");
     let mut kept = ByKind::default();
     for _ in 0..3 {
         for id in 1..=bound {

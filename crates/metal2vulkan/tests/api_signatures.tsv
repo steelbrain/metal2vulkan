@@ -6138,7 +6138,7 @@ method	metal2vulkan-air::tensor_ops::OperandForm::is_cooperative	pub const fn is
 method	metal2vulkan-air::tensor_ops::OperandIndex::from_raw	pub fn from_raw(raw: u64) -> Option<OperandIndex>
 method	metal2vulkan-air::tensor_ops::RunForm::arity	pub fn arity(&self) -> usize
 method	metal2vulkan-air::tensor_ops::RunForm::operand_args	pub fn operand_args(&self) -> [usize; 3]
-method	metal2vulkan-runtime::AllocationId::get	pub fn get(self) -> u32
+method	metal2vulkan-runtime::AllocationId::get	pub fn get(self) -> u64
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_buffer	pub fn copy_from_buffer(&mut self, source: &Buffer, layout: BufferLayout, size: [u32; 3], destination: &Texture, to: TexturePlace) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_buffer_to_buffer	pub fn copy_from_buffer_to_buffer(&mut self, source: &Buffer, source_offset: u64, destination: &Buffer, destination_offset: u64, size: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_buffer_with_options	pub fn copy_from_buffer_with_options(&mut self, source: &Buffer, layout: BufferLayout, size: [u32; 3], destination: &Texture, to: TexturePlace, option: BlitOption) -> Result<(), Error>
@@ -6155,7 +6155,7 @@ method	metal2vulkan-runtime::BlitCommandEncoder::update_fence	pub fn update_fenc
 method	metal2vulkan-runtime::BlitCommandEncoder::wait_for_fence	pub fn wait_for_fence(&mut self, fence: &Fence) -> Result<(), Error>
 method	metal2vulkan-runtime::Block::external_writes_done	pub fn external_writes_done(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::Block::wait_until_ready	pub fn wait_until_ready(&self) -> Result<(), Error>
-method	metal2vulkan-runtime::BlockId::get	pub fn get(self) -> u32
+method	metal2vulkan-runtime::BlockId::get	pub fn get(self) -> u64
 method	metal2vulkan-runtime::Buffer::block	pub fn block(&self) -> BlockId
 method	metal2vulkan-runtime::Buffer::contents	pub fn contents(&self) -> Option<NonNull<u8>>
 method	metal2vulkan-runtime::Buffer::did_modify_range	pub fn did_modify_range(&self, start: u64, length: u64) -> Result<(), Error>
@@ -7136,11 +7136,11 @@ struct	metal2vulkan-air::ir::ValueId	#[derive(Clone, Copy, Debug, PartialEq, Eq,
 struct	metal2vulkan-air::ir::ValueIndex	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct ValueIndex
 struct	metal2vulkan-air::tensor_ops::Descriptor	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Descriptor
 struct	metal2vulkan-air::tensor_ops::RunForm	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct RunForm
-struct	metal2vulkan-runtime::AllocationId	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)] pub struct AllocationId(u32)
+struct	metal2vulkan-runtime::AllocationId	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)] pub struct AllocationId(u64)
 struct	metal2vulkan-runtime::AllocationInfo	#[derive(Clone, Copy, Debug)] #[non_exhaustive] pub struct AllocationInfo
 struct	metal2vulkan-runtime::BlitCommandEncoder	pub struct BlitCommandEncoder
 struct	metal2vulkan-runtime::Block	#[derive(Clone)] pub struct Block
-struct	metal2vulkan-runtime::BlockId	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)] pub struct BlockId(pub(crate) u32)
+struct	metal2vulkan-runtime::BlockId	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)] pub struct BlockId(pub(crate) u64)
 struct	metal2vulkan-runtime::BlockInfo	#[derive(Clone, Copy, Debug)] #[non_exhaustive] pub struct BlockInfo
 struct	metal2vulkan-runtime::Buffer	#[derive(Clone)] pub struct Buffer
 struct	metal2vulkan-runtime::BufferLayout	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct BufferLayout
@@ -8811,7 +8811,6 @@ variant	metal2vulkan-runtime::KernelInputKind::UniformConstantBuffer	UniformCons
 variant	metal2vulkan-runtime::KernelInputKind::Workgroup	Workgroup
 variant	metal2vulkan-runtime::Limit::AllocationAddress	AllocationAddress { class: MemoryClass, address: u64 }
 variant	metal2vulkan-runtime::Limit::AllocationNotMapped	AllocationNotMapped { class: MemoryClass, len: u64 }
-variant	metal2vulkan-runtime::Limit::BlockIds	BlockIds
 variant	metal2vulkan-runtime::Limit::BlockLen	BlockLen { len: u64, max: u64 }
 variant	metal2vulkan-runtime::Limit::BytesLength	BytesLength { len: u64, max: u64 }
 variant	metal2vulkan-runtime::Limit::DeviceSamplers	DeviceSamplers { max: u32 }

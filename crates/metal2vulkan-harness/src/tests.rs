@@ -1372,7 +1372,7 @@ fn the_new_runtime_refuses_by_its_gaps_and_limits_alone() {
     assert!(refused(RtError::Unsupported(Gap::KernelInput {
         kind: KernelInputKind::Slot
     })));
-    assert!(refused(RtError::Limit(Limit::BlockIds)));
+    assert!(refused(RtError::Limit(Limit::LevelElements { max: 4096 })));
     assert!(!refused(RtError::Quiesced));
     assert_eq!(rt::size([4, 2, 1]).unwrap(), [4, 2, 1]);
     assert!(rt::size([1 << 32, 1, 1]).unwrap_err().is::<Refused>());

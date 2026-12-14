@@ -338,11 +338,11 @@ impl MemoryClass {
 /// No Metal counterpart: a block's number. Numbers start at 1 and are never reused during the
 /// device's life: each take is a new number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct BlockId(pub(crate) u32);
+pub struct BlockId(pub(crate) u64);
 
 impl BlockId {
     /// The number.
-    pub fn get(self) -> u32 {
+    pub fn get(self) -> u64 {
         self.0
     }
 }
@@ -350,11 +350,11 @@ impl BlockId {
 /// No Metal counterpart: an allocation's number, the `VkDeviceMemory` blocks are ranges of.
 /// Numbers start at 1 and are never reused during the device's life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct AllocationId(u32);
+pub struct AllocationId(u64);
 
 impl AllocationId {
     /// The number.
-    pub fn get(self) -> u32 {
+    pub fn get(self) -> u64 {
         self.0
     }
 }
@@ -1201,8 +1201,8 @@ struct State {
     /// would sleep passes again, for a wake given while the pass had the lock dropped met no
     /// thread waiting.
     wakes: u64,
-    next_id: u32,
-    next_allocation: u32,
+    next_id: u64,
+    next_allocation: u64,
     /// The allocations [`BlockMappings::map`] accepted whose unmap has not run.
     mapped: HashSet<AllocationId>,
     /// The unmap hook has run for every allocation mapped ([`Pool::unmap_all`]); no hook runs
@@ -1810,8 +1810,8 @@ impl Pool {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn number_from(&self, start: u32) {
         let mut state = self.lock();
-        state.next_id = start;
-        state.next_allocation = start;
+        state.next_id = start.into();
+        state.next_allocation = start.into();
     }
 
     /// For the device tests: the class's allocations, as each one's number, length, live blocks
@@ -2045,7 +2045,7 @@ impl Pool {
     /// [`BlockMappings::map`] maps first, counted at `site`. A block's bytes are undefined.
     ///
     /// Err: [`Limit::BlockLen`] past the device's longest allocation or buffer;
-    /// [`Limit::BlockIds`]; what [`make_allocation`] returns, [`Limit::AllocationAddress`] among
+    /// what [`make_allocation`] returns, [`Limit::AllocationAddress`] among
     /// it; [`Limit::AllocationNotMapped`] where the consumer did not map the allocation the take
     /// made; [`Error::Quiesced`] once the pool is stopped.
     pub(crate) fn take(
@@ -2072,7 +2072,7 @@ impl Pool {
         // A take is a pool event: the block-maker thread tries a failed allocation again.
         state.failed[index] = false;
         state.limited[index] = None;
-        let id = number(&mut state)?;
+        let id = number(&mut state);
         if state.stop {
             return Err(Error::Quiesced);
         }
@@ -2380,11 +2380,10 @@ impl Pool {
         self.wake(&mut state);
     }
 
-    /// An import's or an export's numbers: its block's, and its allocation's. Err:
-    /// [`Limit::BlockIds`].
-    pub(crate) fn own_numbers(&self) -> Result<(BlockId, AllocationId), Error> {
+    /// An import's or an export's numbers: its block's, and its allocation's.
+    pub(crate) fn own_numbers(&self) -> (BlockId, AllocationId) {
         let mut state = self.lock();
-        Ok((number(&mut state)?, allocation_number(&mut state)?))
+        (number(&mut state), allocation_number(&mut state))
     }
 
     /// Stops the block-maker thread once it finishes what it is doing.
@@ -2651,16 +2650,19 @@ pub(crate) fn base_align(len: u64, alignment: u64, granule: u64) -> u64 {
         .max(granule)
 }
 
-fn number(state: &mut State) -> Result<BlockId, Error> {
+/// The next block number. A 64-bit count drawn once per take does not run out in a device's
+/// life: at a billion takes a second it lasts more than 500 years.
+fn number(state: &mut State) -> BlockId {
     let id = state.next_id;
-    state.next_id = id.checked_add(1).ok_or(Error::Limit(Limit::BlockIds))?;
-    Ok(BlockId(id))
+    state.next_id += 1;
+    BlockId(id)
 }
 
-fn allocation_number(state: &mut State) -> Result<AllocationId, Error> {
+/// The next allocation number, which lasts as [`number`]'s does.
+fn allocation_number(state: &mut State) -> AllocationId {
     let id = state.next_allocation;
-    state.next_allocation = id.checked_add(1).ok_or(Error::Limit(Limit::BlockIds))?;
-    Ok(AllocationId(id))
+    state.next_allocation += 1;
+    AllocationId(id)
 }
 
 /// The alignment of a buffer of the pool's usage on `device`, the same for every such buffer.
@@ -3459,10 +3461,7 @@ fn make_allocation(
     let device = &core.device;
     let (id, freed_at) = {
         let mut state = core.pool.lock();
-        (
-            allocation_number(&mut state)?,
-            state.freed_at[class.index()],
-        )
+        (allocation_number(&mut state), state.freed_at[class.index()])
     };
     let info = vk::BufferCreateInfo::default()
         .size(len)
@@ -3677,7 +3676,7 @@ pub(crate) unsafe fn import(
             result,
         }));
     }
-    let (id, allocation) = core.pool.own_numbers().map_err(undo)?;
+    let (id, allocation) = core.pool.own_numbers();
     let address = vk::BufferDeviceAddressInfo::default().buffer(buffer);
     // SAFETY: the buffer has device-address usage and is bound.
     let address = unsafe { device.get_buffer_device_address(&address) };
@@ -3869,7 +3868,7 @@ pub(crate) fn sparse_block(
 ///
 /// Err: [`Limit::BlockLen`] past the device's longest allocation or buffer; [`Limit::ExportType`]
 /// where the buffer's memory requirements do not list the Private type;
-/// [`Limit::MemoryAllocations`]; [`Limit::BlockIds`]; [`Error::Vulkan`] where the buffer, the
+/// [`Limit::MemoryAllocations`]; [`Error::Vulkan`] where the buffer, the
 /// allocation or its binding fails.
 ///
 /// # Safety
@@ -3947,7 +3946,7 @@ pub(crate) unsafe fn export(
             result,
         }));
     }
-    let (id, allocation) = core.pool.own_numbers().map_err(undo)?;
+    let (id, allocation) = core.pool.own_numbers();
     let address = vk::BufferDeviceAddressInfo::default().buffer(buffer);
     // SAFETY: the buffer has device-address usage and is bound.
     let address = unsafe { device.get_buffer_device_address(&address) };
@@ -3981,7 +3980,7 @@ pub(crate) unsafe fn export(
 /// [`Metrics::surface_allocations`](crate::Metrics::surface_allocations).
 ///
 /// Err: [`Limit::BlockLen`] past the device's longest allocation; [`Limit::MemoryAllocations`];
-/// [`Limit::BlockIds`]; [`Error::Vulkan`] where the allocation fails.
+/// [`Error::Vulkan`] where the allocation fails.
 ///
 /// # Safety
 ///
@@ -4009,15 +4008,7 @@ pub(crate) unsafe fn export_surface(
     let memory = unsafe { allocate(device, &core.counters, core.max_allocations, &info, None) }?;
     let nanos = crate::host_time() - started;
     (core.counters).timed(Part::SurfaceAllocation, len, nanos, true);
-    let (id, allocation) = match core.pool.own_numbers() {
-        Ok(numbers) => numbers,
-        Err(error) => {
-            // SAFETY: nothing is bound to the memory.
-            unsafe { device.free_memory(memory, None) };
-            core.counters.fall(Gauge::Blocks);
-            return Err(error);
-        }
-    };
+    let (id, allocation) = core.pool.own_numbers();
     core.counters.exported(len);
     Ok(Memory {
         id,
@@ -4043,7 +4034,7 @@ pub(crate) unsafe fn export_surface(
 ///
 /// Err: [`Limit::ExportType`] where the buffer's memory requirements do not list the
 /// allocation's type `index`, ask more than its length or require an allocation of its own;
-/// [`Limit::BlockIds`]; [`Error::Vulkan`] where the buffer or its binding fails.
+/// [`Error::Vulkan`] where the buffer or its binding fails.
 ///
 /// # Safety
 ///
@@ -4099,13 +4090,7 @@ pub(crate) unsafe fn surface_view(
             result,
         });
     }
-    let (id, allocation) = match core.pool.own_numbers() {
-        Ok(numbers) => numbers,
-        Err(error) => {
-            destroy();
-            return Err(error);
-        }
-    };
+    let (id, allocation) = core.pool.own_numbers();
     let address = vk::BufferDeviceAddressInfo::default().buffer(buffer);
     // SAFETY: the buffer has device-address usage and is bound.
     let address = unsafe { device.get_buffer_device_address(&address) };

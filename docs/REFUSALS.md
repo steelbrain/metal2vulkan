@@ -32,7 +32,7 @@ Columns:
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 99 | 99 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Limit` | 24 | 24 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Limit` | 23 | 23 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 32 | 32 | 0 | 0 | 0 | 0 | 0 |
 
 ## Totals by basis
@@ -45,7 +45,7 @@ Columns:
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 33 | 27 | 0 | 0 | 39 | 0 | 0 | 0 |
-| The runtime's `Limit` | 0 | 0 | 0 | 16 | 8 | 0 | 0 | 0 |
+| The runtime's `Limit` | 0 | 0 | 0 | 16 | 7 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 30 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
@@ -320,7 +320,6 @@ Columns:
 | Variant | What it blocks | Where | Basis | Sites | Reach |
 |---|---|---|---|---|---|
 | `BlockLen` | A block longer than one allocation and one buffer hold on the device (`Device::take_block` past `maxMemoryAllocationSize` or `maxBufferSize`) | at the device's limit | `device`: the device's `maxMemoryAllocationSize` and `maxBufferSize` | 4: `crates/metal2vulkan-runtime/src/import.rs (check_len)`, `crates/metal2vulkan-runtime/src/memory.rs (round)` (+2) | `-` |
-| `BlockIds` | A block after every block number has been used (`Device::take_block`) | every device (a public call's own check of its arguments) | `ours`: block numbers are 32 bits | 2: `crates/metal2vulkan-runtime/src/memory.rs (allocation_number)`, `crates/metal2vulkan-runtime/src/memory.rs (number)` | `-` |
 | `ThreadgroupMemory` | A dispatch whose threadgroup memory, the kernel's own and the lengths set (each rounded up to 16 bytes), is past the device's... | at the device's limit | `device`: the device's `maxComputeSharedMemorySize` | 1: `crates/metal2vulkan-runtime/src/encoder.rs (threadgroup_memory)` | `-` |
 | `ThreadgroupThreads` | A dispatch whose threadgroup is within Metal's `maxTotalThreadsPerThreadgroup` for the kernel and past the state's on this device | at the device's limit | `device`: the device's compute work-group and shared-memory limits | 1: `crates/metal2vulkan-runtime/src/encoder.rs (size_checked)` | `-` |
 | `MeshThreadgroupThreads` | A mesh draw whose object or mesh threadgroup is within Metal's maximum for its stage and past the mesh render pipeline state's on this device... | at the device's limit | `device`: the device's task and mesh work-group limits | 2: `crates/metal2vulkan-runtime/src/mesh_draw.rs (checked)`, `crates/metal2vulkan-runtime/src/render_encoder.rs (draw_mesh)` | `-` |
@@ -623,7 +622,6 @@ Each refusal's sites, with the function that builds it.
 - `rt:Refusal::VisibilityResultOffset`: `crates/metal2vulkan-runtime/src/render_encoder.rs (set_visibility_result_mode)`
 - `rt:Refusal::VisibilityResultOffsetTaken`: `crates/metal2vulkan-runtime/src/render_encoder.rs (set_visibility_result_mode)`
 - `rt:Limit::BlockLen`: `crates/metal2vulkan-runtime/src/import.rs (check_len)`; `crates/metal2vulkan-runtime/src/memory.rs (round)`; `crates/metal2vulkan-runtime/src/surface.rs (copy_form)`; `crates/metal2vulkan-runtime/src/surface.rs (dma_buf_in_place)`
-- `rt:Limit::BlockIds`: `crates/metal2vulkan-runtime/src/memory.rs (allocation_number)`; `crates/metal2vulkan-runtime/src/memory.rs (number)`
 - `rt:Limit::ThreadgroupMemory`: `crates/metal2vulkan-runtime/src/encoder.rs (threadgroup_memory)`
 - `rt:Limit::ThreadgroupThreads`: `crates/metal2vulkan-runtime/src/encoder.rs (size_checked)`
 - `rt:Limit::MeshThreadgroupThreads`: `crates/metal2vulkan-runtime/src/mesh_draw.rs (checked)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (draw_mesh)`

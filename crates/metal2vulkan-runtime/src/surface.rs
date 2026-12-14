@@ -1642,7 +1642,7 @@ impl Surface {
     /// requirements (and for a dma-buf the fd's query) do not list the surface memory's type, ask
     /// more than its length, or require an allocation of its own;
     /// [`Limit::NoImport`] for a dma-buf on a device whose buffers import
-    /// none; [`Error::Fd`]; [`Limit::MemoryAllocations`]; [`Limit::BlockIds`]; [`Error::Vulkan`]
+    /// none; [`Error::Fd`]; [`Limit::MemoryAllocations`]; [`Error::Vulkan`]
     /// where the buffer, its import or its binding cannot be made. A refused call makes nothing,
     /// and a later call tries again.
     pub fn buffer(&self) -> Result<Buffer, Error> {

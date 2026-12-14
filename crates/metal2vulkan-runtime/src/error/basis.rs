@@ -117,7 +117,6 @@ impl Limit {
     pub fn basis(self) -> RefusalBasis {
         match self {
             Limit::BlockLen { .. } => RefusalBasis::Device,
-            Limit::BlockIds => RefusalBasis::Ours,
             Limit::ThreadgroupMemory { .. } => RefusalBasis::Device,
             Limit::ThreadgroupThreads { .. } => RefusalBasis::Device,
             Limit::MeshThreadgroupThreads { .. } => RefusalBasis::Device,

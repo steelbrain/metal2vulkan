@@ -675,7 +675,7 @@ pub(crate) mod on_device {
     /// A texture at index 1 and a 17 MiB Shared block, an allocation of its own, with that
     /// allocation's number and length; a command buffer completed after them carries and retires
     /// what their making left in flight.
-    fn released(name: &str, device: &Device, queue: &CommandQueue) -> (Texture, Block, u32, u64) {
+    fn released(name: &str, device: &Device, queue: &CommandQueue) -> (Texture, Block, u64, u64) {
         const LEN: u64 = 17 << 20;
         let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 2, 2);
         d.usage = TextureUsage::SHADER_READ;
@@ -699,7 +699,7 @@ pub(crate) mod on_device {
 
     /// Whether the pool still holds Shared allocation `allocation`, once the block-maker thread
     /// was asked to free every idle allocation whose wait is over and answered.
-    fn kept(name: &str, device: &Device, allocation: u32) -> bool {
+    fn kept(name: &str, device: &Device, allocation: u64) -> bool {
         use crate::tests::command::on_device::PATIENCE;
         let pool = &device.core().pool;
         assert!(

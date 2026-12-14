@@ -2719,12 +2719,6 @@ pub enum Limit {
         /// The most the device holds in one block.
         max: u64,
     },
-    /// A block after every block number has been used
-    /// ([`Device::take_block`](crate::Device::take_block)): numbers are never reused during a
-    /// device's life. Metal has no counterpart.
-    ///
-    /// Basis: ours (block numbers are 32 bits).
-    BlockIds,
     /// A dispatch whose threadgroup memory, the kernel's own and the lengths set (each rounded up
     /// to 16 bytes), is past the device's `maxComputeSharedMemorySize`; for a threadgroup that
     /// runs the emulated-SIMD-group module, with the scratch of its SIMD groups. Metal's
@@ -3849,7 +3843,6 @@ impl fmt::Display for Limit {
                 f,
                 "a block of {len} bytes is past the device's largest, {max} bytes"
             ),
-            Limit::BlockIds => f.write_str("every block number has been used"),
             Limit::ThreadgroupMemory { length, max, .. } => write!(
                 f,
                 "{length} bytes of threadgroup memory are past the device's {max}"

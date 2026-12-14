@@ -1563,7 +1563,7 @@ impl Device {
     /// Metal is silent on the bytes of a placement heap's memory and of a texture placed there.
     ///
     /// Err: [`Limit::BlockLen`](crate::Limit::BlockLen) past the device's largest allocation or
-    /// buffer; [`Limit::BlockIds`](crate::Limit::BlockIds);
+    /// buffer;
     /// [`Limit::MemoryAllocations`](crate::Limit::MemoryAllocations) where the block takes an
     /// allocation past the device's count;
     /// [`Limit::HostMemory`](crate::Limit::HostMemory) where the allocation the block takes, a

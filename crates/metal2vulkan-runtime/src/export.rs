@@ -222,7 +222,7 @@ impl Device {
     /// the buffer's memory requirements do not list the Private type;
     /// [`Limit::BlockLen`] past the device's longest allocation or
     /// buffer; [`Limit::MemoryAllocations`];
-    /// [`Limit::BlockIds`]; [`Error::Vulkan`] where the buffer, the
+    /// [`Error::Vulkan`] where the buffer, the
     /// allocation, its binding, the handle or the upload's command buffer fails;
     /// [`Error::Quiesced`].
     pub fn new_exported_block(
