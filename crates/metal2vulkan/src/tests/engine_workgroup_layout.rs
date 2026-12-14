@@ -13,8 +13,10 @@
 //! their buffer arguments through their device addresses), and each module compiled
 //! is read: it declares none of the three capabilities, its requirements name neither the
 //! extension (Vulkan's or SPIR-V's) nor its features, and each part compiles modules that
-//! declare `Workgroup` variables. Each part counts the modules whose threadgroup arena is sized at
-//! run time (a `Workgroup` array whose length is a specialization constant: the
+//! declare `Workgroup` variables. A part compiles every fixture on its share of those profiles
+//! (every eighth, by position), so the parts together compile each fixture on each profile once
+//! and no fixture's compiles fall to one part. Each part counts the modules whose threadgroup
+//! arena is sized at run time (a `Workgroup` array whose length is a specialization constant: the
 //! `[[threadgroup(n)]]` regions the binder sizes from the encoder's threadgroup memory lengths)
 //! apart from those with only fixed-size `Workgroup` variables. A refusal is the fixture's on that
 //! profile and is counted.
@@ -143,18 +145,21 @@ fn assemble(path: &Path) -> Option<Vec<u8>> {
     }
 }
 
-/// Part `part` of `of` of [`fixtures`]: each fixture whose position is `part` modulo `of`.
+/// Part `part` of `of`: every one of [`fixtures`] on each profile whose position is `part` modulo
+/// `of`.
 fn check_part(part: usize, of: usize) {
-    let mut profiles = committed_profiles().expect("committed profiles");
-    let committed = profiles.len();
-    profiles.extend(
+    let mut all = committed_profiles().expect("committed profiles");
+    let committed = all.len();
+    all.extend(
         identity_profiles()
             .into_iter()
             .map(|(stem, p)| (format!("{stem} (identity)"), p)),
     );
+    let total = all.len();
+    let profiles: Vec<_> = all.into_iter().skip(part).step_by(of).collect();
     let (mut modules, mut fixed, mut run_time, mut refused, mut skipped) = (0, 0, 0, 0, 0);
     let paths = fixtures();
-    for path in paths.iter().skip(part).step_by(of) {
+    for path in &paths {
         let Some(bitcode) = assemble(path) else {
             skipped += 1;
             continue;
@@ -214,15 +219,16 @@ fn check_part(part: usize, of: usize) {
         }
     }
     println!(
-        "part {} of {of}: {} fixtures ({skipped} skipped), {} profiles ({committed} committed, the \
-         rest identity): {modules} modules, {run_time} with a threadgroup arena sized at run time \
-         and {fixed} more with fixed-size Workgroup variables, none declaring the explicit \
-         layout's capabilities or requiring its extension or features; {refused} refused",
+        "part {} of {of}: {} fixtures ({skipped} skipped), {} of {total} profiles ({committed} \
+         committed, the rest identity): {modules} modules, {run_time} with a threadgroup arena \
+         sized at run time and {fixed} more with fixed-size Workgroup variables, none declaring \
+         the explicit layout's capabilities or requiring its extension or features; {refused} \
+         refused",
         part + 1,
-        paths.iter().skip(part).step_by(of).count(),
+        paths.len(),
         profiles.len(),
     );
-    if skipped < paths.iter().skip(part).step_by(of).count() {
+    if skipped < paths.len() {
         assert!(
             run_time + fixed > 0,
             "part {}: no module declared a Workgroup variable",
