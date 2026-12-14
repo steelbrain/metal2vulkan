@@ -635,8 +635,7 @@ enum Bound {
 }
 
 /// One function's argument tables: their objects borrowed from what the command buffer keeps
-/// (`crate::kept`). A binding only replaces a slot. Boxed slices keep the slot counts fixed
-/// without carrying three capacities per function in the encoder.
+/// (`crate::kept`). A binding only replaces a slot.
 struct Tables {
     buffers: Box<[Bound]>,
     textures: Box<[Option<Lent<Texture>>]>,
