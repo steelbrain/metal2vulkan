@@ -29,7 +29,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::staging::REGION_LEN;
+    use crate::staging::{BAND_LEN, REGION_LEN};
     use crate::submit::{HOMES_PRUNE, UPLOAD_BYTES, UPLOAD_ENTRIES};
     use crate::tests::command::on_device::{
         behind_busy, each_device, each_device_in_both_forms, finished, within, Busy, PATIENCE,
@@ -320,10 +320,12 @@ mod on_device {
         }
     }
 
-    /// A `get_bytes` of the region's whole 16 MiB holds the ring's one span, read, while its copy
-    /// waits behind busy work the host holds ([`Busy`]); a `replace_region` on another thread then
-    /// finds no room behind it. The write sleeps once (`staging_sleeps` rises by one and no more,
-    /// so the loop turned once to sleep and once on waking) and returns only after the read ends.
+    /// A `get_bytes` of one band, 4 MiB, holds the ring's first span, read, while its copy waits
+    /// behind busy work the host holds ([`Busy`]); a `replace_region` of the region's whole 16 MiB
+    /// on another thread, four bands, takes the rest of the ring with its first three and then
+    /// finds no room behind the read for its last. The write sleeps once (`staging_sleeps` rises
+    /// by one and no more, so the loop turned once to sleep and once on waking) and returns only
+    /// after the read ends.
     /// In the second round a quiesce on a third thread ends the sleep instead: the write is
     /// refused, and the quiesce goes idle once the busy work opens.
     #[test]
@@ -331,9 +333,11 @@ mod on_device {
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
-        let side = 2048;
+        let (side, large) = (1024, 2048);
         let len = u64::from(side) * u64::from(side) * 4;
-        assert_eq!(len, REGION_LEN, "the read's span takes the region");
+        let large_len = u64::from(large) * u64::from(large) * 4;
+        assert_eq!(len, BAND_LEN, "the read is one band");
+        assert_eq!(large_len, REGION_LEN, "the write's bands take the region");
         for (name, physical) in &devices {
             for quiesce in [false, true] {
                 let device = Device::new(physical, DeviceOptions::default())
@@ -344,7 +348,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let read = (device.new_texture(&square(side), Some(4096)))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let write = (device.new_texture(&square(4), Some(4097)))
+                let write = (device.new_texture(&square(large), Some(4097)))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 // What the device and the textures' making left pending goes and completes, so
                 // the next submission is the read's.
@@ -364,13 +368,14 @@ mod on_device {
                 });
                 let sleeps = counters.metrics().staging_sleeps;
                 let writer = thread::spawn(move || {
+                    let bytes = vec![7; large_len as usize];
                     write.replace_region(
-                        whole(4),
+                        whole(large),
                         0,
                         0,
-                        crate::HostBytes::from(&[7; 64][..]),
-                        16,
-                        64,
+                        crate::HostBytes::from(&bytes[..]),
+                        u64::from(large * 4),
+                        large_len,
                     )
                 });
                 wait_until("the write's sleep", || {
@@ -379,7 +384,7 @@ mod on_device {
                 thread::sleep(Duration::from_millis(50));
                 assert!(
                     !writer.is_finished(),
-                    "{name}: the write returned while the read held the region"
+                    "{name}: the write returned while the read held its span"
                 );
                 assert_eq!(
                     counters.metrics().staging_sleeps - sleeps,
