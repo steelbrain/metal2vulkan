@@ -6074,8 +6074,10 @@ impl Drop for RenderCommandEncoder {
 impl RenderCommandEncoder {
     /// For the device tests: whether the push bytes and parameter blocks the draw being recorded
     /// reads name an element that holds an attachment in the feedback layout, on a device with
-    /// the loop: a texture's second element, or a fetched colour's element other than in place.
-    /// Read from the bytes alone, apart from the encoder's decision (`AttachmentReads::looped`).
+    /// the loop: the second element of a texture, or of a fetched colour's texture, whose image
+    /// takes the feedback usage (a shadow's second element, of an image without it, does not).
+    /// Read from the bytes and the textures they name, apart from the encoder's decision
+    /// (`AttachmentReads::looped`).
     fn names_looped(&self) -> bool {
         let Some(state) = &self.pipeline else {
             return false;
@@ -6083,17 +6085,25 @@ impl RenderCommandEncoder {
         if !self.core.feedback_loop {
             return false;
         }
+        // Whether `word` names `texture`'s second element, in the feedback layout.
+        fn second(texture: &impl TextureObject, word: u32) -> bool {
+            let index = texture.second_resource_id().index;
+            texture.looped() && index != 0 && word == index
+        }
         let draws = &state.inner.compiled.draws;
-        let seconds = crate::floor::TEXTURES..2 * crate::floor::TEXTURES;
-        (draws.fields.iter()).any(|&(place, _, value)| {
+        (draws.fields.iter()).any(|&(place, table, value)| {
             let (bytes, at) = match place {
                 DrawPlace::Push(offset) => (&self.push[..], offset as usize),
                 DrawPlace::Block(of, offset) => (&self.blocks[of][..], offset as usize),
             };
-            let word = || u32::from_le_bytes(bytes[at..at + 4].try_into().expect("a word"));
+            let word = u32::from_le_bytes(bytes[at..at + 4].try_into().expect("a word"));
             match value {
-                FieldValue::TextureId(_) => seconds.contains(&word()),
-                FieldValue::FetchedColor(_) => !matches!(word(), 0 | IN_PLACE),
+                FieldValue::TextureId(slot) => {
+                    (self.tables[table].texture(slot)).is_some_and(|texture| second(texture, word))
+                }
+                FieldValue::FetchedColor(color) => (self.pass.colors.get(color as usize))
+                    .and_then(Option::as_ref)
+                    .is_some_and(|target| second(&target.texture, word)),
                 _ => false,
             }
         })
