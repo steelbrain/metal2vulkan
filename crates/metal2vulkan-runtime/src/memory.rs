@@ -96,6 +96,14 @@ pub(crate) const IDLE_EVENTS: u64 = 1024;
 /// ([`crate::submit::Work::idle_region`]).
 pub(crate) const QUIET_NANOS: u64 = 1_000_000_000;
 
+/// The long bound: the bytes a class's idle long allocations, each made for a take longer than
+/// [`ALLOCATION_LEN`], hold at most while the device is in use. Past it the idle rule frees the
+/// oldest of them but the newest, whatever its age, once the work committed before it went idle
+/// retired ([`Cause::OverBound`]), one a pass; the newest goes only as the rule frees any, so a
+/// program that takes one long length again each frame keeps it whatever its length. 256 MiB,
+/// sixteen units.
+pub(crate) const IDLE_LONG_BYTES: u64 = 256 << 20;
+
 /// How soon the block-maker thread reads again a sparse bind that an imported block given back
 /// waits for ([`bound`]): a bind completes with no retirement round to wake the thread where no
 /// submission waited for it, so the thread looks again this often, and only while such a block is
@@ -1113,6 +1121,9 @@ pub(crate) enum Cause {
     /// A spilled allocation emptied, freed at once so the next allocation tries device-local
     /// memory again.
     Spilled,
+    /// The class's idle long allocations held more than [`IDLE_LONG_BYTES`]: the oldest of them
+    /// but the newest, whatever its age.
+    OverBound,
 }
 
 /// Memory of its own that an object of another thread held, given back for the block-maker thread
@@ -2293,10 +2304,12 @@ impl Pool {
     }
 
     /// The idle rule for `class` in `pass`: its next allocation to free is a retiring one, a
-    /// spilled one that emptied, so the next allocation tries device-local memory again; else the
-    /// oldest idle one it weighs ([`State::aging`]), once it is due ([`idle_due`]), whatever its
-    /// age for a call short of memory, and with the class's reserve weighed too once the device is
-    /// quiet.
+    /// spilled one that emptied, so the next allocation tries device-local memory again; else,
+    /// while the device is in use, the oldest idle long allocation but the newest where the
+    /// class's idle long allocations hold more than [`IDLE_LONG_BYTES`] ([`State::over_bound`]),
+    /// whatever its age; else the oldest idle one it weighs ([`State::aging`]), once it is due
+    /// ([`idle_due`]), whatever its age for a call short of memory, and with the class's reserve
+    /// weighed too once the device is quiet.
     fn rule(&self, state: &State, class: MemoryClass, pass: Pass) -> Rule {
         let allocations = &state.allocations[class.index()];
         if let Some(retiring) = (allocations.iter()).find(|allocation| allocation.retiring) {
@@ -2308,9 +2321,10 @@ impl Pool {
         match pass {
             Pass::Short => Rule::Free(memory, Cause::Short),
             Pass::Quiet => Rule::Free(memory, Cause::Quiet),
-            Pass::At(now) => match idle_due(since, now) {
-                Due::Now => Rule::Free(memory, Cause::PassedOver),
-                due => Rule::KeepUntil(Wake::of(due)),
+            Pass::At(now) => match (state.over_bound(class), idle_due(since, now)) {
+                (Some(long), _) => Rule::Free(long, Cause::OverBound),
+                (None, Due::Now) => Rule::Free(memory, Cause::PassedOver),
+                (None, due) => Rule::KeepUntil(Wake::of(due)),
             },
         }
     }
@@ -2587,6 +2601,23 @@ impl State {
             .collect();
         weighed.sort_unstable_by_key(|&(since, _)| (since.at, since.events));
         (weighed, reserve.map_or(0, |reserve| reserve.len))
+    }
+
+    /// Where the idle long allocations of `class`, each longer than [`ALLOCATION_LEN`], hold more
+    /// than [`IDLE_LONG_BYTES`]: the oldest of them, never the newest.
+    fn over_bound(&self, class: MemoryClass) -> Option<vk::DeviceMemory> {
+        let idle_long = (self.allocations[class.index()].iter()).filter(|allocation| {
+            allocation.live == 0 && !allocation.retiring && !allocation.unit()
+        });
+        let bytes: u64 = idle_long.clone().map(|allocation| allocation.len).sum();
+        if bytes <= IDLE_LONG_BYTES {
+            return None;
+        }
+        let age =
+            |allocation: &&Allocation| (allocation.idle_since.at, allocation.idle_since.events);
+        let oldest = idle_long.clone().min_by_key(age)?;
+        let newest = idle_long.max_by_key(age)?;
+        (oldest.memory != newest.memory).then_some(oldest.memory)
     }
 
     /// Takes the allocation of `class` whose memory is `memory` out of the pool, for the caller to

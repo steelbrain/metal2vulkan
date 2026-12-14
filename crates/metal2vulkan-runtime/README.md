@@ -540,9 +540,14 @@ in its memory.
   order the allocations were made, its wholly free unit. Takes land in the first allocation with
   room, so they reach the reserve last, and a class whose other idle allocations are due holds
   that one wholly free unit and no other. A long allocation, which a take longer than 16 MiB made
-  for itself, is never the reserve. `Metrics::allocations_freed` counts the frees,
+  for itself, is never the reserve. Idle long allocations of a class hold at most 256 MiB while the
+  device is in use: past it the block-maker thread frees the oldest of them once the work
+  committed before it went idle retired, whatever its age, one a pass, and never the newest, so a
+  program that takes one long length again each frame keeps it (`IdleFrees::over_bound`).
+  `Metrics::allocations_freed` counts the frees,
   `Metrics::idle_frees_by_age` their idle times and `Metrics::idle_frees_by_cause` why each went
-  (passed over, quiet, short of memory, or a spilled allocation that emptied);
+  (passed over, quiet, short of memory, a spilled allocation that emptied, or over the long
+  bound);
   `Metrics::private_makes_by_len` counts the Private allocations made by length, the unit's and a
   long one's in buckets up to 32, 64, 128 and 256 MiB and past it; `Metrics::idle_reuses_by_age`
   counts idle allocations taken again, by how long they were idle. `Gauges::shared_idle_bytes` and

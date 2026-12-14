@@ -147,6 +147,67 @@ mod on_device {
         });
     }
 
+    /// Idle long allocations of a class hold at most the long bound (`IDLE_LONG_BYTES`): with the
+    /// idle clock held and no commit, so nothing is due by the idle age or the events, twenty
+    /// Private blocks of lengths from 17 MiB up by 1% each, about 374 MiB in all, each an
+    /// allocation of its own length, are taken and given back in turn. After each give-back's
+    /// pass the class's idle long bytes are at most the bound; every free is counted over the
+    /// bound; the lengths kept are the newest, so the frees took the oldest first; and the
+    /// newest is never freed. Without the bound nothing is freed.
+    #[test]
+    fn every_device_holds_idle_long_allocations_of_stepping_lengths_under_their_bound() {
+        use crate::memory::{ALLOCATION_LEN, IDLE_LONG_BYTES};
+        each_device(Label::IdleLongBound, |name, _, device| {
+            let core = device.core();
+            let pool = &core.pool;
+            let counters = device.counters();
+            let clock = pool.hold_idle_clock();
+            let before = counters.metrics();
+            let idle_long = || {
+                let allocations = pool.allocations(MemoryClass::Private);
+                let long = allocations
+                    .into_iter()
+                    .filter(|&(_, len, live, _)| live == 0 && len > ALLOCATION_LEN);
+                long.map(|(_, len, ..)| len).collect::<Vec<u64>>()
+            };
+            let (mut lens, mut most) = (Vec::new(), 0);
+            let mut len = 17 * MIB;
+            for _ in 0..20 {
+                take_and_give_back(name, &device, len);
+                pool.await_pass();
+                most = most.max(idle_long().iter().sum::<u64>());
+                lens.push(len);
+                len = (len + len / 100).next_multiple_of(64 << 10);
+            }
+            let after = counters.metrics();
+            let mut kept = idle_long();
+            kept.sort_unstable();
+            let over = after.idle_frees_by_cause.over_bound - before.idle_frees_by_cause.over_bound;
+            let freed = after.allocations_freed - before.allocations_freed;
+            let all: u64 = lens.iter().sum();
+            println!(
+                "idle long bound: {name}: {} lengths, {} MiB in all; at most {} MiB idle long \
+                 after a pass; {freed} freed, {over} over the bound; {} kept",
+                lens.len(),
+                all / MIB,
+                most / MIB,
+                kept.len()
+            );
+            assert!(
+                most <= IDLE_LONG_BYTES,
+                "{name}: {most} idle long bytes after a pass, past the bound"
+            );
+            assert!(over > 0, "{name}: no free over the bound");
+            assert_eq!(freed, over, "{name}: the frees, each over the bound");
+            assert_eq!(
+                kept,
+                lens[lens.len() - kept.len()..],
+                "{name}: the lengths kept, the newest"
+            );
+            drop(clock);
+        });
+    }
+
     /// More than the idle events within the idle age free nothing: a long Private block given
     /// back stays through twice the idle events with the idle clock held, and a nanosecond short
     /// of the idle age; it goes at the idle age, counted passed over. A rule of events alone

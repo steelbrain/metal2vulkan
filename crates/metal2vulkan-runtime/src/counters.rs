@@ -1100,7 +1100,7 @@ struct Atomics {
     shared_remade_after_frees: AtomicU64,
     private_remade_after_frees: AtomicU64,
     idle_frees_by_age: [AtomicU64; FREE_AGES_MS.len() + 1],
-    idle_frees_by_cause: [AtomicU64; 4],
+    idle_frees_by_cause: [AtomicU64; 5],
     idle_reuses_by_age: [AtomicU64; REUSE_AGES_MS.len() + 1],
     private_makes_by_len: [[AtomicU64; 2]; MAKE_LENS_MIB.len() + 2],
     managed_bytes_captured: AtomicU64,
@@ -1758,6 +1758,7 @@ impl Counters {
             Cause::Quiet => 1,
             Cause::Short => 2,
             Cause::Spilled => 3,
+            Cause::OverBound => 4,
         };
         a.idle_frees_by_cause[at].fetch_add(1, Relaxed);
     }
@@ -2720,13 +2721,14 @@ impl Counters {
             private_remade_after_frees: a.private_remade_after_frees.load(Relaxed),
             idle_frees_by_age: std::array::from_fn(|at| a.idle_frees_by_age[at].load(Relaxed)),
             idle_frees_by_cause: {
-                let [passed_over, quiet, short_of_memory, spilled] =
+                let [passed_over, quiet, short_of_memory, spilled, over_bound] =
                     std::array::from_fn(|at| a.idle_frees_by_cause[at].load(Relaxed));
                 IdleFrees {
                     passed_over,
                     quiet,
                     short_of_memory,
                     spilled,
+                    over_bound,
                 }
             },
             idle_reuses_by_age: std::array::from_fn(|at| a.idle_reuses_by_age[at].load(Relaxed)),
@@ -4056,7 +4058,8 @@ pub struct Metrics {
     pub private_remade_after_frees: u64,
     /// The frees of [`allocations_freed`](Self::allocations_freed) by how long each allocation had
     /// been idle when its free began, in buckets of under 250 ms (a spilled allocation that
-    /// emptied, freed at once, or one freed for an allocation short of memory), 250 to 275 ms,
+    /// emptied, freed at once, one freed for an allocation short of memory, or one over the long
+    /// bound), 250 to 275 ms,
     /// 275 to 350 ms, 350 to 500 ms, 500 ms to 1 s, and 1 s or more.
     pub idle_frees_by_age: [u64; 6],
     /// The frees of [`allocations_freed`](Self::allocations_freed) by why each allocation was
@@ -4679,6 +4682,10 @@ pub struct IdleFrees {
     /// A spilled allocation, out of device-local memory, that emptied, freed at once so the next
     /// allocation of its class tries device-local memory again.
     pub spilled: u64,
+    /// A long allocation, made for a take longer than 16 MiB, freed whatever its age, once the
+    /// work committed before it went idle retired, while its class's idle long allocations held
+    /// more than 256 MiB: the oldest of them, never the newest.
+    pub over_bound: u64,
 }
 
 /// Allocations of one length bucket made ([`Metrics::private_makes_by_len`]). Metal has no

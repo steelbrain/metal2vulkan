@@ -411,7 +411,7 @@ fn holding(when: &str, g: rt::Gauges, frees: rt::IdleFrees) -> String {
          held and {} placed, Private units {}, textures' own {} bytes, preprocess {} bytes used \
          and {} idle, staging {} bytes; in flight: command buffers {}, unsubmitted {}, releases \
          waiting {}, unfreed {} bytes, frees {}; idle frees passed over {}, quiet {}, short of \
-         memory {}, spilled {}",
+         memory {}, spilled {}, over the long bound {}",
         g.blocks,
         g.allocations_in_use,
         g.shared_allocation_bytes,
@@ -440,6 +440,7 @@ fn holding(when: &str, g: rt::Gauges, frees: rt::IdleFrees) -> String {
         frees.quiet,
         frees.short_of_memory,
         frees.spilled,
+        frees.over_bound,
     )
 }
 

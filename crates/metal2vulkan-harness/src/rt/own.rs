@@ -790,11 +790,12 @@ fn idle_frees(device: &rt::Device) -> Result<OwnReport> {
     };
     device.release_block(small).map_err(error)?;
     let frees = after.allocations_freed - before.allocations_freed;
-    let [passed_over, quiet, short, spilled] = by_cause(&before, &after);
+    let [passed_over, quiet, short, spilled, over_bound] = by_cause(&before, &after);
     let first = first.ok_or("the idle bytes came to none with no fall read")?;
     let line = format!(
         "{frees} frees with no commits, the first begun {:.1} ms after the last take; passed \
-         over {passed_over}, quiet {quiet}, short of memory {short}, spilled {spilled}",
+         over {passed_over}, quiet {quiet}, short of memory {short}, spilled {spilled}, over the \
+         long bound {over_bound}",
         first.as_secs_f64() * 1e3
     );
     if first + EARLY < QUIET || first > QUIET + ON_TIME {
@@ -878,14 +879,14 @@ fn idle_frees_under_commits(device: &rt::Device) -> Result<OwnReport> {
     let after = counters.metrics();
     device.release_block(small).map_err(error)?;
     let frees = after.allocations_freed - before.allocations_freed;
-    let [passed_over, quiet, short, spilled] = by_cause(&before, &after);
+    let [passed_over, quiet, short, spilled, over_bound] = by_cause(&before, &after);
     let waits: Vec<Option<u64>> = (given.iter())
         .map(|&(rose, fell)| Some(fell? - rose?))
         .collect();
     let line = format!(
         "{frees} frees while {committed} command buffers were committed, each begun {waits:?} \
          commits after its allocation went idle; passed over {passed_over}, quiet {quiet}, short \
-         of memory {short}, spilled {spilled}"
+         of memory {short}, spilled {spilled}, over the long bound {over_bound}"
     );
     let bounds = IDLE_EVENTS - 1..=IDLE_EVENTS + LATE_COMMITS;
     if !waits
@@ -1018,14 +1019,15 @@ fn given_back(counters: &rt::Counters, taken: u64, textures: u64) -> Result<()> 
 }
 
 /// The idle frees from `before` to `after` by cause (`Metrics::idle_frees_by_cause`): passed
-/// over, quiet, short of memory and spilled.
-fn by_cause(before: &rt::Metrics, after: &rt::Metrics) -> [u64; 4] {
+/// over, quiet, short of memory, spilled and over the long bound.
+fn by_cause(before: &rt::Metrics, after: &rt::Metrics) -> [u64; 5] {
     let (before, after) = (before.idle_frees_by_cause, after.idle_frees_by_cause);
     [
         after.passed_over - before.passed_over,
         after.quiet - before.quiet,
         after.short_of_memory - before.short_of_memory,
         after.spilled - before.spilled,
+        after.over_bound - before.over_bound,
     ]
 }
 

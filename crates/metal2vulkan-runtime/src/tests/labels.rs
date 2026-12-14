@@ -555,6 +555,7 @@ labels! {
     IcbUncheckedSlots = "icb_unchecked_slots",
     IcbVisibility = "icb_visibility",
     IdleEventsCount = "idle_events_count",
+    IdleLongBound = "idle_long_bound",
     IdleLongInFlight = "idle_long_in_flight",
     IdleLongRotation = "idle_long_rotation",
     IdleLongSlowReuse = "idle_long_slow_reuse",

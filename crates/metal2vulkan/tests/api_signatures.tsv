@@ -1503,6 +1503,7 @@ field	metal2vulkan-runtime::Gauges.ycbcr_float_images	pub ycbcr_float_images: u6
 field	metal2vulkan-runtime::HeapRange.block	pub block: BlockId
 field	metal2vulkan-runtime::HeapRange.len	pub len: u64
 field	metal2vulkan-runtime::HeapRange.offset	pub offset: u64
+field	metal2vulkan-runtime::IdleFrees.over_bound	pub over_bound: u64
 field	metal2vulkan-runtime::IdleFrees.passed_over	pub passed_over: u64
 field	metal2vulkan-runtime::IdleFrees.quiet	pub quiet: u64
 field	metal2vulkan-runtime::IdleFrees.short_of_memory	pub short_of_memory: u64
