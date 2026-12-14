@@ -17,7 +17,7 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Block, Buffer, BufferLayout, CommandQueue, Device, Error, IndexClass, Limit, MemoryClass,
+        Block, BufferLayout, CommandQueue, Device, Error, IndexClass, Limit, MemoryClass,
         PixelFormat, StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType,
         TextureUsage,
     };
@@ -132,24 +132,27 @@ mod on_device {
             info = info.push_next(&mut listed);
         }
         let mut answer = vk::ExternalImageFormatProperties::default();
-        let mut properties = vk::ImageFormatProperties2::default().push_next(&mut answer);
-        // SAFETY: the physical device is the instance's, which is Vulkan 1.3, and the handle's
-        // extensions are enabled (the device imports a dma-buf); a modifier is asked where the
-        // device enabled the modifier extension.
-        unsafe {
-            (core.instance.vk()).get_physical_device_image_format_properties2(
-                core.physical,
-                &info,
-                &mut properties,
-            )
-        }
-        .ok()?;
+        let max = {
+            let mut properties = vk::ImageFormatProperties2::default().push_next(&mut answer);
+            // SAFETY: the physical device is the instance's, which is Vulkan 1.3, and the
+            // handle's extensions are enabled (the device imports a dma-buf); a modifier is asked
+            // where the device enabled the modifier extension.
+            unsafe {
+                (core.instance.vk()).get_physical_device_image_format_properties2(
+                    core.physical,
+                    &info,
+                    &mut properties,
+                )
+            }
+            .ok()?;
+            properties.image_format_properties.max_extent
+        };
         let memory = answer.external_memory_properties;
         let features = memory.external_memory_features;
         let binds = features.contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
             && memory.compatible_handle_types.contains(handle);
         let dedicated = features.contains(vk::ExternalMemoryFeatureFlags::DEDICATED_ONLY);
-        binds.then_some((properties.image_format_properties.max_extent, dedicated))
+        binds.then_some((max, dedicated))
     }
 
     /// `DRM_FORMAT_MOD_LINEAR`'s entry of the modifiers the device lists for `format`: its
