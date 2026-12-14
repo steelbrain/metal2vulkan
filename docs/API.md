@@ -3218,7 +3218,11 @@ named states the rule in full.
   tile unchecked under this entry, as the cases `ycbcr-converted-targets-*-load-draw` do the
   columns of their second tile past the 33 they draw. A texel outside every tile the draws touch
   keeps its code on both, and a loaded pass with no draw stores nothing on both (the conformance
-  case `ycbcr-converted-targets-420v-601-load`).
+  case `ycbcr-converted-targets-420v-601-load`). The box is the scissors', not the fragments': a
+  texel inside it that no fragment wrote holds here the store of its loaded colour, which can
+  differ from its code; every recorded loaded case draws a full-screen triangle through its
+  scissor, so whether Metal stores a tile that a draw's scissor reaches and none of its fragments
+  covers is not recorded.
 
 **Heaps and memory**
 

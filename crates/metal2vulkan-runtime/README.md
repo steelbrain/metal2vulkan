@@ -3557,8 +3557,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   texel of each 32 x 32 tile such a pass's draws touch, so a texel of such a tile outside the box
   holds Metal's store of its loaded colour there, which can differ from its code, and here its
   code (`docs/API.md`'s accepted differences; the conformance cases
-  `ycbcr-converted-targets-x420-601-partial` and `-420v-601-partial`). That a loaded pass with no
-  draw stores nothing rests on one recorded case, `ycbcr-converted-targets-420v-601-load`. A
+  `ycbcr-converted-targets-x420-601-partial` and `-420v-601-partial`). The box is the scissors',
+  so a texel inside it that no fragment wrote holds the store of its loaded colour, which can
+  differ from its code; whether Metal stores a tile a draw's scissor reaches and none of its
+  fragments covers is not recorded. That a loaded pass with no draw stores nothing rests on one
+  recorded case, `ycbcr-converted-targets-420v-601-load`. A
   blend's result is the device's rounding into the `half`, which its pipeline notes
   (`PrecisionNote::DeviceColorConversion`). The image of floats, the load's draw and the store's
   dispatch are work Metal does not do. A pass into such a texture made for shader write alone, or
