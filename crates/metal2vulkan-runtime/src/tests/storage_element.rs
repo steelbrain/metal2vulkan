@@ -598,14 +598,14 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             let flags = vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE;
             let formats = [vk::Format::R8G8B8A8_SRGB, vk::Format::R8G8B8A8_UNORM];
             let query = |tiling, usage| {
-                let mut list = vk::ImageFormatListCreateInfo::default().view_formats(&formats);
-                let info = vk::PhysicalDeviceImageFormatInfo2::default()
-                    .format(formats[0])
-                    .ty(vk::ImageType::TYPE_2D)
-                    .tiling(tiling)
-                    .usage(usage | vk::ImageUsageFlags::STORAGE)
-                    .flags(flags)
-                    .push_next(&mut list);
+                let info = crate::facts::ImageQuery {
+                    format: formats[0],
+                    ty: vk::ImageType::TYPE_2D,
+                    tiling,
+                    usage: usage | vk::ImageUsageFlags::STORAGE,
+                    flags,
+                    view_formats: formats.to_vec(),
+                };
                 device.core().image_format_properties(&info).is_some()
             };
             let sampled = vk::ImageUsageFlags::TRANSFER_SRC

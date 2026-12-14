@@ -394,7 +394,7 @@ pub(crate) struct Core {
     /// in device test builds alone, and so does its read ([`Core::image_format_properties`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) extended_attachment_refused: AtomicBool,
-    /// For the device tests: the image format queries asked of the device
+    /// For the device tests: the image format queries the device's own kept answers asked of it
     /// ([`image_format_properties`](Self::image_format_properties)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) image_format_asks: std::sync::atomic::AtomicU64,
@@ -495,6 +495,8 @@ pub(crate) struct Core {
     pub(crate) constexprs: Mutex<HashMap<(u32, [u64; 2]), Constexpr>>,
     /// [`Device::minimum_linear_texture_alignment`]'s answers, one per pixel format asked.
     pub(crate) linear_alignments: Mutex<HashMap<metal2vulkan::metal::PixelFormat, u64>>,
+    /// What a texture's plan asks the device, kept for its life (`crate::facts`).
+    pub(crate) facts: crate::facts::Facts,
     /// What a texture buffer's offset and width take
     /// ([`Device::minimum_texture_buffer_alignment`]).
     pub(crate) texels: crate::texture::TexelLimits,
@@ -1178,6 +1180,7 @@ impl Device {
             samplers: Mutex::new(SamplerTable::new(sampler_cap)),
             constexprs: Mutex::new(HashMap::new()),
             linear_alignments: Mutex::new(HashMap::new()),
+            facts: crate::facts::Facts::new(),
             texels,
             copied_overs: AtomicUsize::new(0),
             limits,
@@ -2151,35 +2154,45 @@ impl Core {
         self.counters.set(Gauge::StageEntryBytes, bytes);
     }
 
-    /// The memory type of a class's blocks.
-    /// What the device makes of an image of `info`'s format, type, tiling, usage and flags;
-    /// `None` where it makes none.
+    /// What the device makes of an image of `query`'s format, type, tiling, usage, flags and
+    /// listed formats, `None` where it makes none: the answer the device keeps
+    /// (`crate::facts`), asked once.
     pub(crate) fn image_format_properties(
         &self,
-        info: &vk::PhysicalDeviceImageFormatInfo2<'_>,
-    ) -> Option<vk::ImageFormatProperties> {
+        query: &crate::facts::ImageQuery,
+    ) -> crate::facts::Answer {
+        self.kept_image_format(&self.facts, Some(&self.counters), query)
+    }
+
+    /// [`image_format_properties`](Self::image_format_properties)'s answer from `facts`, whose
+    /// new entries count in `counters` where it is given: the device's maps, or, for a comparison
+    /// the device tests make, maps of their own.
+    pub(crate) fn kept_image_format(
+        &self,
+        facts: &crate::facts::Facts,
+        counters: Option<&Counters>,
+        query: &crate::facts::ImageQuery,
+    ) -> crate::facts::Answer {
         // The device tests' stand-in for a device that refuses an image of extended usage the
-        // colour attachment usage its own format lacks (`extended_attachment_refused`).
+        // colour attachment usage its own format lacks (`extended_attachment_refused`), asked
+        // before the kept answers so that it holds whatever they kept.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if (self.extended_attachment_refused).load(std::sync::atomic::Ordering::Relaxed)
-            && info.flags.contains(vk::ImageCreateFlags::EXTENDED_USAGE)
-            && info.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
-            && !(self.format_features(info.format).1)
+            && query.flags.contains(vk::ImageCreateFlags::EXTENDED_USAGE)
+            && query.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+            && !(self.format_features(query.format).1)
                 .contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT)
         {
             return None;
         }
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        (self.image_format_asks).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut properties = vk::ImageFormatProperties2::default();
-        // SAFETY: the physical device is the instance's, which is Vulkan 1.3.
-        unsafe {
-            self.instance
-                .vk()
-                .get_physical_device_image_format_properties2(self.physical, info, &mut properties)
-        }
-        .ok()
-        .map(|()| properties.image_format_properties)
+        facts.query(query, counters, || {
+            // The device tests count the queries a device's own maps ask of it.
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            if counters.is_some() {
+                (self.image_format_asks).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            query.ask(self.instance.vk(), self.physical)
+        })
     }
 
     /// The device's features for `format`: its linear tiling's, then its optimal tiling's.
@@ -2339,6 +2352,8 @@ impl Drop for Shared {
             // The map's kernels hold the core: a kernel no state holds goes now, its modules and
             // pipelines freed with the core.
             core.kernels.clear(&core.counters);
+            // The kept answers of texture plans go with it.
+            core.facts.clear(&core.counters);
             // So do the render pass objects it keeps.
             core.render_passes.clear();
             // So do the templates of reset commands, whose blocks hold it.

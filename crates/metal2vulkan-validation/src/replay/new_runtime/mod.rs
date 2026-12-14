@@ -1083,6 +1083,7 @@ fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
         ("pipelines", gauges.pipelines),
         ("kernels", gauges.kernels),
         ("kernel_entries", gauges.kernel_entries),
+        ("texture_facts", gauges.texture_facts),
         ("kernel_variants", gauges.kernel_variants),
         ("word_pipelines", gauges.word_pipelines),
         ("word_texture_buffers", gauges.word_texture_buffers),

@@ -800,11 +800,14 @@ mod on_device {
             if feedback {
                 usage |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
             }
-            let info = vk::PhysicalDeviceImageFormatInfo2::default()
-                .format(vk::Format::R32G32B32A32_UINT)
-                .ty(vk::ImageType::TYPE_2D)
-                .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(usage);
+            let info = crate::facts::ImageQuery {
+                format: vk::Format::R32G32B32A32_UINT,
+                ty: vk::ImageType::TYPE_2D,
+                tiling: vk::ImageTiling::OPTIMAL,
+                usage,
+                flags: vk::ImageCreateFlags::empty(),
+                view_formats: Vec::new(),
+            };
             let offered = device.core().image_format_properties(&info).is_some();
             println!(
                 "fetch-render-target: {name}: feedback loop {feedback}; \
@@ -937,11 +940,14 @@ mod on_device {
             if feedback {
                 usage |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
             }
-            let info = vk::PhysicalDeviceImageFormatInfo2::default()
-                .format(vk::Format::R32G32B32A32_UINT)
-                .ty(vk::ImageType::TYPE_2D)
-                .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(usage);
+            let info = crate::facts::ImageQuery {
+                format: vk::Format::R32G32B32A32_UINT,
+                ty: vk::ImageType::TYPE_2D,
+                tiling: vk::ImageTiling::OPTIMAL,
+                usage,
+                flags: vk::ImageCreateFlags::empty(),
+                view_formats: Vec::new(),
+            };
             let offered = device.core().image_format_properties(&info).is_some();
             println!(
                 "fetch-storage: {name}: feedback loop {feedback}; \

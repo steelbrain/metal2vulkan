@@ -629,6 +629,8 @@ pub(crate) enum Gauge {
     TwoPlaneTextures,
     /// [`Gauges::kernel_entries`].
     KernelEntries,
+    /// [`Gauges::texture_facts`].
+    TextureFacts,
     /// [`Gauges::render_contents`].
     RenderContents,
     /// [`Gauges::attachment_views`].
@@ -1169,6 +1171,7 @@ struct Atomics {
     chroma_textures: AtomicU64,
     two_plane_textures: AtomicU64,
     kernel_entries: AtomicU64,
+    texture_facts: AtomicU64,
     render_contents: AtomicU64,
     attachment_views: AtomicU64,
     command_buffers: AtomicU64,
@@ -2301,6 +2304,7 @@ impl Counters {
             Gauge::ChromaTextures => &a.chroma_textures,
             Gauge::TwoPlaneTextures => &a.two_plane_textures,
             Gauge::KernelEntries => &a.kernel_entries,
+            Gauge::TextureFacts => &a.texture_facts,
             Gauge::RenderContents => &a.render_contents,
             Gauge::AttachmentViews => &a.attachment_views,
             Gauge::Blocks => &a.blocks,
@@ -2842,6 +2846,7 @@ impl Counters {
             chroma_textures: a.chroma_textures.load(Relaxed),
             two_plane_textures: a.two_plane_textures.load(Relaxed),
             kernel_entries: a.kernel_entries.load(Relaxed),
+            texture_facts: a.texture_facts.load(Relaxed),
             render_contents: a.render_contents.load(Relaxed),
             attachment_views: a.attachment_views.load(Relaxed),
             command_buffers: a.command_buffers.load(Relaxed),
@@ -4769,6 +4774,12 @@ pub struct Gauges {
     /// Entries of the device's map of compiled contents, compute and render, which holds at most
     /// 1,024 and forgets the least recently used past them.
     pub kernel_entries: u64,
+    /// Entries of the device's two maps of what a texture's plan asks it: its image format query's
+    /// answers, by the query (at most 4,096), and the part of a plan its profile alone decides, by
+    /// pixel format, texture type, usage, swizzle and sample count (at most 1,024). Each forgets
+    /// the least recently used past its capacity, and both go with the device. No Metal
+    /// counterpart.
+    pub texture_facts: u64,
     /// Compiled render pipelines: each the translation of one render pipeline content (its
     /// descriptor's functions, their constant values and the fields that change the compile),
     /// with its shader modules and their `VkPipeline`s, shared by every state of that content.

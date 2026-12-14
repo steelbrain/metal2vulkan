@@ -356,13 +356,24 @@ in its memory.
   map of claims); the rest of a make is the buffer's creation, the binding and the address. A
   texture's make is timed by step: `texture_plans` (its plan: its formats and usage from the
   device's profile and its `vkGetPhysicalDeviceImageFormatProperties2` queries, up to seven, twice
-  that for a texture extended for its views' storage; a heap's size and alignment answer plans
-  too), `image_creates` (`vkCreateImage`, a surface plane's too), `image_binds`
+  that for a texture extended for its views' storage, each answered from what the device keeps
+  where it was asked before (below); a heap's size and alignment answer plans too), `image_creates` (`vkCreateImage`, a surface plane's too), `image_binds`
   (`vkBindImageMemory`), `image_view_creates` (every `vkCreateImageView`), `texture_elements`
   (its placement at an index: the wait for the arrays' lock and its elements' writes),
   `texture_place_lock_waits` (that wait alone) and `home_lock_waits` (its entry's wait for the
   work lock in the next commit's upload, which moves it to its home layout). A texture block it takes is among the `takes`; its place in a block,
-  found under the texture blocks' lock, is not timed. An exported surface's in-place make adds
+  found under the texture blocks' lock, is not timed. What a plan asks the device is kept for the
+  device's life, in two maps that each forget the least recently used entry past their capacity:
+  the image format query's answer, by everything the query reads (format, image type, tiling,
+  usage, flags and the formats the image lists; at most 4,096), and the part of a plan the device's
+  profile alone decides, by pixel format, texture type, usage, swizzle and sample count (at most
+  1,024; a refusal is asked again). So a descriptor of a class made before asks the device
+  nothing; its extent, levels and layers are compared at each plan against the kept limits, and its
+  memory requirements are asked per image. `Gauges::texture_facts` counts both maps' entries, and
+  they go with the device. A lookup holds its map's lock for a hash lookup and a copy of the entry,
+  and a miss asks with no lock held. Vulkan states no sentence that the query's answer is constant
+  for a physical device; the runtime takes it so, as it already took the answer to hold between a
+  plan and the `vkCreateImage` that follows it. An exported surface's in-place make adds
   `surface_allocations` (its exportable `vkAllocateMemory`) and `surface_handles` (each export of
   its handle).
 - The runtime's fixed-size internals but the staging region are made by the block-maker thread,

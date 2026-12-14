@@ -945,6 +945,8 @@ labels! {
     TextureBuffersReadAndWritten = "texture_buffers_read_and_written",
     TextureFactsAgain = "texture_facts_again",
     TextureFactsLinearAlignment = "texture_facts_linear_alignment",
+    TextureFactsPastCap = "texture_facts_past_cap",
+    TextureFactsSweep = "texture_facts_sweep",
     TextureViews = "texture_views",
     TextureViewsOfCubes = "texture_views_of_cubes",
     TwoPlaneHandleEdge = "two_plane_handle_edge",

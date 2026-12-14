@@ -1485,6 +1485,7 @@ field	metal2vulkan-runtime::Gauges.texture_block_bytes	pub texture_block_bytes: 
 field	metal2vulkan-runtime::Gauges.texture_block_held_bytes	pub texture_block_held_bytes: u64
 field	metal2vulkan-runtime::Gauges.texture_block_sparse_blocks	pub texture_block_sparse_blocks: u64
 field	metal2vulkan-runtime::Gauges.texture_block_sparse_bytes	pub texture_block_sparse_bytes: u64
+field	metal2vulkan-runtime::Gauges.texture_facts	pub texture_facts: u64
 field	metal2vulkan-runtime::Gauges.texture_own_bytes	pub texture_own_bytes: u64
 field	metal2vulkan-runtime::Gauges.textures	pub textures: u64
 field	metal2vulkan-runtime::Gauges.textures_copied_over	pub textures_copied_over: u64
