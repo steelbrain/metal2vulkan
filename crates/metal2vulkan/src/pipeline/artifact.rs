@@ -2122,8 +2122,10 @@ pub enum PrecisionNote {
     /// source-over, lie more than 32 codes from Metal's (a model of the blend whose count of
     /// differing elements is lavapipe's replay's to within 11 of 32,768).
     /// Premultiplied source-over of a premultiplied extended-range source stays inside it.
-    /// For a two-plane RGB multiply (`DestinationColor` and `Zero`, added), Vulkan clamps
-    /// the complement of each source channel to `[0, 1]`, clipping a mask outside that range.
+    /// An `RGB10A8_2P_XR10` multiply (`DestinationColor` and `Zero`, added) is outside it for a
+    /// mask outside `[0, 1]`: the color output carries the mask's complement, which Vulkan clamps
+    /// to `[0, 1]`, where Metal clamps the mask to the values of codes 0 and 1022,
+    /// `[-0.7529, 1.2510]`, so a result lies up to 384 codes from Metal's.
     ///
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.

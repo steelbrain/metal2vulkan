@@ -1160,7 +1160,9 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   draw (`PrecisionNote::ExtendedRangeBlend`). For RGB factors `DestinationColor` and `Zero` with
   `Add`, the color output carries the complement of the source mask and the code for XR black in
   its alpha lane. This multiplies the destination by the mask, leaving the alpha plane's equation
-  independent. Vulkan clamps each mask channel to `[0, 1]` (`PrecisionNote::ExtendedRangeBlendWindow`).
+  independent. Vulkan clamps that complement, so the mask, to `[0, 1]`, where Metal clamps the
+  mask to the values of codes 0 and 1022, `[-0.7529, 1.2510]`
+  (`PrecisionNote::ExtendedRangeBlendWindow`).
   Refused at the attachment: a blend whose color terms read the destination alpha (a factor of it,
   or the saturated source alpha), the source's colour as a destination factor, the destination
   colour outside that product, the blend colour, a second output, or a reverse
@@ -2592,7 +2594,12 @@ category, and says what makes an operation carry the note and what may differ. E
   32 codes from Metal's, up to 386 (a model of the blend whose count of differing elements is
   lavapipe's replay's to within 11 of 32,768; the conformance ledger's rows). Straight alpha-over, a
   source factor of zero, a minimum and a maximum hold by construction, and premultiplied
-  source-over of a premultiplied extended-range source stays inside the window.
+  source-over of a premultiplied extended-range source stays inside the window. An
+  `RGB10A8_2P_XR10` multiply (`DestinationColor` and `Zero`, added) is outside it for a mask outside
+  `[0, 1]`: the color output carries the mask's complement, which Vulkan clamps to `[0, 1]`, where
+  Metal clamps the mask to the values of codes 0 and 1022, `[-0.7529, 1.2510]`, so a result lies up
+  to 384 codes from Metal's; a mask inside `[0, 1]` stores Metal's code or one beside it (the
+  conformance cases `xr-multiply-planes-*`, an Apple M3 Max, macOS 27.0.1).
 - `metal2vulkan-degrade-extended-range-fetch` (precision). `PrecisionNote::ExtendedRangeFetch`: A
   fragment function reads (`[[color(n)]]`) a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color
   attachment. The read decodes the code the attachment's image holds and rounds its value to
