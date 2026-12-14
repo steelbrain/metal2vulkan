@@ -169,7 +169,8 @@ fn texel(s: f32, n: u32) -> f64 {
 /// texel: the coordinates nearest each edge of the first texel, the last, the one outside each
 /// edge (which the address mode then reads), and every texel's of the sizes up to 64. The factor is
 /// the correctly rounded `1 / N`, and the device's position lies within `2^-8` of a texel of the
-/// centre. A normalized sampler's coordinate passes bit for bit, its factor 1.
+/// centre. A normalized sampler's coordinate passes bit for bit, its factor 1, on the interpreter,
+/// which reads a subnormal by its value (a device may flush one: `super::pair_scaled`).
 #[test]
 fn a_pixel_samplers_centre_reads_its_texel_on_every_size() {
     let mut lanes: Vec<(f32, u32, bool)> = Vec::new();

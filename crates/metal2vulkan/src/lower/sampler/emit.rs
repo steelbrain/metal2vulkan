@@ -1000,12 +1000,24 @@ pub(super) fn plane_and_gradients(
 /// `k` is `1 / N` of the texture's level-0 size `N` where the slot's word states pixel
 /// coordinates, else 1, and both it and the word's tests are made once per pair, in the function's
 /// first block ([`EmitCx::pixel_pair`]): one size query, one division and two tests for every site
-/// of the pair. A normalized sampler's coordinate and gradients pass unchanged, `x · 1` being `x`.
-/// A pixel sampler's coordinate is the product with the reciprocal, where it was the quotient:
-/// within `PrecisionNote::PixelSamplerScaling`. At the centre the product reads the same texel:
-/// its relative error, the division's and the product's rounding, is a few units of `2^-24`, which
-/// moves `(i + 0.5) · k · N` by under `2^-8` of a texel on every size up to Metal's largest, 16,384,
-/// against the half texel to either edge.
+/// of the pair. A pixel sampler's coordinate is the product with the reciprocal, where it was the
+/// quotient: within `PrecisionNote::PixelSamplerScaling`. At the centre the product reads the same
+/// texel: its relative error, the division's and the product's rounding, is a few units of
+/// `2^-24`, which moves `(i + 0.5) · k · N` by under `2^-8` of a texel on every size up to Metal's
+/// largest, 16,384, against the half texel to either edge.
+///
+/// A normalized sampler's coordinate and gradients are each times 1: the value itself but for two
+/// classes. A subnormal may come back a zero: the translation declares no 32-bit denormal mode, so
+/// Vulkan lets any device's `OpFMul` flush one, as RADV's does on the RX 7900 XTX and 780M. A NaN
+/// or an infinity may come back as anything: without a 32-bit `SignedZeroInfNanPreserve` Vulkan
+/// lets the product assume its operands finite, as it lets an image instruction on every entry, so
+/// the sample at one is the device's either way. Neither departs from documented Metal: its
+/// `numeric_limits<float>` (`metal_limits`) gives `has_denorm` as indeterminate, `denorm_min()` as
+/// `FLT_MIN` and no signalling NaN, and its sampler reads a subnormal normalized coordinate as a
+/// zero before addressing (`PrecisionNote::DeviceSampling`), as a flushed one reads. A flush moves
+/// a footprint by under `2^-111` texels on a texture of 16,384 (Metal's largest), which an `f32`
+/// footprint shows only below `2^-86` texels: a level of detail below -70 with or without it, even
+/// with Metal's largest `lodBias` (15.999), so both clamp to the same level and filter.
 fn pair_scaled(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,

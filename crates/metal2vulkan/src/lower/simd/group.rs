@@ -895,8 +895,9 @@ impl Tree {
         }
     }
 
-    /// The operation's identity as the tree holds it: `-0` for a float sum (`-0 + x == x` for
-    /// every `x`, `+0` included), 0 for an integer one, and 1 for a product.
+    /// The operation's identity as the tree holds it: `-0` for a float sum (`-0 + x` is `x` for
+    /// every `x`, `+0` included, but a subnormal the device flushes), 0 for an integer one, and 1
+    /// for a product (`1 · x` is `x` but for the same).
     fn identity(&self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
         match (self.op, self.sixteen) {
             (BinOp::FAdd, true) => ops::f16_splat(fb, self.form.lanes, 0x8000),
@@ -1554,8 +1555,8 @@ fn lane_scan(
     };
     let include = fb.binary(BinOp::BitwiseAnd, lanes, span.act)?;
     let zero = k(fb, 0)?;
-    // `-0` is the identity of a float sum (`-0 + x == x` for every `x`, `+0` included), and 1 of a
-    // product.
+    // `-0` is the identity of a float sum (`-0 + x` is `x` for every `x`, `+0` included, but a
+    // subnormal the device flushes), and 1 of a product (`1 · x` is `x` but for the same).
     let mut acc = match (product, float) {
         (false, true) => ops::fsplat(fb, g.form, -0.0)?,
         (false, false) => ops::splat(fb, g.form, 0)?,
