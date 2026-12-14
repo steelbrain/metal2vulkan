@@ -2923,8 +2923,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   red and blue exchanged; an 8-bit sRGB format through its unorm twin, encoded by the Metal
   Shading Language's transfer (8.7.7, alpha linear) through the device's conversion under the
   static note `PrecisionNote::DevicePackConversion`, which a compute state whose kernel, or a
-  render state whose vertex or fragment function, is a function writing a texture slot it does not
-  read records from its creation; `RGB9E5Float` through `R32_UINT` holding Metal's word, each
+  render state whose vertex or fragment function, is a function writing a texture slot (read or
+  not) records from its creation; `RGB9E5Float` through `R32_UINT` holding Metal's word, each
   mantissa truncated, where the device does not store the format itself (one that does converts
   the write and rounds each mantissa half up); `A8Unorm` through its red byte; an RGBX format
   through its RGBA twin, alpha read as 1 and green stored in the X field; and `BGR10_XR` and
@@ -4771,13 +4771,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   with the state, its variants among them. A kernel compiled
   with fast math carries `FastMathRewrites`: a driver may fold its arithmetic differently per
   `VkPipeline`, so its answers in a tile and at another size may differ in the last place. A
-  kernel that is a function writing a texture slot it does not read carries
-  `DevicePackConversion`, for an 8-bit sRGB, `BGR10_XR` or `BGRA10_XR` texture a dispatch may
+  kernel that is a function writing a texture slot (`access::write` or `access::read_write`)
+  carries `DevicePackConversion`, for an 8-bit sRGB, `BGR10_XR` or `BGRA10_XR` texture a dispatch may
   bind there, whose writes its variant encodes through the texture's storage alias (the known
   gaps of textures): the note is fixed at creation and never
   decided at dispatch. `RenderPipelineState::precision_notes` carries it likewise where the
-  state's vertex or fragment function is a function writing a texture slot it does not read,
-  fixed at creation and never decided at a draw.
+  state's vertex or fragment function is a function writing a texture slot, fixed at creation and never decided at a draw.
 - `ComputePipelineState::texture_accesses` answers each texture slot the kernel uses, by index,
   with the access a dispatch of the state marks in its hazards for the texture bound there, read
   from the same interface, as a `BindingAccess` (`MTLBindingAccess`): `ReadOnly` where the

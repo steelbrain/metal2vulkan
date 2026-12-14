@@ -2678,16 +2678,15 @@ impl ComputePipelineState {
     /// the sampler's own constants, as
     /// [`SamplerState::precision_note`](crate::SamplerState::precision_note) is by its
     /// descriptor). [`PrecisionNote::DevicePackConversion`] is among them where its kernel is a
-    /// function that writes a texture slot it does not read: an 8-bit sRGB texture, or a
-    /// `BGR10_XR` or `BGRA10_XR` one, bound there is written through its storage alias by the
-    /// state's variant, which encodes by the device's conversion. The note is fixed at creation,
-    /// from its kernel's slots, and never decided at dispatch.
+    /// function that writes a texture slot (`access::write` or `access::read_write`): an 8-bit
+    /// sRGB texture, or a `BGR10_XR` or `BGRA10_XR` one, bound there is written through its
+    /// storage alias by the state's variant, which encodes by the device's conversion. The note is
+    /// fixed at creation, from its kernel's slots, and never decided at dispatch.
     pub fn precision_notes(&self) -> Vec<PrecisionNote> {
         let compiled = &self.inner.compiled;
         let mut notes = compiled.notes.clone();
         let interface = &compiled.whole.interface;
-        let written = (interface.textures.iter())
-            .any(|&(slot, access)| access.writes() && !interface.storage_reads.contains(&slot));
+        let written = (interface.textures.iter()).any(|&(_, access)| access.writes());
         if written && self.inner.source.is_some() {
             notes.push(PrecisionNote::DevicePackConversion);
         }

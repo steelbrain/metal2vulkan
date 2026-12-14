@@ -3437,10 +3437,10 @@ impl RenderPipelineState {
     /// sampler whose address mode reads an opaque-black border (decided by the sampler's own
     /// constants, as [`SamplerState::precision_note`](crate::SamplerState::precision_note) is by
     /// its descriptor); [`PrecisionNote::DevicePackConversion`] where a function the state lowers
-    /// from its AIR writes a texture slot it does not read: an 8-bit sRGB texture, or a
-    /// `BGR10_XR` or `BGRA10_XR` one, bound there is written through its storage alias by the
-    /// state's variant, which encodes by the device's conversion. The note is fixed at creation,
-    /// from its functions' slots, and never decided at a draw. Empty
+    /// from its AIR writes a texture slot (`access::write` or `access::read_write`): an 8-bit sRGB
+    /// texture, or a `BGR10_XR` or `BGRA10_XR` one, bound there is written through its storage
+    /// alias by the state's variant, which encodes by the device's conversion. The note is fixed
+    /// at creation, from its functions' slots, and never decided at a draw. Empty
     /// where they match. A draw's lines carry their own note
     /// ([`RenderCommandEncoder::LINE_NOTE`](crate::RenderCommandEncoder::LINE_NOTE)).
     pub fn precision_notes(&self) -> Vec<PrecisionNote> {
@@ -3448,9 +3448,8 @@ impl RenderPipelineState {
         let mut notes = compiled.notes.clone();
         let draws = &compiled.draws;
         let lowered = self.lowered_stages();
-        let written = (draws.textures.iter()).any(|&(table, slot, access)| {
-            lowered[table] && access.writes() && !draws.storage_reads.contains(&(table, slot))
-        });
+        let written =
+            (draws.textures.iter()).any(|&(table, _, access)| lowered[table] && access.writes());
         if written {
             notes.push(PrecisionNote::DevicePackConversion);
             notes.sort_unstable();

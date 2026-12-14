@@ -7,7 +7,9 @@
 //! `fpv_srgb_storage`'s `fpv_srgb_write` and `fpv_srgb_write_half` over a [`WIDTH`] by 1 texture
 //! of `RGBA8Unorm_sRGB` and one of `BGRA8Unorm_sRGB`, of shader-write usage:
 //!
-//! - each state's precision notes hold `PrecisionNote::DevicePackConversion` from its creation;
+//! - each state's precision notes hold `PrecisionNote::DevicePackConversion` from its creation,
+//!   and so do those of the fixture's kernels that read and write their slot
+//!   (`fpv_srgb_read_write`, `fpv_srgb_update` and their `half` twins), which the alias serves too;
 //! - the texture has its twin as its storage alias exactly where its image took the storage usage
 //!   (the device's image format query takes the image extended with it); there each dispatch
 //!   runs and the texture's bytes hold, in the format's channel order, the MSL transfer's encode
@@ -211,6 +213,20 @@ pub(crate) mod on_device {
         each_device(Label::SrgbTwins, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
+            // A slot read and written is written through the alias as well, so its state notes
+            // the encode from its creation as a write-only slot's does.
+            for kernel in [
+                "fpv_srgb_read_write",
+                "fpv_srgb_read_write_half",
+                "fpv_srgb_update",
+                "fpv_srgb_update_half",
+            ] {
+                assert!(
+                    (state(&device, &library, kernel).precision_notes())
+                        .contains(&PrecisionNote::DevicePackConversion),
+                    "{name}: {kernel}: the note"
+                );
+            }
             let mut buffers = Buffers::new(&device);
             let width = buffers.of(&device, &WIDTH.to_le_bytes());
             let mut off = 0.0f64;
