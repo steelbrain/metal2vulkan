@@ -57,6 +57,7 @@ mod on_device {
         StorageMode, Texture, TextureDescriptor, TexturePlace, TextureSwizzle,
         TextureSwizzleChannels, TextureType, TextureUsage,
     };
+    use ash::vk::Handle;
     use metal2vulkan::error::Feature;
     use metal2vulkan::metal::format::ExtendedRange;
     use metal2vulkan::metal::BlendFactor;
@@ -696,11 +697,14 @@ mod on_device {
                 let plane = (target.plane_attachment(&own))
                     .unwrap_or_else(|e| panic!("{what}: {e}"))
                     .expect("the alpha plane's attachment");
-                let homes = [&own, &plane].map(|a| (a.image, a.home, a.aspects));
+                // Raw (`VkImage`, `VkImageLayout`, `VkImageAspectFlags`): ash's types implement
+                // no `Debug` without its `debug` feature.
+                let homes =
+                    [&own, &plane].map(|a| (a.image.as_raw(), a.home.as_raw(), a.aspects.as_raw()));
                 println!(
-                    "two_plane_heap_alias: {what}: the image at home in {:?}, its alpha plane in \
-                     {:?}",
-                    own.home, plane.home
+                    "two_plane_heap_alias: {what}: the image at home in layout {}, its alpha \
+                     plane in layout {}",
+                    homes[0].1, homes[1].1
                 );
                 let before = moves();
                 let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -719,7 +723,10 @@ mod on_device {
                         "{what}: the alpha plane's clear, {byte}: {bytes:?}"
                     );
                 }
-                named.push((what, place.moves(), homes));
+                let moved: Vec<_> = (place.moves().into_iter())
+                    .map(|(image, home, aspects)| (image.as_raw(), home.as_raw(), aspects.as_raw()))
+                    .collect();
+                named.push((what, moved, homes));
                 drop((own, plane, target, under, command_buffer));
             }
             // Each usage's run first, so a run under the validation layer shows its messages for
