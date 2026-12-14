@@ -489,6 +489,7 @@ pub(crate) mod on_device {
                             continue;
                         }
                         (alias, other) => {
+                            let alias = alias.map(|a| a.form);
                             panic!("{name}: {format:?}: {writer}, a twin {alias:?}: {other:?}")
                         }
                     }
