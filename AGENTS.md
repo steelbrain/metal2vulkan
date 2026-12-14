@@ -116,7 +116,7 @@ operation that cannot run at all may fail or end anything.
 2. Decide by a Vulkan query.
 3. If it is a driver bug: write a minimal repro, report it upstream, and prefer not using that
    feature at all. Where dropping the feature costs every device, a driver-bug row (below) keeps it
-   on the drivers without the bug.
+   on the drivers without the bug. Stay on the Vulkan paths games exercise.
 4. Record a known gap: a typed refusal or a static note.
 
 There is no calibration. Where no single form wins on every device, take the form that is best on
