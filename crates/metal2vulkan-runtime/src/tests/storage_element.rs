@@ -170,7 +170,7 @@ pub(crate) mod on_device {
     /// `texture2d<float, write>` at each thread's position; `argument_read` reads texel `(0, 0)`
     /// of the member's `texture2d<float, read>` and stores its red bits in word 0 of `out`
     /// (buffer 1).
-    const ARGUMENT_KERNELS: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+    pub(crate) const ARGUMENT_KERNELS: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
 target triple = "air64_v28-apple-macosx26.0.0"
 
 %struct.T = type { ptr addrspace(1) }

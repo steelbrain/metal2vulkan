@@ -2607,6 +2607,10 @@ pub enum StorageElementCase {
     /// `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, which a function reads as storage
     /// without a format (`access::read_write`).
     ReadWithoutFormat,
+    /// A texture written through a view of its format's storage alias, which a function's slot
+    /// alone reaches: no resource ID reaches it, so an argument buffer's or a handle's write the
+    /// consumer declares (`use_resource` with a write usage) has no element to land in.
+    SlotAlias,
 }
 
 /// What holds a texture's texels ([`Gap::StorageElement`]). Metal's counterpart is what the

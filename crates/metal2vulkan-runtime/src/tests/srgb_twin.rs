@@ -39,7 +39,7 @@
 //! `llvm-as` assembles the fixture; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::Buffers;
     use crate::tests::labels::Label;
@@ -55,7 +55,7 @@ mod on_device {
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 
     /// The textures' width, a multiple of 16.
-    const WIDTH: u32 = 64;
+    pub(crate) const WIDTH: u32 = 64;
 
     /// The formats written, each with its twin and the byte each of red, green, blue and alpha
     /// takes in a texel.
@@ -78,7 +78,7 @@ mod on_device {
     }
 
     /// The library of the owned fixture `name`, or None where `llvm-as` is missing.
-    fn fixture(name: &str) -> Option<Library> {
+    pub(crate) fn fixture(name: &str) -> Option<Library> {
         match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
             Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
             Err(AssembleError::Missing(why)) => {
@@ -90,7 +90,7 @@ mod on_device {
     }
 
     /// The kernel `kernel`'s state.
-    fn state(device: &Device, library: &Library, kernel: &str) -> ComputePipelineState {
+    pub(crate) fn state(device: &Device, library: &Library, kernel: &str) -> ComputePipelineState {
         let function = library.function(kernel).expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
@@ -130,7 +130,7 @@ mod on_device {
     }
 
     /// `value`'s `half` bits, its significand cut: `value` is 0 or of a normal `half`'s size.
-    fn half(value: f32) -> u16 {
+    pub(crate) fn half(value: f32) -> u16 {
         if value == 0.0 {
             return 0;
         }
@@ -141,7 +141,7 @@ mod on_device {
     }
 
     /// The value of `bits`, a `half` that [`half`] made.
-    fn unhalf(bits: u16) -> f32 {
+    pub(crate) fn unhalf(bits: u16) -> f32 {
         let sign = u32::from(bits & 0x8000) << 16;
         if bits & 0x7fff == 0 {
             return f32::from_bits(sign);
@@ -185,7 +185,7 @@ mod on_device {
 
     /// One dispatch of `state` over [`WIDTH`] threads with `texture` at slot 0, `values` at
     /// buffer 0 and `width` at buffer 1, committed and finished: the encoder's answer.
-    fn dispatch(
+    pub(crate) fn dispatch(
         device: &Device,
         state: &ComputePipelineState,
         texture: &Texture,
@@ -377,7 +377,7 @@ mod on_device {
 
     /// The state of `vertex` with `fragment`, or with rasterization off where there is none, over
     /// one `RGBA8Unorm` colour attachment.
-    fn render_state(
+    pub(crate) fn render_state(
         name: &str,
         device: &Device,
         library: &Library,
@@ -400,7 +400,7 @@ mod on_device {
     /// 0, `values` at buffer 0 and `width` at buffer 1 of the function that writes (the fragment
     /// function where `fragment`, else the vertex function): the cover's triangle, or [`WIDTH`]
     /// points; committed and finished, the encoder's answer.
-    fn draw(
+    pub(crate) fn draw(
         device: &Device,
         (state, fragment): (&RenderPipelineState, bool),
         texture: &Texture,
