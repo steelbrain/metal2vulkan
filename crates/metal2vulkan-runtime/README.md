@@ -3614,7 +3614,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   elements that name a view before the null ones, the second element first among each: on an RTX
   2080 (NVIDIA 620.85.02, Linux), after calls that wrote an index's null sampled element before
   its second element's view, precise occlusion queries counted one of two back-to-back draws, in
-  bursts, and with the view first they counted both. The order is a workaround, held by the test
+  bursts, and with the view first they counted both. A test program ran a colour render target's
+  placement and vacating in both orders; a displacing placement, a placement of a texture shaders
+  only write and a displacing texture buffer's placement follow the same rule and were not run in
+  it. The order is a workaround, held by the test
   `every_device_writes_an_index_s_views_before_its_nulls_in_its_call` (`tests::arrays`), until the
   driver is fixed.
 

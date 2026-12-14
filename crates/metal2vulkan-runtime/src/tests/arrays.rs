@@ -285,10 +285,12 @@ mod on_device {
     /// target's placement writes its second element, its view, first (`Arrays::calls`: each
     /// call's writes in its order, each null or not): a render target's placement, whose sampled
     /// element is null; another's placement and its vacating; a texture's placement that
-    /// displaces the first, which writes the second element null beside its own views; and a
-    /// texture shaders only write, whose sampled element is null beside its storage view. On a
-    /// device without the attachment feedback loop no placement writes a second element; the
-    /// order of the rest still holds, and the test says so.
+    /// displaces the first, which writes the second element null beside its own views; a texture
+    /// shaders only write, whose sampled element is null beside its storage view; and a texture
+    /// buffer's placement that displaces that texture, which writes the texture's elements null
+    /// beside its own texel-buffer view. On a device without the attachment feedback loop no
+    /// placement writes a second element; the order of the rest still holds, and the test says
+    /// so.
     #[test]
     fn every_device_writes_an_index_s_views_before_its_nulls_in_its_call() {
         let instance = crate::tests::validation::instance(&[]);
@@ -324,7 +326,21 @@ mod on_device {
             let read_write = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
             let displacing = texture(read_write, 1);
             let written = texture(TextureUsage::SHADER_WRITE, 3);
+            let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a block");
+            let data = (device.new_buffer(block.id, 0, 4096, None)).expect("a buffer");
+            let mut d =
+                TextureDescriptor::new(TextureType::TextureBuffer, PixelFormat::R32Uint, 4, 1);
+            d.usage = TextureUsage::SHADER_READ;
+            let texels = (data.new_texture(&d, Some(3), 0, 16))
+                .unwrap_or_else(|error| panic!("{name}: a texture buffer at 3: {error}"));
             let calls = core.arrays.calls().split_off(from);
+            assert_eq!(
+                calls.len(),
+                6,
+                "{name}: two render targets' placements, a vacating, a displacing texture's, a \
+                 write-only texture's and a displacing texture buffer's placements; calls: \
+                 {calls:?}"
+            );
             let null_first: Vec<_> = (calls.iter())
                 .filter(|call| {
                     !(call.iter())
@@ -351,7 +367,7 @@ mod on_device {
                 "{name}: views before nulls in each of {} calls: {calls:?}",
                 calls.len()
             );
-            drop((target, displacing, written, device));
+            drop((target, displacing, written, texels, data, block, device));
         }
     }
 
