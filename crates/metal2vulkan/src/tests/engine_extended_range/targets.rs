@@ -917,6 +917,7 @@ fn two_plane_targets_render_their_alpha_planes_past_the_last_attachment() {
 fn black_lane_shuffles(words: &[u32], black: f32) -> usize {
     use crate::spirv_binary::{parse_bytes, Operand};
     use crate::spv::Op;
+    use std::collections::BTreeSet;
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     let module = parse_bytes(&bytes).expect("parse");
     let ids = |i: &crate::spirv_binary::Instruction| -> Vec<u32> {
@@ -975,6 +976,7 @@ fn black_lane_shuffles(words: &[u32], black: f32) -> usize {
 fn two_plane_multiplies_keep_their_spare_lane_and_the_alpha_equation() {
     use crate::metal::BlendFactor as F;
     use crate::pipeline::artifact::PrecisionNote;
+    use std::collections::BTreeSet;
     use vk::BlendFactor as V;
     use vk::ColorComponentFlags as C;
     let groups = match llvm_assemble(&engine_dir().join("color_groups.ll")) {
@@ -986,6 +988,7 @@ fn two_plane_multiplies_keep_their_spare_lane_and_the_alpha_equation() {
         Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected color_groups.ll: {why}"),
     };
     let two = PixelFormat::RGB10A82PXR10;
+    let rgba = C::R | C::G | C::B | C::A;
     // A multiply of the color, its alpha by `alpha`, source and destination, under `mask`.
     let multiply = |alpha: [F; 2], mask: ColorWriteMask| {
         let mut a = ColorAttachmentDescriptor::new(two);
@@ -1014,13 +1017,13 @@ fn two_plane_multiplies_keep_their_spare_lane_and_the_alpha_equation() {
             "multiplied",
             plain,
             multiply(multiplied, all),
-            vec![(2, 4, C::RGBA, C::R, Some((V::DST_COLOR, V::ZERO)))],
+            vec![(2, 4, rgba, C::R, Some((V::DST_COLOR, V::ZERO)))],
         ),
         (
             "kept",
             plain,
             multiply(kept, all),
-            vec![(2, 4, C::RGBA, C::R, Some((V::ZERO, V::ONE)))],
+            vec![(2, 4, rgba, C::R, Some((V::ZERO, V::ONE)))],
         ),
         (
             "red-blue",
@@ -1039,8 +1042,8 @@ fn two_plane_multiplies_keep_their_spare_lane_and_the_alpha_equation() {
             multiply(multiplied, all),
             multiply(kept, all),
             vec![
-                (0, 3, C::RGBA, C::R, Some((V::DST_COLOR, V::ZERO))),
-                (2, 4, C::RGBA, C::R, Some((V::ZERO, V::ONE))),
+                (0, 3, rgba, C::R, Some((V::DST_COLOR, V::ZERO))),
+                (2, 4, rgba, C::R, Some((V::ZERO, V::ONE))),
             ],
         ),
     ];
@@ -1054,7 +1057,7 @@ fn two_plane_multiplies_keep_their_spare_lane_and_the_alpha_equation() {
             r.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
             r.color_attachments[2] = Some(*third);
             let mut inputs = fragment_inputs(&r, &p);
-            inputs.unattached_colors = vec![3, 4];
+            inputs.unattached_colors = BTreeSet::from([3, 4]);
             let f = compile_with(&groups, "cg_five", &p, &inputs)
                 .unwrap_or_else(|e| panic!("{stem} {name}: {e}"));
             assert!(
