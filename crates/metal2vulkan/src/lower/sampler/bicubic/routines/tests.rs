@@ -1,9 +1,10 @@
 //! The bicubic filters' sums are plain routines: each states no function control, as the entry
 //! does.
 
-use super::kernel_on;
-use crate::lower::sampler::bicubic::routines;
+use super::{define_line, define_plane};
 use crate::spirv::builder::ModuleBuilder;
+use crate::spirv::error::BResult;
+use crate::spirv::ir::{ExecMode, ExecModel, Type, TypedModule};
 use crate::spirv::serialize::serialize;
 
 /// Each `OpFunction`'s function control in `words`, in module order.
@@ -21,13 +22,27 @@ fn controls(words: &[u32]) -> Vec<u32> {
     out
 }
 
+/// Module `b` with a kernel entry that returns at once.
+fn with_entry(mut b: ModuleBuilder) -> BResult<TypedModule> {
+    let void = b.ty(Type::Void)?;
+    let mut f = b.function(void)?;
+    f.ret(None)?;
+    let main = f.finish()?;
+    b.entry(
+        ExecModel::GLCompute,
+        main,
+        vec![ExecMode::LocalSize { x: 1, y: 1, z: 1 }],
+    )?;
+    b.finalize()
+}
+
 /// The bicubic filters' sums beside a kernel entry: each routine and the entry state `None`.
 #[test]
 fn the_bicubic_routines_state_no_function_control() {
     let mut b = ModuleBuilder::new();
-    routines::define_plane(&mut b).expect("plane");
-    routines::define_line(&mut b).expect("line");
-    let m = kernel_on(b, 3, &|_, p, _| Ok(p)).expect("kernel");
+    define_plane(&mut b).expect("plane");
+    define_line(&mut b).expect("line");
+    let m = with_entry(b).expect("kernel");
     let words = serialize(m).expect("serialized").words;
     let got = controls(&words);
     // 2 routines (the plane's and the line's) and the entry.

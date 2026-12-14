@@ -223,6 +223,7 @@ mod texture_accesses;
 mod texture_buffer_views;
 mod texture_buffer_words;
 mod texture_buffers;
+mod texture_facts;
 mod times;
 mod translate;
 mod translator_fields;

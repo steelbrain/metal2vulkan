@@ -26,10 +26,10 @@
 //! meet it then wait for it. The runtime never reads the ring back.
 //!
 //! A write longer than a chunk (`set_bytes` data past 64 KiB, which Metal takes at any length)
-//! takes no chunk: it takes a block of the ring type of its own, as long as the write and its
-//! alignment need, made on the writing thread and counted at the same site, which its command
-//! buffer keeps until it retires and then gives back to the block-maker thread to free
-//! ([`Writes::write_at`]).
+//! takes no chunk: it takes a block of the ring type of its own, as long as the write, its
+//! alignment and its zeroed tail need, made on the writing thread and counted at the same site,
+//! which its command buffer keeps until it retires and then gives back to the block-maker thread
+//! to free ([`Writes::write_at`]).
 //!
 //! The idle rule ([`Ring::due`]) frees a block past the first on the block-maker thread once every
 //! chunk of it has been free for the runtime's idle age and idle events since
@@ -670,6 +670,21 @@ fn finish(device: &ash::Device, block: &Made) -> Result<(u64, Mapping), Error> {
     Ok((address, Mapping::new(host)))
 }
 
+/// What a `set_bytes` copy's bound, its length rounded up to a multiple of it, is a multiple of on
+/// `core`'s device: the larger of the device's `robustStorageBufferAccessSizeAlignment` (1 or 4)
+/// and 4. A compute copy's views take that bound as their range, a kernel that reaches the copy
+/// at its address checks it against that bound (`crate::encoder`), and the ring zeroes the
+/// copy's tail up to it ([`Writes::write_constant`]): every 32-bit word that holds a byte of the
+/// copy lies within the range, so it reads as the copy's bytes and zeros on every device, whatever
+/// the device rounds a range up to and however it reads a word partly past one. A wider access
+/// that straddles the bound reads as the device checks it: a view's as one access or as 32-bit
+/// accesses, as robust buffer access 2 allows, and a kernel's at the copy's address as one, which
+/// reads zero.
+pub(crate) fn copy_unit(core: &Core) -> u64 {
+    let limits = core.translator.profile().limits();
+    limits.robust_storage_buffer_access_size_alignment.max(4)
+}
+
 /// A command buffer's part of the ring: the chunks it took, the last one being written, and the
 /// blocks of its own its writes longer than a chunk took.
 #[derive(Default)]
@@ -688,38 +703,46 @@ impl Writes {
     ///
     /// Err: as [`write_at`](Self::write_at).
     pub(crate) fn write(&mut self, core: &Core, bytes: &[u8]) -> Result<Placed, Error> {
-        self.write_at(core, bytes, core.ring.align, 0)
+        self.write_at(core, bytes, core.ring.align, (0, 0))
     }
 
     /// Copies `bytes`, a `set_bytes` copy of a compute encoder, into the ring as [`write`]
-    /// does, and on a device whose kernels read constant-space arguments through uniform buffers
-    /// ([`Core::constant_views`]) at a multiple of
+    /// does, with its tail zeroed up to its bound ([`copy_unit`]), within its chunk or its block
+    /// of its own: a view of it, whose range is that bound (`crate::bound`), and a kernel that
+    /// checks it at its address against that bound, read the copy's bytes and then zeros, never
+    /// an earlier write's bytes. On a device whose kernels read constant-space arguments through
+    /// uniform buffers ([`Core::constant_views`]) it lies at a multiple of
     /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`, with its tail zeroed up to the next
-    /// multiple of the device's `robustUniformBufferAccessSizeAlignment`, within its chunk: a
-    /// uniform view of it, whose range robust buffer access 2 checks rounded up to that
-    /// granule, reads zeros there, never an earlier write's bytes. A copy longer than a chunk,
-    /// which a uniform view never reads (`crate::encoder`'s copies past 64 KiB take the storage
-    /// view), takes no tail.
+    /// multiple of the device's `robustUniformBufferAccessSizeAlignment` past its bound, within
+    /// its chunk: a uniform view of it, whose range robust buffer access 2 may check rounded up
+    /// to that granule, reads zeros there too. A copy longer than a chunk, which a uniform view
+    /// never reads (`crate::encoder`'s copies past 64 KiB take the storage view), takes the tail
+    /// up to its bound alone.
     ///
     /// Err: as [`write_at`](Self::write_at).
     ///
     /// [`write`]: Self::write
     pub(crate) fn write_constant(&mut self, core: &Core, bytes: &[u8]) -> Result<Placed, Error> {
-        if !core.constant_views {
-            return self.write(core, bytes);
-        }
-        let profile = core.translator.profile();
         let len = bytes.len() as u64;
-        let granule = (profile.limits().robust_uniform_buffer_access_size_alignment).max(1);
-        let tail = (len.next_multiple_of(granule) - len).min(CHUNK.saturating_sub(len));
-        let align = metal2vulkan::device::CONSTANT_COPY_ALIGNMENT.max(core.ring.align);
-        self.write_at(core, bytes, align, tail)
+        let bound = len.next_multiple_of(copy_unit(core));
+        let (align, end) = match core.constant_views {
+            true => {
+                let limits = core.translator.profile().limits();
+                let granule = limits.robust_uniform_buffer_access_size_alignment.max(1);
+                (
+                    metal2vulkan::device::CONSTANT_COPY_ALIGNMENT.max(core.ring.align),
+                    bound.next_multiple_of(granule),
+                )
+            }
+            false => (core.ring.align, bound),
+        };
+        self.write_at(core, bytes, align, (end - len, bound - len))
     }
 
     /// Copies `bytes` into the ring at a device address that is a multiple of `align` (a power of
     /// two, at most the ring's chunk alignment), followed by `tail` zeros within the chunk, and
     /// returns where the bytes lie. Bytes and tail longer than a chunk go to a block of their own
-    /// ([`write_own`](Self::write_own)) with no tail.
+    /// ([`write_own`](Self::write_own)), followed there by `own` zeros.
     ///
     /// Err: as [`Ring::take`] where the ring has no chunk free; as
     /// [`write_own`](Self::write_own) for a write longer than a chunk.
@@ -728,11 +751,11 @@ impl Writes {
         core: &Core,
         bytes: &[u8],
         align: u64,
-        tail: u64,
+        (tail, own): (u64, u64),
     ) -> Result<Placed, Error> {
         let len = bytes.len() as u64;
         if len + tail > CHUNK {
-            return self.write_own(core, bytes, align);
+            return self.write_own(core, bytes, align, own);
         }
         let (chunk, offset) = self.take(core, len + tail, align)?;
         // SAFETY: `offset..offset + len + tail` lies in the chunk, which this command buffer
@@ -766,17 +789,24 @@ impl Writes {
     /// Copies `bytes`, longer than a chunk, into a block of its own ([`make`]) at its first byte
     /// whose device address is a multiple of `align`, which lies less than `align` past the
     /// block's start, at an offset in its buffer that is a multiple of the device's
-    /// `minStorageBufferOffsetAlignment` as a chunk's is ([`chunk_starts`]); returns where the
-    /// bytes lie. The command buffer keeps the block until it retires ([`give_back`]), and no
-    /// other write lands in it.
+    /// `minStorageBufferOffsetAlignment` as a chunk's is ([`chunk_starts`]), followed by `tail`
+    /// zeros; returns where the bytes lie. The command buffer keeps the block until it retires
+    /// ([`give_back`]), and no other write lands in it.
     ///
-    /// Err: [`Limit::BlockLen`] where the bytes and that alignment are past the device's longest
-    /// block; what [`make`] returns.
+    /// Err: [`Limit::BlockLen`] where the bytes, that alignment and the tail are past the device's
+    /// longest block; what [`make`] returns.
     ///
     /// [`give_back`]: Self::give_back
-    fn write_own(&mut self, core: &Core, bytes: &[u8], align: u64) -> Result<Placed, Error> {
-        // A slice is at most `isize::MAX` bytes, and `align` at most 256: no overflow.
-        let len = bytes.len() as u64 + (align - 1);
+    fn write_own(
+        &mut self,
+        core: &Core,
+        bytes: &[u8],
+        align: u64,
+        tail: u64,
+    ) -> Result<Placed, Error> {
+        // A slice is at most `isize::MAX` bytes, `align` at most 256 and `tail` less than a copy's
+        // unit ([`copy_unit`]), 4: no overflow.
+        let len = bytes.len() as u64 + (align - 1) + tail;
         if len > core.max_block_len {
             return Err(Error::Limit(Limit::BlockLen {
                 len,
@@ -785,10 +815,12 @@ impl Writes {
         }
         let (made, address, host) = make(core, len)?;
         let skew = address.next_multiple_of(align) - address;
-        // SAFETY: `skew + bytes.len()` lies in the block, which this command buffer alone holds
-        // and no work reads yet.
+        // SAFETY: `skew + bytes.len() + tail` lies in the block, which this command buffer alone
+        // holds and no work reads yet.
         unsafe {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), host.at(skew).as_ptr(), bytes.len());
+            let end = skew + bytes.len() as u64;
+            std::ptr::write_bytes(host.at(end).as_ptr(), 0, tail as usize);
         }
         self.own.push(memory::Loose::RingBlock {
             buffer: made.buffer,

@@ -527,17 +527,14 @@ mod on_device {
                     };
                     let mut needs = Vec::new();
                     for flags in [base, base | vk::ImageCreateFlags::CUBE_COMPATIBLE] {
-                        let mut query_list =
-                            vk::ImageFormatListCreateInfo::default().view_formats(list);
-                        let mut query = vk::PhysicalDeviceImageFormatInfo2::default()
-                            .format(format)
-                            .ty(vk::ImageType::TYPE_2D)
-                            .tiling(vk::ImageTiling::OPTIMAL)
-                            .usage(usage)
-                            .flags(flags);
-                        if !list.is_empty() {
-                            query = query.push_next(&mut query_list);
-                        }
+                        let query = crate::facts::ImageQuery {
+                            format,
+                            ty: vk::ImageType::TYPE_2D,
+                            tiling: vk::ImageTiling::OPTIMAL,
+                            usage,
+                            flags,
+                            view_formats: list.to_vec(),
+                        };
                         let Some(properties) = core.image_format_properties(&query) else {
                             break;
                         };

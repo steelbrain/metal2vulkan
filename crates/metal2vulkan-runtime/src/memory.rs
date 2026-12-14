@@ -71,7 +71,7 @@ pub(crate) const IDLE_AGE_NANOS: u64 = 250_000_000;
 /// The idle events: what the device keeps idle is passed over, and due, once this many of the
 /// device's events ([`Pool::event`]) have come since it went idle, as well as the idle age. The
 /// events are the program's own calls that take memory or commit work: each take of a block of
-/// the pool, each span of the staging region a copy takes, and each command buffer committed
+/// the pool, each span of a staging region a copy takes, and each command buffer committed
 /// (Metal's `commit`, one each, not the runtime's submissions, which may carry several). So the
 /// rule follows the program's pace, not the device's: a program that takes a length again within
 /// these events keeps its allocation however slowly the device runs each frame, where a rule of
@@ -87,11 +87,13 @@ pub(crate) const IDLE_EVENTS: u64 = 1024;
 /// The quiet time, in nanoseconds of [`host_time`](crate::host_time): a second. Once the device
 /// has had no command buffer in flight and no event ([`IDLE_EVENTS`]) for this long, it is quiet:
 /// the block-maker thread frees everything it keeps idle, each class's reserve, the staging
-/// region and the parameter ring's blocks past the first included, and makes nothing ahead of
+/// regions and the parameter ring's blocks past the first included, and makes nothing ahead of
 /// need until the device's next event. So a program that stops gives back what it held within a
 /// second of its last call; the clock runs only while nothing is in flight, so no device's frame
 /// time starts it. The price: the first take of each class after a quiet second, and the first
-/// copy, make their memory on their own thread.
+/// copy, make their memory on their own thread. A further staging region goes once no span of it
+/// has been live for this long, whether or not the device is in use
+/// ([`crate::submit::Work::idle_region`]).
 pub(crate) const QUIET_NANOS: u64 = 1_000_000_000;
 
 /// How soon the block-maker thread reads again a sparse bind that an imported block given back
@@ -226,7 +228,7 @@ pub(crate) enum Pass {
     /// rules of their own weigh, whatever their age, for a call short of memory
     /// ([`Pool::free_idle_now`], [`free_idle_inline`]); each class's reserve stays.
     Short,
-    /// Everything idle, each class's reserve, the staging region and every idle ring block past
+    /// Everything idle, each class's reserve, the staging regions and every idle ring block past
     /// the first included: the device is quiet ([`QUIET_NANOS`]).
     Quiet,
 }
@@ -1051,7 +1053,7 @@ impl Drop for AheadHold<'_> {
 /// while it is asked waits for its make ([`Pool::await_made`]), counted in
 /// [`Metrics::maker_waits`](crate::Metrics::maker_waits); where the make failed, or the thread had
 /// stopped, the call makes it on its own thread with the same function, counted at its [`Site`].
-/// The staging region is made by the first copy that needs it ([`crate::staging`]).
+/// The staging regions are made by the copies that need them ([`crate::staging`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Internal {
     /// The zero source of the fills' and new textures' copies ([`crate::fill::Filler`]).
@@ -1128,12 +1130,6 @@ pub(crate) enum Loose {
         memory: vk::DeviceMemory,
         bytes: u64,
     },
-    /// A copy's staging buffer of its own and its memory of `bytes` (`crate::staging::Staging`).
-    Staging {
-        buffer: vk::Buffer,
-        memory: vk::DeviceMemory,
-        bytes: u64,
-    },
     /// An idle preprocess region of `bytes`, its buffer and memory (`crate::indirect::Region`).
     Preprocess {
         buffer: vk::Buffer,
@@ -1157,7 +1153,6 @@ impl Loose {
         match self {
             Loose::Texture { bytes, .. }
             | Loose::SurfaceImport { bytes, .. }
-            | Loose::Staging { bytes, .. }
             | Loose::Preprocess { bytes, .. }
             | Loose::RingBlock { bytes, .. } => *bytes,
         }
@@ -1492,7 +1487,7 @@ impl Pool {
 
     /// One more of the device's events ([`IDLE_EVENTS`]), at host time `at`
     /// ([`host_time`](crate::host_time)), which its caller read: a take of a block of the pool
-    /// (which [`take`](Self::take) counts itself), a span of the staging region a copy takes, or
+    /// (which [`take`](Self::take) counts itself), a span of a staging region a copy takes, or
     /// a command buffer committed. The quiet time runs from the latest such time
     /// ([`last_event`](Self::last_event)), raised before the count. It wakes the block-maker
     /// thread only where that thread waits for this count ([`due_events`](Self::due_events)) or
@@ -2736,10 +2731,11 @@ pub(crate) fn stock(core: &Core) {
 /// allocation of a class that holds no wholly free unit ([`State::whole`]), having the consumer
 /// map it before it joins the pool; and it frees an idle allocation that is due ([`idle_due`]),
 /// after the consumer's unmap of it, or a preprocess region or parameter ring block the idle rules
-/// of their own give it ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]). Each
+/// of their own give it ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]), or a
+/// further staging region that is due ([`crate::submit::Work::idle_region`]). Each
 /// pass frees at most one thing given back and then weighs the idle rule, so what is idle goes
 /// while releases keep coming, one free a pass of each. Once the device is quiet ([`QUIET_NANOS`]) it frees everything
-/// idle, the reserves, the staging region and the ring's idle blocks past the first included, and
+/// idle, the reserves, the staging regions and the ring's idle blocks past the first included, and
 /// makes nothing ahead of need until the device's next event. Each of its allocations and frees
 /// starts once the submit calls inside the driver as its previous one returned have returned
 /// ([`maker_call`]), and what it made is handed on as its call returns. It sleeps until the next
@@ -3088,7 +3084,7 @@ fn ripe<'a, T>(
 
 /// What a step of the idle rule did ([`idle_step`]).
 enum Idle {
-    /// It freed one thing: a preprocess region, a parameter ring block, an idle allocation or the
+    /// It freed one thing: a preprocess region, a parameter ring block, an idle allocation or a
     /// staging region.
     Freed,
     /// It freed nothing: the next is due at this wake, or nothing it weighs is idle (no part).
@@ -3099,8 +3095,9 @@ enum Idle {
 /// ([`crate::indirect::Indirect::due`]); else a parameter ring block past the first that is due
 /// ([`crate::ring::Ring::due`]); else the next allocation the rule gives ([`Pool::rule`]) whose
 /// wait is over, a class whose next one waits for work moving on to the other and setting `held`;
-/// else, where the device is quiet, the staging region where no copy uses it
-/// ([`crate::submit::Work::idle_region`]). The pool's lock is dropped for each free, and to learn
+/// else a staging region that is due ([`crate::submit::Work::idle_region`]): a further one that
+/// has had no span live for the quiet time, or at once for a call short of memory, and, once the
+/// device is quiet, the first too. The pool's lock is dropped for each free, and to learn
 /// whether an allocation's wait is over (`Wait::over`): the allocation goes only where it is still
 /// in the idle time whose wait was checked, by its stamp, so one that a take landed in meanwhile
 /// and whose last block came back is weighed again in a later pass, by the wait that give-back
@@ -3185,13 +3182,15 @@ fn idle_step<'a>(
         wake = wake.min(due);
     }
     let Some((allocation, cause)) = gone else {
-        if pass != Pass::Quiet {
-            return (state, Idle::Wake(wake));
-        }
-        // Without the pool's lock, which the work lock is never taken under.
+        // Without the pool's lock, which the work lock is never taken under. A further region's
+        // spans retire in a retirement round, which wakes the thread where `held` is set: stored
+        // before the region's look at the completed work, as `ripe` stores it.
         drop(state);
-        let Some(region) = core.work.idle_region(core) else {
-            return (pool.lock(), Idle::Wake(wake));
+        pool.awaiting.store(true, Ordering::SeqCst);
+        let region = match core.work.idle_region(core, pass, held) {
+            Some(Ok(region)) => region,
+            Some(Err(due)) => return (pool.lock(), Idle::Wake(wake.min(due))),
+            None => return (pool.lock(), Idle::Wake(wake)),
         };
         let mut state = pool.lock();
         let free = Freeing::begin(pool, &mut state);
@@ -4255,14 +4254,6 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
             unsafe { free(&core.device, memory) };
             counters.fall(Gauge::Blocks);
             counters.surface_import_freed(bytes);
-        }
-        Loose::Staging { buffer, memory, .. } => {
-            // SAFETY: the caller's; freeing the memory unmaps it.
-            unsafe {
-                core.device.destroy_buffer(buffer, None);
-                free(&core.device, memory);
-            }
-            counters.fall(Gauge::Blocks);
         }
         Loose::Preprocess {
             buffer,

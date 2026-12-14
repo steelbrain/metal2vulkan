@@ -52,9 +52,9 @@
 //! itself, alpha 1: a nearest sample there reads that colour, and a linear one weighs its taps
 //! within the texture by their own converted values and the rest by the colour, a subsampled
 //! texture's chroma taps by their weight on the chroma plane's grid scaled to the luma taps'
-//! ([`converted_bordered`]). A 4:4:4 converted texture honours every other mode too. The mirror modes
-//! on 4:4:4, unmeasured on these formats, keep their own addressing. An implicit-level sample's
-//! level comes from the derivatives of the coordinate it takes.
+//! ([`converted_bordered`]). A 4:4:4 converted texture honours every other mode too, and a 4:4:4
+//! texture's mirror modes mirror, where a subsampled one clamps to its edge under both. An
+//! implicit-level sample's level comes from the derivatives of the coordinate it takes.
 //!
 //! **Where a function converts.** The function is lowered for its bindings
 //! (`LoweringInputs::two_plane_slots` at a slot, `LoweringInputs::two_plane_handles` through a
@@ -586,10 +586,10 @@ pub(crate) fn chroma_image(
     fb.load(p, MemAccess::default())
 }
 
-/// Green's two integer coefficients are negative for every range and matrix. A compiler
-/// zero-extended these lanes from 16 bits between `OpSelect` and `OpIMul`. Select their
-/// magnitudes and subtract the green term in [`converted_codes`]. The floating-point filter
-/// keeps the signed coefficients and its order of operations.
+/// The coefficients of `range` and `matrix` (`coefficients`), green's negated where not `float`:
+/// green's two coefficients are negative for every range and matrix, so the integer form selects
+/// their magnitudes and [`converted_codes`] subtracts the green term from the luma term, on every
+/// device. The floating-point filter keeps the signed coefficients and its order of operations.
 fn selected_coefficients(range: YCbCrRange, matrix: YCbCrMatrix, float: bool) -> [(i32, i32); 3] {
     let mut c = coefficients(range, matrix);
     if !float {
@@ -696,7 +696,8 @@ fn as_ten(fb: &mut FunctionBuilder<'_>, eight: Flag, c: SValue) -> BResult<SValu
 /// (`u32`s, bytes where `eight`, else 10-bit): the codes counted as 10-bit, `(c << u)` with
 /// `u = 10 - b`; the luma term of the range, `9576 ((Y << u) - 64)` or
 /// `256 floor((32768 Y + floor(m / 2)) / m)` with `m = 2^b - 1`; the sums
-/// `T = L + kb Cb' + kr Cr'` in integers, `Cb' = (Cb << u) - 512`; each channel
+/// `T = L + kb Cb' + kr Cr'` in integers, green's as `L - (|kb| Cb' + |kr| Cr')`
+/// ([`selected_coefficients`]), `Cb' = (Cb << u) - 512`; each channel
 /// `clamp((T + 2048) >> 12, 0, 2048) / 2048`, alpha 1 (`bind::ycbcr_convert`).
 fn converted_codes(
     fb: &mut FunctionBuilder<'_>,
@@ -739,8 +740,10 @@ fn converted_codes(
     let cri = fb.composite_construct(iv3, &[cri; 3])?;
     let b = fb.binary(BinOp::IMul, kb, cbi)?;
     let r = fb.binary(BinOp::IMul, kr, cri)?;
-    // |Cb'| and |Cr'| are at most 512. The largest sum of the two green magnitudes is
-    // 9904, so changing the sign and grouping the products is exact in i32.
+    // Green subtracts the sum of its magnitudes' products where red and blue add theirs: the
+    // same sum, exact in `i32`. |Cb'| and |Cr'| are at most 512 and a lane's two coefficient
+    // magnitudes sum to at most 17615 (green's to at most 9904), so a chroma sum is within
+    // 17615 * 512 and the luma term within 9576 * 959, far inside `i32`.
     let chroma = fb.binary(BinOp::IAdd, b, r)?;
     let added = fb.binary(BinOp::IAdd, l, chroma)?;
     let subtracted = fb.binary(BinOp::ISub, l, chroma)?;

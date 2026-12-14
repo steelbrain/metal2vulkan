@@ -443,19 +443,6 @@ pub(crate) struct Draws {
     pub(crate) stencil_bit: Option<u32>,
 }
 
-impl Draws {
-    /// Whether a function of the content can read a texture, so that a draw may hand it an
-    /// attachment of its pass to read other than as one: a texture slot a function reads, at any
-    /// stage, a colour attachment the fragment function fetches (`fetched`), or a read beyond its
-    /// slots (`reads_unbound`: an argument buffer's texture, a resource ID), which the structure
-    /// cannot settle.
-    pub(crate) fn reads_textures(&self) -> bool {
-        (self.textures.iter()).any(|&(_, _, access)| access.reads())
-            || !self.fetched.is_empty()
-            || self.reads_unbound
-    }
-}
-
 /// The state Vulkan 1.3 lets a draw set, which every render `VkPipeline` takes as dynamic.
 const DYNAMIC: [vk::DynamicState; 17] = [
     vk::DynamicState::VIEWPORT_WITH_COUNT,
@@ -490,15 +477,6 @@ pub(crate) struct RenderCompiled {
     stages: Vec<Module>,
     /// The fixed-function state every `VkPipeline` of the content takes.
     fixed: Fixed,
-    /// The create flags every `VkPipeline` of the content takes: the attachment feedback loop's
-    /// colour flag (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`) where device
-    /// creation enabled the loop (`Core::feedback_loop`) and a function of the content can read a
-    /// texture ([`Draws::reads_textures`]), none otherwise. A state is made before any draw binds
-    /// its textures, and which texture a draw binds decides whether it reads an attachment of its
-    /// pass, so every pipeline of a content that can read one takes it from its make, and no draw
-    /// makes a pipeline for the loop; a draw that reads none is valid with it. A content that can
-    /// read no texture never reads an attachment other than as one.
-    pub(crate) flags: vk::PipelineCreateFlags,
     /// The content's `VkPipeline`s of [`stages`](Self::stages).
     cells: Cells,
     /// The line or the point class's list topology, where the descriptor names that class
@@ -2463,10 +2441,6 @@ impl RenderCompiled {
             pass,
             stages,
             fixed,
-            flags: match core.feedback_loop && draws.reads_textures() {
-                true => vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT,
-                false => vk::PipelineCreateFlags::empty(),
-            },
             cells: Cells::default(),
             named,
             words,
@@ -2733,19 +2707,6 @@ impl RenderCompiled {
             during();
             self.make_formed(class, Raster::default(), true)
         })
-    }
-
-    /// For the device tests: the create flags of each `VkPipeline` the content has made, its main
-    /// ones first.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn made_flags(&self) -> Vec<vk::PipelineCreateFlags> {
-        let cells = &self.cells;
-        let made = usize::from(cells.primary.get().is_some())
-            + usize::from(cells.named.get().is_some())
-            + (lock(&cells.later).iter())
-                .filter(|(.., cell)| cell.get().is_some())
-                .count();
-        vec![self.flags; made]
     }
 
     /// The plain `VkPipeline` of `class` under `raster`, and, where the content has a words twin,
@@ -3048,11 +3009,18 @@ impl RenderCompiled {
                         | vk::DynamicState::PRIMITIVE_RESTART_ENABLE
                 ))
         };
+        // Where device creation enabled the attachment feedback loop, its enable: each draw sets
+        // the colour aspect where it reads an attachment through the loop, none elsewhere
+        // (`crate::render_encoder`), so a pipeline takes no create flag of the loop's.
         let states: Vec<vk::DynamicState> = (DYNAMIC.iter().copied().filter(assembled))
             .chain(
                 fixed
                     .discard
                     .then_some(vk::DynamicState::RASTERIZER_DISCARD_ENABLE),
+            )
+            .chain(
+                core.feedback_loop
+                    .then_some(vk::DynamicState::ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT),
             )
             .chain(
                 raster
@@ -3070,7 +3038,7 @@ impl RenderCompiled {
             .color_attachment_formats(&fixed.colors)
             .depth_attachment_format(fixed.depth)
             .stencil_attachment_format(fixed.stencil);
-        let mut info = vk::GraphicsPipelineCreateInfo::default().flags(self.flags);
+        let mut info = vk::GraphicsPipelineCreateInfo::default();
         // Against the render pass object of its formats where the device renders through them, else
         // for dynamic rendering of its formats.
         let (pass, reads_inputs) = match (&self.bare, inputs) {

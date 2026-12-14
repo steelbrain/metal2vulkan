@@ -14,14 +14,19 @@
 //! as a decoder's surface of a BT.2020 picture is: video range moves luma code 64 to black and 940
 //! to white (chroma 512 plus or minus 448), and BT.2020's coefficients change which converted
 //! texels clamp, so the full-range BT.601 surface's bound says nothing of it.
+//! The `*-420v` and `*-420f` cases ask the same of `YCBCR8_420_2P`, the 4:2:0 byte format whose
+//! texels Metal converts, over a video-range `420v` surface (`V420`) and a full-range `420f` one
+//! (`F420`), each with no matrix attachment, which Metal reads as BT.601. The runtime holds it as
+//! an `R8Unorm` luma plane and an `RG8Unorm` chroma plane, as it holds `RGB8_420_2P`.
 //!
 //! Each surface is 12 by 6 texels of noise codes, or for [`GRADIENT`] of a smooth gradient, each
 //! plane's rows 64 bytes apart. The
 //! runtime takes a buffer standing for the surface and the range and matrix a consumer states
 //! beside it (`PlaneTexture::conversion`, each case's own: full range and BT.601, which a `420f`,
-//! `444f` or `xf20` surface with no matrix attachment carries, and for the `*-x420` cases video
-//! range and BT.2020); the Metal side lays a real IOSurface out as the buffer is, and attaches
-//! BT.2020 to the `x420` one as its `IOSurfaceYCbCrMatrix` (`metal_surface.rs`).
+//! `444f` or `xf20` surface with no matrix attachment carries, for the `*-x420` cases video range
+//! and BT.2020, and for the `*-420v` cases video range and BT.601); the Metal side lays a real
+//! IOSurface out as the buffer is, and attaches BT.2020 to the `x420` one as its
+//! `IOSurfaceYCbCrMatrix` (`metal_surface.rs`).
 //!
 //! - [`READS`] reads every texel through `fpv_swz_read`. Metal's texel is a code or a step of
 //!   `1 / 2048`, which the runtime answers exactly, so the reads compare bit for bit.
@@ -29,6 +34,17 @@
 //!   a texel before the texture to a texel past it (the texel centres among them), under one
 //!   sampler state each: nearest and linear, clamped to the edge, and linear under clamp to zero,
 //!   each opaque border colour and repeat.
+//! - The mirror cases (`MIRROR_NAMES`) sample linearly, and nearest, under mirrored repeat and
+//!   under mirror clamp to edge, over every surface set, at positions a third of a texel apart
+//!   from three texels before the texture to three texels past it (`MIRROR_MARGIN`): far enough
+//!   that a 4:2:0 texture's chroma taps, on a plane of half the luma's texels, reach past its edge
+//!   too, so a mirrored tap and a clamped one read different texels on both planes, and that a
+//!   nearest sample two texels past an edge reads a texel a mirror and a clamp tell apart. Metal's
+//!   answer (Apple M3 Max, macOS 27.0.1, record jobs m3-max-99681 linear and m3-max-99704
+//!   nearest): every 4:2:0 texture, `RGB8_420_2P`, `YCBCR8_420_2P` and `YCBCR10_420_2P` over each
+//!   of their surfaces, under both mirror modes and both filters, answers at every position past
+//!   an edge texel's centre, on either axis, exactly the sample at that edge texel's centre: it
+//!   clamps. The 4:4:4 textures mirror.
 //! - [`GRADIENT`] samples as the linear edge case does, over surfaces whose codes ramp a few codes
 //!   a texel along each axis, as a picture's do: the typical difference beside the noise codes'
 //!   worst.
@@ -40,7 +56,7 @@
 //!
 //! # Why it cannot fault a GPU
 //!
-//! Three surfaces of at most 768 bytes, one sampler state and at most three dispatches of 1,008
+//! Three surfaces of at most 768 bytes, one sampler state and at most three dispatches of 1,944
 //! threads each, with no loop.
 
 use crate::allowance::Allowance;
@@ -99,18 +115,98 @@ const TEN_BIT: [Surface; 1] = [(*b"xf20", PixelFormat::YCBCR104202P, 10)];
 /// The video-range 10-bit surface the `*-x420` cases read alone.
 const X420: [Surface; 1] = [(*b"x420", PixelFormat::YCBCR104202P, 11)];
 
+/// The video-range 8-bit 4:2:0 surface of the converted format the `*-420v` cases read alone.
+const V420: [Surface; 1] = [(*b"420v", PixelFormat::YCBCR84202P, 12)];
+
+/// The full-range 8-bit 4:2:0 surface of the converted format the `*-420f` cases read alone.
+const F420: [Surface; 1] = [(*b"420f", PixelFormat::YCBCR84202P, 13)];
+
 /// A range and matrix a consumer states beside a surface.
 type Conversion = (YCbCrRange, YCbCrMatrix);
 
 /// A full-range OSType's, with no matrix attachment, which Metal reads as BT.601: the byte
-/// surfaces', the `xf20` surface's and the handle case's.
+/// surfaces', the `xf20` and `420f` surfaces' and the handle case's.
 const FULL_BT601: Conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+
+/// A video-range OSType's with no matrix attachment: the `420v` surface's.
+const VIDEO_BT601: Conversion = (YCbCrRange::Video, YCbCrMatrix::Bt601);
+
+/// The texels past each edge the mirror cases' positions reach, where every other case's reach
+/// one.
+const MIRROR_MARGIN: u64 = 3;
+
+/// The mirror cases' names of each surface set in turn (the byte surfaces, `xf20`, `x420`, `420v`
+/// and `420f`), in [`MIRROR_STATES`]' order: linear under mirrored repeat and under mirror clamp
+/// to edge, then nearest under each.
+const MIRROR_NAMES: [[&str; 4]; 5] = [
+    [
+        "ycbcr-plane-samples-mirror",
+        "ycbcr-plane-samples-mirror-edge",
+        "ycbcr-plane-samples-mirror-nearest",
+        "ycbcr-plane-samples-mirror-edge-nearest",
+    ],
+    [
+        "ycbcr-plane-samples-xf20-mirror",
+        "ycbcr-plane-samples-xf20-mirror-edge",
+        "ycbcr-plane-samples-xf20-mirror-nearest",
+        "ycbcr-plane-samples-xf20-mirror-edge-nearest",
+    ],
+    [
+        "ycbcr-plane-samples-x420-mirror",
+        "ycbcr-plane-samples-x420-mirror-edge",
+        "ycbcr-plane-samples-x420-mirror-nearest",
+        "ycbcr-plane-samples-x420-mirror-edge-nearest",
+    ],
+    [
+        "ycbcr-plane-samples-420v-mirror",
+        "ycbcr-plane-samples-420v-mirror-edge",
+        "ycbcr-plane-samples-420v-mirror-nearest",
+        "ycbcr-plane-samples-420v-mirror-edge-nearest",
+    ],
+    [
+        "ycbcr-plane-samples-420f-mirror",
+        "ycbcr-plane-samples-420f-mirror-edge",
+        "ycbcr-plane-samples-420f-mirror-nearest",
+        "ycbcr-plane-samples-420f-mirror-edge-nearest",
+    ],
+];
+
+/// The mirror cases' filters and address modes, in [`MIRROR_NAMES`]' order.
+const MIRROR_STATES: [(SamplerMinMagFilter, SamplerAddressMode); 4] = [
+    (
+        SamplerMinMagFilter::Linear,
+        SamplerAddressMode::MirrorRepeat,
+    ),
+    (
+        SamplerMinMagFilter::Linear,
+        SamplerAddressMode::MirrorClampToEdge,
+    ),
+    (
+        SamplerMinMagFilter::Nearest,
+        SamplerAddressMode::MirrorRepeat,
+    ),
+    (
+        SamplerMinMagFilter::Nearest,
+        SamplerAddressMode::MirrorClampToEdge,
+    ),
+];
 
 /// Positions a third of a texel apart on each axis, from a texel before the texture to a texel
 /// past it.
-pub(super) const COLUMNS: u64 = 3 * (W + 2);
-pub(super) const ROWS: u64 = 3 * (H + 2);
+pub(super) const COLUMNS: u64 = columns(1);
+pub(super) const ROWS: u64 = rows(1);
 const POSITIONS: u64 = COLUMNS * ROWS;
+
+/// The positions a third of a texel apart along a row, from `margin` texels before the texture to
+/// `margin` texels past it.
+const fn columns(margin: u64) -> u64 {
+    3 * (W + 2 * margin)
+}
+
+/// The same down a column.
+const fn rows(margin: u64) -> u64 {
+    3 * (H + 2 * margin)
+}
 
 /// The texels the texture holds, each read once.
 const TEXELS: u64 = W * H;
@@ -131,7 +227,8 @@ enum Content {
 }
 
 /// One case: the reads, or the samples or a component's gathers (`gather`, its index from `x`)
-/// through one sampler state, over surfaces of one content, each of the case's range and matrix.
+/// through one sampler state, over surfaces of one content, each of the case's range and matrix,
+/// at positions from `margin` texels before the texture to `margin` texels past it.
 pub struct YCbCrPlaneSamples {
     name: &'static str,
     sampler: Option<SamplerSpec>,
@@ -139,6 +236,7 @@ pub struct YCbCrPlaneSamples {
     gather: Option<usize>,
     surfaces: &'static [Surface],
     conversion: Conversion,
+    margin: u64,
 }
 
 /// Every case of the family.
@@ -211,55 +309,112 @@ pub fn all() -> Vec<Box<dyn Case>> {
             gather: Some(component),
             surfaces: &SURFACES,
             conversion: FULL_BT601,
+            margin: 1,
         }) as Box<dyn Case>
     });
-    // The 10-bit surface's reads and samples, under the byte surfaces' states, by names of their
-    // own.
-    let ten_bit_names = [
-        "ycbcr-plane-reads-xf20",
-        "ycbcr-plane-samples-xf20-nearest",
-        "ycbcr-plane-samples-xf20-edge",
-        "ycbcr-plane-samples-xf20-zero",
-        "ycbcr-plane-samples-xf20-black",
-        "ycbcr-plane-samples-xf20-white",
-        "ycbcr-plane-samples-xf20-repeat",
-        "ycbcr-plane-samples-xf20-gradient",
-    ];
-    let ten_bit = (noise.into_iter().chain([gradient]))
-        .zip(ten_bit_names)
-        .map(|((_, sampler, content), name)| {
-            Box::new(YCbCrPlaneSamples {
-                name,
-                sampler,
-                content,
-                gather: None,
-                surfaces: &TEN_BIT,
-                conversion: FULL_BT601,
-            }) as Box<dyn Case>
-        });
-    // The same over the video-range BT.2020 surface.
-    let x420_names = [
-        "ycbcr-plane-reads-x420",
-        "ycbcr-plane-samples-x420-nearest",
-        "ycbcr-plane-samples-x420-edge",
-        "ycbcr-plane-samples-x420-zero",
-        "ycbcr-plane-samples-x420-black",
-        "ycbcr-plane-samples-x420-white",
-        "ycbcr-plane-samples-x420-repeat",
-        "ycbcr-plane-samples-x420-gradient",
-    ];
-    let x420 = (noise.into_iter().chain([gradient])).zip(x420_names).map(
-        |((_, sampler, content), name)| {
-            Box::new(YCbCrPlaneSamples {
-                name,
-                sampler,
-                content,
-                gather: None,
-                surfaces: &X420,
-                conversion: (YCbCrRange::Video, YCbCrMatrix::Bt2020),
-            }) as Box<dyn Case>
-        },
+    // The reads and samples of a surface set read alone, under the byte surfaces' states, by names
+    // of their own, in `noise`'s order and then the gradient's.
+    let alone = |names: [&'static str; 8], surfaces: &'static [Surface], conversion| {
+        (noise.into_iter().chain([gradient])).zip(names).map(
+            move |((_, sampler, content), name)| {
+                Box::new(YCbCrPlaneSamples {
+                    name,
+                    sampler,
+                    content,
+                    gather: None,
+                    surfaces,
+                    conversion,
+                    margin: 1,
+                }) as Box<dyn Case>
+            },
+        )
+    };
+    // The 10-bit surface's.
+    let ten_bit = alone(
+        [
+            "ycbcr-plane-reads-xf20",
+            "ycbcr-plane-samples-xf20-nearest",
+            "ycbcr-plane-samples-xf20-edge",
+            "ycbcr-plane-samples-xf20-zero",
+            "ycbcr-plane-samples-xf20-black",
+            "ycbcr-plane-samples-xf20-white",
+            "ycbcr-plane-samples-xf20-repeat",
+            "ycbcr-plane-samples-xf20-gradient",
+        ],
+        &TEN_BIT,
+        FULL_BT601,
     );
+    // The same over the video-range BT.2020 surface.
+    let x420 = alone(
+        [
+            "ycbcr-plane-reads-x420",
+            "ycbcr-plane-samples-x420-nearest",
+            "ycbcr-plane-samples-x420-edge",
+            "ycbcr-plane-samples-x420-zero",
+            "ycbcr-plane-samples-x420-black",
+            "ycbcr-plane-samples-x420-white",
+            "ycbcr-plane-samples-x420-repeat",
+            "ycbcr-plane-samples-x420-gradient",
+        ],
+        &X420,
+        (YCbCrRange::Video, YCbCrMatrix::Bt2020),
+    );
+    // `YCBCR8_420_2P` over the video-range `420v` surface, and over the full-range `420f` one.
+    let v420 = alone(
+        [
+            "ycbcr-plane-reads-420v",
+            "ycbcr-plane-samples-420v-nearest",
+            "ycbcr-plane-samples-420v-edge",
+            "ycbcr-plane-samples-420v-zero",
+            "ycbcr-plane-samples-420v-black",
+            "ycbcr-plane-samples-420v-white",
+            "ycbcr-plane-samples-420v-repeat",
+            "ycbcr-plane-samples-420v-gradient",
+        ],
+        &V420,
+        VIDEO_BT601,
+    );
+    let f420 = alone(
+        [
+            "ycbcr-plane-reads-420f",
+            "ycbcr-plane-samples-420f-nearest",
+            "ycbcr-plane-samples-420f-edge",
+            "ycbcr-plane-samples-420f-zero",
+            "ycbcr-plane-samples-420f-black",
+            "ycbcr-plane-samples-420f-white",
+            "ycbcr-plane-samples-420f-repeat",
+            "ycbcr-plane-samples-420f-gradient",
+        ],
+        &F420,
+        FULL_BT601,
+    );
+    // The mirror modes, linear and nearest, over each surface set in `MIRROR_NAMES`' order.
+    let sets: [(&'static [Surface], Conversion); 5] = [
+        (&SURFACES, FULL_BT601),
+        (&TEN_BIT, FULL_BT601),
+        (&X420, (YCbCrRange::Video, YCbCrMatrix::Bt2020)),
+        (&V420, VIDEO_BT601),
+        (&F420, FULL_BT601),
+    ];
+    let mirrors =
+        sets.into_iter()
+            .zip(MIRROR_NAMES)
+            .flat_map(move |((surfaces, conversion), names)| {
+                MIRROR_STATES
+                    .into_iter()
+                    .zip(names)
+                    .map(move |((filter, mode), name)| {
+                        Box::new(YCbCrPlaneSamples {
+                            name,
+                            sampler: Some(SamplerSpec::filtered(filter).addressed(mode)),
+                            content: Content::Noise,
+                            gather: None,
+                            surfaces,
+                            conversion,
+                            margin: MIRROR_MARGIN,
+                        }) as Box<dyn Case>
+                    })
+            });
     noise
         .into_iter()
         .chain([gradient])
@@ -271,12 +426,16 @@ pub fn all() -> Vec<Box<dyn Case>> {
                 gather: None,
                 surfaces: &SURFACES,
                 conversion: FULL_BT601,
+                margin: 1,
             }) as Box<dyn Case>
         })
         .chain(gathers)
         .chain([Box::new(PlaneHandleGather) as Box<dyn Case>])
         .chain(ten_bit)
         .chain(x420)
+        .chain(v420)
+        .chain(f420)
+        .chain(mirrors)
         .collect()
 }
 
@@ -398,10 +557,17 @@ pub(super) fn texels() -> Vec<u8> {
 /// The positions, row by row, as the `float2`s the sampling kernel reads: normalized, at texel
 /// coordinates `-1 + (k + 1/2) / 3` on each axis.
 pub(super) fn positions() -> Vec<u8> {
-    let at = |k: u64, n: u64| ((-1.0 + (k as f64 + 0.5) / 3.0) / n as f64) as f32;
-    let mut bytes = Vec::with_capacity(POSITIONS as usize * 8);
-    for j in 0..ROWS {
-        for i in 0..COLUMNS {
+    positions_within(1)
+}
+
+/// The positions from `margin` texels before the texture to `margin` texels past it, row by row:
+/// normalized, at texel coordinates `-margin + (k + 1/2) / 3` on each axis.
+fn positions_within(margin: u64) -> Vec<u8> {
+    let at = |k: u64, n: u64| ((-(margin as f64) + (k as f64 + 0.5) / 3.0) / n as f64) as f32;
+    let (columns, rows) = (columns(margin), rows(margin));
+    let mut bytes = Vec::with_capacity((columns * rows) as usize * 8);
+    for j in 0..rows {
+        for i in 0..columns {
             bytes.extend(at(i, W).to_le_bytes());
             bytes.extend(at(j, H).to_le_bytes());
         }
@@ -432,10 +598,11 @@ impl YCbCrPlaneSamples {
     /// The kernel the case runs, and the threads, columns and rows of its dispatch's results.
     fn dispatch(&self) -> (&'static str, u64, u64) {
         let gather = self.gather.and_then(|c| GATHER_ENTRIES.get(c));
+        let (columns, rows) = (columns(self.margin), rows(self.margin));
         match (self.sampler, gather) {
             (None, _) => (READ_ENTRY, W, H),
-            (Some(_), None) => (SAMPLE_ENTRY, COLUMNS, ROWS),
-            (Some(_), Some(&entry)) => (entry, COLUMNS, ROWS),
+            (Some(_), None) => (SAMPLE_ENTRY, columns, rows),
+            (Some(_), Some(&entry)) => (entry, columns, rows),
         }
     }
 }
@@ -521,7 +688,7 @@ impl Case for YCbCrPlaneSamples {
             None => inputs.push(Input::bytes("texels", &texels())),
             Some(sampler) => {
                 inputs.push(Input::bytes("sampler", &sampler.words()));
-                inputs.push(Input::bytes("positions", &positions()));
+                inputs.push(Input::bytes("positions", &positions_within(self.margin)));
             }
         }
         if let Some(component) = self.gather {
@@ -549,7 +716,7 @@ impl Case for YCbCrPlaneSamples {
         };
         let at = match self.sampler {
             None => texels(),
-            Some(_) => positions(),
+            Some(_) => positions_within(self.margin),
         };
         let at = made(sites, "positions", side.buffer(&at))?;
         let threads = columns * rows;
@@ -815,17 +982,23 @@ mod tests {
     /// state's over a gradient, gathers of each component under the edge state and of `x` under
     /// clamp to zero, the white border and repeat, and the gather through a handle, each a distinct
     /// input, over surfaces of the three formats the runtime holds as byte planes, whose rows hold
-    /// their codes; and the reads and the eight samples' cases again over each 10-bit surface
-    /// alone, full range and video range, whose rows hold its 16-bit words, the byte surfaces'
-    /// bytes as they were.
+    /// their codes; the reads and the eight samples' cases again over each 10-bit surface alone,
+    /// full range and video range, whose rows hold its 16-bit words, and over each `YCBCR8_420_2P`
+    /// surface alone, video range and full range; and the two mirror modes' linear and nearest
+    /// samples over each of those five surface sets. The byte surfaces' bytes are as they were.
     #[test]
-    fn the_cases_ask_six_states_over_three_byte_surfaces_and_two_ten_bit_ones() {
+    fn the_cases_ask_each_state_over_each_surface_set() {
         let cases = all();
-        assert_eq!(cases.len(), 32);
-        let ten_bit = cases.iter().filter(|c| c.name().contains("-xf20")).count();
-        assert_eq!(ten_bit, 8);
-        let x420 = cases.iter().filter(|c| c.name().contains("-x420")).count();
-        assert_eq!(x420, 8);
+        assert_eq!(cases.len(), 68);
+        for (stem, count) in [("-xf20", 12), ("-x420", 12), ("-420v", 12), ("-420f", 12)] {
+            let named = cases.iter().filter(|c| c.name().contains(stem)).count();
+            assert_eq!(named, count, "{stem}");
+        }
+        let mirrors = cases
+            .iter()
+            .filter(|c| c.name().contains("-mirror"))
+            .count();
+        assert_eq!(mirrors, 20);
         let mut samplers = std::collections::BTreeSet::new();
         let mut inputs = std::collections::BTreeSet::new();
         for case in &cases {
@@ -835,16 +1008,18 @@ mod tests {
                 samplers.insert(format!("{:?}", sampler.digest));
             }
         }
-        assert_eq!(samplers.len(), 7);
-        // The `*-x420` cases state video range and BT.2020, every other case full range and
-        // BT.601, as the words it always stated.
+        assert_eq!(samplers.len(), 11);
+        // The `*-x420` cases state video range and BT.2020, the `*-420v` cases video range and
+        // BT.601, every other case full range and BT.601, as the words it always stated.
         let stated = |words: [u8; 2]| Input::bytes("conversion", &words).digest;
         for case in &cases {
             let ins = case.inputs().expect("inputs");
             let conversion = ins.iter().find(|i| i.name == "conversion");
-            let words = match case.name().contains("-x420") {
-                true => [0, 2],
-                false => [1, 0],
+            let name = case.name();
+            let words = match (name.contains("-x420"), name.contains("-420v")) {
+                (true, _) => [0, 2],
+                (_, true) => [0, 0],
+                _ => [1, 0],
             };
             assert_eq!(
                 conversion.map(|i| &i.digest),
@@ -853,7 +1028,7 @@ mod tests {
                 case.name()
             );
         }
-        for (_, format, seed) in SURFACES {
+        for (_, format, seed) in SURFACES.into_iter().chain(V420).chain(F420) {
             let planes = metal2vulkan::metal::format::plane_formats(format);
             assert_eq!(
                 planes,
@@ -909,5 +1084,54 @@ mod tests {
         );
         let centre = texel(1) - 0.5;
         assert!((centre - centre.round()).abs() < 1e-5, "{centre}");
+    }
+
+    /// The mirror cases' positions start three texels before the texture and end three past it,
+    /// every third one a texel's centre: a linear footprint there takes a 4:2:0 chroma plane's
+    /// texel past its edge too, which a mirror reads at a texel inside it and a clamp at the edge,
+    /// and the first nearest sample reads the luma plane's texel -3, which a mirror reads at texel
+    /// 2 and a clamp at texel 0. Every two-plane 4:2:0 format the runtime holds as its planes is
+    /// sampled linearly and nearest under each mirror mode.
+    #[test]
+    fn the_mirror_cases_reach_past_both_planes_edges_of_every_held_four_two_zero_format() {
+        let bytes = positions_within(MIRROR_MARGIN);
+        let (columns, rows) = (columns(MIRROR_MARGIN), rows(MIRROR_MARGIN));
+        assert_eq!(bytes.len() as u64, columns * rows * 8);
+        let x = |i: usize| f32::from_le_bytes(bytes[8 * i..8 * i + 4].try_into().unwrap());
+        let texel = |i: usize| f64::from(x(i)) * W as f64;
+        // The first linear footprint's left tap lies past the edge on both planes: the luma
+        // plane's at its texel -4, and a half-width chroma plane's at its texel -2, which a mirror
+        // reads at texel 1 and a clamp at texel 0.
+        assert_eq!((texel(0) - 0.5).floor(), -4.0, "{}", texel(0));
+        assert_eq!((texel(0) / 2.0 - 0.5).floor(), -2.0, "{}", texel(0));
+        assert_eq!(texel(0).floor(), -3.0, "{}", texel(0));
+        assert!(texel(columns as usize - 1) > W as f64 + 2.0);
+        let centre = texel(1) - 0.5;
+        assert!((centre - centre.round()).abs() < 1e-5, "{centre}");
+        let held: Vec<PixelFormat> = PixelFormat::ALL
+            .iter()
+            .copied()
+            .filter(|&f| metal2vulkan::metal::format::plane_formats(f).is_some())
+            .filter(|&f| {
+                ycbcr_format(f).map(|y| y.subsampling) == Some(ChromaSubsampling::Chroma420)
+            })
+            .collect();
+        assert!(held.contains(&PixelFormat::YCBCR84202P), "{held:?}");
+        let cases = all();
+        for (filter, mode) in MIRROR_STATES {
+            let sampler = Input::bytes(
+                "sampler",
+                &SamplerSpec::filtered(filter).addressed(mode).words(),
+            );
+            for &format in &held {
+                let format_input =
+                    Input::bytes(format!("format:{format:?}"), &format.as_raw().to_le_bytes());
+                let sampled = cases.iter().any(|case| {
+                    let ins = case.inputs().expect("inputs");
+                    ins.contains(&sampler) && ins.contains(&format_input)
+                });
+                assert!(sampled, "{format:?} under {filter:?} {mode:?}");
+            }
+        }
     }
 }

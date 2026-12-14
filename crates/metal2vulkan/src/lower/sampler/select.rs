@@ -1780,12 +1780,6 @@ fn select_one(
             _ => {}
         }
     }
-    // A cube's level of detail from the fragment's derivatives (an implicit-level sample, a
-    // hoisted one, or an LOD query) is the device's, taken of the direction with its ties broken
-    // as Metal breaks them: a near-equivalent, as an explicit gradient's is.
-    if cube && tangled {
-        cx.precision.insert(PrecisionNote::CubeGradientFootprint);
-    }
     // An argument buffer's sampler is scaled behind its handle's pixel-coordinate flag.
     let pixel = match sampler {
         _ if matches!(

@@ -289,3 +289,6 @@ fn finish(mut fb: FunctionBuilder<'_>, r: Value) -> BResult<FuncId> {
     fb.ret(Some(r))?;
     fb.finish()
 }
+
+#[cfg(test)]
+mod tests;

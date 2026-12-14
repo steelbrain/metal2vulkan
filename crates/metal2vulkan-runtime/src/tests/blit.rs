@@ -3087,8 +3087,12 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A short fill starting at a nonzero multiple of 64 KiB can leave the whole range
-    /// untouched. Check the first word, any remaining words, and every byte on both sides.
+    /// A fill whose whole words are fewer than 64 KiB and start at a nonzero multiple of 64 KiB
+    /// of the `VkBuffer` its bytes lie in, whose first word one `vkCmdUpdateBuffer` writes
+    /// (`crate::fill::record`), writes every byte of its range and no other: 4, 8 and 65,532
+    /// bytes at 64 KiB, 4,096 at 128 KiB, and 10 from the byte before 64 KiB, the buffer starting
+    /// at a multiple of 64 KiB of its `VkBuffer` (asserted). So do the fills beside that shape:
+    /// 64 KiB at 64 KiB, and 4 bytes a word past it.
     #[test]
     fn every_device_fills_short_ranges_on_later_64_kib_boundaries() {
         each_device(Label::BlitFillBoundary, |name, _, device| {
@@ -3098,6 +3102,11 @@ pub(crate) mod on_device {
                 .take_block(MemoryClass::Shared, len)
                 .expect("a Shared block");
             let buffer = device.new_buffer(block.id, 0, len, None).expect("a buffer");
+            let (_, base) = crate::buffer::BufferObject::device_range(&buffer);
+            assert!(
+                base.is_multiple_of(UNIT),
+                "{name}: the buffer starts at byte {base} of its VkBuffer"
+            );
             let queue = device.new_command_queue(4).expect("a queue");
             let before = vec![0x5a; len as usize];
             for (start, size) in [

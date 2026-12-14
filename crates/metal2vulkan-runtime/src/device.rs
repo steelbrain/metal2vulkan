@@ -284,10 +284,14 @@ pub(crate) struct Core {
     /// without clock calibration, which pairs the clocks at completions (`times::Calibration`).
     pub(crate) calibrated: Option<crate::times::CalibratedTimestamps>,
     /// Device creation enabled the attachment feedback loop (`floor::Capabilities::feedback_loop`):
-    /// a draw reads an attachment of its pass with the image in the feedback layout, through a
-    /// pipeline of a state whose functions can read a texture, which takes the loop's colour flag
-    /// at the state's make (`crate::render::Draws::reads_textures`).
+    /// a draw reads an attachment of its pass with the image in the feedback layout, and sets the
+    /// loop's enable, which every render pipeline takes as dynamic state, to the colour aspect
+    /// where it reads one through the loop (`crate::render_encoder`).
     pub(crate) feedback_loop: bool,
+    /// `VK_EXT_attachment_feedback_loop_dynamic_state`'s command, where device creation enabled the
+    /// attachment feedback loop ([`feedback_loop`](Self::feedback_loop)): each draw sets the loop's
+    /// enable through it where it changes (`crate::command::Building::loop_needed`).
+    pub(crate) loop_enable: Option<ash::ext::attachment_feedback_loop_dynamic_state::Device>,
     /// Device creation enabled the tile image's colour read (`floor::Capabilities::
     /// tile_image_color_read`): every render content is lowered under
     /// `VariantKey::tile_image_attachments`, and a draw reads a colour attachment its fragment
@@ -394,6 +398,10 @@ pub(crate) struct Core {
     /// in device test builds alone, and so does its read ([`Core::image_format_properties`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) extended_attachment_refused: AtomicBool,
+    /// For the device tests: the image format queries the device's own kept answers asked of it
+    /// ([`image_format_properties`](Self::image_format_properties)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) image_format_asks: std::sync::atomic::AtomicU64,
     /// For the device tests: the linear image query of a texture over a buffer refuses the input
     /// attachment usage (`texture::Plan`'s `linear_inputs`), as a device whose linear tiling
     /// query makes the image without it does. It exists in device test builds alone, and so does
@@ -424,7 +432,7 @@ pub(crate) struct Core {
     /// in raw ticks ([`Stamped`](crate::times::Stamped)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) stamped: Mutex<Vec<crate::times::Stamped>>,
-    /// For the device tests: where set, the next making of the staging region takes the barrier
+    /// For the device tests: where set, the next making of a staging region takes the barrier
     /// and meets the test at it twice before it allocates, once parked and once released; a
     /// later making finds none and meets nothing.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -491,6 +499,8 @@ pub(crate) struct Core {
     pub(crate) constexprs: Mutex<HashMap<(u32, [u64; 2]), Constexpr>>,
     /// [`Device::minimum_linear_texture_alignment`]'s answers, one per pixel format asked.
     pub(crate) linear_alignments: Mutex<HashMap<metal2vulkan::metal::PixelFormat, u64>>,
+    /// What a texture's plan asks the device, kept for its life (`crate::facts`).
+    pub(crate) facts: crate::facts::Facts,
     /// What a texture buffer's offset and width take
     /// ([`Device::minimum_texture_buffer_alignment`]).
     pub(crate) texels: crate::texture::TexelLimits,
@@ -651,13 +661,15 @@ pub struct DeviceOptions {
     /// both. The Vulkan device, its memory types and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) two_copies: bool,
-    /// For the device tests: the view of a device without clock calibration. Where true, device
-    /// creation enables neither of the floor's calibration extensions
-    /// (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`), as on a device whose query offers neither, and
-    /// the completion thread pairs the clocks at completions; where false, the floor's query
-    /// decides. The Vulkan device and every other answer are the same.
+    /// For the device tests: the view of a device that lists none of these extensions. Device
+    /// creation enables none of them, as on a device that does not list them, and every answer
+    /// that reads them is that device's: without the floor's calibration extensions
+    /// (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`) the completion thread pairs the clocks at
+    /// completions, and without `VK_EXT_shader_stencil_export` a `[[stencil]]` output is drawn
+    /// by bits. Empty, the floor's query decides. The Vulkan device and every other answer are
+    /// the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) without_calibration: bool,
+    pub(crate) without: &'static [&'static std::ffi::CStr],
     /// For the device tests: the physical device's queue families as the device's making reads
     /// them, in place of the device's own answers (a family that offers more queues); the floor's
     /// check of the physical device, which chooses the family, reads the device's own. The Vulkan
@@ -686,8 +698,9 @@ impl Device {
     /// returns, is the runtime's fixed-size internals: the zero source (64 KiB) and the parameter
     /// ring's first block (2 MiB). A call that needs one before it is made waits for that make,
     /// counted in [`Metrics::maker_waits`](crate::Metrics::maker_waits); where the make failed,
-    /// the call makes it on its own thread. The staging region (16 MiB) is made by the first copy
-    /// between a texture and the CPU, on its thread. After that the thread makes a class's next
+    /// the call makes it on its own thread. The first staging region (16 MiB) is made by the first
+    /// copy between a texture and the CPU, on its thread, and a further one (16 MiB, at most three)
+    /// by a copy that finds no room in those made. After that the thread makes a class's next
     /// allocation while the class holds no wholly free unit (16 MiB that no block holds) and the
     /// device is in use.
     ///
@@ -719,13 +732,9 @@ impl Device {
             None => capabilities,
         };
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let capabilities = if options.without_calibration {
+        let capabilities = {
             let mut capabilities = capabilities;
-            capabilities
-                .extensions
-                .retain(|name| !crate::floor::CALIBRATED_TIMESTAMP_EXTENSIONS.contains(name));
-            capabilities
-        } else {
+            (capabilities.extensions).retain(|name| !options.without.contains(name));
             capabilities
         };
         // SAFETY: `raw` is the instance's, which was made at the floor's version.
@@ -773,6 +782,7 @@ impl Device {
             mut robustness2,
             mut portability,
             mut feedback_loop,
+            mut feedback_loop_dynamic,
             mut divisor,
             mut border_swizzle,
             mut linear_attachment,
@@ -830,7 +840,9 @@ impl Device {
             features = features.push_next(&mut portability);
         }
         if capabilities.feedback_loop {
-            features = features.push_next(&mut feedback_loop);
+            features = features
+                .push_next(&mut feedback_loop)
+                .push_next(&mut feedback_loop_dynamic);
         }
         if capabilities.tile_image_color_read {
             features = features.push_next(&mut tile_image);
@@ -999,6 +1011,9 @@ impl Device {
         let mesh = (capabilities.extensions)
             .contains(&ash::ext::mesh_shader::NAME)
             .then(|| ash::ext::mesh_shader::Device::new(vk_instance, &device));
+        let loop_enable = (capabilities.feedback_loop).then(|| {
+            ash::ext::attachment_feedback_loop_dynamic_state::Device::new(vk_instance, &device)
+        });
         let sample_locations = (capabilities.extensions)
             .contains(&ash::ext::sample_locations::NAME)
             .then(|| {
@@ -1097,6 +1112,7 @@ impl Device {
             ticks,
             calibrated,
             feedback_loop: capabilities.feedback_loop,
+            loop_enable,
             tile_image_color_read: capabilities.tile_image_color_read,
             render_passes,
             fault,
@@ -1136,6 +1152,8 @@ impl Device {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             extended_attachment_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            image_format_asks: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_inputs_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_atomics_dropped: AtomicBool::new(false),
@@ -1174,6 +1192,7 @@ impl Device {
             samplers: Mutex::new(SamplerTable::new(sampler_cap)),
             constexprs: Mutex::new(HashMap::new()),
             linear_alignments: Mutex::new(HashMap::new()),
+            facts: crate::facts::Facts::new(),
             texels,
             copied_overs: AtomicUsize::new(0),
             limits,
@@ -2147,33 +2166,45 @@ impl Core {
         self.counters.set(Gauge::StageEntryBytes, bytes);
     }
 
-    /// The memory type of a class's blocks.
-    /// What the device makes of an image of `info`'s format, type, tiling, usage and flags;
-    /// `None` where it makes none.
+    /// What the device makes of an image of `query`'s format, type, tiling, usage, flags and
+    /// listed formats, `None` where it makes none: the answer the device keeps
+    /// (`crate::facts`), asked once.
     pub(crate) fn image_format_properties(
         &self,
-        info: &vk::PhysicalDeviceImageFormatInfo2<'_>,
-    ) -> Option<vk::ImageFormatProperties> {
+        query: &crate::facts::ImageQuery,
+    ) -> crate::facts::Answer {
+        self.kept_image_format(&self.facts, Some(&self.counters), query)
+    }
+
+    /// [`image_format_properties`](Self::image_format_properties)'s answer from `facts`, whose
+    /// new entries count in `counters` where it is given: the device's maps, or, for a comparison
+    /// the device tests make, maps of their own.
+    pub(crate) fn kept_image_format(
+        &self,
+        facts: &crate::facts::Facts,
+        counters: Option<&Counters>,
+        query: &crate::facts::ImageQuery,
+    ) -> crate::facts::Answer {
         // The device tests' stand-in for a device that refuses an image of extended usage the
-        // colour attachment usage its own format lacks (`extended_attachment_refused`).
+        // colour attachment usage its own format lacks (`extended_attachment_refused`), asked
+        // before the kept answers so that it holds whatever they kept.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if (self.extended_attachment_refused).load(std::sync::atomic::Ordering::Relaxed)
-            && info.flags.contains(vk::ImageCreateFlags::EXTENDED_USAGE)
-            && info.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
-            && !(self.format_features(info.format).1)
+            && query.flags.contains(vk::ImageCreateFlags::EXTENDED_USAGE)
+            && query.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+            && !(self.format_features(query.format).1)
                 .contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT)
         {
             return None;
         }
-        let mut properties = vk::ImageFormatProperties2::default();
-        // SAFETY: the physical device is the instance's, which is Vulkan 1.3.
-        unsafe {
-            self.instance
-                .vk()
-                .get_physical_device_image_format_properties2(self.physical, info, &mut properties)
-        }
-        .ok()
-        .map(|()| properties.image_format_properties)
+        facts.query(query, counters, || {
+            // The device tests count the queries a device's own maps ask of it.
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            if counters.is_some() {
+                (self.image_format_asks).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            query.ask(self.instance.vk(), self.physical)
+        })
     }
 
     /// The device's features for `format`: its linear tiling's, then its optimal tiling's.
@@ -2333,6 +2364,8 @@ impl Drop for Shared {
             // The map's kernels hold the core: a kernel no state holds goes now, its modules and
             // pipelines freed with the core.
             core.kernels.clear(&core.counters);
+            // The kept answers of texture plans go with it.
+            core.facts.clear(&core.counters);
             // So do the render pass objects it keeps.
             core.render_passes.clear();
             // So do the templates of reset commands, whose blocks hold it.
@@ -2369,7 +2402,7 @@ impl Drop for Core {
         // The store's removal thread, the one thread no stop ends, is waited for here, so every
         // gauge, `Gauges::threads` among them, reads zero once the core is gone.
         self.caches.join_removal();
-        if let Some(region) = self.work.take_region() {
+        for region in self.work.take_regions() {
             self.counters
                 .fall_by(Gauge::StagingBytes, crate::staging::REGION_LEN);
             // SAFETY: every upload that copied through it retired, and no call reads it.

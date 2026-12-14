@@ -1,0 +1,431 @@
+{
+  "format": 1,
+  "case": "ycbcr-plane-samples-420f-gradient",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "fpv_swizzled_reads.ll",
+      "entry": "fpv_swz_sample",
+      "source_sha256": "b91fae6759b1cb6496c80a57c5628aef675497891efefe9f6cdd5a8a38a6703e"
+    },
+    {
+      "fixture": "fpv_swizzled_reads.air.ll",
+      "entry": "fpv_swz_sample",
+      "source_sha256": "18992f6252c2fcdc827256266349a4efc8b5d5428dbb37a6f22218db7a9c8a54"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:kernel",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b91fae6759b1cb6496c80a57c5628aef675497891efefe9f6cdd5a8a38a6703e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:kernel",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "18992f6252c2fcdc827256266349a4efc8b5d5428dbb37a6f22218db7a9c8a54"
+                        }
+                      }
+                    },
+                    {
+                      "name": "conversion",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "47dc540c94ceb704a23875c11273e16bb0b8a87aed84de911f2133568115f254"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ostype:YCBCR84202P",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb01ee92235ca7c348de2f6e68c59ee3ccb41560f0ebcbffcd563255823f8990"
+                        }
+                      }
+                    },
+                    {
+                      "name": "format:YCBCR84202P",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "518e535b44efdc5dfc3b7c94b639b1fdd9057dc8b73d472bc6841401a56283f1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "surface:YCBCR84202P",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "350ec4d03ade195240800c98e02a0c508e9a2a8cc4593fc9620828b7bdd5eb73"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c7af40fff57e04ab850c5f1f77e7233bfc1d5038e05b4178c5c31ebe61f0000c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "positions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a82a169b2e9aecd940e97d246718c816df61e325bf6db919b21846c8a96a0739"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:blank",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "087d80f7f182dd44f184aa86ca34488853ebcc04f0c60d5294919a466b463831"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "positions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "surface/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texture/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "output/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "dispatch/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "status/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texels/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "bytes": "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ACA8PwBgeD8AAIA/AKBqPwAgQT8AQHw/AACAPwCAbT8AQEY/AACAPwAAgD8AQHE/ACBLPwAAgD8AAIA/AAB1PwAgUD8AAIA/AACAPwDAeD8AAFU/AACAPwAAgD8AwHg/AABVPwAAgD8AAIA/AMB4PwAAVT8AAIA/AACAPwDAeD8AAFU/AACAPwAAgD8AwHg/AABVPwAAgD8AAIA/AEAWPwAAPD4AgCc+AACAPwBAFj8AADw+AIAnPgAAgD8AQBY/AAA8PgCAJz4AAIA/AEAWPwAAPD4AgCc+AACAPwBAFj8AADw+AIAnPgAAgD8AABo/AIBPPgAAQT4AAIA/AMAdPwCAYj4AgFs+AACAPwCAIT8AAHY+AAB1PgAAgD8AQCQ/AECFPgDAiT4AAIA/ACAnPwBAjz4AQJk+AACAPwDgKT8AgJk+AICoPgAAgD8AwCw/AICjPgDAtz4AAIA/AIAvPwDArT4AAMc+AACAPwBgMj8AwLc+AEDWPgAAgD8AIDU/AADCPgCA5T4AAIA/AAA4PwAAzD4AwPQ+AACAPwDAOj8AQNY+AAACPwAAgD8AoD0/AEDgPgCgCT8AAIA/AGBAPwCA6j4AQBE/AACAPwBAQz8AgPQ+AOAYPwAAgD8AAEY/AMD+PgCAID8AAIA/AOBIPwBgBD8AQCg/AACAPwCgSz8AgAk/AOAvPwAAgD8AgE4/AIAOPwCANz8AAIA/AEBRPwCgEz8AID8/AACAPwAgVD8AoBg/AMBGPwAAgD8AAFc/AMAdPwBgTj8AAIA/AMBZPwDAIj8AAFY/AACAPwCgXD8A4Cc/AKBdPwAAgD8AYF8/AOAsPwBAZT8AAIA/AEBiPwAAMj8AAG0/AACAPwAAZT8AADc/AKB0PwAAgD8A4Gc/ACA8PwBgeD8AAIA/AKBqPwAgQT8AQHw/AACAPwCAbT8AQEY/AACAPwAAgD8AQHE/ACBLPwAAgD8AAIA/AAB1PwAgUD8AAIA/AACAPwDAeD8AAFU/AACAPwAAgD8AwHg/AABVPwAAgD8AAIA/AMB4PwAAVT8AAIA/AACAPwDAeD8AAFU/AACAPwAAgD8AwHg/AABVPwAAgD8AAIA/"
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 16128
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 168,
+                        "row_pitch": 672,
+                        "rows": 24,
+                        "image_pitch": 16128,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 4.59",
+      "instrument": 286,
+      "times": {
+        "case": "ycbcr-plane-samples-420f-gradient",
+        "calls": 10,
+        "in_calls": 31097292,
+        "on_cpu": 1229959,
+        "blocked": 29883375,
+        "elsewhere": 3440834,
+        "spend": 34608625,
+        "spend_least": 33629960,
+        "spend_most": 45345749,
+        "per_call": [
+          {
+            "call": "buffer",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 8333,
+            "on_cpu": 8500,
+            "blocked": 0,
+            "wall_least": 7667,
+            "wall_most": 14167,
+            "wall_total": 45457,
+            "on_cpu_total": 45999,
+            "blocked_total": 0
+          },
+          {
+            "call": "compute_pipeline",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 101333,
+            "on_cpu": 101583,
+            "blocked": 0,
+            "wall_least": 98375,
+            "wall_most": 111625,
+            "wall_total": 101333,
+            "on_cpu_total": 101583,
+            "blocked_total": 0
+          },
+          {
+            "call": "dispatch_threads",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 129333,
+            "on_cpu": 129541,
+            "blocked": 0,
+            "wall_least": 124292,
+            "wall_most": 143625,
+            "wall_total": 129333,
+            "on_cpu_total": 129541,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 26566167,
+            "on_cpu": 668584,
+            "blocked": 25898042,
+            "wall_least": 25704375,
+            "wall_most": 37586250,
+            "wall_total": 26566167,
+            "on_cpu_total": 668584,
+            "blocked_total": 25898042
+          },
+          {
+            "call": "plane_texture",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 212083,
+            "on_cpu": 212333,
+            "blocked": 0,
+            "wall_least": 204084,
+            "wall_most": 228542,
+            "wall_total": 212083,
+            "on_cpu_total": 212333,
+            "blocked_total": 0
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 6167,
+            "on_cpu": 6375,
+            "blocked": 0,
+            "wall_least": 5208,
+            "wall_most": 7375,
+            "wall_total": 6167,
+            "on_cpu_total": 6375,
+            "blocked_total": 0
+          },
+          {
+            "call": "sampler",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 41292,
+            "on_cpu": 41541,
+            "blocked": 0,
+            "wall_least": 40416,
+            "wall_most": 46459,
+            "wall_total": 41292,
+            "on_cpu_total": 41541,
+            "blocked_total": 0
+          },
+          {
+            "call": "wait",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 3971500,
+            "on_cpu": 18750,
+            "blocked": 3952709,
+            "wall_least": 3878875,
+            "wall_most": 4048375,
+            "wall_total": 3971500,
+            "on_cpu_total": 18750,
+            "blocked_total": 3952709
+          }
+        ]
+      }
+    }
+  ]
+}

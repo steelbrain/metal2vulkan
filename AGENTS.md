@@ -67,8 +67,13 @@ order, and a lower one never overrides a higher one.
    elsewhere; and a Shared heap's image texture in its heap on an integrated or CPU device, and
    elsewhere an optimal image of its own in device memory, its heap range left unused, whose
    device memory beside the heap's block is recorded as a known gap), the attachment feedback
-   loop (a device without it renders every pass through a render pass object of one subpass, of
-   one of two forms: where each colour attachment the pass attaches below 4 takes the input
+   loop (decided by the layout feature and the dynamic-state feature,
+   `attachmentFeedbackLoopLayout` and `attachmentFeedbackLoopDynamicState`, both enabled at device
+   creation; a device with them takes the loop's enable as every render pipeline's dynamic state,
+   which each draw sets to the colour aspect where it reads an attachment through the loop and to
+   none elsewhere, with no create flag of the loop's; a device without them, one with the layout
+   alone included, renders every pass through a render pass object of one subpass, of one of two
+   forms: where each colour attachment the pass attaches below 4 takes the input
    attachment usage, the subpass takes each as the input attachment of its own index too, in the
    general layout, with a by-region dependency of the subpass on itself, and a draw reads such a
    colour at its own pixel in place; else the subpass takes no input attachment; each render
@@ -114,11 +119,15 @@ order, and a lower one never overrides a higher one.
    every device), as
    a uniform buffer of set 0 contained by its pipeline's robust buffer access 2, its range starting
    at the argument's address with no bind offset pushed, and places each setBytes copy at a
-   multiple of 64 bytes with its tail zeroed up to the next multiple of
-   robustUniformBufferAccessSizeAlignment; a dispatch that binds such an argument at an address
-   that is not a multiple of the larger of those two alignments and 16, to a buffer whose range
-   from that address passes maxUniformBufferRange, to a setBytes copy whose length rounded up to
-   that alignment passes it or 64 KiB, or to memory whose length is not a multiple of 64 bytes,
+   multiple of 64 bytes, its range its length rounded up to a multiple of the larger of
+   robustStorageBufferAccessSizeAlignment and 4 (as every view and check of a compute setBytes
+   copy bounds it), with its tail zeroed past its length up to the next multiple of
+   robustUniformBufferAccessSizeAlignment past that range; a dispatch that binds such an argument
+   at an address that is not a multiple of the larger of minUniformBufferOffsetAlignment,
+   robustUniformBufferAccessSizeAlignment and 16, to a buffer whose range from that address
+   passes maxUniformBufferRange, to a setBytes copy whose range rounded up to
+   robustUniformBufferAccessSizeAlignment passes it or 64 KiB, or to memory whose length is not a
+   multiple of 64 bytes,
    runs a variant of its kernel that reads that argument as a storage buffer, made at that
    dispatch; a kernel the consumer compiled reads every constant-space argument as a storage
    buffer, and one

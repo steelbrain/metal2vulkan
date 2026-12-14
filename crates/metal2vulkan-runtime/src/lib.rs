@@ -32,6 +32,7 @@ mod error;
 mod event;
 mod export;
 mod extension;
+mod facts;
 mod fault;
 mod fence;
 mod fill;
