@@ -213,6 +213,7 @@ labels! {
     CommandQueues300 = "command_queues_300",
     CommandRelease = "command_release",
     CommandRoomInARound = "command_room_in_a_round",
+    CommandReadyJoin = "command_ready_join",
     CommandSendNow = "command_send_now",
     CommandSignalParts = "command_signal_parts",
     CommandStageHistograms = "command_stage_histograms",

@@ -2688,6 +2688,52 @@ pub(crate) mod on_device {
         });
     }
 
+    /// Command buffers of one queue committed and ready when the submit thread stages the first go
+    /// with it, in one submission, as far as its group takes them: with the thread paused
+    /// ([`Work::pause`](crate::submit::Work::pause)), five short command buffers (their queue's
+    /// expected run [`BODY_RUN`]) are committed on a queue with nothing in flight. Resumed, the
+    /// thread stages the first and, before it goes for room, each next one behind it, so the
+    /// first four, as many as a group takes while none of its queue's command buffers retires
+    /// ([`UNSEEN_JOINS`]), go in one submission and the fifth in a second, each command buffer
+    /// at the progress value the thread gave it ([`Work::assigned`](crate::submit::Work::assigned)).
+    #[test]
+    fn every_device_sends_command_buffers_committed_and_ready_in_one_submission() {
+        each_device(Label::CommandReadyJoin, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let queue = queue(&device);
+            let probe = queue.command_buffer().expect("a command buffer");
+            probe.queue().set_run_for_test(BODY_RUN);
+            drop(probe);
+            let (core, counters) = (device.core(), device.counters());
+            let (before, given) = (counters.metrics().submissions, core.work.assigned().len());
+            core.work.pause();
+            let work: Vec<CommandBuffer> = (1..=5)
+                .map(|word| queue_fill(&queue, &buffer, word))
+                .collect();
+            core.work.resume();
+            for command_buffer in &work {
+                finished(name, command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+            }
+            let mut sizes: Vec<(u64, usize)> = Vec::new();
+            for (_, value) in core.work.assigned().split_off(given) {
+                match sizes.last_mut() {
+                    Some((last, count)) if *last == value => *count += 1,
+                    _ => sizes.push((value, 1)),
+                }
+            }
+            let sizes: Vec<usize> = sizes.into_iter().map(|(_, count)| count).collect();
+            assert_eq!(
+                (sizes, counters.metrics().submissions - before),
+                (vec![UNSEEN_JOINS, 5 - UNSEEN_JOINS], 2),
+                "{name}: the command buffers of each submission, in order, and the submissions"
+            );
+            assert_eq!(word(&buffer), 5, "{name}: the last fill");
+            drop((work, buffer, arena, queue, device));
+        });
+    }
+
     /// So does one whose signal is in a later segment: each of A1 to A5 waits after its work for
     /// a value another event already holds, which ends its first segment (`encodeWaitForEvent`
     /// splits a segment with commands), then signals; A3 to A5 wait for room whole.
