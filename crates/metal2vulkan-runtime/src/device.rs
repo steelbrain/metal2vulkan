@@ -432,7 +432,7 @@ pub(crate) struct Core {
     /// in raw ticks ([`Stamped`](crate::times::Stamped)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) stamped: Mutex<Vec<crate::times::Stamped>>,
-    /// For the device tests: where set, the next making of the staging region takes the barrier
+    /// For the device tests: where set, the next making of a staging region takes the barrier
     /// and meets the test at it twice before it allocates, once parked and once released; a
     /// later making finds none and meets nothing.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -698,8 +698,9 @@ impl Device {
     /// returns, is the runtime's fixed-size internals: the zero source (64 KiB) and the parameter
     /// ring's first block (2 MiB). A call that needs one before it is made waits for that make,
     /// counted in [`Metrics::maker_waits`](crate::Metrics::maker_waits); where the make failed,
-    /// the call makes it on its own thread. The staging region (16 MiB) is made by the first copy
-    /// between a texture and the CPU, on its thread. After that the thread makes a class's next
+    /// the call makes it on its own thread. The first staging region (16 MiB) is made by the first
+    /// copy between a texture and the CPU, on its thread, and a further one (16 MiB, at most three)
+    /// by a copy that finds no room in those made. After that the thread makes a class's next
     /// allocation while the class holds no wholly free unit (16 MiB that no block holds) and the
     /// device is in use.
     ///
@@ -2401,7 +2402,7 @@ impl Drop for Core {
         // The store's removal thread, the one thread no stop ends, is waited for here, so every
         // gauge, `Gauges::threads` among them, reads zero once the core is gone.
         self.caches.join_removal();
-        if let Some(region) = self.work.take_region() {
+        for region in self.work.take_regions() {
             self.counters
                 .fall_by(Gauge::StagingBytes, crate::staging::REGION_LEN);
             // SAFETY: every upload that copied through it retired, and no call reads it.

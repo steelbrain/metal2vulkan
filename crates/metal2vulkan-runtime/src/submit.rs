@@ -60,8 +60,8 @@
 //! later call. A new texture's move to its home layout holds nothing until the
 //! submission that takes the upload of its commit, which records the moves of every upload it
 //! takes in one barrier where the textures still live. Copies stage their bytes in the device's
-//! staging region ([`crate::staging`]), which the work lock guards with the uploads; they go
-//! without a wait once their copies' spans take half the region.
+//! staging regions ([`crate::staging`]), which the work lock guards with the uploads; they go
+//! without a wait once their copies' spans take half a region.
 //!
 //! A command buffer's commit takes the ranges named and not yet taken of the Managed buffers its
 //! encoders name ([`crate::capture`]): its copy-in, GPU copies from the consumers' blocks into the
@@ -82,11 +82,11 @@ use crate::event::EventInner;
 use crate::fault;
 use crate::fill;
 use crate::handed::{self, Hand, Handed, Owed};
-use crate::memory::{Block, BlockId};
+use crate::memory::{Block, BlockId, Due, Pass, Wake, QUIET_NANOS};
 use crate::over::{self, Leans, PrivateOvers};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
-use crate::staging::{At, Oldest, Region, Stage, BAND_LEN, REGION_LEN};
+use crate::staging::{At, Oldest, Region, Stage, BAND_LEN, REGIONS, REGION_LEN};
 use crate::texture::{Homing, Image, OverCopy, Restoring, TextureInner, TextureObject, Zeroing};
 use crate::times;
 use ash::vk;
@@ -201,10 +201,10 @@ pub(crate) mod waits {
 pub(crate) struct Work {
     state: Mutex<WorkState>,
     changed: Condvar,
-    /// A span of the staging region another call held was released, or the device closed or was
+    /// A span of a staging region another call held was released, or the device closed or was
     /// lost: a staging call asleep for it looks again ([`Work::stage`]). Signalled only while one
-    /// sleeps ([`WorkState::span_sleepers`]), and at the end of each make of the staging region,
-    /// for the calls waiting for it ([`Work::make_staging_region`]).
+    /// sleeps ([`WorkState::span_sleepers`]), and at the end of each make of a staging region,
+    /// for the calls waiting for it ([`Work::make_region`]).
     spans: Condvar,
     /// The progress value whose completion can leave room for what a queue holds, a group or a
     /// command buffer held for room: the first of that queue's submissions not seen complete
@@ -277,11 +277,12 @@ pub(crate) struct WorkState {
     /// they then end a batch of their own ahead of the group's, which signals a progress value of
     /// its own ([`close`](WorkState::close)).
     awaited: bool,
-    /// The staging region, from the first copy on until the device is quiet
-    /// ([`Work::idle_region`]).
-    region: Option<Region>,
-    /// A call is making the staging region ([`Work::make_staging_region`]), with the lock
-    /// dropped: no other call makes one meanwhile.
+    /// The staging regions, by slot: the first in slot 0, from the first copy on until the device
+    /// is quiet, and the further ones a copy that found no room made, until the idle rule gives
+    /// them back ([`Work::idle_region`]).
+    regions: [Option<Region>; REGIONS],
+    /// A call is making a staging region ([`Work::make_region`]), with the lock dropped: no other
+    /// call makes one meanwhile.
     region_making: bool,
     /// The Managed buffers' ranges named since the last commit.
     changes: Changes,
@@ -316,8 +317,8 @@ pub(crate) struct WorkState {
     /// For the device tests: the submit thread waits, paused.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     parked: bool,
-    /// For the device tests: the calls waiting for another call's make of the staging region to
-    /// end ([`Work::make_staging_region`]).
+    /// For the device tests: the calls waiting for another call's make of a staging region to
+    /// end ([`Work::make_region`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     region_waiters: usize,
 }
@@ -372,8 +373,9 @@ pub(crate) struct Upload {
     met: usize,
     /// The calls recorded, and one for the home layouts recorded as it is submitted.
     entries: usize,
-    /// The staging region's spans its copies use, and their bytes.
-    spans: Vec<u64>,
+    /// The staging regions' spans its copies use, each its region's slot and its number, and
+    /// their bytes.
+    spans: Vec<(usize, u64)>,
     span_bytes: u64,
     /// Where the consumer waits for the makings this upload owes ([`Work::create`]): set to the
     /// progress value of the submission that takes it, 0 until then.
@@ -876,7 +878,7 @@ impl Work {
                 sealed: VecDeque::new(),
                 flush: 0,
                 awaited: false,
-                region: None,
+                regions: [const { None }; REGIONS],
                 region_making: false,
                 changes: Changes::default(),
                 dirty: false,
@@ -1112,12 +1114,12 @@ impl Work {
     /// commands that go ahead of every later commit, on every queue, in the first submission
     /// whose command buffers' last was committed after the call. The upload keeps each of `held`
     /// until it retires, and `stage`, the staging of a copy [`stage`](Self::stage) gave, its span
-    /// of the region until the submission completes. A texture of `held` not yet in its home
+    /// of a region until the submission completes. A texture of `held` not yet in its home
     /// layout is moved there first.
     ///
     /// Where the uploads not yet submitted are full ([`UPLOAD_ENTRIES`], [`UPLOAD_BYTES`]),
     /// they are submitted and the call waits for them to complete first, without the lock. Where
-    /// their spans of the staging region reach half the region, they are submitted, and the call
+    /// their spans of the staging regions reach half a region, they are submitted, and the call
     /// does not wait. Where the call fails, `stage`'s span is given up.
     ///
     /// Err: [`Error::Quiesced`]; [`Error::Vulkan`] where a command pool or buffer cannot be made,
@@ -1134,7 +1136,7 @@ impl Work {
         });
         if recorded.is_err() {
             if let Some(stage) = stage {
-                self.give_up(stage.number);
+                self.give_up(stage);
             }
         }
         recorded
@@ -1279,9 +1281,9 @@ impl Work {
         }
         let mut half = false;
         if let Some(stage) = stage {
-            upload.spans.push(stage.number);
+            upload.spans.push((stage.region, stage.number));
             upload.span_bytes += stage.len;
-            if let Some(region) = &mut state.region {
+            if let Some(region) = state.region(stage.region) {
                 region.ring.set(stage.number, At::Recorded);
             }
             self.release_spans(&state);
@@ -1296,20 +1298,22 @@ impl Work {
         Ok(())
     }
 
-    /// Staging for a copy, or a band of one, of `len` bytes, at most [`BAND_LEN`]: a span of the
-    /// device's staging region, which the first copy that needs it makes
-    /// ([`make_staging_region`](Self::make_staging_region)), the first after the device was quiet
-    /// too ([`idle_region`](Self::idle_region)). The call is one of the device's events
-    /// ([`Pool::event`](crate::memory::Pool::event)). Where the region has
-    /// no room, the call waits, without the lock, for what frees its oldest span: the submission
-    /// that carries it, after submitting the uploads not yet submitted where it is in one. Where
-    /// another call holds that span, still writing its bytes or reading them, the call sleeps on
-    /// [`spans`](Work::spans) until that call releases it ([`release_spans`](Self::release_spans)),
+    /// Staging for a copy, or a band of one, of `len` bytes, at most [`BAND_LEN`]: a span of one
+    /// of the device's staging regions, the first in slot order with room. The first copy makes
+    /// the first region ([`make_region`](Self::make_region)), and the first after the device was
+    /// quiet too ([`idle_region`](Self::idle_region)); a call that finds no room in the regions
+    /// made makes a further one, while fewer than [`REGIONS`] are made, and takes its span there.
+    /// The call is one of the device's events ([`Pool::event`](crate::memory::Pool::event)). Where
+    /// every region is made and none has room, the call waits, without the lock, for what frees a
+    /// region's oldest span: the earliest submission that carries one, or, where none is
+    /// submitted, the uploads not yet submitted, submitted then. Where other calls hold every
+    /// region's oldest span, still writing its bytes or reading them, the call sleeps on
+    /// [`spans`](Work::spans) until a call releases one ([`release_spans`](Self::release_spans)),
     /// counted in [`Metrics::staging_sleeps`](crate::Metrics::staging_sleeps). `read` keeps the
     /// span until [`unread`](Self::unread), for a copy the host reads once it completed. The
     /// caller passes the stage to [`upload`](Self::upload).
     ///
-    /// Err: [`Error::Quiesced`]; what making the region can return; [`Error::Vulkan`] with
+    /// Err: [`Error::Quiesced`]; what making a region can return; [`Error::Vulkan`] with
     /// `VK_ERROR_DEVICE_LOST` where the device is lost while the call waits.
     pub(crate) fn stage(&self, core: &Core, len: u64, read: bool) -> Result<Stage, Error> {
         debug_assert!(len <= BAND_LEN, "a band of {len} bytes");
@@ -1317,14 +1321,6 @@ impl Work {
         // is taken.
         core.pool.event(crate::host_time());
         let mut state = self.lock();
-        if state.closed {
-            return Err(Error::Quiesced);
-        }
-        if state.region.is_none() {
-            drop(state);
-            self.make_staging_region(core)?;
-            state = self.lock();
-        }
         // The progress value known complete: what the completion thread has seen, or what this
         // call waited for.
         let mut completed = core.done.completed();
@@ -1332,35 +1328,51 @@ impl Work {
             if state.closed {
                 return Err(Error::Quiesced);
             }
-            // Made above; taken at teardown, and where the device was quiet while this call
-            // waited with the lock dropped, which no live span of the region lets happen: this
-            // call holds none.
-            let Some(region) = &mut state.region else {
-                drop(state);
-                self.make_staging_region(core)?;
-                state = self.lock();
-                continue;
-            };
-            region.ring.reclaim(completed.max(core.done.completed()));
-            if let Some((number, offset)) = region.ring.take(len, read) {
-                return Ok(Stage {
-                    number,
-                    len,
-                    buffer: region.buffer,
-                    offset,
-                    host: region.host(offset),
-                    memory: region.memory,
-                    size: region.size,
-                });
+            let known = completed.max(core.done.completed());
+            for (slot, region) in state.regions.iter_mut().enumerate() {
+                let Some(region) = region else {
+                    continue;
+                };
+                region.ring.reclaim(known);
+                if let Some((number, offset)) = region.ring.take(len, read) {
+                    region.empty_since = None;
+                    return Ok(Stage {
+                        region: slot,
+                        number,
+                        len,
+                        buffer: region.buffer,
+                        offset,
+                        host: region.host(offset),
+                        memory: region.memory,
+                        size: region.size,
+                    });
+                }
             }
-            let Some(oldest) = region.ring.oldest() else {
-                unreachable!("a ring with no live span takes any span of at most its length");
-            };
-            let value = match oldest {
-                Oldest::Submitted(value) => value,
-                Oldest::Pending => state.flush_awaited(),
-                // Another call finishes writing or reading its span: its release wakes this one.
-                Oldest::Busy => {
+            // No room: a region more, in the first free slot.
+            if state.regions.iter().any(Option::is_none) {
+                state = self.make_region(core, state)?;
+                continue;
+            }
+            // What frees a span soonest: the earliest submission that carries a region's oldest,
+            // else the uploads not yet submitted that carry one. A region with no span live has
+            // room for any span of at most its length, so each has an oldest span here.
+            let (mut submitted, mut pending) = (None, false);
+            let oldest = (state.regions.iter().flatten()).filter_map(|region| region.ring.oldest());
+            for oldest in oldest {
+                match oldest {
+                    Oldest::Submitted(value) => {
+                        submitted = Some(submitted.map_or(value, |first: u64| first.min(value)));
+                    }
+                    Oldest::Pending => pending = true,
+                    Oldest::Busy => {}
+                }
+            }
+            let value = match (submitted, pending) {
+                (Some(value), _) => value,
+                (None, true) => state.flush_awaited(),
+                // Other calls finish writing or reading every region's oldest span: a release
+                // wakes this one.
+                (None, false) => {
                     if state.lost() {
                         return Err(Error::Vulkan {
                             call: "vkWaitSemaphores",
@@ -1383,21 +1395,21 @@ impl Work {
         }
     }
 
-    /// The host no longer reads span `number` of the staging region.
-    pub(crate) fn unread(&self, number: u64) {
+    /// The host no longer reads `stage`'s span.
+    pub(crate) fn unread(&self, stage: &Stage) {
         let mut state = self.lock();
-        if let Some(region) = &mut state.region {
-            region.ring.unread(number);
+        if let Some(region) = state.region(stage.region) {
+            region.ring.unread(stage.number);
         }
         self.release_spans(&state);
     }
 
-    /// Gives up span `number` of the staging region, with no copy recorded.
-    fn give_up(&self, number: u64) {
+    /// Gives up `stage`'s span, with no copy recorded.
+    fn give_up(&self, stage: &Stage) {
         let mut state = self.lock();
-        if let Some(region) = &mut state.region {
-            region.ring.set(number, At::Done);
-            region.ring.unread(number);
+        if let Some(region) = state.region(stage.region) {
+            region.ring.set(stage.number, At::Done);
+            region.ring.unread(stage.number);
         }
         self.release_spans(&state);
     }
@@ -1414,17 +1426,23 @@ impl Work {
         }
     }
 
-    /// Makes the staging region where none is made: on the thread of the copy that needs it,
+    /// Makes a staging region in the first free slot, on the thread of the copy that needs it,
     /// counted in
-    /// [`Metrics::staging_region_allocations`](crate::Metrics::staging_region_allocations). One
-    /// make runs at a time ([`WorkState::region_making`]): a call that finds another's in flight
-    /// waits, without the lock, for it to end, and makes the region itself only where that make
-    /// failed. So two first copies make one region, and no call allocates one it then frees.
+    /// [`Metrics::staging_region_allocations`](crate::Metrics::staging_region_allocations): the
+    /// first region where none is made, else a further one, whose making wakes the block-maker
+    /// thread to weigh it ([`idle_region`](Self::idle_region)). One make runs at a time
+    /// ([`WorkState::region_making`]): a call that finds another's in flight waits, without the
+    /// lock, for it to end, and makes none, so its caller looks again at the regions made, and
+    /// makes one only where they have no room. So two first copies make one region, and no call
+    /// allocates one it then frees. Takes the work lock `state`, and gives it back.
     ///
     /// Err: what [`Region::new`] returns.
-    pub(crate) fn make_staging_region(&self, core: &Core) -> Result<(), Error> {
-        let mut state = self.lock();
-        while state.region_making && state.region.is_none() && !state.closed {
+    pub(crate) fn make_region<'a>(
+        &'a self,
+        core: &Core,
+        mut state: MutexGuard<'a, WorkState>,
+    ) -> Result<MutexGuard<'a, WorkState>, Error> {
+        if state.region_making {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             {
                 state.region_waiters += 1;
@@ -1434,9 +1452,7 @@ impl Work {
             {
                 state.region_waiters -= 1;
             }
-        }
-        if state.region.is_some() || state.closed {
-            return Ok(());
+            return Ok(state);
         }
         state.region_making = true;
         drop(state);
@@ -1444,52 +1460,106 @@ impl Work {
         let mut state = self.lock();
         state.region_making = false;
         // The calls waiting for this make look again: at the region, or, where it failed, to
-        // make it themselves.
+        // make one themselves.
         self.spans.notify_all();
         let made = made?;
-        if state.closed {
-            drop(state);
-            // SAFETY: the device closed while it was made; nothing used it.
-            unsafe { made.free(core) };
-        } else {
-            state.region = Some(made);
-            core.counters.rise_by(Gauge::StagingBytes, REGION_LEN);
+        // Only a make fills a slot, one at a time, and the caller found one free.
+        match (state.closed, state.regions.iter().position(Option::is_none)) {
+            (false, Some(slot)) => {
+                state.regions[slot] = Some(made);
+                core.counters.rise_by(Gauge::StagingBytes, REGION_LEN);
+                if slot > 0 {
+                    drop(state);
+                    // The block-maker thread weighs the further region from now on.
+                    core.pool.nudge();
+                    state = self.lock();
+                }
+            }
+            _ => {
+                drop(state);
+                // SAFETY: the device closed while it was made; nothing used it.
+                unsafe { made.free(core) };
+                state = self.lock();
+            }
         }
-        Ok(())
+        Ok(state)
     }
 
-    /// For the device tests: the calls waiting now for another call's make of the staging region
+    /// For the device tests: the calls waiting now for another call's make of a staging region
     /// to end.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn region_waiters(&self) -> usize {
         self.lock().region_waiters
     }
 
-    /// On the idle rule's pass once the device is quiet (`crate::memory::QUIET_NANOS`): the
-    /// staging region, taken out for the pass to free, where no span of it is live, every
-    /// submission that carried one complete and no host reading one, and no make of it runs.
-    /// `None` otherwise: a copy uses it, and the next quiet pass looks again. The next copy makes
-    /// it again ([`make_staging_region`](Self::make_staging_region)).
-    pub(crate) fn idle_region(&self, core: &Core) -> Option<Region> {
+    /// On the idle rule's pass `pass`: a staging region with no span live, while no make of one
+    /// runs, taken out of the work's hands for the pass to free. Once the device is quiet
+    /// (`crate::memory::QUIET_NANOS`), any such region, the first among them; for a call short of
+    /// memory, a further one; else a further one with no span live for the quiet time by the idle
+    /// rule's clock, since a pass first found it so (`Region::empty_since`), whether or not the
+    /// first region is in use. Else `Err`, the wake at which an empty further region is due where
+    /// nothing changes, or `None`. A further region with a span live sets `held`, so a retirement
+    /// round wakes the thread to look again (the caller stored `Pool::awaiting` first). The next
+    /// copy that finds no room makes a region again ([`make_region`](Self::make_region)).
+    pub(crate) fn idle_region(
+        &self,
+        core: &Core,
+        pass: Pass,
+        held: &mut bool,
+    ) -> Option<Result<Region, Wake>> {
         let mut state = self.lock();
         if state.region_making || state.closed {
             return None;
         }
-        let region = state.region.as_mut()?;
-        region.ring.reclaim(core.done.completed());
-        if region.ring.oldest().is_some() {
-            return None;
+        let completed = core.done.completed();
+        let mut wake = None;
+        let mut gone = None;
+        // The regions made last go first; the first only once the device is quiet.
+        for (slot, region) in state.regions.iter_mut().enumerate().rev() {
+            let Some(region) = region else {
+                continue;
+            };
+            if slot == 0 && pass != Pass::Quiet {
+                continue;
+            }
+            region.ring.reclaim(completed);
+            if region.ring.oldest().is_some() {
+                region.empty_since = None;
+                *held |= slot > 0;
+                continue;
+            }
+            let due = match pass {
+                Pass::At(now) => {
+                    let due =
+                        (region.empty_since.get_or_insert(now.at)).saturating_add(QUIET_NANOS);
+                    match now.at < due {
+                        true => Due::At(due),
+                        false => Due::Now,
+                    }
+                }
+                Pass::Short | Pass::Quiet => Due::Now,
+            };
+            match due {
+                Due::Now => {
+                    gone = Some(slot);
+                    break;
+                }
+                due => wake = Some(Wake::of(due).min(wake.unwrap_or_default())),
+            }
         }
-        let region = state.region.take();
+        let Some(slot) = gone else {
+            return wake.map(Err);
+        };
+        let region = state.regions[slot].take()?;
         drop(state);
         core.counters.fall_by(Gauge::StagingBytes, REGION_LEN);
-        region
+        Some(Ok(region))
     }
 
-    /// At teardown: the staging region, for the core to free.
-    pub(crate) fn take_region(&mut self) -> Option<Region> {
+    /// At teardown: the staging regions, for the core to free.
+    pub(crate) fn take_regions(&mut self) -> Vec<Region> {
         let state = self.state.get_mut().unwrap_or_else(PoisonError::into_inner);
-        state.region.take()
+        state.regions.iter_mut().filter_map(Option::take).collect()
     }
 
     /// A new texture's `image`, or a drawable's acquired again: the upload of the next commit
@@ -1593,12 +1663,14 @@ impl Work {
         self.lock().changes.entries()
     }
 
-    /// For the device tests: the staging region's live spans, oldest first; none before the
-    /// region is made.
+    /// For the device tests: the staging regions' live spans, region by region in slot order,
+    /// each region's oldest first; none before a region is made.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn staging_spans(&self) -> Vec<(u64, u64, crate::staging::At)> {
         let state = self.lock();
-        (state.region.as_ref()).map_or_else(Vec::new, |region| region.ring.live())
+        (state.regions.iter().flatten())
+            .flat_map(|region| region.ring.live())
+            .collect()
     }
 
     /// For the device tests: `queue`'s submissions not seen complete when the submit thread last
@@ -1939,6 +2011,11 @@ impl WorkState {
         Ok(self.upload.insert(upload))
     }
 
+    /// The staging region in slot `slot`, where one is made.
+    fn region(&mut self, slot: usize) -> Option<&mut Region> {
+        self.regions.get_mut(slot).and_then(Option::as_mut)
+    }
+
     /// The uploads not yet submitted, oldest first.
     fn unsent(&self) -> impl Iterator<Item = &Upload> {
         self.sealed.iter().chain(&self.upload)
@@ -1963,7 +2040,7 @@ impl WorkState {
 
     /// Takes the uploads the submission of progress `value` carries, oldest first: each whose
     /// calls came before the commit numbered `through`, the last of its command buffers' (0 for
-    /// none), and those a flush sends ([`flush`](Self::flush)). Their spans of the staging region
+    /// none), and those a flush sends ([`flush`](Self::flush)). Their spans of the staging regions
     /// are free once `value` completes. The moves to their home layouts of the textures they keep
     /// that still live are recorded in the last, in one barrier, which holds each texture from
     /// then. `released` starts again once no upload is left unsent.
@@ -1997,8 +2074,8 @@ impl WorkState {
             if let Some(ready) = &upload.ready {
                 ready.store(value, Ordering::Relaxed);
             }
-            if let Some(region) = &mut self.region {
-                for &number in &upload.spans {
+            for &(slot, number) in &upload.spans {
+                if let Some(region) = self.region(slot) {
                     region.ring.set(number, At::Submitted(value));
                 }
             }
@@ -2026,11 +2103,9 @@ impl WorkState {
         dropped.extend(self.upload.take());
         self.flush = 0;
         self.awaited = false;
-        if let Some(region) = &mut self.region {
-            for upload in &dropped {
-                for &number in &upload.spans {
-                    region.ring.set(number, At::Done);
-                }
+        for &(slot, number) in dropped.iter().flat_map(|upload| &upload.spans) {
+            if let Some(region) = self.region(slot) {
+                region.ring.set(number, At::Done);
             }
         }
         dropped

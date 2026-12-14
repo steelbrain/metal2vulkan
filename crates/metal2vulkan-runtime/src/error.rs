@@ -2820,7 +2820,7 @@ pub enum Limit {
     },
     /// A `VkDeviceMemory` allocation past the device's `maxMemoryAllocationCount` live ones,
     /// refused before the driver is called: each block, each imported block, each texture's own
-    /// memory, the staging region of [`Texture::replace_region`](crate::Texture::replace_region)
+    /// memory, the staging regions of [`Texture::replace_region`](crate::Texture::replace_region)
     /// and [`Texture::get_bytes`](crate::Texture::get_bytes), the parameter ring's blocks and the
     /// zero source count one while they live ([`Gauges::blocks`](crate::Gauges::blocks)). Vulkan
     /// leaves an allocation past the count undefined, so the runtime counts its own. An idle

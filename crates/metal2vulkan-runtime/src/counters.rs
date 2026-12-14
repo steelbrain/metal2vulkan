@@ -3147,7 +3147,7 @@ pub struct Metrics {
     /// [`external_releases`](Self::external_releases)). An upload
     /// adds one where it moves new textures' images to their home layouts, one more after the
     /// zeroing of those it zeroes ([`texture_clear_barriers`](Self::texture_clear_barriers)), two
-    /// around each copy between a texture's image and the staging region or a named buffer
+    /// around each copy between a texture's image and a staging region or a named buffer
     /// (`replaceRegion` and `getBytes`), and one before a zero fill of bytes an earlier fill of the
     /// upload wrote (a new buffer's zeroed bytes, or a range
     /// [`Device::zero_block_range`](crate::Device::zero_block_range) zeroes). Each counts in one
@@ -3396,7 +3396,7 @@ pub struct Metrics {
     /// frame allocated.
     pub block_bytes_made: u64,
     /// `vkAllocateMemory` calls made on the consumer's threads, inside its calls: takes that no
-    /// free range fits, textures' allocations of their own and the staging region; and the
+    /// free range fits, textures' allocations of their own and the staging regions; and the
     /// runtime's other fixed-size internals (the zero source and the parameter ring's blocks)
     /// only where the block-maker thread's make of one failed. A driver may hold the device's
     /// other calls for an allocation's whole length.
@@ -3430,11 +3430,13 @@ pub struct Metrics {
     /// failed, or it had stopped); and those of the blocks of their own that `set_bytes` data
     /// longer than a ring chunk (64 KiB) takes, one each.
     pub ring_block_allocations: SiteAllocations,
-    /// Those of the staging region: made by the device's first `replace_region` or `get_bytes`
-    /// copy, and by the first copy after each time the device was quiet (nothing in flight and
-    /// no take, copy or commit for a second), which gives the region back. A copy of any length
-    /// goes through the region, past 4 MiB in bands of 4 MiB at most, so no other copy
-    /// allocates.
+    /// Those of the staging regions, 16 MiB each: the first made by the device's first
+    /// `replace_region` or `get_bytes` copy, and by the first copy after each time the device was
+    /// quiet (nothing in flight and no take, copy or commit for a second), which gives the regions
+    /// back; a further one by a copy that found no room in those made, while fewer than four are,
+    /// given back once no copy has used it for a second, whether or not the device is in use. A
+    /// copy of any length goes through them, past 4 MiB in bands of 4 MiB at most, so no other
+    /// copy allocates.
     pub staging_region_allocations: SiteAllocations,
     /// Those of the zero source, the buffer of zeros that Private fills and new block-compressed
     /// textures copy from, which the block-maker thread makes as its first work: made by the
@@ -3702,11 +3704,12 @@ pub struct Metrics {
     /// buffer does not hold it.
     pub buffer_sets_held: u64,
     /// Calls that waited for an upload to complete before they recorded: the upload at its
-    /// bound of calls or bytes, or the staging region with no room for a copy.
+    /// bound of calls or bytes, or the staging regions, all four made, with no room for a copy.
     pub upload_waits: u64,
-    /// Sleeps of `replace_region` and `get_bytes` calls whose copy found the staging region with
-    /// no room while its oldest span was another call's, still writing its bytes or holding them
-    /// for a `get_bytes` to read: each a sleep, with no spin, until that call released the span.
+    /// Sleeps of `replace_region` and `get_bytes` calls whose copy found the staging regions, all
+    /// four made, with no room while each one's oldest span was another call's, still writing its
+    /// bytes or holding them for a `get_bytes` to read: each a sleep, with no spin, until a call
+    /// released such a span.
     pub staging_sleeps: u64,
     /// `synchronizeResource:` calls: each a copy into the host's bytes of a Managed buffer with a
     /// device copy or of a texture over one, and nothing for any other resource; none a
@@ -4002,7 +4005,7 @@ pub struct Metrics {
     pub over_copies_unkept_kind_image_memory: u64,
     /// Idle allocations freed: by the block-maker thread one at a time, each once it had been
     /// idle, holding no live block, for 250 ms and for 1,024 of the device's events (its takes of
-    /// blocks, its copies' spans of the staging region and its command buffers committed), or
+    /// blocks, its copies' spans of the staging regions and its command buffers committed), or
     /// once the device was quiet, nothing in flight and no event for a second, each class's
     /// reserve included; and, whatever their age, by an allocation whose first call failed for
     /// want of memory, in its own pass ([`allocation_retries`](Self::allocation_retries)). By
@@ -4867,8 +4870,10 @@ pub struct Gauges {
     /// As [`shared_long_reused_bytes`](Self::shared_long_reused_bytes), of Private allocations.
     pub private_long_reused_bytes: u64,
     /// Bytes of staging for copies between textures and the CPU (`replace_region`, `get_bytes`):
-    /// the staging region, from the first copy until the device is quiet; a copy longer than a
-    /// band of it goes through it in bands, and adds none.
+    /// the staging regions, 16 MiB each, at most four: the first from the first copy until the
+    /// device is quiet, and a further one from the copy that found no room and made it until no
+    /// copy has used it for a second. A copy longer than a band goes through them in bands, and
+    /// adds none.
     pub staging_bytes: u64,
     /// The translator's specialized entries and module decodes the device keeps for its pipeline
     /// creations: at most 32 entries and 4 decodes, the least recently used going past them.
@@ -5078,7 +5083,7 @@ pub struct Gauges {
     /// The memory pool's frees in flight, on the block-maker thread or the thread of an allocation
     /// short of memory: each from where what it frees left the pool's hands (an idle allocation
     /// taken out of the pool, a parameter ring block out of the ring, an idle preprocess region,
-    /// the staging region, or memory given back, from the look at whether the work it waits for
+    /// a staging region, or memory given back, from the look at whether the work it waits for
     /// is done, which ends the count where it is not) to its `vkFreeMemory`'s return, the
     /// consumer's [`BlockMappings::unmap`](crate::BlockMappings::unmap) of an allocation included.
     /// An idle allocation leaves the idle bytes as its free begins and [`blocks`](Self::blocks) as

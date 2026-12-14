@@ -1,25 +1,29 @@
 //! Staging: the bytes a copy between a texture and the CPU passes through.
 //!
-//! The device has one staging region of [`REGION_LEN`] bytes, an allocation of the Shared type
-//! that the first copy makes on its own thread
-//! ([`Work::make_staging_region`](crate::submit::Work::make_staging_region)); a copy that comes
-//! while that make runs waits for it, so one region is made. The region is kept while the device
-//! is in use, so no later copy allocates memory, and given back once the device is quiet
-//! (`crate::memory::QUIET_NANOS`) where no span of it is live
-//! ([`Work::idle_region`](crate::submit::Work::idle_region)); the next copy makes it again. It is
-//! a ring: each copy takes a span, which the host writes before the copy is recorded
-//! (`replace_region`) or reads once the copy has completed (`get_bytes`), every row packed, so
-//! nothing reads a byte of a span that its own copy's writer did not write, and the region's bytes
-//! are never zeroed. A span is free again once the submission that carries its copy has completed
-//! and no host reads it. The next span goes after the last one taken, or back at the start where
-//! the end has no room and the start is free; with no span live the ring starts again at 0. Where
-//! no room is free, the caller waits for the oldest span's submission
-//! ([`Work::stage`](crate::submit::Work::stage)); the uploads not yet submitted go without a wait
-//! once their spans take half the region, so the GPU copies while the host writes the rest. A copy
-//! longer than [`BAND_LEN`] goes in bands of whole rows ([`bands`]), each a span of its own taken
-//! once the band before it is recorded: a write's bands go as the half rule sends them, so the GPU
-//! copies one band while the host writes the next, and a read's band is copied, waited for and
-//! read out before the next is taken. So no copy, of any length, allocates memory past the region.
+//! The device stages copies in regions of [`REGION_LEN`] bytes, each an allocation of the Shared
+//! type of its own, at most [`REGIONS`] of them, 64 MiB in all. The first copy makes the first
+//! region on its own thread ([`Work::make_region`](crate::submit::Work::make_region)); a copy that
+//! comes while a make runs waits for it, so one region is made at a time. The first region is kept
+//! while the device is in use, so a copy that fits it allocates no memory, and given back once the
+//! device is quiet (`crate::memory::QUIET_NANOS`) where no span of it is live. A copy that finds no
+//! room in the regions made takes a further region, on its own thread, while fewer than
+//! [`REGIONS`] are made, so no copy waits for the GPU before 64 MiB of staging are live; past
+//! them it waits for the oldest span's submission ([`Work::stage`](crate::submit::Work::stage)).
+//! A further region is given back once no span of it has been live for the quiet time, whether
+//! or not the first region is in use, where the device is short of memory, and once the device
+//! is quiet ([`Work::idle_region`](crate::submit::Work::idle_region)); the next copy that finds no
+//! room makes one again. Each region is a ring: each copy takes a span, which the host writes
+//! before the copy is recorded (`replace_region`) or reads once the copy has completed
+//! (`get_bytes`), every row packed, so nothing reads a byte of a span that its own copy's writer
+//! did not write, and a region's bytes are never zeroed. A span is free again once the submission
+//! that carries its copy has completed and no host reads it. The next span goes after the last
+//! one taken, or back at the start where the end has no room and the start is free; with no span
+//! live the ring starts again at 0. The uploads not yet submitted go without a wait once their
+//! spans take half a region, so the GPU copies while the host writes the rest. A copy longer than
+//! [`BAND_LEN`] goes in bands of whole rows ([`bands`]), each a span of its own taken once the band
+//! before it is recorded: a write's bands go as the half rule sends them, so the GPU copies one
+//! band while the host writes the next, and a read's band is copied, waited for and read out
+//! before the next is taken. So no copy, of any length, allocates memory past the regions.
 
 use crate::coherence::Range;
 use crate::counters::{Gauge, Site};
@@ -34,11 +38,15 @@ use std::ptr::NonNull;
 /// stencil copy needs, and of every device's optimal copy offset alignment.
 pub(crate) const SPAN_ALIGN: u64 = 256;
 
-/// The staging region's bytes.
+/// A staging region's bytes.
 pub(crate) const REGION_LEN: u64 = 16 << 20;
 
-/// The longest band of a copy ([`bands`]): a quarter of the region, so two bands the GPU copies
-/// and two the host writes meanwhile fit it together.
+/// The staging regions a device holds at most: the first, and the further ones copies that find
+/// no room take, [`REGION_LEN`] bytes each, 64 MiB in all.
+pub(crate) const REGIONS: usize = 4;
+
+/// The longest band of a copy ([`bands`]): a quarter of a region, so two bands the GPU copies
+/// and two the host writes meanwhile fit one together.
 pub(crate) const BAND_LEN: u64 = REGION_LEN / 4;
 
 /// A band of a copy between a texture and bytes: whole rows of its region, staged in one span.
@@ -219,7 +227,7 @@ impl Ring {
 }
 
 /// A ring of host-visible bytes: its buffer, the allocation of its own that the buffer spans, its
-/// mapping, and its ring: the device's staging region, of [`REGION_LEN`] bytes.
+/// mapping, and its ring: one of the device's staging regions, of [`REGION_LEN`] bytes.
 pub(crate) struct Region {
     pub(crate) buffer: vk::Buffer,
     pub(crate) memory: vk::DeviceMemory,
@@ -228,6 +236,9 @@ pub(crate) struct Region {
     host: Mapping,
     len: u64,
     pub(crate) ring: Ring,
+    /// For a further region: the idle rule's clock (`crate::memory::Pool::clock`) when its pass
+    /// first found no span of it live, since when none has been taken; `None` while one is.
+    pub(crate) empty_since: Option<u64>,
 }
 
 impl Region {
@@ -253,6 +264,7 @@ impl Region {
             host,
             len,
             ring: Ring::new(len),
+            empty_since: None,
         })
     }
 
@@ -278,9 +290,11 @@ impl Region {
     }
 }
 
-/// Where a copy's bytes are staged: span `number` of the region, of `len` bytes at `offset` in its
-/// buffer, which spans its allocation `memory` of `size` bytes, at `host` on the host.
+/// Where a copy's bytes are staged: span `number` of the region in slot `region` of the device's
+/// regions, of `len` bytes at `offset` in its buffer, which spans its allocation `memory` of
+/// `size` bytes, at `host` on the host.
 pub(crate) struct Stage {
+    pub(crate) region: usize,
     pub(crate) number: u64,
     pub(crate) len: u64,
     pub(crate) buffer: vk::Buffer,

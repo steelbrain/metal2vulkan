@@ -6801,12 +6801,14 @@ impl Texture {
     /// level's edge (the one 4 x 4 block of a level of 4 x 2 texels), which plain Metal copies
     /// whole. The call reads `bytes` in place, each byte of the region's rows once, by raw
     /// copies ([`HostBytes`]): the CPU copies them once, at the call, as Metal's does. The bytes go
-    /// to the device's staging region before the call returns, a copy past 4 MiB in bands of whole
-    /// rows of at most 4 MiB, each recorded once written, so the GPU copies earlier bands while
-    /// the CPU writes later ones. The upload copies them into the image ahead of every command
-    /// buffer committed after the call, so the call is ordered as Metal's CPU write is. Where the
-    /// region has no room for a band, the call first waits for the oldest copy in it to complete.
-    /// Counted in [`Metrics::bytes_copied`]. An empty region copies nothing.
+    /// to the device's staging regions before the call returns, a copy past 4 MiB in bands of
+    /// whole rows of at most 4 MiB, each recorded once written, so the GPU copies earlier bands
+    /// while the CPU writes later ones. The upload copies them into the image ahead of every
+    /// command buffer committed after the call, so the call is ordered as Metal's CPU write is.
+    /// Where the regions made have no room for a band, the call makes a further region of 16 MiB
+    /// on its thread, while fewer than four are made; with four, it first waits for the oldest
+    /// copy in one to complete. Counted in [`Metrics::bytes_copied`]. An empty region copies
+    /// nothing.
     ///
     /// A heap texture ([`Device::new_heap_texture`]) whose bytes another resource of its heap
     /// wrote since its last write moves from undefined ahead of the copy, counted in
@@ -6824,7 +6826,7 @@ impl Texture {
     /// [`Refusal::TextureBytesPrivate`]; [`Refusal::TextureRegion`] for a level, slice or
     /// region outside the texture or off its format's block grid;
     /// [`Refusal::TextureBytesLayout`]; [`Gap::TextureBytes`]; [`Limit::MemoryAllocations`] where
-    /// the staging region's memory would take the device past its count; [`Error::Vulkan`] where
+    /// a staging region's memory would take the device past its count; [`Error::Vulkan`] where
     /// it cannot be made, and with `VK_ERROR_DEVICE_LOST` where the device is lost while the call
     /// waits; [`Error::Quiesced`]; over a Managed buffer, what [`Buffer::did_modify_range`]
     /// returns. A call that fails after its first band leaves the bands before it written.
@@ -6915,7 +6917,7 @@ impl Texture {
 
     /// `getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:`: the image's bytes of
     /// `region` of `level` and `slice`, laid out in `bytes` as [`Texture::replace_region`] takes
-    /// them. The upload copies them to the device's staging region, the call submits it at once
+    /// them. The upload copies them to the device's staging regions, the call submits it at once
     /// and waits for it, and copies them out; a read past 4 MiB goes in bands of whole rows of at
     /// most 4 MiB, each submitted, waited for and copied out before the next. Metal's contract
     /// holds: the program has waited for the work that writes the texture. Counted in
@@ -6986,7 +6988,7 @@ impl Texture {
         }
     }
 
-    /// Reads `copy` of the image into `bytes` through the staging region, band by band
+    /// Reads `copy` of the image into `bytes` through the staging regions, band by band
     /// ([`Transfer::bands`]): each band's upload submitted and waited for, and its rows copied out,
     /// before the next band is staged.
     fn read_image(&self, bytes: &mut [u8], copy: &Transfer) -> Result<(), Error> {
@@ -7037,7 +7039,7 @@ impl Texture {
                 };
                 core.counters.copied(band.len());
             }
-            core.work.unread(stage.number);
+            core.work.unread(&stage);
             waited?;
         }
         Ok(())

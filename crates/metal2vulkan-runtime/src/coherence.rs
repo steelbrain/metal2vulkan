@@ -320,8 +320,8 @@ impl Coherence {
             return;
         }
         // SAFETY: each range is of an allocation the runtime maps whole and keeps while the range
-        // is named (a block a command buffer or upload keeps, the staging region, a staging
-        // buffer, the zero source), its ends at atoms or the allocation's end.
+        // is named (a block a command buffer or upload keeps, a staging region, the zero source),
+        // its ends at atoms or the allocation's end.
         let (failed, nanos) = with_mapped(ranges, |mapped| unsafe {
             let called = host_time();
             let failed = core.device.flush_mapped_memory_ranges(mapped).is_err();

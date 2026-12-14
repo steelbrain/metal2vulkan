@@ -377,11 +377,11 @@ in its memory.
   plan and the `vkCreateImage` that follows it. An exported surface's in-place make adds
   `surface_allocations` (its exportable `vkAllocateMemory`) and `surface_handles` (each export of
   its handle).
-- The runtime's fixed-size internals but the staging region are made by the block-maker thread,
+- The runtime's fixed-size internals but the staging regions are made by the block-maker thread,
   never on a caller's thread and never inside `Device::new`: its first work once `Device::new`
   starts it is the zero source (64 KiB of zeros, then 8 bytes of each other byte value, which a
   fill off whole words copies) and the parameter ring's first block (2 MiB). The staging
-  region (16 MiB) is made by the first copy that needs it, on its thread (below). The ring's next
+  regions (16 MiB each) are made by the copies that need them, on their threads (below). The ring's next
   block is made one ahead: when a take leaves fewer free chunks than a block holds
   (32 of 64 KiB), the block-maker thread makes the next, so the ring holds at most one block more
   than the most chunks in use at once need. A call that needs one of these before it is made
@@ -448,13 +448,13 @@ in its memory.
   whose spill it refuses is no texture block, so the texture takes memory of its own, which
   spills under the same limit. A make ahead of need that the limit refuses is not made and does
   not mark its class failed: the block-maker thread makes it once the charge falls below what it
-  met, or after the class's next take or give-back. Outside the limit: the 16 MiB staging region
-  of copies between textures and the CPU (`replace_region` and `get_bytes` have no failure in
+  met, or after the class's next take or give-back. Outside the limit: the staging regions (16 MiB
+  each, at most four) of copies between textures and the CPU (`replace_region` and `get_bytes` have no failure in
   Metal), the parameter ring's blocks, the zero source, imported and
   exported memory, and Private memory in the Private type, which is host memory too on an
   integrated or CPU device.
 - Every `VkDeviceMemory` the runtime holds counts against the device's `maxMemoryAllocationCount`:
-  each block (texture blocks among them), each imported block, each texture's own allocation, the
+  each block (texture blocks among them), each imported block, each texture's own allocation, each
   staging region, the parameter ring's blocks and the zero source. Vulkan leaves an
   allocation past the count undefined and does not promise `VK_ERROR_TOO_MANY_OBJECTS` for it, so
   the runtime counts its own: one more past it is `Limit::MemoryAllocations`, refused before the
@@ -498,12 +498,12 @@ in its memory.
   comes back, and only a take that lands in it again ends it. The idle rule is one on every
   device: the block-maker thread frees an allocation once it has been idle for both 250 ms and
   1,024 of the device's events, the events being the program's takes of blocks, its copies' spans
-  of the staging region and its command buffers committed (one per `commit`). Both bounds must
+  of the staging regions and its command buffers committed (one per `commit`). Both bounds must
   pass, so the rule frees nothing sooner than 250 ms alone would, and a program that takes a
   length again within 1,024 events keeps its allocation however slowly the device runs each
   frame. Once the device is quiet, with no command buffer in
   flight and no event for a second, the thread frees everything idle at once: each class's
-  reserve, the staging region, the ring's idle blocks past the first and the idle preprocess
+  reserve, the staging regions, the ring's idle blocks past the first and the idle preprocess
   regions included, and makes nothing ahead of need until the next event; the first take of each
   class after that, and the first copy, make their memory on their own thread. Each free is made
   one at a time, after `BlockMappings::unmap` of it, once every command buffer committed before it
@@ -1177,7 +1177,7 @@ Everything one call uses of memory another API shares goes in those two barriers
 complete only once the release has run. A group rt sends member by member, one `vkQueueSubmit2` a
 member, hands over in each member's call what that member uses; the uploads' copies go with the
 first. Uploads the host waits for (a restoring make's, `Texture::get_bytes` of a texture not over
-a buffer, a ready wait's, and a call's wait for room in the uploads or the staging region) that
+a buffer, a ready wait's, and a call's wait for room in the uploads or the staging regions) that
 go ahead of a group's command buffers and use the block hand it over in a part of their own at
 the head of the call: an acquire, the uploads, and, where the group's first part does not use the
 block, a release that takes their own signal, the progress value the host waits for; then the
@@ -2253,7 +2253,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   its edge too (the one 4 x 4 block of a level of 4 x 2 texels, which Metal copies whole, where
   Apple's pages ask for a size clamped to the edge), and rows and images apart as Metal's calls
   take them, a compressed format's rows being rows of blocks (`Refusal::TextureBytesLayout` where they
-  overlap or the bytes are too few). `replace_region` copies the bytes into the staging region
+  overlap or the bytes are too few). `replace_region` copies the bytes into the staging regions
   before it returns, and the upload copies them into the image, leaving home for the transfer
   layout and coming back, ahead of every command buffer committed after the call. It takes the
   bytes as `HostBytes`: from a slice, or from a pointer and a length (`HostBytes::from_raw`, for
@@ -2261,7 +2261,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   byte of the region once, by raw copies, deciding nothing from their values and keeping no
   pointer past the call: the CPU copies the region's bytes once, at the call, as Metal's does.
   `get_bytes` records the copy out into the upload, submits it at once, waits for it and copies
-  the bytes out, a read past 4 MiB band by band (the staging region, below); as in Metal, the
+  the bytes out, a read past 4 MiB band by band (the staging regions, below); as in Metal, the
   program has waited for the work that writes the texture.
 - A heap is a range of a Private or Shared block the consumer took at the heap's creation
   (`HeapRange`: block, offset, length), of the heap's storage mode. An exported block holds no
@@ -2577,30 +2577,37 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   two calls above make, and take the caller's `RestoreFence`, which the runtime calls around the
   save, move and write-back of a texture in place over host memory's import, and on no other make
   (Imported blocks).
-- The staging region is 16 MiB of the Shared type in an allocation of its own, made by the
-  device's first copy that needs it, on that copy's thread (a copy that comes during the make
-  waits for it, so one is made), and kept while the device is in use, so no later copy allocates
-  memory. Once the device is quiet, with no span of it live, it is given back, and the next copy
-  makes it again (`Metrics::staging_region_allocations` counts each make). Its bytes are never zeroed:
-  each copy's span is written, by the host or by the copy, before anything reads it. It is a ring: each copy takes a span at a multiple of 256 bytes,
-  free again once the submission that carries the copy completes and no `get_bytes` reads it. The
-  uploads not yet submitted go, without a wait, once their copies' spans take 8 MiB, so the GPU
-  copies while the host writes the next. Where the ring has no room, the call waits for its oldest
-  span's submission, submitting the uploads first where the span is in one
-  (`Metrics::upload_waits`); where
-  another call still writes that span's bytes, or holds them for a `get_bytes` to read, it sleeps
-  until that call releases the span (`Metrics::staging_sleeps`). A copy longer than 4 MiB goes
-  through the region in bands of whole rows of at most 4 MiB, each a span of its own and a copy
-  command of its own between two layout moves of the subresource of its own, so no copy of any
-  length allocates memory: a `replace_region`'s bands are recorded as they are written, the GPU
-  copying earlier ones while the host writes later ones, and a `get_bytes`'s band is submitted,
-  waited for and copied out before the next. The trade, against a Shared staging buffer of the
-  copy's own length made and freed per call: a large read takes several short waits, one a band,
-  where that form takes one allocation and one wait, and a large write's call waits for room in
-  the ring where the GPU copies slower than the host writes, so that call can take longer on its
-  thread while the texture is ready no later. That form's `vkAllocateMemory` alone took 88 ms in
-  the longest call measured on a Radeon 780M and 30 and 39 ms in the two longest on an RTX 2080.
-  `Gauges::staging_bytes` counts the region once made.
+- The staging regions are 16 MiB each of the Shared type, each in an allocation of its own, at
+  most four, 64 MiB in all. The first is made by the device's first copy that needs it, on that
+  copy's thread (a copy that comes during a make waits for it, so one region is made at a time),
+  and kept while the device is in use, so a copy that finds room in it allocates no memory. A
+  copy that finds no room in the regions made makes a further region on its thread, while fewer
+  than four are made, and goes on without a wait. A further region is given back once no span of
+  it has been live for a second, whether or not the device is in use, and at once for a call short
+  of memory; once the device is quiet, every region with no span live is given back, the first
+  included, and the next copy makes one again (`Metrics::staging_region_allocations` counts each
+  make). Their bytes are never zeroed: each copy's span is written, by the host or by the copy,
+  before anything reads it. Each region is a ring: each copy takes a span at a multiple of 256
+  bytes in the first region with room, free again once the submission that carries the copy
+  completes and no `get_bytes` reads it. The uploads not yet submitted go, without a wait, once
+  their copies' spans take 8 MiB, so the GPU copies while the host writes the next. Where the
+  four regions have no room, the call waits for the earliest submission that carries a region's
+  oldest span, submitting the uploads first where none is submitted (`Metrics::upload_waits`);
+  where other calls still write the bytes of every region's oldest span, or hold them for a
+  `get_bytes` to read, it sleeps until a call releases one (`Metrics::staging_sleeps`). A copy
+  longer than 4 MiB goes through the regions in bands of whole rows of at most 4 MiB, each a span
+  of its own and a copy command of its own between two layout moves of the subresource of its
+  own, so no copy of any length allocates memory past the regions: a `replace_region`'s bands are
+  recorded as they are written, the GPU copying earlier ones while the host writes later ones, and
+  a `get_bytes`'s band is submitted, waited for and copied out before the next. The trade, against
+  a Shared staging buffer of the copy's own length made and freed per call: a burst of copies with
+  more than 16 MiB in flight holds up to 64 MiB of host memory until a second after its last use
+  of each further region, and makes each further region it needs once, on the thread of the copy
+  that first finds no room; a large read takes several short waits, one a band, where that form
+  takes one allocation and one wait; and with 64 MiB in flight, a write's call waits for room
+  where the GPU copies slower than the host writes. That form's `vkAllocateMemory` alone took
+  88 ms in the longest call measured on a Radeon 780M and 30 and 39 ms in the two longest on an
+  RTX 2080. `Gauges::staging_bytes` counts the regions made.
 - `Texture::new_texture_view(pixel_format, texture_type, levels, slices, index)` is
   `newTextureViewWithPixelFormat:textureType:levels:slices:`, and with the texture's own type and
   every level and slice `newTextureViewWithPixelFormat:`. A view is a texture over the parent's
@@ -2927,7 +2934,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   and that the draw or dispatch reaches through an argument buffer made resident by `use_heap` or
   by a residency set, is accessed by the plain pipeline, which takes its `R32_UINT` view as the
   format's own: the values it reads and writes are not Metal's.
-- `replace_region` and `get_bytes` of a texture not over a buffer go through the staging region:
+- `replace_region` and `get_bytes` of a texture not over a buffer go through the staging regions:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one
   level's last block past its edge and not inside the other's (the one 4 x 4 block of a level of
