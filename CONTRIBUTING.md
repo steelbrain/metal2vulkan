@@ -151,7 +151,8 @@ and profile while `SEMANTICS_VERSION` is still the table's fails the check as a 
 the bless on `development` refuses it; once `SEMANTICS_VERSION` is above the table's, the same cell
 is a bless due.
 
-The tables are re-blessed on `development` after merges, so a change need not carry its own bless.
+The tables are re-blessed only at named pins, on `development` (AGENTS.md, Git workflow), not in a
+change.
 One command blesses both (on macOS, which has `xcrun metal-as`):
 
 ```sh
@@ -159,9 +160,10 @@ PATH=/opt/homebrew/opt/llvm/bin:$PATH cargo nextest run -p metal2vulkan --all-fe
   --run-ignored ignored-only -E 'test(bless_golden_hashes)'
 ```
 
-Never merge a table by hand: after a merge take `development`'s tables and bless again. The other
-versions move the same way when their behavior changes: `ARTIFACT_FORMAT_VERSION` (the artifact
-encoding) and `RUNTIME_VERSION` (what the runtime does with an unchanged artifact).
+Never resolve a table by hand: where a rebase onto `development` conflicts on one, take
+`development`'s table, and the next named pin blesses it. The other versions move the same way
+when their behavior changes: `ARTIFACT_FORMAT_VERSION` (the artifact encoding) and
+`RUNTIME_VERSION` (what the runtime does with an unchanged artifact).
 
 ## Generated docs
 
