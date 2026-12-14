@@ -24,7 +24,7 @@
 //!   outside the region, a helper of a quad the region's edge cuts, reads the region's first unit
 //!   instead, so no invocation reads outside the region's bytes.
 
-use super::k32;
+use super::{k32, umin};
 use crate::budget::{Budget, Meter};
 use crate::device::DeviceProfile;
 use crate::error::Error;
@@ -130,7 +130,8 @@ pub struct OwnDrawModules {
     pub fragment: Vec<u32>,
 }
 
-/// Which two-plane YCbCr helper draw the runtime runs for `RGB8_444_2P` render targets.
+/// Which two-plane YCbCr helper draw the runtime runs for `RGB8_444_2P` and `RGB8_420_2P`
+/// render targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum YCbCrDraw {
     /// Stores an `R16G16B16A16_SFLOAT` backing image (read from set 1 binding 0 at the block's
@@ -141,6 +142,22 @@ pub enum YCbCrDraw {
     /// both at the block's `u32` index) into its `R16G16B16A16_SFLOAT` backing target:
     /// `Location(0)` = `(chroma.g, luma.r, chroma.r, 1.0)`.
     LoadRgb84442p,
+    /// Stores the backing image's green into `RGB8_420_2P`'s luma plane, at the luma's own
+    /// texel: `Location(0)` (`R8_UNORM`) = green. The block: the image's `u32` index in set 1.
+    StoreRgb84202pLuma,
+    /// Stores the backing image into `RGB8_420_2P`'s chroma plane, drawn over the half-size
+    /// plane: chroma texel `(x, y)` takes the mean of the image's texels `(2x, 2y)` to
+    /// `(2x + 1, 2y + 1)`, each clamped to the image, of each clamped channel: `Location(0)`
+    /// (`RG8_UNORM`) = `(blue, red)`. The block: the image's `u32` index, then its width and its
+    /// height. On an M4 Pro each position in a 2 × 2 group contributes a quarter,
+    /// after clamping that channel to `[0, 1]`.
+    StoreRgb84202pChroma,
+    /// Loads `RGB8_420_2P`'s two planes (luma in set 1 binding 0 and chroma in set 2 binding 0,
+    /// both at the block's `u32` index, then the chroma plane's width and height) into its
+    /// `R16G16B16A16_SFLOAT` backing target as Metal reads such a texture
+    /// (`bind::ycbcr_convert`): `Location(0)` = `(Cr, Y, Cb, 1.0)`, each chroma code the four
+    /// nearest chroma texels weighted 9, 3, 3 and 1, `C = (S + 8) >> 4`, over 255.
+    LoadRgb84202p,
 }
 
 /// The modules of a two-plane YCbCr helper draw, for a device of `profile`.
@@ -152,7 +169,8 @@ pub fn own_ycbcr_draw(draw: YCbCrDraw, profile: &DeviceProfile) -> Result<OwnDra
 }
 
 /// The fragment stage for [`YCbCrDraw`]: fetches at `ivec2(FragCoord.xy)` and maps between RGB
-/// and `RGB8_444_2P`'s two planes (`Y = G`, `Cb = B`, `Cr = R`).
+/// and the two planes (`Y = G`, `Cb = B`, `Cr = R`). The 4:2:0 chroma store runs over the
+/// chroma plane, the other draws over the luma plane.
 pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
     let mut mb = ModuleBuilder::new();
     let t = types(&mut mb)?;
@@ -197,7 +215,7 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
         images,
     )?;
     let planes_heap = match draw {
-        YCbCrDraw::LoadRgb84442p => Some(mb.resource(
+        YCbCrDraw::LoadRgb84442p | YCbCrDraw::LoadRgb84202p => Some(mb.resource(
             ResourceSlot {
                 stage: Stage::Fragment,
                 kind: ResourceKind::Heap(HandleClass::SecondPlane(img_class)),
@@ -206,7 +224,7 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
             StorageClass::UniformConstant,
             images,
         )?),
-        YCbCrDraw::StoreRgb84442p => None,
+        _ => None,
     };
     let field = mb.push_member(PushField::ArgumentTableAddress, t.u64_, 0)?;
     let push = mb.push_global()?;
@@ -214,7 +232,7 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
     let out0 = mb.fixed_io(0, IoDir::Output, vec4, false)?;
     let out1 = match draw {
         YCbCrDraw::StoreRgb84442p => Some(mb.fixed_io(1, IoDir::Output, vec4, false)?),
-        YCbCrDraw::LoadRgb84442p => None,
+        _ => None,
     };
     let mut fb = mb.function(void)?;
     let push = fb.module().global_value(push)?;
@@ -223,33 +241,41 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
     let coord = fb.load(coord, MemAccess::default())?;
     let fx = fb.composite_extract(coord, &[0])?;
     let fy = fb.composite_extract(coord, &[1])?;
-    let ix = fb.convert(ConvOp::ConvertFToS, fx, t.i32_)?;
-    let iy = fb.convert(ConvOp::ConvertFToS, fy, t.i32_)?;
-    let xy = fb.composite_construct(ivec2, &[ix, iy])?;
+    let x = fb.convert(ConvOp::ConvertFToU, fx, t.u32_)?;
+    let y = fb.convert(ConvOp::ConvertFToU, fy, t.u32_)?;
     let zero_u = k32(&mut fb, 0)?;
+    let one_u = k32(&mut fb, 1)?;
     let zero_i = fb.convert(ConvOp::Bitcast, zero_u, t.i32_)?;
     let ops = ImageOperands {
         lod: Some(zero_i),
         ..ImageOperands::default()
     };
-    let heap = fb.module().global_value(heap)?;
     let zero_f = f32_value(&mut fb, t.f32_, 0.0)?;
     let one_f = f32_value(&mut fb, t.f32_, 1.0)?;
     let idx = word(&mut fb, &t, block, 0)?;
+    let heap = fb.module().global_value(heap)?;
     let elem0 = fb.access_chain(heap, &[idx])?;
     let img0 = fb.load(elem0, MemAccess::default())?;
-    let texel0 = fb.fetch(img0, xy, &ops)?;
+    // The texel of `img` at unsigned `(x, y)`.
+    let fetch = |fb: &mut FunctionBuilder<'_>, img: Value, x: Value, y: Value| -> BResult<Value> {
+        let ix = fb.convert(ConvOp::Bitcast, x, t.i32_)?;
+        let iy = fb.convert(ConvOp::Bitcast, y, t.i32_)?;
+        let xy = fb.composite_construct(ivec2, &[ix, iy])?;
+        fb.fetch(img, xy, &ops)
+    };
+    // Channel `ch` of `texel`, clamped to [0, 1] (a NaN to 0).
+    let clamped = |fb: &mut FunctionBuilder<'_>, texel: Value, ch: u32| -> BResult<Value> {
+        let v = fb.composite_extract(texel, &[ch])?;
+        let v = fb.glsl(GlslOp::NMax, &[v, zero_f])?;
+        fb.glsl(GlslOp::NMin, &[v, one_f])
+    };
     let out0 = fb.module().global_value(out0)?;
     match draw {
         YCbCrDraw::StoreRgb84442p => {
-            let mut clamp = |ch: u32| -> BResult<Value> {
-                let v = fb.composite_extract(texel0, &[ch])?;
-                let v = fb.glsl(GlslOp::NMax, &[v, zero_f])?;
-                fb.glsl(GlslOp::NMin, &[v, one_f])
-            };
-            let r = clamp(0)?;
-            let g = clamp(1)?;
-            let b = clamp(2)?;
+            let texel = fetch(&mut fb, img0, x, y)?;
+            let r = clamped(&mut fb, texel, 0)?;
+            let g = clamped(&mut fb, texel, 1)?;
+            let b = clamped(&mut fb, texel, 2)?;
             let luma = fb.composite_construct(vec4, &[g, zero_f, zero_f, one_f])?;
             let chroma = fb.composite_construct(vec4, &[b, r, zero_f, one_f])?;
             fb.store(out0, luma, MemAccess::default())?;
@@ -257,16 +283,109 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
             fb.store(out1, chroma, MemAccess::default())?;
         }
         YCbCrDraw::LoadRgb84442p => {
-            let planes_heap = fb
+            let planes = fb
                 .module()
-                .global_value(planes_heap.expect("load has second plane heap"))?;
-            let elem1 = fb.access_chain(planes_heap, &[idx])?;
-            let img1 = fb.load(elem1, MemAccess::default())?;
-            let chroma = fb.fetch(img1, xy, &ops)?;
-            let g = fb.composite_extract(texel0, &[0])?;
+                .global_value(planes_heap.expect("load has a second plane"))?;
+            let elem = fb.access_chain(planes, &[idx])?;
+            let img1 = fb.load(elem, MemAccess::default())?;
+            let luma = fetch(&mut fb, img0, x, y)?;
+            let chroma = fetch(&mut fb, img1, x, y)?;
+            let g = fb.composite_extract(luma, &[0])?;
             let b = fb.composite_extract(chroma, &[0])?;
             let r = fb.composite_extract(chroma, &[1])?;
             let rgba = fb.composite_construct(vec4, &[r, g, b, one_f])?;
+            fb.store(out0, rgba, MemAccess::default())?;
+        }
+        YCbCrDraw::StoreRgb84202pLuma => {
+            let texel = fetch(&mut fb, img0, x, y)?;
+            let g = clamped(&mut fb, texel, 1)?;
+            let luma = fb.composite_construct(vec4, &[g, zero_f, zero_f, one_f])?;
+            fb.store(out0, luma, MemAccess::default())?;
+        }
+        YCbCrDraw::StoreRgb84202pChroma => {
+            let width = word(&mut fb, &t, block, 4)?;
+            let height = word(&mut fb, &t, block, 8)?;
+            let last_x = fb.binary(BinOp::ISub, width, one_u)?;
+            let last_y = fb.binary(BinOp::ISub, height, one_u)?;
+            let x0 = fb.binary(BinOp::ShiftLeftLogical, x, one_u)?;
+            let y0 = fb.binary(BinOp::ShiftLeftLogical, y, one_u)?;
+            let x0 = umin(&mut fb, x0, last_x)?;
+            let y0 = umin(&mut fb, y0, last_y)?;
+            let x1 = fb.binary(BinOp::IAdd, x0, one_u)?;
+            let y1 = fb.binary(BinOp::IAdd, y0, one_u)?;
+            let x1 = umin(&mut fb, x1, last_x)?;
+            let y1 = umin(&mut fb, y1, last_y)?;
+            let (mut red, mut blue) = (zero_f, zero_f);
+            for (tx, ty) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+                let texel = fetch(&mut fb, img0, tx, ty)?;
+                let r = clamped(&mut fb, texel, 0)?;
+                let b = clamped(&mut fb, texel, 2)?;
+                red = fb.binary(BinOp::FAdd, red, r)?;
+                blue = fb.binary(BinOp::FAdd, blue, b)?;
+            }
+            let quarter = f32_value(&mut fb, t.f32_, 0.25)?;
+            let red = fb.binary(BinOp::FMul, red, quarter)?;
+            let blue = fb.binary(BinOp::FMul, blue, quarter)?;
+            let chroma = fb.composite_construct(vec4, &[blue, red, zero_f, one_f])?;
+            fb.store(out0, chroma, MemAccess::default())?;
+        }
+        YCbCrDraw::LoadRgb84202p => {
+            let luma = fetch(&mut fb, img0, x, y)?;
+            let luma = fb.composite_extract(luma, &[0])?;
+            let chroma_w = word(&mut fb, &t, block, 4)?;
+            let chroma_h = word(&mut fb, &t, block, 8)?;
+            let planes_heap = fb
+                .module()
+                .global_value(planes_heap.expect("the load has the second plane heap"))?;
+            let elem1 = fb.access_chain(planes_heap, &[idx])?;
+            let img1 = fb.load(elem1, MemAccess::default())?;
+            // The nearer chroma column (row) of a luma column (row) and the farther, clamped.
+            let axis =
+                |fb: &mut FunctionBuilder<'_>, at: Value, size: Value| -> BResult<[Value; 2]> {
+                    let near = fb.binary(BinOp::ShiftRightLogical, at, one_u)?;
+                    let odd = fb.binary(BinOp::BitwiseAnd, at, one_u)?;
+                    let odd = fb.binary(BinOp::INotEqual, odd, zero_u)?;
+                    let last = fb.binary(BinOp::ISub, size, one_u)?;
+                    let after = fb.binary(BinOp::IAdd, near, one_u)?;
+                    let after = umin(fb, after, last)?;
+                    let has_before = fb.binary(BinOp::UGreaterThan, near, zero_u)?;
+                    let before = fb.binary(BinOp::ISub, near, one_u)?;
+                    let before = fb.select(has_before, before, zero_u)?;
+                    Ok([near, fb.select(odd, after, before)?])
+                };
+            let [cx0, cx1] = axis(&mut fb, x, chroma_w)?;
+            let [cy0, cy1] = axis(&mut fb, y, chroma_h)?;
+            let scale = f32_value(&mut fb, t.f32_, 255.0)?;
+            // A unorm channel's 8-bit code.
+            let code = |fb: &mut FunctionBuilder<'_>, texel: Value, ch: u32| -> BResult<Value> {
+                let v = fb.composite_extract(texel, &[ch])?;
+                let v = fb.binary(BinOp::FMul, v, scale)?;
+                let v = fb.glsl(GlslOp::RoundEven, &[v])?;
+                fb.convert(ConvOp::ConvertFToU, v, t.u32_)
+            };
+            let (mut cb, mut cr) = (zero_u, zero_u);
+            for (cx, cy, weight) in [(cx0, cy0, 9), (cx1, cy0, 3), (cx0, cy1, 3), (cx1, cy1, 1)] {
+                let texel = fetch(&mut fb, img1, cx, cy)?;
+                let weight = k32(&mut fb, weight)?;
+                let b = code(&mut fb, texel, 0)?;
+                let r = code(&mut fb, texel, 1)?;
+                let b = fb.binary(BinOp::IMul, b, weight)?;
+                let r = fb.binary(BinOp::IMul, r, weight)?;
+                cb = fb.binary(BinOp::IAdd, cb, b)?;
+                cr = fb.binary(BinOp::IAdd, cr, r)?;
+            }
+            let eight = k32(&mut fb, 8)?;
+            let four = k32(&mut fb, 4)?;
+            // The rounded code over 255.
+            let mut filtered = |sum: Value| -> BResult<Value> {
+                let sum = fb.binary(BinOp::IAdd, sum, eight)?;
+                let c = fb.binary(BinOp::ShiftRightLogical, sum, four)?;
+                let c = fb.convert(ConvOp::ConvertUToF, c, t.f32_)?;
+                fb.binary(BinOp::FDiv, c, scale)
+            };
+            let cb = filtered(cb)?;
+            let cr = filtered(cr)?;
+            let rgba = fb.composite_construct(vec4, &[cr, luma, cb, one_f])?;
             fb.store(out0, rgba, MemAccess::default())?;
         }
     }

@@ -256,8 +256,8 @@ impl Overs {
     /// resources). While no image is ahead of its buffer ([`ahead`](Self::ahead)), a buffer
     /// reached owes nothing. A texture over a surface's two planes reaches its second plane as
     /// well: a two-plane YCbCr texture's chroma plane (read by shaders or written by an
-    /// `RGB8_444_2P` pass's store), or an alpha plane, which a pass writes as an attachment of its
-    /// own and so reaches itself.
+    /// `RGB8_444_2P` or `RGB8_420_2P` pass's store), or an alpha plane, which a pass writes as an
+    /// attachment of its own and so reaches itself.
     pub(crate) fn before<'a>(
         &mut self,
         reached: impl IntoIterator<Item = (Reached<'a>, Access)>,

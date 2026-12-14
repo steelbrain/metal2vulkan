@@ -187,10 +187,10 @@ pub enum FormatEmulation {
     /// as `half`s too (an Apple M3 Max under macOS 27.0.1: a pass cleared to 0.5 that blends a
     /// quarter of a `half`'s unit there, `2^-13`, one and one 256 times stores what 0.5 stores,
     /// where `2^-10` adds up); the other formats' tiles are not measured.
-    /// `metal2vulkan-runtime` renders an `RGB8_444_2P` texture through such an image of its own and
-    /// stores it into the texture's two planes at the pass's end
-    /// ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)), and refuses a pass into a texture of the
-    /// other formats (`Gap::YCbCrPlanes`). Admitted for a color attachment and its blend, which
+    /// `metal2vulkan-runtime` renders `RGB8_444_2P` and `RGB8_420_2P` through such an image
+    /// and stores it into the texture's two planes at the pass's end
+    /// ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)). A pass into the other formats is refused
+    /// (`Gap::YCbCrPlanes`). Admitted for a color attachment and its blend, which
     /// Vulkan requires of the format on every device.
     YCbCrRendered,
     /// A pipeline's color attachment of a packed 10-bit two-plane YCbCr format whose pass is
@@ -2119,8 +2119,9 @@ pub fn writes_dropped(pf: PixelFormat) -> bool {
 /// `YCBCR8_444_2P_sRGB` and `YCBCR10_444_2P_sRGB`, each texel's channels through the sRGB curve
 /// first (an Apple M3 Max under macOS 27.0.1: clears over `444v` and `x444`, no matrix).
 /// Such an attachment renders into `R16G16B16A16_SFLOAT` ([`FormatEmulation::YCbCrRendered`]),
-/// whose store into the planes is `RGB8_444_2P`'s alone, each channel the device's conversion of
-/// its `half`, clamped to `[0, 1]`, to its code
+/// whose store into the planes the runtime supports for `RGB8_444_2P` and `RGB8_420_2P`.
+/// The device converts each channel to its code after clamping each `half` to `[0, 1]` and,
+/// for 4:2:0 chroma, averaging each group of four (M4 Pro, `420f` and `420v`)
 /// ([`PrecisionNote::DeviceColorConversion`](crate::pipeline::PrecisionNote::DeviceColorConversion),
 /// [`YCbCrDraw`](crate::pipeline::YCbCrDraw)), through any write mask and any blend but an
 /// `_sRGB` twin's: Metal's blend into one and its load of one are not measured (whether its
@@ -2390,8 +2391,8 @@ pub(crate) fn write_conversion(pf: PixelFormat) -> Option<WriteConversion> {
     }
     // A two-plane YCbCr attachment a pass renders holds the function's values as the device's
     // `half`s (`FormatEmulation::YCbCrRendered`), which the runtime's store into the planes
-    // converts (`RGB8_444_2P`'s alone, `pipeline::YCbCrDraw`, under the pass's note); a packed
-    // one's pass is refused (`ycbcr_pass_refused`): the translation rounds none of them itself.
+    // converts for `RGB8_444_2P` and `RGB8_420_2P` (`pipeline::YCbCrDraw`, under the
+    // pass's note). A packed one's pass is refused (`ycbcr_pass_refused`).
     if ycbcr_renders(pf) || ycbcr_pass_refused(pf) {
         return Some(WriteConversion::Exact);
     }

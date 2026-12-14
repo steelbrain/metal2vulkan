@@ -312,12 +312,17 @@ struct Planes {
     /// element is its own sampled view (`Device::texture_answered` names the element's readers).
     /// It goes before the plane's image.
     element: Option<vk::ImageView>,
-    /// An `RGB8_444_2P` texture's image of floats, where a pass may render the texture (its
+    /// A two-plane RGB texture's image of floats, where a pass may render the texture (its
     /// `RenderTarget` usage, or Metal's unknown usage): `None` for any other texture.
     floats: Option<Floats>,
 }
 
-/// An `RGB8_444_2P` texture's image of floats ([`Planes`]'s `floats`), which a pass renders in the
+/// The formats held as their planes that render through a half-float image.
+pub(crate) fn renders_planes(pf: PixelFormat) -> bool {
+    matches!(pf, PixelFormat::RGB84442P | PixelFormat::RGB84202P)
+}
+
+/// A two-plane RGB texture's image of floats ([`Planes`]'s `floats`), which a pass renders in the
 /// texture's place ([`Texture::ycbcr_floats`]): an `RGBA16Float` texture of the runtime's, 8 bytes
 /// a texel, made at the first pass that renders the texture and kept for its life, whose sampled
 /// view is the texture's second element of set 1, `element`.
@@ -1479,7 +1484,7 @@ impl Drop for TextureInner {
         }
         match (self.index, &self.body) {
             (Some(at), Body::Image(image)) => {
-                // An `RGB8_444_2P` render target's second element holds its image of floats, once
+                // A two-plane RGB render target's second element holds its image of floats, once
                 // a pass made it.
                 let floats = (self.planes.as_ref()).is_some_and(|p| p.floats.is_some());
                 let second = image.attachment_reads || floats;
@@ -2502,8 +2507,8 @@ impl Device {
         //   where the plane is at home in the attachment feedback layout, as only the second image
         //   of a texture the device makes is (`Plan::plane_loop`): `crate::render_encoder` refuses
         //   that read of any other plane;
-        // - an `RGB8_444_2P` pass's load of the texture's planes into its image of floats
-        //   (`YCbCrDraw::LoadRgb84442p`).
+        // - a pass's load of the planes into their image of floats
+        //   (`YCbCrDraw::LoadRgb84442p` or `YCbCrDraw::LoadRgb84202p`).
         // The second plane over a surface's bytes is the element where its view is made: a
         // two-plane YCbCr texture's chroma plane through its own sampled view, the plane made with
         // shader-read usage, at home shader-read-only, for the first reader and the third; an
@@ -5953,7 +5958,7 @@ impl Texture {
         self.view(pixel_format, texture_type, levels, slices, swizzle, index)
     }
 
-    /// What a pass renders an `RGB8_444_2P` texture through, where one may ([`Planes`]'s
+    /// What a pass renders a two-plane RGB texture through, where one may ([`Planes`]'s
     /// `floats`): its image of floats' element of set 1, the texture's second element, and its
     /// chroma plane; `None` for any other texture. The image itself is made at the pass's begin
     /// ([`ycbcr_floats`](Self::ycbcr_floats)).
@@ -5962,12 +5967,12 @@ impl Texture {
         Some((planes.floats.as_ref()?.element, &planes.plane))
     }
 
-    /// The image of floats a pass renders an `RGB8_444_2P` texture through, made on `device` at
+    /// The image of floats a pass renders a two-plane RGB texture through, made on `device` at
     /// the first pass that renders the texture and kept for its life: an `RGBA16Float` texture of
     /// the runtime's of the texture's size, its 16-bit floats the pass's values as Metal's tile
     /// holds them (`metal::format::FormatEmulation::YCbCrRendered`), whose sampled view becomes
     /// the texture's second element, which the texture's placement left null or its view through
-    /// the feedback loop; an `RGB8_444_2P` attachment is read through neither
+    /// the feedback loop; a two-plane RGB attachment is read through neither
     /// (`DrawKind::AttachmentRead`, `DrawKind::FetchedAttachment`).
     ///
     /// Err: [`Gap::YCbCrPlanes`] of [`YCbCrPlanesGap::RenderTarget`] for a texture without one
@@ -8404,7 +8409,10 @@ impl Buffer {
     /// [`Texture::gpu_resource_id`]'s word carries the range and matrix
     /// (`TextureWord::of_ycbcr`). Its luma plane's view is its element of set 1's sampled-image
     /// array and its chroma plane's its element of the second-plane array, which a function
-    /// lowered for the texture reads and converts. A copy of its bytes ([`Texture::get_bytes`],
+    /// lowered for the texture reads and converts. `RGB8_444_2P` and `RGB8_420_2P` render
+    /// through a private `RGBA16Float` image made on first use. A store draws both planes
+    /// together for 4:4:4 or separately for 4:2:0, averaging each 2 by 2 group's clamped
+    /// blue and red for the latter's chroma. A copy of its bytes ([`Texture::get_bytes`],
     /// [`Texture::replace_region`], a blit copy) is [`Gap::TextureBytes`], and a view of it
     /// [`Gap::YCbCrPlanes`].
     ///
@@ -8425,8 +8433,8 @@ impl Buffer {
     ///
     /// Err: [`Gap::TextureFormat`] for a format not held as its planes; [`Gap::YCbCrPlanes`] on a
     /// device whose limits hold no second-plane array (`DeviceProfile::second_planes`), and for
-    /// `RenderTarget` (other than `RGB8_444_2P`) or `ShaderWrite` usage or a swizzle other than
-    /// each channel's own, which the planes do not hold; [`Gap::TextureOverBuffer`] for a texture
+    /// `RenderTarget` (except for `RGB8_444_2P` and `RGB8_420_2P`), `ShaderWrite`, or a
+    /// swizzle other than each channel's own. Also [`Gap::TextureOverBuffer`] for a texture
     /// other than 2D of one level, sample and slice, and for `RGB10A8_2P_XR10` with `ShaderWrite`
     /// usage (Metal's unknown usage included); for `RGB10A8_2P_XR10`, what [`Device::new_texture`]
     /// answers of a texture of the format ([`Gap::TwoPlaneUse`] among them); and what
@@ -8463,8 +8471,8 @@ impl Buffer {
         if !device.core().translator.profile().second_planes() {
             return planes_gap(YCbCrPlanesGap::SecondPlaneArray);
         }
-        let renders_444 = pf == PixelFormat::RGB84442P;
-        if !renders_444 && d.usage.contains(TextureUsage::RENDER_TARGET) {
+        let renderable = renders_planes(pf);
+        if !renderable && d.usage.contains(TextureUsage::RENDER_TARGET) {
             return planes_gap(YCbCrPlanesGap::RenderTarget);
         }
         if d.usage.contains(TextureUsage::SHADER_WRITE) {
@@ -8483,10 +8491,10 @@ impl Buffer {
             }));
         }
         let word = TextureWord::of_ycbcr(pf, d.swizzle, range, matrix).ok_or_else(gap)?;
-        // An `RGB8_444_2P` texture a pass may render, Metal's unknown usage included, renders
+        // A two-plane RGB texture a pass may render, Metal's unknown usage included, renders
         // through its image of floats, which the pass's end stores into the planes as their
         // attachments (`crate::render_encoder`).
-        let renders = renders_444 && usage_taken(&d).contains(TextureUsage::RENDER_TARGET);
+        let renders = renderable && usage_taken(&d).contains(TextureUsage::RENDER_TARGET);
         let plane_usage = match renders {
             true => TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET,
             false => TextureUsage::SHADER_READ,

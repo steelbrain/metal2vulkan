@@ -143,7 +143,8 @@ let pipeline = device.compile_compute_pipeline(&descriptor, &Budget::standard())
 cargo run -p metal2vulkan --example api_preview   # needs llvm-as on PATH
 ```
 
-For the runtime, start at [its README](crates/metal2vulkan-runtime/README.md).
+The [runtime guide](crates/metal2vulkan-runtime/README.md) covers memory and surfaces, including
+how `Buffer::new_ycbcr_texture` renders into the two planes of `RGB8_420_2P` and `RGB8_444_2P`.
 
 ## Documentation
 

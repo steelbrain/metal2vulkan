@@ -10616,7 +10616,10 @@ variant	metal2vulkan::pipeline::VertexStride::PerBind	PerBind
 variant	metal2vulkan::pipeline::VertexStride::Static	Static(u32)
 variant	metal2vulkan::pipeline::Window::Bounded	Bounded { start: i64, len: u64 }
 variant	metal2vulkan::pipeline::Window::Whole	Whole
+variant	metal2vulkan::pipeline::YCbCrDraw::LoadRgb84202p	LoadRgb84202p
 variant	metal2vulkan::pipeline::YCbCrDraw::LoadRgb84442p	LoadRgb84442p
+variant	metal2vulkan::pipeline::YCbCrDraw::StoreRgb84202pChroma	StoreRgb84202pChroma
+variant	metal2vulkan::pipeline::YCbCrDraw::StoreRgb84202pLuma	StoreRgb84202pLuma
 variant	metal2vulkan::pipeline::YCbCrDraw::StoreRgb84442p	StoreRgb84442p
 variant	metal2vulkan::reflection::LinkedUseGap::EndlessLoop	EndlessLoop
 variant	metal2vulkan::reflection::LinkedUseGap::GatedOffMeshBuiltin	GatedOffMeshBuiltin

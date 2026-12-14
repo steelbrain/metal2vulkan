@@ -884,8 +884,12 @@ pub enum PrecisionNote {
     /// packing, which rounds a normalized tie half up and takes the sRGB code whose decoded value
     /// is nearest.
     ///
-    /// Also (the runtime records it): a render pass stores an `RGB8_444_2P` attachment, by a store
-    /// action other than `DontCare`, into its two planes. The pass holds the texture's values as
+    /// The runtime records this note for a pass that stores `RGB8_444_2P` or `RGB8_420_2P`
+    /// by an action other than `DontCare`. Both render into `half`s and store clamped channels
+    /// as 8-bit codes. For 4:2:0 chroma the device converts the mean of four clamped values
+    /// (on an M4 Pro, each position in a 2 by 2 group contributes a quarter).
+    ///
+    /// For `RGB8_444_2P` the pass holds the texture's values as
     /// `half`s, as Metal's tile does (an M3 Max, macOS 27.0.1: a pass cleared to 0.5 that blends
     /// `2^-13`, a quarter of a `half`'s unit there, 256 times stores what 0.5 stores), each the
     /// device's rounding of the `float` written there (the clear colour, the function's output, a

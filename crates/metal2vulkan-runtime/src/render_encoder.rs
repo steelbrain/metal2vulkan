@@ -1186,39 +1186,48 @@ fn begin(
     descriptor: &RenderPassDescriptor,
 ) -> Result<(Pass, vk::CommandBuffer, Option<Lent<Buffer>>), Error> {
     let mut pass = Pass::check(core, descriptor)?;
-    // Each `RGB8_444_2P` attachment's image of floats, made at the first pass that renders its
-    // texture, before any command of the pass is recorded.
+    // Make the image of floats, pipelines and parameter blocks before recording commands.
+    // A pass may mix 4:4:4 and 4:2:0. Each load reads the planes through their index and
+    // each store reads the image through the second element (`crate::pass::YCbCrTarget`).
     pass.floats(&building.device)?;
-    // An `RGB8_444_2P` attachment's own draws (`crate::pass::YCbCrTarget`): their pipelines and
-    // parameter blocks, made before any command of the pass is recorded, so nothing after fails.
-    // The load reads the texture's planes through its index's elements and writes its image of
-    // floats; the store reads the image through its element and writes the planes.
-    let drawn = |load: bool| {
-        (pass.colors.iter().flatten())
-            .filter_map(|t| t.ycbcr.as_deref())
-            .any(|y| if load { y.load } else { y.store })
-    };
+    let mut planes_in = false;
+    let mut wider_clear = false;
     let own = |draw| core.own.ycbcr_draw(core, draw);
-    let planes_in = match drawn(true) {
-        true => Some(own(YCbCrDraw::LoadRgb84442p)?),
-        false => None,
+    // Only 4:2:0 needs the extent, to clamp the load's neighbours to the chroma plane
+    // and the store's to the image of floats.
+    let mut block = |element: u32, bounds: Option<[u32; 2]>| {
+        let Some([width, height]) = bounds else {
+            return building.write_ring(&element.to_le_bytes());
+        };
+        let mut bytes = [0; 12];
+        bytes[..4].copy_from_slice(&element.to_le_bytes());
+        bytes[4..8].copy_from_slice(&width.to_le_bytes());
+        bytes[8..].copy_from_slice(&height.to_le_bytes());
+        building.write_ring(&bytes)
     };
-    let planes_out = match drawn(false) {
-        true => Some(own(YCbCrDraw::StoreRgb84442p)?),
-        false => None,
-    };
-    for y in (pass.colors.iter_mut().flatten()).filter_map(|t| t.ycbcr.as_deref_mut()) {
-        // The texture's own element, which holds its luma plane, and set 2's at its index, which
-        // holds its chroma plane; and its second element, which holds its image of floats.
-        let own = y.element - crate::floor::TEXTURES;
+    for t in pass.colors.iter_mut().flatten() {
+        let Some(y) = t.ycbcr.as_deref_mut() else {
+            continue;
+        };
         if y.load {
-            y.blocks[0] = building.write_ring_placed(&own.to_le_bytes())?.address;
+            y.loaded = own(if y.halved {
+                YCbCrDraw::LoadRgb84202p
+            } else {
+                YCbCrDraw::LoadRgb84442p
+            })?;
+            let luma = y.element - crate::floor::TEXTURES;
+            y.blocks[0] = block(luma, y.halved.then_some(y.planes[1].extent))?;
+            planes_in = true;
         }
-        if let (true, Some(pipeline)) = (y.store, planes_out) {
-            y.blocks[1] = building
-                .write_ring_placed(&y.element.to_le_bytes())?
-                .address;
-            y.stored = pipeline;
+        if y.store {
+            if y.halved {
+                y.stored = own(YCbCrDraw::StoreRgb84202pLuma)?;
+                y.chroma_store = Some(own(YCbCrDraw::StoreRgb84202pChroma)?);
+            } else {
+                y.stored = own(YCbCrDraw::StoreRgb84442p)?;
+            }
+            y.blocks[1] = block(y.element, y.halved.then_some(y.planes[0].extent))?;
+            wider_clear |= t.load == vk::AttachmentLoadOp::CLEAR && y.reach != pass.reach;
         }
     }
     // Without the loop, the pass renders through render pass objects (`crate::render_pass`).
@@ -1239,16 +1248,15 @@ fn begin(
             .flatten()
             .filter_map(|t| t.ycbcr.as_deref().map(|y| &y.chroma))
     };
-    // An `RGB8_444_2P` attachment's texture reaches its chroma plane too, whole where the pass
+    // A two-plane RGB attachment's texture reaches its chroma plane too, whole where the pass
     // writes its image of floats whole (`Overs::before`): the store then writes both planes whole.
     let overs_before = || {
         (pass.targets().map(|t| reached(t, pass.reach)))
             .chain(resolves().map(|r| Reached::Texture(TextureObject::object(&r.texture))))
             .map(|reached| (reached, Access::ReadWrite))
     };
-    // What the pass's rendering writes: its attachments and resolve textures, but an
-    // `RGB8_444_2P` texture's planes, which its store writes as the pass ends, where they are
-    // marked written (`RenderCommandEncoder::end`).
+    // Mark attachments and resolves written here. The store draws mark the two-plane
+    // RGB targets written as the pass ends (`RenderCommandEncoder::end`).
     let overs_after = || {
         (pass.targets().filter(|t| t.ycbcr.is_none()))
             .map(|t| reached(t, pass.reach))
@@ -1310,13 +1318,13 @@ fn begin(
     let opens = building.opens_command_buffer();
     let command = building.ordered_command()?;
     // Set 2, which the load reads, bound before anything is marked or moved: nothing after fails.
-    if planes_in.is_some() {
+    if planes_in {
         // SAFETY: `command` is the current segment's, recording outside any rendering.
         unsafe { building.bind_planes(core, command, vk::PipelineBindPoint::GRAPHICS) }?;
     }
     // The attachments and resolve textures the pass writes, marked after `ordered_command`, which
     // may have split the recording at a signal: the marks are the pass's own segment's
-    // (`crate::over::ManagedOvers`). YCbCr planes are marked in `end()` after `StoreRgb84442p`.
+    // (`crate::over::ManagedOvers`). YCbCr planes are marked in `end()` after the store draws.
     for texture in (pass
         .targets()
         .filter(|t| t.ycbcr.is_none())
@@ -1415,11 +1423,10 @@ fn begin(
         }
         building.count(Metric::OtherBarriers);
     }
-    // Each `RGB8_444_2P` attachment the pass loads: the load draws the planes' texels into the
-    // image of floats, which the barrier above moved to the attachment layout, the planes at
-    // home; then a barrier orders its writes before the rendering's load of the image. A copy of
-    // the planes Metal does not make (`Metrics::ycbcr_load_draws`).
-    if let Some(pipeline) = planes_in {
+    // A load draws the planes into the image of floats before rendering. If a smaller
+    // sibling clips the main rendering, clear the image out to its own store's reach too.
+    // Both operations use the device's conversion to half, ordered before the pass.
+    if planes_in || wider_clear {
         let written = [vk::MemoryBarrier2::default()
             .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
             .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
@@ -1428,42 +1435,43 @@ fn begin(
                 vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
             )];
         for t in pass.colors.iter().flatten() {
-            let Some(y) = t.ycbcr.as_deref().filter(|y| y.load) else {
+            let Some(y) = t.ycbcr.as_deref() else {
                 continue;
             };
-            let image = [vk::RenderingAttachmentInfo::default()
+            let image = vk::RenderingAttachmentInfo::default()
                 .image_view(t.attachment.view)
                 .image_layout(t.layout)
-                .load_op(vk::AttachmentLoadOp::DONT_CARE)
-                .store_op(vk::AttachmentStoreOp::STORE)];
-            // SAFETY: the command buffer records outside any rendering and keeps the texture, its
-            // planes and its image of floats until it retires; the image is in the layout the
-            // pass renders it in and the planes at home, the layouts of their elements; set 2 is
-            // bound; the draw covers the image's level, which the barrier then orders.
+                .store_op(vk::AttachmentStoreOp::STORE);
+            let (draw, image) = if y.load {
+                building.count(Metric::YCbCrLoadDraws);
+                (
+                    Some((y.loaded, y.blocks[0])),
+                    image.load_op(vk::AttachmentLoadOp::DONT_CARE),
+                )
+            } else if y.store && t.load == vk::AttachmentLoadOp::CLEAR && y.reach != pass.reach {
+                (None, image.load_op(t.load).clear_value(t.clear))
+            } else {
+                continue;
+            };
+            // SAFETY: the command buffer records outside any rendering and keeps the texture,
+            // its planes and the image until it retires. The image is in the layout the pass
+            // renders it in, the planes at home, set 2 bound for a load. The reach fits the
+            // image and the barrier orders the writes before the main rendering.
             unsafe {
-                record_ycbcr_draw(
-                    core,
-                    building,
-                    command,
-                    (pipeline, y.blocks[0]),
-                    &image,
-                    t.attachment.extent,
-                );
+                record_ycbcr_rendering(core, building, command, draw, &[image], y.reach);
                 device.cmd_pipeline_barrier2(
                     command,
                     &vk::DependencyInfo::default().memory_barriers(&written),
                 );
             }
-            building.count(Metric::YCbCrLoadDraws);
             building.count(Metric::OtherBarriers);
         }
     }
     Ok((pass, command, visibility))
 }
 
-/// Records one of the runtime's own draws of an `RGB8_444_2P` attachment
-/// (`metal2vulkan::pipeline::YCbCrDraw`): a rendering of `attachments` over `[0, extent)` that
-/// draws `pipeline`'s triangle over it once, its parameter block at `block`. The draw leaves the
+/// Renders `attachments` over `[0, extent)`, a clear alone or a fullscreen draw
+/// (`metal2vulkan::pipeline::YCbCrDraw`) with its parameter block. The draw leaves the
 /// graphics pipeline bound, so the encoder's next draw binds its own, and its vertex strides
 /// forgotten.
 ///
@@ -1472,11 +1480,11 @@ fn begin(
 /// `command` records outside any rendering; each attachment is in the layout it names; the
 /// elements the block names hold their images in the layouts their views were written with; set
 /// 2 is bound where `pipeline` reads it.
-unsafe fn record_ycbcr_draw(
+unsafe fn record_ycbcr_rendering(
     core: &Core,
     building: &mut Building,
     command: vk::CommandBuffer,
-    (pipeline, block): (vk::Pipeline, u64),
+    draw: Option<(vk::Pipeline, u64)>,
     attachments: &[vk::RenderingAttachmentInfo<'_>],
     [width, height]: [u32; 2],
 ) {
@@ -1497,6 +1505,14 @@ unsafe fn record_ycbcr_draw(
         .render_area(area)
         .layer_count(1)
         .color_attachments(attachments);
+    let Some((pipeline, block)) = draw else {
+        // SAFETY: as the caller states. The attachment's load clears it.
+        unsafe {
+            device.cmd_begin_rendering(command, &info);
+            device.cmd_end_rendering(command);
+        }
+        return;
+    };
     let push = block.to_le_bytes();
     let (bind, first) = building.bind_graphics(pipeline, false);
     // SAFETY: the caller's contract; the pipeline is of the device's layout (set 2's where it
@@ -5061,7 +5077,7 @@ impl RenderCommandEncoder {
             // A plane the pass renders in its stand-in (`crate::pass::StandIn`) holds what the
             // pass rendered only at its end: a read of that plane through a texture is refused. A
             // read of another of the surface's planes (which share one hazard id) does not reach
-            // what the stand-in renders. So are an `RGB8_444_2P` attachment's planes, which the
+            // what the stand-in renders. So are a two-plane RGB attachment's planes, which the
             // pass's store writes as it ends (`crate::pass::YCbCrTarget`).
             let image = (!texture.texels()).then(|| texture.image());
             let stored = |t: &Target| {
@@ -5851,7 +5867,7 @@ impl RenderCommandEncoder {
             (core.counters).plane_copied(false, s.bytes(self.pass.reach));
             building.owe_pass();
         }
-        // Each `RGB8_444_2P` attachment the pass stores: the store draws its image of floats,
+        // Each two-plane RGB attachment the pass stores: the store draws its image of floats,
         // home since the barrier above, which ordered the pass's writes before it, into its two
         // planes as attachments, each channel the device's conversion of its `float` to the
         // plane's code, over the render area, keeping the planes past it; a plane at home in the
@@ -5872,7 +5888,7 @@ impl RenderCommandEncoder {
                 let Some(y) = t.ycbcr.as_deref().filter(|y| y.store) else {
                     continue;
                 };
-                let whole = self.pass.reach == y.planes[0].extent;
+                let whole = y.reach == y.planes[0].extent;
                 let load = match whole {
                     true => vk::AttachmentLoadOp::DONT_CARE,
                     false => vk::AttachmentLoadOp::LOAD,
@@ -5903,14 +5919,25 @@ impl RenderCommandEncoder {
                         );
                         building.count(Metric::OtherBarriers);
                     }
-                    record_ycbcr_draw(
+                    record_ycbcr_rendering(
                         core,
                         &mut building,
                         self.command,
-                        (y.stored, y.blocks[1]),
-                        &planes,
-                        self.pass.reach,
+                        Some((y.stored, y.blocks[1])),
+                        if y.halved { &planes[..1] } else { &planes },
+                        y.reach,
                     );
+                    if let Some(chroma) = y.chroma_store {
+                        record_ycbcr_rendering(
+                            core,
+                            &mut building,
+                            self.command,
+                            Some((chroma, y.blocks[1])),
+                            &planes[1..],
+                            y.reach.map(|n| n.div_ceil(2)),
+                        );
+                        building.count(Metric::YCbCrStoreDraws);
+                    }
                     if !back.is_empty() {
                         device.cmd_pipeline_barrier2(
                             self.command,

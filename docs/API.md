@@ -1801,7 +1801,7 @@ the translated module, the pixel format, the descriptor or the state, on every d
 - `DepthStencilState::precision_note`: `DepthDenormals` where the state tests or writes depth;
 - `RenderPassDescriptor::precision_notes` (a `PassNotes` value, which allocates nothing):
   `DeviceColorConversion` where a color attachment of a unorm, snorm or sRGB format loads by
-  `Clear`, or one of `RGB8_444_2P` stores by an action other than `DontCare`, and
+  `Clear`, or one of `RGB8_444_2P` or `RGB8_420_2P` stores by an action other than `DontCare`, and
   `DeviceRoundedResolve` where a color attachment resolves;
 - `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` (`DeviceFilteredMipmaps`, of `generate_mipmaps`),
   `RenderCommandEncoder::DEPTH_BIAS_NOTE` (`DeviceDepthBias`, of a draw of triangles under a depth
@@ -2419,9 +2419,14 @@ category, and says what makes an operation carry the note and what may differ. E
   Two clears of the same kind carry no note yet and stay known gaps: a `Depth16Unorm` depth clear,
   which Vulkan converts the same way, and a clear of a half-float or small-float channel, which
   the device narrows from `f32` by its own rounding.
-  Also a render pass's store of an `RGB8_444_2P` attachment by an action other than `DontCare`,
-  whatever its load (the runtime's `RenderPassDescriptor::precision_notes`): the pass holds the
-  texture's values as `half`s (`FormatEmulation::YCbCrRendered`), as Metal's tile does (an M3 Max,
+  The runtime also records this note for a pass that stores an `RGB8_444_2P` or `RGB8_420_2P`
+  attachment by an action other than `DontCare`, whatever its load. Both render into `half`s
+  (`FormatEmulation::YCbCrRendered`). `YCbCrDraw::LoadRgb84202p` reconstructs 4:2:0 chroma
+  with the same weights as a read. `StoreRgb84202pLuma` writes green at full resolution.
+  `StoreRgb84202pChroma` writes blue and red at half resolution. Each position in the 2 by 2
+  group contributes a quarter after clamping to `[0, 1]` (M4 Pro, `420f` and `420v`), then the
+  device converts the mean to an 8-bit code.
+  For `RGB8_444_2P`, Metal's tile also holds the texture's values as `half`s (an M3 Max,
   macOS 27.0.1: a pass cleared to 0.5 that blends `2^-13`, a quarter of a `half`'s unit there, one
   and one 256 times stores what 0.5 stores, where `2^-10` adds up), each the device's rounding of
   the `float` written there (the clear colour, the function's output, a blend's sum, a loaded

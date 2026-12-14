@@ -1,6 +1,6 @@
 //! Render passes into textures held as their planes (`Buffer::new_ycbcr_texture`), under a
-//! device cfg, on every device of the cfg's kind: only an `RGB8_444_2P` texture renders, through
-//! its image of floats, and a pass into any other is refused, whatever usage it was made with.
+//! device cfg, on every device of the cfg's kind. `RGB8_444_2P` and `RGB8_420_2P` render
+//! through an image of floats. A pass into a converted format is refused.
 //!
 //! An `RGB8_444_2P` texture's passes, each over the planes of a Shared buffer, read back from the
 //! buffer as Metal's codes, green the luma plane's, blue and red the chroma plane's: a clear, a
@@ -121,7 +121,7 @@ mod on_device {
         }
     }
 
-    /// The runtime's own draws of `RGB8_444_2P` attachments so far, loads and stores.
+    /// The runtime's own draws of two-plane RGB attachments so far, loads and stores.
     fn own_draws(device: &Device) -> [u64; 2] {
         let m = device.counters().metrics();
         [m.ycbcr_load_draws, m.ycbcr_store_draws]
@@ -564,6 +564,193 @@ mod on_device {
         });
     }
 
+    /// A 4:2:0 target over an 8 x 4 surface, its rows padded. The two arrays of chroma
+    /// pairs are the codes stored by native Metal on an M4 Pro over a 420f surface,
+    /// with the ramp below. A draw covers a 3 x 2 scissor starting at (1, 1), so some
+    /// 2 x 2 groups mix the draw's blue and the colour loaded. A sibling's clear begins
+    /// a rendering with no draw, which still resamples the chroma. Without even that
+    /// clear the planes keep their original codes.
+    #[test]
+    fn every_device_renders_into_an_rgb8_420_2p_texture() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let pf = PixelFormat::RGB84202P;
+        let d = descriptor(&library, "colored_fragment", pf);
+        each_device(Label::YcbcrPlanesRenderSubsampled, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array, no texture held as its planes");
+                return;
+            }
+            let index = IndexClass::Texture.range().start;
+            let _grant = device
+                .grant_indices(IndexClass::Texture, index, 2)
+                .expect("a grant");
+            let surface = surface(name, &device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut td = TextureDescriptor::new(TextureType::Type2D, pf, 8, 4);
+            td.usage = TextureUsage::RENDER_TARGET | TextureUsage::PIXEL_FORMAT_VIEW;
+            let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+            let texture = surface
+                .new_ycbcr_texture(&td, Some(index), [(0, PITCH), (CHROMA, PITCH)], conversion)
+                .unwrap_or_else(|e| panic!("{name}: {pf:?} target: {e}"));
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let (pitch, chroma) = (PITCH as usize, CHROMA as usize);
+            let len = chroma + 3 * pitch;
+            let ptr = surface.contents().expect("Shared bytes").as_ptr();
+            let mut original = vec![0xee; len];
+            for y in 0..4 {
+                for x in 0..8 {
+                    original[y * pitch + x] = (20 + 8 * x + 3 * y) as u8;
+                }
+            }
+            for y in 0..2 {
+                for x in 0..4 {
+                    let at = chroma + y * pitch + 2 * x;
+                    original[at] = (16 + 32 * x + 64 * y) as u8;
+                    original[at + 1] = (224 - 48 * x - 32 * y) as u8;
+                }
+            }
+            let reset = || {
+                // SAFETY: the Shared buffer holds two SIDE-row planes. No work is in flight.
+                unsafe { std::ptr::copy_nonoverlapping(original.as_ptr(), ptr, len) };
+            };
+            let check = |what: &str, luma: &dyn Fn(usize, usize) -> u8, pairs: [[u8; 2]; 8]| {
+                // SAFETY: as above, after the pass completed.
+                let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+                let mut want = vec![0xee; len];
+                for y in 0..4 {
+                    for x in 0..8 {
+                        want[y * pitch + x] = luma(x, y);
+                    }
+                }
+                for (i, pair) in pairs.iter().enumerate() {
+                    let at = chroma + i / 4 * pitch + i % 4 * 2;
+                    want[at..at + 2].copy_from_slice(pair);
+                }
+                for (i, (&byte, &code)) in bytes.iter().zip(&want).enumerate() {
+                    // Only the blue draw's two half-code means, 151.5 and 183.5, may
+                    // round either way. Check every other byte, including padding, exactly.
+                    let tie = (i == chroma + 2 && code == 152)
+                        || (i == chroma + pitch + 2 && code == 184);
+                    assert!(
+                        byte == code || (tie && byte == code - 1),
+                        "{name}: {what}: byte {i} holds {byte}, expected {code}"
+                    );
+                }
+            };
+            reset();
+            let mut pass = cleared(&texture);
+            pass.color_attachments[0].clear_color = color([204, 102, 51]);
+            assert!(converts(&pass), "{name}: a stored pass's note");
+            assert_eq!(run(name, &device, &queue, &pass, |_| {}), [0, 2]);
+            check("clear", &|_, _| 102, [[51, 204]; 8]);
+
+            reset();
+            pass.color_attachments[0].load_action = LoadAction::Load;
+            assert_eq!(run(name, &device, &queue, &pass, |_| {}), [1, 0]);
+            // SAFETY: the pass is complete and the buffer is Shared.
+            assert_eq!(unsafe { std::slice::from_raw_parts(ptr, len) }, original);
+
+            let own = run(name, &device, &queue, &pass, |encoder| {
+                encoder.set_scissor_rect(crate::ScissorRect {
+                    x: 1,
+                    y: 1,
+                    width: 3,
+                    height: 2,
+                });
+                triangle(name, encoder, &state, (&positions, &colors), 3);
+            });
+            assert_eq!(own, [1, 2]);
+            let ramp = |x, y| original[y * pitch + x];
+            let drawn = |x, y| {
+                if (1..4).contains(&x) && (1..3).contains(&y) {
+                    0
+                } else {
+                    ramp(x, y)
+                }
+            };
+            check(
+                "blue",
+                &drawn,
+                [
+                    [82, 163],
+                    [152, 88],
+                    [88, 124],
+                    [116, 82],
+                    [122, 143],
+                    [184, 72],
+                    [136, 100],
+                    [164, 58],
+                ],
+            );
+
+            reset();
+            // A single pass can hold both kinds of attachment.
+            let full = self::surface(name, &device);
+            let other = planes(
+                &full,
+                PixelFormat::RGB84442P,
+                TextureUsage::RENDER_TARGET,
+                index + 1,
+            )
+            .expect("a 4:4:4 target");
+            let mut initial = cleared(&other);
+            initial.color_attachments[0].clear_color = color([7, 8, 9]);
+            assert_eq!(run(name, &device, &queue, &initial, |_| {}), [0, 1]);
+            let sibling = &mut pass.color_attachments[1];
+            sibling.texture = Some(other);
+            sibling.load_action = LoadAction::Clear;
+            sibling.clear_color = color([90, 100, 110]);
+            sibling.store_action = StoreAction::Store;
+            assert_eq!(run(name, &device, &queue, &pass, |_| {}), [1, 3]);
+            let loaded = [
+                [28, 214],
+                [56, 172],
+                [88, 124],
+                [116, 82],
+                [76, 190],
+                [104, 148],
+                [136, 100],
+                [164, 58],
+            ];
+            check("load", &ramp, loaded);
+            // The 4:4:4 clear reaches its own 32 x 32 band beside the 8 x 4 target.
+            self::check(
+                name,
+                "sibling",
+                &codes(&full),
+                &want(|x, y| {
+                    if x < 32 && y < 32 {
+                        [90, 100, 110]
+                    } else {
+                        [7, 8, 9]
+                    }
+                }),
+            );
+
+            // And in the other direction, a 3 x 3 sibling leaves the 4:2:0 store's
+            // whole 8 x 4 band. On an M4 Pro both the clear and the resampling after
+            // a load reach that band, even where the rendering has no fragments.
+            let mut small =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 3, 3);
+            small.usage = TextureUsage::RENDER_TARGET;
+            small.storage_mode = StorageMode::Shared;
+            pass.color_attachments[1].texture =
+                Some(device.new_texture_for_views(&small).expect("sibling"));
+            reset();
+            pass.color_attachments[0].load_action = LoadAction::Clear;
+            assert_eq!(run(name, &device, &queue, &pass, |_| {}), [0, 2]);
+            check("clipped clear", &|_, _| 102, [[51, 204]; 8]);
+            reset();
+            pass.color_attachments[0].load_action = LoadAction::Load;
+            assert_eq!(run(name, &device, &queue, &pass, |_| {}), [1, 2]);
+            check("clipped load", &ramp, loaded);
+        });
+    }
+
     /// Whether `result` is the refusal of a texture held as its planes that renders in no pass.
     fn refused<T>(result: &Result<T, Error>) -> bool {
         matches!(
@@ -575,7 +762,7 @@ mod on_device {
         )
     }
 
-    /// A texture held as its planes of a format but `RGB8_444_2P` renders in no pass: made with
+    /// A converted texture held as its planes renders in no pass: made with
     /// `RenderTarget` usage it is refused at its make, and made with Metal's unknown usage, which
     /// its make takes, a pass into it is refused, as its planes take no attachment usage
     /// (`YCbCrPlanesGap::RenderTarget`), where it would render into an image without the usage.
@@ -590,7 +777,7 @@ mod on_device {
             let _grant = (device.grant_indices(IndexClass::Texture, first, 2))
                 .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
             let surface = surface(name, &device);
-            let pf = PixelFormat::RGB84202P;
+            let pf = PixelFormat::YCBCR84202P;
             let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
             let made = planes(&surface, pf, usage, first + 1);
             assert!(

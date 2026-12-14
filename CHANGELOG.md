@@ -11,7 +11,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   `cli` feature builds a `metal2vulkan` command that compiles one pipeline.
 - **Runtime** (`metal2vulkan-runtime`): the Metal API on Vulkan. Devices, command queues and
   buffers, the encoders, buffers, textures, heaps, pipeline states, events and indirect command
-  buffers run on a Vulkan device through `ash`.
+  buffers run on a Vulkan device through `ash`. Two-plane `RGB8_420_2P` and `RGB8_444_2P`
+  textures support rendering through a half-float image.
 - **AIR front end** (`metal2vulkan-air`): the metallib container, the bitcode reader, a typed IR,
   AIR's metadata ABI and canonicalization, as a crate of its own.
 - **Typed refusals and static precision notes**: input a device cannot run fails with an error that

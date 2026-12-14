@@ -32,7 +32,8 @@
 //! `Clear` pass's band holds its clear value, a `Load` keeps the band, and a `DontCare` leaves it
 //! undefined, as Metal allows any value there. A resolving pass resolves the band too, from the
 //! samples its load left there. A pass whose attachments differ in size reaches the smallest level
-//! only.
+//! only in its main rendering. A two-plane RGB attachment's separate store reaches the rounded
+//! area cut to that attachment's own size (see [`YCbCrTarget`]).
 //!
 //! A store action that resolves (`MultisampleResolve`, `StoreAndMultisampleResolve`, and
 //! `Unknown` where the attachment names a resolve texture) resolves in the same rendering, by
@@ -480,7 +481,7 @@ pub struct RenderPassDescriptor {
 
 impl RenderPassDescriptor {
     /// No Metal counterpart: the static notes of the pass's clears, its stores into an
-    /// `RGB8_444_2P` texture's planes and its color resolves, each once,
+    /// `RGB8_444_2P` or `RGB8_420_2P` texture's planes and its color resolves, each once,
     /// in [`PrecisionNote`]'s order, decided by the descriptor alone, never by a clear's colour,
     /// and returned by value, with nothing allocated ([`PassNotes`]).
     /// [`PrecisionNote::DeviceColorConversion`] where a color attachment whose texture (or view)
@@ -491,13 +492,10 @@ impl RenderPassDescriptor {
     /// Metal stores its own clear's code (an sRGB channel's through its twelve-bit table); and a
     /// target rendered through its 8-bit sRGB word stores the codes of the sRGB transfer in
     /// `f64`. Metal's codes for such a clear are unmeasured. Also where a color attachment's texture
-    /// is `RGB8_444_2P` and its store action is not `DontCare`, whatever its load: the pass holds
-    /// the texture's values in its image of floats as `half`s, as Metal's tile does, each the
-    /// device's rounding of the `float` written there, which Vulkan leaves to the device, where
-    /// Metal rounds to nearest even; and its end stores the image into the planes, the device
-    /// converting each channel's `half` to its 8-bit code, which Vulkan lets be either code nearest
-    /// the value, where Metal rounds to nearest (`metal::format::ycbcr_renders`), 0.5, its one tie,
-    /// to 128.
+    /// is `RGB8_444_2P` or `RGB8_420_2P` and its store action differs from `DontCare`, whatever
+    /// its load. The pass holds the texture's values in an image of `half`s. The device rounds
+    /// the `float` written there to a `half` and converts the clamped channels to 8-bit codes,
+    /// after averaging 2 by 2 groups for 4:2:0 chroma (`metal::format::ycbcr_renders`).
     /// [`PrecisionNote::DeviceRoundedResolve`] where a color attachment's store action resolves
     /// (or is `Unknown` with a resolve texture), as Vulkan's `AVERAGE` leaves the average's
     /// rounding, and an sRGB format's conversion, to the device. Empty where neither holds: an
@@ -515,7 +513,7 @@ impl RenderPassDescriptor {
             if c.load_action == LoadAction::Clear && texture.normalized_color() {
                 notes = notes.with(0);
             }
-            let stores_planes = texture.descriptor().pixel_format == PixelFormat::RGB84442P
+            let stores_planes = crate::texture::renders_planes(texture.descriptor().pixel_format)
                 && c.store_action != StoreAction::DontCare;
             if stores_planes {
                 notes = notes.with(0);
@@ -759,7 +757,7 @@ impl StandIn {
     }
 }
 
-/// An `RGB8_444_2P` colour attachment's parts beside its image of floats, which its target
+/// A two-plane RGB colour attachment's parts beside its image of floats, which its target
 /// renders ([`Target`]'s `attachment`): the pass's own draws load the image from the texture's
 /// planes as the pass begins, where its load action is `Load`, and store it into them as the pass
 /// ends, where its store action is not `DontCare` (`crate::render_encoder`).
@@ -773,7 +771,14 @@ pub(crate) struct YCbCrTarget {
     pub(crate) chroma: Texture,
     /// The luma and the chroma plane as the store's attachments.
     pub(crate) planes: [Attachment; 2],
-    /// Whether the pass loads the planes: its load action is `Load`.
+    /// The store's reach, clipped to this attachment alone, set in [`Pass::floats`].
+    pub(crate) reach: [u32; 2],
+    /// Whether the store writes a half-size chroma plane in a separate draw.
+    pub(crate) halved: bool,
+    /// The load and optional separate chroma store pipelines.
+    pub(crate) loaded: vk::Pipeline,
+    pub(crate) chroma_store: Option<vk::Pipeline>,
+    /// Whether the pass loads the planes, for a `Load` action.
     pub(crate) load: bool,
     /// Whether the pass stores into the planes: its store action is not `DontCare`.
     pub(crate) store: bool,
@@ -802,7 +807,7 @@ pub(crate) struct Target {
     /// Where it is a marked plane in a pass that mixes it ([`mixes_linear`]): the stand-in the pass
     /// renders into in its place. Its own layout stays its home, general.
     pub(crate) stand_in: Option<StandIn>,
-    /// Present for `RGB8_444_2P` color attachments rendered through a backing `RGBA16Float` image.
+    /// Present for two-plane RGB color attachments rendered through a backing `RGBA16Float` image.
     pub(crate) ycbcr: Option<Box<YCbCrTarget>>,
 }
 
@@ -1096,7 +1101,7 @@ impl Pass {
         }
     }
 
-    /// Each `RGB8_444_2P` colour attachment's image of floats on `device`, made at the first pass
+    /// Each two-plane RGB colour attachment's image of floats on `device`, made at the first pass
     /// that renders its texture and kept for the texture's life ([`Texture::ycbcr_floats`]), in
     /// its target's place: the target renders the image, in the layout a target of it takes (that
     /// of its home, or the general layout as [`check`](Self::check) gives an attachment of the own
@@ -1111,6 +1116,14 @@ impl Pass {
             let Some(y) = t.ycbcr.as_deref_mut() else {
                 continue;
             };
+            // On an M4 Pro, with a 3 x 3 sibling, a clear of an 80 x 48 target of
+            // either format reaches 32 x 32. A 4:2:0 store also resamples the whole
+            // band, even where no fragment runs.
+            y.reach = std::array::from_fn(|axis| {
+                self.area[axis]
+                    .next_multiple_of(REACH)
+                    .min(t.attachment.extent[axis])
+            });
             let floats = t.texture.ycbcr_floats(device)?;
             let (level, layer, layers) =
                 (t.attachment.level, t.attachment.layer, t.attachment.layers);
@@ -1122,7 +1135,7 @@ impl Pass {
         Ok(())
     }
 
-    /// Checks `d` on the device of `core`. An `RGB8_444_2P` colour attachment's target holds its
+    /// Checks `d` on the device of `core`. A two-plane RGB colour attachment's target holds its
     /// luma plane's view until the pass's begin puts its image of floats' there
     /// ([`floats`](Self::floats)).
     ///
@@ -1130,10 +1143,9 @@ impl Pass {
     /// [`Refusal::AttachmentUsage`]; [`Refusal::AttachmentPlace`]; [`Refusal::AttachmentFormat`];
     /// [`Refusal::ResolveTexture`]; [`Refusal::ResolveFormat`]; [`Refusal::NoAttachmentPass`];
     /// [`Refusal::SamplePositions`]; [`Gap::RenderPass`]; [`Gap::YCbCrPlanes`] for a colour
-    /// attachment of a two-plane YCbCr texture held as its planes but an `RGB8_444_2P` one that
-    /// has its image of floats ([`YCbCrPlanesGap::RenderTarget`]), and for one of those whose index
-    /// a later texture took ([`YCbCrPlanesGap::Displaced`]); what a marked plane's stand-in refuses
-    /// (`TextureObject::stand_in`); [`Error::Vulkan`] where an attachment's view or a stand-in
+    /// attachment held as its planes with no image of floats ([`YCbCrPlanesGap::RenderTarget`])
+    /// or whose index a later texture took ([`YCbCrPlanesGap::Displaced`]). Also the errors of
+    /// `TextureObject::stand_in` and [`Error::Vulkan`] where an attachment's view or a stand-in
     /// cannot be made.
     pub(crate) fn check(core: &Arc<Core>, d: &RenderPassDescriptor) -> Result<Pass, Error> {
         let gap = |kind| Error::Unsupported(Gap::RenderPass { kind });
@@ -1164,7 +1176,7 @@ impl Pass {
                     pixel_format: pf,
                 }));
             }
-            // An `RGB8_444_2P` texture renders through its image of floats, which the pass's own
+            // A two-plane RGB texture renders through its image of floats, which the pass's own
             // draws load from its planes and store into them (`crate::render_encoder`), through
             // the elements of its index; no other texture held as its planes renders: its planes
             // take no attachment usage (`Buffer::new_ycbcr_texture`), Metal's unknown usage
@@ -1199,6 +1211,10 @@ impl Pass {
                         element,
                         chroma: chroma.clone(),
                         planes,
+                        reach: [0; 2],
+                        halved: pf == PixelFormat::RGB84202P,
+                        loaded: vk::Pipeline::null(),
+                        chroma_store: None,
                         load: c.load_action == LoadAction::Load,
                         store: c.store_action != StoreAction::DontCare,
                         blocks: [0; 2],
@@ -1432,7 +1448,7 @@ impl Pass {
         let colors = pass.colors.iter().flatten();
         let resolves = (any_resolve.then(|| colors.clone()).into_iter().flatten())
             .filter_map(|t| t.resolve.as_ref().map(|r| r.attachment.linear));
-        // An `RGB8_444_2P` target renders its image of floats, an optimal image.
+        // A two-plane RGB target renders its image of floats, an optimal image.
         let mixed = mixes_linear(
             colors.map(|t| t.ycbcr.is_none() && t.attachment.linear),
             resolves,

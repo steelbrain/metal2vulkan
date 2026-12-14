@@ -4458,15 +4458,13 @@ pub struct Metrics {
     /// or store leaves them undefined. Its barriers, and the copies its attachments owe, are
     /// recorded as any other pass's. No Metal counterpart: a Metal render encoder is one pass.
     pub renderings_not_begun: u64,
-    /// The runtime's draws that load an `RGB8_444_2P` attachment's planes into its image of
-    /// floats ([`Gauges::ycbcr_float_images`]) before its pass renders: one for each such
-    /// attachment of a pass whose load action is `Load`, recorded as the pass begins. Metal
-    /// renders the planes' texels themselves.
+    /// Draws that load a two-plane RGB attachment into its image of floats
+    /// ([`Gauges::ycbcr_float_images`]), one per `Load` at the pass's start. A clear
+    /// of the image beyond a smaller sibling uses no draw.
     pub ycbcr_load_draws: u64,
-    /// The runtime's draws that store an `RGB8_444_2P` attachment's image of floats into its
-    /// planes, each channel the device's conversion to its 8-bit code: one for each such
-    /// attachment of a pass whose store action is not `DontCare` and that began its rendering,
-    /// recorded as the pass ends. Metal stores the texels into the planes as its pass ends.
+    /// Draws that store a two-plane RGB attachment from its image of floats as the pass
+    /// ends, one for both `RGB8_444_2P` planes and two for `RGB8_420_2P`, one per plane.
+    /// A `DontCare` store and a pass that never begins rendering make no store draws.
     pub ycbcr_store_draws: u64,
     /// Takes from the pool on the consumer's threads, each whole: a block of
     /// [`Device::take_block`](crate::Device::take_block) and a texture block, carved from a free
@@ -4897,7 +4895,7 @@ pub struct Gauges {
     /// The bytes of the plane stand-ins' memory.
     pub plane_stand_in_bytes: u64,
     /// Images of floats: one `RGBA16Float` image, 8 bytes a texel, for each texture of
-    /// `RGB8_444_2P` over a surface's two planes
+    /// `RGB8_444_2P` or `RGB8_420_2P` over a surface's two planes
     /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) a pass rendered, made at
     /// the first such pass and freed with the texture: the pass renders it in the texture's place
     /// ([`Metrics::ycbcr_load_draws`], [`Metrics::ycbcr_store_draws`]). Metal renders into the
