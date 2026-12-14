@@ -528,6 +528,7 @@ labels! {
     HomeMoves = "home_moves",
     HostByType = "host_by_type",
     HostBytes = "host_bytes",
+    HostCopyByUsage = "host_copy_by_usage",
     HostFence = "host_fence",
     HostInPlace = "host_in_place",
     HostLimitAhead = "host_limit_ahead",
