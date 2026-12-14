@@ -1565,8 +1565,9 @@ pub enum FormatCause {
     /// Vulkan blend cannot: the destination alpha, which its alpha plane holds (a source or
     /// destination factor of it, or the saturated source alpha); the source color as a destination
     /// factor, or a factor of Metal's second output, which needs a second output Vulkan takes at
-    /// color attachment 0 alone, with no attachment past it; the destination color, or the blend
-    /// color; or a reverse subtraction of the color.
+    /// color attachment 0 alone, with no attachment past it; the destination color outside a
+    /// multiply (`DestinationColor` and `Zero`, added), or the blend color; or a reverse
+    /// subtraction of the color.
     TwoPlaneBlend,
     /// A fragment function reads an `RGB10A8_2P_XR10` attachment (`[[color(n)]]`) through a 2D
     /// array view (`LoweringInputs::arrayed_fetches`) and may use its alpha lane, which the

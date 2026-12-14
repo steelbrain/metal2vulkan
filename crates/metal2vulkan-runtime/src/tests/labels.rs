@@ -961,6 +961,7 @@ labels! {
     TwoPlaneHandleEdge = "two_plane_handle_edge",
     TwoPlaneHeapTarget = "two_plane_heap_target",
     TwoPlaneKernels = "two_plane_kernels",
+    TwoPlaneMultiply = "two_plane_multiply",
     TwoPlaneOddTarget = "two_plane_odd_target",
     TwoPlaneRefusals = "two_plane_refusals",
     TwoPlaneSurface = "two_plane_surface",
