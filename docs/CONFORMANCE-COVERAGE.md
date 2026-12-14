@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1503 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9403 |
+| ledger rows (a case whose gap is recorded) | 9423 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -10183,6 +10183,16 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-planes-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-multiply-planes-clear-a` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): `RGB10A8_2P_XR10`'s multiply (… |
+| `xr-multiply-planes-clear-a` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-clear-b` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-clear-b` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-clear-c` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-clear-c` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-keep-alpha` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-keep-alpha` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-clears-bgr10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `xr-clears-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `xr-clears-planes` | The device's own answer (rule 1): the alpha plane's `R8_UNORM` byte read as `float`: the device converts an 8-bit code by the reciprocal product, so a code's va… |
@@ -11537,4 +11547,14 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
 | `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
 | `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
+| `two-plane-usage-rgb8-420-read-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
+| `two-plane-usage-rgb8-420-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
+| `two-plane-usage-rgb8-420-write` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
+| `two-plane-usage-ycbcr8-420-read-write-target` | A known gap of the runtime (its README, Known gaps of textures): a render pass into a `YCBCR8_420_2P` texture held as its planes is `Gap::YCbCrPlanes` of `Rende… |
+| `two-plane-usage-ycbcr8-420-read-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
+| `two-plane-usage-ycbcr8-420-read-write-target` | Follows the refused pass at case/program/renderCommandEncoder (the runtime README's known gap of a pass into a converted format): the read after it answers the … |
+| `two-plane-usage-ycbcr8-420-write-target` | A known gap of the runtime (its README, Known gaps of textures): a render pass into a `YCBCR8_420_2P` texture held as its planes is `Gap::YCbCrPlanes` of `Rende… |
+| `two-plane-usage-ycbcr8-420-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
+| `two-plane-usage-ycbcr8-420-target` | A known gap of the runtime (its README, Known gaps of textures): a render pass into a `YCBCR8_420_2P` texture held as its planes is `Gap::YCbCrPlanes` of `Rende… |
+| `two-plane-usage-ycbcr8-420-write` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
 
