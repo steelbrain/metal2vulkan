@@ -254,6 +254,14 @@ impl Shape {
             .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
             .color_attachments(&colors)
             .input_attachments(&inputs);
+        // Only the own inputs form can read colours through input attachments. Order those
+        // reads after the colour writes of earlier primitives in the same draw.
+        let ordered = self.inputs.is_some() && core.raster_order;
+        if ordered {
+            subpass = subpass.flags(
+                vk::SubpassDescriptionFlags::RASTERIZATION_ORDER_ATTACHMENT_COLOR_ACCESS_EXT,
+            );
+        }
         if !resolves.is_empty() {
             subpass = subpass.resolve_attachments(&resolves);
         }
@@ -298,6 +306,7 @@ impl Shape {
         Ok(Arc::new(Object {
             core: Arc::clone(core),
             pass,
+            ordered,
         }))
     }
 }
@@ -308,6 +317,8 @@ impl Shape {
 pub(crate) struct Object {
     core: Arc<Core>,
     pass: vk::RenderPass,
+    /// The subpass orders input attachment reads. Its pipelines need the matching blend flag.
+    pub(crate) ordered: bool,
 }
 
 impl Object {

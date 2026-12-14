@@ -688,6 +688,9 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
         if device.core().feedback_loop {
             expected.extend(floor::ATTACHMENT_READ_EXTENSIONS);
         }
+        if device.core().raster_order {
+            expected.extend(floor::RASTER_ORDER_EXTENSIONS);
+        }
         // The border swizzle's, where the device reports it from the image.
         if from_image {
             expected.extend(floor::BORDER_SWIZZLE_EXTENSIONS);

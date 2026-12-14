@@ -302,6 +302,9 @@ pub(crate) struct Core {
     /// every image's home is the general layout, and a pass, blit, copy or staging write uses an
     /// image there with no move ([`home`](Self::home)).
     pub(crate) unified_layouts: bool,
+    /// Whether the own inputs form orders its colour reads in primitive order
+    /// ([`floor::Capabilities::raster_order`]).
+    pub(crate) raster_order: bool,
     /// Without the loop, every pass renders through a render pass object (`crate::render_pass`):
     /// the render pass objects the device keeps.
     pub(crate) render_passes: crate::render_pass::RenderPasses,
@@ -798,6 +801,7 @@ impl Device {
             mut feedback_loop_dynamic,
             mut local_read,
             mut divisor,
+            mut raster_order,
             mut border_swizzle,
             mut linear_attachment,
             mut fault,
@@ -865,6 +869,9 @@ impl Device {
         }
         if capabilities.unified_layouts {
             features = features.push_next(&mut unified_layouts);
+        }
+        if capabilities.raster_order {
+            features = features.push_next(&mut raster_order);
         }
         if enabled(ash::khr::vertex_attribute_divisor::NAME)
             || enabled(ash::ext::vertex_attribute_divisor::NAME)
@@ -1134,6 +1141,7 @@ impl Device {
             loop_enable,
             tile_image_color_read: capabilities.tile_image_color_read,
             unified_layouts: capabilities.unified_layouts,
+            raster_order: capabilities.raster_order,
             render_passes,
             fault,
             mesh,

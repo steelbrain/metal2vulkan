@@ -2240,6 +2240,12 @@ fn the_readme_states_the_floor() {
                 .iter()
                 .map(|name| (name, "device, with the mesh stages")),
         )
+        .chain(crate::floor::RASTER_ORDER_EXTENSIONS.iter().map(|name| {
+            (
+                name,
+                "device, without the feedback loop, where colour access is reported",
+            )
+        }))
         .chain(TILE_IMAGE_EXTENSIONS.iter().map(|name| {
             (
                 name,
@@ -2282,6 +2288,10 @@ fn the_readme_states_the_floor() {
         (
             ["Attachment-read feature", "Structure", "Used for"],
             ATTACHMENT_READS,
+        ),
+        (
+            ["Rasterization-order feature", "Structure", "Used for"],
+            crate::floor::RASTER_ORDER,
         ),
         (["Step-rate feature", "Structure", "Used for"], STEP_RATES),
         (["Min-LOD feature", "Structure", "Used for"], MIN_LOD_CLAMPS),
@@ -2508,6 +2518,7 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             mut feedback_loop,
             mut feedback_loop_dynamic,
             mut local_read,
+            mut raster_order,
             mut divisor,
             mut border_swizzle,
             mut linear_attachment,
@@ -2559,6 +2570,9 @@ fn every_device_the_loader_lists_is_above_the_floor() {
         }
         if capabilities.unified_layouts {
             features = features.push_next(&mut unified_layouts);
+        }
+        if capabilities.raster_order {
+            features = features.push_next(&mut raster_order);
         }
         if enabled(ash::khr::vertex_attribute_divisor::NAME)
             || enabled(ash::ext::vertex_attribute_divisor::NAME)
@@ -2789,6 +2803,78 @@ fn clock_calibration_takes_the_khr_then_the_ext_whose_query_reports_both_domains
     assert_eq!(chosen(&device), [ext]);
     device.time_domains[1].clear();
     assert!(chosen(&device).is_empty());
+}
+
+/// Only a device using render pass objects can order input attachments. Even one reporting
+/// all three aspects enables just colour, and the translator sees precisely that choice.
+#[test]
+fn raster_order_requires_colour_access_and_the_render_pass_path() {
+    use crate::floor::shader_enables;
+    use metal2vulkan::device::{VkExtension, VkFeature};
+
+    let name = ash::ext::rasterization_order_attachment_access::NAME;
+    let check = |device: &Queried, expected: bool| {
+        let caps = decide(device).unwrap_or_else(|below| panic!("{below}"));
+        let selected = caps.features.raster_order;
+        let enabled = shader_enables(&caps);
+        assert_eq!(caps.raster_order, expected);
+        assert_eq!(caps.extensions.contains(&name), expected);
+        assert_eq!(
+            selected.rasterization_order_color_attachment_access == vk::TRUE,
+            expected
+        );
+        assert_eq!(
+            selected.rasterization_order_depth_attachment_access,
+            vk::FALSE
+        );
+        assert_eq!(
+            selected.rasterization_order_stencil_attachment_access,
+            vk::FALSE
+        );
+        assert_eq!(
+            enabled
+                .extensions
+                .contains(&VkExtension::ExtRasterizationOrderAttachmentAccess),
+            expected
+        );
+        assert_eq!(
+            enabled
+                .features
+                .contains(&VkFeature::RasterizationOrderColorAttachmentAccess),
+            expected
+        );
+    };
+    let mut device = at_the_floor();
+    check(&device, false);
+    let reported = &mut device.features.raster_order;
+    reported.rasterization_order_depth_attachment_access = vk::TRUE;
+    reported.rasterization_order_stencil_attachment_access = vk::TRUE;
+    reported.rasterization_order_color_attachment_access = vk::TRUE;
+    check(&device, false);
+    device.extensions.push(name.to_owned());
+    device
+        .features
+        .raster_order
+        .rasterization_order_color_attachment_access = vk::FALSE;
+    check(&device, false);
+    device
+        .features
+        .raster_order
+        .rasterization_order_color_attachment_access = vk::TRUE;
+    check(&device, true);
+    device.extensions.extend(
+        ATTACHMENT_READ_EXTENSIONS
+            .iter()
+            .map(|name| (*name).to_owned()),
+    );
+    for feature in ATTACHMENT_READS {
+        *(feature.field)(&mut device.features) = vk::TRUE;
+    }
+    // The feedback layout and dynamic state alone still leave the render pass in use.
+    device.features.local_read.dynamic_rendering_local_read = vk::FALSE;
+    check(&device, true);
+    device.features.local_read.dynamic_rendering_local_read = vk::TRUE;
+    check(&device, false);
 }
 
 #[test]

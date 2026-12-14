@@ -1069,13 +1069,12 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   renders it at no count (the RTX 5080), is the runtime's `Gap::TextureFormat`: the device's image
   of a format without the colour attachment feature takes one sample alone, and the runtime holds
   no texture in its word's format, so no pass renders or resolves one.
-- A fragment function that reads a color attachment (framebuffer fetch) reads it as an input
-  attachment without rasterization-order attachment access, and the consumer
-  records a barrier of the subpass's dependency on itself, by region, before each draw that reads
-  input attachments after an earlier draw of the subpass, or its load operations, wrote a color,
-  and before each draw that writes a color after an earlier one read them: a fetch reads what every
-  earlier draw stored, Metal's answer, but the overlapping fragments of one draw are not ordered, which the fragment stage
-  records (`PrecisionNote::UnorderedFetchWithinDraw`; the runtime does all of this itself). Under
+- A fragment function can read a color attachment (framebuffer fetch) as an input attachment.
+  The runtime records by-region barriers of the subpass's self-dependency between writes and
+  reads across draws. For ordering within a draw it also sets the matching subpass and
+  color-blend flags where `floor::Capabilities::raster_order` holds. Overlapping primitives
+  on the other input attachment path may see the value from before the draw
+  (`PrecisionNote::UnorderedFetchWithinDraw`). Under
   `VariantKey::tile_image_attachments` (dynamic rendering on a device with `VK_EXT_shader_tile_image`'s
   colour read) the read is the attachment's tile image instead, coherent, ordered as Metal's with
   no barrier, and undefined in a helper invocation where the device's
@@ -1483,9 +1482,9 @@ for dependency in &pipeline.dependencies {
   by-region dependency of the subpass on itself; set 2 is then present, empty where its stages
   read no second plane. Which reads take it is the consumer's, per draw, through the words it
   pushes (`StageInterface::in_place_colors`, `StageInterface::in_place_textures`,
-  [RESOURCE-ID.md](RESOURCE-ID.md), "In-place reads"); a draw's reads after earlier draws of the
-  subpass need the consumer's barrier of that self-dependency between them, and the overlapping
-  fragments of one draw are unordered (`PrecisionNote::UnorderedFetchWithinDraw`). A variant
+  [RESOURCE-ID.md](RESOURCE-ID.md), "In-place reads"). The runtime records barriers of that
+  self-dependency between draws. Ordering across overlapping fragments of one draw requires
+  rasterization-order color attachment access (`PrecisionNote::UnorderedFetchWithinDraw`). A variant
   without the key, and one whose fragment function reads nothing in place, has no set 3, and so
   has a variant made under `VariantKey::tile_image_attachments`, for dynamic rendering: its
   in-place colour reads are the colours' tile images (`TileImageEXT` variables at `Location(c)`,
@@ -2153,18 +2152,15 @@ category, and says what makes an operation carry the note and what may differ. E
 - `metal2vulkan-degrade-unordered-fetch-within-draw` (precision).
   `PrecisionNote::UnorderedFetchWithinDraw`: A fragment function reads a color attachment
   (framebuffer fetch) other than in place through its tile image
-  (`LoweringInputs::tile_image_attachments`, ordered as Metal orders it). It reads the attachment
-  as an input attachment, and the runtime records a barrier of the draws' subpass's dependency on itself, by
-  region, before each draw that reads input
-  attachments after an earlier draw of its render pass instance, or its load operations, wrote a
-  color, and before each draw that writes a color after an earlier one read them: a fetch reads what
-  every earlier draw stored at its pixel, Metal's answer. Under the identity domains it reads the
-  attachment's texture at its own pixel instead (`PushField::FetchedColor`), and the consumer orders
-  each fetching draw after the earlier draws of its pass by a barrier between them (the runtime's
-  `Metrics::attachment_loop_reads`, or its copies into the attachment's shadow on a device without
-  the attachment feedback loop). Vulkan orders nothing between the overlapping fragments of one draw
-  there, where Metal orders them in primitive order: a fetch may read the texel from before its
-  draw, so overlapping read-modify-writes of one draw may leave one application. Exact for a draw
+  (`LoweringInputs::tile_image_attachments`, ordered as Metal orders it). The note is static.
+  The runtime selects the actual read at draw time. It orders input attachment reads across
+  draws with by-region barriers of the subpass's self-dependency. With
+  `VK_EXT_rasterization_order_attachment_access` and `rasterizationOrderColorAttachmentAccess`
+  enabled it also orders those reads after color writes from earlier primitives of the same
+  draw. A texture read (`PushField::FetchedColor`) through the feedback loop or a copy into
+  the attachment's shadow, or an input attachment read without those flags, sees earlier draws
+  but can miss writes from the same draw. Overlapping read-modify-writes of one draw may then
+  leave one application. Exact for a draw
   whose primitives do not overlap at a pixel. A raster order group on the color input, or on a
   color output of an attachment the function reads, takes the same form.
 - `metal2vulkan-degrade-undefined-fetch-in-helpers` (precision).

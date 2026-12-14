@@ -248,6 +248,12 @@ const _: () = {
     assert!(offset_of!(UnifiedImageLayoutsFeatures, unified_image_layouts_video) == 20);
 };
 
+/// The extension for reading an input attachment in primitive order. On a device without the
+/// feedback loop the runtime enables it where listed with its colour feature. Only subpasses
+/// that give draws their own colours as input attachments use it.
+pub const RASTER_ORDER_EXTENSIONS: &[&CStr] =
+    &[ash::ext::rasterization_order_attachment_access::NAME];
+
 /// The device extension of a sampler's border colour through a view's component mapping
 /// (`VK_EXT_border_color_swizzle`), after `VK_EXT_custom_border_color`, which it requires and of
 /// which no feature is enabled: device creation enables both, with the border swizzle's two
@@ -342,6 +348,8 @@ pub(crate) fn shader_extension(name: &CStr) -> Option<VkExtension> {
         Some(VkExtension::KhrMaintenance8)
     } else if name == ash::ext::line_rasterization::NAME {
         Some(VkExtension::ExtLineRasterization)
+    } else if name == ash::ext::rasterization_order_attachment_access::NAME {
+        Some(VkExtension::ExtRasterizationOrderAttachmentAccess)
     } else if name == ash::ext::attachment_feedback_loop_layout::NAME {
         Some(VkExtension::ExtAttachmentFeedbackLoopLayout)
     } else if name == ash::khr::dynamic_rendering_local_read::NAME {
@@ -553,6 +561,9 @@ pub struct Features {
     /// and `VK_EXT_vertex_attribute_divisor` (the same structure): read and enabled only where the
     /// device lists one of them, and then only the step-rate feature.
     pub divisor: vk::PhysicalDeviceVertexAttributeDivisorFeaturesKHR<'static>,
+    /// Queried where the device lists `VK_EXT_rasterization_order_attachment_access`. Device
+    /// creation can enable only the colour feature (see [`RASTER_ORDER_EXTENSIONS`]).
+    pub raster_order: vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT<'static>,
     /// `VkPhysicalDeviceBorderColorSwizzleFeaturesEXT`, of `VK_EXT_border_color_swizzle`: read
     /// where the device lists it, and enabled, both features, where it reports
     /// `borderColorSwizzleFromImage` ([`BORDER_SWIZZLE_EXTENSIONS`]).
@@ -651,6 +662,9 @@ macro_rules! feature {
     };
     (@structure divisor) => {
         "VkPhysicalDeviceVertexAttributeDivisorFeaturesKHR"
+    };
+    (@structure raster_order) => {
+        "VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT"
     };
     (@structure border_swizzle) => {
         "VkPhysicalDeviceBorderColorSwizzleFeaturesEXT"
@@ -995,6 +1009,12 @@ pub(crate) const TILE_IMAGE: &[Feature] = &[feature!(
 /// where it is enabled, each use's own layout elsewhere. The translator does not name it.
 pub(crate) const UNIFIED_LAYOUTS: &[Feature] = &[feature!(unified_layouts.unified_image_layouts)];
 
+/// The colour feature enabled with [`RASTER_ORDER_EXTENSIONS`].
+pub(crate) const RASTER_ORDER: &[Feature] = &[feature!(
+    raster_order.rasterization_order_color_attachment_access
+        => RasterizationOrderColorAttachmentAccess
+)];
+
 /// The features of `VK_EXT_border_color_swizzle` ([`BORDER_SWIZZLE_EXTENSIONS`]): enabled together
 /// where the device lists the extensions and reports `borderColorSwizzleFromImage` (Vulkan requires
 /// `borderColorSwizzle` of a device that lists it), and neither otherwise. No answer chooses a
@@ -1077,6 +1097,7 @@ pub(crate) const ENABLED: &[&[Feature]] = &[
     PORTABILITY_STATED,
     OPTIONAL,
     ATTACHMENT_READS,
+    RASTER_ORDER,
     STEP_RATES,
     MIN_LOD_CLAMPS,
     FILL_MODES,
@@ -1107,6 +1128,7 @@ pub(crate) fn creation_extensions() -> impl Iterator<Item = &'static CStr> {
     (DEVICE_EXTENSIONS.iter())
         .chain(OPTIONAL_EXTENSIONS)
         .chain(ATTACHMENT_READ_EXTENSIONS)
+        .chain(RASTER_ORDER_EXTENSIONS)
         .chain(BORDER_SWIZZLE_EXTENSIONS)
         .chain(BARYCENTRIC_EXTENSIONS)
         .chain(INDIRECT_COMMANDS)
@@ -1325,8 +1347,9 @@ pub struct Capabilities {
     /// Always true: the floor's descriptor limits hold the sampled-texture array's second
     /// elements, so a draw may read, through a texture, an attachment its own pass renders on
     /// every device, as Metal reads a render target. It reads through the attachment feedback loop
-    /// where [`feedback_loop`](Self::feedback_loop) holds, and through a copy of the image
-    /// otherwise. Kept for the consumers that report it; the runtime reads it nowhere.
+    /// where [`feedback_loop`](Self::feedback_loop) holds. Otherwise a matching read at the
+    /// fragment's pixel can use an input attachment and other reads use a copy of the image.
+    /// Kept for consumers that report it.
     pub attachment_reads: bool,
     /// The device lists the three of [`ATTACHMENT_READ_EXTENSIONS`] and reports their three
     /// features (`attachmentFeedbackLoopLayout`, `attachmentFeedbackLoopDynamicState` and
@@ -1335,9 +1358,9 @@ pub struct Capabilities {
     /// and sets the loop's enable, which every render pipeline takes as dynamic state, to the
     /// colour aspect where it reads an attachment through the loop and to none elsewhere; a read
     /// at its fragments' own pixels after draws Metal orders before it waits on one by-region
-    /// barrier inside the rendering, which local reads allow. Where it does not hold, a draw reads
-    /// through a copy of the image, and every pass renders through a render pass object: a device
-    /// with the layout alone, or with the loop's two features alone, takes that form too.
+    /// barrier inside the rendering, which local reads allow. Without all three, every pass
+    /// renders through a render pass object and draws can read through input attachments or
+    /// a copy of the image.
     pub feedback_loop: bool,
     /// [`feedback_loop`](Self::feedback_loop) holds and the device lists
     /// [`TILE_IMAGE_EXTENSIONS`], reports `shaderTileImageColorReadAccess` and reports
@@ -1358,10 +1381,15 @@ pub struct Capabilities {
     /// drawable moves to the present layout, and an image's first use moves it from the undefined
     /// layout.
     pub unified_layouts: bool,
+    /// The device lacks the feedback loop and reports both [`RASTER_ORDER_EXTENSIONS`] and
+    /// `rasterizationOrderColorAttachmentAccess`. An in-place input attachment read then sees
+    /// colour writes from earlier primitives of the same draw at its pixel.
+    pub raster_order: bool,
     /// The features device creation enables: every one the floor requires, each of the optional,
     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
     /// and fault-report ones the device reports, the attachment-read ones where
-    /// [`feedback_loop`](Self::feedback_loop) holds, the border-swizzle ones where the device reports
+    /// [`feedback_loop`](Self::feedback_loop) holds, the colour ordering feature where
+    /// [`raster_order`](Self::raster_order) holds, the border-swizzle ones where the device reports
     /// both, the barycentric one where the device lists its extension and reports it, the
     /// mesh stages' three where the device lists `VK_EXT_mesh_shader` and reports all three, and
     /// the tile image's colour read where [`tile_image_color_read`](Self::tile_image_color_read)
@@ -1369,7 +1397,8 @@ pub struct Capabilities {
     pub features: Features,
     /// The device extensions device creation enables: [`DEVICE_EXTENSIONS`], then each of
     /// [`OPTIONAL_EXTENSIONS`] the device lists, then [`ATTACHMENT_READ_EXTENSIONS`] where
-    /// [`feedback_loop`](Self::feedback_loop) holds, then [`BORDER_SWIZZLE_EXTENSIONS`] where the
+    /// [`feedback_loop`](Self::feedback_loop) holds or [`RASTER_ORDER_EXTENSIONS`] where
+    /// [`raster_order`](Self::raster_order) holds, then [`BORDER_SWIZZLE_EXTENSIONS`] where the
     /// device lists them and reports both the border swizzle's features, then
     /// [`BARYCENTRIC_EXTENSIONS`] where the device lists it and reports its feature, then
     /// [`INDIRECT_COMMANDS`] where the device lists both and reports their features
@@ -1414,6 +1443,7 @@ impl std::fmt::Debug for Capabilities {
             .field("attachment_reads", &self.attachment_reads)
             .field("feedback_loop", &self.feedback_loop)
             .field("unified_layouts", &self.unified_layouts)
+            .field("raster_order", &self.raster_order)
             .field("extensions", &self.extensions)
             .field("queue_family", &self.queue_family)
             .field("indirect_commands", &self.indirect_commands)
@@ -1537,6 +1567,7 @@ unsafe fn query(
         let local_read_listed = listed(ash::khr::dynamic_rendering_local_read::NAME);
         let divisor_listed = listed(ash::khr::vertex_attribute_divisor::NAME)
             || listed(ash::ext::vertex_attribute_divisor::NAME);
+        let raster_order_listed = listed(ash::ext::rasterization_order_attachment_access::NAME);
         let border_swizzle_listed = listed(ash::ext::border_color_swizzle::NAME);
         let linear_attachment_listed = listed(ash::nv::linear_color_attachment::NAME);
         let fault_listed = listed(ash::ext::device_fault::NAME);
@@ -1564,6 +1595,7 @@ unsafe fn query(
             feedback_loop_dynamic,
             local_read,
             divisor,
+            raster_order,
             border_swizzle,
             linear_attachment,
             fault,
@@ -1613,6 +1645,9 @@ unsafe fn query(
         }
         if divisor_listed {
             features = features.push_next(&mut *divisor);
+        }
+        if raster_order_listed {
+            features = features.push_next(&mut *raster_order);
         }
         if border_swizzle_listed {
             features = features.push_next(&mut *border_swizzle);
@@ -1666,6 +1701,7 @@ unsafe fn query(
         feedback_loop_dynamic.p_next = std::ptr::null_mut();
         local_read.p_next = std::ptr::null_mut();
         divisor.p_next = std::ptr::null_mut();
+        raster_order.p_next = std::ptr::null_mut();
         border_swizzle.p_next = std::ptr::null_mut();
         linear_attachment.p_next = std::ptr::null_mut();
         fault.p_next = std::ptr::null_mut();
@@ -1807,6 +1843,14 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             *(feature.field)(&mut features) = vk::TRUE;
         }
     }
+    let raster_order = !feedback_loop
+        && RASTER_ORDER_EXTENSIONS.iter().all(|&name| listed(name))
+        && (RASTER_ORDER.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
+    if raster_order {
+        for feature in RASTER_ORDER {
+            *(feature.field)(&mut features) = vk::TRUE;
+        }
+    }
     let border_swizzle = BORDER_SWIZZLE_EXTENSIONS.iter().all(|&name| listed(name))
         && (BORDER_SWIZZLE.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
     if border_swizzle {
@@ -1869,6 +1913,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         feedback_loop,
         tile_image_color_read,
         unified_layouts,
+        raster_order,
         features,
         extensions: DEVICE_EXTENSIONS
             .iter()
@@ -1878,6 +1923,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
                     .filter(|&&extension| listed(extension)),
             )
             .chain(ATTACHMENT_READ_EXTENSIONS.iter().filter(|_| feedback_loop))
+            .chain(RASTER_ORDER_EXTENSIONS.iter().filter(|_| raster_order))
             .chain(BORDER_SWIZZLE_EXTENSIONS.iter().filter(|_| border_swizzle))
             .chain(BARYCENTRIC_EXTENSIONS.iter().filter(|_| barycentric))
             .chain(

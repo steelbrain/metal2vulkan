@@ -8,9 +8,10 @@
 //! pixel (and sample) through the input while the attachment is rendered: Vulkan's "Render Pass"
 //! chapter allows an attachment both as a colour and an input attachment of one subpass in the
 //! general layout, and orders an earlier draw's colour writes before a later draw's input reads by
-//! a pipeline barrier of that self-dependency, which the consumer records between them. Nothing
-//! orders the overlapping fragments of one draw, as for the pushed element
-//! (`PrecisionNote::UnorderedFetchWithinDraw`).
+//! a pipeline barrier of that self-dependency, which the consumer records between them. Where
+//! the consumer enables rasterization-order colour attachment access on the subpass and pipeline,
+//! input attachment reads also see writes from earlier primitives of the same draw. The pushed
+//! element still lacks that ordering (`PrecisionNote::UnorderedFetchWithinDraw`).
 //!
 //! Which reads take it is the consumer's, per draw, through the word it pushes, so one pipeline
 //! serves the draws whose texture is the pass's attachment and those whose is not:

@@ -6936,6 +6936,11 @@ cache is answered compile-required on both.
   barrier or before a colour read, one barrier inside the subpass orders, by region, before the
   draw: the subpass's dependency on itself, from colour attachment writes to input attachment
   reads (`Metrics::in_pass_barriers`, of `Metrics::other_barriers`); the rendering does not end.
+  Where `floor::Capabilities::raster_order` holds, the own inputs subpass also takes
+  `VK_SUBPASS_DESCRIPTION_RASTERIZATION_ORDER_ATTACHMENT_COLOR_ACCESS_BIT_EXT` and its
+  pipelines take `VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT`.
+  A fragment reading an input attachment then sees colour writes from earlier primitives of
+  the same draw at its pixel. The no inputs form takes neither flag.
   Each draw that reads so counts in `Metrics::attachment_in_place_reads`. Any other read of an
   attachment of the pass takes the copy form above: a slot read beyond the fragment's own pixel,
   of a view of another format, level, layer or components, of a format its image holds otherwise
@@ -7189,11 +7194,12 @@ cache is answered compile-required on both.
   streams read through a texture is a colour render target of `Private` storage, read from the
   fragment function; and their stepped draws (a WebGL stream's, at rates 2 and 3) are all at base
   instance 0.
-- A fetch (`[[color(n)]]`) orders the fragments of earlier draws before it, not the fragments of its
-  own draw that cover the same pixel, which Metal orders in primitive order: a fetch may read the
-  texel from before its draw, so overlapping read-modify-writes of one draw may leave one
-  application (`PrecisionNote::UnorderedFetchWithinDraw`). Exact for a draw whose primitives do not
-  overlap at a pixel. A fetch through a tile image (below) is ordered as Metal's.
+- A fetch (`[[color(n)]]`) sees earlier draws. Where primitives of one draw overlap at a
+  pixel, a coherent tile image or an input attachment with `floor::Capabilities::raster_order`
+  also orders their reads in primitive order as Metal does. Other forms may read the value
+  from before the draw, so overlapping read-modify-writes may leave one application. The
+  translator records `PrecisionNote::UnorderedFetchWithinDraw` for every non-tile-image
+  fetch because the runtime chooses the input attachment or texture at draw time.
 - A fetch through a tile image (Render encoders, "In place through tile images") is undefined in a
   helper invocation where the device's `shaderTileImageReadFromHelperInvocation` is false, where
   the feedback loop's and the input attachment's reads are defined, so a derivative of a value
@@ -8090,6 +8096,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_EXT_attachment_feedback_loop_layout` | device, with the feedback loop | a draw's read of an attachment of its own pass through a texture, in the feedback layout (Render encoders) |
 | `VK_EXT_attachment_feedback_loop_dynamic_state` | device, with the feedback loop | the loop's enable as every render pipeline's dynamic state, which each draw sets to the colour aspect where it reads an attachment through the loop and to none elsewhere (Render encoders) |
 | `VK_KHR_dynamic_rendering_local_read` | device, with the feedback loop | a by-region barrier inside a dynamic rendering, which orders a draw's read through the loop at its fragments' own pixels after the draws before it, the rendering not ended (Render encoders) |
+| `VK_EXT_rasterization_order_attachment_access` | device, without the feedback loop, where colour access is reported | order in-place reads through input attachments after colour writes by earlier primitives of the same draw |
 | `VK_EXT_shader_tile_image` | device, with the feedback loop, where listed with its colour read and coherent reads accelerated | a fragment function's colour read (`[[color(n)]]`) in place through the attachment's tile image, coherent, through the colour read feature below (Attachment reads, below) |
 | `VK_KHR_unified_image_layouts` | device, where listed with its feature | every image kept in the general layout, through the unified-layout feature below (Image layouts, below) |
 | `VK_KHR_vertex_attribute_divisor` | device, where listed | a vertex layout stepped per instance at a rate above 1, through the step-rate feature below |
@@ -8453,17 +8460,24 @@ target) is built on every device: the floor's limits above hold the sampled-text
 elements (`floor::Capabilities::attachment_reads` is always true). The draw reads through the
 attachment feedback loop where the device also lists the three extensions marked "with the feedback
 loop" above and reports the three features below, which device creation then enables, and none of
-them otherwise (`floor::Capabilities::feedback_loop`). A device that reads attachments without
-them, one that lists the layout's extension alone, or the loop's two without
-`VK_KHR_dynamic_rendering_local_read`, included, reads through a copy of the image into its
-shadow, and renders every pass through a render pass object (Render encoders), known gaps. No
-Windows driver was read for the three extensions.
+them otherwise (`floor::Capabilities::feedback_loop`). Without the loop, every pass renders through
+a render pass object. A read at the fragment's own pixel can use an input attachment
+(Render encoders, "In place, on a device without the feedback loop"). Other reads use the
+image's shadow. No Windows driver was read for the three extensions.
 
 | Attachment-read feature | Structure | Used for |
 |---|---|---|
 | `attachmentFeedbackLoopLayout` | `VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT` | the feedback layout and usage |
 | `attachmentFeedbackLoopDynamicState` | `VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT` | the loop's enable as dynamic state, set by each draw |
 | `dynamicRenderingLocalRead` | `VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR` | a barrier inside a dynamic rendering, by region, before a read through the loop at the fragments' own pixels |
+
+On a device without the feedback loop that lists `VK_EXT_rasterization_order_attachment_access`
+and reports the feature below, device creation enables both (`floor::Capabilities::raster_order`).
+It leaves depth and stencil ordering disabled.
+
+| Rasterization-order feature | Structure | Used for |
+|---|---|---|
+| `rasterizationOrderColorAttachmentAccess` | `VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT` | order reads of colour input attachments within a draw |
 
 On a device with the feedback loop that lists `VK_EXT_shader_tile_image`, reports its colour read
 feature and reports `shaderTileImageCoherentReadAccelerated` (that device's preference for

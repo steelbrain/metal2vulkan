@@ -3071,7 +3071,15 @@ impl RenderCompiled {
             _ => (self.pass.as_ref(), self.draws.inputs),
         };
         info = match pass {
-            Some(pass) => info.render_pass(pass.handle()).subpass(0),
+            Some(pass) => {
+                // Match the chosen subpass even for draws that read no attachment.
+                if pass.ordered {
+                    blend = blend.flags(
+                        vk::PipelineColorBlendStateCreateFlags::RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXT,
+                    );
+                }
+                info.render_pass(pass.handle()).subpass(0)
+            }
             None => info.push_next(&mut rendering),
         };
         let mut info = info

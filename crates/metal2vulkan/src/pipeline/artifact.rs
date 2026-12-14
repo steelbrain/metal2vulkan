@@ -1743,8 +1743,10 @@ pub enum PrecisionNote {
     /// Under the identity domains it reads the attachment's texture at its own pixel instead
     /// ([`PushField::FetchedColor`](crate::pipeline::PushField::FetchedColor)), and the
     /// consumer orders each fetching draw after the earlier draws of its pass by a barrier between
-    /// them. Vulkan orders nothing between the overlapping fragments of one draw, where Metal
-    /// orders them in primitive order: a fetch may read the texel from before its draw, so
+    /// them. A consumer can order the input attachment reads of overlapping primitives within
+    /// a draw with rasterization-order colour attachment access. The note remains because the
+    /// draw may still take the texture path. A fetch without that ordering may read the texel
+    /// from before its draw, so
     /// overlapping read-modify-writes of one draw may leave one application. Exact for a draw
     /// whose primitives do not overlap at a pixel (one fullscreen triangle, a rectangle of two
     /// triangles, disjoint quads). A raster order group on the color input, or on a color output
