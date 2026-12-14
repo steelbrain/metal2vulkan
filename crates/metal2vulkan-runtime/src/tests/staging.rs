@@ -2,7 +2,10 @@
 //! a span is free only once its submission completed and no host reads it, oldest first; the ring
 //! starts again at 0 when nothing is live and wraps to the start when the end has no room; and
 //! what frees the oldest span is named for a caller with no room. Under a device cfg, on every
-//! device of the cfg's kind: two first copies that both find no region make one.
+//! device of the cfg's kind: two first copies that both find no region make one; a copy past the
+//! region, written and read back, goes through it in bands with no allocation of its own; and
+//! copies at a band's edges, of rows that do not divide it, rows and images apart in the caller's
+//! bytes and 3D images, are read back as written, one submission a band.
 
 use crate::staging::{At, Oldest, Ring, SPAN_ALIGN};
 
@@ -209,6 +212,175 @@ mod on_device {
                 1,
                 "{name}: the staging regions two first copies made"
             );
+        });
+    }
+
+    /// The staging band's bytes: a copy longer than one goes through the staging region in bands
+    /// of whole rows, each a span of at most this length.
+    const BAND: u64 = 4 << 20;
+
+    /// A Shared texture of `format`, `width` by `height` by `depth` (a 3D texture past a depth of
+    /// 1), whose host copies pass through the staging region.
+    fn shared(
+        name: &str,
+        device: &Device,
+        format: PixelFormat,
+        [width, height, depth]: [u32; 3],
+    ) -> Texture {
+        let kind = match depth {
+            1 => TextureType::Type2D,
+            _ => TextureType::Type3D,
+        };
+        let mut d = TextureDescriptor::new(kind, format, width, height);
+        d.depth = depth;
+        d.storage_mode = StorageMode::Shared;
+        (device.new_texture_for_views(&d))
+            .unwrap_or_else(|error| panic!("{name}: a texture: {error}"))
+    }
+
+    /// Everything recorded into uploads so far complete.
+    fn settle(name: &str, device: &Device) {
+        let core = device.core();
+        let value = core.work.flush();
+        (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: a wait: {error}"));
+    }
+
+    /// What a copy of the whole of `texture`, of `size` texels of `texel` bytes, rows
+    /// `bytes_per_row` and images `bytes_per_image` apart in the caller's bytes, moves: the
+    /// texture is written with a pattern by `replace_region` and read back by `get_bytes` into
+    /// bytes of the same layout, first filled with a byte the pattern never takes. Returns the
+    /// allocations made on the caller's thread by the write and by the read
+    /// (`Metrics::consumer_allocations`), and the read's submissions, once the write has
+    /// completed; panics where a byte read is not the byte written, or a byte between rows or
+    /// images was written.
+    fn round_trip(
+        name: &str,
+        device: &Device,
+        texture: &Texture,
+        [width, height, depth]: [u32; 3],
+        texel: u64,
+        [bytes_per_row, bytes_per_image]: [u64; 2],
+    ) -> [u64; 3] {
+        let counters = device.counters();
+        let row = u64::from(width) * texel;
+        let image = u64::from(height - 1) * bytes_per_row + row;
+        let len = u64::from(depth - 1) * bytes_per_image + image;
+        // A byte in a row: a pattern of the byte's place; 0xFF between rows and images.
+        let in_row = |at: u64| {
+            let in_image = match depth {
+                1 => at,
+                _ => at % bytes_per_image,
+            };
+            in_image % bytes_per_row < row && in_image < image
+        };
+        let bytes: Vec<u8> = (0..len)
+            .map(|at| match in_row(at) {
+                true => (at % 251) as u8,
+                false => 0xFF,
+            })
+            .collect();
+        let whole = Region {
+            origin: [0; 3],
+            size: [width, height, depth],
+        };
+        let before = counters.metrics();
+        (texture.replace_region(
+            whole,
+            0,
+            0,
+            HostBytes::from(&bytes[..]),
+            bytes_per_row,
+            bytes_per_image,
+        ))
+        .unwrap_or_else(|error| panic!("{name}: a replace: {error}"));
+        let written = counters.metrics();
+        // The read's submissions are its own: every upload before it has completed.
+        settle(name, device);
+        let ready = counters.metrics();
+        let mut read = vec![0xFF_u8; len as usize];
+        (texture.get_bytes(&mut read, bytes_per_row, bytes_per_image, whole, 0, 0))
+            .unwrap_or_else(|error| panic!("{name}: a read: {error}"));
+        let after = counters.metrics();
+        let wrong = (0..len as usize).find(|&at| read[at] != bytes[at]);
+        assert_eq!(
+            wrong.map(|at| (at, bytes[at], read[at])),
+            None,
+            "{name}: {width} x {height} x {depth}: the first byte read that is not the byte written"
+        );
+        [
+            written.consumer_allocations - before.consumer_allocations,
+            after.consumer_allocations - ready.consumer_allocations,
+            after.submissions - ready.submissions,
+        ]
+    }
+
+    /// A copy past the staging region goes through it in bands of whole rows, each a span of at
+    /// most [`BAND`] bytes: a `replace_region` and a `get_bytes` of the whole of a 4096 x 2112
+    /// `RGBA8Unorm` texture, 33 MiB, make no allocation on the caller's thread, the bytes read
+    /// are the bytes written, and the read takes one submission a band, nine: eight of 256 rows
+    /// and one of 64.
+    #[test]
+    fn every_device_stages_a_copy_past_the_region_in_bands() {
+        each_device(Label::StagingBands, |name, _, device| {
+            // The staging region made, and the texture moved home, before the calls counted.
+            replace(name, &texture(name, &device));
+            let size = [4096, 2112, 1];
+            let large = shared(name, &device, PixelFormat::RGBA8Unorm, size);
+            settle(name, &device);
+            let row = 4096 * 4;
+            assert_eq!(row * 2112, 33 << 20, "33 MiB");
+            let moved = round_trip(name, &device, &large, size, 4, [row, 0]);
+            println!("staging bands: {name}: 33 MiB: allocations, read submissions {moved:?}");
+            assert_eq!(
+                moved,
+                [0, 0, 2112_u64.div_ceil(BAND / row)],
+                "{name}: the write's and the read's allocations, and the read's submissions"
+            );
+        });
+    }
+
+    /// Copies at a band's edges, each written and read back whole: exactly [`BAND`] bytes, one
+    /// band; one byte past it, of rows of 397 bytes, which do not divide the band, two (10,564 rows
+    /// and 1); rows of 4,000 bytes 4,096 apart in the caller's bytes, two (1,048 rows and 52);
+    /// a 3D texture of 256 KiB images 1 KiB apart past their rows, two of whole images (16 and 4);
+    /// and one of 8 MiB images, two bands of rows each, six. None allocates on the caller's
+    /// thread, and the read takes one submission a band.
+    #[test]
+    fn every_device_stages_copies_at_a_band_s_edges() {
+        each_device(Label::StagingBandEdges, |name, _, device| {
+            replace(name, &texture(name, &device));
+            // (format, texel bytes, size, rows and images apart, bands)
+            let cases: [(PixelFormat, u64, [u32; 3], [u64; 2], u64); 5] = [
+                (PixelFormat::RGBA8Unorm, 4, [1024, 1024, 1], [4096, 0], 1),
+                (PixelFormat::R8Unorm, 1, [397, 10565, 1], [397, 0], 2),
+                (PixelFormat::RGBA8Unorm, 4, [1000, 1100, 1], [4096, 0], 2),
+                (
+                    PixelFormat::RGBA8Unorm,
+                    4,
+                    [256, 256, 20],
+                    [1024, 1024 * 256 + 1024],
+                    2,
+                ),
+                (
+                    PixelFormat::RGBA8Unorm,
+                    4,
+                    [1024, 2048, 3],
+                    [4096, 4096 * 2048],
+                    6,
+                ),
+            ];
+            for (format, texel, size, apart, bands) in cases {
+                let edge = shared(name, &device, format, size);
+                settle(name, &device);
+                let moved = round_trip(name, &device, &edge, size, texel, apart);
+                println!("staging band edges: {name}: {format:?} {size:?} {apart:?}: {moved:?}");
+                assert_eq!(
+                    moved,
+                    [0, 0, bands],
+                    "{name}: {format:?} {size:?}: the write's and the read's allocations, and the \
+                     read's submissions"
+                );
+            }
         });
     }
 }

@@ -889,6 +889,8 @@ labels! {
     SrgbTwins = "srgb_twins",
     SrgbUnormViews = "srgb_unorm_views",
     SrgbVariants = "srgb_variants",
+    StagingBandEdges = "staging_band_edges",
+    StagingBands = "staging_bands",
     StagingFirstCopies = "staging_first_copies",
     StallReadings = "stall_readings",
     StampsAcrossQueues = "stamps_across_queues",
