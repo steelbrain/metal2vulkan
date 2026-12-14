@@ -621,11 +621,12 @@ enum Bound {
 }
 
 /// One function's argument tables: their objects borrowed from what the command buffer keeps
-/// (`crate::kept`).
+/// (`crate::kept`). A binding only replaces a slot. Boxed slices keep the slot counts fixed
+/// without carrying three capacities per function in the encoder.
 struct Tables {
-    buffers: Vec<Bound>,
-    textures: Vec<Option<Lent<Texture>>>,
-    samplers: Vec<Option<Lent<SamplerState>>>,
+    buffers: Box<[Bound]>,
+    textures: Box<[Option<Lent<Texture>>]>,
+    samplers: Box<[Option<Lent<SamplerState>>]>,
     /// The textures bound that are over a buffer in an image of their own (`crate::over`).
     copied: u32,
     /// The texture slots that hold a texture of `Memoryless` storage, bit `i` slot `i`: a draw
@@ -636,9 +637,9 @@ struct Tables {
 impl Tables {
     fn new() -> Tables {
         Tables {
-            buffers: vec![Bound::Empty; BUFFER_SLOTS as usize],
-            textures: vec![None; TEXTURE_SLOTS as usize],
-            samplers: vec![None; SAMPLER_SLOTS as usize],
+            buffers: vec![Bound::Empty; BUFFER_SLOTS as usize].into_boxed_slice(),
+            textures: vec![None; TEXTURE_SLOTS as usize].into_boxed_slice(),
+            samplers: vec![None; SAMPLER_SLOTS as usize].into_boxed_slice(),
             copied: 0,
             memoryless: 0,
         }
