@@ -351,8 +351,8 @@ mod tests {
     #[test]
     fn every_mask_reaches_every_channel() {
         let bytes = masks();
-        let halves: Vec<u16> = (bytes.chunks_exact(2))
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        let halves: Vec<u16> = (bytes.as_chunks::<2>().0.iter())
+            .map(|pair| u16::from_le_bytes(*pair))
             .collect();
         for channel in 0..4 {
             let got: BTreeSet<u16> = halves.iter().skip(channel).step_by(4).copied().collect();

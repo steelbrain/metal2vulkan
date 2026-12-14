@@ -746,8 +746,8 @@ fn long_stream_of(name: &str, function: &str, offsets: &[u64]) -> Plan {
     const BYTES: u64 = 64 << 20;
     let lanes = offsets.len();
     let input = words(12, (BYTES / 4) as usize);
-    let lane = |pair: &[u32]| u64::from(pair[0]) | u64::from(pair[1]) << 32;
-    let output: Vec<u32> = (input.chunks_exact(2).enumerate())
+    let lane = |pair: &[u32; 2]| u64::from(pair[0]) | u64::from(pair[1]) << 32;
+    let output: Vec<u32> = (input.as_chunks::<2>().0.iter().enumerate())
         .flat_map(|(i, pair)| {
             let sum = lane(pair).wrapping_add(offsets[i % lanes]);
             [sum as u32, (sum >> 32) as u32]
