@@ -471,6 +471,9 @@ pub struct RtSide<'a> {
     argument_residents: Vec<(Handle, Vec<Handle>)>,
     /// Each surface a texture of the case lies over ([`Side::surface_texture`]).
     surfaces: Vec<rt::Surface>,
+    /// Each texture over a surface's planes the case made ([`Side::plane_texture`]), with the
+    /// buffer it lies over, whose bytes [`Side::read_plane`] reads.
+    plane_buffers: Vec<(Handle, Handle)>,
 }
 
 impl<'a> RtSide<'a> {
@@ -494,6 +497,7 @@ impl<'a> RtSide<'a> {
             encoder_notes: BTreeSet::new(),
             argument_residents: Vec::new(),
             surfaces: Vec::new(),
+            plane_buffers: Vec::new(),
         }
     }
 
@@ -2015,12 +2019,17 @@ impl Side for RtSide<'_> {
             };
             let mut descriptor =
                 rt::TextureDescriptor::new(rt::TextureType::Type2D, format, width, height);
-            descriptor.usage = rt::TextureUsage::SHADER_READ;
+            descriptor.usage = match over.render_target {
+                true => rt::TextureUsage::SHADER_READ | rt::TextureUsage::RENDER_TARGET,
+                false => rt::TextureUsage::SHADER_READ,
+            };
             let index = (self.on).texture_index(descriptor.pixel_format, descriptor.usage);
             let texture = (self.held(buffer)?)
                 .new_ycbcr_texture(&descriptor, index, over.planes, conversion)
                 .map_err(|error| self.on.failure(&error))?;
-            return Ok(self.keep_texture(texture));
+            let handle = self.keep_texture(texture);
+            self.plane_buffers.push((handle, buffer));
+            return Ok(handle);
         }
         let mut descriptor =
             rt::TextureDescriptor::new(rt::TextureType::Type2D, format, width, height);
@@ -2032,6 +2041,18 @@ impl Side for RtSide<'_> {
             .new_texture(&descriptor, index, offset, bytes_per_row))
         .map_err(|error| self.on.failure(&error))?;
         Ok(keep(&mut self.textures, texture))
+    }
+
+    /// The bytes of the buffer a texture over a surface's planes lies over, whole: where the
+    /// runtime's texture holds the planes, so what a pass stored into them.
+    fn read_plane(&mut self, target: Handle) -> Answer<Vec<u8>> {
+        let Some(&(_, buffer)) =
+            (self.plane_buffers.iter()).find(|(texture, _)| *texture == target)
+        else {
+            return Err(Failure::unavailable("read_plane"));
+        };
+        let length = self.held(buffer)?.length() as usize;
+        self.read_buffer(buffer, 0, length)
     }
 
     fn managed_naming(

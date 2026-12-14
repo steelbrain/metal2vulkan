@@ -201,9 +201,8 @@ pub struct MetalSide {
     ///
     /// **A lookup, not a pool**: it owns nothing and releases nothing, and the surface it names
     /// lives in `surfaces` above. It exists because a rotated target's case writes the plane
-    /// before its pass and reads it after, so that side has to find the surface again from the
-    /// texture handle — which a plane texture's case never does, since its bytes go in before the
-    /// surface is handed to Metal and come back out through the texture.
+    /// before its pass and reads it after, and a case that renders into a plane texture reads its
+    /// surface after the pass, so the side has to find the surface again from the texture handle.
     planes: Vec<PlaneAt>,
     /// The scratch directory the metallibs are built in, removed when the side is dropped.
     scratch: Scratch,
@@ -6793,8 +6792,12 @@ impl Side for MetalSide {
             descriptor.setStorageMode(MTLStorageMode::Shared);
             match over.ostype {
                 Some(ostype) => {
-                    // The usage the runtime side's plane texture takes: a surface's plane is read.
-                    descriptor.setUsage(MTLTextureUsage::ShaderRead);
+                    // The usage the runtime side's plane texture takes: a surface's plane is read,
+                    // and rendered where the case says so.
+                    descriptor.setUsage(match over.render_target {
+                        true => MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget,
+                        false => MTLTextureUsage::ShaderRead,
+                    });
                     let format = PixelFormat::try_from(over.format).map_err(|problem| {
                         Failure::named("NoSuchPixelFormat", format!("{}: {problem}", over.format))
                     })?;
@@ -6880,10 +6883,18 @@ impl Side for MetalSide {
             }
         })?;
         let (texture, surface) = made;
+        let handle = keep(&mut self.textures, texture);
         if let Some(surface) = surface {
+            // The surface holds what a pass stores into the texture, which `read_plane` reads back
+            // as long as the case's buffer.
+            self.planes.push(PlaneAt {
+                handle,
+                at: self.surfaces.len(),
+                length: bytes.len(),
+            });
             self.surfaces.push(surface);
         }
-        Ok(keep(&mut self.textures, texture))
+        Ok(handle)
     }
 
     /// An IOSurface laid as the case states, read back plane by plane before a texture lies over

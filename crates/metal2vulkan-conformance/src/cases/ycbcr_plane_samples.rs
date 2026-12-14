@@ -740,6 +740,7 @@ impl Case for YCbCrPlaneSamples {
                         plane: 0,
                         planes: [(0, ROW), (CHROMA_AT, ROW)],
                         conversion: Some(self.conversion),
+                        render_target: false,
                     },
                 ),
             )?;
@@ -916,6 +917,7 @@ impl Case for PlaneHandleGather {
                     plane: 0,
                     planes: [(0, ROW), (CHROMA_AT, ROW)],
                     conversion: Some(FULL_BT601),
+                    render_target: false,
                 },
             ),
         )?;

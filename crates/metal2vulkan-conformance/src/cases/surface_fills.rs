@@ -266,6 +266,7 @@ impl Row {
                 plane,
                 planes: surface.planes,
                 conversion: None,
+                render_target: false,
             },
             PlaneTextureOf::Buffer {
                 format,
@@ -278,6 +279,7 @@ impl Row {
                 plane: 0,
                 planes: [(0, bytes_per_row), (0, 0)],
                 conversion: None,
+                render_target: false,
             },
         }
     }
