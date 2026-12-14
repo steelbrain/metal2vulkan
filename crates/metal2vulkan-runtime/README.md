@@ -2603,11 +2603,14 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   a Shared staging buffer of the copy's own length made and freed per call: a burst of copies with
   more than 16 MiB in flight holds up to 64 MiB of host memory until a second after its last use
   of each further region, and makes each further region it needs once, on the thread of the copy
-  that first finds no room; a large read takes several short waits, one a band, where that form
-  takes one allocation and one wait; and with 64 MiB in flight, a write's call waits for room
-  where the GPU copies slower than the host writes. That form's `vkAllocateMemory` alone took
-  88 ms in the longest call measured on a Radeon 780M and 30 and 39 ms in the two longest on an
-  RTX 2080. `Gauges::staging_bytes` counts the regions made.
+  that first finds no room; since a further region is given back a second after its last use, a
+  program whose bursts past 16 MiB in flight come less often than once a second makes it again at
+  each burst, about 1 ms of that burst on an RTX 2080, the price of holding no 64 MiB idle; a large
+  read takes several short waits, one a band, where that form takes one allocation and one wait; and
+  with 64 MiB in flight, a write's call waits for room where the GPU copies slower than the host
+  writes. That form's `vkAllocateMemory` alone took 88 ms in the longest call measured on a Radeon
+  780M and 30 and 39 ms in the two longest on an RTX 2080. `Gauges::staging_bytes` counts the
+  regions made.
 - `Texture::new_texture_view(pixel_format, texture_type, levels, slices, index)` is
   `newTextureViewWithPixelFormat:textureType:levels:slices:`, and with the texture's own type and
   every level and slice `newTextureViewWithPixelFormat:`. A view is a texture over the parent's
