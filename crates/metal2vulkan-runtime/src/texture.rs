@@ -1419,17 +1419,6 @@ pub(crate) struct CopyUnit {
     pub(crate) block: [u32; 2],
 }
 
-impl CopyUnit {
-    /// What a copy's offset in a buffer is a multiple of: the element's bytes, and 4 for a depth
-    /// or stencil aspect.
-    fn offset_align(&self) -> u64 {
-        match self.aspect == vk::ImageAspectFlags::COLOR {
-            true => u64::from(self.bytes),
-            false => u64::from(self.bytes).max(4),
-        }
-    }
-}
-
 /// The texture's shape, from its descriptor.
 #[derive(Clone, Copy)]
 pub(crate) struct Shape {
@@ -5246,14 +5235,6 @@ impl Transfer {
         self.row * self.rows * self.images
     }
 
-    /// The bytes from the region's first byte to the end of its last, in bytes at its own pitches
-    /// (`bytes_per_row` and `bytes_per_image`).
-    fn extent(&self) -> u64 {
-        self.images.saturating_sub(1) * self.bytes_per_image
-            + self.rows.saturating_sub(1) * self.bytes_per_row
-            + self.row
-    }
-
     /// The runs of bytes between the caller's bytes and the staging buffer, which holds the
     /// region's rows packed: each run's offset in the caller's bytes, its offset in the staging
     /// buffer and its length. One run where the caller's rows lie packed too, else one a row.
@@ -5518,20 +5499,17 @@ impl TextureInner {
     }
 
     /// Where the host reaches `copy`'s region in the buffer a texture over a buffer lies over
-    /// ([`Buffer::new_texture`]): the region's first element, the texture's place in the buffer,
-    /// and the buffer. `None` for a texture over no buffer.
+    /// ([`Buffer::new_texture`]): the region's first element, and the buffer with the texture's
+    /// place in it. `None` for a texture over no buffer.
     ///
     /// Err: [`Refusal::TextureBytesPrivate`] for a buffer the host does not reach: the texture
     /// takes the buffer's storage mode, so the copy's check refuses it first.
-    fn named_host(
-        &self,
-        copy: &Transfer,
-    ) -> Result<Option<(*mut u8, BytesPlace, &Arc<BufferInner>)>, Error> {
+    fn named_host(&self, copy: &Transfer) -> Result<Option<(*mut u8, &Named)>, Error> {
         let Some(named) = &self.named else {
             return Ok(None);
         };
-        let (bytes, place) = (&named.buffer, named.place);
-        let host = (bytes.contents()).ok_or(Error::Refused(Refusal::TextureBytesPrivate))?;
+        let place = named.place;
+        let host = (named.buffer.contents()).ok_or(Error::Refused(Refusal::TextureBytesPrivate))?;
         let [x, y, z] = copy.placed.origin.map(u64::from);
         let [bw, bh] = copy.unit.block.map(u64::from);
         let start = place.offset
@@ -5540,11 +5518,7 @@ impl TextureInner {
             + x / bw * u64::from(copy.unit.bytes);
         // SAFETY: the texture's creation checked that its texels lie in the buffer at its place,
         // and `copy` that the region lies in its level.
-        Ok(Some((
-            unsafe { host.as_ptr().add(start as usize) },
-            place,
-            bytes,
-        )))
+        Ok(Some((unsafe { host.as_ptr().add(start as usize) }, named)))
     }
 
     /// Records `copy` between `region` of `buffer` and the image, `to_image` for a replace: the
@@ -6551,7 +6525,8 @@ impl Texture {
         else {
             return Ok(());
         };
-        if let Some((host, place, buffer)) = inner.named_host(&copy)? {
+        if let Some((host, named)) = inner.named_host(&copy)? {
+            let place = named.place;
             // SAFETY: `copy` checked that each row lies in `bytes`, and the texture's creation
             // that each row of its place lies in the named buffer.
             unsafe {
@@ -6566,7 +6541,7 @@ impl Texture {
             let texel = u64::from(copy.unit.bytes);
             let start = place.offset + y * place.bytes_per_row + x * texel;
             let span = (height - 1) * place.bytes_per_row + width * texel;
-            return buffer.did_modify_range(start, span);
+            return named.buffer.did_modify_range(start, span);
         }
         let core = &inner.core;
         let stage = core.work.stage(core, copy.len(), false)?;
@@ -6636,8 +6611,8 @@ impl Texture {
         else {
             return Ok(());
         };
-        if let Some((host, place, _)) = inner.named_host(&copy)? {
-            let runs = copy.runs_to(place.bytes_per_row, place.bytes_per_image);
+        if let Some((host, named)) = inner.named_host(&copy)? {
+            let runs = copy.runs_to(named.place.bytes_per_row, named.place.bytes_per_image);
             // SAFETY: `copy` checked that each row lies in `bytes`, and the texture's creation
             // that each row of its place lies in the named buffer.
             unsafe { crate::readback::texels(host, bytes, runs) };

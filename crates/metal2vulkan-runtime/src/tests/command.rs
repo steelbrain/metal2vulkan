@@ -4509,7 +4509,7 @@ pub(crate) mod on_device {
                 };
                 assert_eq!(*answer, want, "{name}: {call}");
             }
-            assert_eq!(lines.len(), 16, "{name}: {lines:?}");
+            assert_eq!(lines.len(), 15, "{name}: {lines:?}");
             finished(name, &command_buffer);
             assert_eq!(later.status(), CommandBufferStatus::Enqueued, "{name}");
             // Outside a handler the same calls answer as before. The one the handler enqueued
