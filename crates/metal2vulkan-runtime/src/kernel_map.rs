@@ -390,4 +390,10 @@ impl<K: Eq + Hash + Clone, V: Clone, S: Copy + Ord> Lru<K, V, S> {
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
+
+    /// For the device tests: at most `cap` entries from now on.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn set_cap(&mut self, cap: usize) {
+        self.cap = cap;
+    }
 }

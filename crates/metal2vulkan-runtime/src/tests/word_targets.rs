@@ -165,19 +165,17 @@ mod on_device {
             .into();
         let word_format: vk::Format = word.word_format().into();
         let formats = [word_format, own];
-        let mut list = vk::ImageFormatListCreateInfo::default().view_formats(&formats);
-        let info = vk::PhysicalDeviceImageFormatInfo2::default()
-            .format(word_format)
-            .ty(vk::ImageType::TYPE_2D)
-            .tiling(vk::ImageTiling::OPTIMAL)
-            .usage(
-                vk::ImageUsageFlags::TRANSFER_SRC
-                    | vk::ImageUsageFlags::TRANSFER_DST
-                    | vk::ImageUsageFlags::SAMPLED
-                    | vk::ImageUsageFlags::COLOR_ATTACHMENT,
-            )
-            .flags(vk::ImageCreateFlags::MUTABLE_FORMAT)
-            .push_next(&mut list);
+        let info = crate::facts::ImageQuery {
+            format: word_format,
+            ty: vk::ImageType::TYPE_2D,
+            tiling: vk::ImageTiling::OPTIMAL,
+            usage: vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST
+                | vk::ImageUsageFlags::SAMPLED
+                | vk::ImageUsageFlags::COLOR_ATTACHMENT,
+            flags: vk::ImageCreateFlags::MUTABLE_FORMAT,
+            view_formats: formats.to_vec(),
+        };
         let made = match core.image_format_properties(&info) {
             Some(p) => format!("yes (samples {:#x})", p.sample_counts.as_raw()),
             None => "no".to_string(),

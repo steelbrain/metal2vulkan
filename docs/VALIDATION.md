@@ -105,11 +105,15 @@ own. So lavapipe runs both forms. The tests of the GPU times that `tests::comman
 on the host clock, their placement by the completion seen, the pairings' period, the stage
 histograms and the empty command buffer) run the same way in the device's two forms of GPU times:
 each device in its own and, where its floor took a clock calibration extension, once more through
-the view without one (`DeviceOptions`'s test-only `without_calibration`;
+the view without one (`DeviceOptions`'s test-only `without`, the extensions the view leaves out;
 `tests::command::on_device::each_device_in_both_time_forms`), which places GPU times by its
 completions. No device the tests run on lacks clock calibration, so that view is the second form's
 only venue. Each device test prints the form it ran in: `M2V-TIMES <label> <device>: GPU times by
-<extension or completion pairings>: <n> calibrations, <n> completion pairings`.
+<extension or completion pairings>: <n> calibrations, <n> completion pairings`. The visibility
+result test of `tests::stencil_export` runs the same way in the two forms of a fragment function's
+`[[stencil]]` output: each device in its own and, where it lists `VK_EXT_shader_stencil_export`,
+once more through the view without it (`tests::command::on_device::each_device_and_without`), which
+draws the output by bits, so lavapipe runs both forms.
 
 The bound form of a compute function's buffer arguments (`DeviceProfile::binds_kernel_buffers`) has
 its evidence in the device tests on real cards whose query takes it, where each test prints the form
@@ -356,9 +360,11 @@ per leg. A line that opens with `M2V-MATRIX ` and is not a record (a key with a 
 `/`) fails its leg, as a key recorded twice does. The runtime's device tests print under the labels
 of one table (`crates/metal2vulkan-runtime/src/tests/labels.rs`): each name is lower-case letters,
 digits and `_`, each row is named by one test, and a both-forms test's second run, through the
-two-copy view, prints under its label with `_two_copies` after it, and a both-time-forms test's,
-through the view without clock calibration, with `_uncalibrated`; the table's own tests fail
-where two tests could print one key, and a test that runs one label twice on a device fails.
+two-copy view, prints under its label with `_two_copies` after it, a both-time-forms test's,
+through the view without clock calibration, with `_uncalibrated`, and a stencil export test's,
+through the view without `VK_EXT_shader_stencil_export`, with `_without_stencil_export`; the
+table's own tests fail where two tests could print one key, and a test that runs one label twice
+on a device fails.
 
 Each suite of a leg is judged against its base: the same suite's records at the nearest first-parent
 ancestor of this commit, among the last 20 commits whose records the round keeps, that holds the
@@ -838,9 +844,7 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   function other than `Always` and `Never` on a face, which the output decides as its reference
   (`Gap::Draw` of `StencilOutput`): such a case records `not_enabled` there, naming the extension
   and the face, read from its function's live outputs and its depth-stencil state once the state is
-  made (`DrawDepthStencil::stencil_reference_face`). The case schema expresses no visibility
-  result mode, and neither executor sets one, so the runtime's other refusal of such a draw,
-  inside a `Counting` segment, meets none. Its device
+  made (`DrawDepthStencil::stencil_reference_face`). Its device
   worker enables the
   validation layer through the loader's and the layer's variables, and any message the layer logs
   fails the row. The pipeline state's make is held to 500 MiB of peak live allocations and 20 s.

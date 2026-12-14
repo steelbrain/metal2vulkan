@@ -107,7 +107,8 @@ the runtime's, the command line's, the compile worker's and every validation too
   `saturate`, on every device and with no exact form.
   Each records a precision note with its bound, on every device.
 - **The device's native forms.** The device's own sampler (its filter, footprint, level,
-  anisotropy, texel conversion and comparison, a two-plane YCbCr texture's filter among them),
+  anisotropy, texel conversion and comparison, a cube's face and a two-plane YCbCr texture's filter
+  among them),
   with no switch: the device's answer is the contract, recorded as `PrecisionNote::DeviceSampling`
   with its measured bound. The device's own `half` rounding and its blend of a `half` color have
   no switch either: each records its note.
@@ -413,7 +414,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   `maxDescriptorSetUniformBuffers` and their update-after-bind twins) each at least 31;
   `maxPerStageResources` at least 62; and `minUniformBufferOffsetAlignment` and
   `robustUniformBufferAccessSizeAlignment` each at most `CONSTANT_COPY_ALIGNMENT` (64), where a
-  runtime places each `setBytes` copy with its tail zeroed to the latter.
+  runtime places each `setBytes` copy with its tail zeroed to the latter past the copy's bound,
+  its length rounded up to a multiple of the larger of `robustStorageBufferAccessSizeAlignment`
+  and 4, which is each of its views' range (section 10).
 
 Loops run as written: no execution bound is translated in.
 
@@ -1411,8 +1414,9 @@ for dependency in &pipeline.dependencies {
   or `memset`, a pulled fetch), or that a load reaches where the program did not run it (section
   1, "The forms"), also reads `PushField::SlotBounds`: a `uvec2`, the bound buffer's bytes before
   the bind offset (the bind offset), then the buffer's length; 0 and the length of its `setBytes`
-  copy; 0 and 0 where nothing is bound. Each such access whose offset the module does not hold as
-  a constant, and each such load, is checked against the buffer: for an `n`-byte access at its
+  copy (the runtime pushes a kernel's copy's bound, section 10); 0 and 0 where nothing is bound.
+  Each such access whose offset the module does not hold as a constant, and each such load, is
+  checked against the buffer: for an `n`-byte access at its
   32-bit byte offset `m` from the bind offset, read as signed, the normative check `(len >= n) &&
   (m + before <= len - n)` in `u32`. The domain is the bound buffer, as Metal's is and as a storage view of a whole
   window's is (from the buffer's start): an offset before the bind offset is inside where the buffer
@@ -2041,8 +2045,10 @@ category, and says what makes an operation carry the note and what may differ. E
   outright.
 - `metal2vulkan-degrade-pixel-sampler-scaling` (precision). `PrecisionNote::PixelSamplerScaling`: A
   pixel-coordinate sampler's coordinate reaches the device's normalized sampler divided by the
-  texture's level-0 size in the shader, and the device reads its texels and weights from that
-  coordinate in its own arithmetic: within a few units in the last place of the edge of a linear
+  texture's level-0 size in the shader (through a runtime sampler slot, a texture slot's coordinate
+  times the size's reciprocal, which the function makes once per slot pair), and the device reads
+  its texels and weights from that coordinate in its own arithmetic: within a few units in the last
+  place of the edge of a linear
   filter's pair of texels, a gather's block or one of the filter's sub-texel steps it may read the
   neighbouring pair, block or step, where Metal's sampler reads the coordinate as given. Recorded
   for a linear sample, a gather and a level query through a constexpr pixel sampler, whose device
@@ -2603,35 +2609,43 @@ category, and says what makes an operation carry the note and what may differ. E
   range and matrix in `f32` with nothing rounded, or for an `RGB*_2P` format taken as they are.
   Metal filters its own texels: a 4:2:0 texel's chroma is the `9 / 3 / 3 / 1` filter of the four
   nearest chroma texels, and a converted texel lies on the grid of `1 / 2048`, clamped to `[0, 1]`,
-  before the filter. The addressing is each format's own, as Metal's (`RGB8_420_2P` clamps to its
-  edge under every mode, `RGB8_444_2P` under a border mode, `YCBCR8_444_2P`
-  takes every mode, its border texel the border colour with alpha 1, and `YCBCR8_420_2P` and
-  `YCBCR10_420_2P` take both border modes so and clamp to the edge under every other mode), and a
-  nearest sample, a read and a pixel fetch are Metal's texel exactly and record nothing. The bound
-  is the largest
-  difference from Metal's sample, recorded on an Apple M3 Max, over 12 x 6 texels of noise codes
-  (the conformance suite's `ycbcr-plane-samples-*`) under edge, border and repeat addressing, on
-  lavapipe, the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080, and
-  KosmicKrisp on the M3: `RGB8_420_2P` 0.158 on each, where the device filters the half-size chroma
-  plane on its own grid; `RGB8_444_2P` 0.0037 on lavapipe, 0.0015 on the NVIDIA cards, 0.00012 on
-  the AMD cards and the Iris Xe, and none on KosmicKrisp; `YCBCR8_444_2P` 0.332 on each, where a
-  neighbouring texel converts outside `[0, 1]`. Over a smooth gradient
-  (`ycbcr-plane-samples-gradient`, a few codes a texel) the largest difference on the cards and
-  KosmicKrisp is 0.0074 for `RGB8_420_2P`, 0.00013 for `RGB8_444_2P` and 0.021 for `YCBCR8_444_2P`
-  (on lavapipe 0.0083, 0.0027 and 0.0225). At a texel's centre a linear sample is within one code,
-  or `1.022 / 2048`, of Metal's for those three formats. No linear sample bound is recorded
-  for `YCBCR8_420_2P`. `YCBCR10_420_2P`'s bound depends on the surface's range and
-  matrix, which decide the texels whose conversion clamps. Two are recorded, each over 12 x 6
-  texels of 10-bit noise codes under edge, border and repeat addressing and over a smooth gradient
-  (a few codes a texel), where the device filters the half-size chroma plane on its own grid. Full
-  range and BT.601 (an `xf20` surface with no matrix attached, `ycbcr-plane-samples-xf20-*`): up
-  to 0.2735 on the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and
-  KosmicKrisp on the M3, and 0.2732 on lavapipe; over the gradient up to 0.0211 on each. Video range and BT.2020 (an
-  `x420` surface whose `IOSurfaceYCbCrMatrix` is `ITU_R_2020`, `ycbcr-plane-samples-x420-*`): up
-  to 0.3320 on lavapipe, the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and
-  KosmicKrisp on the M3; over the gradient up to 0.0248 on each. No other range and matrix is
-  recorded (video range with BT.601 or BT.709, full range with BT.709 or BT.2020): the cause is the
-  same, and the size is not known. The conformance ledger holds each venue's differences.
+  before the filter. The addressing is each format's own, as Metal's on an Apple M3 Max under every
+  mode (`RGB8_420_2P` clamps to its edge under every mode, `RGB8_444_2P` under a border mode,
+  `YCBCR8_444_2P` takes every mode, its border texel the border colour with alpha 1, and
+  `YCBCR8_420_2P` and `YCBCR10_420_2P` take both border modes so and clamp to the edge under every
+  other mode, both mirror modes among them), and a nearest sample, a read and a pixel fetch are
+  Metal's texel exactly and record nothing. The bound is the largest difference from Metal's sample,
+  recorded on an Apple M3 Max, over 12 x 6 texels of noise codes (the conformance suite's
+  `ycbcr-plane-samples-*`) under edge, border and repeat addressing, on lavapipe, the RX 7900 XTX,
+  RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080, and KosmicKrisp on the M3:
+  `RGB8_420_2P` 0.158 on each, where the device filters the half-size chroma plane on its own grid;
+  `RGB8_444_2P` 0.0037 on lavapipe, 0.0015 on the NVIDIA cards, 0.00012 on the AMD cards and the
+  Iris Xe, and none on KosmicKrisp; `YCBCR8_444_2P` 0.332 on each, where a neighbouring texel
+  converts outside `[0, 1]`. Over a smooth gradient (`ycbcr-plane-samples-gradient`, a few codes a
+  texel) the largest difference on the cards and KosmicKrisp is 0.0074 for `RGB8_420_2P`, 0.00013
+  for `RGB8_444_2P` and 0.021 for `YCBCR8_444_2P` (on lavapipe 0.0083, 0.0027 and 0.0225). The
+  mirror modes (the cases' `mirror` and `mirror-edge`) are recorded on lavapipe and KosmicKrisp:
+  each 4:2:0 set's mirror cases differ from Metal's in as many values as its clamp cases, with the
+  same largest difference, and `RGB8_444_2P`'s mirror samples are Metal's on KosmicKrisp. At a
+  texel's centre a linear sample is within one code, or `1.022 / 2048`, of Metal's for those three
+  formats. `YCBCR8_420_2P`'s bound is recorded by surface on lavapipe and KosmicKrisp on the M3,
+  each over 12 x 6 texels of noise codes under edge, border, repeat and mirror addressing and over a
+  smooth gradient: video range and BT.601 (a `420v` surface, `ycbcr-plane-samples-420v-*`) up to
+  0.291 on KosmicKrisp and 0.2915 on lavapipe, over the gradient up to 0.025 and 0.029; full range
+  and BT.601 (a `420f` surface, `ycbcr-plane-samples-420f-*`) up to 0.226 on KosmicKrisp and 0.229
+  on lavapipe, over the gradient up to 0.021 on each. Its nearest samples and reads are Metal's on
+  both. `YCBCR10_420_2P`'s bound depends on the surface's range and matrix, which decide the texels
+  whose conversion clamps. Two are recorded, each over 12 x 6 texels of 10-bit noise codes under
+  edge, border and repeat addressing and over a smooth gradient (a few codes a texel), where the
+  device filters the half-size chroma plane on its own grid. Full range and BT.601 (an `xf20`
+  surface with no matrix attached, `ycbcr-plane-samples-xf20-*`): up to 0.2735 on the RX 7900 XTX,
+  RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and KosmicKrisp on the M3, and 0.2732 on
+  lavapipe; over the gradient up to 0.0211 on each. Video range and BT.2020 (an `x420` surface whose
+  `IOSurfaceYCbCrMatrix` is `ITU_R_2020`, `ycbcr-plane-samples-x420-*`): up to 0.3320 on lavapipe,
+  the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and KosmicKrisp on the
+  M3; over the gradient up to 0.0248 on each. No other range and matrix is recorded (video range
+  with BT.601 or BT.709, full range with BT.709 or BT.2020): the cause is the same, and the size is
+  not known. The conformance ledger holds each venue's differences.
 - `metal2vulkan-degrade-linked-sampler-numbering` (precision).
   `PrecisionNote::LinkedSamplerNumbering`: The sampler resource IDs a pipeline state takes for the
   constexpr samplers of the visible functions its stage links may be other than Metal's: two or more
@@ -2699,10 +2713,16 @@ category, and says what makes an operation carry the note and what may differ. E
   15, which reads the same level; Metal holds it on a `1/64` grid, and its nearest mip filter reads
   the lower level at a clamp halfway between two, where the device may read the upper) and a
   subnormal coordinate the device's to read (Metal reads a normalized one as a zero before
-  addressing, and a negative pixel one as texel -1). That includes a linear sample of a two-plane
-  YCbCr texture, whose texels hold Metal's reads exactly: the device's filter of them lands within
-  1.183 codes (1/255) of Metal's sum on the format's grid, so a draw binding such a texture makes no
-  pipeline of its own.
+  addressing, and a negative pixel one as texel -1), and a cube's face along the direction as given:
+  the device's at a tie (Vulkan recommends `z` over `y` over `x`, Metal takes `x` over `y` over `z`,
+  so a device that follows the recommendation reads the neighbouring face's edge texel), along a
+  direction whose components are all zero or subnormal (Metal reads face `+x`'s texel `(0, 0)`,
+  Vulkan's face coordinates divide zero by zero), and near the top of the range (RADV read
+  `(2^126, 2^125, 0)` at the face's centre, ANV and NVIDIA face `+z` at a major magnitude of `2^127`
+  or more; Metal reads a face coordinate as zero past a major magnitude of `2^126`, and wherever its
+  component is below `2^-125`). That includes a linear sample of a two-plane YCbCr texture, whose
+  texels hold Metal's reads exactly: the device's filter of them lands within 1.183 codes (1/255) of
+  Metal's sum on the format's grid, so a draw binding such a texture makes no pipeline of its own.
 - `metal2vulkan-degrade-native-transcendentals` (precision). `PrecisionNote::NativeTranscendentals`:
   Native device maths: the module computes a `float` or `half` math-library function by the device's
   own `GLSL.std.450` instruction (`exp`, `log`, `pow`, `sinh`, `cosh` and `tanh` among them; a
@@ -3453,7 +3473,14 @@ named states the rule in full.
   - past the buffer: its length rounded up to the device's `robustStorageBufferAccessSizeAlignment`,
     up to 3 bytes past a length that is not a multiple of 4 where that alignment is 4 (RADV, ANV,
     KosmicKrisp), and none where it is 1 (NVIDIA's driver). Apple's page asks a no-copy buffer
-    for a length that ends on a page.
+    for a length that ends on a page. A kernel's `setBytes` copy has no such bytes: its bound, its
+    length rounded up to a multiple of the larger of that alignment and 4, is each of its views'
+    range and its pushed length at its address, and the runtime zeroes its tail up to that bound,
+    so each 32-bit word that holds a byte of the copy reads as the copy's bytes and zeros on every
+    device, never an earlier command buffer's bytes. A 64-bit load that straddles the bound reads
+    as the device checks it: robust buffer access 2 may check it as two 32-bit accesses, its low
+    word the copy's and its high word zero, or as one; a kernel at the copy's address checks it as
+    one and reads zero.
   A read of those bytes reads them and a write there lands in them. They are the same process's
   memory, its own or shared with it by name: memory the consumer brought lies on the pages it
   maps or was given; past a buffer the consumer placed in one of its blocks they are that block's,

@@ -1156,8 +1156,12 @@ pub enum Refusal {
     /// depth attachment of a format without depth, or a stencil attachment of a format without
     /// stencil.
     ///
-    /// Basis: metal-documented (a color attachment takes a color-renderable format, a depth
-    /// attachment a format with depth and a stencil attachment a format with stencil; Metal's
+    /// Basis: metal-measured (Metal's API validation: not color renderable. On an Apple M3 Max,
+    /// macOS 27.0.1, record job m3-max-99665, plain Metal makes a render encoder with a
+    /// `BC1_RGBA` or `ASTC_4x4_LDR` color attachment, and Metal's API validation layer reports
+    /// "PixelFormat MTLPixelFormatBC1_RGBA at color attachment 0 is not color renderable", the
+    /// same for the ASTC format; a color attachment takes a color-renderable format, a depth
+    /// attachment a format with depth and a stencil attachment a format with stencil, and Metal's
     /// validation stops the descriptor).
     AttachmentFormat {
         /// The texture's pixel format.
@@ -2228,12 +2232,10 @@ pub enum DrawKind {
     DividedBaseInstance,
     /// On a device without `VK_EXT_shader_stencil_export`, a draw through a pipeline state whose
     /// fragment function writes `[[stencil]]`, which the runtime draws once and then once per
-    /// stencil bit the depth-stencil state can replace (`Metrics::stencil_bit_draws`), where
-    /// those draws do not give Metal's answer: under a stencil test whose compare function is
-    /// other than `Always` and `Never` on a face, as the fragment's output is that test's
-    /// reference; and, where the state replaces a bit, inside a `Counting` visibility result's
-    /// segment, whose count each draw would add to. Metal tests and writes the stencil against the
-    /// output in one draw.
+    /// stencil bit the depth-stencil state can replace (`Metrics::stencil_bit_draws`), under a
+    /// stencil test whose compare function is other than `Always` and `Never` on a face, where
+    /// those draws do not give Metal's answer, as the fragment's output is that test's reference.
+    /// Metal tests and writes the stencil against the output in one draw.
     StencilOutput,
     /// A draw in a pass of custom sample positions
     /// ([`RenderPassDescriptor::sample_positions`](crate::RenderPassDescriptor::sample_positions))
@@ -2818,7 +2820,7 @@ pub enum Limit {
     },
     /// A `VkDeviceMemory` allocation past the device's `maxMemoryAllocationCount` live ones,
     /// refused before the driver is called: each block, each imported block, each texture's own
-    /// memory, each staging buffer of [`Texture::replace_region`](crate::Texture::replace_region)
+    /// memory, the staging regions of [`Texture::replace_region`](crate::Texture::replace_region)
     /// and [`Texture::get_bytes`](crate::Texture::get_bytes), the parameter ring's blocks and the
     /// zero source count one while they live ([`Gauges::blocks`](crate::Gauges::blocks)). Vulkan
     /// leaves an allocation past the count undefined, so the runtime counts its own. An idle

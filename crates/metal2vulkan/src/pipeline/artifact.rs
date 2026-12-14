@@ -416,13 +416,15 @@ pub enum PrecisionNote {
     /// can carry its difference to any later value.
     DeviceDenormals,
     /// A pixel-coordinate sampler's coordinate reaches the device's normalized sampler divided by
-    /// the texture's level-0 size in the shader, and the device's sampler reads its texels from
-    /// that coordinate in its own arithmetic: the position it reads, `(x / N) N` in the device's
-    /// rounding and its sub-texel precision, lies within a few units in the last place of the
-    /// coordinate `x` as given, where Metal's sampler reads `x` itself on its own sub-texel grid. So
-    /// a linear sample or a gather reads Metal's texels and weights but where `x` lies that close
-    /// to the edge of a texel pair, a gather's 2x2 block or one of the sub-texel steps of the
-    /// filter's weight, where it may read the neighbouring pair, block or step. Recorded on every
+    /// the texture's level-0 size in the shader (through a runtime sampler slot, a texture slot's
+    /// coordinate times the size's reciprocal, `1 / N` made once per slot pair), and the device's
+    /// sampler reads its texels from that coordinate in its own arithmetic: the position it reads,
+    /// `(x / N) N` or `(x · (1 / N)) N` in the device's rounding and its sub-texel precision, lies
+    /// within a few units in the last place of the coordinate `x` as given, where Metal's sampler
+    /// reads `x` itself on its own sub-texel grid. So a linear sample or a gather reads Metal's
+    /// texels and weights but where `x` lies that close to the edge of a texel pair, a gather's 2x2
+    /// block or one of the sub-texel steps of the filter's weight, where it may read the
+    /// neighbouring pair, block or step. Recorded on every
     /// device where no other form takes the coordinate: a linear sample or a gather through a
     /// constexpr pixel sampler (whose device sampler the consumer makes normalized), a level
     /// query, and every linear sample, gather and comparison through a runtime
@@ -669,21 +671,12 @@ pub enum PrecisionNote {
     /// `-x`, `-y` and `+z` faces as Metal mirrors them. Not reproduced: the level is the device's
     /// logarithm of the footprint, where Metal's piecewise-linear one minifies only past a
     /// footprint of `1 + 3/2048` and blends levels in 256ths, and the device filters an
-    /// anisotropic footprint by its own rule (its taps and weights). The major axis is Metal's,
-    /// `x` over `y` over `z` at equal magnitudes (measured on Apple M4), its ties broken in the
-    /// direction handed to the device. A level near a filter or level boundary can therefore
+    /// anisotropic footprint by its own rule (its taps and weights). The major axis is the one
+    /// Vulkan recommends, `z` over `y` over `x` at equal magnitudes, where Metal's is `x` over `y`
+    /// over `z` (measured on Apple M4): at a tie the face is the device's
+    /// ([`PrecisionNote::DeviceSampling`]). A level near a filter or level boundary can therefore
     /// select another level or filter than Metal's. A runtime or argument buffer's sampler takes
     /// the form its word's anisotropy states.
-    ///
-    /// Also recorded for every cube access whose level comes from the fragment's derivatives (an
-    /// implicit-level sample, one whose gradients a switch-at-use hoisted, or an LOD query): its
-    /// level is the device's, of the direction handed to it, and Metal's rule there is not
-    /// measured. A tie so broken scales a component by at most `1 - 2^-23`, which moves a face
-    /// coordinate by at most `2^-24` of the face, a derivative the device takes between two lanes
-    /// by at most `2^-23` (`2^-9` texels on Metal's largest face, 16,384, so the level by at most
-    /// `log2(1 + 2^-9)`, about 0.003, where the footprint is at least a texel), and a hoisted
-    /// gradient's projection by at most `2^-24` of the major component's relative change: within
-    /// Vulkan's own level-of-detail approximation, but able to cross a level or filter boundary.
     CubeGradientFootprint,
     /// The module reads, gathers, or samples a texture with a `half` result, which is the device's
     /// `f32` texel rounded to nearest even (`narrow::round_texel`) on every device, where Metal
@@ -1177,6 +1170,22 @@ pub enum PrecisionNote {
     /// Metal's texture unit reads as the zero of its sign before the address mode decides (a
     /// clamp-to-zero axis then reads texel 0 just outside the level, measured on an Apple M3 Max
     /// on `R32Float`).
+    ///
+    /// A cube's face is the device's: the module hands it the direction as given, and Metal's own
+    /// choices (measured on an Apple M4 under macOS 27.0.1, `rgba32_float` cubes of 8x8 and 5x5
+    /// faces, nearest samples) are not reproduced. Where two or three components share the largest
+    /// magnitude, Vulkan's "Cube Map Face Selection" leaves the face to the device and recommends
+    /// `z` over `y` over `x`; Metal takes `x` over `y` over `z`. A device that follows the
+    /// recommendation reads the edge texel of the neighbouring face there: authored case
+    /// `914ba505`'s lane 239, `(-1, -0.885, -1)`, read the `-z` face on five Vulkan devices where
+    /// Metal reads `-x`. Metal reads a subnormal component as zero when it selects the face, and a
+    /// direction whose every component is zero or subnormal at face `+x`'s texel `(0, 0)`, where
+    /// Vulkan's face coordinates divide zero by zero; it reads a face coordinate as zero where its
+    /// component is below `2^-125` or the major magnitude above `2^126`. Near the top of the range
+    /// devices misread a direction (the probe `wrg_cube_ties`): RADV (Radeon 780M) read
+    /// `(2^126, 2^125, 0)` at the face's centre, where Metal reads `t = 1/4`, and ANV (Iris Xe) and
+    /// NVIDIA (RTX 5080 Laptop GPU) read face `+z` along every direction whose major magnitude is
+    /// `2^127` or more. A direction with an infinite or NaN component is the device's to read too.
     ///
     /// The recorded bound, measured against an Apple M4 on 2D textures of one level (the deviation
     /// probe: 4,096 coordinates per case, a third near the 1/256 grid, under clamp to edge, repeat,
@@ -2136,8 +2145,8 @@ pub enum PrecisionNote {
     /// `RGB8_420_2P`, 0.00013 for `RGB8_444_2P` and 0.021 for `YCBCR8_444_2P` (on lavapipe 0.0083,
     /// 0.0027 and 0.0225). At a texel's centre a linear sample is within one code, or
     /// `1.022 / 2048`, of Metal's for those three formats (the runtime's byte-plane values
-    /// test). No linear sample bound is recorded for `YCBCR8_420_2P`. For `YCBCR10_420_2P`
-    /// the bounds by range and matrix are in `docs/API.md`.
+    /// test). For `YCBCR8_420_2P` and `YCBCR10_420_2P` the bounds by surface are in
+    /// `docs/API.md`.
     ///
     /// Validation derives no tolerance from it, and builds none, though one could bound the
     /// difference: a difference is noted, which the note explains.

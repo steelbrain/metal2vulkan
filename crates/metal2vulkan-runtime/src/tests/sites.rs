@@ -10,7 +10,7 @@ mod on_device {
     use crate::fill::ZEROS;
     use crate::memory::MakerTest;
     use crate::ring::{Writes, CHUNK};
-    use crate::tests::command::on_device::{each_device_in_both_forms_with, within};
+    use crate::tests::command::on_device::{each_device_in_both_forms_with, within, Resume};
     use crate::tests::labels::Label;
     use crate::{
         Device, DeviceOptions, HostBytes, MemoryClass, Metrics, PixelFormat, Region,
@@ -19,13 +19,12 @@ mod on_device {
     use std::sync::atomic::Ordering::Relaxed;
 
     /// Each site's counter in `metrics`, by name.
-    fn sites(metrics: &Metrics) -> [(&'static str, SiteAllocations); 8] {
+    fn sites(metrics: &Metrics) -> [(&'static str, SiteAllocations); 7] {
         [
             ("texture", metrics.texture_allocations),
             ("texture block", metrics.texture_block_allocations),
             ("ring block", metrics.ring_block_allocations),
             ("staging region", metrics.staging_region_allocations),
-            ("staging buffer", metrics.staging_buffer_allocations),
             ("zero source", metrics.zero_source_allocations),
             ("shared take", metrics.shared_take_allocations),
             ("private take", metrics.private_take_allocations),
@@ -202,8 +201,7 @@ mod on_device {
         });
         let placed = placed.expect("the second small texture");
 
-        // The device's first copy of 16 MiB or less makes the staging region; the next reuses
-        // it.
+        // The device's first copy makes the staging region; the next reuses it.
         step(
             name,
             device,
@@ -217,14 +215,30 @@ mod on_device {
             replace(name, &placed, 64, 64);
         });
 
-        // A copy larger than the region has a staging buffer of its own.
+        // A copy larger than the first region goes through the regions in bands, and allocates
+        // nothing of its own: with the regions' spans free and the submit thread paused, so none
+        // frees meanwhile, its first four bands take the first region and its last four one
+        // further region, made on the caller's thread.
+        let value = core.work.flush();
+        (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: a wait: {error}"));
+        within("the completion thread's mark at the wait", || {
+            core.done.completed() >= value
+        });
         step(
             name,
             device,
             "a 32 MiB replace",
-            &[("staging buffer", 32 * MIB)],
+            &[("staging region", 16 * MIB)],
             || {
-                replace(name, &large, 2048, 4096);
+                core.work.pause();
+                std::thread::scope(|scope| {
+                    let _resume = Resume(&core.work);
+                    let call = scope.spawn(|| replace(name, &large, 2048, 4096));
+                    within("the call's return, the submit thread paused", || {
+                        call.is_finished()
+                    });
+                    call.join().expect("the call");
+                });
             },
         );
 

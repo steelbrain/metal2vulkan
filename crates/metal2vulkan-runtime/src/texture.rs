@@ -55,7 +55,7 @@ use crate::over::Span;
 use crate::places::Place;
 use crate::reaper::{Free, Job};
 use crate::shadow::{self, Area};
-use crate::staging::Stage;
+use crate::staging::{self, Band};
 use crate::submit::Held;
 use crate::ImportHandle;
 use crate::PlaneLayout;
@@ -1699,7 +1699,6 @@ impl Device {
         &self,
         pixel_format: PixelFormat,
     ) -> Result<u64, Error> {
-        const WIDTHS: [u32; 9] = [1, 3, 17, 64, 65, 100, 129, 1000, 1920];
         let core = self.core();
         if let Some(&answer) = lock(&core.linear_alignments).get(&pixel_format) {
             return Ok(answer);
@@ -1712,9 +1711,68 @@ impl Device {
         ];
         let mut answer = None;
         for usage in usages {
-            let mut rows = Vec::with_capacity(WIDTHS.len());
+            let at = |width| {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pixel_format, width, 3);
+                d.usage = usage;
+                d
+            };
+            // One plan of the usage serves every width: a plan reads the extent only against the
+            // device's limits, and every width here is within the least maximum extent the image
+            // format query may answer for a 2D image that is not cube-compatible (Vulkan's
+            // "Allowed Extent Values": `maxImageDimension2D`, at least 4,096). The widest is
+            // planned.
+            let plan = match self.prepare(&at(LINEAR_WIDTHS[LINEAR_WIDTHS.len() - 1])) {
+                Ok((_, plan, _)) => plan,
+                Err(error) if usage == read => return Err(error),
+                Err(_) => continue,
+            };
+            let Some(unit) = plan.unit.filter(|unit| unit.block == [1, 1]) else {
+                continue;
+            };
+            let texel = u64::from(unit.bytes);
+            let mut rows = Vec::with_capacity(LINEAR_WIDTHS.len());
+            for width in LINEAR_WIDTHS {
+                let d = at(width);
+                let shape = match own_checks(&d) {
+                    Ok((shape, _)) => shape,
+                    Err(error) if usage == read => return Err(error),
+                    Err(_) => break,
+                };
+                let Some((layout, _)) = linear_layout(core, &d, &shape, &plan) else {
+                    break;
+                };
+                rows.push((u64::from(width * unit.bytes), layout.row_pitch));
+            }
+            if rows.len() < LINEAR_WIDTHS.len() {
+                continue;
+            }
+            answer = answer.max(linear_rounding(&rows, texel));
+        }
+        let answer = answer.unwrap_or(16);
+        lock(&core.linear_alignments).insert(pixel_format, answer);
+        Ok(answer)
+    }
+
+    /// For the device tests: [`Device::minimum_linear_texture_alignment`]'s answer as it was
+    /// reached before one plan of a usage served every width, a plan of each width, with no
+    /// answer kept: the reference its answer is compared with.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn linear_texture_alignment_by_width(
+        &self,
+        pixel_format: PixelFormat,
+    ) -> Result<u64, Error> {
+        let core = self.core();
+        let read = TextureUsage::SHADER_READ;
+        let usages = [
+            read,
+            read | TextureUsage::RENDER_TARGET,
+            read | TextureUsage::SHADER_WRITE,
+        ];
+        let mut answer = None;
+        for usage in usages {
+            let mut rows = Vec::with_capacity(LINEAR_WIDTHS.len());
             let mut texel = 1;
-            for width in WIDTHS {
+            for width in LINEAR_WIDTHS {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, pixel_format, width, 3);
                 d.usage = usage;
                 let (shape, plan) = match self.prepare(&d) {
@@ -1731,14 +1789,12 @@ impl Device {
                 texel = u64::from(unit.bytes);
                 rows.push((u64::from(width * unit.bytes), layout.row_pitch));
             }
-            if rows.len() < WIDTHS.len() {
+            if rows.len() < LINEAR_WIDTHS.len() {
                 continue;
             }
             answer = answer.max(linear_rounding(&rows, texel));
         }
-        let answer = answer.unwrap_or(16);
-        lock(&core.linear_alignments).insert(pixel_format, answer);
-        Ok(answer)
+        Ok(answer.unwrap_or(16))
     }
 
     /// For the device tests: the memory alignment of the device's linear image of `d`, `None`
@@ -2692,7 +2748,8 @@ impl Device {
 }
 
 /// What a texture is made of, decided before anything is made.
-struct Plan {
+#[derive(Clone)]
+pub(crate) struct Plan {
     format: vk::Format,
     usage: vk::ImageUsageFlags,
     samples: vk::SampleCountFlags,
@@ -2860,17 +2917,9 @@ impl Plan {
     /// query of an optimal image of the plan's format, flags and view formats, with the shadow's
     /// usage.
     fn shadow_offered(&self, core: &Core, shape: &Shape) -> bool {
-        let mut list = self.format_list();
-        let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
-            .format(self.image_format())
-            .ty(shape.image_type)
-            .tiling(vk::ImageTiling::OPTIMAL)
-            .usage(SHADOW_USAGE)
-            .flags(self.flags(shape));
-        if !self.view_formats.is_empty() {
-            info = info.push_next(&mut list);
-        }
-        core.image_format_properties(&info).is_some()
+        let tiling = vk::ImageTiling::OPTIMAL;
+        let query = self.query(shape, tiling, SHADOW_USAGE, self.flags(shape));
+        core.image_format_properties(&query).is_some()
     }
 
     /// The plan of the image's shadow (`crate::shadow`): its format, samples and aspects, with
@@ -3043,6 +3092,101 @@ impl Plan {
     /// mutable.
     fn format_list(&self) -> vk::ImageFormatListCreateInfo<'_> {
         vk::ImageFormatListCreateInfo::default().view_formats(&self.view_formats)
+    }
+
+    /// The image format query of the plan's image over `shape`, of `tiling`, `usage` and
+    /// `flags`, listing its formats where it is mutable.
+    fn query(
+        &self,
+        shape: &Shape,
+        tiling: vk::ImageTiling,
+        usage: vk::ImageUsageFlags,
+        flags: vk::ImageCreateFlags,
+    ) -> crate::facts::ImageQuery {
+        crate::facts::ImageQuery {
+            format: self.image_format(),
+            ty: shape.image_type,
+            tiling,
+            usage,
+            flags,
+            view_formats: self.view_formats.clone(),
+        }
+    }
+
+    /// For the device tests: panics where `asked`, a plan of `d` from answers asked now, differs
+    /// from this one, of the kept answers, in any field.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    fn assert_same(&self, asked: &Plan, d: &TextureDescriptor) {
+        let Plan {
+            format,
+            usage,
+            samples,
+            sampled,
+            read,
+            storage,
+            alias,
+            storage_reads,
+            home,
+            extended,
+            attachment_word,
+            attachment_reads,
+            aspects,
+            unit,
+            word,
+            emulation,
+            class,
+            supported,
+            view_formats,
+            cube,
+            resolves,
+            linear_resolves,
+            linear_loop,
+            linear_inputs,
+            plane_loop,
+        } = self;
+        let mapping = |m: &vk::ComponentMapping| [m.r, m.g, m.b, m.a];
+        let sampled_of = |s: &Option<(vk::ComponentMapping, vk::ImageAspectFlags)>| {
+            s.as_ref().map(|(m, aspect)| (mapping(m), *aspect))
+        };
+        let unit_of = |u: &Option<CopyUnit>| u.map(|u| (u.aspect, u.bytes, u.block));
+        let fields = [
+            ("format", *format == asked.format),
+            ("usage", *usage == asked.usage),
+            ("samples", *samples == asked.samples),
+            ("sampled", sampled_of(sampled) == sampled_of(&asked.sampled)),
+            ("read", *read == asked.read),
+            ("storage", *storage == asked.storage),
+            ("alias", *alias == asked.alias),
+            ("storage_reads", *storage_reads == asked.storage_reads),
+            ("home", *home == asked.home),
+            ("extended", *extended == asked.extended),
+            ("attachment_word", *attachment_word == asked.attachment_word),
+            (
+                "attachment_reads",
+                *attachment_reads == asked.attachment_reads,
+            ),
+            ("aspects", *aspects == asked.aspects),
+            ("unit", unit_of(unit) == unit_of(&asked.unit)),
+            ("word", *word == asked.word),
+            ("emulation", *emulation == asked.emulation),
+            ("class", *class == asked.class),
+            ("supported", *supported == asked.supported),
+            ("view_formats", *view_formats == asked.view_formats),
+            ("cube", *cube == asked.cube),
+            ("resolves", *resolves == asked.resolves),
+            ("linear_resolves", *linear_resolves == asked.linear_resolves),
+            ("linear_loop", *linear_loop == asked.linear_loop),
+            ("linear_inputs", *linear_inputs == asked.linear_inputs),
+            ("plane_loop", *plane_loop == asked.plane_loop),
+        ];
+        let differ: Vec<&str> = (fields.iter())
+            .filter(|(_, same)| !same)
+            .map(|(name, _)| *name)
+            .collect();
+        assert!(
+            differ.is_empty(),
+            "a plan of {d:?} from the kept answers differs from one asked now in {differ:?}"
+        );
     }
 }
 
@@ -3430,21 +3574,23 @@ fn linear_extent(
     {
         return None;
     }
+    let tiling = vk::ImageTiling::LINEAR;
+    let Some(handle) = handle else {
+        let query = plan.query(shape, tiling, plan.linear_usage(), plan.flags(shape));
+        return core
+            .image_format_properties(&query)
+            .map(|properties| properties.max_extent);
+    };
     let mut list = plan.format_list();
     let mut linear = vk::PhysicalDeviceImageFormatInfo2::default()
         .format(plan.image_format())
         .ty(shape.image_type)
-        .tiling(vk::ImageTiling::LINEAR)
+        .tiling(tiling)
         .usage(plan.linear_usage())
         .flags(plan.flags(shape));
     if !plan.view_formats.is_empty() {
         linear = linear.push_next(&mut list);
     }
-    let Some(handle) = handle else {
-        return core
-            .image_format_properties(&linear)
-            .map(|properties| properties.max_extent);
-    };
     let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(handle);
     let linear = linear.push_next(&mut external);
     let mut answer = vk::ExternalImageFormatProperties::default();
@@ -3467,6 +3613,10 @@ fn linear_extent(
         && memory.compatible_handle_types.contains(handle);
     binds.then_some(max)
 }
+
+/// The widths of the linear images [`Device::minimum_linear_texture_alignment`] lays, 3 rows
+/// each.
+const LINEAR_WIDTHS: [u32; 9] = [1, 3, 17, 64, 65, 100, 129, 1000, 1920];
 
 /// The smallest power of two from `texel` (a texel's bytes, rounded up to one) to 4,096 at which
 /// every `(row, pitch)`, a linear image's row bytes and the pitch the device lays it at, has its
@@ -3685,7 +3835,9 @@ pub(crate) fn shape(d: &TextureDescriptor) -> Result<Shape, Error> {
 /// format it lists for its views does, is extended for those views' storage (`Plan::extended`)
 /// where the device's image format query makes the extended image with every usage, flag and
 /// sample count it makes the plain one with; else it is made plain, and its views of another
-/// format have no storage element (`Gap::StorageElement`). Timed as one
+/// format have no storage element (`Gap::StorageElement`). The device's answers come from what it
+/// keeps (`crate::facts`): each query and each profile-decided form asked once for the device's
+/// life, the texture's extent, levels and layers compared at each plan. Timed as one
 /// [`Metrics::texture_plans`](crate::Metrics::texture_plans).
 fn plan(
     core: &Core,
@@ -3693,30 +3845,74 @@ fn plan(
     usage: TextureUsage,
     shape: &Shape,
 ) -> Result<Plan, Error> {
-    (core.counters).time(Part::TexturePlan, 0, || {
-        match planned(core, d, usage, shape, true) {
-            Ok(plan) if !plan.extended => Ok(plan),
-            extended => {
-                let plain = planned(core, d, usage, shape, false)?;
-                Ok(match extended {
-                    Ok(extended) if extended.keeps(&plain) => extended,
-                    _ => plain,
-                })
-            }
+    let kept = Kept {
+        facts: &core.facts,
+        counters: Some(&core.counters),
+    };
+    let planned = (core.counters).time(Part::TexturePlan, 0, || {
+        plan_from(core, kept, d, usage, shape)
+    });
+    // The device tests compare every plan made from the kept answers with one made from answers
+    // asked now, field by field.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    {
+        let fresh = crate::facts::Facts::new();
+        let fresh = Kept {
+            facts: &fresh,
+            counters: None,
+        };
+        let asked = plan_from(core, fresh, d, usage, shape);
+        match (&planned, &asked) {
+            (Ok(kept), Ok(asked)) => kept.assert_same(asked, d),
+            (Err(_), Err(_)) => {}
+            _ => panic!(
+                "a plan of {d:?} from the kept answers is {}, from answers asked now {}",
+                planned.is_ok(),
+                asked.is_ok()
+            ),
         }
-    })
+    }
+    planned
 }
 
-/// [`plan`]'s plan, extended where `extend` and the texture takes it.
+/// Where a plan takes the device's answers from (`crate::facts`): the device's own maps, whose
+/// entries count in its gauges, or, for the device tests' comparison, maps of their own.
+#[derive(Clone, Copy)]
+struct Kept<'a> {
+    facts: &'a crate::facts::Facts,
+    counters: Option<&'a Counters>,
+}
+
+/// [`plan`]'s plan, its answers from `kept`.
+fn plan_from(
+    core: &Core,
+    kept: Kept<'_>,
+    d: &TextureDescriptor,
+    usage: TextureUsage,
+    shape: &Shape,
+) -> Result<Plan, Error> {
+    match planned(core, kept, d, usage, shape, true) {
+        Ok(plan) if !plan.extended => Ok(plan),
+        extended => {
+            let plain = planned(core, kept, d, usage, shape, false)?;
+            Ok(match extended {
+                Ok(extended) if extended.keeps(&plain) => extended,
+                _ => plain,
+            })
+        }
+    }
+}
+
+/// [`plan`]'s plan, extended where `extend` and the texture takes it, its answers from `kept`.
 fn planned(
     core: &Core,
+    kept: Kept<'_>,
     d: &TextureDescriptor,
     usage: TextureUsage,
     shape: &Shape,
     extend: bool,
 ) -> Result<Plan, Error> {
     let profile = core.translator.profile();
-    let plan = form(profile, d, usage)?;
     let pf = d.pixel_format;
     let gap = |cause| {
         Error::Unsupported(Gap::TextureFormat {
@@ -3724,17 +3920,30 @@ fn planned(
             cause,
         })
     };
+    // The parts the device profile alone decides, from the descriptor's format, type, swizzle and
+    // sample count and the usage: kept by those (`crate::facts::FormKey`).
+    let key = crate::facts::FormKey {
+        pixel_format: pf,
+        texture_type: d.texture_type,
+        usage,
+        swizzle: d.swizzle,
+        sample_count: d.sample_count,
+        extend,
+    };
+    let mut plan = kept.facts.form(key, kept.counters, || {
+        form(profile, d, usage).map(|plan| listed(profile, d, usage, plan, extend))
+    })?;
     // A texture of a format with a second plane that shaders read or a pass renders holds the
     // plane in an image of its own ([`Image`]'s `plane`): one of a type but 2D, or that shaders
     // read on a device that holds no set 2 layout (`crate::arrays`), whose element the plane's
-    // sampled view is, a 2D image's, is not made.
+    // sampled view is, a 2D image's, is not made. The formats `listed` adds and its storage usage
+    // change neither what this reads of the plan.
     if plan.second_of(d).is_some()
         && ((plan.read && core.arrays.planes_layout().is_none())
             || d.texture_type != TextureType::Type2D)
     {
         return Err(gap(TextureFormatCause::SecondPlane));
     }
-    let mut plan = listed(profile, d, usage, plan, extend);
     // A square 2D array of six slices or more is made cube-compatible where the device's image
     // format query takes the flag (`Plan::cube`).
     let mut cube =
@@ -3776,17 +3985,15 @@ fn planned(
         true => vk::ImageUsageFlags::COLOR_ATTACHMENT,
         false => vk::ImageUsageFlags::empty(),
     };
-    let mut list = plan.format_list();
-    let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
-        .format(plan.image_format())
-        .ty(shape.image_type)
-        .tiling(vk::ImageTiling::OPTIMAL)
-        .usage(image_usage | resolve_usage)
-        .flags(plan.flags(shape) | cube_flag(cube));
-    if !plan.view_formats.is_empty() {
-        info = info.push_next(&mut list);
-    }
-    let mut properties = core.image_format_properties(&info);
+    let ask =
+        |query: &crate::facts::ImageQuery| core.kept_image_format(kept.facts, kept.counters, query);
+    let mut query = plan.query(
+        shape,
+        vk::ImageTiling::OPTIMAL,
+        image_usage | resolve_usage,
+        plan.flags(shape) | cube_flag(cube),
+    );
+    let mut properties = ask(&query);
     // Where the query does not make the image with the attachment usage at the texture's
     // samples, extent and layers, it is made without it, and a pass does not resolve into it.
     let fits = |properties: &Option<vk::ImageFormatProperties>| {
@@ -3799,16 +4006,21 @@ fn planned(
     };
     if resolves && !fits(&properties) {
         resolves = false;
-        info = info.usage(image_usage);
-        properties = core.image_format_properties(&info);
+        query.usage = image_usage;
+        properties = ask(&query);
     }
     // A square 2D array whose format the device does not make cube-compatible is made without
     // the flag, and a cube view of it is `TextureViewKind::CubeOfArray`.
     if properties.is_none() && cube {
         cube = false;
-        info = info.flags(plan.flags(shape));
-        properties = core.image_format_properties(&info);
+        query.flags = plan.flags(shape);
+        properties = ask(&query);
     }
+    // The query with another usage, of the same format, flags and listed formats.
+    let with = |usage| crate::facts::ImageQuery {
+        usage,
+        ..query.clone()
+    };
     // Whether the query makes the image at the texture's sample count. The query intersects the
     // counts of each usage, and the sampled usage's can be fewer than the attachment's (a
     // sampled integer format's need be one alone, any other format's one and four).
@@ -3821,15 +4033,15 @@ fn planned(
     if attachment_reads && !takes(&properties) {
         attachment_reads = false;
         image_usage = plan.usage;
-        properties = core.image_format_properties(&info.usage(image_usage));
+        properties = ask(&with(image_usage));
     }
     // Likewise a format the device makes no shadow of at its sample count: a target shaders do
     // not read is then made without the sampled usage.
     if properties.is_some() && attachment_reads && !looped {
-        attachment_reads = takes(&core.image_format_properties(&info.usage(SHADOW_USAGE)));
+        attachment_reads = takes(&ask(&with(SHADOW_USAGE)));
         if !attachment_reads && image_usage != plan.usage {
             image_usage = plan.usage;
-            properties = core.image_format_properties(&info.usage(image_usage));
+            properties = ask(&with(image_usage));
         }
     }
     // Without the loop, a pass whose colours are each their own input renders through a render
@@ -3844,7 +4056,7 @@ fn planned(
         && plan.aspects == vk::ImageAspectFlags::COLOR
         && image_usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
         && plan.supported.contains(input)
-        && takes(&core.image_format_properties(&info.usage(image_usage | input)));
+        && takes(&ask(&with(image_usage | input)));
     if inputs {
         image_usage |= input;
         if plan.home == vk::ImageLayout::ATTACHMENT_OPTIMAL {
@@ -3869,13 +4081,15 @@ fn planned(
     if attachment_reads && looped {
         plan.plane_loop = true;
         if let Some(second) = plan.second_of(d) {
-            let info = vk::PhysicalDeviceImageFormatInfo2::default()
-                .format(second.format)
-                .ty(shape.image_type)
-                .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(second.usage)
-                .flags(second.flags(shape));
-            plan.plane_loop = fits(&core.image_format_properties(&info));
+            let query = crate::facts::ImageQuery {
+                format: second.format,
+                ty: shape.image_type,
+                tiling: vk::ImageTiling::OPTIMAL,
+                usage: second.usage,
+                flags: second.flags(shape),
+                view_formats: Vec::new(),
+            };
+            plan.plane_loop = fits(&ask(&query));
         }
     }
     if !plan.read && !attachment_reads {
@@ -4502,14 +4716,16 @@ fn second_plane(
     zeroed: bool,
 ) -> Result<Arc<Image>, Error> {
     let format = plan.format;
-    let info = vk::PhysicalDeviceImageFormatInfo2::default()
-        .format(format)
-        .ty(shape.image_type)
-        .tiling(vk::ImageTiling::OPTIMAL)
-        .usage(plan.usage)
-        .flags(plan.flags(shape));
+    let query = crate::facts::ImageQuery {
+        format,
+        ty: shape.image_type,
+        tiling: vk::ImageTiling::OPTIMAL,
+        usage: plan.usage,
+        flags: plan.flags(shape),
+        view_formats: Vec::new(),
+    };
     let properties =
-        (core.image_format_properties(&info)).ok_or(Error::Unsupported(Gap::TextureFormat {
+        (core.image_format_properties(&query)).ok_or(Error::Unsupported(Gap::TextureFormat {
             pixel_format: d.pixel_format,
             cause: TextureFormatCause::SecondPlane,
         }))?;
@@ -5298,14 +5514,46 @@ struct Transfer {
 }
 
 impl Transfer {
-    /// The staging buffer's bytes: the region's rows, packed.
+    /// The staged bytes: the region's rows, packed.
     fn len(&self) -> u64 {
         self.row * self.rows * self.images
     }
 
-    /// The runs of bytes between the caller's bytes and the staging buffer, which holds the
-    /// region's rows packed: each run's offset in the caller's bytes, its offset in the staging
-    /// buffer and its length. One run where the caller's rows lie packed too, else one a row.
+    /// Its bands ([`staging::bands`]), in order, each its offset in the caller's bytes and its own
+    /// copy, of whole rows of the region: the copy whole where it is at most
+    /// [`staging::BAND_LEN`] bytes.
+    fn bands(&self) -> impl Iterator<Item = (usize, Transfer)> + '_ {
+        staging::bands(self.row, self.rows, self.images).map(|band| self.band(band))
+    }
+
+    /// `band` of the copy: its offset in the caller's bytes, and its copy, of its rows and
+    /// images, its region's rows the band's blocks of texels, the last ending where the copy's
+    /// region does.
+    fn band(&self, band: Band) -> (usize, Transfer) {
+        let bh = self.unit.block[1];
+        // Rows and images of a region inside one level, whose extent is a `u32`.
+        let (first, images) = ((band.row as u32) * bh, band.images as u32);
+        let mut placed = self.placed;
+        placed.origin[1] += first;
+        placed.size[1] = ((band.rows as u32) * bh).min(self.placed.size[1] - first);
+        placed.origin[2] += band.image as u32;
+        placed.size[2] = images;
+        let from = band.image * self.bytes_per_image + band.row * self.bytes_per_row;
+        let copy = Transfer {
+            unit: self.unit,
+            placed,
+            row: self.row,
+            rows: band.rows,
+            images: band.images,
+            bytes_per_row: self.bytes_per_row,
+            bytes_per_image: self.bytes_per_image,
+        };
+        (from as usize, copy)
+    }
+
+    /// The runs of bytes between the caller's bytes and the stage, which holds the region's rows
+    /// packed: each run's offset in the caller's bytes, its offset in the stage and its length.
+    /// One run where the caller's rows lie packed too, else one a row.
     fn runs(&self) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
         self.runs_to(self.row, self.row * self.rows)
     }
@@ -5589,9 +5837,12 @@ impl TextureInner {
         Ok(Some((unsafe { host.as_ptr().add(start as usize) }, named)))
     }
 
-    /// Records `copy` between `region` of `buffer` and the image, `to_image` for a replace: the
-    /// subresource leaves home for the transfer layout and comes back, and a read's bytes are
-    /// made visible to the host. Its two barriers are counted in `counters`.
+    /// Records `copy` between `region` of `buffer` and the image, a replace's where `write`
+    /// names a region: the subresource leaves home for the transfer layout and comes back, and a
+    /// read's bytes are made visible to the host. Its two barriers are counted in `counters`.
+    /// `write` is the region whose write decides whether the barrier discards the subresource
+    /// ([`away_into`](Self::away_into)): the call's for its first band, which the later bands
+    /// follow, and a later band's own, which writes no subresource whole.
     ///
     /// # Safety
     ///
@@ -5604,10 +5855,11 @@ impl TextureInner {
         command: vk::CommandBuffer,
         copy: &Transfer,
         (buffer, region): (vk::Buffer, vk::BufferImageCopy),
-        to_image: bool,
+        write: Option<&Placed>,
     ) {
         use vk::AccessFlags2 as Access;
         use vk::PipelineStageFlags2 as Stage;
+        let to_image = write.is_some();
         let (layout, access) = match to_image {
             true => (
                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
@@ -5615,11 +5867,11 @@ impl TextureInner {
             ),
             false => (vk::ImageLayout::TRANSFER_SRC_OPTIMAL, Access::TRANSFER_READ),
         };
-        // A copy into the image that writes its whole subresource moves it from undefined
+        // A copy into the image whose call writes its whole subresource moves it from undefined
         // (`away_into`).
-        let away = match to_image {
-            true => [self.away_into(&copy.placed, copy.unit.aspect)],
-            false => [self.away(&copy.placed, layout, access)],
+        let away = match write {
+            Some(whole) => [self.away_into(whole, copy.unit.aspect)],
+            None => [self.away(&copy.placed, layout, access)],
         };
         let home = [self.back(&copy.placed, layout)];
         let image = self.imaged();
@@ -6549,10 +6801,14 @@ impl Texture {
     /// level's edge (the one 4 x 4 block of a level of 4 x 2 texels), which plain Metal copies
     /// whole. The call reads `bytes` in place, each byte of the region's rows once, by raw
     /// copies ([`HostBytes`]): the CPU copies them once, at the call, as Metal's does. The bytes go
-    /// to the device's staging region before the call returns (a staging buffer of their own past
-    /// the region's 16 MiB), and the upload copies them into the image ahead of every command
-    /// buffer committed after it, so the call is ordered as Metal's CPU write is. Where the region has no room, the call first waits for the oldest copy in it to
-    /// complete. Counted in [`Metrics::bytes_copied`]. An empty region copies nothing.
+    /// to the device's staging regions before the call returns, a copy past 4 MiB in bands of
+    /// whole rows of at most 4 MiB, each recorded once written, so the GPU copies earlier bands
+    /// while the CPU writes later ones. The upload copies them into the image ahead of every
+    /// command buffer committed after the call, so the call is ordered as Metal's CPU write is.
+    /// Where the regions made have no room for a band, the call makes a further region of 16 MiB
+    /// on its thread, while fewer than four are made; with four, it first waits for the oldest
+    /// copy in one to complete. Counted in [`Metrics::bytes_copied`]. An empty region copies
+    /// nothing.
     ///
     /// A heap texture ([`Device::new_heap_texture`]) whose bytes another resource of its heap
     /// wrote since its last write moves from undefined ahead of the copy, counted in
@@ -6570,10 +6826,10 @@ impl Texture {
     /// [`Refusal::TextureBytesPrivate`]; [`Refusal::TextureRegion`] for a level, slice or
     /// region outside the texture or off its format's block grid;
     /// [`Refusal::TextureBytesLayout`]; [`Gap::TextureBytes`]; [`Limit::MemoryAllocations`] where
-    /// the region's block or a staging buffer's memory would take the device past its count;
-    /// [`Error::Vulkan`] where either cannot be made, and with `VK_ERROR_DEVICE_LOST` where the
-    /// device is lost while the call waits; [`Error::Quiesced`]; over a Managed buffer, what
-    /// [`Buffer::did_modify_range`] returns.
+    /// a staging region's memory would take the device past its count; [`Error::Vulkan`] where
+    /// it cannot be made, and with `VK_ERROR_DEVICE_LOST` where the device is lost while the call
+    /// waits; [`Error::Quiesced`]; over a Managed buffer, what [`Buffer::did_modify_range`]
+    /// returns. A call that fails after its first band leaves the bands before it written.
     ///
     /// [`Metrics::bytes_copied`]: crate::Metrics::bytes_copied
     /// [`Metrics::heap_moves`]: crate::Metrics::heap_moves
@@ -6612,48 +6868,60 @@ impl Texture {
             return named.buffer.did_modify_range(start, span);
         }
         let core = &inner.core;
-        let stage = core.work.stage(core, copy.len(), false)?;
-        let host = stage.host().as_ptr();
-        for (from, to, len) in copy.runs() {
-            // SAFETY: `copy` checked that each row lies in `bytes`, and the stage holds every row
-            // packed; it is this call's alone until its copy is recorded.
-            unsafe { bytes.copy_to(from, host.add(to), len) };
+        for (index, (start, band)) in copy.bands().enumerate() {
+            let stage = core.work.stage(core, band.len(), false)?;
+            let host = stage.host.get().as_ptr();
+            for (from, to, len) in band.runs() {
+                // SAFETY: `copy` checked that each row lies in `bytes`, and the band's rows are
+                // its rows from `start`; the stage holds every row of the band packed, and it is
+                // this call's alone until its copy is recorded.
+                unsafe { bytes.copy_to(start + from, host.add(to), len) };
+            }
+            // The rows written are the GPU's before the copy runs (`crate::coherence`).
+            if let Some(coherence) = &core.coherence {
+                let written = stage.range(coherence.atom);
+                coherence.flush(core, Point::Staging, written.as_slice());
+            }
+            core.counters.copied(band.len());
+            // The first band's barrier discards the subresource where the call writes it whole.
+            let write = match index {
+                0 => &copy.placed,
+                _ => &band.placed,
+            };
+            core.work.upload(
+                core,
+                Some(&stage),
+                [Held::Texture(Arc::clone(inner.imaged()))],
+                // SAFETY: recording under the work lock, the upload holding the image and the
+                // stage.
+                |device, command| unsafe {
+                    // A heap texture an alias's write left stale moves from undefined before the
+                    // copy, and the textures over its bytes are left stale (`crate::alias`).
+                    if let Some(place) = inner.placement() {
+                        crate::alias::host_write(core, command, place);
+                    }
+                    let region = band.buffer_image_copy(stage.offset, 0, 0);
+                    inner.record(
+                        device,
+                        &core.counters,
+                        command,
+                        &band,
+                        (stage.buffer, region),
+                        Some(write),
+                    )
+                },
+            )?;
         }
-        // The rows written are the GPU's before the copy runs (`crate::coherence`).
-        if let Some(coherence) = &core.coherence {
-            let written = stage.range(copy.len(), coherence.atom);
-            coherence.flush(core, Point::Staging, written.as_slice());
-        }
-        core.counters.copied(copy.len());
-        core.work.upload(
-            core,
-            Some(&stage),
-            [Held::Texture(Arc::clone(inner.imaged()))],
-            // SAFETY: recording under the work lock, the upload holding the image and the stage.
-            |device, command| unsafe {
-                // A heap texture an alias's write left stale moves from undefined before the
-                // copy, and the textures over its bytes are left stale (`crate::alias`).
-                if let Some(place) = inner.placement() {
-                    crate::alias::host_write(core, command, place);
-                }
-                let region = copy.buffer_image_copy(stage.offset(), 0, 0);
-                inner.record(
-                    device,
-                    &core.counters,
-                    command,
-                    &copy,
-                    (stage.buffer(), region),
-                    true,
-                )
-            },
-        )
+        Ok(())
     }
 
     /// `getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:`: the image's bytes of
     /// `region` of `level` and `slice`, laid out in `bytes` as [`Texture::replace_region`] takes
-    /// them. The upload copies them to the device's staging region, the call submits it at once
-    /// and waits for it, and copies them out. Metal's contract holds: the program has waited for
-    /// the work that writes the texture. Counted in [`Metrics::bytes_copied`].
+    /// them. The upload copies them to the device's staging regions, the call submits it at once
+    /// and waits for it, and copies them out; a read past 4 MiB goes in bands of whole rows of at
+    /// most 4 MiB, each submitted, waited for and copied out before the next. Metal's contract
+    /// holds: the program has waited for the work that writes the texture. Counted in
+    /// [`Metrics::bytes_copied`].
     ///
     /// A texture over a buffer ([`Buffer::new_texture`]) reads them in
     /// the buffer, with no submission or wait: the GPU's writes are there once the work that
@@ -6720,52 +6988,61 @@ impl Texture {
         }
     }
 
-    /// Reads `copy` of the image into `bytes` through the staging region, submitting the upload
-    /// and waiting for it.
+    /// Reads `copy` of the image into `bytes` through the staging regions, band by band
+    /// ([`Transfer::bands`]): each band's upload submitted and waited for, and its rows copied out,
+    /// before the next band is staged.
     fn read_image(&self, bytes: &mut [u8], copy: &Transfer) -> Result<(), Error> {
         let inner = &self.inner;
         let core = &inner.core;
-        let stage = core.work.stage(core, copy.len(), true)?;
-        core.work.upload(
-            core,
-            Some(&stage),
-            [Held::Texture(Arc::clone(inner.imaged()))],
-            // SAFETY: as in `replace_region`.
-            |device, command| unsafe {
-                // An unmoved heap texture moves from undefined before the copy
-                // (`crate::alias`).
-                if let Some(place) = inner.placement() {
-                    crate::alias::host_read(core, command, place);
+        for (start, band) in copy.bands() {
+            let stage = core.work.stage(core, band.len(), true)?;
+            core.work.upload(
+                core,
+                Some(&stage),
+                [Held::Texture(Arc::clone(inner.imaged()))],
+                // SAFETY: as in `replace_region`.
+                |device, command| unsafe {
+                    // An unmoved heap texture moves from undefined before the copy
+                    // (`crate::alias`).
+                    if let Some(place) = inner.placement() {
+                        crate::alias::host_read(core, command, place);
+                    }
+                    let region = band.buffer_image_copy(stage.offset, 0, 0);
+                    inner.record(
+                        device,
+                        &core.counters,
+                        command,
+                        &band,
+                        (stage.buffer, region),
+                        None,
+                    )
+                },
+            )?;
+            let value = core.work.flush();
+            let waited = core.done.wait(core, value);
+            if waited.is_ok() {
+                // What the copy wrote is the host's before it reads it (`crate::coherence`).
+                if let Some(coherence) = &core.coherence {
+                    let written = stage.range(coherence.atom);
+                    coherence.settle(core, Point::Staging, written.as_slice());
                 }
-                let region = copy.buffer_image_copy(stage.offset(), 0, 0);
-                inner.record(
-                    device,
-                    &core.counters,
-                    command,
-                    copy,
-                    (stage.buffer(), region),
-                    false,
-                )
-            },
-        )?;
-        let value = core.work.flush();
-        let waited = core.done.wait(core, value);
-        if waited.is_ok() {
-            // What the copy wrote is the host's before it reads it (`crate::coherence`).
-            if let Some(coherence) = &core.coherence {
-                let written = stage.range(copy.len(), coherence.atom);
-                coherence.settle(core, Point::Staging, written.as_slice());
+                // SAFETY: the stage holds every row of the band packed, the copy into it completed
+                // and its writes are visible to the host, and no other call takes its span while
+                // this one reads it; `copy` checked that each row lies in `bytes`, and the band's
+                // rows are its rows from `start`.
+                unsafe {
+                    crate::readback::texels(
+                        stage.host.get().as_ptr(),
+                        &mut bytes[start..],
+                        band.runs(),
+                    )
+                };
+                core.counters.copied(band.len());
             }
-            // SAFETY: the stage holds every row packed, the copy into it completed and its writes
-            // are visible to the host, and no other call takes its span while this one reads it;
-            // `copy` checked that each row lies in `bytes`.
-            unsafe { crate::readback::texels(stage.host().as_ptr(), bytes, copy.runs()) };
-            core.counters.copied(copy.len());
+            core.work.unread(&stage);
+            waited?;
         }
-        if let Stage::Region { number, .. } = stage {
-            core.work.unread(number);
-        }
-        waited
+        Ok(())
     }
 }
 

@@ -64,6 +64,7 @@ pub mod command_queues;
 pub mod compressed_blits;
 pub mod compressed_decode;
 pub mod compressed_moves;
+pub mod compressed_render_targets;
 pub mod compressed_small_levels;
 pub mod compressed_views;
 pub mod compute_encoder_commands;
@@ -272,6 +273,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     for case in astc_textures::all() {
         cases.push(Box::new(case));
     }
+    cases.extend(compressed_render_targets::all());
     for case in argument_encoders::all() {
         cases.push(Box::new(case));
     }
@@ -643,6 +645,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             .into_iter()
             .map(|case| Box::new(case) as Box<dyn Case>),
     );
+    cases.push(Box::new(shader_stencil::counted()));
 
     for case in extended_swizzles::all() {
         cases.push(Box::new(case));

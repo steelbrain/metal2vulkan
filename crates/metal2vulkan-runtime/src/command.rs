@@ -291,6 +291,10 @@ pub(crate) struct Building {
     pub(crate) buffer_lends: usize,
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) last_draw_push: Option<Range<usize>>,
+    /// For the device tests: what the command buffer recorded of the attachment feedback loop's
+    /// enable, its draws and its renderings' ends, in order ([`LoopEvent`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) loop_log: Vec<LoopEvent>,
     /// A command recorded may read through something other than its bound slots
     /// ([`CommandBuffer::reads_unbound`]).
     reads_unbound: bool,
@@ -326,6 +330,11 @@ pub(crate) struct Building {
     views: crate::bound::Held,
     /// The graphics pipeline bound in the current segment's command buffer.
     drawn: Option<vk::Pipeline>,
+    /// The attachment feedback loop's enable the current segment's command buffer holds as dynamic
+    /// state (`vkCmdSetAttachmentFeedbackLoopEnableEXT`): `None` before its first set, and after
+    /// a bind of a graphics pipeline that holds it static (the runtime's own), which leaves it
+    /// unset (Vulkan's dynamic state) ([`loop_needed`](Self::loop_needed)).
+    looped: Option<vk::ImageAspectFlags>,
     /// Whether the current segment's command buffer has set 2, the second-plane array, bound at
     /// the compute and at the graphics bind point ([`bind_planes`](Self::bind_planes)).
     planes: [bool; 2],
@@ -348,6 +357,23 @@ pub(crate) struct Building {
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
+}
+
+/// For the device tests: one thing a command buffer recorded that bears on the attachment feedback
+/// loop's enable ([`Building::loop_log`]).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LoopEvent {
+    /// A command buffer of the segments began: it holds no enable.
+    Begin,
+    /// `vkCmdSetAttachmentFeedbackLoopEnableEXT` with these aspects, as their bits
+    /// (`VkImageAspectFlags`), which `Debug` formats where ash's flags have none.
+    Set(u32),
+    /// A draw, with whether it reads an attachment through the loop as the encoder decided, and
+    /// whether the elements its push bytes name hold an attachment in the feedback layout.
+    Draw { decided: bool, named: bool },
+    /// The end of a rendering an encoder began.
+    End,
 }
 
 /// The push constant bytes a command buffer holds, from offset 0, as its pushes left them.
@@ -605,6 +631,8 @@ impl CommandBuffer {
                         buffer_lends: 0,
                         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                         last_draw_push: None,
+                        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                        loop_log: Vec::new(),
                         reads_unbound: false,
                         writes_unbound: false,
                         gpu: Gpu {
@@ -639,6 +667,7 @@ impl CommandBuffer {
                         bound: None,
                         views: crate::bound::Held::default(),
                         drawn: None,
+                        looped: None,
                         planes: [false; 2],
                         pushed: Pushed::default(),
                         host_written: false,
@@ -1285,6 +1314,15 @@ impl CommandBuffer {
         self.building(|building| Ok(building.gpu.coherence.is_some()))
     }
 
+    /// For the device tests: what it recorded of the attachment feedback loop's enable, its draws
+    /// and its renderings' ends so far, in order.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn loop_log_for_test(&self) -> Vec<LoopEvent> {
+        let state = self.state();
+        let building = (state.building.as_deref()).expect("a command buffer not yet committed");
+        building.loop_log.clone()
+    }
+
     /// For the device tests: the checks of heap placements at the head of each of its segments
     /// so far (`crate::alias`), in order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1404,9 +1442,12 @@ impl Building {
         self.bound = None;
         self.views.unbound();
         self.drawn = None;
+        self.looped = None;
         self.planes = [false; 2];
         self.pushed = Pushed::default();
         self.vertex.clear();
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.loop_log.push(LoopEvent::Begin);
         Ok(command)
     }
 
@@ -1848,15 +1889,58 @@ impl Building {
     /// point; it is bound from now.
     ///
     /// A pipeline whose vertex binding strides are static (`strides` false) leaves every binding
-    /// without a dynamic stride once bound.
-    pub(crate) fn bind_graphics(&mut self, pipeline: vk::Pipeline, strides: bool) -> (bool, bool) {
+    /// without a dynamic stride once bound, and one whose attachment feedback loop's enable is
+    /// static (`looped` false: the runtime's own) leaves the enable unset.
+    pub(crate) fn bind_graphics(
+        &mut self,
+        pipeline: vk::Pipeline,
+        (strides, looped): (bool, bool),
+    ) -> (bool, bool) {
         let first = self.drawn.is_none();
         let needed = self.drawn != Some(pipeline);
         self.drawn = Some(pipeline);
         if needed && !strides {
             self.forget_strides();
         }
+        if needed && !looped {
+            self.looped = None;
+        }
         (needed, first)
+    }
+
+    /// Whether the attachment feedback loop's enable needs recording as `aspects` before a draw in
+    /// the current command buffer: it holds other aspects, or none since its begin or a bind of a
+    /// pipeline that holds the enable static. It holds `aspects` from now. So the enable is
+    /// recorded before the command buffer's first draw (`VUID-vkCmdDraw-None-08877`) and after
+    /// that only where it changes.
+    pub(crate) fn loop_needed(&mut self, aspects: vk::ImageAspectFlags) -> bool {
+        let needed = self.looped != Some(aspects);
+        self.looped = Some(aspects);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if needed {
+            self.loop_log.push(LoopEvent::Set(aspects.as_raw()));
+        }
+        needed
+    }
+
+    /// For the device tests: the attachment feedback loop's enable the current command buffer
+    /// holds.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn loop_held(&self) -> Option<vk::ImageAspectFlags> {
+        self.looped
+    }
+
+    /// Whether the attachment feedback loop's enable needs recording as none before the
+    /// rendering ends: it holds the colour aspect. It holds none from then, so the next rendering
+    /// whose draw reads an attachment through the loop records the colour aspect again, a change,
+    /// as every draw of a rendering that sets it does: a driver that settles a rendering's form at
+    /// a change of the enable sees it in each rendering that reads through the loop.
+    pub(crate) fn loop_ends(&mut self) -> bool {
+        let needed = self.looped == Some(vk::ImageAspectFlags::COLOR)
+            && self.loop_needed(vk::ImageAspectFlags::NONE);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.loop_log.push(LoopEvent::End);
+        needed
     }
 
     /// The runtime's own graphics pipeline `pipeline` is bound in the current command buffer
@@ -1870,6 +1954,7 @@ impl Building {
             self.drawn = Some(pipeline);
         }
         self.forget_strides();
+        self.looped = None;
     }
 
     /// Every vertex binding the command buffer holds, as bound with no dynamic stride.

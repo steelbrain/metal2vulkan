@@ -79,9 +79,12 @@ pub(crate) fn zeros_for(core: &Core, offset: u64, end: u64) -> Result<Option<vk:
 }
 
 /// Records the commands that write `value` over every byte of `offset..end` of `buffer` into
-/// `command`. Fill whole words, updating the first separately for a short fill on a later
-/// 64 KiB boundary. Copy up to 3 bytes before them and up to 3 after (up to 6 where no
-/// whole word lies inside) from the source's run of `value`. All writes are disjoint.
+/// `command`: one `vkCmdFillBuffer` of the byte four times over in each whole word, and one
+/// `vkCmdCopyBuffer` of the up to 3 bytes before them and the up to 3 after (up to 6 where no
+/// whole word lies inside) from the source's run of `value`. Where the whole words are fewer than
+/// 64 KiB and start at a nonzero multiple of 64 KiB of `buffer`, one `vkCmdUpdateBuffer` of four
+/// inline bytes writes the first of them, and the fill the rest, where any remain. The commands
+/// write apart bytes, so no barrier lies between them.
 ///
 /// # Safety
 ///
@@ -108,9 +111,10 @@ pub(crate) unsafe fn record(
     // SAFETY: the caller's contract.
     unsafe {
         if let Some((mut start, end)) = plan.fill {
-            // A fill of less than 64 KiB at a nonzero multiple of 64 KiB was observed to
-            // leave the buffer untouched. Update just the first word so the remaining fill
-            // starts off the boundary. The update needs no staging buffer or extra barrier.
+            // A fill of fewer than 64 KiB starting at a nonzero multiple of 64 KiB of the buffer
+            // was observed on one device to leave the range untouched; the cause is not identified.
+            // So the first word is written inline and the fill of the rest starts off the multiple,
+            // two transfer writes of apart bytes.
             const UNIT: u64 = 64 << 10;
             if start != 0 && start.is_multiple_of(UNIT) && end - start < UNIT {
                 device.cmd_update_buffer(command, buffer, start, &[value; 4]);

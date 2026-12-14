@@ -6,10 +6,11 @@
 //! (`command::on_device::each_device` and the rest) take one. The table's tests hold the rest:
 //! each name is a key's first part that `scripts/matrix/results.py` reads (lower-case letters,
 //! digits and `_`) and is no other row's; a both-forms test's second run, on a device that keeps
-//! one copy of a Managed buffer, prints under its label with [`TWO_COPIES`] after it, and a
+//! one copy of a Managed buffer, prints under its label with [`TWO_COPIES`] after it, a
 //! both-time-forms test's second run, on a device with clock calibration, with [`UNCALIBRATED`]
-//! after it, each of which ends no row's name; and the tests' sources name each row once, in one
-//! test. Within a test, a label
+//! after it, and a stencil export test's second run, on a device that lists
+//! `VK_EXT_shader_stencil_export`, with [`WITHOUT_STENCIL_EXPORT`] after it, each of which ends no
+//! row's name; and the tests' sources name each row once, in one test. Within a test, a label
 //! runs once on each device (`command::on_device::first_run`), so a loop or a second helper
 //! call under one label fails there.
 
@@ -20,6 +21,10 @@ pub(crate) const TWO_COPIES: &str = "_two_copies";
 /// What a both-time-forms test's second run, through the view without clock calibration, appends
 /// to its label ([`Label::uncalibrated`]).
 pub(crate) const UNCALIBRATED: &str = "_uncalibrated";
+
+/// What a stencil export test's second run, through the view without
+/// `VK_EXT_shader_stencil_export`, appends to its label ([`Label::without_stencil_export`]).
+pub(crate) const WITHOUT_STENCIL_EXPORT: &str = "_without_stencil_export";
 
 /// The table: each row a variant and the name its records' keys start with.
 macro_rules! labels {
@@ -56,6 +61,12 @@ impl Label {
     /// calibration: its name with [`UNCALIBRATED`] after it.
     pub(crate) fn uncalibrated(self) -> String {
         format!("{}{UNCALIBRATED}", self.name())
+    }
+
+    /// The label of a stencil export test's second run, through the view without
+    /// `VK_EXT_shader_stencil_export`: its name with [`WITHOUT_STENCIL_EXPORT`] after it.
+    pub(crate) fn without_stencil_export(self) -> String {
+        format!("{}{WITHOUT_STENCIL_EXPORT}", self.name())
     }
 }
 
@@ -244,6 +255,9 @@ labels! {
     ComputeBarriers = "compute_barriers",
     ComputeBothFlags = "compute_both_flags",
     ComputeBound = "compute_bound",
+    ComputeBytesTail = "compute_bytes_tail",
+    ComputeBytesTailAddresses = "compute_bytes_tail_addresses",
+    ComputeBytesTailUniform = "compute_bytes_tail_uniform",
     ComputeCounts = "compute_counts",
     ComputeDeclaredBound = "compute_declared_bound",
     ComputeDispatchVariant = "compute_dispatch_variant",
@@ -615,7 +629,7 @@ labels! {
     LodClampVariantsFull = "lod_clamp_variants_full",
     LodClampVariantsKept = "lod_clamp_variants_kept",
     LodClampVariantsLoop = "lod_clamp_variants_loop",
-    LoopFlags = "loop_flags",
+    LoopEnables = "loop_enables",
     LostWritesDiscard = "lost_writes_discard",
     LostWritesEarlyTests = "lost_writes_early_tests",
     LostWritesPerSample = "lost_writes_per_sample",
@@ -685,6 +699,7 @@ labels! {
     NarrowAttributes = "narrow_attributes",
     NarrowClamps = "narrow_clamps",
     NarrowConversions = "narrow_conversions",
+    NarrowFloats = "narrow_floats",
     NilSlots = "nil_slots",
     NoAttachment = "no_attachment",
     OneQueueMade = "one_queue_made",
@@ -874,11 +889,17 @@ labels! {
     SrgbTwins = "srgb_twins",
     SrgbUnormViews = "srgb_unorm_views",
     SrgbVariants = "srgb_variants",
+    StagingBandEdges = "staging_band_edges",
+    StagingBands = "staging_bands",
+    StagingFill = "staging_fill",
     StagingFirstCopies = "staging_first_copies",
+    StagingFurtherGone = "staging_further_gone",
+    StagingNoWait = "staging_no_wait",
     StallReadings = "stall_readings",
     StampsAcrossQueues = "stamps_across_queues",
     StartAfterTheOneBefore = "start_after_the_one_before",
     StateAnswers = "state_answers",
+    StencilCounted = "stencil_counted",
     StencilExport = "stencil_export",
     StencilOverlap = "stencil_overlap",
     StencilRefusals = "stencil_refusals",
@@ -931,6 +952,10 @@ labels! {
     TextureBufferWordsShapes = "texture_buffer_words_shapes",
     TextureBuffers = "texture_buffers",
     TextureBuffersReadAndWritten = "texture_buffers_read_and_written",
+    TextureFactsAgain = "texture_facts_again",
+    TextureFactsLinearAlignment = "texture_facts_linear_alignment",
+    TextureFactsPastCap = "texture_facts_past_cap",
+    TextureFactsSweep = "texture_facts_sweep",
     TextureViews = "texture_views",
     TextureViewsOfCubes = "texture_views_of_cubes",
     TwoPlaneHandleEdge = "two_plane_handle_edge",
@@ -946,14 +971,13 @@ labels! {
     TwoPlaneTexelPitch = "two_plane_texel_pitch",
     UnaliasedOvers = "unaliased_overs",
     UnattachedColors = "unattached_colors",
-    UnfreedStaging = "unfreed_staging",
     UnknownUsageViews = "unknown_usage_views",
     UploadCopyAfterCopy = "upload_copy_after_copy",
     UploadCut = "upload_cut",
     UploadHeldImage = "upload_held_image",
     UseHeap = "use_heap",
     VariantMakes = "variant_makes",
-    VertexLoopFlags = "vertex_loop_flags",
+    VertexLoopEnables = "vertex_loop_enables",
     VertexStrides = "vertex_strides",
     ViewLoopReads = "view_loop_reads",
     ViewRetention = "view_retention",
@@ -1006,9 +1030,10 @@ fn is_key_part(name: &str) -> bool {
         && (name.bytes()).all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-/// Each name is a key part ([`is_key_part`]), no name ends in [`TWO_COPIES`] or [`UNCALIBRATED`],
-/// and the names and the second runs' labels ([`Label::two_copies`], [`Label::uncalibrated`]) are
-/// all different: no two runs of a leg print under one label, whichever tests the leg runs.
+/// Each name is a key part ([`is_key_part`]), no name ends in [`TWO_COPIES`], [`UNCALIBRATED`] or
+/// [`WITHOUT_STENCIL_EXPORT`], and the names and the second runs' labels ([`Label::two_copies`],
+/// [`Label::uncalibrated`], [`Label::without_stencil_export`]) are all different: no two runs of a
+/// leg print under one label, whichever tests the leg runs.
 #[test]
 fn every_label_is_a_key_part_of_its_own() {
     let mut problems = Vec::new();
@@ -1021,7 +1046,7 @@ fn every_label_is_a_key_part_of_its_own() {
                  labels.rs to lower-case letters, digits and _"
             ));
         }
-        for suffix in [TWO_COPIES, UNCALIBRATED] {
+        for suffix in [TWO_COPIES, UNCALIBRATED, WITHOUT_STENCIL_EXPORT] {
             if name.ends_with(suffix) {
                 problems.push(format!(
                     "{label:?}: {name:?} ends in {suffix}, as a second run's label does: rename \
@@ -1029,7 +1054,13 @@ fn every_label_is_a_key_part_of_its_own() {
                 ));
             }
         }
-        for printed in [name.to_owned(), label.two_copies(), label.uncalibrated()] {
+        let printed = [
+            name.to_owned(),
+            label.two_copies(),
+            label.uncalibrated(),
+            label.without_stencil_export(),
+        ];
+        for printed in printed {
             if let Some(other) = seen.insert(printed.clone(), label) {
                 problems.push(format!(
                     "{label:?} and {other:?} both print under {printed:?}: give one of them a \

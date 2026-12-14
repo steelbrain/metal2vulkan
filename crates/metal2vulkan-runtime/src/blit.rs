@@ -24,8 +24,8 @@
 //! mipmap chain ends on the same kind of barrier.
 //!
 //! A copy between buffers is one `vkCmdCopyBuffer` region between the bytes shaders reach, and a
-//! fill writes disjoint ranges (see [`crate::fill::record`]). Both run between two barriers,
-//! the first after every earlier command and the second making writes visible to later commands.
+//! fill the commands [`crate::fill::record`] records, each between two barriers: the first after
+//! every earlier command, as a copy's, the second making its writes visible to every later command.
 //!
 //! A synchronize of a Managed buffer with a device copy, or of a texture over one, is one
 //! `vkCmdCopyBuffer` of the copy into the consumer's bytes between the same two barriers, which
@@ -936,11 +936,13 @@ impl BlitCommandEncoder {
     }
 
     /// `fillBuffer:range:value:`: `value` in every byte of `range` of `buffer`, at any byte
-    /// offset and length. Whole words take `vkCmdFillBuffer`, with a one-word `vkCmdUpdateBuffer`
-    /// for a short fill at a later 64 KiB boundary. A `vkCmdCopyBuffer` writes the up to 3
+    /// offset and length, as Metal fills: one `vkCmdFillBuffer` of the byte four times over in
+    /// each whole 4-byte word of the bytes shaders reach, and one `vkCmdCopyBuffer` of the up to 3
     /// bytes before those words and the up to 3 after them from the device's run of `value` (up to
-    /// 6 where no whole word lies inside), which writes the bytes Metal writes and no other. The
-    /// command buffer keeps the buffer until it retires.
+    /// 6 where no whole word lies inside), which writes the bytes Metal writes and no other. Where
+    /// those words are fewer than 64 KiB and start at a nonzero multiple of 64 KiB of the
+    /// `VkBuffer` the bytes lie in, one `vkCmdUpdateBuffer` of four inline bytes writes the first
+    /// word, and the fill the rest. The command buffer keeps the buffer until it retires.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::FillRange`] for an
     /// empty range or one past the buffer's end; what making the device's source of the bytes

@@ -408,8 +408,9 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
 
 /// An implicit sample through a runtime sampler slot is one sample instruction and no branch on
 /// every committed profile: the bound state's pixel coordinates reach the device's normalized
-/// sampler as the coordinate over the size, chosen in ALU by the slot's word, with no second
-/// sample (`PrecisionNote::PixelSamplerScaling`), and an extended-range texture's codes are
+/// sampler as the coordinate times a factor the slot's word chooses in ALU (the size's reciprocal,
+/// or 1), with no second sample (`PrecisionNote::PixelSamplerScaling`), and an extended-range
+/// texture's codes are
 /// decoded in ALU and selected by the slot's word (`lower::texture::extended_unorm`), with no
 /// selection or phi. A form that sampled a second time where the word reads pixel coordinates and
 /// one that branched on the word at each site together took one fragment shader of several hundred

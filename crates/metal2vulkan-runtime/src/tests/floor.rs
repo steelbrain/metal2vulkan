@@ -1956,20 +1956,27 @@ fn a_run_time_texel_offset_is_the_sample_s_operand_where_maintenance8_is_reporte
 }
 
 /// Every device at the floor reads attachments, whose limits hold the sampled-texture array's
-/// second elements: through the attachment feedback loop where it lists
-/// `VK_EXT_attachment_feedback_loop_layout` and reports its feature, which device creation then
-/// enables, with no other extension (its dynamic state is never enabled, listed or not), and
-/// through a copy of the image where it does not, enabling neither.
+/// second elements: through the attachment feedback loop where it lists both
+/// `VK_EXT_attachment_feedback_loop_layout` and `VK_EXT_attachment_feedback_loop_dynamic_state`
+/// and reports both their features, which device creation then enables, and through a copy of the
+/// image where it does not, enabling none of them: a device with the layout alone, or with both
+/// extensions and one feature, reads through the copy.
 #[test]
-fn the_attachment_reads_take_the_feedback_loop_where_reported_and_a_copy_elsewhere() {
-    let looped = |device: &mut Queried| {
+fn the_attachment_reads_take_the_feedback_loop_where_both_are_reported_and_a_copy_elsewhere() {
+    let layout = |device: &mut Queried| {
         (device.extensions).push(ash::ext::attachment_feedback_loop_layout::NAME.to_owned());
         device
             .features
             .feedback_loop
             .attachment_feedback_loop_layout = vk::TRUE;
     };
-    let dynamic = ash::ext::attachment_feedback_loop_dynamic_state::NAME;
+    let dynamic = |device: &mut Queried| {
+        (device.extensions).push(ash::ext::attachment_feedback_loop_dynamic_state::NAME.to_owned());
+        device
+            .features
+            .feedback_loop_dynamic
+            .attachment_feedback_loop_dynamic_state = vk::TRUE;
+    };
     let answer = |device: &Queried| {
         let capabilities = decide(device).unwrap_or_else(|below| panic!("{below}"));
         let enabled = (ATTACHMENT_READ_EXTENSIONS.iter())
@@ -1985,6 +1992,8 @@ fn the_attachment_reads_take_the_feedback_loop_where_reported_and_a_copy_elsewhe
             features,
         )
     };
+    assert_eq!(ATTACHMENT_READ_EXTENSIONS.len(), 2);
+    assert_eq!(ATTACHMENT_READS.len(), 2);
     let mut device = at_the_floor();
     assert_eq!(answer(&device), (true, false, 0, 0), "no loop: the copy");
     device
@@ -1993,21 +2002,34 @@ fn the_attachment_reads_take_the_feedback_loop_where_reported_and_a_copy_elsewhe
     assert_eq!(
         answer(&device),
         (true, false, 0, 0),
-        "the extensions listed and the features unreported: the copy"
+        "both extensions listed and neither feature reported: the copy"
     );
     let mut device = at_the_floor();
-    looped(&mut device);
+    layout(&mut device);
     assert_eq!(
         answer(&device),
-        (true, true, 1, 1),
-        "the layout extension alone: the loop"
+        (true, false, 0, 0),
+        "the layout alone: the copy"
     );
-    device.extensions.push(dynamic.to_owned());
-    let capabilities = decide(&device).unwrap_or_else(|below| panic!("{below}"));
-    assert!(capabilities.feedback_loop);
-    assert!(
-        !capabilities.extensions.contains(&dynamic),
-        "the loop's dynamic state is never enabled"
+    let mut device = at_the_floor();
+    dynamic(&mut device);
+    assert_eq!(
+        answer(&device),
+        (true, false, 0, 0),
+        "the dynamic state alone: the copy"
+    );
+    let mut device = at_the_floor();
+    layout(&mut device);
+    dynamic(&mut device);
+    assert_eq!(answer(&device), (true, true, 2, 2), "both: the loop");
+    device
+        .features
+        .feedback_loop_dynamic
+        .attachment_feedback_loop_dynamic_state = vk::FALSE;
+    assert_eq!(
+        answer(&device),
+        (true, false, 0, 0),
+        "both extensions listed, the dynamic state's feature unreported: the copy"
     );
 }
 
@@ -2447,6 +2469,7 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             mut robustness2,
             mut portability,
             mut feedback_loop,
+            mut feedback_loop_dynamic,
             mut divisor,
             mut border_swizzle,
             mut linear_attachment,
@@ -2487,7 +2510,9 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             features = features.push_next(&mut portability);
         }
         if capabilities.feedback_loop {
-            features = features.push_next(&mut feedback_loop);
+            features = features
+                .push_next(&mut feedback_loop)
+                .push_next(&mut feedback_loop_dynamic);
         }
         if capabilities.tile_image_color_read {
             features = features.push_next(&mut tile_image);
@@ -2728,11 +2753,10 @@ fn shader_tile_image_color_read_requires_feedback_loop_and_coherent_acceleration
     let mut device = at_the_floor();
     device
         .extensions
-        .push(ash::ext::attachment_feedback_loop_layout::NAME.to_owned());
-    device
-        .features
-        .feedback_loop
-        .attachment_feedback_loop_layout = vk::TRUE;
+        .extend((ATTACHMENT_READ_EXTENSIONS.iter()).map(|&name| name.to_owned()));
+    for feature in ATTACHMENT_READS {
+        *(feature.field)(&mut device.features) = vk::TRUE;
+    }
     device
         .extensions
         .push(ash::ext::shader_tile_image::NAME.to_owned());

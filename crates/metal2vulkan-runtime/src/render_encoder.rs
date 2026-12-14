@@ -43,13 +43,18 @@
 //! attachment layout, the rest from home), and the rendering begins again with the attachment in
 //! that layout; the pass's second barrier moves the whole image home. While it is there, every
 //! draw of the pass reads the image's textures through their elements in that layout
-//! (`crate::arrays`). Every render pipeline of a state whose functions can read a texture is made
-//! with the feedback loop's colour flag
-//! (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`) at the state's make
-//! (`crate::render::Draws::reads_textures`), so any draw that may read an attachment in the
-//! feedback layout can, and no draw makes a pipeline for the loop; a state whose functions read
-//! none reads no attachment other than as one, and its pipelines take no flag. A draw that reads
-//! none needs nothing set.
+//! (`crate::arrays`). Every render pipeline takes the loop's enable as dynamic state
+//! (`VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT`) and no create flag of the loop's, so
+//! no draw makes a pipeline for the loop. Each draw sets it
+//! (`vkCmdSetAttachmentFeedbackLoopEnableEXT`) to the colour aspect where it reads an attachment
+//! through the loop (a texture that reaches the attachment, a texture whose image the pass moved,
+//! read through its element in the feedback layout, or a colour the fragment function fetches
+//! other than in place), and to none for any other draw: the enable is recorded before the command
+//! buffer's first draw and after that only where it changes, and set back to none before a
+//! rendering ends after a draw that set the colour aspect, so each rendering whose draw reads
+//! through the loop records it as a change. A read beyond a draw's slots (an argument buffer's
+//! texture, a resource ID) names a texture's own element, in its home layout, never through the
+//! loop (`Metrics::unslotted_attachment_reads`).
 //!
 //! An `RGB10A8_2P_XR10` render target's alpha plane is at home in the feedback layout on such a
 //! device (`crate::texture`'s `Plan::plane_loop`), and its pass renders it there, so a draw whose
@@ -86,8 +91,12 @@
 //! occlusion queries, the first begun before its first draw and the last ended in the rendering as
 //! the next mode set or the encoder's end ends it. Vulkan's query begins and ends inside one
 //! rendering, so a command that ends the rendering while a query counts ends the query first, and
-//! the mode's next draw begins the next; after the rendering ends, the pass writes each mode's
-//! result, its queries' counts added, into the visibility result buffer (`crate::visibility`).
+//! the mode's next draw begins the next. A draw whose fragment function's `[[stencil]]` output is
+//! drawn by bits is counted by one of its draws alone (`BitDraws::counted`), the draw that writes
+//! the depth where there is one, else the first: a query ends after the first, or, before a depth
+//! draw, the query that counts ends before the first and the depth draw begins the next, all in
+//! the one rendering. After the rendering ends, the pass writes each mode's result, its queries'
+//! counts added, into the visibility result buffer (`crate::visibility`).
 //!
 //! A draw sets Metal's state as dynamic state: every state at the encoder's first draw, Metal's
 //! defaults where the encoder set none, and after that what changed. A viewport is Vulkan's with
@@ -524,6 +533,12 @@ impl Facts {
 struct AttachmentReads {
     /// Through the feedback loop: a texture reaches an attachment's level and layer.
     reads: bool,
+    /// Through the feedback loop: the draw reads an image of an attachment in the feedback layout
+    /// other than as an attachment, the draw's own moves included: a texture that reaches the
+    /// attachment, one whose image the pass moved (through its second element), or a colour the
+    /// fragment function fetches other than in place. Its draw sets the loop's enable to the
+    /// colour aspect, and any other draw to none.
+    looped: bool,
     /// The images the draw moves to the feedback layout first.
     moves: Vec<Move>,
     /// Without the feedback loop: each texture that reads a shadow, and what the draw reads
@@ -1461,6 +1476,27 @@ fn begin(
     Ok((pass, command, visibility))
 }
 
+/// Before the end of a rendering the encoder began: the attachment feedback loop's enable set to
+/// none where `building`'s command buffer holds the colour aspect
+/// ([`Building::loop_ends`]), so each rendering whose draw reads an attachment through the loop
+/// records the colour aspect as a change of the enable. Nothing on a device without the loop.
+///
+/// # Safety
+///
+/// `command` is `building`'s current command buffer, inside the encoder's rendering, its bound
+/// graphics pipeline one of a render content's, which takes the enable as dynamic state.
+unsafe fn loop_ends(core: &Core, building: &mut Building, command: vk::CommandBuffer) {
+    if let (true, Some(enable)) = (building.loop_ends(), &core.loop_enable) {
+        // SAFETY: the caller's contract; the device enabled the enable's feature.
+        unsafe {
+            (enable.fp().cmd_set_attachment_feedback_loop_enable_ext)(
+                command,
+                vk::ImageAspectFlags::NONE,
+            )
+        };
+    }
+}
+
 /// Records one of the runtime's own draws of an `RGB8_444_2P` attachment
 /// (`metal2vulkan::pipeline::YCbCrDraw`): a rendering of `attachments` over `[0, extent)` that
 /// draws `pipeline`'s triangle over it once, its parameter block at `block`. The draw leaves the
@@ -1498,7 +1534,8 @@ unsafe fn record_ycbcr_draw(
         .layer_count(1)
         .color_attachments(attachments);
     let push = block.to_le_bytes();
-    let (bind, first) = building.bind_graphics(pipeline, false);
+    // Its pipeline holds its strides and the attachment feedback loop's enable static.
+    let (bind, first) = building.bind_graphics(pipeline, (false, false));
     // SAFETY: the caller's contract; the pipeline is of the device's layout (set 2's where it
     // reads set 2, which agrees with it up to set 1), its viewport and scissor dynamic.
     unsafe {
@@ -2642,7 +2679,13 @@ impl RenderCommandEncoder {
     /// end ends it, and where a command ends the rendering while it counts (a memory barrier after
     /// draws that wrote memory, a draw that moves an attachment to the feedback layout or copies
     /// first), that query ended before it and the next begun at the mode's next draw
-    /// ([`Metrics::visibility_queries_split`](crate::Metrics::visibility_queries_split)). Its
+    /// ([`Metrics::visibility_queries_split`](crate::Metrics::visibility_queries_split)). On a
+    /// device without `VK_EXT_shader_stencil_export`, a draw whose fragment function writes
+    /// `[[stencil]]` takes several draws
+    /// ([`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws)), and the mode counts one
+    /// of them alone: the one that writes the depth, where the depth-stencil state writes it under
+    /// a compare other than `Always` and `Never`, else the first, the queries ended and begun
+    /// around it inside the rendering and counted in `visibility_queries_split` too. Its
     /// result, 64 bits, is the sum of its queries' counts, written at the offset after the
     /// rendering ends; a mode with no draw counts 0. `Boolean` writes the count too, nonzero
     /// exactly where a sample passed ([`VisibilityResultMode::Boolean`]). Which samples a device
@@ -4192,6 +4235,9 @@ impl RenderCommandEncoder {
             true => Some(self.attachment_reads(draws)?),
             false => None,
         };
+        // Whether the draw reads an attachment through the feedback loop, which sets the loop's
+        // enable to the colour aspect, and every other draw to none.
+        let looped = reads.as_ref().is_some_and(|reads| reads.looped);
         if !self.facts.held {
             // A buffer argument bound to nothing reads the nil buffer (`Ring::nil`), and a checked
             // load outside its buffer the zero range (`Ring::zero`). An execution's commands bind
@@ -4247,10 +4293,11 @@ impl RenderCommandEncoder {
             Some(at) => match BitDraws::of(self.tests, self.stencil_reference) {
                 None => return gap(DrawKind::StencilOutput),
                 Some(each) if each.draws().len() == 1 => None,
-                Some(_) if self.results.counts_samples() => return gap(DrawKind::StencilOutput),
                 Some(each) => Some((at as usize, each)),
             },
         };
+        // Of a draw by bits, the draw a mode's query counts alone; else the draw itself.
+        let counted = bits.as_ref().map_or(0, |(_, each)| each.counted());
         // Points Metal does not rasterize: the vertex function runs, behind an empty scissor.
         let hidden = topology == vk::PrimitiveTopology::POINT_LIST && !compiled.rasterizes_points();
         let tables = &self.tables;
@@ -4428,7 +4475,7 @@ impl RenderCommandEncoder {
         }
         self.wrote |= writes_memory;
         (self.drew, self.pass_drew) = (true, true);
-        let (bind, first) = building.bind_graphics(pipeline, strides);
+        let (bind, first) = building.bind_graphics(pipeline, (strides, self.core.feedback_loop));
         // Set 2 before the first draw of the command buffer whose pipeline reads it.
         if planes {
             let point = vk::PipelineBindPoint::GRAPHICS;
@@ -4525,6 +4572,18 @@ impl RenderCommandEncoder {
             let query = building.take_query()?;
             self.results.resume(building, &self.core, query)?;
         }
+        // A draw by bits that a mode counts: the mode's query counts one of its draws alone
+        // (`BitDraws::counted`), ended after the first where that is the one, so the mode's result
+        // is summed from here; where its depth draw is the one while a query counts, that query
+        // ends before its first, and the depth draw begins one taken now.
+        if bits.is_some() && self.results.open() {
+            if counted == 0 {
+                self.results.split(building, &self.core)?;
+            } else if self.results.counting() {
+                let next = building.take_query()?;
+                self.results.hand_over(building, &self.core, next)?;
+            }
+        }
         // A draw by bits records each of its draws' tests and reference before that draw.
         if bits.is_some() {
             self.dirty &= !(DEPTH | STENCIL | REFERENCE);
@@ -4572,16 +4631,57 @@ impl RenderCommandEncoder {
                     core.device.cmd_set_rasterizer_discard_enable(command, true);
                 }
             }
+            // The attachment feedback loop's enable, where the device has the loop: the colour
+            // aspect for a draw that reads an attachment through it, none for any other, recorded
+            // before the command buffer's first draw and after that where it changes.
+            if let Some(enable) = &core.loop_enable {
+                let aspects = match looped {
+                    true => vk::ImageAspectFlags::COLOR,
+                    false => vk::ImageAspectFlags::NONE,
+                };
+                let building = (self.building.as_deref_mut())
+                    .expect("an encoder holds its command buffer's recording until it ends");
+                if building.loop_needed(aspects) {
+                    (enable.fp().cmd_set_attachment_feedback_loop_enable_ext)(command, aspects);
+                }
+            }
             self.record_state((!mesh).then_some((topology, restart)), hidden);
             // A mode's query begins at its first draw, after what that draw ended the rendering
             // to record first: the command buffer is inside the pass's rendering, and keeps the
-            // query's pool until it retires.
-            self.results.draw(&self.core.device, command);
+            // query's pool until it retires. A draw by bits whose depth draw the query counts
+            // begins it before that draw (below).
+            if counted == 0 {
+                self.results.draw(&self.core.device, command);
+            }
         }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let named = self.names_looped();
         let core = &*self.core;
         let device = &core.device;
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
+        // For the device tests, on every draw they make: the enable the command buffer holds is
+        // the colour aspect exactly where the elements the draw's push bytes name hold an
+        // attachment in the feedback layout, a read through the loop found apart from the
+        // encoder's decision; a draw that reads through the loop with none set reads what Vulkan
+        // leaves undefined.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            building.loop_log.push(crate::command::LoopEvent::Draw {
+                decided: looped,
+                named,
+            });
+            if core.feedback_loop {
+                let held = building.loop_held();
+                let bits = held.map(vk::ImageAspectFlags::as_raw);
+                assert_eq!(
+                    held == Some(vk::ImageAspectFlags::COLOR),
+                    named,
+                    "the loop's enable {bits:?} at a draw whose push bytes name an element in the \
+                     feedback layout: {named}"
+                );
+            }
+        }
         // SAFETY: as above; the push bytes lie in the layout's one push range, of `PUSH_STAGES`;
         // every vertex binding the pipeline reads is bound inside its buffer, the ones the
         // command buffer holds already as they are. An execution's sequences lie in its records,
@@ -4628,6 +4728,15 @@ impl RenderCommandEncoder {
                         self.push[offset..offset + 4].copy_from_slice(&bit);
                         building.push_draw(core, command, &self.push);
                     }
+                }
+                // Where a mode's query counts the depth draw alone, the query that counts ends
+                // before the first draw, and the depth draw begins the one handed over, or the
+                // mode's first.
+                if at == 0 && counted > 0 {
+                    self.results.pause(building, device, command);
+                }
+                if at > 0 && at == counted {
+                    self.results.draw(device, command);
                 }
                 match (call, index) {
                     (
@@ -4781,6 +4890,11 @@ impl RenderCommandEncoder {
                         }
                     }
                     (Call::Indexed { .. }, None) => {}
+                }
+                // Where a mode's query counts the first draw by bits alone, it ends after it, and
+                // the mode's next draw begins the next.
+                if at == 0 && counted == 0 && bits.is_some() {
+                    self.results.pause(building, device, command);
                 }
             }
         }
@@ -5047,6 +5161,7 @@ impl RenderCommandEncoder {
         let tables = &self.tables;
         let mut found = AttachmentReads {
             reads: false,
+            looped: false,
             moves: Vec::new(),
             shadow_reads: Vec::new(),
             shadow_slots: Vec::new(),
@@ -5121,6 +5236,7 @@ impl RenderCommandEncoder {
                 continue;
             }
             found.reads |= reaches;
+            found.looped = true;
             if !moved {
                 found.moves.push(Move {
                     moved: Moved {
@@ -5219,6 +5335,7 @@ impl RenderCommandEncoder {
                 continue;
             }
             found.reads = true;
+            found.looped = true;
             let moved = (self.moved.iter()).any(|m| m.hazard == hazard)
                 || (found.moves.iter()).any(|m| m.moved.hazard == hazard);
             if !moved {
@@ -5697,7 +5814,10 @@ impl RenderCommandEncoder {
         }
         // SAFETY: the command buffer is inside the pass's rendering, which nothing else records
         // into while the encoder holds it.
-        unsafe { self.pass.end(&core.device, self.command) };
+        unsafe {
+            loop_ends(core, building, self.command);
+            self.pass.end(&core.device, self.command);
+        }
         building.count(Metric::RenderingInterrupts);
         // A rendering that holds no draw: the encoder's first draw is still to come.
         if !self.pass_drew {
@@ -5776,6 +5896,7 @@ impl RenderCommandEncoder {
             // retires.
             unsafe {
                 self.results.end(device, self.command);
+                loop_ends(core, &mut building, self.command);
                 self.pass.end(device, self.command);
             }
         }
@@ -5952,6 +6073,43 @@ impl Drop for RenderCommandEncoder {
 
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 impl RenderCommandEncoder {
+    /// For the device tests: whether the push bytes and parameter blocks the draw being recorded
+    /// reads name an element that holds an attachment in the feedback layout, on a device with
+    /// the loop: the second element of a texture, or of a fetched colour's texture, whose image
+    /// takes the feedback usage (a shadow's second element, of an image without it, does not).
+    /// Read from the bytes and the textures they name, apart from the encoder's decision
+    /// (`AttachmentReads::looped`).
+    fn names_looped(&self) -> bool {
+        let Some(state) = &self.pipeline else {
+            return false;
+        };
+        if !self.core.feedback_loop {
+            return false;
+        }
+        // Whether `word` names `texture`'s second element, in the feedback layout.
+        fn second(texture: &impl TextureObject, word: u32) -> bool {
+            let index = texture.second_resource_id().index;
+            texture.looped() && index != 0 && word == index
+        }
+        let draws = &state.inner.compiled.draws;
+        (draws.fields.iter()).any(|&(place, table, value)| {
+            let (bytes, at) = match place {
+                DrawPlace::Push(offset) => (&self.push[..], offset as usize),
+                DrawPlace::Block(of, offset) => (&self.blocks[of][..], offset as usize),
+            };
+            let word = u32::from_le_bytes(bytes[at..at + 4].try_into().expect("a word"));
+            match value {
+                FieldValue::TextureId(slot) => {
+                    (self.tables[table].texture(slot)).is_some_and(|texture| second(texture, word))
+                }
+                FieldValue::FetchedColor(color) => (self.pass.colors.get(color as usize))
+                    .and_then(Option::as_ref)
+                    .is_some_and(|target| second(&target.texture, word)),
+                _ => false,
+            }
+        })
+    }
+
     /// The push bytes the encoder's last draw filled, which `tests::bicubic` reads its fields'
     /// words from.
     pub(crate) fn pushed(&self) -> &[u8] {
