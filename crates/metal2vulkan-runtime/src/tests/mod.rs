@@ -246,6 +246,7 @@ mod wg_lattice;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod whole_copy_in;
 mod word_targets;
+mod ycbcr_converted;
 mod ycbcr_planes;
 mod ycbcr_render;
 

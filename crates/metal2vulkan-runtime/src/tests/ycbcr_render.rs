@@ -26,7 +26,7 @@
 //! `llvm-as` assembles the pipeline's functions; without it the draws skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, state, vertices, Buffers,
@@ -1050,7 +1050,7 @@ mod on_device {
     /// The `half`s of `texture`'s image of floats (`Texture::ycbcr_floats`), red, green, blue and
     /// alpha a texel, by row: a blit's copy of the image into a Shared buffer, run to its
     /// completion.
-    fn image_halfs(
+    pub(crate) fn image_halfs(
         name: &str,
         device: &Device,
         queue: &CommandQueue,
