@@ -1140,10 +1140,13 @@ pub(crate) enum Loose {
         memory: vk::DeviceMemory,
         bytes: u64,
     },
-    /// An idle parameter ring block, its buffer and memory (`crate::ring::Ring::due`).
+    /// A parameter ring block of `bytes`, its buffer and memory: an idle one of the ring
+    /// (`crate::ring::Ring::due`), or a long write's own after its command buffer
+    /// (`crate::ring::Writes`).
     RingBlock {
         buffer: vk::Buffer,
         memory: vk::DeviceMemory,
+        bytes: u64,
     },
 }
 
@@ -1155,8 +1158,8 @@ impl Loose {
             Loose::Texture { bytes, .. }
             | Loose::SurfaceImport { bytes, .. }
             | Loose::Staging { bytes, .. }
-            | Loose::Preprocess { bytes, .. } => *bytes,
-            Loose::RingBlock { .. } => crate::ring::BLOCK,
+            | Loose::Preprocess { bytes, .. }
+            | Loose::RingBlock { bytes, .. } => *bytes,
         }
     }
 }
@@ -4275,7 +4278,7 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
             counters.fall(Gauge::Blocks);
             counters.fall_by(Gauge::PreprocessIdleBytes, bytes);
         }
-        Loose::RingBlock { buffer, memory } => {
+        Loose::RingBlock { buffer, memory, .. } => {
             (core.spans).freed(buffer, core.pool.in_flight(), None);
             // SAFETY: the caller's; freeing the memory unmaps it.
             unsafe {

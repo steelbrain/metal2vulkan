@@ -3414,7 +3414,8 @@ pub struct Metrics {
     pub texture_block_allocations: SiteAllocations,
     /// Those of the parameter ring's 2 MiB blocks: a write into the ring that found no chunk free
     /// where the block-maker thread, which makes each block ahead of need, made none (its make
-    /// failed, or it had stopped).
+    /// failed, or it had stopped); and those of the blocks of their own that `set_bytes` data
+    /// longer than a ring chunk (64 KiB) takes, one each.
     pub ring_block_allocations: SiteAllocations,
     /// Those of the staging region: made by the device's first `replace_region` or `get_bytes`
     /// copy of 16 MiB or less, and by the first such copy after each time the device was quiet

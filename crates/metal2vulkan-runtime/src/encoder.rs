@@ -905,12 +905,17 @@ impl ComputeCommandEncoder {
 
     /// `setBytes:length:atIndex:`: the bytes are copied into the parameter ring now, as Metal
     /// copies them, and the slot's address is the copy's. The slot's stride is 0, as
-    /// [`set_buffer_with_attribute_stride`](Self::set_buffer_with_attribute_stride) says.
+    /// [`set_buffer_with_attribute_stride`](Self::set_buffer_with_attribute_stride) says. Metal
+    /// documents the call for data under 4 KB and takes any length: data longer than one ring
+    /// chunk (64 KiB) takes a block of the ring's memory type of its own, allocated in the call
+    /// (counted in [`Metrics::ring_block_allocations`](crate::Metrics::ring_block_allocations))
+    /// and freed by the block-maker thread once the command buffer retired.
     ///
-    /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Limit::BytesLength`] past one
-    /// ring chunk (64 KiB; Metal documents the call for data under 4 KB);
-    /// [`Limit::MemoryAllocations`] where the ring's next block would take the device past its
-    /// allocation count; [`Error::Vulkan`] where the ring cannot grow.
+    /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Refusal::BufferTooLong`] for
+    /// data longer than a buffer ([`MAX_BUFFER_LENGTH`](crate::MAX_BUFFER_LENGTH));
+    /// [`Limit::BlockLen`] for data longer than the device's longest block;
+    /// [`Limit::MemoryAllocations`] where the ring's next block, or the data's own, would take the
+    /// device past its allocation count; [`Error::Vulkan`] where the ring cannot grow.
     pub fn set_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
         self.bind_bytes(bytes, 0, index)
     }
@@ -933,12 +938,7 @@ impl ComputeCommandEncoder {
     /// ([`set_bytes_with_attribute_stride`](Self::set_bytes_with_attribute_stride)).
     fn bind_bytes(&mut self, bytes: &[u8], stride: u32, index: u32) -> Result<(), Error> {
         let slot = self.slot(index)?;
-        if bytes.len() as u64 > CHUNK {
-            return Err(Error::Limit(Limit::BytesLength {
-                len: bytes.len() as u64,
-                max: CHUNK,
-            }));
-        }
+        let length = bytes_length(bytes)?;
         // At the ring's alignment, which a storage buffer of set 0 over the copy starts at
         // (`crate::bound`), or at the constant copies' with its tail zeroed, which a uniform
         // buffer of set 0 starts at.
@@ -954,8 +954,7 @@ impl ComputeCommandEncoder {
         if changes {
             self.changed();
         }
-        // At most one chunk, 64 KiB.
-        self.slots[slot] = Slot::Bytes(placed, bytes.len() as u32, stride);
+        self.slots[slot] = Slot::Bytes(placed, length, stride);
         Ok(())
     }
 
@@ -2080,6 +2079,21 @@ fn check_alignments(
         }
     }
     Ok(((nil, zero), bound))
+}
+
+/// The length of `set_bytes` data, which a shader reaches as it reaches a buffer argument's bytes:
+/// at most [`MAX_BUFFER_LENGTH`](crate::MAX_BUFFER_LENGTH), so it fits a `u32`.
+///
+/// Err: [`Refusal::BufferTooLong`].
+pub(crate) fn bytes_length(bytes: &[u8]) -> Result<u32, Error> {
+    let length = bytes.len() as u64;
+    match u32::try_from(length) {
+        Ok(length) if u64::from(length) <= crate::MAX_BUFFER_LENGTH => Ok(length),
+        _ => Err(Error::Refused(Refusal::BufferTooLong {
+            length,
+            max: crate::MAX_BUFFER_LENGTH,
+        })),
+    }
 }
 
 /// A slot's [`FieldValue::BufferBounds`] for a buffer of `length` bytes bound at `offset`: the

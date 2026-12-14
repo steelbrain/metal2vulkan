@@ -32,7 +32,7 @@ Columns:
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 99 | 99 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Limit` | 23 | 23 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Limit` | 22 | 22 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 31 | 31 | 0 | 0 | 0 | 0 | 0 |
 
 ## Totals by basis
@@ -45,7 +45,7 @@ Columns:
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 33 | 27 | 0 | 0 | 39 | 0 | 0 | 0 |
-| The runtime's `Limit` | 0 | 0 | 0 | 16 | 7 | 0 | 0 | 0 |
+| The runtime's `Limit` | 0 | 0 | 0 | 16 | 6 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 29 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
@@ -216,7 +216,7 @@ Columns:
 | Variant | What it blocks | Where | Basis | Sites | Reach |
 |---|---|---|---|---|---|
 | `EmptyBuffer` | A buffer of no bytes (`Device::new_buffer` with a length of 0) | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max: newBufferWithLength:0 answers nil | 2: `crates/metal2vulkan-runtime/src/buffer.rs (new_managed_buffer)`, `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)` | `-` |
-| `BufferTooLong` | A buffer longer than `MAX_BUFFER_LENGTH` (`Device::new_buffer`), or a visible-function table whose words are... | every device (a public call's own check of its arguments) | `ours`: this crate's cap: a buffer's every byte lies within 2^31 bytes of each bind address in it | 3: `crates/metal2vulkan-runtime/src/buffer.rs (new_managed_buffer)`, `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)` (+1) | `-` |
+| `BufferTooLong` | A buffer longer than `MAX_BUFFER_LENGTH` (`Device::new_buffer`), `set_bytes` data that is (`ComputeCommandEncoder::set_bytes` and the render... | every device (a public call's own check of its arguments) | `ours`: this crate's cap: a buffer's every byte lies within 2^31 bytes of each bind address in it | 4: `crates/metal2vulkan-runtime/src/buffer.rs (new_managed_buffer)`, `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)` (+2) | `-` |
 | `BufferPastBlock` | A buffer whose range leaves its block (`Device::new_buffer`) | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: a placement heap of 1 MiB answers nil for a 4096-byte buffer at offset 1,047,552 | 1: `crates/metal2vulkan-runtime/src/buffer.rs (placed)` | `-` |
 | `HeapBufferPlace` | A heap buffer whose range leaves its heap (`Device::new_heap_buffer`) | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: a placement heap of 1 MiB answers nil for a 4096-byte buffer at offset 1,047,552 | 1: `crates/metal2vulkan-runtime/src/buffer.rs (new_heap_buffer)` | `-` |
 | `ManagedBlockPrivate` | A Managed buffer whose bytes are in a Private block (`Device::new_managed_buffer`) | every device (a public call's own check of its arguments) | `metal-documented`: a Managed buffer has a CPU-side copy: `MTLBuffer.h` gives its `contents` as "the data pointer of this buffer's shared copy", and `didModifyRange:` names the ranges "the CPU has modified" | 1: `crates/metal2vulkan-runtime/src/buffer.rs (new_managed_buffer)` | `-` |
@@ -319,12 +319,11 @@ Columns:
 
 | Variant | What it blocks | Where | Basis | Sites | Reach |
 |---|---|---|---|---|---|
-| `BlockLen` | A block longer than one allocation and one buffer hold on the device (`Device::take_block` past `maxMemoryAllocationSize` or `maxBufferSize`) | at the device's limit | `device`: the device's `maxMemoryAllocationSize` and `maxBufferSize` | 4: `crates/metal2vulkan-runtime/src/import.rs (check_len)`, `crates/metal2vulkan-runtime/src/memory.rs (round)` (+2) | `-` |
+| `BlockLen` | A block longer than one allocation and one buffer hold on the device (`Device::take_block` past `maxMemoryAllocationSize` or `maxBufferSize`) | at the device's limit | `device`: the device's `maxMemoryAllocationSize` and `maxBufferSize` | 5: `crates/metal2vulkan-runtime/src/import.rs (check_len)`, `crates/metal2vulkan-runtime/src/memory.rs (round)` (+3) | `-` |
 | `ThreadgroupMemory` | A dispatch whose threadgroup memory, the kernel's own and the lengths set (each rounded up to 16 bytes), is past the device's... | at the device's limit | `device`: the device's `maxComputeSharedMemorySize` | 1: `crates/metal2vulkan-runtime/src/encoder.rs (threadgroup_memory)` | `-` |
 | `ThreadgroupThreads` | A dispatch whose threadgroup is within Metal's `maxTotalThreadsPerThreadgroup` for the kernel and past the state's on this device | at the device's limit | `device`: the device's compute work-group and shared-memory limits | 1: `crates/metal2vulkan-runtime/src/encoder.rs (size_checked)` | `-` |
 | `MeshThreadgroupThreads` | A mesh draw whose object or mesh threadgroup is within Metal's maximum for its stage and past the mesh render pipeline state's on this device... | at the device's limit | `device`: the device's task and mesh work-group limits | 2: `crates/metal2vulkan-runtime/src/mesh_draw.rs (checked)`, `crates/metal2vulkan-runtime/src/render_encoder.rs (draw_mesh)` | `-` |
 | `ObjectThreadgroups` | A mesh draw of an object function over more object threadgroups than one draw launches on this device | every device (a public call's own check of its arguments) | `ours`: a ring chunk is 64 KiB | 1: `crates/metal2vulkan-runtime/src/mesh_draw.rs (launch)` | `-` |
-| `BytesLength` | `setBytes` data longer than one parameter ring chunk | every device (a public call's own check of its arguments) | `ours`: a ring chunk is 64 KiB | 2: `crates/metal2vulkan-runtime/src/encoder.rs (bind_bytes)`, `crates/metal2vulkan-runtime/src/render_encoder.rs (set_bytes)` | `-` |
 | `IndexRange` | A grant of no indices, or one past its class's range (`Device::grant_indices`, [`IndexClass::range`]) | every device (a public call's own check of its arguments) | `ours`: the descriptor arrays are 65,536 sampled and 65,536 storage textures, one index of both a texture's, and 4,000 samplers of each use, and index 0 is nil | 1: `crates/metal2vulkan-runtime/src/arrays.rs (grant)` | `-` |
 | `TextureSize` | A texture whose extent or array layers are past what the device makes of its format, type, usage and sample count | at the device's limit | `device`: the image format query's `maxExtent` and `maxArrayLayers`, an import's with its handle type, and `maxTexelBufferElements` | 2: `crates/metal2vulkan-runtime/src/texture.rs (size_within)`, `crates/metal2vulkan-runtime/src/texture.rs (texel_width)` | `-` |
 | `DeviceSamplers` | A sampler state whose device samplers would take the device past its `maxSamplerAllocationCount`, less the sampler arrays' two defaults... | at the device's limit | `device`: the device's `maxSamplerAllocationCount` | 1: `crates/metal2vulkan-runtime/src/sampler.rs (take)` | `-` |
@@ -522,7 +521,7 @@ Each refusal's sites, with the function that builds it.
 - `floor::MemoryType`: `crates/metal2vulkan-runtime/src/floor.rs (choose)`
 - `floor::SetLayout`: `crates/metal2vulkan-runtime/src/arrays.rs (supported)`
 - `rt:Refusal::EmptyBuffer`: `crates/metal2vulkan-runtime/src/buffer.rs (new_managed_buffer)`; `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)`
-- `rt:Refusal::BufferTooLong`: `crates/metal2vulkan-runtime/src/buffer.rs (new_managed_buffer)`; `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)`; `crates/metal2vulkan-runtime/src/function_table.rs (new_visible_function_table)`
+- `rt:Refusal::BufferTooLong`: `crates/metal2vulkan-runtime/src/buffer.rs (new_managed_buffer)`; `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)`; `crates/metal2vulkan-runtime/src/encoder.rs (bytes_length)`; `crates/metal2vulkan-runtime/src/function_table.rs (new_visible_function_table)`
 - `rt:Refusal::BufferPastBlock`: `crates/metal2vulkan-runtime/src/buffer.rs (placed)`
 - `rt:Refusal::HeapBufferPlace`: `crates/metal2vulkan-runtime/src/buffer.rs (new_heap_buffer)`
 - `rt:Refusal::ManagedBlockPrivate`: `crates/metal2vulkan-runtime/src/buffer.rs (new_managed_buffer)`
@@ -620,12 +619,11 @@ Each refusal's sites, with the function that builds it.
 - `rt:Refusal::NoVisibilityResultBuffer`: `crates/metal2vulkan-runtime/src/render_encoder.rs (set_visibility_result_mode)`
 - `rt:Refusal::VisibilityResultOffset`: `crates/metal2vulkan-runtime/src/render_encoder.rs (set_visibility_result_mode)`
 - `rt:Refusal::VisibilityResultOffsetTaken`: `crates/metal2vulkan-runtime/src/render_encoder.rs (set_visibility_result_mode)`
-- `rt:Limit::BlockLen`: `crates/metal2vulkan-runtime/src/import.rs (check_len)`; `crates/metal2vulkan-runtime/src/memory.rs (round)`; `crates/metal2vulkan-runtime/src/surface.rs (copy_form)`; `crates/metal2vulkan-runtime/src/surface.rs (dma_buf_in_place)`
+- `rt:Limit::BlockLen`: `crates/metal2vulkan-runtime/src/import.rs (check_len)`; `crates/metal2vulkan-runtime/src/memory.rs (round)`; `crates/metal2vulkan-runtime/src/ring.rs (write_own)`; `crates/metal2vulkan-runtime/src/surface.rs (copy_form)`; `crates/metal2vulkan-runtime/src/surface.rs (dma_buf_in_place)`
 - `rt:Limit::ThreadgroupMemory`: `crates/metal2vulkan-runtime/src/encoder.rs (threadgroup_memory)`
 - `rt:Limit::ThreadgroupThreads`: `crates/metal2vulkan-runtime/src/encoder.rs (size_checked)`
 - `rt:Limit::MeshThreadgroupThreads`: `crates/metal2vulkan-runtime/src/mesh_draw.rs (checked)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (draw_mesh)`
 - `rt:Limit::ObjectThreadgroups`: `crates/metal2vulkan-runtime/src/mesh_draw.rs (launch)`
-- `rt:Limit::BytesLength`: `crates/metal2vulkan-runtime/src/encoder.rs (bind_bytes)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (set_bytes)`
 - `rt:Limit::IndexRange`: `crates/metal2vulkan-runtime/src/arrays.rs (grant)`
 - `rt:Limit::TextureSize`: `crates/metal2vulkan-runtime/src/texture.rs (size_within)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_width)`
 - `rt:Limit::DeviceSamplers`: `crates/metal2vulkan-runtime/src/sampler.rs (take)`

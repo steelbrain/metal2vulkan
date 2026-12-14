@@ -137,7 +137,7 @@ use crate::render::{
     BindingStride, DrawBinding, DrawPlace, Draws, OffsetLayout, OffsetUse, Raster,
     RenderPipelineState, FRAGMENT, MESH, OBJECT, TABLES, VERTEX,
 };
-use crate::ring::{Placed, CHUNK};
+use crate::ring::Placed;
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Copied, Held, Planned};
 use crate::texture::{StorageGap, Texture, TextureInner, TextureObject};
@@ -1945,10 +1945,10 @@ impl RenderCommandEncoder {
     /// vertex descriptor's layout alike. A layout of `MTLBufferLayoutStrideDynamic` at the slot
     /// reads a stride of 0 after it, as after [`set_vertex_buffer`](Self::set_vertex_buffer).
     ///
-    /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Limit::BytesLength`] past one
-    /// ring chunk (64 KiB; Metal documents the call for data under 4 KB);
-    /// [`Limit::MemoryAllocations`] where the ring's next block would take the device past its
-    /// allocation count; [`Error::Vulkan`] where the ring cannot grow.
+    /// Data longer than one ring chunk (64 KiB) takes a block of its own, as
+    /// [`ComputeCommandEncoder::set_bytes`](crate::ComputeCommandEncoder::set_bytes) says.
+    ///
+    /// Err: as [`ComputeCommandEncoder::set_bytes`](crate::ComputeCommandEncoder::set_bytes).
     pub fn set_vertex_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
         self.set_bytes(VERTEX, bytes, 0, index)
     }
@@ -1986,15 +1986,9 @@ impl RenderCommandEncoder {
         index: u32,
     ) -> Result<(), Error> {
         let slot = slot(index)?;
-        if bytes.len() as u64 > CHUNK {
-            return Err(Error::Limit(Limit::BytesLength {
-                len: bytes.len() as u64,
-                max: CHUNK,
-            }));
-        }
+        let length = crate::encoder::bytes_length(bytes)?;
         let placed = self.building().write_ring_placed(bytes)?;
-        // At most one chunk, 64 KiB.
-        self.tables[table].buffers[slot] = Bound::Bytes(placed, bytes.len() as u32, stride);
+        self.tables[table].buffers[slot] = Bound::Bytes(placed, length, stride);
         self.changed();
         Ok(())
     }

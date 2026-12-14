@@ -3992,7 +3992,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `maxComputeWorkGroupCount` is not refused; Vulkan leaves such a dispatch undefined. A direct
   dispatch past it is split into dispatches of at most that many, each told its first
   threadgroup.
-- `setBytes` takes up to 64 KiB, one ring chunk (`Limit::BytesLength`).
+- `setBytes` data up to 64 KiB is copied into one ring chunk; longer data, which Metal takes at any
+  length though it documents the call for data under 4 KB, takes a block of the ring's memory type
+  of its own, allocated in the call (`Metrics::ring_block_allocations`) and freed by the
+  block-maker thread once its command buffer retired; a kernel on a device that binds constant
+  buffers reads such a copy through its storage-buffer variant, as it reads any copy past 64 KiB.
+  Data longer than a buffer (`MAX_BUFFER_LENGTH`) is `Refusal::BufferTooLong`.
 - A buffer argument bound to nothing reads the nil buffer: 64 KiB of zeros, one ring chunk the
   device keeps from its first such dispatch or draw, its address the argument's pushed value, as
   Metal's nil buffer reads zeros. Its pushed buffer is 0 bytes long, so every checked access of

@@ -116,8 +116,9 @@ pub enum Refusal {
     /// Basis: metal-measured (an Apple M3 Max: newBufferWithLength:0 answers nil).
     EmptyBuffer,
     /// A buffer longer than [`MAX_BUFFER_LENGTH`](crate::MAX_BUFFER_LENGTH)
-    /// ([`Device::new_buffer`](crate::Device::new_buffer)), or a visible-function table whose
-    /// words are
+    /// ([`Device::new_buffer`](crate::Device::new_buffer)), `set_bytes` data that is
+    /// ([`ComputeCommandEncoder::set_bytes`](crate::ComputeCommandEncoder::set_bytes) and the render
+    /// encoder's), or a visible-function table whose words are
     /// ([`ComputePipelineState::new_visible_function_table`](crate::ComputePipelineState::new_visible_function_table)):
     /// a shader reaches a buffer argument's bytes by 32-bit offsets from its bind address, which
     /// the translator may read as signed. Metal answers nil past a device's `maxBufferLength`,
@@ -2776,16 +2777,6 @@ pub enum Limit {
         /// The most one draw launches on this device.
         max: u64,
     },
-    /// `setBytes` data longer than one parameter ring chunk. Metal documents the call for data
-    /// under 4 KB.
-    ///
-    /// Basis: ours (a ring chunk is 64 KiB).
-    BytesLength {
-        /// The length asked for.
-        len: u64,
-        /// The most one call takes.
-        max: u64,
-    },
     /// A grant of no indices, or one past its class's range
     /// ([`Device::grant_indices`](crate::Device::grant_indices), [`IndexClass::range`]). Metal
     /// has no counterpart.
@@ -3857,9 +3848,6 @@ impl fmt::Display for Limit {
                 "a mesh draw of {groups:?} object threadgroups is past the {max} one draw \
                  launches on this device"
             ),
-            Limit::BytesLength { len, max } => {
-                write!(f, "{len} bytes are past the most one call takes, {max}")
-            }
             Limit::IndexRange {
                 class,
                 first,
