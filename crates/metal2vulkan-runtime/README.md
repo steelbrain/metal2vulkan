@@ -6780,12 +6780,14 @@ cache is answered compile-required on both.
   viewport index is not built. A mesh state lowers none of its functions apart from its compile,
   so its fragment function, from its AIR, is taken to read `[[position]]`'s z or w, and its draws
   under such a range are refused with or without a depth attachment.
-- On a device with the attachment feedback loop, each draw sets the loop's enable, and a draw
-  that reads no attachment through the loop sets none: a driver that renders a rendering in system
-  memory once a draw of it enables the loop keeps its tile memory for the renderings with no such
-  draw. That gain is not measured: no tile-based GPU ran this form (none in the lab). The enable
-  costs a draw a call where it changes, and a rendering one more before its end after a draw that
-  set the colour aspect. On the M3 Max under KosmicKrisp the enable has no effect: KosmicKrisp's
+- On a device with the attachment feedback loop, a draw sets the loop's enable to the colour
+  aspect only where it reads an attachment through the loop: a texture that reaches the
+  attachment's level and layer, a texture of an image the pass moved, or a colour the fragment
+  function fetches other than in place. Every other draw sets none, so a driver that renders a
+  rendering in system memory once a draw of it enables the loop keeps a rendering with no such
+  draw on its tiled path. No tile GPU ran; the gain on one is unmeasured. The enable costs a draw
+  a call where it changes, and a rendering one more before its end after a draw that set the
+  colour aspect. On the M3 Max under KosmicKrisp the enable has no effect: KosmicKrisp's
   source (Mesa 26.3.1) reads no feedback-loop state of a pipeline or a command buffer.
 - A draw that reads its own pass's attachment through an argument buffer or a resource ID reads a
   descriptor whose layout differs from the image's, which Vulkan leaves undefined
