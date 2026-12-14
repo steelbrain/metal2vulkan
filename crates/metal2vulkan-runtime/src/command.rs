@@ -241,6 +241,10 @@ pub(crate) struct CbState {
     /// Its mark in its queue's record for the fault report (`crate::fault::Recent`), from its
     /// commit; 0 for one not written there.
     recent: u64,
+    /// For the device tests: how many of its pair's queries its retirement reset
+    /// ([`CommandBuffer::queries_reset`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    queries_reset: Option<u32>,
 }
 
 impl CbState {
@@ -691,6 +695,8 @@ impl CommandBuffer {
                     stamps: None,
                     waiters: 0,
                     recent: 0,
+                    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                    queries_reset: None,
                 }),
                 changed: Condvar::new(),
             }),
@@ -1293,6 +1299,13 @@ impl CommandBuffer {
     /// start time for one that writes no timestamp.
     pub fn gpu_end_time(&self) -> u64 {
         self.state().times.gpu_end
+    }
+
+    /// For the device tests: how many of its pair of timestamp queries its retirement reset
+    /// (`times::recycle`); `None` before it retires, or where it took no pair.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn queries_reset(&self) -> Option<u32> {
+        self.state().queries_reset
     }
 
     /// For the device tests: the address of each buffer a commit now would look up among the
@@ -2910,6 +2923,10 @@ pub(crate) fn retire(
     input_sets.give_back(core, &core.input_sets);
     if let Some(pair) = stamps {
         times::recycle(core, pair, written);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            lock(&handle.inner.state).queries_reset = Some(written);
+        }
     }
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     core.done
