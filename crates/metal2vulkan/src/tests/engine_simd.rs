@@ -1121,6 +1121,90 @@ fn simd_sums_and_scans_emit_no_subgroup_arithmetic() {
     );
 }
 
+/// Every simdgroup sum and prefix sum of `simd_ops` is the device's subgroup arithmetic on the
+/// subgroup tiers. On the `Direct` tier at 32 lanes (NVIDIA's Linux profile, and MoltenVK's with
+/// no quad class in any stage) `simd_sum_k`'s `uint` and `float` sums are one
+/// `OpGroupNonUniformIAdd` and one `OpGroupNonUniformFAdd` `Reduce`, `simd_prefix_k`'s inclusive
+/// and exclusive `uint` prefix sums under a branch on the lane an `IAdd` `InclusiveScan` and
+/// `ExclusiveScan`, and `simd_float_prefix_k`'s exclusive `float` prefix sum an `FAdd`
+/// `ExclusiveScan`. On the `Cluster32` tier (the wave64 profile) the sums are `ClusteredReduce`s
+/// over 32 lanes, and the prefix sums, for which Vulkan has no clustered scan, take no subgroup
+/// arithmetic. A `half` sum (`simd_half_sum_k`) is Metal's tree on both: five `FAdd`
+/// `ClusteredReduce`s, over 2, 4, 8, 16 and 32 lanes.
+#[test]
+fn simd_sums_and_scans_take_subgroup_arithmetic() {
+    const CONSTANT: u32 = 43;
+    const IADD: u32 = 349;
+    const FADD: u32 = 350;
+    let Some(bc) = assemble("simd_ops") else {
+        return;
+    };
+    // Each subgroup addition of a kernel's module, sorted: its opcode, its group operation (0
+    // `Reduce`, 1 `InclusiveScan`, 2 `ExclusiveScan`, 3 `ClusteredReduce`) and its cluster size
+    // (0 where it has none).
+    let adds = |kernel: &str, p: &DeviceProfile| -> Vec<(u32, u32, u32)> {
+        let a = compile(&bc, kernel, p).unwrap_or_else(|e| panic!("{kernel}: {e}"));
+        link_and_validate(&a, p).unwrap_or_else(|e| panic!("{kernel}: L3: {e}"));
+        let words = &a.module.words;
+        let mut constants = BTreeMap::new();
+        let mut adds = Vec::new();
+        let mut at = 5;
+        while let Some(&w) = words.get(at) {
+            let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
+            let word = |i: usize| words.get(at + i).copied().unwrap_or(u32::MAX);
+            if op == CONSTANT && len == 4 {
+                constants.insert(word(2), word(3));
+            }
+            if op == IADD || op == FADD {
+                let cluster = match len {
+                    7 => constants.get(&word(6)).copied().unwrap_or(u32::MAX),
+                    _ => 0,
+                };
+                adds.push((op, word(4), cluster));
+            }
+            at += len.max(1);
+        }
+        adds.sort_unstable();
+        adds
+    };
+    let half = vec![
+        (FADD, 3, 2),
+        (FADD, 3, 4),
+        (FADD, 3, 8),
+        (FADD, 3, 16),
+        (FADD, 3, 32),
+    ];
+    let direct = [
+        ("simd_sum_k", vec![(IADD, 0, 0), (FADD, 0, 0)]),
+        ("simd_half_sum_k", half.clone()),
+        ("simd_prefix_k", vec![(IADD, 1, 0), (IADD, 2, 0)]),
+        ("simd_float_prefix_k", vec![(FADD, 2, 0)]),
+    ];
+    let cluster = [
+        ("simd_sum_k", vec![(IADD, 3, 32), (FADD, 3, 32)]),
+        ("simd_half_sum_k", half),
+        ("simd_prefix_k", vec![]),
+        ("simd_float_prefix_k", vec![]),
+    ];
+    let nvidia = profile("nvidia-rtx50-linux").expect("profile");
+    for (stem, p, tier, want) in [
+        ("nvidia-rtx50-linux", nvidia, Tier::Direct, &direct),
+        (
+            "moltenvk-m3, no quads",
+            moltenvk_without_quads(),
+            Tier::Direct,
+            &direct,
+        ),
+        ("wave64", wave64(), Tier::Cluster32, &cluster),
+    ] {
+        for &(kernel, ref want) in want {
+            let (plan, _) = typed_module(&bc, kernel, &p).expect("typed module");
+            assert_eq!(plan.simd.1, tier, "{stem} {kernel}");
+            assert_eq!(&adds(kernel, &p), want, "{stem} {kernel}");
+        }
+    }
+}
+
 /// `gsm2_vertex_quad_permutes`' quad broadcasts and shuffle-xors by a constant lane or mask in
 /// vertex functions are shuffles through the ballot of the live lanes on every committed profile,
 /// since a vertex quad may lack a lane past the draw's vertex count: each function compiles,
