@@ -427,6 +427,8 @@ impl Held {
                 let mut writes =
                     [vk::WriteDescriptorSet::default(); KERNEL_BUFFER_BINDINGS as usize];
                 let mut count = 0;
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                let mut recorded = Vec::new();
                 for nulls in [false, true] {
                     let mut at = 0;
                     while at < descriptors.len() {
@@ -450,30 +452,16 @@ impl Held {
                                 .descriptor_type(ty)
                                 .buffer_info(&infos[at..at + run]);
                             count += 1;
+                            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                            for (k, descriptor) in descriptors[at..at + run].iter().enumerate() {
+                                recorded.push((binding + k as u32, uniform, null(descriptor)));
+                            }
                         }
                         at += run;
                     }
                 }
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                lock(&core.buffer_sets.calls).push(
-                    (writes[..count].iter())
-                        .flat_map(|write| {
-                            // SAFETY: a write's buffer infos are its count of `infos`' elements,
-                            // alive through this call.
-                            let infos = unsafe {
-                                std::slice::from_raw_parts(
-                                    write.p_buffer_info,
-                                    write.descriptor_count as usize,
-                                )
-                            };
-                            (infos.iter().zip(write.dst_binding..)).map(move |(info, binding)| {
-                                let uniform =
-                                    write.descriptor_type == vk::DescriptorType::UNIFORM_BUFFER;
-                                (binding, uniform, info.buffer == vk::Buffer::null())
-                            })
-                        })
-                        .collect(),
-                );
+                lock(&core.buffer_sets.calls).push(recorded);
                 // SAFETY: the set is the command buffer's, which no pending work names: its pool
                 // came back from a retired command buffer or is new.
                 unsafe { core.device.update_descriptor_sets(&writes[..count], &[]) };
