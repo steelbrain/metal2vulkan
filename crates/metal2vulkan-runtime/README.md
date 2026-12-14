@@ -7209,18 +7209,25 @@ cache is answered compile-required on both.
   known; it would also take the late store action `RenderPassKind::LateStore` refuses. It is not
   built while no tile-based phone GPU is in the lab, no measurement on one shows the write-back
   as a cost, and no guest program is known to meet that refusal.
-- On a device without unified image layouts (`unifiedImageLayouts`,
-  `VK_KHR_unified_image_layouts`; Floor: Image layouts), an attachment whose home layout is
-  shader-read-only (a texture of shader-read and render-target usage) is moved to the attachment
-  layout and back by every pass that renders into it, and a blit, a copy or a staging write moves
-  each image it reads or writes to a transfer layout and home (`Metrics::home_moves` counts those
-  moves). Of the lab's drivers, RADV on the RX 550 (a GFX8 card; RADV lists the extension from
-  GFX11) and AMD's open Linux driver (AMDVLK 2025.Q2.1) list no such extension, and neither does
-  ANV; those devices take that form. NVIDIA's drivers and RADV on the RX 7900 XTX and the Radeon
-  780M list it and take the general layout. Not run: no tile-based GPU is in the lab, and Turnip's
-  source was not read, so whether it lists the extension, and how it renders an attachment at home
-  in the general layout, are unknown. On every device, a pass that reads it through a texture
-  moves the whole image to the feedback layout at its first reading draw and home at its end, also
+- On a device without unified image layouts (`unifiedImageLayouts`, `VK_KHR_unified_image_layouts`;
+  Floor: Image layouts), an attachment whose home layout is shader-read-only (a texture of
+  shader-read and render-target usage) is moved to the attachment layout and back by every pass that
+  renders into it, and a blit, a copy or a staging write moves each image it reads or writes to a
+  transfer layout and home (`Metrics::home_moves` counts those moves). Of the lab's drivers, RADV on
+  the RX 550 (a GFX8 card; RADV lists the extension from GFX11) and AMD's open Linux driver (AMDVLK
+  2025.Q2.1) list no such extension, and neither does ANV; those devices take that form, and the
+  device tests run it on the RX 550. NVIDIA's drivers, RADV on the RX 7900 XTX and the Radeon 780M,
+  and KosmicKrisp on an Apple M3 Max list it and take the general layout. Replaying recorded streams
+  of guest programs on those cards (NVIDIA 620.85.02, Mesa 26.3.2; two streams on the RTX 2080, the
+  RX 7900 XTX and the Radeon 780M, one on the RTX 3090), the moving form against the general layout,
+  their runs alternated in one job, the general layout recorded fewer barriers a frame and fewer CPU
+  instructions an encoder, drew the same pictures, and took less GPU time a frame on every card and
+  stream, on one stream of the RX 7900 XTX by less than the runs' spread. On the devices that take
+  the moving form the moves stay, and their cost there is not measured: those devices have no
+  general form to replay against. Not run: no tile-based GPU is in the lab, and Turnip's source was
+  not read, so whether it lists the extension, and how it renders an attachment at home in the
+  general layout, are unknown. On every device, a pass that reads it through a texture moves the
+  whole image to the feedback layout at its first reading draw and home at its end, also
   where the next pass over it reads it so again. Their cost, measured in the harness (release;
   Mesa 26.2.6, NVIDIA 620.70.06): a pass that clears a `BGRA8Unorm` target of shader-read and
   render-target usage and draws over it once, the fragment function reading its own pixel of the
