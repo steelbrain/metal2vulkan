@@ -380,8 +380,10 @@ pub(crate) enum Metric {
     StageFills,
     /// [`Metrics::pipelines_from_stage_fills`].
     PipelinesFromStageFills,
-    /// [`Metrics::visibility_interrupts_refused`].
-    VisibilityInterruptsRefused,
+    /// [`Metrics::visibility_queries_split`].
+    VisibilityQueriesSplit,
+    /// [`Metrics::visibility_results_summed`].
+    VisibilityResultsSummed,
     /// [`Metrics::overlapping_copies_refused`].
     OverlappingCopiesRefused,
     /// [`Metrics::heap_moves`].
@@ -519,7 +521,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::PreprocessRegionsRemade,
     Metric::StageFills,
     Metric::PipelinesFromStageFills,
-    Metric::VisibilityInterruptsRefused,
+    Metric::VisibilityQueriesSplit,
+    Metric::VisibilityResultsSummed,
     Metric::OverlappingCopiesRefused,
     Metric::HeapMoves,
     Metric::StencilBitDraws,
@@ -1117,7 +1120,8 @@ struct Atomics {
     pipelines_from_stage_fills: AtomicU64,
     render_makes_past_kernel_bound: AtomicU64,
     render_weight_past_kernel_bound_max: AtomicU64,
-    visibility_interrupts_refused: AtomicU64,
+    visibility_queries_split: AtomicU64,
+    visibility_results_summed: AtomicU64,
     overlapping_copies_refused: AtomicU64,
     heap_moves: AtomicU64,
     stencil_bit_draws: AtomicU64,
@@ -1391,7 +1395,8 @@ impl Counters {
             Metric::PreprocessRegionsRemade => &a.preprocess_regions_remade,
             Metric::StageFills => &a.stage_fills,
             Metric::PipelinesFromStageFills => &a.pipelines_from_stage_fills,
-            Metric::VisibilityInterruptsRefused => &a.visibility_interrupts_refused,
+            Metric::VisibilityQueriesSplit => &a.visibility_queries_split,
+            Metric::VisibilityResultsSummed => &a.visibility_results_summed,
             Metric::OverlappingCopiesRefused => &a.overlapping_copies_refused,
             Metric::HeapMoves => &a.heap_moves,
             Metric::StencilBitDraws => &a.stencil_bit_draws,
@@ -2748,7 +2753,8 @@ impl Counters {
             render_weight_past_kernel_bound_max: a
                 .render_weight_past_kernel_bound_max
                 .load(Relaxed),
-            visibility_interrupts_refused: a.visibility_interrupts_refused.load(Relaxed),
+            visibility_queries_split: a.visibility_queries_split.load(Relaxed),
+            visibility_results_summed: a.visibility_results_summed.load(Relaxed),
             overlapping_copies_refused: a.overlapping_copies_refused.load(Relaxed),
             heap_moves: a.heap_moves.load(Relaxed),
             stencil_bit_draws: a.stencil_bit_draws.load(Relaxed),
@@ -3659,8 +3665,8 @@ pub struct Metrics {
     pub cache_bytes_written: u64,
     /// Writes into the parameter ring: a dispatch's parameter block, its fields past the push
     /// window (`DeviceProfile::push_window`: a kernel with more than 24 buffer addresses beside
-    /// its dispatch region at 256 bytes, more than 8 at 128), and each `set_bytes` copy, a render
-    /// encoder's too.
+    /// its dispatch region at 256 bytes, more than 8 at 128), each `set_bytes` copy, a render
+    /// encoder's too, and each page of a render pass's summed visibility results.
     pub ring_writes: u64,
     /// `vkCmdPushConstants` recorded: a draw's or a dispatch's push bytes, where the command
     /// buffer did not already hold them.
@@ -4299,11 +4305,17 @@ pub struct Metrics {
     /// none; a maximum since the device was made, so the difference of two reads does not apply
     /// to it.
     pub render_weight_past_kernel_bound_max: u64,
-    /// Commands a render encoder refused because they would end its pass's rendering while a
-    /// `Boolean` or `Counting` visibility result's query counts the draws
-    /// ([`DrawKind::VisibilityResultInterrupt`](crate::DrawKind::VisibilityResultInterrupt)):
-    /// memory barriers and draws the guest asked for that did not run.
-    pub visibility_interrupts_refused: u64,
+    /// No Metal counterpart: occlusion queries of a `Boolean` or `Counting` visibility result
+    /// that a command ending the pass's rendering ended while they counted the draws (a memory
+    /// barrier after draws that wrote memory, a move to the feedback layout, a copy recorded
+    /// between two draws), the mode's next draw beginning the next query; the result is their
+    /// counts' sum ([`RenderCommandEncoder::set_visibility_result_mode`](crate::RenderCommandEncoder::set_visibility_result_mode)).
+    pub visibility_queries_split: u64,
+    /// No Metal counterpart: visibility results the runtime's sum kernel wrote, a record each:
+    /// those of a mode whose queries a command split, and every mode's of a pass whose
+    /// `visibilityResultType` is `Accumulate`, its result added or ORed into its word
+    /// ([`RenderCommandEncoder::set_visibility_result_mode`](crate::RenderCommandEncoder::set_visibility_result_mode)).
+    pub visibility_results_summed: u64,
     /// Blit copies refused because their source and destination share memory that no copy
     /// command orders as from the source before the copy
     /// ([`Gap::OverlappingCopy`](crate::Gap::OverlappingCopy)): rows of a texture in place over

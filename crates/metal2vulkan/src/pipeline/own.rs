@@ -7,10 +7,12 @@
 //! descriptor but [`OwnKernel::SamplesToBytes`], which reads set 1's sampled-image array.
 
 mod samples;
+mod visibility;
 
 pub use samples::{
     own_draw, own_ycbcr_draw, OwnDrawModules, SampleAspect, SampleBytes, SampleWrite, YCbCrDraw,
 };
+pub use visibility::VisibilityResults;
 
 use crate::device::DeviceProfile;
 use crate::error::Error;
@@ -47,6 +49,13 @@ pub enum OwnKernel {
         /// reads at [`SampleBytes::LAYER_AT`]'s slice.
         arrayed: bool,
     },
+    /// Visibility results written as a sum of occlusion query counts (Metal's
+    /// `setVisibilityResultMode:offset:` of a pass whose rendering ended while a count ran, or
+    /// whose `visibilityResultType` is `Accumulate`): workgroup `r` adds the counts record `r`
+    /// names and puts the sum into its word, in place of it, into its low 32 bits, into all 64,
+    /// or ORed. Its parameter block is [`VisibilityResults`]'s, and it is dispatched with a
+    /// workgroup a record.
+    VisibilityResults,
 }
 
 /// The parameter block of [`OwnKernel::ExecutionCounts`]: 8-byte aligned, of
@@ -76,6 +85,7 @@ pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>
         OwnKernel::SamplesToBytes { aspect, arrayed } => {
             samples::samples_to_bytes(aspect, arrayed)?
         }
+        OwnKernel::VisibilityResults => visibility::visibility_results()?,
     };
     samples::verified(module, profile)
 }

@@ -21,7 +21,7 @@ use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::render::RenderPipelineState;
-use crate::ring::{Placed, Writes};
+use crate::ring::{Placed, Reserved, Writes};
 use crate::sampler::SamplerState;
 use crate::texture::{Attachment, Image, OverCopy, Texture, TextureInner, TextureObject};
 use crate::times::{self, Pair, Times};
@@ -1984,6 +1984,13 @@ impl Building {
     pub(crate) fn write_ring_placed(&mut self, bytes: &[u8]) -> Result<Placed, Error> {
         self.tally.count(Metric::RingWrites);
         self.gpu.ring.write(self.device.core(), bytes)
+    }
+
+    /// Takes `len` bytes of the parameter ring that the command buffer writes before it commits
+    /// ([`crate::ring::Writes::reserve`]).
+    pub(crate) fn reserve_ring(&mut self, len: u64) -> Result<Reserved, Error> {
+        self.tally.count(Metric::RingWrites);
+        self.gpu.ring.reserve(self.device.core(), len)
     }
 
     /// Copies `bytes`, a compute encoder's `set_bytes` copy, into the parameter ring

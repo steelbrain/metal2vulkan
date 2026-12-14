@@ -82,13 +82,12 @@
 //! nothing itself. A shadow's copies are of layers, so a draw that reads this way a 3D texture
 //! whose depth plane its pass renders is refused ([`DrawKind::AttachmentRead`]).
 //!
-//! A `Boolean` or `Counting` visibility result mode counts the draws after it in one precise
-//! occlusion query, begun before its first draw and ended in the rendering as the next mode set
-//! or the encoder's end ends it; after the rendering ends, the pass copies each count into the
-//! visibility result buffer (`crate::visibility`). Vulkan's query begins and ends inside one
-//! rendering, so while it counts, a command that would end the rendering is refused
-//! ([`DrawKind::VisibilityResultInterrupt`]); a segment's first draw may still end it, before the
-//! query begins.
+//! A `Boolean` or `Counting` visibility result mode counts the draws after it in precise
+//! occlusion queries, the first begun before its first draw and the last ended in the rendering as
+//! the next mode set or the encoder's end ends it. Vulkan's query begins and ends inside one
+//! rendering, so a command that ends the rendering while a query counts ends the query first, and
+//! the mode's next draw begins the next; after the rendering ends, the pass writes each mode's
+//! result, its queries' counts added, into the visibility result buffer (`crate::visibility`).
 //!
 //! A draw sets Metal's state as dynamic state: every state at the encoder's first draw, Metal's
 //! defaults where the encoder set none, and after that what changed. A viewport is Vulkan's with
@@ -130,6 +129,7 @@ use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Reached};
 use crate::pass::{
     layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, StoreAction, Target,
+    VisibilityResultType,
 };
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
@@ -900,7 +900,7 @@ struct Depths {
 /// draws of patches with a tessellation factor buffer, through a patch index buffer or not, and of
 /// indexed patches, each direct or indirect, executions of an
 /// indirect command buffer's indexed triangle draws, `useResource:`, `useHeap:`, and every
-/// visibility result mode, an `Accumulate` pass's written as a `Reset` pass's are
+/// visibility result mode, of a `Reset` pass and of an `Accumulate` one
 /// ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)). Not built,
 /// and so not methods: the store action options setters, tile functions, and
 /// `setTessellationFactorScale:` (read by a pipeline that enables the scale, which is
@@ -1002,10 +1002,10 @@ pub struct RenderCommandEncoder {
     /// The topology and primitive restart the last draw set.
     topology: Option<(vk::PrimitiveTopology, bool)>,
     /// The pass's visibility result buffer, borrowed from what the command buffer keeps
-    /// (`crate::kept`). Its `visibilityResultType` changes nothing the encoder writes
-    /// ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)).
+    /// (`crate::kept`).
     visibility: Option<Lent<Buffer>>,
-    /// The visibility results' segments and their queries.
+    /// The visibility results' segments, their queries and their sums, of the pass's
+    /// `visibilityResultType`.
     results: Results,
     /// A draw since the rendering began wrote memory: a memory barrier ends the rendering.
     wrote: bool,
@@ -1133,7 +1133,9 @@ impl CommandBuffer {
                     dirty: ALL,
                     topology: None,
                     visibility,
-                    results: Results::default(),
+                    results: Results::new(
+                        descriptor.visibility_result_type == VisibilityResultType::Accumulate,
+                    ),
                     wrote: false,
                     drew: false,
                     pass_drew: false,
@@ -2630,26 +2632,31 @@ impl RenderCommandEncoder {
     /// samples that pass the depth and stencil tests into the 8 bytes at `offset` of the pass's
     /// visibility result buffer, until the next mode set or the encoder's end; `Disabled`, Metal's
     /// default, counts none, at any offset, with or without a buffer. Each `Boolean` or `Counting`
-    /// mode set is one precise occlusion query (`crate::visibility`), begun in the rendering
-    /// before its first draw and ended there as the next mode set or the encoder's end ends it;
-    /// the pass copies its count, 64 bits, to the offset after its rendering ends, and a mode with
-    /// no draw writes 0. `Boolean` writes the count too, nonzero exactly where a sample passed
-    /// ([`VisibilityResultMode::Boolean`]). Which samples a device counts is its own
-    /// ([`VISIBILITY_NOTE`](Self::VISIBILITY_NOTE)). The first such mode of the encoder records
-    /// the copies a texture over the buffer in an image of its own owes before the buffer is
-    /// written (`crate::over`), ending the rendering to record them. In a pass whose
-    /// `visibilityResultType` is `Accumulate` each mode writes its count as in a `Reset` pass
-    /// ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)).
-    ///
-    /// Once a mode's query has begun, nothing may end the rendering until the next mode set: a
-    /// command that would is refused ([`DrawKind::VisibilityResultInterrupt`]).
+    /// mode set counts its draws in precise occlusion queries (`crate::visibility`): one begun in
+    /// the rendering before its first draw and ended there as the next mode set or the encoder's
+    /// end ends it, and where a command ends the rendering while it counts (a memory barrier after
+    /// draws that wrote memory, a draw that moves an attachment to the feedback layout or copies
+    /// first), that query ended before it and the next begun at the mode's next draw
+    /// ([`Metrics::visibility_queries_split`](crate::Metrics::visibility_queries_split)). Its
+    /// result, 64 bits, is the sum of its queries' counts, written at the offset after the
+    /// rendering ends; a mode with no draw counts 0. `Boolean` writes the count too, nonzero
+    /// exactly where a sample passed ([`VisibilityResultMode::Boolean`]). Which samples a device
+    /// counts is its own ([`VISIBILITY_NOTE`](Self::VISIBILITY_NOTE)). In a pass whose
+    /// `visibilityResultType` is `Reset` the result replaces the word; in an `Accumulate` pass a
+    /// `Counting` result is added to the word's low 32 bits, which wrap, its high 32 bits kept, and
+    /// a `Boolean` one is ORed into the word
+    /// ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)). The first
+    /// such mode of the encoder records the copies a texture over the buffer in an image of its
+    /// own owes before the buffer is written (`crate::over`), ending the rendering to record them.
     ///
     /// Err, for `Boolean` and `Counting`, the encoder's mode unchanged:
     /// [`Refusal::NoVisibilityResultBuffer`]; [`Refusal::VisibilityResultOffset`] for an offset
     /// that is not a multiple of 8 or whose 8 bytes run past the buffer;
     /// [`Refusal::ArgumentPlace`] for an offset at a byte of the buffer's allocation that is not a
     /// multiple of 8; [`Refusal::VisibilityResultOffsetTaken`]; [`Error::Vulkan`] where the device
-    /// makes no query pool or the command buffer cannot record.
+    /// makes no query pool, the ring takes no page for an `Accumulate` pass's sum or the command
+    /// buffer cannot record; [`Error::Translation`] or [`Error::Vulkan`] where an `Accumulate`
+    /// pass's sum kernel cannot be made.
     pub fn set_visibility_result_mode(
         &mut self,
         mode: VisibilityResultMode,
@@ -2693,14 +2700,17 @@ impl RenderCommandEncoder {
             self.results_owed()?;
         }
         let query = self.building().take_query()?;
+        // The mode before ends inside the rendering, begun for it where no draw began it.
         if self.results.open() {
             self.rendering();
         }
+        let building = (self.building.as_deref_mut())
+            .expect("an encoder holds its command buffer's recording until it ends");
+        let counted = mode == VisibilityResultMode::Counting;
         // SAFETY: as above.
-        unsafe { self.results.end(&self.core.device, self.command) };
-        self.results
-            .start(offset, query, mode == VisibilityResultMode::Counting);
-        Ok(())
+        unsafe {
+            (self.results).start(building, &self.core, self.command, (offset, query, counted))
+        }
     }
 
     /// Before the encoder's first `Boolean` or `Counting` mode, while no query counts its draws:
@@ -2714,7 +2724,7 @@ impl RenderCommandEncoder {
         else {
             return Ok(());
         };
-        let written = [(Reached::Buffer(buffer.span()), Access::Write)];
+        let written = [(Reached::Buffer(buffer.span()), self.results_access())];
         let copies = building.overs_owed(written, false);
         let mut backs = Vec::new();
         building.managed_reach(&**buffer, &mut backs);
@@ -2732,10 +2742,19 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
-    /// After the pass's rendering ends: each visibility result copied into the buffer, written
-    /// as a blit's copy writes it, for textures over it in images of their own and over its
-    /// device copy, and for the host where it is Shared; before the pass's second barrier, which
-    /// orders the copies before every later command.
+    /// How the pass's visibility results reach its buffer: written, and in an `Accumulate` pass
+    /// read first, each result added or ORed into its word.
+    fn results_access(&self) -> Access {
+        match self.results.accumulates() {
+            true => Access::ReadWrite,
+            false => Access::Write,
+        }
+    }
+
+    /// After the pass's rendering ends: each visibility result written into the buffer
+    /// (`crate::visibility`), as a blit's copy writes it, for textures over it in images of their
+    /// own and over its device copy, and for the host where it is Shared; before the pass's
+    /// second barrier, which orders the writes before every later command.
     fn copy_results(&self, building: &mut Building) {
         let Some(buffer) = &self.visibility else {
             return;
@@ -2743,28 +2762,22 @@ impl RenderCommandEncoder {
         if self.results.is_empty() {
             return;
         }
-        // SAFETY: every segment ended; the command buffer records outside any rendering and keeps
-        // the buffer until it retires; each offset was checked a multiple of 8 in its allocation,
-        // its 8 bytes in the buffer (`set_visibility_result_mode`).
-        unsafe {
-            self.results
-                .copy(&self.core.device, self.command, buffer.device_range())
-        };
-        building.overs_after([(Reached::Buffer(buffer.span()), Access::Write)], false);
+        let (range, at) = buffer.device_range();
+        let address = BufferObject::gpu_address(&**buffer);
+        // SAFETY: every segment ended; the command buffer is the current segment's, records
+        // outside any rendering and keeps the buffer until it retires; each offset was checked a
+        // multiple of 8 in its allocation, its 8 bytes in the buffer
+        // (`set_visibility_result_mode`).
+        unsafe { (self.results).write(building, &self.core, self.command, (range, at, address)) };
+        building.overs_after(
+            [(Reached::Buffer(buffer.span()), self.results_access())],
+            false,
+        );
         building.wrote_managed(&**buffer);
         if buffer.is_shared() {
             building.wrote_host();
         }
         building.wrote_shared_buffer(&**buffer);
-    }
-
-    /// A command that would end the rendering while a visibility result's query counts the
-    /// draws: refused, and counted.
-    fn interrupt_refused(&mut self) -> Error {
-        self.building().count(Metric::VisibilityInterruptsRefused);
-        Error::Unsupported(Gap::Draw {
-            kind: DrawKind::VisibilityResultInterrupt,
-        })
     }
 
     /// `setDepthClipMode:` for the encoder's later draws: `Clip`, Metal's default, or `Clamp`,
@@ -2885,13 +2898,13 @@ impl RenderCommandEncoder {
     /// as its attachment, it holds nothing, so the next draw that reads an attachment copies what
     /// it reads of that again (`crate::shadow`).
     ///
-    /// Err: [`Gap::Draw`] of [`DrawKind::VisibilityResultInterrupt`] after a draw that wrote
-    /// memory while a visibility result's query counts the draws, the encoder as it was;
-    /// [`Error::Vulkan`] where the command buffer cannot record.
+    /// Where a visibility result's query counts the draws, the rendering's end ends it, and the
+    /// mode's next draw begins the next (`crate::visibility`).
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record, or where the device makes no
+    /// query pool or the ring takes no page for a split query; [`Error::Translation`] or
+    /// [`Error::Vulkan`] where the visibility results' sum kernel cannot be made.
     pub fn memory_barrier(&mut self) -> Result<(), Error> {
-        if self.wrote && self.results.counting() {
-            return Err(self.interrupt_refused());
-        }
         if self.drew {
             for shadowed in &mut self.shadowed {
                 shadowed.barrier();
@@ -4488,6 +4501,12 @@ impl RenderCommandEncoder {
             ) => Some(building.write_ring_placed(&mesh_draw::records(piece, pieces))?),
             _ => None,
         };
+        // A mode whose last query the rendering's end ended takes its next for this draw, which
+        // begins it below: nothing that can fail comes between.
+        if self.results.paused() {
+            let query = building.take_query()?;
+            self.results.resume(building, &self.core, query)?;
+        }
         // A draw by bits records each of its draws' tests and reference before that draw.
         if bits.is_some() {
             self.dirty &= !(DEPTH | STENCIL | REFERENCE);
@@ -4863,10 +4882,9 @@ impl RenderCommandEncoder {
     /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer);
     /// [`Refusal::OtherDevice`] for another device's range buffer; [`Refusal::CommandRange`]
     /// for an offset that is not a multiple of 4 or a range whose 8 bytes leave the buffer;
-    /// [`Gap::Draw`] of [`DrawKind::VisibilityResultInterrupt`], counted, while a visibility
-    /// result's query counts the draws (after a draw of a `Boolean` or `Counting` mode: the
-    /// count kernel would end the rendering inside the query); [`Error::Translation`] or
-    /// [`Error::Vulkan`] where the count kernel cannot be made.
+    /// [`Error::Translation`] or [`Error::Vulkan`] where the count kernel, or the visibility
+    /// results' sum kernel for a visibility result's query the count kernel splits, cannot be
+    /// made.
     pub fn execute_commands_in_buffer_with_range(
         &mut self,
         buffer: &IndirectCommandBuffer,
@@ -4883,11 +4901,6 @@ impl RenderCommandEncoder {
                 .is_none_or(|end| end > range_buffer.length())
         {
             return Err(Error::Refused(Refusal::CommandRange));
-        }
-        // The count kernel runs outside the rendering, which nothing may end while a visibility
-        // result's query counts the draws.
-        if self.results.counting() {
-            return Err(self.interrupt_refused());
         }
         let part = self.execution_part(buffer)?;
         let range = BufferObject::gpu_address(range_buffer).wrapping_add(offset);
@@ -5273,9 +5286,6 @@ impl RenderCommandEncoder {
         overs: bool,
         commands: bool,
     ) -> Result<(), Error> {
-        if self.results.counting() && self.ends_rendering(reads.as_ref(), index, overs, commands) {
-            return Err(self.interrupt_refused());
-        }
         match reads {
             Some(found) => {
                 if !found.moves.is_empty() {
@@ -5369,8 +5379,7 @@ impl RenderCommandEncoder {
 
     /// A draw's uses of heap placements with links (`crate::alias`): its marks, and the moves of
     /// the heap textures it writes that an alias's write left stale, recorded between the
-    /// rendering's end and its new beginning. Refused as another command that ends the rendering
-    /// is while a visibility result's query counts the draws.
+    /// rendering's end and its new beginning.
     fn draw_aliases(&mut self) -> Result<(), Error> {
         if !self.core.heap_ids.any_linked() {
             return Ok(());
@@ -5409,9 +5418,6 @@ impl RenderCommandEncoder {
         if moves.is_empty() {
             return Ok(());
         }
-        if self.results.counting() {
-            return Err(self.interrupt_refused());
-        }
         self.shadows_written();
         let command = self.command;
         self.interrupt(false, |building, core| {
@@ -5428,59 +5434,6 @@ impl RenderCommandEncoder {
             };
             Ok(())
         })
-    }
-
-    /// Whether [`draw_reaches`](Self::draw_reaches) may end the rendering for the draw: where it
-    /// moves an image to the feedback layout, pays the barrier owed before an attachment read, or
-    /// reads what an attachment's shadow does not hold; and, not looking at whether a copy is
-    /// owed, where it looks at textures over a buffer in an image of their own (`overs`), or
-    /// reaches a Managed buffer with textures over its device copy; an execution's (`commands`)
-    /// reads no tessellation factor buffer of the encoder's.
-    fn ends_rendering(
-        &self,
-        reads: Option<&AttachmentReads>,
-        index: [Option<&Buffer>; 4],
-        overs: bool,
-        commands: bool,
-    ) -> bool {
-        if overs {
-            return true;
-        }
-        if let Some(found) = reads {
-            let held = |read: &ShadowRead| {
-                let hazard = read.texture.hazard_id();
-                (self.shadowed.iter())
-                    .find(|s| s.hazard == hazard)
-                    .map_or_else(
-                        || Held::default().holds(&read.areas),
-                        |s| s.held.holds(&read.areas),
-                    )
-            };
-            if !found.moves.is_empty()
-                || (found.reads && self.owed)
-                || !found.shadow_reads.iter().all(held)
-            {
-                return true;
-            }
-        }
-        let Some(state) = &self.pipeline else {
-            return false;
-        };
-        let draws = &state.inner.compiled.draws;
-        let tables = &self.tables;
-        let managed = |buffer: &Arc<BufferInner>| buffer.managed_overs().is_some();
-        let factors = (self.factors.as_ref())
-            .filter(|_| draws.patches && !commands)
-            .map(|(buffer, _)| &**buffer);
-        (draws.buffers.iter())
-            .filter_map(|&(table, slot, _)| tables[table].buffer(slot))
-            .chain(
-                (draws.bindings.iter())
-                    .filter_map(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index)),
-            )
-            .chain(index.into_iter().flatten().map(BufferObject::object))
-            .chain(factors)
-            .any(managed)
     }
 
     /// After a draw of the pipeline state: what it wrote, for the textures over a buffer in an
@@ -5693,16 +5646,18 @@ impl RenderCommandEncoder {
     /// [`Metrics::rendering_interrupts`](crate::Metrics::rendering_interrupts). Before the
     /// rendering began there is nothing to end: `record` records ahead of it, but where what it
     /// records reads or writes what the rendering's begin or end writes (`loaded`: an image the
-    /// pass's load clears, or one it resolves into), for which the rendering begins first.
+    /// pass's load clears, or one it resolves into), for which the rendering begins first. A
+    /// visibility result's query that counts the draws ends before the rendering does
+    /// ([`Results::pause`]).
+    ///
+    /// Err: [`Error::Vulkan`] where the ring takes no page for the query's count, or where
+    /// `record` fails; [`Error::Translation`] or [`Error::Vulkan`] where the visibility results'
+    /// sum kernel cannot be made.
     fn interrupt(
         &mut self,
         loaded: bool,
         record: impl FnOnce(&mut Building, &Core) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        debug_assert!(
-            !self.results.counting(),
-            "no command ends the rendering while a visibility result's query counts the draws"
-        );
         if !self.begun {
             if !loaded {
                 let building = (self.building.as_deref_mut())
@@ -5714,6 +5669,14 @@ impl RenderCommandEncoder {
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let core = &*self.core;
+        // A visibility result's query that counts the draws ends with the rendering: its result
+        // is summed, and the mode's next draw begins the next query (`crate::visibility`).
+        if self.results.counting() {
+            self.results.split(building, core)?;
+            // SAFETY: the command buffer is inside the pass's rendering, and keeps the query's
+            // pool until it retires.
+            unsafe { self.results.pause(building, &core.device, self.command) };
+        }
         // SAFETY: the command buffer is inside the pass's rendering, which nothing else records
         // into while the encoder holds it.
         unsafe { self.pass.end(&core.device, self.command) };
@@ -5732,7 +5695,7 @@ impl RenderCommandEncoder {
         recorded
     }
 
-    /// `endEncoding`: ends the pass, one `vkCmdEndRendering`, the copies of its visibility
+    /// `endEncoding`: ends the pass, one `vkCmdEndRendering`, the writes of its visibility
     /// results, and the pass's second barrier, owed where no attachment moves home. A pass that
     /// drew nothing begins its rendering here where its load clears an attachment, it resolves, or
     /// a visibility result mode's query is open, and else records none

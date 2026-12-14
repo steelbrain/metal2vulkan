@@ -2242,21 +2242,6 @@ pub enum DrawKind {
     /// draw from base instance 0 runs; an indirect draw through such a state, whose base instance
     /// the GPU reads, is refused alike.
     DividedBaseInstance,
-    /// A command that ends the pass's rendering to record between, while a `Boolean` or
-    /// `Counting` visibility result's query counts the draws (from the first draw after its
-    /// `setVisibilityResultMode:offset:` to the next mode set): a memory barrier after draws that
-    /// wrote memory, a draw that moves an attachment to the feedback layout, pays a barrier owed
-    /// before an attachment read or copies what it reads into an attachment's shadow, and a draw
-    /// that binds or declares a texture over a buffer in an image of its own, that draws while
-    /// such a texture the segment used has its image ahead of its buffer, or that reaches a Managed
-    /// buffer with textures over its device copy, whether or not it owes a copy. Vulkan's query
-    /// begins and ends inside one render pass instance, and a query's count carried across one
-    /// into the next is not built: its answer adds the counts of the queries on either side of
-    /// the end into the word, the same add a sum of `Accumulate`'s results takes, which is not
-    /// built either ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)).
-    /// Counted in
-    /// [`Metrics::visibility_interrupts_refused`](crate::Metrics::visibility_interrupts_refused).
-    VisibilityResultInterrupt,
     /// On a device without `VK_EXT_shader_stencil_export`, a draw through a pipeline state whose
     /// fragment function writes `[[stencil]]`, which the runtime draws once and then once per
     /// stencil bit the depth-stencil state can replace (`Metrics::stencil_bit_draws`), where

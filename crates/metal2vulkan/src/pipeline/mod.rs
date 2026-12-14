@@ -141,7 +141,7 @@ pub use lower_inputs::{
 };
 pub use own::{
     own_draw, own_kernel, own_ycbcr_draw, ExecutionCounts, OwnDrawModules, OwnKernel, SampleAspect,
-    SampleBytes, SampleWrite, YCbCrDraw,
+    SampleBytes, SampleWrite, VisibilityResults, YCbCrDraw,
 };
 pub use table::FunctionHandle;
 // The vocabulary the pipeline surface reaches: render-pipeline keys, runtime facts and their

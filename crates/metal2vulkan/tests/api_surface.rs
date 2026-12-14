@@ -336,6 +336,7 @@ surface! {
         enum SampleAspect E;
         struct SampleBytes E;
         enum SampleWrite E;
+        struct VisibilityResults E;
         enum YCbCrDraw E;
         struct ComputePipeline N;
         struct ComputePipelineMetalInfo N;

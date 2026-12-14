@@ -179,6 +179,42 @@ pub(crate) struct Placed {
     pub(crate) offset: u64,
 }
 
+impl Chunk {
+    /// Where the bytes `offset` bytes into the chunk lie.
+    fn placed(&self, offset: u64) -> Placed {
+        Placed {
+            address: self.address + offset,
+            buffer: self.buffer,
+            offset: self.offset + offset,
+        }
+    }
+}
+
+/// Bytes of the ring a command buffer took and writes later ([`Writes::reserve`]): where they
+/// lie, and their host address and length.
+pub(crate) struct Reserved {
+    pub(crate) placed: Placed,
+    host: Mapping,
+    len: u64,
+}
+
+impl Reserved {
+    /// Copies `bytes` into the reserved bytes from byte `at` of them.
+    ///
+    /// # Safety
+    ///
+    /// `at..at + bytes.len()` lies in the reserved bytes, and the command buffer that reserved
+    /// them is still recording: no work it submitted reads them.
+    pub(crate) unsafe fn write(&self, at: u64, bytes: &[u8]) {
+        debug_assert!(at + bytes.len() as u64 <= self.len);
+        // SAFETY: `at..at + bytes.len()` lies in the reserved bytes, which the command buffer alone
+        // writes until it retires, and which no pending work reads, by the caller.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.host.at(at).as_ptr(), bytes.len())
+        };
+    }
+}
+
 impl Ring {
     /// The ring of a new device whose writes lie at multiples of `align` (at least [`ALIGN`]),
     /// whose first block the block-maker thread makes as its first work (`crate::memory::run`).
@@ -698,19 +734,7 @@ impl Writes {
         if len + tail > CHUNK {
             return self.write_own(core, bytes, align);
         }
-        let start = self.used.next_multiple_of(align);
-        let (chunk, offset) = match self.chunks.last() {
-            Some(chunk) if start + len + tail <= CHUNK => {
-                self.used = start + len + tail;
-                (*chunk, start)
-            }
-            _ => {
-                let chunk = core.ring.take(core)?;
-                self.chunks.push(chunk);
-                self.used = len + tail;
-                (chunk, 0)
-            }
-        };
+        let (chunk, offset) = self.take(core, len + tail, align)?;
         // SAFETY: `offset..offset + len + tail` lies in the chunk, which this command buffer
         // alone writes until it retires, and which no pending work reads: its last command
         // buffer retired.
@@ -722,10 +746,20 @@ impl Writes {
             );
             std::ptr::write_bytes(chunk.host.at(offset + len).as_ptr(), 0, tail as usize);
         };
-        Ok(Placed {
-            address: chunk.address + offset,
-            buffer: chunk.buffer,
-            offset: chunk.offset + offset,
+        Ok(chunk.placed(offset))
+    }
+
+    /// Takes `len` bytes of the ring, at most a chunk, at a device address that is a multiple of
+    /// the ring's alignment, which the command buffer writes later ([`Reserved::write`]), before
+    /// it is submitted: so a command whose bytes are known only at a call that cannot fail (an
+    /// encoder's end) takes their memory at one that can.
+    pub(crate) fn reserve(&mut self, core: &Core, len: u64) -> Result<Reserved, Error> {
+        let (chunk, offset) = self.take(core, len, core.ring.align)?;
+        Ok(Reserved {
+            placed: chunk.placed(offset),
+            // SAFETY: `offset..offset + len` lies in the chunk.
+            host: Mapping::new(unsafe { chunk.host.at(offset) }),
+            len,
         })
     }
 
@@ -766,6 +800,26 @@ impl Writes {
             buffer: made.buffer,
             offset: skew,
         })
+    }
+
+    /// `len` bytes, at most a chunk, of the last chunk taken from a multiple of `align` (a power
+    /// of two, at most the ring's chunk alignment), or of a chunk taken now where it has no room:
+    /// the chunk and their offset in it.
+    fn take(&mut self, core: &Core, len: u64, align: u64) -> Result<(Chunk, u64), Error> {
+        debug_assert!(len <= CHUNK);
+        let start = self.used.next_multiple_of(align);
+        match self.chunks.last() {
+            Some(chunk) if start + len <= CHUNK => {
+                self.used = start + len;
+                Ok((*chunk, start))
+            }
+            _ => {
+                let chunk = core.ring.take(core)?;
+                self.chunks.push(chunk);
+                self.used = len;
+                Ok((chunk, 0))
+            }
+        }
     }
 
     /// Gives the chunks back, and the blocks of its own to the block-maker thread to free, once

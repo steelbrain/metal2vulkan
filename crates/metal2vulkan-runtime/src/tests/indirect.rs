@@ -51,8 +51,8 @@
 //!   - at the widest layout the device can take, the part of an execution of the most commands it
 //!     takes has queried preprocess bytes at or under 2 MiB.
 //!   - an execution over a range a buffer holds runs as a `Boolean` visibility mode's first draw,
-//!     its samples counted, and after a draw of a mode it is
-//!     `DrawKind::VisibilityResultInterrupt`, counted.
+//!     its samples counted, and after a draw of a mode, whose query its count kernel splits
+//!     (counted), its samples count in the mode's word with the draws' around it.
 //!   - a dispatch after executions over ranges a buffer holds (all four commands, none, and the
 //!     first record again), in the same command buffer, reads its texture through set 1, texel
 //!     for texel: the count kernel, the command buffer's first compute pipeline, leaves set 1
@@ -281,13 +281,12 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
-        CullMode, Device, DeviceOptions, DispatchType, DrawKind, Error, FunctionDescriptor, Gap,
-        HostBytes, IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer,
-        IndirectCommandBufferDescriptor, IndirectCommandType, IndirectCommandsKind, Library,
-        MemoryClass, PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, Region,
-        RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
-        ResourceUsage, StageSource, TextureDescriptor, TextureType, TextureUsage,
-        VisibilityResultMode,
+        CullMode, Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, HostBytes,
+        IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
+        IndirectCommandType, IndirectCommandsKind, Library, MemoryClass, PatchIndexBuffers,
+        PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
+        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, StageSource,
+        TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
     };
     use ash::vk;
     use metal2vulkan::metal::{
@@ -1585,10 +1584,10 @@ mod on_device {
 
     /// An execution over a range a buffer holds, as a `Boolean` mode's first draw, runs and its
     /// samples count: its count kernel ends the rendering before the mode's query begins. After a
-    /// draw of a mode, whose query then counts, it is `DrawKind::VisibilityResultInterrupt`,
-    /// counted, and the encoder draws on.
+    /// draw of a mode, whose query then counts, its count kernel splits that query (counted), and
+    /// its samples count in the mode's word with the draws' before and after it.
     #[test]
-    fn every_device_runs_a_held_range_first_in_a_visibility_mode_and_refuses_it_after_a_draw() {
+    fn every_device_counts_a_held_range_in_a_visibility_mode_before_and_after_a_draw() {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
@@ -1610,7 +1609,7 @@ mod on_device {
             let range = buffers.of(&device, &words(&[0, N]));
             let visibility = buffers.of(&device, &[0xaa; 16]);
             let counters = device.counters();
-            let before = counters.metrics().visibility_interrupts_refused;
+            let before = counters.metrics().visibility_queries_split;
             let color = target(
                 &device,
                 PixelFormat::RGBA32Uint,
@@ -1631,21 +1630,15 @@ mod on_device {
             );
             ok(name, e.set_visibility_result_mode(boolean, 8));
             direct(name, &mut e, at, 0, 0);
-            let refused = e.execute_commands_in_buffer_with_range(&commands, &range, 0);
-            assert!(
-                matches!(
-                    refused,
-                    Err(Error::Unsupported(Gap::Draw {
-                        kind: DrawKind::VisibilityResultInterrupt
-                    }))
-                ),
-                "{name}: an execution while the query counts: {refused:?}"
+            ok(
+                name,
+                e.execute_commands_in_buffer_with_range(&commands, &range, 0),
             );
             direct(name, &mut e, at, 1, 4);
             e.end_encoding();
             run(name, &command_buffer);
-            let refusals = counters.metrics().visibility_interrupts_refused - before;
-            assert_eq!(refusals, 1, "{name}: the refusal counted");
+            let splits = counters.metrics().visibility_queries_split - before;
+            assert_eq!(splits, 1, "{name}: the query split");
             let contents = visibility.contents().expect("a Shared buffer");
             // SAFETY: the buffer holds 16 bytes, which the finished command buffer wrote and whose
             // writes reach the host.
@@ -1653,11 +1646,12 @@ mod on_device {
             let counts: Vec<u64> = (bytes.as_chunks::<8>().0.iter())
                 .map(|word| u64::from_le_bytes(*word))
                 .collect();
-            // Each command draws a band of 16 pixels: the execution's four, the two direct draws'.
-            assert_eq!(counts, [64, 32], "{name}: each mode's samples");
+            // Each command draws a band of 16 pixels: the executions' four each, the two direct
+            // draws'.
+            assert_eq!(counts, [64, 96], "{name}: each mode's samples");
             println!(
                 "{name}: an execution over a held range as a Boolean mode's first draw counted 64 \
-                 samples; after a draw of the next mode it was refused and counted"
+                 samples; after a draw of the next mode it split the query, and the mode counted 96"
             );
         });
     }

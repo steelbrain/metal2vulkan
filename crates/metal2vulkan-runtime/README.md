@@ -6784,12 +6784,7 @@ cache is answered compile-required on both.
   `set_triangle_fill_mode`), and no viewport or scissor rectangle, or more than 16 (`Viewports`,
   `set_viewports`, `set_scissor_rects`), each refused where it is set, the encoder's state
   unchanged; the replay streams set Metal's defaults alone, which those setters take as nothing;
-  while a `Boolean` or `Counting` mode's query counts the draws, an execution of an indirect command
-  buffer over a range a buffer holds (`VisibilityResultInterrupt`,
-  `execute_commands_in_buffer_with_range`; counted in `Metrics::visibility_interrupts_refused`),
-  refused where it is called: its count kernel ends the rendering, and its answer needs a count
-  carried across two queries with the parts added into the word, the add `Accumulate`'s sum would
-  take too, which is not built; a draw of lines or a line strip while the encoder's line width
+  a draw of lines or a line strip while the encoder's line width
   (`set_line_width`, which keeps every width) is not 1 (`LineWidth`): Metal draws such a line as a
   parallelogram that width wide, and Vulkan's wider lines are a device feature (`wideLines`) the
   floor does not require; a viewport Vulkan's is not that covers a pixel of Metal's render area
@@ -6955,22 +6950,36 @@ cache is answered compile-required on both.
   attachments in the 26 streams.
 - Visibility results (`set_visibility_result_mode`, Metal's `setVisibilityResultMode:offset:`):
   each `Boolean` or `Counting` mode set counts the samples its later draws pass, up to the next
-  mode set or the encoder's end, in one precise occlusion query (`occlusionQueryPrecise`, the
-  floor's), begun in the pass's rendering before the mode's first draw and ended there as the
-  mode ends; a mode with no draw counts none. After the rendering ends, the pass copies each
-  count, 64 bits, into the visibility result buffer (`visibility_result_buffer`, Metal's
+  mode set or the encoder's end, in precise occlusion queries (`occlusionQueryPrecise`, the
+  floor's), each begun in the pass's rendering before a draw and ended in that rendering, as
+  Vulkan's query must be; a mode with no draw counts none. Its first query begins before its
+  first draw. A command that ends the rendering while a query counts ends that query first, and
+  the mode's next draw begins another in the rendering begun again, counted in
+  `Metrics::visibility_queries_split`: a memory barrier after a draw that wrote memory; an
+  execution of an indirect command buffer over a range a buffer holds, whose count kernel runs
+  outside the rendering; a draw that moves an attachment to the feedback layout, pays the barrier
+  owed before an attachment read, or copies into an attachment's shadow what it reads; and a draw
+  that looks at textures over a buffer in images of their own, or reaches a Managed buffer with
+  textures over its device copy. The mode's count is the sum of its queries' counts, as Metal's
+  one count is. After the rendering ends, the pass copies the count of each mode of one query in
+  a `Reset` pass, 64 bits, into the visibility result buffer (`visibility_result_buffer`, Metal's
   `visibilityResultBuffer`) at its offset, one `vkCmdCopyQueryPoolResults` for each run of
-  offsets 8 bytes apart, before the pass's second barrier, which orders the copies before every
-  later command; the host sees them once the command buffer completes, as a blit's write. Every
+  offsets 8 bytes apart. Every other mode, one of several queries and each mode of a pass whose
+  `visibility_result_type` is `Accumulate`, is summed: its queries' counts are copied into pages
+  of the parameter ring (64 KiB each, taken as the queries are, each counted in `ring_writes`),
+  and the runtime's own kernel (`OwnKernel::VisibilityResults`), one dispatch a page, adds them
+  and puts the sum into the mode's word, each mode counted in
+  `Metrics::visibility_results_summed`. In a `Reset` pass the sum takes the word's place; in an
+  `Accumulate` pass a `Counting` sum is added into the word's low 32 bits, wrapping there, its
+  high 32 bits kept, and a `Boolean` one is ORed into the word, as Metal on an Apple M3 Max
+  (macOS 27.0.1) does, where Metal on a Radeon Pro 5300M and a UHD Graphics 630 writes each count
+  in place of its word, as a `Reset` pass does (docs/API.md, accepted differences). The copies
+  and the dispatches come before the pass's second barrier, which orders them before every later
+  command; the host sees the words once the command buffer completes, as a blit's write. Every
   other byte of the buffer keeps its value, as Metal's pass keeps it; a pass whose encoder
   enables no mode leaves the buffer as it was under either `visibility_result_type` (an Apple M3
   Max, macOS 27.0.1; the conformance cases `visibility-disabled-reset` and
-  `visibility-disabled-accumulate`). A pass whose `visibility_result_type` is `Accumulate` writes
-  each mode's count as a `Reset` pass does, in place of its word, on every device, as Metal on a
-  Radeon Pro 5300M and a UHD Graphics 630 does, the Intel Macs' answer, which today's x86 guests
-  expect; Metal on an Apple M3 Max adds a `Counting` count into the word's low 32 bits and ORs a
-  `Boolean` one, an Apple GPU's answer, which needs an add of a query's count into a word that is
-  not built (docs/API.md, accepted differences). `Disabled` takes any offset, with
+  `visibility-disabled-accumulate`). `Disabled` takes any offset, with
   or without a buffer. A
   `Boolean` mode writes the count too, which is nonzero exactly where a sample passed (Metal
   documents a nonzero word; an Apple M3 Max writes 1), and the count is the device's own
@@ -6986,23 +6995,6 @@ cache is answered compile-required on both.
   and reads 0 once the device drops. A command buffer gives its pools back before its
   `wait_until_completed` returns, so passes that set a mode, each waited for before the next,
   hold one pool between them however many run.
-- While a `Boolean` or `Counting` mode's query counts the draws (from the mode's first draw to the
-  next mode set or the encoder's end), a command that would end the pass's rendering is refused,
-  `Gap::Draw` of `VisibilityResultInterrupt`, the encoder as it was, and counted in
-  `Metrics::visibility_interrupts_refused`: a memory barrier after a draw that wrote memory; an
-  execution of an indirect command buffer over a range a buffer holds, whose count kernel runs
-  outside the rendering; a
-  draw that moves an attachment to the feedback layout, pays the barrier owed before an
-  attachment read, or copies into an attachment's shadow what it reads; and, whether or not a
-  copy is owed, a draw that looks at textures over a buffer in images of their own (one bound or
-  declared, or, while such a texture lives, a draw through addresses outside its resources, an
-  execution of an indirect command buffer, or a draw while such a texture's image is ahead of its
-  buffer) or that reaches a Managed buffer with textures over its device copy. Vulkan's query
-  begins and ends inside one rendering, and carrying a count across the rendering's end into a
-  second query, with the parts added into the word, is not built: it is the add a sum of
-  `Accumulate`'s results takes, and stays refused until that add is built. A mode's first draw may still end the
-  rendering, before the query begins, and so may every command after a mode set before its first
-  draw.
 - `use_resource` is `useResource:usage:stages:`, its plural and their deprecated forms without
   stages: the command buffer keeps the buffer or the texture until it retires, and nothing is
   recorded. The stages are not read: every resource is resident to every function, and the pass's
@@ -7360,10 +7352,9 @@ pass's end orders its writes before every later command.
   no execution, took 1,088.5 and 1,122.3 us against 1,070.1 and 1,070.1, so a command buffer
   boundary ahead of each of the frame's 6 render encoders' renderings added 18.4 to 52.2 us a frame
   (the two builds alternated, each pair at one clock state, medians of 9 turns). No form adds a
-  command buffer boundary per render encoder. While a visibility result's query counts the draws
-  (after a draw under a `Boolean` or `Counting` mode) the rendering cannot end, so such an execution
-  is refused, `Gap::Draw` of `DrawKind::VisibilityResultInterrupt`, counted in
-  `Metrics::visibility_interrupts_refused`; one before the mode's first draw runs.
+  command buffer boundary per render encoder. Such an execution while a visibility result's query
+  counts the draws (after a draw under a `Boolean` or `Counting` mode) ends that query before its
+  count kernel, and the mode counts its draws in the next (`Metrics::visibility_queries_split`).
 - A kernel that encodes a command naming a nil buffer (a vertex or fragment buffer, an indexed
   draw's indices, a patch draw's factors or control-point indices) writes the nil buffer's address
   in its place, so the execution reads its 64 KiB of zeros rather than address 0. A read 64 KiB or

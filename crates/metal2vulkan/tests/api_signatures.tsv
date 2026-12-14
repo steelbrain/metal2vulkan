@@ -177,6 +177,15 @@ assoc-const	metal2vulkan::pipeline::SampleBytes::SAMPLES_AT	pub const SAMPLES_AT
 assoc-const	metal2vulkan::pipeline::SampleBytes::TEXTURE_AT	pub const TEXTURE_AT: u32
 assoc-const	metal2vulkan::pipeline::SampleBytes::WIDTH_AT	pub const WIDTH_AT: u32
 assoc-const	metal2vulkan::pipeline::SampleBytes::WORKGROUP	pub const WORKGROUP: u32
+assoc-const	metal2vulkan::pipeline::VisibilityResults::ADD	pub const ADD: u32
+assoc-const	metal2vulkan::pipeline::VisibilityResults::ADD_LOW	pub const ADD_LOW: u32
+assoc-const	metal2vulkan::pipeline::VisibilityResults::COUNTS_AT	pub const COUNTS_AT: u32
+assoc-const	metal2vulkan::pipeline::VisibilityResults::COUNT_AT	pub const COUNT_AT: u32
+assoc-const	metal2vulkan::pipeline::VisibilityResults::HOW_AT	pub const HOW_AT: u32
+assoc-const	metal2vulkan::pipeline::VisibilityResults::OR	pub const OR: u32
+assoc-const	metal2vulkan::pipeline::VisibilityResults::RECORD	pub const RECORD: u32
+assoc-const	metal2vulkan::pipeline::VisibilityResults::WORD_AT	pub const WORD_AT: u32
+assoc-const	metal2vulkan::pipeline::VisibilityResults::WRITE	pub const WRITE: u32
 assoc-const	metal2vulkan::vk::ComponentMapping::IDENTITY	pub const IDENTITY: ComponentMapping
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::MAX_KIND	127
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::MUST_PROGRESS	70
@@ -350,6 +359,15 @@ assoc-const-value	metal2vulkan::pipeline::SampleBytes::SAMPLES_AT	24
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::TEXTURE_AT	28
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::WIDTH_AT	20
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::WORKGROUP	64
+assoc-const-value	metal2vulkan::pipeline::VisibilityResults::ADD	2
+assoc-const-value	metal2vulkan::pipeline::VisibilityResults::ADD_LOW	1
+assoc-const-value	metal2vulkan::pipeline::VisibilityResults::COUNTS_AT	8
+assoc-const-value	metal2vulkan::pipeline::VisibilityResults::COUNT_AT	16
+assoc-const-value	metal2vulkan::pipeline::VisibilityResults::HOW_AT	20
+assoc-const-value	metal2vulkan::pipeline::VisibilityResults::OR	3
+assoc-const-value	metal2vulkan::pipeline::VisibilityResults::RECORD	24
+assoc-const-value	metal2vulkan::pipeline::VisibilityResults::WORD_AT	0
+assoc-const-value	metal2vulkan::pipeline::VisibilityResults::WRITE	0
 assoc-const-value	metal2vulkan::vk::ComponentMapping::IDENTITY	ComponentMapping
 const	metal2vulkan-air::bitstream::BLOCKINFO_BLOCK_ID	pub const BLOCKINFO_BLOCK_ID: u32
 const	metal2vulkan-air::bitstream::TOP_LEVEL_ABBREV_WIDTH	pub const TOP_LEVEL_ABBREV_WIDTH: u32
@@ -1842,7 +1860,8 @@ field	metal2vulkan-runtime::Metrics.unslotted_attachment_reads	pub unslotted_att
 field	metal2vulkan-runtime::Metrics.untimed_command_buffers	pub untimed_command_buffers: u64
 field	metal2vulkan-runtime::Metrics.upload_barriers	pub upload_barriers: u64
 field	metal2vulkan-runtime::Metrics.upload_waits	pub upload_waits: u64
-field	metal2vulkan-runtime::Metrics.visibility_interrupts_refused	pub visibility_interrupts_refused: u64
+field	metal2vulkan-runtime::Metrics.visibility_queries_split	pub visibility_queries_split: u64
+field	metal2vulkan-runtime::Metrics.visibility_results_summed	pub visibility_results_summed: u64
 field	metal2vulkan-runtime::Metrics.waits_behind_counter	pub waits_behind_counter: u64
 field	metal2vulkan-runtime::Metrics.word_contents	pub word_contents: u64
 field	metal2vulkan-runtime::Metrics.word_pipeline_nanos	pub word_pipeline_nanos: u64
@@ -7397,6 +7416,7 @@ struct	metal2vulkan::pipeline::VertexBufferLayoutDescriptor	#[cfg_attr(feature =
 struct	metal2vulkan::pipeline::VertexDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct VertexDescriptor
 struct	metal2vulkan::pipeline::VertexFetchProjection	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct VertexFetchProjection
 struct	metal2vulkan::pipeline::VertexInputState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct VertexInputState
+struct	metal2vulkan::pipeline::VisibilityResults	#[derive(Clone, Copy, Debug)] pub struct VisibilityResults
 struct	metal2vulkan::reflection::ArrayType	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ArrayType
 struct	metal2vulkan::reflection::Attribute	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct Attribute
 struct	metal2vulkan::reflection::Binding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct Binding
@@ -8733,7 +8753,6 @@ variant	metal2vulkan-runtime::DrawKind::StencilOutput	StencilOutput
 variant	metal2vulkan-runtime::DrawKind::VertexStride	VertexStride
 variant	metal2vulkan-runtime::DrawKind::Viewport	Viewport
 variant	metal2vulkan-runtime::DrawKind::Viewports	Viewports
-variant	metal2vulkan-runtime::DrawKind::VisibilityResultInterrupt	VisibilityResultInterrupt
 variant	metal2vulkan-runtime::Error::BelowFloor	BelowFloor(BelowFloor)
 variant	metal2vulkan-runtime::Error::Fd	Fd(io::Error)
 variant	metal2vulkan-runtime::Error::Limit	Limit(Limit)
@@ -10346,6 +10365,7 @@ variant	metal2vulkan::pipeline::NumberedSampler::Read	Read
 variant	metal2vulkan::pipeline::NumberedSampler::Write	Write
 variant	metal2vulkan::pipeline::OwnKernel::ExecutionCounts	ExecutionCounts
 variant	metal2vulkan::pipeline::OwnKernel::SamplesToBytes	SamplesToBytes { aspect: SampleAspect, arrayed: bool }
+variant	metal2vulkan::pipeline::OwnKernel::VisibilityResults	VisibilityResults
 variant	metal2vulkan::pipeline::PatchDomain::Quad	Quad
 variant	metal2vulkan::pipeline::PatchDomain::Triangle	Triangle
 variant	metal2vulkan::pipeline::PrecisionNote::ArgumentPixelSamplerScaling	ArgumentPixelSamplerScaling
