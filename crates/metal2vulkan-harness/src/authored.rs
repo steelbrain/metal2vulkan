@@ -315,7 +315,8 @@ pub enum OwnRow {
     /// Idle memory freed once the device is quiet: four Shared blocks of
     /// [`MemoryClass::block_len`] bytes, each in an allocation of its own, given back at once
     /// after the row's last take, with no commit and no take after it. The runtime frees
-    /// everything idle, each class's reserve included, once the device has had nothing in flight
+    /// everything idle but the reserve of a class that holds a block, which a small Shared block
+    /// held to the end keeps for the Shared class, once the device has had nothing in flight
     /// and no event for a second; the row reads its idle bytes every millisecond, and the first
     /// free is to begin within 25 ms past that second after the last take, and none before it,
     /// and every free is to be the quiet second's. Its counts ([`OwnReport::metrics`]) are the
@@ -352,7 +353,8 @@ pub enum OwnRow {
     /// a block, and 65 `Private` blocks, 64 KiB to 4 MiB and one a byte longer than a unit, all
     /// released at once with no call after; then the device's Private allocations, idle and
     /// reserve bytes and texture blocks held, read every millisecond, are to come to none, as
-    /// the quiet second frees everything idle, the class's reserve included, within a minute, or
+    /// the quiet second frees everything idle of a class that holds no block, its reserve
+    /// included, within a minute, or
     /// the row fails: the minute guards against a device that never comes back and is no bound
     /// on how soon. Its time, `took`, is from the last release to the read that found them back, in
     /// microseconds; its count, `most_bytes`, the Private allocations' bytes before the release,
@@ -406,7 +408,7 @@ pub enum OwnRow {
     /// view, and a shadow on a device without the attachment feedback loop) and one over a Shared
     /// buffer (a shadow where the device's linear image takes it in place, an image of no feedback
     /// usage). Its gauges ([`OwnReport::gauges`]) are read settled and quiet, the device's idle
-    /// memory freed, after the 100th and the 200th iterations; settled with no quiet wait at two
+    /// memory freed but what the quiet keeps while it holds a block (a class's reserve), after the 100th and the 200th iterations; settled with no quiet wait at two
     /// busy reads, the first after the first iteration past 1,280 of the device's events since the
     /// quiet read after the 200th (its 1,024 idle events and a margin of 256), the second as many
     /// iterations past it or after the 1,200th, the later, the pool's allocations in use and the

@@ -2744,12 +2744,16 @@ impl State {
     /// they reach last, and a class whose takes come and go within a unit's bytes keeps its reserve
     /// with no allocation made or freed. A long allocation, which a take longer than the unit made
     /// for itself, is never the reserve: the rule frees it once it is due, so it is not held for
-    /// the device's life. Where `quiet`, the device is quiet ([`QUIET_NANOS`]): there is no
-    /// reserve, and the rule weighs every idle allocation.
+    /// the device's life. Where `quiet`, the device is quiet ([`QUIET_NANOS`]): a class that holds
+    /// a block keeps its reserve, so the take that ends the quiet lands in memory made ahead, and
+    /// a class that holds none has no reserve, and the rule weighs every idle allocation of it.
     fn aging(&self, class: MemoryClass, quiet: bool) -> (Vec<(Stamp, vk::DeviceMemory)>, u64) {
-        let idle = (self.allocations[class.index()].iter())
+        let index = class.index();
+        let idle = (self.allocations[index].iter())
             .filter(|allocation| allocation.live == 0 && !allocation.retiring);
-        let reserve = (idle.clone().rfind(|allocation| allocation.unit())).filter(|_| !quiet);
+        let in_use = self.shares[index].in_use > 0;
+        let reserve =
+            (idle.clone().rfind(|allocation| allocation.unit())).filter(|_| !quiet || in_use);
         let mut weighed: Vec<(Stamp, vk::DeviceMemory)> = idle
             .filter(|allocation| reserve.is_none_or(|reserve| reserve.memory != allocation.memory))
             .map(|allocation| (allocation.idle_since, allocation.memory))

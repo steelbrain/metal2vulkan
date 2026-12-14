@@ -2,16 +2,16 @@
 //! on every device of the cfg's kind, on the idle clock the tests hold and move on
 //! (`Pool::hold_idle_clock`): a long allocation taken again at a slow device's pace, with nothing
 //! in flight and with work in flight, is made once and never freed; distinct long lengths in
-//! rotation keep their allocations; more than the idle events within the idle age free nothing;
-//! the event that completes the idle events frees what was passed over, and wakes the
-//! block-maker thread to do it; and a device quiet for the quiet time gives back everything idle,
-//! each class's reserve and the staging region included, then makes the reserves again at its
-//! next event; and the quiet time runs from the device's last event, however late the
+//! rotation keep their allocations; more than the idle events within the idle age free nothing; the
+//! event that completes the idle events frees what was passed over, and wakes the block-maker
+//! thread to do it; and a device that holds no block, quiet for the quiet time, gives back
+//! everything idle, each class's reserve and the staging region included, then makes the reserves
+//! again at its next event; and the quiet time runs from the device's last event, however late the
 //! block-maker thread first looks at it, a read through the staging region, which wakes no one,
-//! among them. A class that holds a block keeps its reserve through a quiet second, one unit and
-//! no more, so the take that ends the quiet makes nothing on its thread, and gives it back once
-//! it holds none; and the first staging region stays through a quiet second while the device
-//! holds a block of the pool, so the copy that ends the quiet makes no region.
+//! among them. A class that holds a block keeps its reserve through a quiet second, one unit and no
+//! more, so the take that ends the quiet makes nothing on its thread, and gives it back once it
+//! holds none; and the first staging region stays through a quiet second while the device holds a
+//! block of the pool, so the copy that ends the quiet makes no region.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -310,16 +310,16 @@ mod on_device {
             .unwrap_or_else(|error| panic!("{name}: a texture: {error}"))
     }
 
-    /// A device quiet for the quiet time gives back everything idle: a Private texture placed in a
-    /// texture block, a copy into a Shared texture through the staging region, and a take of each
-    /// class, all released with their work retired, leave the pool's allocations, the texture
-    /// block's among them, and the staging region idle. With the idle clock moved a millisecond
-    /// short of the quiet time from the last command buffer's end, they stay; at the quiet time
-    /// the block-maker thread frees them all, each class's reserve included, each counted quiet:
-    /// the allocation, texture block and staging gauges read 0, and the device holds only the
-    /// zero source and the parameter ring's first block. More quiet time makes nothing. The next
-    /// event, a command buffer committed, has the block-maker thread make each class's reserve
-    /// again before any take, on its own thread.
+    /// A device that holds no block, quiet for the quiet time, gives back everything idle: a
+    /// Private texture placed in a texture block, a copy into a Shared texture through the staging
+    /// region, and a take of each class, all released with their work retired, leave the pool's
+    /// allocations, the texture block's among them, and the staging region idle. With the idle
+    /// clock moved a millisecond short of the quiet time from the last command buffer's end, they
+    /// stay; at the quiet time the block-maker thread frees them all, each class's reserve
+    /// included, each counted quiet: the allocation, texture block and staging gauges read 0, and
+    /// the device holds only the zero source and the parameter ring's first block. More quiet time
+    /// makes nothing. The next event, a command buffer committed, has the block-maker thread make
+    /// each class's reserve again before any take, on its own thread.
     #[test]
     fn every_device_quiet_for_a_second_gives_back_everything_idle() {
         each_device(Label::IdleQuiet, |name, _, device| {

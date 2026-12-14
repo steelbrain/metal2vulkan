@@ -169,7 +169,8 @@
 //! `M2V-FAILED harness-<runtime>/<row>`, which fails the matrix's leg. `idle_frees` and
 //! `idle_frees_under_commits` hold the idle rule's bounds as their check, absolute: with no
 //! commits, the first free is to begin within 25 ms past the quiet second after the last take,
-//! none before it, every free the quiet second's; with a commit every 2 ms, each free is to begin
+//! none before it, every free the quiet second's, and the Shared reserve, which a small block held
+//! keeps, is to stay; with a commit every 2 ms, each free is to begin
 //! from the 1,023rd to the 1,036th commit after its allocation was read idle, every free passed
 //! over. They record no time; their counts are their frees (`frees`), those passed over
 //! (`passed_over_frees`) and those of the quiet second (`quiet_frees`), which the matrix holds
@@ -211,7 +212,8 @@
 //! command buffer completes, each waiter after its signaller.
 //! `churn_all_day` and `churn_rest` make and release every object kind of their group together
 //! in each iteration, 1,200 or more, and record no time: they print the device's gauges, read
-//! once it settled and went quiet, its idle memory freed and no free in flight, after the 100th
+//! once it settled and went quiet, its idle memory freed but what the quiet keeps while it holds a
+//! block (a class's reserve) and no free in flight, after the 100th
 //! and the 200th iterations, with what it holds then by state; once it settled with no quiet wait at two busy
 //! reads, the first after the first iteration past 1,280 of the device's events since the quiet
 //! read after the 200th (its 1,024 idle events and a margin of 256), the second as many
