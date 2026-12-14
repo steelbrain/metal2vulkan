@@ -163,8 +163,10 @@ order, and a lower one never overrides a higher one.
    `access::read_write`, runs a variant of its state that declares that slot as the alias and
    converts there, lowered at its first such draw or dispatch; that variant's compile, the
    conversion's cost, an `RGB9E5Float` write 45% slower than a store of the same words on an RTX
-   2080, and the mutable image's, unmeasured past one card where it showed none, are recorded as a
-   known gap)), word attachments (ruled 12-06; a device whose format
+   2080, and the mutable image's (on an RTX 3090 (4096x4096 RG16Unorm, 200 runs, one sequential
+   pass) a mutable-format image read within +0.05% (sampled) and +0.8% (texel loads) of a plain one
+   at the median, inside the runs' spread; not measured on other cards), are recorded as a known
+   gap)), word attachments (ruled 12-06; a device whose format
    query samples a format with a word layout, `RGB9E5Float`, a packed 16-bit format or a one- or
    two-channel 8-bit sRGB format, but offers no colour attachment of it, and renders the word's
    unsigned integer format, renders a single-sample render target of it through a view of its word:
