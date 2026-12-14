@@ -621,7 +621,10 @@ pub fn int_to_float(
         };
         return narrow::round(fb, to, r);
     }
-    let op = if signed {
+    // A narrow unsigned value is zero-extended, so the container's sign bit is clear. Its
+    // signed conversion gives the same result and avoids a driver folding a comparison of
+    // a narrow unsigned load converted to float with a fractional threshold to true.
+    let op = if signed || from.bits() < from.container() {
         ConvOp::ConvertSToF
     } else {
         ConvOp::ConvertUToF
