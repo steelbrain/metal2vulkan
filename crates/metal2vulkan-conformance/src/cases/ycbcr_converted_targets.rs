@@ -14,6 +14,9 @@
 //! | `ycbcr-converted-targets-420v-709-clear` | a 64 x 16 texture cleared to `(0.3, 0.6, 0.9, 1.0)`, which no `half` holds, with no draw |
 //! | `ycbcr-converted-targets-420f-601-blend` | a 64 x 32 texture cleared and drawn with random colours, then one triangle of a solid colour blended source-over across half of it, its edge through 2 x 2 groups |
 //! | `ycbcr-converted-targets-420v-709-read-back` | a 64 x 32 texture cleared and drawn with random colours, then read by a second pass of the same command buffer into an `RGBA32Float` target, read back whole |
+//! | `ycbcr-converted-targets-x420-709`, `ycbcr-converted-targets-xf20-601` | the sweep over `x420` under BT.709 and `xf20` under BT.601 |
+//! | `ycbcr-converted-targets-<surface>-<matrix>-pin` | a 64 x 32 texture cleared, then every 2 x 2 group drawn whole with a colour at which the open tables of one conversion row store different codes ([`pin_colours`]): `420f` under BT.601 and BT.2020 (luma), `420v` under BT.2020 (Cr) and BT.709 (Cb) |
+//! | `ycbcr-converted-targets-<surface>-601-partial` | a 128 x 128 texture over random codes loaded, then drawn with random colours through the 4 x 4 scissor at `(40, 40)` alone, so the planes say which texels outside the draw the store rewrites: over `x420`, whose rewritten words lose their low bits, and `420v` |
 //!
 //! Each draw but the blend's is `rt6_samples`' full-screen fill, which writes each texel's own
 //! value from a buffer: a `half4` ([`FILL_HALF`]), or a `float4` in the float cases
@@ -40,6 +43,14 @@
 //! **The float cases' colours.** Texel `i` of the first 4096, row by row, is gray `0.25 + i /
 //! 16384`; texel `4096 + i` green alone of the same value: values a `float` holds and a `half`
 //! does not, so the codes stored say whether the conversion took the `float` or a `half` of it.
+//!
+//! **The pin cases' colours.** A conversion row is one output's code, `((offset << shift) + N_r
+//! n_r + N_g n_g + N_b n_b + (1 << (shift - 1))) >> shift` clamped to the codes, of each channel's
+//! `n`, its value times 2048. An open row ([`Open`]) lists every table `(N_r, N_g, N_b)` at its
+//! shift that stores the code Metal stored at every site of the cases above: the sites leave it
+//! open among them. A pin case's groups each take the first random colour of multiples of `1 /
+//! 2048` in `[0, 1]` at which two of its row's tables store different codes, whole, so the code
+//! Metal stores there rules out every table that stores another.
 //!
 //! One pass a case (two in the read-back case), no loop: nothing here can fault a GPU.
 
@@ -130,6 +141,11 @@ const FLOAT_SIZE: [u32; 2] = [128, 64];
 const LOAD_SIZE: [u32; 2] = [64, 64];
 const CLEAR_SIZE: [u32; 2] = [64, 16];
 const PAIR_SIZE: [u32; 2] = [64, 32];
+const PIN_SIZE: [u32; 2] = [64, 32];
+const PARTIAL_SIZE: [u32; 2] = [128, 128];
+
+/// The partial cases' scissor: `x`, `y`, width and height.
+const PARTIAL_SCISSOR: [u64; 4] = [40, 40, 4, 4];
 
 /// The columns a load-draw case draws: 0 to 32, so the groups at columns 32 and 33 mix.
 const DRAWN_COLUMNS: u64 = 33;
@@ -169,6 +185,140 @@ const fn surface(ostype: &[u8; 4], format: PixelFormat, matrix: YCbCrMatrix) -> 
     }
 }
 
+/// A conversion row the sites of the sweeps, float, load, clear, blend and read-back cases leave
+/// open ([module docs](self)): every table at `shift` that stores Metal's code at each of them.
+#[derive(Debug, PartialEq, Eq)]
+struct Open {
+    /// The output: 0 luma, 1 Cb, 2 Cr.
+    output: usize,
+    /// The output's offset, in codes.
+    offset: i64,
+    /// The bits below a code's unit in the sum.
+    shift: u32,
+    /// Each table's `(N_r, N_g, N_b)`.
+    tables: &'static [[i64; 3]],
+}
+
+impl Open {
+    /// The 8-bit code table `table` stores for the channels' values times 2048, `n`.
+    fn code(&self, table: &[i64; 3], n: [i64; 3]) -> i64 {
+        let sum = (self.offset << self.shift)
+            + table.iter().zip(n).map(|(k, n)| k * n).sum::<i64>()
+            + (1 << (self.shift - 1));
+        (sum >> self.shift).clamp(0, 255)
+    }
+
+    /// Whether two of the tables store different codes for `n`.
+    fn splits(&self, n: [i64; 3]) -> bool {
+        let first = self.code(&self.tables[0], n);
+        self.tables[1..].iter().any(|t| self.code(t, n) != first)
+    }
+}
+
+/// `420f` under BT.601: luma.
+const FULL_601_LUMA: Open = Open {
+    output: 0,
+    offset: 0,
+    shift: 24,
+    tables: &[
+        [624557, 1226233, 238170],
+        [624558, 1226232, 238170],
+        [624558, 1226232, 238171],
+        [624559, 1226231, 238170],
+        [624559, 1226231, 238171],
+        [624559, 1226232, 238170],
+        [624559, 1226232, 238171],
+        [624560, 1226230, 238170],
+        [624560, 1226230, 238171],
+        [624560, 1226231, 238170],
+        [624560, 1226231, 238171],
+        [624560, 1226232, 238169],
+        [624560, 1226232, 238170],
+        [624560, 1226232, 238171],
+        [624561, 1226229, 238170],
+        [624561, 1226229, 238171],
+        [624561, 1226230, 238170],
+        [624561, 1226230, 238171],
+        [624561, 1226231, 238170],
+        [624561, 1226231, 238171],
+        [624561, 1226232, 238169],
+    ],
+};
+
+/// `420f` under BT.2020: luma.
+const FULL_2020_LUMA: Open = Open {
+    output: 0,
+    offset: 0,
+    shift: 23,
+    tables: &[
+        [274379, 708165, 61936],
+        [274379, 708166, 61935],
+        [274379, 708167, 61934],
+        [274379, 708168, 61933],
+        [274380, 708165, 61935],
+        [274380, 708165, 61936],
+        [274380, 708166, 61934],
+        [274380, 708166, 61935],
+        [274380, 708167, 61933],
+        [274380, 708167, 61934],
+        [274380, 708168, 61933],
+        [274381, 708165, 61934],
+        [274381, 708165, 61935],
+        [274381, 708165, 61936],
+        [274381, 708166, 61933],
+        [274381, 708166, 61934],
+        [274381, 708166, 61935],
+        [274381, 708167, 61933],
+        [274381, 708167, 61934],
+        [274382, 708165, 61933],
+        [274382, 708165, 61934],
+        [274382, 708165, 61935],
+        [274382, 708166, 61933],
+        [274382, 708166, 61934],
+        [274382, 708167, 61933],
+    ],
+};
+
+/// `420v` under BT.2020: Cr.
+const VIDEO_2020_CR: Open = Open {
+    output: 2,
+    offset: 128,
+    shift: 21,
+    tables: &[
+        [114688, -105464, -9225],
+        [114688, -105464, -9224],
+        [114689, -105464, -9226],
+        [114689, -105464, -9225],
+        [114690, -105464, -9226],
+    ],
+};
+
+/// `420v` under BT.709: Cb.
+const VIDEO_709_CB: Open = Open {
+    output: 1,
+    offset: 128,
+    shift: 21,
+    tables: &[
+        [-26289, -88400, 114689],
+        [-26289, -88400, 114690],
+        [-26289, -88399, 114689],
+        [-26289, -88399, 114690],
+        [-26289, -88398, 114688],
+        [-26289, -88398, 114689],
+        [-26288, -88400, 114688],
+        [-26288, -88400, 114689],
+        [-26288, -88400, 114690],
+        [-26288, -88399, 114688],
+        [-26288, -88399, 114689],
+        [-26288, -88398, 114688],
+        [-26287, -88400, 114688],
+        [-26287, -88400, 114689],
+        [-26287, -88400, 114690],
+        [-26287, -88399, 114688],
+        [-26286, -88400, 114688],
+    ],
+};
+
 /// What a case's work is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -189,6 +339,10 @@ enum Kind {
     /// Cleared and drawn with random colours, then read by a second pass into an
     /// [`READ_BACK_FORMAT`] target, read back whole.
     ReadBack,
+    /// Cleared, then every 2 x 2 group drawn whole from [`pin_colours`] of the open row.
+    Pin(&'static Open),
+    /// Loaded over random codes, then drawn with random colours through [`PARTIAL_SCISSOR`].
+    Partial,
 }
 
 impl Kind {
@@ -199,12 +353,14 @@ impl Kind {
             Kind::Load | Kind::LoadDraw => LOAD_SIZE,
             Kind::Clear => CLEAR_SIZE,
             Kind::Blend | Kind::ReadBack => PAIR_SIZE,
+            Kind::Pin(_) => PIN_SIZE,
+            Kind::Partial => PARTIAL_SIZE,
         }
     }
 
     /// Whether the pass loads the surface's codes.
     fn loads(self) -> bool {
-        matches!(self, Kind::Load | Kind::LoadDraw)
+        matches!(self, Kind::Load | Kind::LoadDraw | Kind::Partial)
     }
 
     /// Whether the pass draws the fill.
@@ -229,7 +385,7 @@ pub struct YCbCrConvertedTarget {
 }
 
 /// Every case of the family: its name, surface and kind.
-const CASES: [(&str, Surface, Kind); 19] = {
+const CASES: [(&str, Surface, Kind); 27] = {
     use PixelFormat::{YCBCR104202P as TEN, YCBCR84202P as F420, YCBCR84442P as F444};
     use YCbCrMatrix::{Bt2020, Bt601, Bt709};
     const fn case(
@@ -334,6 +490,46 @@ const CASES: [(&str, Surface, Kind); 19] = {
             "ycbcr-converted-targets-420v-709-read-back",
             surface(b"420v", F420, Bt709),
             Kind::ReadBack,
+        ),
+        case(
+            "ycbcr-converted-targets-x420-709",
+            surface(b"x420", TEN, Bt709),
+            Kind::Sweep,
+        ),
+        case(
+            "ycbcr-converted-targets-xf20-601",
+            surface(b"xf20", TEN, Bt601),
+            Kind::Sweep,
+        ),
+        case(
+            "ycbcr-converted-targets-420f-601-pin",
+            surface(b"420f", F420, Bt601),
+            Kind::Pin(&FULL_601_LUMA),
+        ),
+        case(
+            "ycbcr-converted-targets-420f-2020-pin",
+            surface(b"420f", F420, Bt2020),
+            Kind::Pin(&FULL_2020_LUMA),
+        ),
+        case(
+            "ycbcr-converted-targets-420v-2020-pin",
+            surface(b"420v", F420, Bt2020),
+            Kind::Pin(&VIDEO_2020_CR),
+        ),
+        case(
+            "ycbcr-converted-targets-420v-709-pin",
+            surface(b"420v", F420, Bt709),
+            Kind::Pin(&VIDEO_709_CB),
+        ),
+        case(
+            "ycbcr-converted-targets-x420-601-partial",
+            surface(b"x420", TEN, Bt601),
+            Kind::Partial,
+        ),
+        case(
+            "ycbcr-converted-targets-420v-601-partial",
+            surface(b"420v", F420, Bt601),
+            Kind::Partial,
         ),
     ]
 };
@@ -462,6 +658,27 @@ fn sweep_colours(size: [u32; 2], random: &mut Random) -> Vec<[f32; 4]> {
     colours
 }
 
+/// A pin case's colours ([module docs](self)) of a texture of `size`, texel by texel: each 2 x 2
+/// group whole, the first random colour at which two of `open`'s tables store different codes.
+fn pin_colours(open: &Open, size: [u32; 2], random: &mut Random) -> Vec<[f32; 4]> {
+    let [width, height] = size.map(|n| n as usize);
+    let mut colours = vec![[0.0; 4]; width * height];
+    for at in 0..(width / 2) * (height / 2) {
+        let n = loop {
+            let n = [0; 3].map(|_| random.below(2049) as i64);
+            if open.splits(n) {
+                break n;
+            }
+        };
+        let colour = opaque(n.map(|n| n as f32 / 2048.0));
+        let (gx, gy) = (at % (width / 2), at / (width / 2));
+        for texel in 0..4 {
+            colours[(2 * gy + texel / 2) * width + 2 * gx + texel % 2] = colour;
+        }
+    }
+    colours
+}
+
 /// The float cases' colours ([module docs](self)) of a texture of `size`, texel by texel.
 fn float_colours(size: [u32; 2]) -> Vec<[f32; 4]> {
     let count = (size[0] * size[1]) as usize;
@@ -548,7 +765,8 @@ impl YCbCrConvertedTarget {
         match self.kind {
             Kind::Sweep => sweep_colours(size, &mut random),
             Kind::Float => float_colours(size),
-            Kind::LoadDraw | Kind::Blend | Kind::ReadBack => (0..count)
+            Kind::Pin(open) => pin_colours(open, size, &mut random),
+            Kind::LoadDraw | Kind::Blend | Kind::ReadBack | Kind::Partial => (0..count)
                 .map(|_| opaque([0; 3].map(|_| random.unit())))
                 .collect(),
             Kind::Load | Kind::Clear => Vec::new(),
@@ -603,7 +821,7 @@ impl YCbCrConvertedTarget {
     /// The target's attachment.
     fn attachment(&self, texture: Handle) -> PassColor {
         match self.kind {
-            Kind::Load | Kind::LoadDraw => PassColor::loaded(texture),
+            Kind::Load | Kind::LoadDraw | Kind::Partial => PassColor::loaded(texture),
             Kind::Clear => PassColor::cleared(texture, CLEAR_ONLY),
             _ => PassColor::cleared(texture, CLEAR),
         }
@@ -611,8 +829,19 @@ impl YCbCrConvertedTarget {
 
     /// The fill's scissor, where it draws part of the target.
     fn scissor(&self) -> Option<ScissorBox> {
-        (self.kind == Kind::LoadDraw)
-            .then(|| ScissorBox::new(0, 0, DRAWN_COLUMNS, u64::from(self.size()[1])))
+        match self.kind {
+            Kind::LoadDraw => Some(ScissorBox::new(
+                0,
+                0,
+                DRAWN_COLUMNS,
+                u64::from(self.size()[1]),
+            )),
+            Kind::Partial => {
+                let [x, y, width, height] = PARTIAL_SCISSOR;
+                Some(ScissorBox::new(x, y, width, height))
+            }
+            _ => None,
+        }
     }
 
     /// The pipeline of the fill.
@@ -1035,6 +1264,8 @@ mod tests {
                 Kind::Clear => "-clear",
                 Kind::Blend => "-blend",
                 Kind::ReadBack => "-read-back",
+                Kind::Pin(_) => "-pin",
+                Kind::Partial => "-partial",
             };
             let expected = format!("ycbcr-converted-targets-{ostype}-{matrix}{kind}");
             assert_eq!(case.name, expected);
@@ -1143,6 +1374,44 @@ mod tests {
             }
         }
         assert!(groups - ramps - specials > 2000);
+    }
+
+    /// Each pin case's group is one colour of multiples of `1 / 2048` in `[0, 1]`, at which its
+    /// open row's tables store at least two codes; each open row lists two tables or more, each
+    /// storing every channel's own direction (luma's coefficients positive, the chroma row's
+    /// largest its own channel's).
+    #[test]
+    fn every_pin_group_splits_its_row_s_tables() {
+        for case in cases() {
+            let Kind::Pin(open) = case.kind else {
+                continue;
+            };
+            assert!(open.tables.len() >= 2, "{}", case.name);
+            for t in open.tables {
+                match open.output {
+                    0 => assert!(t.iter().all(|&k| k > 0), "{}", case.name),
+                    o => {
+                        let own = [2, 0][o - 1];
+                        assert!(t.iter().all(|&k| k <= t[own]), "{}", case.name);
+                    }
+                }
+            }
+            let [width, height] = case.size().map(|n| n as usize);
+            let colours = case.colours();
+            for gy in 0..height / 2 {
+                for gx in 0..width / 2 {
+                    let at = |t: usize| colours[(2 * gy + t / 2) * width + 2 * gx + t % 2];
+                    let c = at(0);
+                    assert!((1..4).all(|t| at(t) == c), "{}", case.name);
+                    let n = [0, 1, 2].map(|i| {
+                        let n = c[i] * 2048.0;
+                        assert!(n.fract() == 0.0 && (0.0..=2048.0).contains(&n));
+                        n as i64
+                    });
+                    assert!(open.splits(n), "{} group ({gx}, {gy})", case.name);
+                }
+            }
+        }
     }
 
     /// The sweep lays group `g` at its 2 x 2 texels, row of groups by row of groups.
