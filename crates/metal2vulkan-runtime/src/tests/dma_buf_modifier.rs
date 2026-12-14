@@ -541,4 +541,126 @@ mod on_device {
             drop(file);
         });
     }
+
+    /// Where the device's queries give a texture over a dma-buf its explicit modifier image
+    /// ([`Route::Explicit`]), each such texture in place holds its own import of the dma-buf,
+    /// one live allocation ([`Gauges::blocks`](crate::Gauges::blocks)) and one of
+    /// `Gauges::over_imports`, its pages counted once: the dma-buf's import's bytes and the
+    /// surface imports' gauges do not move. With the device tests' allocation cap two past the
+    /// live allocations, as a device at its `maxMemoryAllocationCount` would be, four such
+    /// textures take two imports, and the next two are the counted copy under
+    /// `OverCause::Allocations`, their texels read exact. Once all are dropped, the gauges fall
+    /// back.
+    #[test]
+    fn a_texture_over_a_dma_buf_takes_its_own_import_below_the_allocation_bound_and_the_copy_past_it(
+    ) {
+        each_device(Label::DmaBufModifierAllocations, |name, _, device| {
+            let shape = SHAPES[0];
+            let routed = route(&device, shape);
+            let test = "dma_buf_modifier allocations";
+            if routed != Route::Explicit {
+                println!("{test}: {name}: route {routed:?}, not the explicit image; not run");
+                return;
+            }
+            let answer = (device.minimum_linear_texture_alignment(shape.pixel_format))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let pitch = shape.row().next_multiple_of(answer);
+            let len = (pitch * u64::from(shape.height)).next_multiple_of(4096);
+            let Some((block, file, released)) = imported(test, name, &device, &round_bytes(len, 0))
+            else {
+                return;
+            };
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 5)).expect("a grant");
+            let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            // A copied texture made and read first, so the copies below take no allocation the
+            // cap would refuse: its place in a texture block, and its upload's.
+            let warm = (buffer.new_texture(&shape.descriptor(), Some(first + 4), 0, shape.row()))
+                .unwrap_or_else(|error| panic!("{name}: a texture over the dma-buf: {error}"));
+            read(name, &device, &queue, &warm, shape);
+            let before = counters.gauges();
+            let core = std::sync::Arc::clone(device.core());
+            let cap = u32::try_from(before.blocks + 2).expect("a cap");
+            core.allocation_cap.store(cap, Ordering::Relaxed);
+            let metrics = counters.metrics();
+            let textures: Vec<Texture> = (0..4)
+                .map(|at| {
+                    (buffer.new_texture(&shape.descriptor(), Some(first + at), 0, pitch))
+                        .unwrap_or_else(|error| {
+                            panic!("{name}: a texture over the dma-buf: {error}")
+                        })
+                })
+                .collect();
+            let forms: Vec<String> = textures.iter().map(form).collect();
+            let during = counters.gauges();
+            for texture in &textures {
+                let got = read(name, &device, &queue, texture, shape);
+                assert!(
+                    got == texels(shape, 0, pitch, 0),
+                    "{name}: the blit read the CPU's texels"
+                );
+            }
+            let counted =
+                counters.metrics().over_copies_allocations - metrics.over_copies_allocations;
+            core.allocation_cap.store(0, Ordering::Relaxed);
+            println!(
+                "{test}: {name}: cap {cap}: forms {forms:?}; blocks {} -> {}, over imports {} -> \
+                 {}, import bytes {} -> {}, surface import bytes {} -> {}; {counted} copies \
+                 under Allocations",
+                before.blocks,
+                during.blocks,
+                before.over_imports,
+                during.over_imports,
+                before.import_bytes,
+                during.import_bytes,
+                before.surface_import_bytes,
+                during.surface_import_bytes,
+            );
+            assert_eq!(
+                forms,
+                [
+                    "in place",
+                    "in place",
+                    "copied, Allocations",
+                    "copied, Allocations"
+                ],
+                "{name}: the forms below the cap and past it"
+            );
+            assert_eq!(
+                (during.blocks, during.over_imports),
+                (before.blocks + 2, before.over_imports + 2),
+                "{name}: one allocation and one over import a texture in place"
+            );
+            assert_eq!(
+                (
+                    during.imports,
+                    during.import_bytes,
+                    during.surface_imports,
+                    during.surface_import_bytes
+                ),
+                (
+                    before.imports,
+                    before.import_bytes,
+                    before.surface_imports,
+                    before.surface_import_bytes
+                ),
+                "{name}: the dma-buf's pages counted once"
+            );
+            assert!(counted >= 2, "{name}: {counted} copies under Allocations");
+            drop(textures);
+            wait_until(&device, "the over imports' free", || {
+                counters.gauges().over_imports == before.over_imports
+            });
+            assert_eq!(
+                counters.gauges().blocks,
+                before.blocks,
+                "{name}: the blocks fall back"
+            );
+            drop((queue, warm, buffer, block));
+            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+            drop(file);
+        });
+    }
 }

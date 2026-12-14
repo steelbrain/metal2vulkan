@@ -760,6 +760,8 @@ pub(crate) enum Gauge {
     SurfaceImports,
     /// [`Gauges::surface_buffers`].
     SurfaceBuffers,
+    /// [`Gauges::over_imports`].
+    OverImports,
     /// [`Gauges::texture_block_bytes`].
     TextureBlockBytes,
     /// [`Gauges::texture_block_held_bytes`].
@@ -899,10 +901,13 @@ pub enum OverCause {
     /// dma-buf and at its `bytes_per_row`, the driver refuses
     /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) ([`Metrics::over_copies_plane_layout`]).
     PlaneLayout,
+    /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose own import of the dma-buf would pass the
+    /// device's `maxMemoryAllocationCount` of live allocations ([`Metrics::over_copies_allocations`]).
+    Allocations,
 }
 
 /// The number of [`OverCause`]s.
-const OVER_CAUSES: usize = OverCause::PlaneLayout as usize + 1;
+const OVER_CAUSES: usize = OverCause::Allocations as usize + 1;
 
 /// The kinds of counted copy [`Counters::over_copy_kinds`] keeps: the first this many copied.
 pub(crate) const OVER_COPY_KINDS: usize = 256;
@@ -1294,6 +1299,7 @@ struct Atomics {
     exports: AtomicU64,
     surface_imports: AtomicU64,
     surface_buffers: AtomicU64,
+    over_imports: AtomicU64,
     texture_block_bytes: AtomicU64,
     texture_block_held_bytes: AtomicU64,
     texture_block_sparse_bytes: AtomicU64,
@@ -2458,6 +2464,7 @@ impl Counters {
             Gauge::Exports => &a.exports,
             Gauge::SurfaceImports => &a.surface_imports,
             Gauge::SurfaceBuffers => &a.surface_buffers,
+            Gauge::OverImports => &a.over_imports,
             Gauge::TextureBlockBytes => &a.texture_block_bytes,
             Gauge::TextureBlockHeldBytes => &a.texture_block_held_bytes,
             Gauge::TextureBlockSparseBytes => &a.texture_block_sparse_bytes,
@@ -2767,6 +2774,8 @@ impl Counters {
             over_copy_bytes_image_memory: over(OverCause::ImageMemory)[1],
             over_copies_plane_layout: over(OverCause::PlaneLayout)[0],
             over_copy_bytes_plane_layout: over(OverCause::PlaneLayout)[1],
+            over_copies_allocations: over(OverCause::Allocations)[0],
+            over_copy_bytes_allocations: over(OverCause::Allocations)[1],
             over_copies_unkept_kind: unkept_kinds,
             over_copies_unkept_kind_host_memory: unkept(OverCause::HostMemory),
             over_copies_unkept_kind_host_memory_restore: unkept(OverCause::HostMemoryRestore),
@@ -2783,6 +2792,7 @@ impl Counters {
             over_copies_unkept_kind_alignment: unkept(OverCause::Alignment),
             over_copies_unkept_kind_image_memory: unkept(OverCause::ImageMemory),
             over_copies_unkept_kind_plane_layout: unkept(OverCause::PlaneLayout),
+            over_copies_unkept_kind_allocations: unkept(OverCause::Allocations),
             attachment_read_copies: a.attachment_read_copies.load(Relaxed),
             attachment_read_copy_bytes: a.attachment_read_copy_bytes.load(Relaxed),
             attachment_read_copy_bytes_own_pixel: a
@@ -3027,6 +3037,7 @@ impl Counters {
             exports: a.exports.load(Relaxed),
             surface_imports: a.surface_imports.load(Relaxed),
             surface_buffers: a.surface_buffers.load(Relaxed),
+            over_imports: a.over_imports.load(Relaxed),
             texture_block_bytes: a.texture_block_bytes.load(Relaxed),
             texture_block_held_bytes: a.texture_block_held_bytes.load(Relaxed),
             texture_block_sparse_bytes: a.texture_block_sparse_bytes.load(Relaxed),
@@ -4153,6 +4164,12 @@ pub struct Metrics {
     pub over_copies_plane_layout: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_plane_layout: u64,
+    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a dma-buf's one import
+    /// whose explicit `DRM_FORMAT_MOD_LINEAR` image would take its own import of the dma-buf past the
+    /// device's `maxMemoryAllocationCount` of live allocations ([`Gauges::blocks`](crate::Gauges::blocks)).
+    pub over_copies_allocations: u64,
+    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
+    pub over_copy_bytes_allocations: u64,
     /// Of [`over_copies`](Self::over_copies), those of a kind
     /// [`Counters::over_copy_kinds`] does not name: first copied once it held its 256 kinds. Not
     /// 0 says the kinds are full and the copies are not all named; the
@@ -4203,6 +4220,9 @@ pub struct Metrics {
     /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
     /// [`OverCause::PlaneLayout`]: they count in [`over_copies_plane_layout`](Self::over_copies_plane_layout) too.
     pub over_copies_unkept_kind_plane_layout: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::Allocations`]: they count in [`over_copies_allocations`](Self::over_copies_allocations) too.
+    pub over_copies_unkept_kind_allocations: u64,
     /// Idle allocations freed: by the block-maker thread one at a time, each once it had been idle,
     /// holding no live block, for 250 ms and for 1,024 of the device's events (its takes of blocks,
     /// its copies' spans of the staging regions and its command buffers committed), or once the
@@ -5245,6 +5265,12 @@ pub struct Gauges {
     /// import of the dma-buf, which is also one of [`surface_imports`](Self::surface_imports) and
     /// of [`blocks`](Self::blocks). A copy form's buffer is its block's, and not counted here.
     pub surface_buffers: u64,
+    /// Textures' own imports of the dma-buf their buffer lies in, not yet freed: each texture over
+    /// a buffer in a dma-buf's one import (`Device::import_dma_buf`, on Unix) in place as an
+    /// explicit `DRM_FORMAT_MOD_LINEAR` image, on its own dedicated import of the dma-buf. Each is
+    /// also one of [`blocks`](Self::blocks); their pages are the dma-buf's, counted once, in
+    /// [`import_bytes`](Self::import_bytes), and in no other bytes gauge.
+    pub over_imports: u64,
     /// Bytes of textures' places in texture blocks: each placed texture's image size. Those
     /// blocks are Private blocks, counted in [`private_placed_bytes`](Self::private_placed_bytes)
     /// whole.
