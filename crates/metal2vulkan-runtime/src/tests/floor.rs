@@ -164,6 +164,7 @@ pub(super) fn at_the_floor() -> Queried {
         time_domains: Default::default(),
         generated_commands: crate::dgc::DgcProperties::default(),
         tile_image: vk::PhysicalDeviceShaderTileImagePropertiesEXT::default(),
+        pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default(),
     }
 }
 
@@ -2061,6 +2062,76 @@ fn the_attachment_reads_take_the_feedback_loop_where_all_three_are_reported_and_
     );
 }
 
+/// Graphics pipeline libraries are the form of every render content's `VkPipeline`s on a device
+/// that lists both extensions, reports `graphicsPipelineLibrary` and answers fast linking and
+/// independent interpolation decorations, which device creation then gives both extensions and
+/// the feature, and the translator is told of none; a device that lacks any one of the five is
+/// given none, and makes each `VkPipeline` whole.
+#[test]
+fn pipeline_libraries_take_both_extensions_the_feature_and_both_properties() {
+    use crate::floor::{shader_enables, PIPELINE_LIBRARIES, PIPELINE_LIBRARY_EXTENSIONS};
+    let offering = || {
+        let mut device = at_the_floor();
+        (device.extensions).extend(PIPELINE_LIBRARY_EXTENSIONS.iter().map(|&n| n.to_owned()));
+        (device.features.graphics_pipeline_library).graphics_pipeline_library = vk::TRUE;
+        let library = &mut device.pipeline_library;
+        library.graphics_pipeline_library_fast_linking = vk::TRUE;
+        library.graphics_pipeline_library_independent_interpolation_decoration = vk::TRUE;
+        device
+    };
+    let answer = |device: &Queried| {
+        let capabilities = decide(device).unwrap_or_else(|below| panic!("{below}"));
+        let enabled = (PIPELINE_LIBRARY_EXTENSIONS.iter())
+            .filter(|name| capabilities.extensions.contains(name))
+            .count();
+        let features = (PIPELINE_LIBRARIES.iter())
+            .filter(|feature| holds(&capabilities.features, feature))
+            .count();
+        assert_eq!(
+            shader_enables(&capabilities),
+            shader_enables(&decide(&at_the_floor()).expect("the floor")),
+            "the translator is told of neither"
+        );
+        (capabilities.pipeline_libraries, enabled, features)
+    };
+    assert_eq!(answer(&at_the_floor()), (false, 0, 0), "at the floor");
+    assert_eq!(answer(&offering()), (true, 2, 1), "everything offered");
+    type Lack = fn(&mut Queried);
+    let lacks: [(Lack, &str); 5] = [
+        (
+            |d| (d.extensions).retain(|n| n.as_c_str() != ash::khr::pipeline_library::NAME),
+            "VK_KHR_pipeline_library",
+        ),
+        (
+            |d| {
+                let name = ash::ext::graphics_pipeline_library::NAME;
+                (d.extensions).retain(|n| n.as_c_str() != name)
+            },
+            "VK_EXT_graphics_pipeline_library",
+        ),
+        (
+            |d| (d.features.graphics_pipeline_library).graphics_pipeline_library = vk::FALSE,
+            "graphicsPipelineLibrary",
+        ),
+        (
+            |d| (d.pipeline_library).graphics_pipeline_library_fast_linking = vk::FALSE,
+            "graphicsPipelineLibraryFastLinking",
+        ),
+        (
+            |d| {
+                let library = &mut d.pipeline_library;
+                library.graphics_pipeline_library_independent_interpolation_decoration = vk::FALSE
+            },
+            "graphicsPipelineLibraryIndependentInterpolationDecoration",
+        ),
+    ];
+    for (lack, what) in lacks {
+        let mut device = offering();
+        lack(&mut device);
+        assert_eq!(answer(&device), (false, 0, 0), "without {what}");
+    }
+}
+
 /// A set layout the created device does not support is named by its set.
 #[test]
 fn a_set_layout_the_device_does_not_support_is_named() {
@@ -2252,6 +2323,11 @@ fn the_readme_states_the_floor() {
                 .iter()
                 .map(|name| (name, "device, where listed with its feature")),
         )
+        .chain(
+            crate::floor::PIPELINE_LIBRARY_EXTENSIONS
+                .iter()
+                .map(|name| (name, "device, with pipeline libraries")),
+        )
         .map(|(name, place)| (name.to_string_lossy().into_owned(), place.to_string()))
         .collect();
     let created: BTreeSet<String> = crate::floor::creation_extensions()
@@ -2329,6 +2405,10 @@ fn the_readme_states_the_floor() {
         (
             ["Unified-layout feature", "Structure", "Used for"],
             UNIFIED_LAYOUTS,
+        ),
+        (
+            ["Pipeline-library feature", "Structure", "Used for"],
+            crate::floor::PIPELINE_LIBRARIES,
         ),
     ] {
         let stated: BTreeSet<(String, String)> = table(&section, &header)
@@ -2521,6 +2601,7 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             mut mesh,
             mut tile_image,
             mut unified_layouts,
+            mut graphics_pipeline_library,
         } = capabilities.features;
         let mut features = vk::PhysicalDeviceFeatures2::default()
             .features(core)
@@ -2559,6 +2640,9 @@ fn every_device_the_loader_lists_is_above_the_floor() {
         }
         if capabilities.unified_layouts {
             features = features.push_next(&mut unified_layouts);
+        }
+        if capabilities.pipeline_libraries {
+            features = features.push_next(&mut graphics_pipeline_library);
         }
         if enabled(ash::khr::vertex_attribute_divisor::NAME)
             || enabled(ash::ext::vertex_attribute_divisor::NAME)

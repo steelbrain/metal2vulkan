@@ -313,6 +313,7 @@ pub(crate) mod on_device {
             ("blocks", gauges.blocks),
             ("command_buffers", gauges.command_buffers),
             ("events", gauges.events),
+            ("libraries", gauges.libraries),
         ] {
             println!("M2V-MATRIX gauge {test}/{kind}@drop {value}");
         }

@@ -305,6 +305,10 @@ pub(crate) struct Core {
     /// Without the loop, every pass renders through a render pass object (`crate::render_pass`):
     /// the render pass objects the device keeps.
     pub(crate) render_passes: crate::render_pass::RenderPasses,
+    /// Device creation enabled graphics pipeline libraries
+    /// (`floor::Capabilities::pipeline_libraries`): every render content is made as libraries,
+    /// each of its `VkPipeline`s a fast link of them (`crate::render`).
+    pub(crate) pipeline_libraries: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
     pub(crate) fault: Option<ash::ext::device_fault::Device>,
@@ -779,6 +783,8 @@ impl Device {
         let capabilities = {
             let mut capabilities = capabilities;
             (capabilities.extensions).retain(|name| !options.without.contains(name));
+            capabilities.pipeline_libraries &= (floor::PIPELINE_LIBRARY_EXTENSIONS.iter())
+                .all(|name| capabilities.extensions.contains(name));
             capabilities
         };
         // SAFETY: `raw` is the instance's, which was made at the floor's version.
@@ -841,6 +847,7 @@ impl Device {
             mut mesh,
             mut tile_image,
             mut unified_layouts,
+            mut graphics_pipeline_library,
         } = enabled_features;
         // `sparseBinding` for imports over several dma-bufs (`Device::import_dma_bufs`), only where
         // the device's queries offer that import: it changes no other path, as only that import
@@ -927,6 +934,9 @@ impl Device {
         }
         if enabled(ash::ext::mesh_shader::NAME) {
             features = features.push_next(&mut mesh);
+        }
+        if capabilities.pipeline_libraries {
+            features = features.push_next(&mut graphics_pipeline_library);
         }
         // SAFETY: as for the floor check.
         let listed = unsafe { vk_instance.enumerate_device_extension_properties(raw) }
@@ -1166,6 +1176,7 @@ impl Device {
             tile_image_color_read: capabilities.tile_image_color_read,
             unified_layouts: capabilities.unified_layouts,
             render_passes,
+            pipeline_libraries: capabilities.pipeline_libraries,
             fault,
             mesh,
             indirect,

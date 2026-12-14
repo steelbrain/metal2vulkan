@@ -8181,6 +8181,8 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_KHR_maintenance5` | device, with indirect command buffers | the preprocess buffers' usage flag (`VkBufferUsageFlags2CreateInfoKHR`), through `maintenance5`, enabled with the extension above alone |
 | `VK_KHR_fragment_shader_barycentric` | device, where reported | a fragment function's `[[barycentric_coord]]`, through the barycentric feature below; `Device::extensions` names it only where that feature is enabled |
 | `VK_EXT_mesh_shader` | device, with the mesh stages | Metal's object and mesh functions, as task and mesh shaders, through the mesh-stage features below (Mesh stages, below); `Device::extensions` names it only with all three |
+| `VK_KHR_pipeline_library` | device, with pipeline libraries | pipeline libraries, which the extension below requires (Pipeline libraries, below) |
+| `VK_EXT_graphics_pipeline_library` | device, with pipeline libraries | every render content's `VkPipeline`s as fast links of the content's graphics pipeline libraries, through the pipeline-library feature below (Pipeline libraries, below); `Device::extensions` names both only with the feature and both properties |
 
 ### Features
 
@@ -8573,6 +8575,28 @@ the band past the pass's smaller attachment).
 | Unified-layout feature | Structure | Used for |
 |---|---|---|
 | `unifiedImageLayouts` | `VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR` | the general layout as every image's home |
+
+### Pipeline libraries
+
+Where the device lists `VK_KHR_pipeline_library` and `VK_EXT_graphics_pipeline_library`, reports
+the feature below, and answers `graphicsPipelineLibraryFastLinking` and
+`graphicsPipelineLibraryIndependentInterpolationDecoration`
+(`VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT`), device creation enables both extensions
+and the feature, and none of them otherwise (`floor::PIPELINE_LIBRARY_EXTENSIONS`,
+`floor::Capabilities::pipeline_libraries`). That answer chooses the form of every render content's
+`VkPipeline`s (Render pipeline states): with it, a content is made as two graphics pipeline
+libraries for each `VkPipeline`, a front (the vertex input interface and the pre-rasterization
+shaders) and a back (the fragment shader and the fragment output interface), and each
+`VkPipeline` is a link of a front and a back with no link-time optimization; without it, each is
+made whole. Fast linking is what makes a link cheap ("comparable in cost to recording a command
+in a command buffer"), and independent interpolation decorations let a vertex function's outputs
+and a fragment function's inputs carry their decorations apart, as the translator states them. It
+is not part of the floor: a device without it keeps the whole form. The translator is told of
+neither extension nor the feature.
+
+| Pipeline-library feature | Structure | Used for |
+|---|---|---|
+| `graphicsPipelineLibrary` | `VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT` | every render content's `VkPipeline`s as fast links of its libraries |
 
 ### Bound kernel buffers
 

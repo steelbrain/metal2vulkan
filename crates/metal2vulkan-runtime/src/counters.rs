@@ -259,6 +259,10 @@ pub(crate) enum Metric {
     OtherBarriers,
     /// [`Metrics::pipelines_created`].
     PipelinesCreated,
+    /// [`Metrics::pipelines_linked`].
+    PipelinesLinked,
+    /// [`Metrics::libraries_made`].
+    LibrariesMade,
     /// [`Metrics::blocks_made`].
     BlocksMade,
     /// [`Metrics::dispatches_without_effects`].
@@ -485,6 +489,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::SubmitBarriers,
     Metric::OtherBarriers,
     Metric::PipelinesCreated,
+    Metric::PipelinesLinked,
+    Metric::LibrariesMade,
     Metric::BlocksMade,
     Metric::DispatchesWithoutEffects,
     Metric::PrivateArenaDispatches,
@@ -672,6 +678,8 @@ pub(crate) enum Gauge {
     KernelVariants,
     /// [`Gauges::word_pipelines`].
     WordPipelines,
+    /// [`Gauges::libraries`].
+    Libraries,
     /// [`Gauges::word_texture_buffers`].
     WordTextureBuffers,
     /// [`Gauges::chroma_textures`].
@@ -1033,6 +1041,8 @@ struct Atomics {
     managed_over_release_copies: AtomicU64,
     cache_bytes_written: AtomicU64,
     pipelines_created: AtomicU64,
+    pipelines_linked: AtomicU64,
+    libraries_made: AtomicU64,
     first_use_waits: AtomicU64,
     first_use_wait_nanos: AtomicU64,
     first_use_wait_max_nanos: AtomicU64,
@@ -1245,6 +1255,7 @@ struct Atomics {
     kernels: AtomicU64,
     kernel_variants: AtomicU64,
     word_pipelines: AtomicU64,
+    libraries: AtomicU64,
     word_texture_buffers: AtomicU64,
     chroma_textures: AtomicU64,
     two_plane_textures: AtomicU64,
@@ -1423,6 +1434,8 @@ impl Counters {
             Metric::SubmitBarriers => &a.submit_barriers,
             Metric::OtherBarriers => &a.other_barriers,
             Metric::PipelinesCreated => &a.pipelines_created,
+            Metric::PipelinesLinked => &a.pipelines_linked,
+            Metric::LibrariesMade => &a.libraries_made,
             Metric::BlocksMade => &a.blocks_made,
             Metric::DispatchesWithoutEffects => &a.dispatches_without_effects,
             Metric::PrivateArenaDispatches => &a.private_arena_dispatches,
@@ -2425,6 +2438,7 @@ impl Counters {
             Gauge::Kernels => &a.kernels,
             Gauge::KernelVariants => &a.kernel_variants,
             Gauge::WordPipelines => &a.word_pipelines,
+            Gauge::Libraries => &a.libraries,
             Gauge::WordTextureBuffers => &a.word_texture_buffers,
             Gauge::ChromaTextures => &a.chroma_textures,
             Gauge::TwoPlaneTextures => &a.two_plane_textures,
@@ -2653,6 +2667,8 @@ impl Counters {
             managed_over_releases: a.managed_over_releases.load(Relaxed),
             managed_over_release_copies: a.managed_over_release_copies.load(Relaxed),
             pipelines_created: a.pipelines_created.load(Relaxed),
+            pipelines_linked: a.pipelines_linked.load(Relaxed),
+            libraries_made: a.libraries_made.load(Relaxed),
             first_use_waits: a.first_use_waits.load(Relaxed),
             first_use_wait_nanos: a.first_use_wait_nanos.load(Relaxed),
             first_use_wait_max_nanos: a.first_use_wait_max_nanos.load(Relaxed),
@@ -2991,6 +3007,7 @@ impl Counters {
             kernels: a.kernels.load(Relaxed),
             kernel_variants: a.kernel_variants.load(Relaxed),
             word_pipelines: a.word_pipelines.load(Relaxed),
+            libraries: a.libraries.load(Relaxed),
             word_texture_buffers: a.word_texture_buffers.load(Relaxed),
             chroma_textures: a.chroma_textures.load(Relaxed),
             two_plane_textures: a.two_plane_textures.load(Relaxed),
@@ -3446,6 +3463,19 @@ pub struct Metrics {
     /// ([`first_use_waits`](Self::first_use_waits)). A state of a content the device holds makes
     /// none, a call still inside the driver is not counted yet, and one that failed is not counted.
     pub pipelines_created: u64,
+    /// No Metal counterpart: of the [`pipelines_created`](Self::pipelines_created), the render
+    /// contents' `VkPipeline`s linked from graphics pipeline libraries
+    /// ([`libraries_made`](Self::libraries_made)), each with no link-time optimization: every
+    /// render content's `VkPipeline` on a device with the libraries
+    /// (`floor::Capabilities::pipeline_libraries`), none elsewhere.
+    pub pipelines_linked: u64,
+    /// No Metal counterpart: graphics pipeline libraries made, each a front (a render content's
+    /// vertex input interface and pre-rasterization shaders for one topology class under one depth
+    /// clip and fill mode) or a back (its fragment shader and fragment output interface) that the
+    /// content's linked `VkPipeline`s share ([`Gauges::libraries`]). Not counted in
+    /// [`pipelines_created`](Self::pipelines_created); each make's time is in
+    /// [`pipeline_creation_nanos`](Self::pipeline_creation_nanos).
+    pub libraries_made: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the `vkCreateComputePipelines` and
     /// `vkCreateGraphicsPipelines` calls took, from each call to its return, in total, those that
     /// failed among them: the driver's side of a pipeline's make. Calls on several threads at once
@@ -5040,6 +5070,10 @@ pub struct Gauges {
     /// [`kernel_variants`](Self::kernel_variants)' kernels' variants and in a render content's
     /// pipelines. Only a device that holds some format's texture buffer as words makes them.
     pub word_pipelines: u64,
+    /// No Metal counterpart: graphics pipeline libraries live
+    /// ([`Metrics::libraries_made`]): each held by its render content, as long as the content, and
+    /// freed after the `VkPipeline`s linked from it. 0 on a device without the libraries.
+    pub libraries: u64,
     /// Texture buffers held as words (`metal2vulkan::metal::format::texel_buffer_form` of each
     /// one's format and usage): while any lives, a draw or dispatch of a stage that reaches a
     /// texture buffer through a handle runs its words twin

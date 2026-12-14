@@ -57,6 +57,11 @@ mod on_device {
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::LineFirstDraw, |name, _, device| {
             let offered = offers_libraries(&device);
+            assert_eq!(
+                device.core().pipeline_libraries,
+                offered,
+                "{name}: the device's form is its query's"
+            );
             let state = state(name, &device, &plain);
             let compiled = &*state.inner.compiled;
             let finished = lock(&compiled.handed).len();

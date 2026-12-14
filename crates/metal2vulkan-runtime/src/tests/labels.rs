@@ -802,6 +802,8 @@ labels! {
     PassReachClear = "pass_reach_clear",
     PassReachDraw = "pass_reach_draw",
     PassReachScissor = "pass_reach_scissor",
+    PipelineLibraries = "pipeline_libraries",
+    PipelineLibrariesWhole = "pipeline_libraries_whole",
     PixelInterlock = "pixel_interlock",
     PlacedOff16 = "placed_off_16",
     PlaneBindLocks = "plane_bind_locks",

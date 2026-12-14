@@ -275,6 +275,7 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
             ("textures", gauges.textures),
             ("samplers", gauges.samplers),
             ("pipelines", gauges.pipelines),
+            ("libraries", gauges.libraries),
             ("command_buffers", gauges.command_buffers),
             ("descriptor_slots", gauges.descriptor_slots),
             ("blocks", gauges.blocks),
@@ -728,6 +729,10 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
             (floor::CALIBRATED_TIMESTAMP_EXTENSIONS.into_iter())
                 .find(|&extension| lists(extension) && calibrates(extension)),
         );
+        // The pipeline libraries' pair, where device creation took it.
+        if device.core().pipeline_libraries {
+            expected.extend(floor::PIPELINE_LIBRARY_EXTENSIONS);
+        }
         if maintenance && offered {
             expected.push(swapchain);
         }

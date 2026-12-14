@@ -160,6 +160,7 @@ mod over_reads;
 mod pass;
 mod pass_counts;
 mod patch;
+mod pipeline_libraries;
 mod pixel_format_info;
 mod pixel_interlock;
 mod places;
