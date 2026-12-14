@@ -3488,10 +3488,14 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   Metal's unknown usage, renders through an image of floats of the runtime's: an
   `R16G16B16A16_SFLOAT` image of its size, 8 bytes a texel, whose `half`s hold the pass's values
   as Metal's tile holds them: the clear colour, a fragment function's output and a loaded texel
-  each rounded to the nearest-even `half` before the device's conversion, which is then exact, and
-  a blend's result rounded into the `half` by the device's fixed-function blending, which Vulkan
-  leaves to the device where Metal rounds to nearest even, made private at the first pass
-  that attaches the texture and kept for the texture's life (`Gauges::ycbcr_float_images` and
+  each rounded to the nearest-even `half` before the device's conversion, which is then exact (a
+  fragment function's rounding is its own instructions: `rt6_fill_rgba32float`, which writes a
+  `float4`, compiled for the lavapipe profile into `RGB8_420_2P` is 191 instructions in its
+  function and 267 in its module, where into `RGBA32Float`, which stores the output as written,
+  it is 87 and 152), and a blend's result rounded into the `half` by the device's fixed-function
+  blending, which Vulkan leaves to the device where Metal rounds to nearest even, made private at
+  the first pass that attaches the texture and kept for the texture's life
+  (`Gauges::ycbcr_float_images` and
   `Gauges::ycbcr_float_image_bytes`), its view at the texture's second element of set 1, which no
   consumer index takes. A pass that loads the texture first draws its planes' texels into the
   image, before its rendering (`Metrics::ycbcr_load_draws`): green from the luma plane, blue and
