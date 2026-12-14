@@ -159,6 +159,7 @@ struct PlaneImage {
 
 /// A dma-buf's one plane's image in one of the consumer's modifiers, as
 /// [`Query::modifier_image`] finds it.
+#[cfg(unix)]
 struct ModifierImage {
     /// The usage every modifier of `modifiers` holds.
     usage: vk::ImageUsageFlags,
@@ -659,6 +660,7 @@ impl Query<'_> {
     /// its memory planes. `None` where no modifier holds the plane: the surface then takes the
     /// form it takes without modifiers. Allocations dedicated to the image are no bar: the
     /// image always takes one.
+    #[cfg(unix)]
     fn modifier_image(
         &self,
         descriptor: &TextureDescriptor,
@@ -950,7 +952,8 @@ enum Modifier<'a> {
     /// (`VkImageDrmFormatModifierListCreateInfoEXT`).
     Listed(&'a [u64]),
     /// `DRM_FORMAT_MOD_LINEAR` at this offset and row pitch
-    /// (`VkImageDrmFormatModifierExplicitCreateInfoEXT`).
+    /// (`VkImageDrmFormatModifierExplicitCreateInfoEXT`): a dma-buf's, so on Unix alone.
+    #[cfg(unix)]
     Stated(u64, u64),
 }
 
@@ -975,10 +978,12 @@ unsafe fn make_image(
 ) -> Result<Made, vk::Result> {
     let tiling = InPlaceTiling::of(handle);
     let dma = tiling == InPlaceTiling::DrmLinear;
-    let (modifiers, (offset, row_pitch)) = match modifier {
-        Modifier::Listed(modifiers) => (modifiers, (0, 0)),
-        Modifier::Stated(offset, row_pitch) => (&[][..], (offset, row_pitch)),
+    let (modifiers, stated) = match modifier {
+        Modifier::Listed(modifiers) => (modifiers, None),
+        #[cfg(unix)]
+        Modifier::Stated(offset, row_pitch) => (&[][..], Some((offset, row_pitch))),
     };
+    let (offset, row_pitch) = stated.unwrap_or((0, 0));
     let mut implicit =
         vk::ImageDrmFormatModifierListCreateInfoEXT::default().drm_format_modifiers(modifiers);
     let layouts = [vk::SubresourceLayout {
@@ -1020,9 +1025,9 @@ unsafe fn make_image(
             .push_next(&mut formats);
     }
     if dma {
-        info = match modifier {
-            Modifier::Stated(..) => info.push_next(&mut explicit),
-            Modifier::Listed(_) => info.push_next(&mut implicit),
+        info = match stated {
+            Some(_) => info.push_next(&mut explicit),
+            None => info.push_next(&mut implicit),
         };
     }
     let device = &core.device;
