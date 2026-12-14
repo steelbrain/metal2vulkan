@@ -155,10 +155,10 @@ pub(crate) struct SetPools {
     calls: Mutex<Vec<Vec<Written>>>,
 }
 
-/// For the device tests: one element a call [`Held::bind`] made writes, its binding, its
-/// descriptor type, and whether it writes a null descriptor.
+/// For the device tests: one element a call [`Held::bind`] made writes, its binding, whether it
+/// is a uniform buffer rather than a storage buffer, and whether it writes a null descriptor.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-pub(crate) type Written = (u32, vk::DescriptorType, bool);
+pub(crate) type Written = (u32, bool, bool);
 
 #[derive(Default)]
 struct Pools {
@@ -467,8 +467,9 @@ impl Held {
                                 )
                             };
                             (infos.iter().zip(write.dst_binding..)).map(move |(info, binding)| {
-                                let null = info.buffer == vk::Buffer::null();
-                                (binding, write.descriptor_type, null)
+                                let uniform =
+                                    write.descriptor_type == vk::DescriptorType::UNIFORM_BUFFER;
+                                (binding, uniform, info.buffer == vk::Buffer::null())
                             })
                         })
                         .collect(),

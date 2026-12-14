@@ -29,7 +29,6 @@ mod on_device {
         Buffer, ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor, Library,
         MemoryClass, StageSource,
     };
-    use ash::vk;
     use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
@@ -125,28 +124,21 @@ entry:
             SUBSETS as usize,
             "{name}: one call for each dispatch's set; calls: {calls:?}"
         );
-        // The kernel's bindings: a constant-space argument's uniform view at its place past the
-        // storage bindings, where the device reads it so.
+        // The kernel's bindings, each a uniform buffer or not: a constant-space argument's
+        // uniform view at its place past the storage bindings, where the device reads it so.
         let uniform = core.constant_views;
-        let (storage_type, uniform_type) = (
-            vk::DescriptorType::STORAGE_BUFFER,
-            vk::DescriptorType::UNIFORM_BUFFER,
-        );
         let constant = |slot: u32| match uniform {
-            true => (slot + KERNEL_BUFFER_BINDINGS, uniform_type),
-            false => (slot, storage_type),
+            true => (slot + KERNEL_BUFFER_BINDINGS, true),
+            false => (slot, false),
         };
-        let bindings = [
-            constant(0),
-            (1, storage_type),
-            constant(2),
-            (3, storage_type),
-        ];
+        let bindings = [constant(0), (1, false), constant(2), (3, false)];
         for (subset, call) in (0..SUBSETS).zip(&calls) {
             let mut written = call.clone();
             written.sort_by_key(|&(binding, _, _)| binding);
             let mut want: Vec<_> = (bindings.iter().enumerate())
-                .map(|(slot, &(binding, ty))| (binding, ty, slot < 3 && (subset >> slot) & 1 == 0))
+                .map(|(slot, &(binding, uniform))| {
+                    (binding, uniform, slot < 3 && (subset >> slot) & 1 == 0)
+                })
                 .collect();
             want.sort_by_key(|&(binding, _, _)| binding);
             assert_eq!(
