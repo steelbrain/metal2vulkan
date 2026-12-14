@@ -898,30 +898,91 @@ mod on_device {
         });
     }
 
-    /// The process's open file descriptors: how many, and how many name the file `of` names
-    /// (its device and inode).
-    fn open_fds(of: (u64, u64)) -> (usize, usize) {
+    /// The process's open file descriptors: how many, and the numbers of those that name the
+    /// file `of` names (its device and inode).
+    fn open_fds(of: (u64, u64)) -> (usize, Vec<i32>) {
         use std::os::unix::fs::MetadataExt;
         let entries: Vec<_> = (std::fs::read_dir("/proc/self/fd").expect("the process's fds"))
             .filter_map(Result::ok)
             .collect();
         let naming = (entries.iter())
-            .filter_map(|entry| std::fs::metadata(entry.path()).ok())
-            .filter(|meta| (meta.dev(), meta.ino()) == of)
-            .count();
+            .filter(|entry| {
+                (std::fs::metadata(entry.path())).is_ok_and(|meta| (meta.dev(), meta.ino()) == of)
+            })
+            .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+            .collect();
         (entries.len(), naming)
     }
 
+    /// A dma-buf's import as [`import_counted`] makes it.
+    struct Counted {
+        block: Block,
+        /// The memfd under the dma-buf.
+        file: File,
+        /// Set once the import's release ran.
+        released: Arc<AtomicBool>,
+        /// The file the dma-buf is: its device and inode.
+        of: (u64, u64),
+        /// The numbers of the fds that named the dma-buf just before the import.
+        before: Vec<i32>,
+    }
+
+    /// A dma-buf of `len` bytes, the CPU's bytes of round 0 written, imported
+    /// ([`Device::import_dma_buf`]); `None` where the device or the host takes none, said on
+    /// `test`'s line.
+    fn import_counted(test: &str, name: &str, device: &Device, len: u64) -> Option<Counted> {
+        use std::os::unix::fs::MetadataExt;
+        if device.core().imports.dma_buf.is_none() {
+            println!("{test}: {name}: imports no dma-buf; not run");
+            return None;
+        }
+        let memfd = memfd(len);
+        let Some(fd) = udmabuf(&memfd, 0, len) else {
+            println!("{test}: {name}: no /dev/udmabuf here; not run");
+            return None;
+        };
+        let meta = File::from(fd.try_clone().expect("a duplicate"))
+            .metadata()
+            .expect("the dma-buf's metadata");
+        let of = (meta.dev(), meta.ino());
+        let file = File::from(memfd);
+        (file.write_all_at(&round_bytes(len, 0), 0)).expect("the CPU's bytes");
+        let (release, released) = releasing();
+        let (_, before) = open_fds(of);
+        match device.import_dma_buf(fd, len, release) {
+            Ok((block, _)) => Some(Counted {
+                block,
+                file,
+                released,
+                of,
+                before,
+            }),
+            Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
+                println!("{test}: {name}: no type taken for the dma-buf; not run");
+                None
+            }
+            Err(error) => panic!("{name}: the import: {error}"),
+        }
+    }
+
     /// Where a texture over a dma-buf may take the explicit modifier image (the device has the
-    /// foreign queue family and the modifier extension), each dma-buf import holds one duplicate
-    /// of the dma-buf's fd, its own: at least one fd names the dma-buf while the import lives,
-    /// and while a texture over it lives after the consumer dropped the block and the buffer;
-    /// none once the texture is gone too and the import's release ran. Over 200 iterations of
-    /// an import, a texture over it read by a blit, and their drops, the process's open fds are
-    /// as many after the 100th as after the 200th.
+    /// foreign queue family and the modifier extension), each dma-buf import holds exactly one
+    /// duplicate of the dma-buf's fd, its own (`memory::Block::dma_buf`): an fd that names the
+    /// dma-buf, at a number no fd held just before the import. The fds a driver keeps of an
+    /// import are counted on a control import made in each arm ([`ARMS`]) with no fd to spare
+    /// (the device tests' stand-in, `Core::dma_buf_dups_refused`), whose block holds no
+    /// duplicate. Counted exactly against it, with the dma-buf's fd alone naming it before the
+    /// import: the import leaves the control's count and one; a texture over it in place over
+    /// the explicit image ([`Route::Explicit`]) adds the control's count, its own duplicate handed
+    /// to its own import as the dma-buf's fd is handed to the block's, and one over the linear
+    /// image or copied adds none; the consumer's drop of the block and the buffer while the
+    /// texture lives closes none; and once the texture is gone too and the import's release ran,
+    /// none name the dma-buf. Over 200 iterations of the import, the texture read by a blit and
+    /// their drops, the process's open fds are as many after the 100th as after the 200th.
     #[test]
     fn a_dma_buf_import_holds_one_fd_of_its_own_while_it_or_a_texture_over_it_lives() {
         each_device(Label::DmaBufModifierFds, |name, _, device| {
+            use std::os::fd::AsRawFd;
             let shape = SHAPES[0];
             let test = "dma_buf_modifier fds";
             let core = device.core();
@@ -939,39 +1000,71 @@ mod on_device {
             for (refused, arm) in ARMS {
                 let routed = route(&device, shape, refused);
                 refusing(&device, refused);
+                // The control: the fds the driver keeps of an import, with no duplicate of ours.
+                sparing_no_fd(&device, true);
+                let control = import_counted(test, name, &device, len);
+                sparing_no_fd(&device, false);
+                let Some(control) = control else {
+                    refusing(&device, false);
+                    return;
+                };
+                assert!(
+                    !holds_duplicate(&control.block),
+                    "{name}: {arm}: the control's block holds no duplicate"
+                );
+                assert_eq!(
+                    control.before.len(),
+                    1,
+                    "{name}: {arm}: the control's dma-buf fd"
+                );
+                let kept = open_fds(control.of).1.len();
+                drop(control.block);
+                wait_until(&device, "the control's release", || {
+                    control.released.load(Ordering::SeqCst)
+                });
+                wait_until(&device, "the control's fds closed", || {
+                    open_fds(control.of).1.is_empty()
+                });
+                drop(control.file);
+                let texture_kept = match routed {
+                    Route::Explicit => kept,
+                    Route::Linear | Route::Copy => 0,
+                };
                 let mut counts = Vec::new();
                 for iteration in 1..=200 {
-                    if device.core().imports.dma_buf.is_none() {
-                        println!("{test}: {name}: imports no dma-buf; not run");
+                    let Some(Counted {
+                        block,
+                        file,
+                        released,
+                        of,
+                        before,
+                    }) = import_counted(test, name, &device, len)
+                    else {
+                        refusing(&device, false);
                         return;
-                    }
-                    let memfd = memfd(len);
-                    let Some(fd) = udmabuf(&memfd, 0, len) else {
-                        println!("{test}: {name}: no /dev/udmabuf here; not run");
-                        return;
                     };
-                    let of = {
-                        use std::os::unix::fs::MetadataExt;
-                        let meta = File::from(fd.try_clone().expect("a duplicate"))
-                            .metadata()
-                            .expect("the dma-buf's metadata");
-                        (meta.dev(), meta.ino())
-                    };
-                    let file = File::from(memfd);
-                    file.write_all_at(&round_bytes(len, 0), 0)
-                        .expect("the CPU's bytes");
-                    let (release, released) = releasing();
-                    let block = match device.import_dma_buf(fd, len, release) {
-                        Ok((block, _)) => block,
-                        Err(Error::Limit(
-                            Limit::ImportType { .. } | Limit::ImportCoherence { .. },
-                        )) => {
-                            println!("{test}: {name}: no type taken for the dma-buf; not run");
-                            return;
-                        }
-                        Err(error) => panic!("{name}: the import: {error}"),
-                    };
+                    let what = format!("{name}: {arm}: iteration {iteration}");
+                    assert_eq!(
+                        before.len(),
+                        1,
+                        "{what}: the dma-buf's fd before the import"
+                    );
                     let (_, imported) = open_fds(of);
+                    let duplicate = {
+                        let (_, held) = block.held().expect("a live block");
+                        (held.dma_buf.as_ref()).map(AsRawFd::as_raw_fd)
+                    };
+                    let duplicate = duplicate.expect("the block's duplicate");
+                    assert!(
+                        imported.contains(&duplicate) && !before.contains(&duplicate),
+                        "{what}: the block's duplicate {duplicate} names the dma-buf, a number no \
+                         fd held before the import ({before:?}, then {imported:?})"
+                    );
+                    assert_eq!(
+                        imported.len(),
+                        kept + 1,
+                        "{what}: the driver's {kept} and the block's duplicate ({imported:?})"
+                    );
                     let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
                     let texture = (buffer.new_texture(&shape.descriptor(), Some(first), 0, pitch))
                         .unwrap_or_else(|error| {
@@ -980,39 +1073,48 @@ mod on_device {
                     let got = read(name, &device, &queue, &texture, shape);
                     assert!(
                         got == texels(shape, 0, pitch, 0),
-                        "{name}: iteration {iteration}: the blit read the CPU's texels"
+                        "{what}: the blit read the CPU's texels"
+                    );
+                    let (_, textured) = open_fds(of);
+                    let taken = form(&texture);
+                    assert_eq!(
+                        textured.len(),
+                        imported.len() + texture_kept,
+                        "{what}: route {routed:?}, {taken}: the texture's fds ({textured:?})"
                     );
                     drop((buffer, block));
                     let (_, held) = open_fds(of);
-                    let taken = form(&texture);
+                    assert_eq!(
+                        held, textured,
+                        "{what}: the fds while the texture alone holds the import"
+                    );
                     drop(texture);
                     wait_until(&device, "the release", || released.load(Ordering::SeqCst));
-                    wait_until(&device, "the dma-buf's fds closed", || open_fds(of).1 == 0);
+                    wait_until(&device, "the dma-buf's fds closed", || {
+                        open_fds(of).1.is_empty()
+                    });
                     drop(file);
                     if iteration == 1 {
                         println!(
-                        "{test}: {name}: {arm}: route {routed:?}, {taken}: {imported} fds name \
-                         the dma-buf once imported, {held} while the texture alone holds the \
-                         import, 0 after"
-                    );
+                            "{test}: {what}: route {routed:?}, {taken}: the driver keeps {kept} \
+                             fds of an import (the control's); fds naming the dma-buf: {} \
+                             before the import, {} after it, {} with the texture, {} with the \
+                             texture alone, 0 after",
+                            before.len(),
+                            imported.len(),
+                            textured.len(),
+                            held.len()
+                        );
                     }
-                    assert!(
-                        imported >= 1,
-                        "{name}: {arm}: iteration {iteration}: the import's own fd"
-                    );
-                    assert!(
-                        held >= 1,
-                        "{name}: {arm}: iteration {iteration}: the fd while the texture lives"
-                    );
                     if iteration == 100 || iteration == 200 {
                         counts.push(open_fds(of).0);
                     }
                 }
                 refusing(&device, false);
                 println!(
-                "{test}: {name}: {arm}: route {routed:?}, open fds after iterations 100 and 200: \
-                 {counts:?}"
-            );
+                    "{test}: {name}: {arm}: route {routed:?}, open fds after iterations 100 and \
+                     200: {counts:?}"
+                );
                 assert_eq!(
                     counts[0], counts[1],
                     "{name}: {arm}: the open fds flat from 100 to 200"
