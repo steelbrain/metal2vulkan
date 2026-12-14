@@ -7075,12 +7075,14 @@ cache is answered compile-required on both.
   standard sample locations (`standardSampleLocations`, under Floor), which are Metal's defaults
   at 1, 2, 4 and 8 samples and what `Device::default_sample_positions` answers.
 - Layered rendering refuses: in a pass of `renderTargetArrayLength` 2 or more, an attachment or a
-  resolve texture with fewer slices from its own `slice` than the pass's length
-  (`Refusal::AttachmentPlace`, naming the last slice the pass would render), a 3D texture's
-  depth planes, which are no attachment's layers (`Gap::RenderPass`, `TextureType`), and a draw
-  that reads one of its pass's attachments through a texture on a device without the attachment
-  feedback loop (`Gap::Draw`, `AttachmentRead`: an attachment's shadow holds one layer, and no 3D
-  texture's depth plane, which a pass of one layer refuses the same way). A vertex function's `[[render_target_array_index]]` and
+  resolve texture with fewer slices from its own `slice` than the pass's length, or a 3D
+  texture's colour attachment with fewer planes from its own `depthPlane`
+  (`Refusal::AttachmentPlace`, naming the last slice or plane the pass would render; Metal's
+  validation layer stops the second, and plain Metal renders the planes in range and drops the
+  layers past the depth), and a draw that reads one of its pass's attachments through a texture
+  on a device without the attachment feedback loop (`Gap::Draw`, `AttachmentRead`: an
+  attachment's shadow holds one layer, and no 3D texture's depth plane, which a pass of one layer
+  refuses the same way). A vertex function's `[[render_target_array_index]]` and
   `[[viewport_array_index]]` are stored as the function writes them. Metal requires the same value
   at every vertex of a primitive; where a program breaks that, the layer or viewport is the
   device's choice. An index the function declares and never writes, which Metal gives no value,

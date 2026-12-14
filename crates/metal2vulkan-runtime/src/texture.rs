@@ -465,8 +465,8 @@ struct AttachmentViews {
 
 /// The most attachment views `d`'s texture keeps: one for each level and slice a pass renders one
 /// layer of (each depth plane of a 3D texture's levels), and one more a level, a layered pass's
-/// view of its slices. So a cube's faces one by one and its six layered fit, and the views of
-/// other first slices and layer counts take the place of the least recently used.
+/// view of its slices or planes. So a cube's faces one by one and its six layered fit, and the
+/// views of other first slices and layer counts take the place of the least recently used.
 fn attachment_bound(d: &TextureDescriptor) -> usize {
     let levels = d.mipmap_level_count as usize;
     // A 2D texture with a second plane renders each level of it too.
@@ -477,7 +477,7 @@ fn attachment_bound(d: &TextureDescriptor) -> usize {
     planes
         + match d.texture_type {
             TextureType::Type3D => (0..d.mipmap_level_count)
-                .map(|level| (d.depth >> level).max(1) as usize)
+                .map(|level| (d.depth >> level).max(1) as usize + 1)
                 .sum(),
             _ => levels * (slices(d) as usize + 1),
         }
@@ -7242,21 +7242,23 @@ pub(crate) trait TextureObject {
     /// `level` and the `layers` slices from `slice` of the texture as a render pass attachment:
     /// the image view of that one level and those layers of its image (a 2D view of one layer, a
     /// 2D array view of more), every aspect, with the identity swizzle, made at the first pass
-    /// that renders into it and kept with the texture, within its bound ([`AttachmentViews`]). A 3D texture's attachment, where the
-    /// attachment takes a depth plane (`plane`, a color attachment's `depthPlane`) and the pass
-    /// renders one layer, is that plane of the level: a 2D view of the plane, which its image's
-    /// 2D-array compatibility gives (`Plan::flags`); `plane` is read of no other type, as Metal
-    /// ignores it. A texture that renders through its word (`Plan`'s `attachment_word`) is viewed
-    /// as the word's unsigned integer format, the format the translator gives a pipeline's
-    /// attachment of it on the device, so the two agree.
+    /// that renders into it and kept with the texture, within its bound ([`AttachmentViews`]). A
+    /// 3D texture's attachment, where the attachment takes a depth plane (`plane`, a color
+    /// attachment's `depthPlane`), is the `layers` planes of the level from that plane, the
+    /// pass's layer `i` its plane `plane + i`, as Metal renders them (an Apple M3 Max, conformance
+    /// recording `layered-volume-array-length`): a 2D view of one plane or a 2D array view of
+    /// more, which its image's 2D-array compatibility gives (`Plan::flags`); `plane` is read of no
+    /// other type, as Metal ignores it. A texture that renders through its word (`Plan`'s
+    /// `attachment_word`) is viewed as the word's unsigned integer format, the format the
+    /// translator gives a pipeline's attachment of it on the device, so the two agree.
     ///
     /// Err: [`Refusal::AttachmentUsage`] for a texture made without `RenderTarget` usage;
     /// [`Gap::RenderPass`] of [`RenderPassKind::TextureType`] for one but a 2D texture, a 2D
     /// array, a cube, a cube array, a 2D multisample texture or array, or a 3D texture where the
-    /// attachment takes a depth plane and the pass renders one layer;
+    /// attachment takes a depth plane;
     /// [`Refusal::AttachmentPlace`] for a level or slice past the texture's, the last of the
-    /// `layers` slices included, or a depth plane past its level's depth; [`Error::Vulkan`] where
-    /// the view cannot be made.
+    /// `layers` slices included, or a depth plane past its level's depth, the last of the
+    /// `layers` planes included; [`Error::Vulkan`] where the view cannot be made.
     fn attachment(
         &self,
         level: u32,
@@ -7495,24 +7497,25 @@ pub(crate) trait TextureObject {
                 | TextureType::Type2DMultisampleArray,
                 _,
             ) => None,
-            (TextureType::Type3D, Some(plane)) if layers == 1 => Some(plane),
+            (TextureType::Type3D, Some(plane)) => Some(plane),
             _ => return gap(RenderPassKind::TextureType),
         };
         if level >= d.mipmap_level_count || slice >= slices(d) {
             return Err(Error::Refused(Refusal::AttachmentPlace { level, slice }));
         }
-        if slices(d) - slice < layers {
+        // The pass's layers lie in the texture's slices from its own, or in a 3D texture's
+        // level's depth from its plane (Vulkan's image mip level sizing:
+        // `VUID-VkImageViewCreateInfo-image-02724`, `-subresourceRange-02725`); the last one past
+        // them is refused, as Metal's validation layer stops it ("depth plane +
+        // renderTargetArrayLength is 5, but the texture has a depth of 4 at mip level 0.").
+        let (from, count) = match plane {
+            Some(plane) => (plane, (d.depth >> level).max(1)),
+            None => (slice, slices(d)),
+        };
+        if count.saturating_sub(from) < layers {
             return Err(Error::Refused(Refusal::AttachmentPlace {
                 level,
-                slice: slice + layers - 1,
-            }));
-        }
-        // A 3D texture's depth plane lies in its level's depth (Vulkan's image mip level sizing:
-        // `VUID-VkImageViewCreateInfo-image-02724`).
-        if let Some(plane) = plane.filter(|&plane| plane >= (d.depth >> level).max(1)) {
-            return Err(Error::Refused(Refusal::AttachmentPlace {
-                level,
-                slice: plane,
+                slice: from + layers - 1,
             }));
         }
         let [first_level, first_layer] = TextureInner::base(self.object());
@@ -7584,10 +7587,10 @@ pub(crate) trait TextureObject {
                 };
                 // SAFETY: the image is bound, of the texture's format or mutable with it listed,
                 // and lists the word's format where the view is of it, holds the level and layers
-                // (the texture's own, which lie in its image), or the level's depth plane, of a 3D
-                // image of the attachment usage, which its plan made 2D-array-compatible
-                // (`Plan::flags`), and has the attachment usage its render target usage or its
-                // resolves gave it (the caller's check).
+                // (the texture's own, which lie in its image), or the level's depth planes (which
+                // lie in its depth, the check above), of a 3D image of the attachment usage, which
+                // its plan made 2D-array-compatible (`Plan::flags`), and has the attachment usage
+                // its render target usage or its resolves gave it (the caller's check).
                 let view = unsafe {
                     image_view(
                         core,

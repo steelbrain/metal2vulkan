@@ -233,20 +233,22 @@ impl ClearColor {
 pub struct RenderPassColorAttachmentDescriptor {
     /// `texture`: the texture rendered into; `None` for no attachment at this index. It needs
     /// `RenderTarget` usage and a color format; a 2D texture, a 2D array, a cube, a cube array, a
-    /// 2D multisample texture or array, or a 3D texture in a pass of one layer (`depth_plane`).
+    /// 2D multisample texture or array, or a 3D texture's depth planes (`depth_plane`).
     pub texture: Option<Texture>,
     /// `level`: the mipmap level rendered into.
     pub level: u32,
     /// `slice`: the array slice or cube face rendered into, the first of a layered pass's
     /// ([`RenderPassDescriptor::render_target_array_length`]).
     pub slice: u32,
-    /// `depthPlane`: a 3D texture's depth plane rendered into, inside the level's depth
-    /// ([`Refusal::AttachmentPlace`] past it), through a 2D view of that plane of its image, which
-    /// a 3D texture of `RenderTarget` usage is made to take; the level's other planes keep their
-    /// texels. Read of no other type, as Metal with its validation layer off ignores it (its layer
-    /// stops a plane but 0 of a texture one plane deep; probe `resolve_depth_planes.m`). A 3D
-    /// texture in a layered pass ([`RenderPassDescriptor::render_target_array_length`] 2 or more)
-    /// is [`Gap::RenderPass`] of [`RenderPassKind::TextureType`].
+    /// `depthPlane`: a 3D texture's depth plane rendered into, the first of a layered pass's
+    /// ([`RenderPassDescriptor::render_target_array_length`] 2 or more), whose layer `i` renders
+    /// plane `depth_plane + i`, as Metal's does (an Apple M3 Max, conformance recording
+    /// `layered-volume-array-length`); inside the level's depth, the last of a layered pass's
+    /// planes included ([`Refusal::AttachmentPlace`] past it). It renders through a 2D view of
+    /// that plane of its image, or a 2D array view of a layered pass's planes, which a 3D texture
+    /// of `RenderTarget` usage is made to take; the level's other planes keep their texels. Read
+    /// of no other type, as Metal with its validation layer off ignores it (its layer stops a
+    /// plane but 0 of a texture one plane deep; probe `resolve_depth_planes.m`).
     pub depth_plane: u32,
     /// `loadAction`: `DontCare` by default.
     pub load_action: LoadAction,
@@ -432,14 +434,19 @@ pub struct RenderPassDescriptor {
     pub default_raster_sample_count: u32,
     /// `renderTargetArrayLength`: the layers the pass renders, 0 by default. At 2 or more every
     /// attachment and every resolve texture renders that many slices from its own `slice` (a
-    /// cube's faces are slices), the pass's load, store and resolve act on each of them, and a
-    /// vertex function's `[[render_target_array_index]]` `i` renders slice `slice + i`, an index at
-    /// or past the length rendering the first; at 0 and 1 the pass renders the attachment's slice
-    /// alone, whatever index the vertex function writes, as Metal's does. A fragment function reads
-    /// the index as the vertex function wrote it. An attachment or resolve texture with fewer
-    /// slices from its own is refused, [`Refusal::AttachmentPlace`] naming the last slice the pass
-    /// would render; a length past the device's `maxFramebufferLayers`, [`Gap::RenderPass`] of
-    /// [`RenderPassKind::ArrayLength`].
+    /// cube's faces are slices), a 3D texture's colour attachment that many depth planes from its
+    /// `depth_plane`, the pass's load, store and resolve act on each of them, and a vertex
+    /// function's `[[render_target_array_index]]` `i` renders slice `slice + i` (plane
+    /// `depth_plane + i`), an index at or past the length rendering the first; at 0 and 1 the pass
+    /// renders the attachment's slice or plane alone, whatever index the vertex function writes,
+    /// as Metal's does. A fragment function reads the index as the vertex function wrote it. A 3D
+    /// texture's attachment beside another attachment renders, both layered, as Metal with its
+    /// validation layer off renders it (its layer stops the pass: "Mixing MTLTextureType3D with
+    /// other attachment types is not allowed when renderTargetArrayLength is not zero";
+    /// conformance recording `layered-volume-beside-depth`). An attachment or resolve texture with
+    /// fewer slices or planes from its own is refused, [`Refusal::AttachmentPlace`] naming the
+    /// last slice or plane the pass would render; a length past the device's
+    /// `maxFramebufferLayers`, [`Gap::RenderPass`] of [`RenderPassKind::ArrayLength`].
     pub render_target_array_length: u32,
     /// `visibilityResultBuffer`: `None` by default. The command buffer keeps it until it retires.
     /// The pass writes the 8 bytes at each offset a `Boolean` or `Counting` mode of its encoder

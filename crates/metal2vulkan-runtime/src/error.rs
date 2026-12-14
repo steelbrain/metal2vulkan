@@ -1150,13 +1150,19 @@ pub enum Refusal {
     },
     /// A render pass attachment or resolve texture of a level or slice past its texture's: its own
     /// slice, or the last of the slices a layered pass renders from it
-    /// (`renderTargetArrayLength`); or a 3D texture's depth plane past its level's depth.
+    /// (`renderTargetArrayLength`); or a 3D texture's depth plane past its level's depth, its own
+    /// or the last of the planes a layered pass renders from it.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `resolve_depth_planes.m` in the
     /// conformance crate: Metal's validation layer ends the process at the encoder for a resolve
     /// into slice 3 of a 2D texture, `Slice is 3, but the texture has only 1 slices`, and for a
     /// resolve at depth plane 3 of one, `depth plane is 3, but the texture has a depth of 1 at mip
-    /// level 0`; with the layer off, plain Metal writes slice and plane 0 instead. A level past the
+    /// level 0`; with the layer off, plain Metal writes slice and plane 0 instead. The conformance
+    /// recording `layered-volume-past-depth`, record job m3-max-99014: a pass of two layers from
+    /// the last of a 3D texture's four planes, which Metal's validation layer stops (`depth plane
+    /// + renderTargetArrayLength is 5, but the texture has a depth of 4 at mip level 0.`), and
+    /// which plain Metal renders, layer 0 into the last plane and the layer past the depth
+    /// dropped, no other plane changed and the command buffer completed. A level past the
     /// texture's was not run: that part is ours, as no texel of the texture is there to render
     /// into).
     AttachmentPlace {
@@ -2399,11 +2405,10 @@ pub enum RenderPassKind {
     /// which Metal's depth after a pass at custom positions is not.
     SamplePositions,
     /// An attachment that is neither a level of a 2D texture, a 2D array, a cube, a cube array or a
-    /// 2D multisample texture or array, nor a depth plane of a 3D texture's level that a color
-    /// attachment renders in a pass of one layer: a 1D texture's; a 3D texture's in a layered pass
-    /// (`renderTargetArrayLength` 2 or more), as a depth or stencil attachment, or as a resolve
-    /// texture, whatever its `resolveDepthPlane`, which Metal with its validation layer off reads
-    /// of a 3D resolve texture alone.
+    /// 2D multisample texture or array, nor depth planes of a 3D texture's level that a color
+    /// attachment renders: a 1D texture's; a 3D texture's as a depth or stencil attachment, or as
+    /// a resolve texture, whatever its `resolveDepthPlane`, which Metal with its validation layer
+    /// off reads of a 3D resolve texture alone.
     TextureType,
     /// `MTLStoreActionCustomSampleDepthStore`, set on the pass or by the encoder's
     /// `setColorStoreAction:atIndex:` family.
