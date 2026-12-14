@@ -530,7 +530,11 @@ entry:
     /// is 4, and a 9-byte copy's 64-bit pair 1, which straddles its bound, reads 0 in its high
     /// word and, in its low word, that byte and zeros or 0, as the device checks the load
     /// ([`PAIRS_READ`]). `constant_words` reads its constant-space argument through a storage
-    /// view here.
+    /// view here. A device that binds no kernel's buffers under those options, for want of what
+    /// they do not describe (the pipeline-robustness feature, robustBufferAccess2,
+    /// robustBufferAccessUpdateAfterBind or a storage-buffer count), is skipped, visibly: it
+    /// reaches the copies at their addresses, which
+    /// [`every_device_reads_zero_past_a_set_bytes_copy_at_its_address`] holds.
     #[test]
     fn every_device_reads_zero_past_a_set_bytes_copy_in_a_reused_ring_chunk() {
         let Some(library) = copy_library() else {
@@ -538,6 +542,12 @@ entry:
         };
         let test = Label::ComputeBytesTail;
         each_device_with(test, storage_views_alone, |name, _, device| {
+            if !device.translator().profile().binds_kernel_buffers() {
+                println!(
+                    "SKIPPED: {name}: binds no kernel's buffer arguments through storage views"
+                );
+                return;
+            }
             let view = "a storage view";
             let reads = [
                 (WORDS_READ, view),
