@@ -27,7 +27,14 @@ use crate::vk;
 pub struct LoweringInputs {
     /// How each vertex attribute is fetched; `None` for non-vertex functions.
     pub vertex_fetch: Option<VertexFetchProjection>,
-    /// The representation chosen for each storage texture slot whose format is a variant.
+    /// The representation chosen for each storage texture slot whose format is a variant. A slot
+    /// whose choice converts (a class other than `Identity`, `StorageImageChoice::x_channel`) or
+    /// views another format (`StorageImageChoice::alias`), and a storage slot of `extended_range`,
+    /// holds the bound texture through a view of the texture's storage alias, which it reads from
+    /// the run of set 1's storage array its `PushField::TextureLevelBase` names, whatever its
+    /// levels, and never at the element the texture's resource ID holds: the runtime places that
+    /// view in the run alone (an 8-bit sRGB texture's UNORM twin, `RGB9E5Float`'s `R32_UINT`,
+    /// `BGRA8Unorm`'s `R8G8B8A8_UNORM` where the device does not store the format).
     #[cfg_attr(feature = "serde", serde(with = "crate::pipeline::serde_pairs"))]
     pub storage_images: BTreeMap<SlotRef, StorageImageChoice>,
     /// A kernel's simdgroups run in the emulated tier whatever tier the profile's subgroups give
@@ -82,15 +89,6 @@ pub struct LoweringInputs {
     /// without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub multisampled: bool,
-    /// Storage texture slots bound to an 8-bit sRGB texture whose storage element is a view of
-    /// the format's UNORM twin (`metal::format::srgb_raw_twin`), as Vulkan stores no sRGB format
-    /// through a storage image on the devices it is built for: each such slot a `half` or `float`
-    /// function writes or reads is declared without a format, of class `SrgbEncode`, so its
-    /// writes encode red, green and blue by the device's linear-to-sRGB conversion and keep alpha
-    /// linear (the MSL specification, 8.7.7), recording `PrecisionNote::DevicePackConversion`, and
-    /// its reads decode. A slot of no such access, or of another numeric type, is ignored.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub srgb_storage: BTreeSet<SlotRef>,
     /// The fragment function's render pipeline has a vertex function that writes
     /// `[[viewport_array_index]]`. That function stores `ViewportIndex` as 0 for an index at or
     /// past the draw's viewport count, where Metal draws through viewport 0 and its fragment
@@ -1198,6 +1196,16 @@ impl StorageImageChoice {
             numeric: None,
             x_channel: false,
         }
+    }
+
+    /// Whether a slot under the choice holds the bound texture through a view of its storage
+    /// alias: the choice converts the slot's texels (a class other than
+    /// [`StorageImageClass::Identity`], [`x_channel`](Self::x_channel)) or views another format
+    /// ([`alias`](Self::alias)). Under the identity domains such a slot reads that view from the
+    /// run of set 1's storage array its `PushField::TextureLevelBase` names, never at the element
+    /// the texture's resource ID holds (`LoweringInputs::storage_images`).
+    pub fn through_alias(&self) -> bool {
+        self.class != StorageImageClass::Identity || self.x_channel || self.alias.is_some()
     }
 }
 

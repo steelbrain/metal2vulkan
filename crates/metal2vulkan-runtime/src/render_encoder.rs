@@ -123,7 +123,7 @@ use crate::fence::Fence;
 use crate::hazard::Access;
 use crate::indirect::{IndirectCommandBuffer, UNCHECKED_BOUNDS};
 use crate::kept::{Handle, Lent, Uncounted};
-use crate::kernel_map::Chroma;
+use crate::kernel_map::{Aliases, Chroma};
 use crate::memory::BlockId;
 use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Reached};
@@ -364,9 +364,8 @@ struct Facts {
 impl Facts {
     /// The facts of a draw of `draws` with `tables` bound in `pass`, but the alignments, which the
     /// draw checks after its attachment reads, and the encoder's `use_resource` declarations
-    /// `declared`, through a content that encodes the writes at the texture slots of `srgb` (bit
-    /// `i` of its first the vertex function's slot `i`, of its second the fragment function's),
-    /// which hold an 8-bit sRGB texture's UNORM twin ([`RenderPipelineState::for_draws`]).
+    /// `declared`, through a content that declares the texture slots of `aliases` as their bound
+    /// textures' storage aliases ([`RenderPipelineState::for_draws`]).
     ///
     /// Err: [`Refusal::VertexBufferOffset`]; [`Refusal::NoBufferAtIndex`] for a vertex buffer the
     /// vertex descriptor reads that is not bound; [`Gap::Draw`] of [`DrawKind::VertexStride`] for
@@ -380,7 +379,7 @@ impl Facts {
         tables: &[Tables; TABLES],
         pass: &Pass,
         declared: &Declarations,
-        (srgb, max_stride): ([u128; 2], u32),
+        (aliases, max_stride): (&Aliases, u32),
     ) -> Result<(), Error> {
         self.vertex.clear();
         for &DrawBinding {
@@ -443,8 +442,8 @@ impl Facts {
             }
         }
         for &(table, slot, access) in &draws.textures {
-            // A twin's storage view the content encodes the writes of.
-            if srgb[table] >> slot & 1 == 1 {
+            // A storage alias's view the content declares the slot as.
+            if aliases.holds(table, slot) {
                 continue;
             }
             let read = draws.storage_reads.contains(&(table, slot));
@@ -938,9 +937,9 @@ pub struct RenderCommandEncoder {
     /// The buffer slots `pipeline`'s content holds to 4, as
     /// [`RenderPipelineState::for_draws`] takes them; 0 where it is `base`.
     words: u64,
-    /// The texture slots whose writes `pipeline`'s content encodes, as
-    /// [`RenderPipelineState::for_draws`] takes them; 0 where it is `base`.
-    srgb: [u128; 2],
+    /// The texture slots `pipeline`'s content declares as their bound textures' storage aliases,
+    /// as [`RenderPipelineState::for_draws`] takes them; none where it is `base`.
+    aliases: Aliases,
     /// The 4:2:2 textures `pipeline`'s content decodes, as [`RenderPipelineState::for_draws`]
     /// takes them; none where it is `base`.
     chroma: Chroma,
@@ -1098,7 +1097,7 @@ impl CommandBuffer {
                     pipeline: None,
                     base: None,
                     words: 0,
-                    srgb: [0; 2],
+                    aliases: Aliases::default(),
                     chroma: Chroma::default(),
                     folded: false,
                     factors: None,
@@ -1600,7 +1599,7 @@ impl RenderCommandEncoder {
         self.pipeline = Some(state.clone());
         self.base = Some(state);
         self.words = 0;
-        self.srgb = [0; 2];
+        self.aliases = Aliases::default();
         self.chroma = Chroma::default();
         self.folded = false;
         self.route_draws();
@@ -1716,14 +1715,17 @@ impl RenderCommandEncoder {
         if chroma.plane_handles && !base.lowers_every_stage() {
             return Err(unplaned());
         }
-        let mut srgb = [0u128; 2];
+        // The texture slots a function the runtime lowers writes, or reads as storage, that are
+        // bound to a texture written through its storage alias, which the content declares as
+        // the alias; a function the consumer compiled is refused such a slot (`Facts::find`).
+        let mut aliases = Aliases::default();
         for &(table, slot, access) in &draws.textures {
-            let encodes = lowered[table]
-                && access.writes()
-                && !draws.storage_reads.contains(&(table, slot))
-                && (self.tables[table].texture(slot)).is_some_and(|t| t.encodes());
-            if encodes {
-                srgb[table] |= 1 << slot;
+            let stored = access.writes() || draws.storage_reads.contains(&(table, slot));
+            let alias = (self.tables[table].texture(slot)).and_then(|t| t.alias());
+            if let (true, true, Some(alias), Some(slots)) =
+                (lowered[table], stored, alias, aliases.slots.get_mut(table))
+            {
+                slots.push((slot, alias.form));
             }
         }
         let mut words = 0;
@@ -1741,16 +1743,18 @@ impl RenderCommandEncoder {
             }
         }
         let words = words & lowers;
-        if (words, srgb, chroma, self.fold) == (self.words, self.srgb, self.chroma, self.folded) {
+        if (words, &aliases, chroma, self.fold)
+            == (self.words, &self.aliases, self.chroma, self.folded)
+        {
             return Ok(());
         }
-        let drawn = match (words, srgb, chroma.any()) {
-            (0, [0, 0], false) => base,
+        let drawn = match (words, aliases.any(), chroma.any()) {
+            (0, false, false) => base,
             _ => {
                 let device = &(self.building.as_deref())
                     .expect("an encoder holds its command buffer's recording until it ends")
                     .device;
-                let made = base.for_draws(device, (words, srgb, chroma))?;
+                let made = base.for_draws(device, (words, &aliases, chroma))?;
                 // SAFETY: the encoder holds the borrow, and it ends before its command buffer
                 // commits.
                 unsafe { self.building().lend_render_pipeline(&made) }
@@ -1766,7 +1770,7 @@ impl RenderCommandEncoder {
         };
         self.pipeline = Some(drawn);
         self.words = words;
-        self.srgb = srgb;
+        self.aliases = aliases;
         self.chroma = chroma;
         self.folded = self.fold;
         self.push_filled = false;
@@ -4137,7 +4141,7 @@ impl RenderCommandEncoder {
                 &self.tables,
                 &self.pass,
                 &self.declared,
-                (self.srgb, max_stride),
+                (&self.aliases, max_stride),
             )?;
             let building = (self.building.as_deref_mut())
                 .expect("an encoder holds its command buffer's recording until it ends");

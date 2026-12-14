@@ -212,11 +212,6 @@ pub fn function_key(
         h.bytes(b"multisampled");
     }
     // Appended only when set, as `signed_color_attachments`.
-    if !inputs.srgb_storage.is_empty() {
-        h.bytes(b"srgb-storage")
-            .bytes(format!("{:?}", inputs.srgb_storage).as_bytes());
-    }
-    // Appended only when set, as `signed_color_attachments`.
     if !inputs.extended_range.is_empty() {
         h.bytes(b"extended-range")
             .bytes(format!("{:?}", inputs.extended_range).as_bytes());

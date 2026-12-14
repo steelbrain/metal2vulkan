@@ -169,7 +169,6 @@ mod serde_round_trips {
                 (3, metal::PixelFormat::R32Uint),
             ])),
             multisampled: true,
-            srgb_storage: BTreeSet::from([slot(Stage::Kernel, SlotClass::Texture, 3)]),
             viewport_index_varying: true,
             max_call_stack_depth: Some(8),
             open_cl_mode: true,

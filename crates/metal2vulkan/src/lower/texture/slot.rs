@@ -730,20 +730,6 @@ fn storage_format(
     let images = &cx.profile.fields().images;
     let formatless_ok = (!s.uses.read || images.storage_read_without_format)
         && (!s.uses.write || images.storage_write_without_format);
-    // An 8-bit sRGB texture's storage element is its UNORM twin's view, which the slot converts
-    // to and from the format's codes (`LoweringInputs::srgb_storage`).
-    if srgb_storage(cx.inputs, s) {
-        if !cx
-            .profile
-            .accesses_without_format(s.uses.read, s.uses.write)
-        {
-            return Err(Unsupported::not_implemented(Feature::Format).into());
-        }
-        return Ok((
-            crate::spv::ImageFormat::Unknown,
-            StorageImageClass::SrgbEncode,
-        ));
-    }
     let Some(choice) = cx.inputs.storage_images.get(&s.slot) else {
         if formatless_ok {
             return Ok((
@@ -1029,7 +1015,9 @@ pub fn max_levels(profile: &crate::device::DeviceProfile, dim: ImageDim) -> u32 
 /// The level views of storage slot `s`, checked on the profile, with their facts and push fields:
 /// `None` for a slot without them. The views are the run of set 1's storage array the slot's
 /// `PushField::TextureLevelBase` names, and no fact is stated: the consumer pushes the bound
-/// texture's level count and its run's first element.
+/// texture's level count and its run's first element. A slot that holds its texture through a
+/// view of the texture's storage alias ([`aliased`]) has them whatever its levels: the run is the
+/// only place that view is.
 fn level_views(
     cx: &SelectCx<'_>,
     s: &SlotPlan,
@@ -1037,10 +1025,11 @@ fn level_views(
     push: &mut Vec<PushField>,
 ) -> Result<Option<u32>, Error> {
     let u = &s.uses;
-    if u.levels || u.level_views {
+    let views = u.level_views || (aliased(cx.inputs, s) && shape.dim != ImageDim::Buffer);
+    if u.levels || views {
         push.push(PushField::TextureLevels(s.slot));
     }
-    if !u.level_views {
+    if !views {
         return Ok(None);
     }
     // An image texel pointer into an element is not modelled (the atomics take no level).
@@ -1067,13 +1056,15 @@ pub(crate) fn image_class(s: &SlotPlan) -> TexelClass {
     s.texel.unwrap_or(TexelClass::Float)
 }
 
-/// Whether storage slot `s` holds an 8-bit sRGB texture's UNORM twin, which converts its texels to
-/// and from the format's codes (`LoweringInputs::srgb_storage`, `StorageImageClass::SrgbEncode`): a
-/// `float` or `half` slot of the set that no storage choice names.
-pub(crate) fn srgb_storage(inputs: &crate::pipeline::LoweringInputs, s: &SlotPlan) -> bool {
-    inputs.srgb_storage.contains(&s.slot)
-        && !inputs.storage_images.contains_key(&s.slot)
-        && image_class(s) == TexelClass::Float
+/// Whether storage slot `s` holds its bound texture through a view of the texture's storage
+/// alias, which the runtime places in the run of set 1's storage array the slot's
+/// `PushField::TextureLevelBase` names and never at the element the texture's resource ID holds
+/// (an argument buffer's write of such a texture finds no element there): a storage choice that
+/// does so (`StorageImageChoice::through_alias`), or an extended-range format's raw texels
+/// (`LoweringInputs::extended_range`).
+pub(crate) fn aliased(inputs: &crate::pipeline::LoweringInputs, s: &SlotPlan) -> bool {
+    let converts = (inputs.storage_images.get(&s.slot)).is_some_and(|c| c.through_alias());
+    s.storage() && (converts || inputs.extended_range.contains_key(&s.slot))
 }
 
 /// The declaration of slot `s`, checked on the profile, with the facts, push fields, and
@@ -1369,19 +1360,19 @@ impl SlotPlan {
 /// elements of the same array, the run its `PushField::TextureLevelBase` names. A sampled cube or
 /// cube array, read by face or not, is its cube view's ([`samples_cube_element`]). `None` for a
 /// declaration the identity arrays hold no element of yet: a sampled cube viewed as an array (a
-/// cube whose faces an emulated filter fetches), a texture buffer's parts, an extended-range or
-/// RGBX form, or a storage image with another format or a conversion. A storage image without a
-/// format whose class converts 8-bit sRGB codes (`SrgbEncode`, `LoweringInputs::srgb_storage`) is
-/// an element of the array without a format: the runtime holds such a texture's UNORM twin there.
+/// cube whose faces an emulated filter fetches), a texture buffer's parts, or a storage image of
+/// an extended-range or RGBX form, another format or a conversion that does not read its run of
+/// level elements. A storage slot that holds its texture through a view of the texture's storage
+/// alias ([`aliased`]) always reads that run, whose elements hold views of the alias's format: its
+/// class is the array's of the alias's format, declared or without one.
 pub(crate) fn identity_class(decl: &ImageDecl) -> Option<ImageHandleClass> {
     let storage = decl.usage == ImageUsage::Storage;
-    let srgb = storage
-        && decl.class == StorageImageClass::SrgbEncode
-        && decl.format == crate::spv::ImageFormat::Unknown;
+    let run = storage && decl.level_views.is_some();
     let plain = !(decl.cube_as_array && !storage)
-        && decl.extended.is_none()
-        && !decl.x_channel
-        && (decl.class == StorageImageClass::Identity || srgb);
+        && (run
+            || (decl.extended.is_none()
+                && !decl.x_channel
+                && decl.class == StorageImageClass::Identity));
     let dim = match decl.dim {
         Dim::D1 => SymDim::D1,
         Dim::D2 => SymDim::D2,
@@ -1397,6 +1388,9 @@ pub(crate) fn identity_class(decl: &ImageDecl) -> Option<ImageHandleClass> {
         (true, crate::spv::ImageFormat::R32i) => StorageFormatClass::Format(vk::Format::R32_SINT),
         (true, crate::spv::ImageFormat::Rg32ui) => {
             StorageFormatClass::Format(vk::Format::R32G32_UINT)
+        }
+        (true, format) if run => {
+            StorageFormatClass::Format(crate::metal::format::image_format_vk(format)?)
         }
         (true, _) => return None,
     };

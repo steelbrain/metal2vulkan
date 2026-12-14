@@ -626,7 +626,6 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", signed_color_attachments: {}", "")
                 .replace(", tile_attachments: None", "")
                 .replace(", multisampled: false", "")
-                .replace(", srgb_storage: {}", "")
                 .replace(", viewport_index_varying: false", "")
                 .replace(", max_call_stack_depth: None", "")
                 .replace(", open_cl_mode: false", "")

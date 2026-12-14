@@ -16,7 +16,7 @@ use crate::function_table::VisibleFunctionTable;
 use crate::hazard::{Access, Dependency};
 use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{Handle, Lent, Uncounted};
-use crate::kernel_map::Chroma;
+use crate::kernel_map::{Aliases, Chroma};
 use crate::memory::BlockId;
 use crate::over::{self, Reached, Span};
 use crate::pipeline::{
@@ -1366,10 +1366,10 @@ impl ComputeCommandEncoder {
                     }
                 }
             }
-            // The texture slots the kernel writes and does not read that are bound to an 8-bit
-            // sRGB texture's UNORM twin, which its sRGB variant encodes; with the first's gap,
-            // where the state has no variant.
-            let mut srgb = 0u128;
+            // The texture slots the kernel writes, or reads as storage, that are bound to a texture
+            // written through its storage alias, which its variant declares as the alias and
+            // converts at; with the first's gap, where the state has no variant.
+            let mut aliases = Vec::new();
             let mut first = None;
             let element = |slot, gap: StorageGap| {
                 Error::Unsupported(Gap::StorageElement {
@@ -1385,14 +1385,17 @@ impl ComputeCommandEncoder {
                 // Its format's own answers, for the writes and reads declared without a format.
                 let formatless = interface.formatless.contains(&slot);
                 let unstored = match self.textures.get(slot as usize) {
-                    Some(Some(texture)) if access.writes() && !read && texture.encodes() => {
-                        srgb |= 1 << slot;
-                        first = first.or(texture.storage_gap(true, false).map(|gap| (slot, gap)));
-                        None
-                    }
-                    Some(Some(texture)) if stored => {
-                        texture.storage_gap(formatless && access.writes(), formatless && read)
-                    }
+                    Some(Some(texture)) if stored => match texture.alias() {
+                        Some(alias) => {
+                            aliases.push((slot, alias.form));
+                            first =
+                                first.or(texture.storage_gap(true, false).map(|gap| (slot, gap)));
+                            None
+                        }
+                        None => {
+                            texture.storage_gap(formatless && access.writes(), formatless && read)
+                        }
+                    },
                     _ => None,
                 };
                 if let Some(gap) = unstored {
@@ -1428,7 +1431,10 @@ impl ComputeCommandEncoder {
             self.facts.variant = match (first, words, chroma.any()) {
                 (None, 0, false) => None,
                 (first, words, _) => {
-                    match state.variant(first.map_or(0, |_| srgb), words, chroma) {
+                    let aliases = Aliases {
+                        slots: [first.map_or(Vec::new(), |_| aliases), Vec::new()],
+                    };
+                    match state.variant(aliases, words, chroma) {
                         Some(variant) => {
                             let variant = variant?;
                             check_alignments(

@@ -10,7 +10,10 @@ use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
 use crate::pipeline::Compiled;
 use crate::render::RenderCompiled;
+use crate::texture::AliasForm;
 use metal2vulkan::cache::PipelineKey;
+use metal2vulkan::pipeline::{SlotClass, SlotRef, Stage, StorageImageChoice};
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::{Arc, Mutex};
@@ -27,23 +30,23 @@ pub(crate) const KERNEL_ENTRIES: usize = 1024;
 /// functions keyed as a kernel is; neither key decodes a function), and a compute descriptor's
 /// `requiredThreadsPerThreadgroup`, which the state answers as its `maxTotalThreadsPerThreadgroup`
 /// and the translator's key leaves out (`None` for a render pipeline); for a compute state's
-/// variant, its texture slots that hold an 8-bit sRGB texture's UNORM twin (`srgb`'s first) and its
-/// buffer slots bound at a multiple of 4 below their argument's alignment, bit `i` slot `i` in
-/// each, and the constant-space slots it reads through storage buffers where no uniform range holds
+/// variant, its texture slots bound to a texture written through its storage alias
+/// (`aliases`' first, [`Aliases`]) and its buffer slots bound at a multiple of 4 below their
+/// argument's alignment, bit `i` slot `i`, and the constant-space slots it reads through storage buffers where no uniform range holds
 /// what is bound there, bit `32 + i` of `words` slot `i` (`PipelineInner::variant`); for a render
 /// state's content for a pass, the colours its fragment function fetches through an element holding
 /// a 2D array view, bit `i` colour `i` (`RenderPipelineState::for_pass`); and for a render state's
 /// content for its draws' bindings, the buffer slots bound at a multiple of 4 below their
 /// argument's alignment, bit `i` the vertex function's slot `i` and bit `32 + i` the fragment
-/// function's, and the texture slots that hold an 8-bit sRGB texture's UNORM twin, bit `i` of
-/// `srgb`'s first the vertex function's slot `i` and of its second the fragment function's
+/// function's, and the texture slots bound to a texture written through its storage alias
+/// (`aliases`' first the vertex function's, its second the fragment function's)
 /// (`RenderPipelineState::for_draws`); and for either state's content for a 4:2:2 texture, where
 /// its draws or dispatches read one ([`Chroma`]). Each is 0 for every other content.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct KernelKey {
     pub(crate) pipeline: PipelineKey,
     pub(crate) required: Option<[u32; 3]>,
-    pub(crate) srgb: [u128; 2],
+    pub(crate) aliases: Aliases,
     pub(crate) words: u64,
     pub(crate) arrays: u8,
     pub(crate) chroma: Chroma,
@@ -62,13 +65,53 @@ impl KernelKey {
         KernelKey {
             pipeline: core.translator.compute_pipeline_key(descriptor),
             required: descriptor.required_threads_per_threadgroup,
-            srgb: [0; 2],
+            aliases: Aliases::default(),
             words: 0,
             arrays: 0,
             chroma: Chroma::default(),
             constant_views: core.constant_views
                 && matches!(descriptor.kernel, crate::StageSource::Function(_)),
         }
+    }
+}
+
+/// The texture slots a content's functions hold through a view of their bound texture's storage
+/// alias (`crate::texture::StorageAlias`), each with what its variant lowers it under
+/// ([`AliasForm`]), by slot: the first a kernel's or a vertex function's, the second a fragment
+/// function's (`LoweringInputs::storage_images`). Empty for every other content.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Aliases {
+    pub(crate) slots: [Vec<(u32, AliasForm)>; 2],
+}
+
+impl Aliases {
+    /// Whether a content is made for it: some slot.
+    pub(crate) fn any(&self) -> bool {
+        self.slots.iter().any(|slots| !slots.is_empty())
+    }
+
+    /// Whether `table`'s slot `slot` is among them.
+    pub(crate) fn holds(&self, table: usize, slot: u32) -> bool {
+        (self.slots.get(table)).is_some_and(|slots| slots.iter().any(|&(at, _)| at == slot))
+    }
+
+    /// The storage choices of `table`'s slots, for `stage`'s function
+    /// (`LoweringInputs::storage_images`).
+    pub(crate) fn choices(
+        &self,
+        table: usize,
+        stage: Stage,
+    ) -> BTreeMap<SlotRef, StorageImageChoice> {
+        (self.slots.get(table).into_iter().flatten())
+            .map(|&(index, form)| {
+                let slot = SlotRef {
+                    stage,
+                    class: SlotClass::Texture,
+                    index,
+                };
+                (slot, form.choice)
+            })
+            .collect()
     }
 }
 

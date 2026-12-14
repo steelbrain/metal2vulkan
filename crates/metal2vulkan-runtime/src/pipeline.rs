@@ -67,7 +67,7 @@ use crate::encoder::{
 };
 use crate::error::{Error, Gap, IndirectCommandsKind, KernelInputKind, Refusal};
 use crate::hazard::Access;
-use crate::kernel_map::{Chroma, KernelKey};
+use crate::kernel_map::{Aliases, Chroma, KernelKey};
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
 use crate::sampler::{canonical, constexpr_notes, hold_constexpr, release_constexpr};
@@ -1251,7 +1251,11 @@ impl crate::Device {
         let compiled = match core.kernels.find(&key) {
             Some(compiled) => compiled,
             None => {
-                let compiled = Arc::new(Compiled::of(core, descriptor, (0, 0, Chroma::default()))?);
+                let compiled = Arc::new(Compiled::of(
+                    core,
+                    descriptor,
+                    (&Aliases::default(), 0, Chroma::default()),
+                )?);
                 core.kernels.keep(key.clone(), compiled, &core.counters)
             }
         };
@@ -1285,8 +1289,8 @@ pub(crate) fn chroma_slots(stage: Stage, mask: u128) -> BTreeSet<SlotRef> {
 
 impl Compiled {
     /// The translation of `descriptor`, every variant lowered, with the `VkPipeline`s whose key
-    /// the descriptor holds; a function kernel's under its texture slots of `srgb` (bit `i` slot
-    /// `i`) holding an 8-bit sRGB texture's UNORM twin (`LoweringInputs::srgb_storage`), its
+    /// the descriptor holds; a function kernel's under its texture slots of `aliases`' first
+    /// bound to a texture written through its storage alias (`LoweringInputs::storage_images`), its
     /// buffer slots of `words` bound at a multiple of 4 below their argument's alignment
     /// (`LoweringInputs::word_bound_buffers`), and the 4:2:2 textures `chroma` reaches
     /// (`LoweringInputs::chroma_pairs` of its first slots, `LoweringInputs::chroma_handles`) and
@@ -1295,7 +1299,7 @@ impl Compiled {
     fn of(
         core: &Arc<Core>,
         descriptor: &ComputePipelineDescriptor,
-        (srgb, words, chroma): (u128, u64, Chroma),
+        (aliases, words, chroma): (&Aliases, u64, Chroma),
     ) -> Result<Compiled, Error> {
         let core = Arc::clone(core);
         let budget = Budget::standard();
@@ -1312,14 +1316,9 @@ impl Compiled {
             StageSource::Function(function) => {
                 let entries = &core.entries;
                 let mut inputs = descriptor.lowering_inputs();
-                inputs.srgb_storage = (0..TEXTURE_SLOTS)
-                    .filter(|&index| srgb >> index & 1 == 1)
-                    .map(|index| SlotRef {
-                        stage: Stage::Kernel,
-                        class: SlotClass::Texture,
-                        index,
-                    })
-                    .collect();
+                inputs
+                    .storage_images
+                    .extend(aliases.choices(0, Stage::Kernel));
                 inputs.word_bound_buffers = (0..BUFFER_SLOTS)
                     .filter(|&index| words >> index & 1 == 1)
                     .map(|index| SlotRef {
@@ -2744,9 +2743,9 @@ impl PipelineInner {
         self.source.as_ref().map(|(descriptor, _)| descriptor)
     }
 
-    /// The content of the state's kernel under its texture slots of `srgb` (bit `i` slot `i`)
-    /// holding an 8-bit sRGB texture's UNORM twin, each write there encoded in the shader
-    /// (`LoweringInputs::srgb_storage`), and its buffer slots of `words` bound at a multiple of 4
+    /// The content of the state's kernel under its texture slots of `aliases`' first bound to a
+    /// texture written through its storage alias, each declared as the alias and converted there
+    /// (`LoweringInputs::storage_images`), and its buffer slots of `words` bound at a multiple of 4
     /// below their argument's alignment, each held to what its accesses need
     /// (`LoweringInputs::word_bound_buffers`), and its reads of the 4:2:2 textures `chroma`
     /// reaches decoded (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`): the
@@ -2763,14 +2762,14 @@ impl PipelineInner {
     /// not.
     pub(crate) fn variant(
         &self,
-        srgb: u128,
+        aliases: Aliases,
         words: u64,
         chroma: Chroma,
     ) -> Option<Result<Arc<Compiled>, Error>> {
         let core = self.core();
         let (descriptor, key) = self.source.as_ref()?;
         let key = KernelKey {
-            srgb: [srgb, 0],
+            aliases,
             words,
             chroma,
             ..key.clone()
@@ -2786,12 +2785,12 @@ impl PipelineInner {
             core.counters.count(Metric::TwoPlaneContents);
         }
         let made =
-            Compiled::of(core, descriptor, (srgb, words, chroma)).and_then(
-                |compiled| match covers(&self.compiled.whole.interface, &compiled.whole.interface) {
+            Compiled::of(core, descriptor, (&key.aliases, words, chroma)).and_then(|compiled| {
+                match covers(&self.compiled.whole.interface, &compiled.whole.interface) {
                     true => Ok(core.kernels.keep(key, Arc::new(compiled), &core.counters)),
                     false => Err(gap(KernelInputKind::ConstexprSampler)),
-                },
-            );
+                }
+            });
         (core.counters).translation_at_encode(host_time().saturating_sub(began));
         Some(made)
     }

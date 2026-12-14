@@ -1611,8 +1611,7 @@ pub(super) fn norm_storage_facts(cx: &mut SelectCx<'_>, image: ImageRef) -> Resu
         ImageRef::Slot(index) => {
             let s = slot_of(cx, index)?;
             match cx.inputs.storage_images.get(&s.slot) {
-                // An sRGB twin's codes, which the class encodes: its view stores them exactly.
-                None => !slot::srgb_storage(cx.inputs, s),
+                None => true,
                 Some(c) => {
                     let formatless = c.vk_format == crate::vk::Format::UNDEFINED;
                     let normalized = formatless
@@ -1740,9 +1739,6 @@ pub(crate) fn storage_class(
         return Ok(StorageImageClass::Identity);
     };
     let s = slot_of(cx, index)?;
-    if slot::srgb_storage(cx.inputs, s) {
-        return Ok(StorageImageClass::SrgbEncode);
-    }
     Ok(cx
         .inputs
         .storage_images

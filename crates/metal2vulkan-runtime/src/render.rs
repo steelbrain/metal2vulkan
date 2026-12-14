@@ -92,12 +92,12 @@ use crate::cache::{self, Lowerings};
 use crate::counters::{Counters, FirstUse, Gauge, Metric};
 use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
-use crate::encoder::{BUFFER_SLOTS, TEXTURE_SLOTS};
+use crate::encoder::BUFFER_SLOTS;
 use crate::error::{
     DrawInputCause, Error, Gap, Refusal, RenderPipelineKind, StageGap, WorkGroupLimit,
 };
 use crate::hazard::Access;
-use crate::kernel_map::{Chroma, KernelKey};
+use crate::kernel_map::{Aliases, Chroma, KernelKey};
 use crate::pass::Pass;
 use crate::pipeline::{
     access, loaded, lower, made_through_cache, number_samplers, of_the_device,
@@ -559,15 +559,23 @@ pub(crate) struct RenderCompiled {
     pub(crate) meeting: Meeting,
     /// What the content was made for beside its descriptor: the colours its fragment function
     /// fetches through 2D array views, the buffer slots it holds to 4, and the texture slots it
-    /// encodes sRGB writes at, as
+    /// declares as their bound textures' storage aliases, as
     /// [`Device::render_pipeline_state`](crate::Device::render_pipeline_state) takes them, which
     /// its depth range twin is made for too.
-    content: (u8, u64, [u128; 2], Chroma),
+    content: MadeFor,
     /// The content's depth range twin ([`RenderPipelineState::folded`]), made at the first draw
     /// that needs it and held as long as the content: no map of its own keeps it. Or the
     /// translator's refusal of it, which every later such draw answers without lowering again.
     twin: OnceLock<Result<Arc<RenderCompiled>, metal2vulkan::error::Error>>,
 }
+
+/// What a render content is made for beside its descriptor ([`RenderCompiled`]'s `content`): the
+/// colours its fragment function fetches through elements holding 2D array views (bit `i`
+/// colour `i`), the buffer slots it holds to what their accesses need (bit `i` the vertex
+/// function's slot `i`, bit `32 + i` the fragment function's), the texture slots it declares as
+/// their bound textures' storage aliases, and the 4:2:2 textures and those held in two planes it
+/// reads.
+pub(crate) type MadeFor = (u8, u64, Aliases, Chroma);
 
 /// Metal's `maxTotalThreadgroupsPerMeshGrid` of a mesh descriptor that states 0, as an M3 Max
 /// answers it (macOS 27.0.1, the conformance probe `mesh_pipeline_limits.m`, `plain`).
@@ -1272,10 +1280,10 @@ impl crate::Device {
     /// function fetches those colours through an element holding a 2D array view
     /// (`LoweringInputs::arrayed_fetches`), and with `words` (bit `i` the vertex function's buffer
     /// slot `i`, bit `32 + i` the fragment function's), the content that holds those slots to
-    /// what their accesses need (`LoweringInputs::word_bound_buffers`), and with `srgb` (bit `i`
-    /// of its first the vertex function's texture slot `i`, of its second the fragment
-    /// function's), the content that encodes each write at those slots, which hold an 8-bit sRGB
-    /// texture's UNORM twin (`LoweringInputs::srgb_storage`), and with `chroma`, the content that
+    /// what their accesses need (`LoweringInputs::word_bound_buffers`), and with `aliases` (its
+    /// first the vertex function's texture slots, its second the fragment function's), the
+    /// content that declares each such slot as its bound texture's storage alias and converts
+    /// there (`LoweringInputs::storage_images`), and with `chroma`, the content that
     /// decodes the 4:2:2 textures it reaches (`LoweringInputs::chroma_pairs`,
     /// `LoweringInputs::chroma_handles`) and reads those held in two planes
     /// (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`). The device's map
@@ -1289,7 +1297,7 @@ impl crate::Device {
     fn render_pipeline_state(
         &self,
         descriptor: &RenderPipelineDescriptor,
-        (arrays, words, srgb, chroma, encode): (u8, u64, [u128; 2], Chroma, bool),
+        (arrays, words, aliases, chroma, encode): (u8, u64, &Aliases, Chroma, bool),
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<RenderPipelineState, Error> {
         refuse(descriptor)?;
@@ -1297,7 +1305,7 @@ impl crate::Device {
         let key = KernelKey {
             pipeline: core.translator.queried_render_descriptor_key(descriptor),
             required: None,
-            srgb,
+            aliases: aliases.clone(),
             words,
             arrays,
             chroma,
@@ -1318,12 +1326,12 @@ impl crate::Device {
                     let content = key.pipeline.digest();
                     // A content for a pass's 2D arrays or for its draws' bindings has no record of
                     // its own.
-                    let own = (arrays, words, srgb, chroma.any()) == (0, 0, [0; 2], false);
+                    let own = (arrays, words, aliases.any(), chroma.any()) == (0, 0, false, false);
                     let record = match own {
                         true => recorded(core, descriptor, content),
                         false => None,
                     };
-                    let made_for = (arrays, words, srgb, chroma);
+                    let made_for: MadeFor = (arrays, words, aliases.clone(), chroma);
                     // The lowerings a record names, or those made now, which a content of its own
                     // keeps in its record, its no inputs form's fragment lowering with them where
                     // it needs one ([`Bare`]).
@@ -1333,7 +1341,7 @@ impl crate::Device {
                             let (lowered, lowerings) = lowered_content(
                                 core,
                                 descriptor,
-                                made_for,
+                                &made_for,
                                 (false, true),
                                 &budget,
                             )?;
@@ -1341,16 +1349,17 @@ impl crate::Device {
                         }
                     };
                     let mut bared = false;
-                    let compiled = RenderCompiled::of(core, &lowered, made_for, &budget, || {
-                        if let Some(bare) = bare {
-                            return Ok(bare);
-                        }
-                        let inputs = (false, false);
-                        let (bare, made) =
-                            lowered_content(core, descriptor, made_for, inputs, &budget)?;
-                        (lowerings.bare, bared) = (made.fragment, true);
-                        Ok(bare)
-                    })?;
+                    let compiled =
+                        RenderCompiled::of(core, &lowered, made_for.clone(), &budget, || {
+                            if let Some(bare) = bare {
+                                return Ok(bare);
+                            }
+                            let inputs = (false, false);
+                            let (bare, made) =
+                                lowered_content(core, descriptor, &made_for, inputs, &budget)?;
+                            (lowerings.bare, bared) = (made.fragment, true);
+                            Ok(bare)
+                        })?;
                     if own && (!kept || bared) {
                         cache::keep_record(core, content, &lowerings);
                     }
@@ -2079,7 +2088,7 @@ fn lower_stages(
 /// `descriptor` with each `Function` stage lowered ([`lower_stages`]) under the translator's keys
 /// of it, and under what the content is made for beside it ([`RenderCompiled::content`]): the
 /// colours of `arrays` fetched through 2D array views, the buffer slots of `words` held to what
-/// their accesses need and the texture slots of `srgb` encoding their writes
+/// their accesses need and the texture slots of `aliases` declared as their storage aliases
 /// ([`Device::render_pipeline_state`](crate::Device)), and, where `fold`, the vertex function
 /// folding the viewport's depth range into its position (`VariantKey::depth_range_fold`,
 /// [`RenderPipelineState::folded`]); where `inputs`, on a device without the feedback loop, the
@@ -2091,7 +2100,7 @@ fn lower_stages(
 fn lowered_content(
     core: &Core,
     descriptor: &RenderPipelineDescriptor,
-    (arrays, words, srgb, chroma): (u8, u64, [u128; 2], Chroma),
+    (arrays, words, aliases, chroma): &MadeFor,
     (fold, inputs): (bool, bool),
     budget: &Budget,
 ) -> Result<(RenderPipelineDescriptor, Lowerings), Error> {
@@ -2114,19 +2123,12 @@ fn lowered_content(
             })
             .collect()
     };
-    let encoded = |stage, slots: u128| {
-        (0..TEXTURE_SLOTS)
-            .filter(|&index| slots >> index & 1 == 1)
-            .map(|index| SlotRef {
-                stage,
-                class: SlotClass::Texture,
-                index,
-            })
-            .collect()
-    };
+    let (arrays, words, chroma) = (*arrays, *words, *chroma);
     if let Some(inputs) = keys.vertex_inputs.as_mut() {
         inputs.word_bound_buffers = word_bound(Stage::Vertex, 0);
-        inputs.srgb_storage = encoded(Stage::Vertex, srgb[0]);
+        inputs
+            .storage_images
+            .extend(aliases.choices(0, Stage::Vertex));
         inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Vertex, chroma.slots[0]);
         inputs.chroma_handles = chroma.handles;
         inputs.two_plane_slots = crate::pipeline::chroma_slots(Stage::Vertex, chroma.planes[0]);
@@ -2135,7 +2137,9 @@ fn lowered_content(
     if let Some(inputs) = keys.fragment_inputs.as_mut() {
         inputs.arrayed_fetches = (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
         inputs.word_bound_buffers = word_bound(Stage::Fragment, 32);
-        inputs.srgb_storage = encoded(Stage::Fragment, srgb[1]);
+        inputs
+            .storage_images
+            .extend(aliases.choices(1, Stage::Fragment));
         inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Fragment, chroma.slots[1]);
         inputs.chroma_handles = chroma.handles;
         inputs.two_plane_slots = crate::pipeline::chroma_slots(Stage::Fragment, chroma.planes[1]);
@@ -2209,9 +2213,9 @@ struct Content {
     indirect: bool,
     /// What the content is made for beside its descriptor ([`RenderCompiled::content`]): the
     /// colours its fragment function fetches through elements holding 2D array views
-    /// ([`Draws::arrays`]), the buffer slots it holds to 4 and the texture slots it encodes sRGB
-    /// writes at; none for a mesh descriptor's.
-    made_for: (u8, u64, [u128; 2], Chroma),
+    /// ([`Draws::arrays`]), the buffer slots it holds to 4 and the texture slots it declares as
+    /// their bound textures' storage aliases; none for a mesh descriptor's.
+    made_for: MadeFor,
     /// Whether its fragment function may read `[[position]]`'s z or w
     /// ([`RenderCompiled::reads_position_depth`]).
     reads_position_depth: bool,
@@ -2229,7 +2233,7 @@ impl RenderCompiled {
     fn of(
         core: &Arc<Core>,
         lowered: &RenderPipelineDescriptor,
-        content: (u8, u64, [u128; 2], Chroma),
+        content: MadeFor,
         budget: &Budget,
         bare: impl FnOnce() -> Result<RenderPipelineDescriptor, Error>,
     ) -> Result<RenderCompiled, Error> {
@@ -2290,7 +2294,7 @@ impl RenderCompiled {
             colors: (d.color_attachments).map(|color| color.map(|c| c.pixel_format)),
             class: PrimitiveTopologyClass::Unspecified,
             indirect: d.support_indirect_command_buffers,
-            made_for: (0, 0, [0; 2], Chroma::default()),
+            made_for: (0, 0, Aliases::default(), Chroma::default()),
             // A mesh state lowers no function apart from its compile, so a fragment function of
             // its AIR is taken to read it.
             reads_position_depth: match &d.fragment {
@@ -2552,15 +2556,11 @@ impl RenderCompiled {
         let made = (|| {
             let budget = Budget::standard();
             let lower =
-                |inputs| lowered_content(core, descriptor, self.content, (true, inputs), &budget);
+                |inputs| lowered_content(core, descriptor, &self.content, (true, inputs), &budget);
             let (lowered, _) = lower(true)?;
-            RenderCompiled::of(
-                core,
-                &lowered,
-                self.content,
-                &budget,
-                || Ok(lower(false)?.0),
-            )
+            RenderCompiled::of(core, &lowered, self.content.clone(), &budget, || {
+                Ok(lower(false)?.0)
+            })
         })();
         (core.counters).translation_at_encode(host_time().saturating_sub(began));
         // The translator's refusal is kept; any other error, the device's, is not.
@@ -3333,15 +3333,14 @@ impl RenderPipelineState {
 
     /// The state of this state's content for draws whose buffer slots of `words` (bit `i` the
     /// vertex function's slot `i`, bit `32 + i` the fragment function's) are bound at a multiple
-    /// of 4 below their argument's alignment, 8 or 16, and whose texture slots of `srgb` (bit `i`
-    /// of its first the vertex function's slot `i`, of its second the fragment function's), each
-    /// written and not read there, hold an 8-bit sRGB texture's UNORM twin: its functions lowered
+    /// of 4 below their argument's alignment, 8 or 16, and whose texture slots of `aliases` (its
+    /// first the vertex function's, its second the fragment function's), each written or read as
+    /// storage there, are bound to a texture written through its storage alias: its functions lowered
     /// again with those buffer slots held to what their accesses need, 4, or 8 where a 64-bit
     /// atomic may reach one (`LoweringInputs::word_bound_buffers`), each element read and written
     /// at its own address, as plain Metal draws (Metal's API validation stops the bind), and with
-    /// each write at those texture slots encoded by the Metal Shading Language's sRGB transfer
-    /// through the device's conversion (`LoweringInputs::srgb_storage`), as Metal stores a write
-    /// to an sRGB texture; and with its reads of the 4:2:2 textures `chroma` reaches decoded
+    /// each of those texture slots declared as its texture's storage alias and converted there
+    /// (`LoweringInputs::storage_images`), as Metal stores and reads the texture's format; and with its reads of the 4:2:2 textures `chroma` reaches decoded
     /// (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`), and of those held in two
     /// planes (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`). A content
     /// of its own, which the device's map of contents holds as any content, and which the calling
@@ -3354,7 +3353,7 @@ impl RenderPipelineState {
     pub(crate) fn for_draws(
         &self,
         device: &crate::Device,
-        (words, srgb, chroma): (u64, [u128; 2], Chroma),
+        (words, aliases, chroma): (u64, &Aliases, Chroma),
     ) -> Result<RenderPipelineState, Error> {
         let numbered = (&self.inner.compiled.numbered, &self.inner.numbered.ids);
         let arrays = self.inner.compiled.draws.arrays;
@@ -3365,7 +3364,7 @@ impl RenderPipelineState {
         };
         device.render_pipeline_state(
             descriptor,
-            (arrays, words, srgb, chroma, true),
+            (arrays, words, aliases, chroma, true),
             |samplers| match samplers == numbered.0.as_slice() {
                 true => Ok(numbered.1.clone()),
                 false => Err(crate::pipeline::gap(

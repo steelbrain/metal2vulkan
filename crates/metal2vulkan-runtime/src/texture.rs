@@ -68,7 +68,7 @@ use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan::metal::{
     PixelFormat, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
 };
-use metal2vulkan::pipeline::PrecisionNote;
+use metal2vulkan::pipeline::{PrecisionNote, StorageImageChoice};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -236,10 +236,10 @@ pub(crate) struct TextureInner {
     format: vk::Format,
     /// Its views' format reads as storage without a format ([`Plan`]'s `storage_reads`).
     storage_reads: bool,
-    /// The UNORM twin format its storage element views, for an 8-bit sRGB texture made for
-    /// shader writes ([`Plan`]'s `twin`): a function writes it only through a slot of its sRGB
-    /// variant, which encodes ([`TextureObject::encodes`]).
-    twin: Option<vk::Format>,
+    /// Its storage alias, for a texture made for shader writes whose own format the device does
+    /// not store ([`Plan`]'s `alias`): a function writes it only through a slot of a variant that
+    /// declares the alias there ([`TextureObject::alias`]).
+    alias: Option<StorageAlias>,
     /// The usage its views take where their format is not the image's, or the image is extended
     /// for its views' storage ([`Plan`]'s `extended`) (`VkImageViewUsageCreateInfo`): the image's
     /// that the format's features hold. `None` where its views take the image's.
@@ -2073,7 +2073,7 @@ impl Device {
             body: Body::Image(image),
             format: plan.format,
             storage_reads: plan.storage_reads,
-            twin: plan.twin,
+            alias: plan.alias,
             views_usage: None,
             attachment_word: None,
             unit: plan.unit,
@@ -2579,7 +2579,7 @@ impl Device {
             body: Body::Image(image),
             format: plan.format,
             storage_reads: plan.storage_reads,
-            twin: plan.twin,
+            alias: plan.alias,
             views_usage,
             attachment_word: plan.attachment_word,
             unit: plan.unit,
@@ -2706,11 +2706,12 @@ struct Plan {
     read: bool,
     /// Whether the texture has a storage view.
     storage: bool,
-    /// The format of an 8-bit sRGB texture's storage view: its UNORM twin's
-    /// (`metal::format::srgb_raw_twin`), which the image lists and is extended for, as no sRGB
-    /// format is stored through its own view ([`stores`]). Its writes encode in the shader
-    /// (`LoweringInputs::srgb_storage`).
-    twin: Option<vk::Format>,
+    /// The storage alias of a texture made for shader writes whose own format the device does not
+    /// store through a storage view ([`stores`]; [`storage_alias`]), which the image lists and is
+    /// extended for. The texture has no storage element at its resource ID's index: its views of
+    /// the alias are the run of level elements a slot's variant reads
+    /// ([`TextureObject::hold_levels`]).
+    alias: Option<StorageAlias>,
     /// Whether a storage view of the plan's format reads without a format: the format's
     /// `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, the format query a translator's
     /// storage read by the formats' own bits takes, which a device without
@@ -2878,7 +2879,7 @@ impl Plan {
             usage: SHADOW_USAGE,
             sampled: None,
             storage: false,
-            twin: None,
+            alias: None,
             attachment_reads: false,
             resolves: false,
             linear_resolves: false,
@@ -2933,7 +2934,7 @@ impl Plan {
             sampled: sampled.then_some((components, vk::ImageAspectFlags::COLOR)),
             read: self.read,
             storage: false,
-            twin: None,
+            alias: None,
             storage_reads: false,
             home: match (looped, self.read) {
                 (true, _) => vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT,
@@ -2975,7 +2976,7 @@ impl Plan {
         Plan {
             usage,
             extended: false,
-            twin: None,
+            alias: None,
             view_formats: self.view_formats.clone(),
             ..*self
         }
@@ -3903,15 +3904,25 @@ fn listed(
             view_formats.push(word);
         }
     }
+    let written = usage.contains(TextureUsage::SHADER_WRITE) && !multisampled(d.texture_type);
+    // A texture made for shader writes whose own format the device does not store is written
+    // through a view of its format's storage alias, which the image lists (`Plan::alias`).
+    let alias = (extend && written && !plan.storage)
+        .then(|| storage_alias(profile, pf, plan.format))
+        .flatten();
+    if let Some(alias) = alias.filter(|alias| alias.format != plan.format) {
+        if view_formats.is_empty() {
+            view_formats.push(plan.format);
+        }
+        if !view_formats.contains(&alias.format) {
+            view_formats.push(alias.format);
+        }
+    }
     plan.view_formats = view_formats;
-    plan.extended = extend
-        && stored
-        && !plan.storage
-        && usage.contains(TextureUsage::SHADER_WRITE)
-        && !multisampled(d.texture_type);
+    plan.extended = extend && written && !plan.storage && (stored || alias.is_some());
     if plan.extended {
         plan.usage |= vk::ImageUsageFlags::STORAGE;
-        plan.twin = srgb_twin(profile, pf, usage).filter(|twin| plan.view_formats.contains(twin));
+        plan.alias = alias;
     }
     plan
 }
@@ -3978,7 +3989,7 @@ fn view_formats(
 /// Whether the device stores a texture held as `mapping` through a storage image declared without
 /// a format: the format held directly, with the storage image and its writes without a format,
 /// and no sRGB format on any device, whatever its features: an 8-bit sRGB texture is stored
-/// through its UNORM twin's view ([`srgb_twin`]), one form on every device.
+/// through its UNORM twin's view ([`storage_alias`]), one form on every device.
 fn stores(profile: &metal2vulkan::device::DeviceProfile, mapping: &formats::FormatMapping) -> bool {
     let srgb = (mapping.format.block())
         .is_some_and(|block| block.color == Some(metal2vulkan::vk::NumericFormat::Srgb));
@@ -3988,18 +3999,52 @@ fn stores(profile: &metal2vulkan::device::DeviceProfile, mapping: &formats::Form
         && profile.supports_format(mapping.format, FormatUsage::StorageImageWriteWithoutFormat)
 }
 
-/// The format of the storage view of a texture of `pf` and `usage` made for shader writes where
-/// `pf` is an 8-bit sRGB format: its UNORM twin's (`metal::format::srgb_raw_twin`) where the
-/// device stores the twin ([`stores`]). A function writes it through the twin's codes, encoded in
-/// the shader (`LoweringInputs::srgb_storage`).
-fn srgb_twin(
+/// How a texture made for shader writes whose own format the device does not store through a
+/// storage view ([`stores`]) is written ([`Plan`]'s `alias`): through a view of its format's
+/// storage alias, in the run of level elements a slot reads ([`TextureObject::hold_levels`]),
+/// never at an element its resource ID names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct StorageAlias {
+    /// The format of the alias's views: the choice's, or, for a choice declared without a format,
+    /// the image's own.
+    pub(crate) format: vk::Format,
+    /// How a function's variant declares and converts a slot bound to the texture.
+    pub(crate) form: AliasForm,
+}
+
+/// What a variant of a function lowers a slot bound to a texture written through its storage
+/// alias under (`LoweringInputs::storage_images`): the format's storage choice
+/// (`metal::format::storage_image_choice`), whose class converts the slot's texels or whose view
+/// is of another format. The key of such a variant holds it ([`crate::kernel_map::Aliases`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct AliasForm {
+    pub(crate) choice: StorageImageChoice,
+}
+
+/// The storage alias of a texture of `pf` whose image is of `image` ([`StorageAlias`]): the
+/// format's storage choice for a slot that reads and writes it
+/// (`metal::format::storage_image_choice`), where the slot holds the texture through it
+/// (`StorageImageChoice::through_alias`): `BGRA8Unorm` and `BGR10A2Unorm` through
+/// `R8G8B8A8_UNORM` and `A2B10G10R10_UNORM_PACK32` with red and blue exchanged, an 8-bit sRGB
+/// format through its UNORM twin, encoded, `RGB9E5Float` through `R32_UINT` holding Metal's
+/// word, `A8Unorm` held in red, an RGBX format through its RGBA twin. `None` for a format with no
+/// such choice on the device (a format it stores only through its declared format, whose slot
+/// the identity domains refuse).
+fn storage_alias(
     profile: &metal2vulkan::device::DeviceProfile,
     pf: PixelFormat,
-    usage: TextureUsage,
-) -> Option<vk::Format> {
-    let twin = formats::srgb_raw_twin(pf)?;
-    let mapping = formats::vk_format(twin, &formats::texture_usages(twin, usage), profile).ok()?;
-    stores(profile, &mapping).then(|| mapping.format.into())
+    image: vk::Format,
+) -> Option<StorageAlias> {
+    let choice = (formats::storage_image_choice(pf, profile).ok())
+        .filter(|choice| choice.through_alias())?;
+    let format = match choice.vk_format {
+        metal2vulkan::vk::Format::UNDEFINED => image,
+        format => format.into(),
+    };
+    Some(StorageAlias {
+        format,
+        form: AliasForm { choice },
+    })
 }
 
 /// Whether textures of `texture_type` are multisampled, which Metal's shaders only read (the
@@ -4183,7 +4228,7 @@ fn form(
         sampled,
         read,
         storage,
-        twin: None,
+        alias: None,
         storage_reads,
         home,
         extended: false,
@@ -5004,7 +5049,7 @@ impl Made {
     /// # Safety
     ///
     /// `image` is the device's, bound, of the plan's format, and has `usage`, the storage usage
-    /// among it where the plan has a storage view or an sRGB twin's (`Plan::twin`), whose format
+    /// among it where the plan has a storage view or a storage alias (`Plan::alias`), whose format
     /// the image lists.
     unsafe fn views(
         &mut self,
@@ -5029,9 +5074,9 @@ impl Made {
             ),
             _ => None,
         };
-        // An sRGB texture's storage view is its UNORM twin's, of the storage usage alone.
-        let twin = (plan.twin).map(|twin| (twin, Some(vk::ImageUsageFlags::STORAGE)));
-        let storage = match plan.storage.then_some((plan.format, own)).or(twin) {
+        // A texture written through its storage alias has no storage view here: its alias's views
+        // are the run of level elements a slot reads (`TextureObject::hold_levels`).
+        let storage = match plan.storage.then_some((plan.format, own)) {
             Some(format) => Some(view(
                 storage_view_type(shape.view_type),
                 format,
@@ -5633,9 +5678,9 @@ impl TextureInner {
         let [level, layer] = self.base();
         let image = self.imaged().image;
         let storage = vk::ImageUsageFlags::STORAGE;
-        // An sRGB texture's level views are its UNORM twin's, as its storage element is.
-        let (format, usage) = match self.twin {
-            Some(twin) => (twin, Some(storage)),
+        // A texture written through its storage alias has level views of the alias alone.
+        let (format, usage) = match self.alias {
+            Some(alias) => (alias.format, Some(storage)),
             None => (self.format, (self.views_usage).map(|usage| usage & storage)),
         };
         let mut views = Vec::with_capacity(levels as usize);
@@ -6119,18 +6164,21 @@ impl Texture {
             && !plan.storage
             && image.view_formats.contains(&plan.format)
             && !image.surface();
-        // An 8-bit sRGB texture's storage view is its UNORM twin's, not of its own format.
+        // A texture written through its storage alias has no storage view of its own format.
         let root = (inner.view.as_ref()).map_or(inner, |view| &view.parent);
-        let extended = plan.storage && (image.storage.is_none() || root.twin.is_some());
-        // An 8-bit sRGB view's storage view is its UNORM twin's, where the image lists the twin
-        // and takes the storage usage (`Plan`'s `twin`).
+        let extended = plan.storage && (image.storage.is_none() || root.alias.is_some());
+        // A view whose own format the device does not store is written through a view of its
+        // format's storage alias, where the image is of the alias's format or lists it and takes
+        // the storage usage (`Plan`'s `alias`).
         let profile = inner.core.translator.profile();
         let written = usage.contains(TextureUsage::SHADER_WRITE) && !multisampled(d.texture_type);
-        let twin = (written
-            .then(|| srgb_twin(profile, d.pixel_format, usage))
-            .flatten())
-        .filter(|twin| image.view_formats.contains(twin))
-        .filter(|_| image.usage.contains(vk::ImageUsageFlags::STORAGE));
+        let alias = (written && !stores)
+            .then(|| storage_alias(profile, d.pixel_format, plan.format))
+            .flatten()
+            .filter(|alias| {
+                alias.format == image.format || image.view_formats.contains(&alias.format)
+            })
+            .filter(|_| image.usage.contains(vk::ImageUsageFlags::STORAGE));
         if !usable.contains(vk::ImageUsageFlags::SAMPLED) {
             plan.sampled = None;
         }
@@ -6154,10 +6202,7 @@ impl Texture {
                 true => storage_view_type(shape.view_type),
                 false => shape.view_type,
             };
-            let (format, usage) = match twin.filter(|_| stored) {
-                Some(twin) => (twin, Some(role)),
-                None => (plan.format, views_usage.map(|usage| usage & role)),
-            };
+            let (format, usage) = (plan.format, views_usage.map(|usage| usage & role));
             // SAFETY: the image is bound, lists the view's format, has the view's usage, and holds
             // the range: the texture's levels and layers hold the view's.
             unsafe {
@@ -6175,7 +6220,7 @@ impl Texture {
         let sampled_role =
             vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
         let sampled = (plan.sampled).map(|(components, aspect)| (components, aspect, sampled_role));
-        let storage = (plan.storage || twin.is_some()).then_some((
+        let storage = plan.storage.then_some((
             vk::ComponentMapping::default(),
             vk::ImageAspectFlags::COLOR,
             vk::ImageUsageFlags::STORAGE,
@@ -6273,7 +6318,7 @@ impl Texture {
             body: Body::Image(Arc::clone(image)),
             format: plan.format,
             storage_reads: plan.storage_reads,
-            twin,
+            alias,
             views_usage,
             attachment_word,
             unit: plan.unit,
@@ -7172,7 +7217,7 @@ pub(crate) trait TextureObject {
         let plan = Plan {
             sampled: None,
             storage: false,
-            twin: None,
+            alias: None,
             ..plan(core, &d, usage, &shape)?
         };
         if plan.format != a.format {
@@ -7590,24 +7635,24 @@ pub(crate) trait TextureObject {
     }
 
     /// Where it is made for shader writes (`ShaderWrite`, `BlockWritesOnly` or Metal's unknown
-    /// usage, [`usage_taken`]) but has no storage element, which shaders write it and read it as storage through
-    /// (`Arrays::place_texture`), or has its sRGB twin's ([`encodes`](Self::encodes)), which only
-    /// a write at a slot of its kernel's sRGB variant encodes: its pixel format, which
-    /// [`Gap::StorageElement`] names. Never a multisampled texture, which no shader writes
-    /// (`multisampled`).
+    /// usage, [`usage_taken`]) but has no storage element at its resource ID's index, which
+    /// shaders write it and read it as storage through (`Arrays::place_texture`): none at all, or
+    /// its storage alias's views alone ([`alias`](Self::alias)), which only a slot of a variant
+    /// that declares the alias reaches: its pixel format, which [`Gap::StorageElement`] names.
+    /// Never a multisampled texture, which no shader writes (`multisampled`).
     fn unstored(&self) -> Option<PixelFormat> {
         let d = &self.object().descriptor;
         let written =
             usage_taken(d).contains(TextureUsage::SHADER_WRITE) && !multisampled(d.texture_type);
-        let stored = self.object().stores() && !self.encodes();
-        (written && !stored).then_some(d.pixel_format)
+        (written && !self.object().stores()).then_some(d.pixel_format)
     }
 
-    /// Whether its storage element is an 8-bit sRGB texture's UNORM twin's view ([`Plan`]'s
-    /// `twin`), which a kernel's write at a slot encodes under the kernel's sRGB variant
-    /// (`LoweringInputs::srgb_storage`).
-    fn encodes(&self) -> bool {
-        self.object().twin.is_some()
+    /// Its storage alias, where it is written through one ([`Plan`]'s `alias`): a function's
+    /// write, or `read_write` read, at a slot bound to it runs a variant that declares the slot
+    /// as the alias and converts there (`LoweringInputs::storage_images`), which reads the
+    /// alias's views from the run of level elements the slot's push names.
+    fn alias(&self) -> Option<StorageAlias> {
+        self.object().alias
     }
 
     /// Whether it is a view with a storage element through the storage usage its image took for
@@ -7653,13 +7698,17 @@ pub(crate) trait TextureObject {
         (inner.stores() && !inner.storage_reads).then_some(inner.descriptor.pixel_format)
     }
 
-    /// What a function's storage use of it lacks ([`Gap::StorageElement`] but its slot): no
-    /// storage element ([`unstored`](Self::unstored)), a view's for the image the device did not
+    /// What a function's storage use of it lacks ([`Gap::StorageElement`] but its slot): an
+    /// element its resource ID names, where it is written through its storage alias
+    /// ([`alias`](Self::alias)), which only a slot of a variant that declares the alias reaches;
+    /// no storage element ([`unstored`](Self::unstored)), a view's for the image the device did not
     /// make extended for it apart (`View`'s `unextended`), or one the device cannot write without a
     /// format where `write` (a write without a format, [`unwritten`](Self::unwritten)), or read
     /// without one where `read` (a storage read without a format, [`unread`](Self::unread)).
     fn storage_gap(&self, write: bool, read: bool) -> Option<StorageGap> {
-        let case = if self.unstored().is_some() {
+        let case = if self.alias().is_some() {
+            StorageElementCase::SlotAlias
+        } else if self.unstored().is_some() {
             match &self.object().view {
                 Some(view) if view.unextended => StorageElementCase::Unextended,
                 _ => StorageElementCase::Absent,
@@ -9051,7 +9100,7 @@ impl Device {
             }),
             format: form.format,
             storage_reads: form.reads,
-            twin: None,
+            alias: None,
             views_usage: None,
             attachment_word: None,
             unit: Some(CopyUnit {
@@ -9368,7 +9417,7 @@ impl Device {
             body: Body::Image(image),
             format: plan.format,
             storage_reads: plan.storage_reads,
-            twin: plan.twin,
+            alias: plan.alias,
             views_usage,
             attachment_word: None,
             unit: plan.unit,

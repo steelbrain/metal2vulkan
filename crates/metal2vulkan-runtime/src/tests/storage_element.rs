@@ -1,12 +1,11 @@
 //! A texture with no storage element of its own format in kernels, under a device cfg on every
 //! device of the cfg's kind, through the owned fixture `rrp_swizzled_storage` over a 2 by 2
-//! `RGBA8Unorm_sRGB` texture of shader-read and shader-write usage, whose storage element is its
-//! `RGBA8Unorm` twin's on every device that stores the twin (`tests::srgb_twin`):
+//! `RGBA8Unorm_sRGB` texture of shader-read and shader-write usage, written through its
+//! `RGBA8Unorm` twin, its storage alias, where the device's image format query makes its image
+//! extended for the twin (`tests::srgb_twin`, `tests::storage_alias`):
 //!
-//! - an `access::write` slot bound to it dispatches exactly where the device's optimal tiling
-//!   holds the twin's storage and its storage writes without a format, and is
-//!   `Gap::StorageElement`, found at the dispatch, elsewhere; an `access::read_write` slot bound
-//!   to it is `Gap::StorageElement` on every device;
+//! - an `access::write` slot and an `access::read_write` slot bound to it dispatch exactly where
+//!   it has its alias, and are `Gap::StorageElement`, found at the dispatch, elsewhere;
 //! - an `access::read` slot bound to it dispatches on every device.
 //!
 //! And a texture an argument buffer reaches by its resource ID, through an owned kernel that writes
@@ -17,8 +16,9 @@
 //!
 //! - after `use_resource` with a write usage, the writing kernel's dispatch is
 //!   `Gap::StorageElement` with no slot and the texture's format, exactly where the texture has
-//!   no storage element, and dispatches where it has one; the reading kernel's dispatch in the
-//!   same encoder runs either way;
+//!   no storage element at its resource ID's index (`StorageElementCase::SlotAlias` where it is
+//!   written through its storage alias, `StorageElementCase::Absent` elsewhere), and dispatches
+//!   where it has one; the reading kernel's dispatch in the same encoder runs either way;
 //! - the same texture placed in a heap and reached after `use_heap` alone is not refused.
 //!
 //! And the same textures reached by a draw, through `colored_vertex` and an owned fragment function
@@ -134,13 +134,13 @@ pub(crate) mod on_device {
             d.storage_mode = StorageMode::Shared;
             let texture =
                 (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
-            // Written through its UNORM twin where the device stores the twin and its image format
-            // query makes the image extended for it (`Plan`'s `twin`), the device's own answer:
+            // Written through its UNORM twin, its storage alias, where the device's image format
+            // query makes the image extended for it (`Plan`'s `alias`), the device's own answer:
             // Intel's Windows driver on the UHD 630 makes no such image.
-            let stores = texture.encodes();
+            let stores = texture.alias().is_some();
             let mut arena = Arena::new(&device);
             let out = arena.buffer();
-            for (kernel, written) in [("rrp_sw_write_f", stores), ("rrp_sw_rwread_f", false)] {
+            for (kernel, written) in [("rrp_sw_write_f", stores), ("rrp_sw_rwread_f", stores)] {
                 let stored = state(&device, &library, kernel);
                 match (written, dispatch(&device, &stored, &texture, &out)) {
                     (true, Ok(())) => {}
@@ -161,7 +161,7 @@ pub(crate) mod on_device {
             let read = state(&device, &library, "rrp_sw_read_f");
             (dispatch(&device, &read, &texture, &out)).unwrap_or_else(|e| panic!("{name}: {e}"));
             drop(texture);
-            println!("{name}: the device stores the 8-bit twin {stores}; stored slots answered so");
+            println!("{name}: written through the 8-bit twin {stores}; stored slots answered so");
         });
     }
 
@@ -236,6 +236,15 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         finished("storage elements", &command_buffer);
         assert_eq!(command_buffer.error(), None);
         answered
+    }
+
+    /// What a declared write of `texture`, which has no storage element at its resource ID's
+    /// index, is refused for: the element, where it is written through its storage alias.
+    fn lacks(texture: &Texture) -> StorageElementCase {
+        match texture.alias() {
+            Some(_) => StorageElementCase::SlotAlias,
+            None => StorageElementCase::Absent,
+        }
     }
 
     /// Writes `texture`'s resource ID over the start of the Shared buffer `argument`.
@@ -318,10 +327,12 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                         Err(Error::Unsupported(Gap::StorageElement {
                             slot: None,
                             pixel_format,
-                            case: StorageElementCase::Absent,
+                            case: found,
                             backing: TextureBacking::Texture,
                         })),
-                    ) if pixel_format == format => refused.push(case.clone()),
+                    ) if pixel_format == format && found == lacks(texture) => {
+                        refused.push(case.clone())
+                    }
                     (unstored, other) => {
                         panic!("{name}: {case}, with no storage element {unstored:?}: {other:?}")
                     }
@@ -515,10 +526,12 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                         Err(Error::Unsupported(Gap::StorageElement {
                             slot: None,
                             pixel_format,
-                            case: StorageElementCase::Absent,
+                            case: found,
                             backing: TextureBacking::Texture,
                         })),
-                    ) if pixel_format == format => refused.push(case.clone()),
+                    ) if pixel_format == format && found == lacks(texture) => {
+                        refused.push(case.clone())
+                    }
                     (unstored, other) => {
                         panic!("{name}: {case}, with no storage element {unstored:?}: {other:?}")
                     }

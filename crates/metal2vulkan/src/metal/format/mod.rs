@@ -3144,6 +3144,12 @@ pub(crate) fn spirv_image_format(format: vk::Format) -> Option<crate::spv::Image
     })
 }
 
+/// The Vulkan format SPIR-V image format `format` names: [`spirv_image_format`]'s inverse, `None`
+/// for `Unknown`.
+pub(crate) fn image_format_vk(format: crate::spv::ImageFormat) -> Option<vk::Format> {
+    (vk::Format::KNOWN.iter().copied()).find(|&f| spirv_image_format(f) == Some(format))
+}
+
 /// Every Vulkan format a Metal pixel format (every candidate of every format) or vertex format
 /// can map to, sorted and without duplicates: `FormatSupport::queries()` (some are defined by an
 /// extension or a later core version; `FormatSupport::queries_for` filters them). Consumers call

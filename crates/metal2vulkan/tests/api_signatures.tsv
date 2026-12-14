@@ -2735,7 +2735,6 @@ field	metal2vulkan::pipeline::LoweringInputs.rotated_factors	pub rotated_factors
 field	metal2vulkan::pipeline::LoweringInputs.rotated_weights	pub rotated_weights: bool
 field	metal2vulkan::pipeline::LoweringInputs.sample_mask	pub sample_mask: Option<[u32; 4]>
 field	metal2vulkan::pipeline::LoweringInputs.signed_color_attachments	pub signed_color_attachments: BTreeSet<u32>
-field	metal2vulkan::pipeline::LoweringInputs.srgb_storage	pub srgb_storage: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.stage_input	pub stage_input: Option<StageInputDescriptor>
 field	metal2vulkan::pipeline::LoweringInputs.storage_constant_buffers	pub storage_constant_buffers: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
@@ -6903,6 +6902,7 @@ method	metal2vulkan::pipeline::StageInputDescriptor::new	pub fn new() -> StageIn
 method	metal2vulkan::pipeline::StageInputLayoutDescriptor::new	pub fn new(stride: Option<u32>) -> StageInputLayoutDescriptor
 method	metal2vulkan::pipeline::StageModule::spirv_bytes	pub fn spirv_bytes(&self) -> Vec<u8>
 method	metal2vulkan::pipeline::StorageImageChoice::new	pub fn new(vk_format: vk::Format, class: StorageImageClass) -> StorageImageChoice
+method	metal2vulkan::pipeline::StorageImageChoice::through_alias	pub fn through_alias(&self) -> bool
 method	metal2vulkan::pipeline::TextureAccess::new	pub fn new(sample: bool, read: bool, write: bool) -> TextureAccess
 method	metal2vulkan::pipeline::TileRenderPipelineDescriptor::new	pub fn new(tile: StageSource) -> TileRenderPipelineDescriptor
 method	metal2vulkan::pipeline::TileRenderPipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<RenderPipelineReflection, Error>

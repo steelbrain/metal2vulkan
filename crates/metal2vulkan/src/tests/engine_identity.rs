@@ -4609,19 +4609,20 @@ fn a_seq_cst_fence_adds_to_the_device_s_fence_word_under_the_identity_domains() 
 
 /// The golden table's storage pair under the identity domains (owned fixture
 /// `storage_texture_write`, a write through `texture2d<float, write>`, given each format's storage
-/// choice as its input). A choice the identity arrays hold an element of, the bound format's own
-/// image declared without a format, compiles. Any other is refused naming the slot's form ("texture
-/// argument ... beyond its resource ID"):
-/// - bgra8 where it is not storage-capable, whose choice swizzles red and blue
-///   (`StorageImageClass::SwizzleBgra`), state of the bound texture beyond its resource ID;
-/// - rgba8 where the device reads storage images of it only through its format, whose choice
-///   declares that format, a storage image the identity arrays hold no element of.
+/// choice as its input). A choice the identity arrays hold an element of compiles:
+/// - the bound format's own image declared without a format, at its resource ID's element;
+/// - bgra8 where it is not storage-capable, whose choice swizzles red and blue through an rgba8
+///   view (`StorageImageClass::SwizzleBgra`): the slot reads the run of level elements its
+///   `PushField::TextureLevelBase` names (`lower::texture::slot::aliased`), whose views are the
+///   alias's, and the module validates.
 ///
-/// The runtime gives no such choice: no input names the bound format, and the slot stays the
-/// write the floor's `shaderStorageImageWriteWithoutFormat` takes.
+/// Any other is refused naming the slot's form ("texture argument ... beyond its resource ID"):
+/// rgba8 where the device reads storage images of it only through its format, whose choice
+/// declares that format at the resource ID's element, which the identity arrays hold no element
+/// of. The runtime gives no such choice: no input names a format it stores, and the slot stays
+/// the write the floor's `shaderStorageImageWriteWithoutFormat` takes.
 #[test]
-fn a_storage_choice_the_identity_arrays_hold_no_element_of_is_refused_naming_the_texture_argument()
-{
+fn a_storage_choice_reads_its_alias_from_the_run_and_a_declared_own_format_is_refused() {
     use crate::pipeline::StorageImageClass;
     let Some(bc) = assemble("storage_texture_write") else {
         return;
@@ -4635,12 +4636,6 @@ fn a_storage_choice_the_identity_arrays_hold_no_element_of_is_refused_naming_the
             };
             let held = choice.class == StorageImageClass::Identity
                 && choice.vk_format == vk::Format::UNDEFINED;
-            match (held, choice.class) {
-                (true, _) => compiled += 1,
-                (false, StorageImageClass::SwizzleBgra) => swizzled += 1,
-                (false, StorageImageClass::Identity) => declared += 1,
-                (false, class) => panic!("{stem}: {format:?}'s choice {class:?}"),
-            }
             let mut inputs = LowerInputs::new();
             inputs.storage_images.insert(
                 SlotRef {
@@ -4650,9 +4645,17 @@ fn a_storage_choice_the_identity_arrays_hold_no_element_of_is_refused_naming_the
                 },
                 choice,
             );
-            match (held, compile_with(&bc, "storage_texture_write", p, &inputs)) {
-                (true, Ok(_)) => {}
-                (false, Err(Error::Unsupported(u))) => {
+            let r = compile_with(&bc, "storage_texture_write", p, &inputs);
+            match (held, choice.class, r) {
+                (true, _, Ok(_)) => compiled += 1,
+                (false, StorageImageClass::SwizzleBgra, Ok(a)) => {
+                    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem} {format:?}: {e}"));
+                    let run = (a.interface.push.fields.iter())
+                        .any(|f| matches!(f.field, PushField::TextureLevelBase(_)));
+                    assert!(run, "{stem} {format:?}: the run");
+                    swizzled += 1;
+                }
+                (false, StorageImageClass::Identity, Err(Error::Unsupported(u))) => {
                     assert_eq!(
                         (u.feature, u.needs),
                         (Feature::IdentityDomains, Needs::NotImplemented),
@@ -4669,8 +4672,11 @@ fn a_storage_choice_the_identity_arrays_hold_no_element_of_is_refused_naming_the
                             && symbol.contains("beyond its resource ID"),
                         "{stem} {format:?}: {symbol}"
                     );
+                    declared += 1;
                 }
-                (_, other) => panic!("{stem} {format:?}: {:?}", other.map(|_| ())),
+                (_, class, other) => {
+                    panic!("{stem} {format:?} {class:?}: {:?}", other.map(|_| ()))
+                }
             }
         }
     }
