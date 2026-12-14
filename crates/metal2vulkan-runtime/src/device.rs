@@ -448,6 +448,12 @@ pub(crate) struct Core {
     /// (`texture::explicit_image`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) plane_layout_refused: AtomicBool,
+    /// For the device tests: the process has no fd to spare for a duplicate of a dma-buf's fd,
+    /// so each duplicate the runtime makes of one, the block's at its import and a texture's for
+    /// its own import (`import::duplicate`), is refused while it is set. It exists in device test
+    /// builds alone, and so does its read.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+    pub(crate) dma_buf_dups_refused: AtomicBool,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
@@ -1201,6 +1207,8 @@ impl Device {
             linear_dma_buf_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             plane_layout_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+            dma_buf_dups_refused: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             calibration_lateness: std::sync::atomic::AtomicU64::new(0),

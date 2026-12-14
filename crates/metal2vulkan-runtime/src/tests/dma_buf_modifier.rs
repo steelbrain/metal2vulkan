@@ -627,6 +627,129 @@ mod on_device {
         });
     }
 
+    /// Sets the device tests' stand-in for a process with no fd to spare, which refuses each
+    /// duplicate the runtime makes of a dma-buf's fd while it is set
+    /// (`Core::dma_buf_dups_refused`).
+    fn sparing_no_fd(device: &Device, refused: bool) {
+        (device.core().dma_buf_dups_refused).store(refused, Ordering::Relaxed);
+    }
+
+    /// Whether `block`, a dma-buf's one import, holds its own duplicate of the dma-buf's fd
+    /// (`memory::Block::dma_buf`).
+    fn holds_duplicate(block: &Block) -> bool {
+        let (_, held) = block.held().expect("a live block");
+        held.dma_buf.is_some()
+    }
+
+    /// Where the device's queries give a texture over a dma-buf its explicit modifier image
+    /// ([`Route::Explicit`]), in either arm ([`ARMS`]), a texture whose own import of the dma-buf
+    /// finds no fd to spare is the counted copy under `OverCause::Allocations`, which
+    /// `Buffer::texture_copy_cause` answers before it is made, its copies counted in
+    /// `Metrics::over_copies_allocations`: over a block whose import found no fd to spare, which
+    /// holds no duplicate of the dma-buf's fd, and over a block that holds its duplicate while the
+    /// texture's own duplicate finds none. With fds to spare again, the texture over the second
+    /// block is in place, and the answer `None`. Where they give the linear image
+    /// ([`Route::Linear`]), which takes no fd of its own, each texture is in place. The device
+    /// tests' stand-in for a process with no fd to spare, `Core::dma_buf_dups_refused`, refuses
+    /// each duplicate while it is set ([`sparing_no_fd`]). A `BGRA8Unorm` 64x16 at the dma-buf's
+    /// first byte, its rows 256 bytes apart, as RADV takes a plane; its texels read exact in
+    /// every form.
+    #[test]
+    fn a_texture_over_a_dma_buf_with_no_fd_to_spare_is_copied_under_allocations() {
+        each_device(Label::DmaBufModifierNoSpareFd, |name, _, device| {
+            let shape = SHAPES[2];
+            let test = "dma_buf_modifier no spare fd";
+            let pitch = shape.row().next_multiple_of(256);
+            let len = (pitch * u64::from(shape.height)).next_multiple_of(4096);
+            let d = shape.descriptor();
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 6)).expect("a grant");
+            let mut index = first;
+            for (refused, arm) in ARMS {
+                let routed = route(&device, shape, refused);
+                if routed == Route::Copy {
+                    println!("{test}: {name}: {arm}: route {routed:?}, no image in place; not run");
+                    continue;
+                }
+                refusing(&device, refused);
+                // A block whose import found no fd to spare, and one that found one.
+                sparing_no_fd(&device, true);
+                let spent = imported(test, name, &device, &round_bytes(len, 0));
+                sparing_no_fd(&device, false);
+                let Some((spent, spent_file, spent_released)) = spent else {
+                    refusing(&device, false);
+                    return;
+                };
+                let Some((spare, spare_file, spare_released)) =
+                    imported(test, name, &device, &round_bytes(len, 0))
+                else {
+                    refusing(&device, false);
+                    return;
+                };
+                // A block holds a duplicate on a device that may lay the explicit image.
+                let core = device.core();
+                let duplicates = core.exports.foreign && core.exports.modifiers;
+                let held = (holds_duplicate(&spent), holds_duplicate(&spare));
+                assert_eq!(
+                    held,
+                    (false, duplicates),
+                    "{name}: {arm}: the blocks' duplicates, with no fd to spare and with one"
+                );
+                let queue = device.new_command_queue(4).expect("a queue");
+                let counters = device.counters();
+                let mut textures = Vec::new();
+                for (block, spared) in [(&spent, true), (&spare, false), (&spare, true)] {
+                    let holds = holds_duplicate(block);
+                    let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+                    let before = counters.metrics();
+                    sparing_no_fd(&device, !spared);
+                    let cause = buffer.texture_copy_cause(&d, 0, pitch);
+                    let made = buffer.new_texture(&d, Some(index), 0, pitch);
+                    sparing_no_fd(&device, false);
+                    let cause = cause.unwrap_or_else(|error| panic!("{name}: the cause: {error}"));
+                    let texture = made.unwrap_or_else(|error| {
+                        panic!("{name}: a texture over the dma-buf: {error}")
+                    });
+                    index += 1;
+                    let taken = form(&texture);
+                    let what = format!(
+                        "{name}: {arm}: BGRA8Unorm 64x16, pitch {pitch}, the block holds its \
+                         duplicate: {holds}, the texture's own finds an fd: {spared}"
+                    );
+                    let spends = routed == Route::Explicit && !(holds && spared);
+                    let (want, cause_wanted) = match spends {
+                        true => ("copied, Allocations", Some(crate::OverCause::Allocations)),
+                        false => ("in place", None),
+                    };
+                    assert_eq!(taken, want, "{what}: route {routed:?}");
+                    assert_eq!(cause, cause_wanted, "{what}: route {routed:?}: the answer");
+                    let got = read(name, &device, &queue, &texture, shape);
+                    assert!(
+                        got == texels(shape, 0, pitch, 0),
+                        "{what}: the blit read the CPU's texels"
+                    );
+                    let counted =
+                        counters.metrics().over_copies_allocations - before.over_copies_allocations;
+                    match spends {
+                        true => assert!(counted >= 1, "{what}: {counted} copies under Allocations"),
+                        false => assert_eq!(counted, 0, "{what}"),
+                    }
+                    println!(
+                        "{test}: {what}: route {routed:?}, answered {cause:?}, {taken}, {counted} \
+                         copies under Allocations"
+                    );
+                    textures.push((texture, buffer));
+                }
+                refusing(&device, false);
+                drop((textures, queue, spent, spare));
+                wait_until(&device, "the releases", || {
+                    spent_released.load(Ordering::SeqCst) && spare_released.load(Ordering::SeqCst)
+                });
+                drop((spent_file, spare_file));
+            }
+        });
+    }
+
     /// Where the device's queries give a texture over a dma-buf its explicit modifier image
     /// ([`Route::Explicit`]), in either arm ([`ARMS`]), each such texture in place holds its own
     /// import of the dma-buf, one live allocation ([`Gauges::blocks`](crate::Gauges::blocks)) and
