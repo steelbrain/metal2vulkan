@@ -9,9 +9,9 @@
 //! the shape. `fixed_loop_sum` and `lone_sum` hold the same `simd_sum` in one loop of 8 and outside
 //! every loop.
 //!
-//! The subgroup tiers lower each `simd_sum` to the device's subgroup addition (an
-//! `OpGroupNonUniformFAdd` reduction), so these tests hold that such a reduction in a nest of loops
-//! completes on each device, with the right values. Under a device cfg, on every device of the
+//! The subgroup tiers lower each `simd_sum` to a tree of shuffles with ordinary addition, so these
+//! tests hold that such a reduction in a nest of loops completes on each device, with the right
+//! values. Under a device cfg, on every device of the
 //! cfg's kind, each test dispatches one kernel over (128, 1, 2) threadgroups, waits at most `BOUND`
 //! for the command buffer, and compares `out` with the CPU's. The inputs are multiples of 1/32
 //! that `half` holds exactly, so every sum of their products is exact in any order: the sums

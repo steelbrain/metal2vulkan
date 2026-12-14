@@ -1023,8 +1023,8 @@ fn whole_simdgroup_prefixes_keep_the_tree_order() {
 }
 
 /// No simdgroup sum, product, prefix sum or prefix product is the device's subgroup arithmetic on
-/// any committed profile (`lower::simd::group::shuffle_tree`): a subgroup addition in a loop nest
-/// can keep a device from ever finishing the dispatch (the RTX 5080 Laptop, NVIDIA 615.71.09). So
+/// any committed profile (`lower::simd::group::shuffle_tree`), which is slower than the tree on
+/// every NVIDIA card measured. So
 /// the modules of `simd_sum_k` (a `uint` and a `float` sum), `simd_half_sum_k`, `simd_prefix_k`
 /// (`uint` prefix sums under a branch on the lane) and `simd_float_prefix_k` hold no
 /// `OpGroupNonUniformIAdd`, `FAdd`, `IMul` or `FMul`. Where every lane takes part a sum's five

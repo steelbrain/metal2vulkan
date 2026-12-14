@@ -5576,9 +5576,10 @@ cache is answered compile-required on both.
   carries the translator's `Unsupported{Imageblocks}` with `ImageblockCause::Missing`. What Metal
   computes from such a constant is undefined (docs/API.md, "Function constants").
 - A simdgroup sum, product, prefix sum or prefix product is a tree of shuffles with ordinary
-  arithmetic on every device, never the device's subgroup arithmetic: a kernel with a subgroup
-  addition inside a loop nest never finished on an RTX 5080 Laptop (NVIDIA 615.71.09), where the
-  same kernel with the tree did, and no Vulkan query tells such a device apart. In each of five
+  arithmetic on every device, never the device's subgroup arithmetic, which is slower than the tree
+  on every NVIDIA card measured (an RTX 3090, an RTX 2080 and an RTX 5080 Laptop GPU) and faster on
+  the AMD and Intel cards measured; no Vulkan query tells them apart, and no form is taken at a loss
+  on one card for a gain on another. In each of five
   rounds a lane reads the partial of the other block of its aligned lanes and combines it with its
   own, each `float` round an operation of its own. Where every lane of the SIMD group takes part it
   reads the lane across the block: in rounds one and two by a quad swap where the stage takes quad
