@@ -123,6 +123,12 @@ operation that cannot run at all may fail or end anything.
 There is no calibration. Where no single form wins on every device, take the form that is best on
 the slowest GPU and record the loss on the others as a known gap.
 
+**No card pays for another.** A change that makes any measured card slower, outside the runs'
+spread, does not land for a gain on another card: keep the form that loses on no card, or decide by
+a Vulkan query. Taking the form that is best on the slowest GPU is for a new mechanism with no
+earlier form to keep. Where an earlier form exists, a trade between cards is the owner's, put to him
+with every card's row before it lands.
+
 **Fixed bounds.** A bound fixed in the source, the same on every device, is allowed where a
 measurement shows the same crossover on every card measured. That is not calibration: no device gets
 a value of its own. The runtime's README names the measurement and its cards beside the bound's
@@ -147,7 +153,8 @@ other identity key.
 - a check that runs beside the program's work, device-start self-checks included;
 - a ledger row.
 
-**Time box.** A single-vendor investigation gets a time box, then rung 4.
+**Thresholds.** No performance lane below 5% on a guest-visible workload. A single-vendor
+investigation gets a time box, then rung 4.
 
 **Copies.** Nothing is copied that Metal would not copy. A copy is never the answer to a design
 question: it is allowed only as the last form on a device that has no other, and it is reported
