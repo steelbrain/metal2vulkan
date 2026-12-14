@@ -1,13 +1,14 @@
 //! The staging region's ring: spans are aligned, inside the ring and never overlap a live one;
 //! a span is free only once its submission completed and no host reads it, oldest first; the ring
 //! starts again at 0 when nothing is live and wraps to the start when the end has no room; and
-//! what frees the oldest span is named for a caller with no room. Under a device cfg, on every
-//! device of the cfg's kind: two first copies that both find no region make one; a copy past the
-//! region, written and read back, goes through it in bands with no allocation of its own; and
-//! copies at a band's edges, of rows that do not divide it, rows and images apart in the caller's
-//! bytes and 3D images, are read back as written, one submission a band.
+//! what frees the oldest span is named for a caller with no room. A copy's bands are boxes of
+//! whole rows of at most a band each that cover its rows once, in order. Under a device cfg, on
+//! every device of the cfg's kind: two first copies that both find no region make one; a copy
+//! past the region, written and read back, goes through it in bands with no allocation of its
+//! own; and copies at a band's edges, of rows that do not divide it, rows and images apart in the
+//! caller's bytes and 3D images, are read back as written, one submission a band.
 
-use crate::staging::{At, Oldest, Ring, SPAN_ALIGN};
+use crate::staging::{bands, At, Band, Oldest, Ring, BAND_LEN, SPAN_ALIGN};
 
 /// Every live span lies in the ring at an aligned offset, and no two overlap.
 fn check(ring: &Ring) {
@@ -137,6 +138,79 @@ fn a_ring_under_load_never_overlaps_a_live_span() {
     assert!(taken > 1_000, "the run took {taken} spans");
 }
 
+/// The bands of a copy of `images` images of `rows` rows of `row` bytes, checked: each a box of
+/// whole rows of whole images or of one image, of at most [`BAND_LEN`] bytes, none empty, and
+/// together every row of every image once, in order. Returns them.
+fn checked_bands(row: u64, rows: u64, images: u64) -> Vec<Band> {
+    let all: Vec<Band> = bands(row, rows, images).collect();
+    let mut next = (0, 0);
+    for band in &all {
+        assert!(band.rows > 0 && band.images > 0, "{band:?} is empty");
+        assert!(
+            band.images == 1 || (band.row, band.rows) == (0, rows),
+            "{band:?} is not a box"
+        );
+        assert!(
+            row * band.rows * band.images <= BAND_LEN,
+            "{band:?} of {row}-byte rows passes the band"
+        );
+        assert_eq!((band.image, band.row), next, "{band:?} out of order");
+        next = match band.row + band.rows {
+            end if end == rows => (band.image + band.images, 0),
+            end => (band.image, end),
+        };
+    }
+    assert_eq!(next, (images, 0), "the bands cover every image");
+    all
+}
+
+/// The bands at a band's edges: exactly [`BAND_LEN`] bytes is one band; one byte past it, of
+/// 1-byte rows, is two, the second of one row; 397-byte rows, which do not divide the band,
+/// past it by one byte, are 10,564 rows and one; images that fit the band go whole, as many as
+/// it holds; and images past it go row by row, image by image, the last band of each shorter.
+#[test]
+fn a_copy_s_bands_hold_whole_rows_of_at_most_a_band() {
+    let band = |image, images, row, rows| Band {
+        image,
+        images,
+        row,
+        rows,
+    };
+    assert_eq!(checked_bands(4096, 1024, 1), [band(0, 1, 0, 1024)]);
+    assert_eq!(
+        checked_bands(1, BAND_LEN + 1, 1),
+        [band(0, 1, 0, BAND_LEN), band(0, 1, BAND_LEN, 1)]
+    );
+    assert_eq!(397 * 10_565, BAND_LEN + 1);
+    assert_eq!(
+        checked_bands(397, 10_565, 1),
+        [band(0, 1, 0, 10_564), band(0, 1, 10_564, 1)]
+    );
+    assert_eq!(
+        checked_bands(1024, 256, 20),
+        [band(0, 16, 0, 256), band(16, 4, 0, 256)]
+    );
+    assert_eq!(
+        checked_bands(4096, 2048, 3),
+        (0..3)
+            .flat_map(|image| [band(image, 1, 0, 1024), band(image, 1, 1024, 1024)])
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(checked_bands(4000, 1100, 1).len(), 2);
+    assert_eq!(checked_bands(16, 1, 1), [band(0, 1, 0, 1)]);
+    // A seeded run of shapes, each checked.
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    for _ in 0..2_000 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let row = 1 + state % (256 << 10);
+        let rows = 1 + (state >> 20) % 4_096;
+        let images = 1 + (state >> 40) % 8;
+        checked_bands(row, rows, images);
+    }
+}
+
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
@@ -215,9 +289,7 @@ mod on_device {
         });
     }
 
-    /// The staging band's bytes: a copy longer than one goes through the staging region in bands
-    /// of whole rows, each a span of at most this length.
-    const BAND: u64 = 4 << 20;
+    use crate::staging::BAND_LEN as BAND;
 
     /// A Shared texture of `format`, `width` by `height` by `depth` (a 3D texture past a depth of
     /// 1), whose host copies pass through the staging region.

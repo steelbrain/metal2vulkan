@@ -46,8 +46,8 @@ pub(crate) unsafe fn timestamps(
     read.ok().map(|()| (values[0], values[1]))
 }
 
-/// Copies `runs` (each an offset in `bytes`, one in `staging`, and a length) from a staging buffer
-/// the GPU copied a texture's bytes into, for `Texture::get_bytes`.
+/// Copies `runs` (each an offset in `bytes`, one in `staging`, and a length) from a span of the
+/// staging region the GPU copied a texture's bytes into, for `Texture::get_bytes`.
 ///
 /// Bound: the bytes only reach the caller's buffer as the texture's bytes; the offsets and the
 /// length come from the call's checked region, never from the bytes, and the read does not wait.

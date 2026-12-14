@@ -777,8 +777,6 @@ pub(crate) enum Site {
     RingBlock,
     /// [`Metrics::staging_region_allocations`].
     StagingRegion,
-    /// [`Metrics::staging_buffer_allocations`].
-    StagingBuffer,
     /// [`Metrics::zero_source_allocations`].
     ZeroSource,
     /// [`Metrics::shared_take_allocations`].
@@ -2562,7 +2560,6 @@ impl Counters {
             texture_block_allocations: site(Site::TextureBlock),
             ring_block_allocations: site(Site::RingBlock),
             staging_region_allocations: site(Site::StagingRegion),
-            staging_buffer_allocations: site(Site::StagingBuffer),
             zero_source_allocations: site(Site::ZeroSource),
             shared_take_allocations: site(Site::SharedTake),
             private_take_allocations: site(Site::PrivateTake),
@@ -3399,9 +3396,10 @@ pub struct Metrics {
     /// frame allocated.
     pub block_bytes_made: u64,
     /// `vkAllocateMemory` calls made on the consumer's threads, inside its calls: takes that no
-    /// free range fits, textures' allocations of their own, copies' staging buffers of their own
-    /// and the staging region; and the runtime's other fixed-size internals (the zero source and
-    /// the parameter ring's blocks) only where the block-maker thread's make of one failed. A driver may hold the device's other calls for an allocation's whole length.
+    /// free range fits, textures' allocations of their own and the staging region; and the
+    /// runtime's other fixed-size internals (the zero source and the parameter ring's blocks)
+    /// only where the block-maker thread's make of one failed. A driver may hold the device's
+    /// other calls for an allocation's whole length.
     pub consumer_allocations: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) those calls took, in total.
     pub consumer_allocation_nanos: u64,
@@ -3433,13 +3431,11 @@ pub struct Metrics {
     /// longer than a ring chunk (64 KiB) takes, one each.
     pub ring_block_allocations: SiteAllocations,
     /// Those of the staging region: made by the device's first `replace_region` or `get_bytes`
-    /// copy of 16 MiB or less, and by the first such copy after each time the device was quiet
-    /// (nothing in flight and no take, copy or commit for a second), which gives the region
-    /// back.
+    /// copy, and by the first copy after each time the device was quiet (nothing in flight and
+    /// no take, copy or commit for a second), which gives the region back. A copy of any length
+    /// goes through the region, past 4 MiB in bands of 4 MiB at most, so no other copy
+    /// allocates.
     pub staging_region_allocations: SiteAllocations,
-    /// Those of staging buffers of their own, one for each `replace_region` or `get_bytes` copy
-    /// larger than the 16 MiB staging region.
-    pub staging_buffer_allocations: SiteAllocations,
     /// Those of the zero source, the buffer of zeros that Private fills and new block-compressed
     /// textures copy from, which the block-maker thread makes as its first work: made by the
     /// first such fill or texture only where that make failed.
@@ -4017,7 +4013,7 @@ pub struct Metrics {
     /// ([`maker_memory_calls`](Self::maker_memory_calls)): made while one was inside the driver, or
     /// inside the driver as one began. The block-maker thread's frees are an idle allocation's,
     /// an imported or exported block's given back, a texture's allocation of its own, a surface
-    /// plane's import, a copy's staging buffer of its own, and one it made and could not use. A
+    /// plane's import, and one it made and could not use. A
     /// driver may hold such a call until the free returns. A call made during a free is counted as
     /// it enters the driver, one that a free began beside as it returns.
     pub submissions_during_frees: u64,
@@ -4871,9 +4867,8 @@ pub struct Gauges {
     /// As [`shared_long_reused_bytes`](Self::shared_long_reused_bytes), of Private allocations.
     pub private_long_reused_bytes: u64,
     /// Bytes of staging for copies between textures and the CPU (`replace_region`, `get_bytes`):
-    /// the staging region, from the first copy until the device is quiet, and the staging buffers
-    /// of their own that copies larger than the region hold until the upload that copies through
-    /// them is gone.
+    /// the staging region, from the first copy until the device is quiet; a copy longer than a
+    /// band of it goes through it in bands, and adds none.
     pub staging_bytes: u64,
     /// The translator's specialized entries and module decodes the device keeps for its pipeline
     /// creations: at most 32 entries and 4 decodes, the least recently used going past them.
@@ -5071,16 +5066,14 @@ pub struct Gauges {
     /// shares the buffer's storage.
     pub managed_overs_released: u64,
     /// Bytes of memory the runtime let go of and handed to its block-maker thread to free, not yet
-    /// freed: textures' and shadows' allocations of their own, staging buffers past the staging
-    /// region, surface plane imports, preprocess regions past the idle bound, and the imported
-    /// and exported blocks the consumer released, which first wait for the work committed before
-    /// their release. Each counts from its give-back to its `vkFreeMemory`, which that thread
-    /// makes one at a time, so give-backs the thread does not keep up with show here. A staging
-    /// buffer counts its allocation's size, past
-    /// [`staging_bytes`](Self::staging_bytes), which falls at the give-back. A released texture's
-    /// allocation of its own that waits for work in flight before it is handed over counts here
-    /// only from then, and in [`texture_own_bytes`](Self::texture_own_bytes) until its free. Metal
-    /// has no counterpart.
+    /// freed: textures' and shadows' allocations of their own, surface plane imports, preprocess
+    /// regions past the idle bound, the parameter ring's idle blocks and those of long `set_bytes`
+    /// data, and the imported and exported blocks the consumer released, which first wait for the
+    /// work committed before their release. Each counts from its give-back to its `vkFreeMemory`,
+    /// which that thread makes one at a time, so give-backs the thread does not keep up with show
+    /// here. A released texture's allocation of its own that waits for work in flight before it
+    /// is handed over counts here only from then, and in
+    /// [`texture_own_bytes`](Self::texture_own_bytes) until its free. Metal has no counterpart.
     pub unfreed_bytes: u64,
     /// The memory pool's frees in flight, on the block-maker thread or the thread of an allocation
     /// short of memory: each from where what it frees left the pool's hands (an idle allocation

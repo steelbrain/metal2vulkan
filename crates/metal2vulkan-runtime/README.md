@@ -146,10 +146,10 @@ The runtime runs four threads per device: the block-maker, which makes the pool'
 ahead of need and the runtime's fixed-size internals off every caller's thread (Memory blocks and
 buffers) and frees device memory, the submit thread, the completion thread, and the reaper, which
 frees the semaphores and command pools the others give up, one at a time, so no driver free runs
-on the completion thread. The device memory of a texture's allocation of its own, a surface
-plane's import and a copy's staging buffer goes from the reaper or the upload's retirement to the
-block-maker, so every free of device memory but a call's undo of what it made and did not use,
-and the teardown's, is the block-maker's, and a submission waits behind at most one. The reaper
+on the completion thread. The device memory of a texture's allocation of its own and a surface
+plane's import goes from the reaper to the block-maker, so every free of device memory but a call's
+undo of what it made and did not use, and the teardown's, is the block-maker's, and a submission
+waits behind at most one. The reaper
 also lowers the compute pipeline states' variants an encoding call waits for (the
 emulated-SIMD-group and the partial-threadgroups ones), and makes the device's pipeline cache when
 it starts and writes it to the cache directory once pipeline creation is quiet. While an old
@@ -332,13 +332,13 @@ in its memory.
   together took 1.7 to 3.0 times their two times alone.
   `Metrics::consumer_allocation_nanos` and `consumer_allocation_max_nanos` count the time of
   allocations made on the consumer's threads, and `maker_allocation_nanos` those of the
-  block-maker thread. Eight of the consumer's sites are
+  block-maker thread. Seven of the consumer's sites are
   counted apart, each as a `SiteAllocations` (calls, bytes, the longest call and its bytes):
   `texture_allocations` (a texture's allocation of its own), `texture_block_allocations`,
-  `ring_block_allocations`, `staging_region_allocations`, `staging_buffer_allocations` (a copy
-  larger than the staging region), `zero_source_allocations`, and `shared_take_allocations` and
-  `private_take_allocations` (a take of each class that no free range fits). At the three sites
-  of takes from the pool, `SiteAllocations::takes_ahead` and `takes_ahead_bytes` count the takes
+  `ring_block_allocations`, `staging_region_allocations`, `zero_source_allocations`, and
+  `shared_take_allocations` and `private_take_allocations` (a take of each class that no free range
+  fits). At the three sites of takes from the pool, `SiteAllocations::takes_ahead` and
+  `takes_ahead_bytes` count the takes
   that landed instead in a unit the block-maker thread made ahead, each the first to land in it:
   takes that would otherwise have allocated there. A take's parts are timed apart, each as a `Timed` (calls, bytes, total
   and longest time, the longest call's bytes and whether it made an allocation of its own, and
@@ -448,16 +448,14 @@ in its memory.
   whose spill it refuses is no texture block, so the texture takes memory of its own, which
   spills under the same limit. A make ahead of need that the limit refuses is not made and does
   not mark its class failed: the block-maker thread makes it once the charge falls below what it
-  met, or after the class's next take or give-back. Outside the limit: the staging of copies
-  between textures and the CPU (`replace_region` and `get_bytes` have no failure in Metal, so a
-  copy larger than the 16 MiB staging region holds a Shared buffer of its own length, above the
-  limit, until its upload retires), the parameter ring's blocks, the zero source, imported and
+  met, or after the class's next take or give-back. Outside the limit: the 16 MiB staging region
+  of copies between textures and the CPU (`replace_region` and `get_bytes` have no failure in
+  Metal), the parameter ring's blocks, the zero source, imported and
   exported memory, and Private memory in the Private type, which is host memory too on an
   integrated or CPU device.
 - Every `VkDeviceMemory` the runtime holds counts against the device's `maxMemoryAllocationCount`:
   each block (texture blocks among them), each imported block, each texture's own allocation, the
-  staging region, the staging buffer of a copy larger than the region while it runs, the
-  parameter ring's blocks and the zero source. Vulkan leaves an
+  staging region, the parameter ring's blocks and the zero source. Vulkan leaves an
   allocation past the count undefined and does not promise `VK_ERROR_TOO_MANY_OBJECTS` for it, so
   the runtime counts its own: one more past it is `Limit::MemoryAllocations`, refused before the
   driver is called; `Gauges::blocks` counts those live. An idle allocation counts against it too,
@@ -569,12 +567,12 @@ in its memory.
   each imported or exported block given back until the block-maker thread has freed it. So once
   it reads 0 with no command buffer live, every release made before is done. `unfreed_bytes`
   counts the bytes of what that thread has been handed to free and has not yet freed (textures'
-  and shadows' allocations of their own, staging buffers past the staging region, surface plane
-  imports, preprocess regions past the idle bound, and imported and exported blocks given back),
-  from the give-back to its `vkFreeMemory`: the thread frees one at a time, so give-backs it does
-  not keep up with show there, a staging buffer's among them after `staging_bytes` fell at its
-  give-back. `unsubmitted_command_buffers` counts the command buffers committed and not yet
-  scheduled (held at an event's wait, behind one, or for room), `releases_behind_unsubmitted` the
+  and shadows' allocations of their own, surface plane imports, preprocess regions past the idle
+  bound, the parameter ring's idle blocks and those of long `set_bytes` data, and imported and
+  exported blocks given back), from the give-back to its `vkFreeMemory`: the thread frees one at a
+  time, so give-backs it does not keep up with show there. `unsubmitted_command_buffers` counts the
+  command buffers committed and not yet scheduled (held at an event's wait, behind one, or for
+  room), `releases_behind_unsubmitted` the
   releases waiting behind such a one that may reach past what it keeps, and
   `Metrics::longest_unsubmitted_nanos` the longest such wait from a commit. The texture blocks
   and the allocations holding the consumer's Private blocks are counted apart, as nothing moves
@@ -1848,7 +1846,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   is handed on as its call returns. A submit waits out at most one of its calls, the one it met. Its
   calls are the makes of the pool's 16 MiB units and of the runtime's fixed-size internals, and the
   frees of idle allocations, of the imported and exported blocks given back, of textures'
-  allocations of their own, of surface planes' imports and of copies' staging buffers of their own.
+  allocations of their own and of surface planes' imports.
   The frees an allocation whose first call failed for want of memory makes in its own pass, on the
   consumer's thread too (Memory blocks and buffers), follow the same rule.
   `Metrics::maker_memory_calls` counts them, `maker_yields` the ones after which it waited, and
@@ -2263,7 +2261,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   byte of the region once, by raw copies, deciding nothing from their values and keeping no
   pointer past the call: the CPU copies the region's bytes once, at the call, as Metal's does.
   `get_bytes` records the copy out into the upload, submits it at once, waits for it and copies
-  the bytes out; as in Metal, the program has waited for the work that writes the texture.
+  the bytes out, a read past 4 MiB band by band (the staging region, below); as in Metal, the
+  program has waited for the work that writes the texture.
 - A heap is a range of a Private or Shared block the consumer took at the heap's creation
   (`HeapRange`: block, offset, length), of the heap's storage mode. An exported block holds no
   heap texture's image (`Gap::HeapTexture`, Exported blocks).
@@ -2590,10 +2589,18 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   span's submission, submitting the uploads first where the span is in one
   (`Metrics::upload_waits`); where
   another call still writes that span's bytes, or holds them for a `get_bytes` to read, it sleeps
-  until that call releases the span (`Metrics::staging_sleeps`). A
-  copy larger than 16 MiB has a staging buffer of its own, which counts against the 64 MiB of the
-  uploads not yet submitted. `Gauges::staging_bytes` counts the region once made and each such
-  buffer until the upload that copies through it is gone.
+  until that call releases the span (`Metrics::staging_sleeps`). A copy longer than 4 MiB goes
+  through the region in bands of whole rows of at most 4 MiB, each a span of its own and a copy
+  command of its own between two layout moves of the subresource of its own, so no copy of any
+  length allocates memory: a `replace_region`'s bands are recorded as they are written, the GPU
+  copying earlier ones while the host writes later ones, and a `get_bytes`'s band is submitted,
+  waited for and copied out before the next. The trade, against a Shared staging buffer of the
+  copy's own length made and freed per call: a large read takes several short waits, one a band,
+  where that form takes one allocation and one wait, and a large write's call waits for room in
+  the ring where the GPU copies slower than the host writes, so that call can take longer on its
+  thread while the texture is ready no later. That form's `vkAllocateMemory` alone took 88 ms in
+  the longest call measured on a Radeon 780M and 30 and 39 ms in the two longest on an RTX 2080.
+  `Gauges::staging_bytes` counts the region once made.
 - `Texture::new_texture_view(pixel_format, texture_type, levels, slices, index)` is
   `newTextureViewWithPixelFormat:textureType:levels:slices:`, and with the texture's own type and
   every level and slice `newTextureViewWithPixelFormat:`. A view is a texture over the parent's
@@ -3437,10 +3444,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   barrier. Consecutive command buffers that no event signal separates share one submit info, the
   uploads with the first: the GPU runs them in order either way, and a driver may pay for each info
   (the UHD 630's paid about 160 us apiece). `Metrics::submit_infos` counts them. The uploads not yet
-  submitted record at most 4,096 calls and keep at most 64 MiB on their own account: the staging
-  buffers of copies larger than the staging region, and the textures and blocks released while they
-  held them. A call that finds them past either submits them and waits for them to complete before
-  recording, so nothing grows without a commit. The release of a texture or a block they hold
+  submitted record at most 4,096 calls and keep at most 64 MiB on their own account: the textures
+  and blocks released while they held them. A call that finds them past either submits them and
+  waits for them to complete before recording, so nothing grows without a commit. The release of a
+  texture or a block they hold
   submits them at once, with no wait, so its memory goes back once they complete, with no later
   call, as Metal frees a released resource once no work uses it: at most one submission more for
   each upload that holds a released object. `Metrics::held_releases` and `held_release_bytes` count

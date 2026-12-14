@@ -702,7 +702,7 @@ fn a_shared_allocation_out_of_memory_waits_for_a_free_in_flight_and_goes_on_its_
 
 /// (j) A Shared take whose first call fails once out of host memory, with nothing idle, while the
 /// block-maker thread's free of memory given back to it is in flight: a buffer and its own
-/// allocation, given back as a staging buffer of a copy's own (`Pool::give_back_loose`), which the
+/// allocation, given back as a parameter ring block is (`Pool::give_back_loose`), which the
 /// thread took from its queue and is held inside the free of (`SubmitCalls::hold_frees`). The
 /// take's own pass finds nothing to free; it waits for that free to end, which the test lets go
 /// once the take waits for it (`Pool::free_waiters`) or has returned, and its second call
@@ -745,7 +745,7 @@ fn a_shared_allocation_out_of_memory_waits_for_a_given_back_free_in_flight() {
             .expect("its memory");
             // SAFETY: the memory is the buffer's own, of its length.
             unsafe { vk_device.bind_buffer_memory(buffer, memory, 0) }.expect("a bind");
-            let loose = crate::memory::Loose::Staging {
+            let loose = crate::memory::Loose::RingBlock {
                 buffer,
                 memory,
                 bytes: needs.size,

@@ -86,7 +86,7 @@ use crate::memory::{Block, BlockId};
 use crate::over::{self, Leans, PrivateOvers};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
-use crate::staging::{At, Oldest, Region, Stage, Staging, REGION_LEN};
+use crate::staging::{At, Oldest, Region, Stage, BAND_LEN, REGION_LEN};
 use crate::texture::{Homing, Image, OverCopy, Restoring, TextureInner, TextureObject, Zeroing};
 use crate::times;
 use ash::vk;
@@ -169,9 +169,8 @@ pub(crate) fn room(in_flight: &VecDeque<(u64, u64)>, run: u64) -> bool {
 /// complete.
 pub(crate) const UPLOAD_ENTRIES: usize = 4096;
 
-/// The memory the uploads not yet submitted alone keep, at most: their staging buffers, and the
-/// textures and blocks released while they held them. A call past it waits for them to complete;
-/// one call larger than it goes alone.
+/// The memory the uploads not yet submitted alone keep, at most: the textures and blocks released
+/// while they held them. A call past it waits for them to complete.
 pub(crate) const UPLOAD_BYTES: u64 = 64 << 20;
 
 /// The new textures awaiting their home layout, or the resources awaiting their making, at which
@@ -373,8 +372,6 @@ pub(crate) struct Upload {
     met: usize,
     /// The calls recorded, and one for the home layouts recorded as it is submitted.
     entries: usize,
-    /// The bytes of the staging buffers of its own it holds.
-    staging: u64,
     /// The staging region's spans its copies use, and their bytes.
     spans: Vec<u64>,
     span_bytes: u64,
@@ -415,8 +412,6 @@ pub(crate) enum Held {
     Block(Arc<Block>),
     /// A texture's image the upload moves to its home layout or copies bytes to or from.
     Texture(Arc<Image>),
-    /// The staging buffer of such a copy.
-    Staging(Arc<Staging>),
     /// A Managed buffer's device copy the upload copies into.
     Copy(Arc<DeviceCopy>),
 }
@@ -427,7 +422,6 @@ impl Held {
         match (self, other) {
             (Held::Block(a), Held::Block(b)) => Arc::ptr_eq(a, b),
             (Held::Texture(a), Held::Texture(b)) => Arc::ptr_eq(a, b),
-            (Held::Staging(a), Held::Staging(b)) => Arc::ptr_eq(a, b),
             (Held::Copy(a), Held::Copy(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }
@@ -450,7 +444,6 @@ impl Upload {
                 held: Vec::new(),
                 met: 0,
                 entries: 0,
-                staging: 0,
                 spans: Vec::new(),
                 span_bytes: 0,
                 ready: None,
@@ -1118,9 +1111,9 @@ impl Work {
     /// given the device and the upload's command buffer, recording, under the work lock:
     /// commands that go ahead of every later commit, on every queue, in the first submission
     /// whose command buffers' last was committed after the call. The upload keeps each of `held`
-    /// until it retires, and `stage`, the staging of a copy [`stage`](Self::stage) gave: its span
-    /// of the region until the submission completes, or its own staging buffer. A texture of
-    /// `held` not yet in its home layout is moved there first.
+    /// until it retires, and `stage`, the staging of a copy [`stage`](Self::stage) gave, its span
+    /// of the region until the submission completes. A texture of `held` not yet in its home
+    /// layout is moved there first.
     ///
     /// Where the uploads not yet submitted are full ([`UPLOAD_ENTRIES`], [`UPLOAD_BYTES`]),
     /// they are submitted and the call waits for them to complete first, without the lock. Where
@@ -1140,27 +1133,27 @@ impl Work {
             record(device, upload.command)
         });
         if recorded.is_err() {
-            if let Some(Stage::Region { number, .. }) = stage {
-                self.give_up(*number);
+            if let Some(stage) = stage {
+                self.give_up(stage.number);
             }
         }
         recorded
     }
 
-    /// The work lock, once the uploads not yet submitted have room for a call of `staging` bytes
-    /// of staging of its own: where they are full ([`WorkState::full`]), they are submitted and
-    /// the call waits for them to complete, without the lock.
+    /// The work lock, once the uploads not yet submitted have room for a call: where they are full
+    /// ([`WorkState::full`]), they are submitted and the call waits for them to complete, without
+    /// the lock.
     ///
     /// Err: [`Error::Quiesced`]; [`Error::Vulkan`] with `VK_ERROR_DEVICE_LOST` where the device is
     /// lost while the call waits.
-    fn room(&self, core: &Core, staging: u64) -> Result<MutexGuard<'_, WorkState>, Error> {
+    fn room(&self, core: &Core) -> Result<MutexGuard<'_, WorkState>, Error> {
         let mut state = self.lock();
         loop {
             if state.closed {
                 return Err(Error::Quiesced);
             }
             let released = self.released.load(Ordering::Relaxed);
-            if !state.full(staging, released) {
+            if !state.full(released) {
                 return Ok(state);
             }
             let value = state.flush_awaited();
@@ -1267,11 +1260,7 @@ impl Work {
         held: [Held; N],
         record: impl FnOnce(&ash::Device, &mut Upload),
     ) -> Result<(), Error> {
-        let staging = match stage {
-            Some(Stage::Own(staging)) => staging.len,
-            _ => 0,
-        };
-        let mut state = self.room(core, staging)?;
+        let mut state = self.room(core)?;
         let device = &core.device;
         let upload = state.current(core)?;
         let homes: Vec<Homing> = (held.iter())
@@ -1283,26 +1272,21 @@ impl Work {
         upload.home(core, &homes);
         record(device, upload);
         upload.entries += 1;
-        upload.staging += staging;
         for item in held {
             if !upload.held.iter().any(|kept| kept.is(&item)) {
                 upload.held.push(item);
             }
         }
         let mut half = false;
-        match stage {
-            Some(Stage::Region { number, len, .. }) => {
-                upload.spans.push(*number);
-                upload.span_bytes += len;
-                if let Some(region) = &mut state.region {
-                    region.ring.set(*number, At::Recorded);
-                }
-                self.release_spans(&state);
-                let spans: u64 = state.unsent().map(|upload| upload.span_bytes).sum();
-                half = spans >= REGION_LEN / 2;
+        if let Some(stage) = stage {
+            upload.spans.push(stage.number);
+            upload.span_bytes += stage.len;
+            if let Some(region) = &mut state.region {
+                region.ring.set(stage.number, At::Recorded);
             }
-            Some(Stage::Own(staging)) => upload.held.push(Held::Staging(Arc::clone(staging))),
-            None => {}
+            self.release_spans(&state);
+            let spans: u64 = state.unsent().map(|upload| upload.span_bytes).sum();
+            half = spans >= REGION_LEN / 2;
         }
         if half {
             state.flush();
@@ -1312,10 +1296,10 @@ impl Work {
         Ok(())
     }
 
-    /// Staging for a copy of `len` bytes: a span of the device's staging region, which the first
-    /// copy that needs it makes ([`make_staging_region`](Self::make_staging_region)), the first
-    /// after the device was quiet too ([`idle_region`](Self::idle_region)); a staging buffer of
-    /// its own for a copy larger than the region. The call is one of the device's events
+    /// Staging for a copy, or a band of one, of `len` bytes, at most [`BAND_LEN`]: a span of the
+    /// device's staging region, which the first copy that needs it makes
+    /// ([`make_staging_region`](Self::make_staging_region)), the first after the device was quiet
+    /// too ([`idle_region`](Self::idle_region)). The call is one of the device's events
     /// ([`Pool::event`](crate::memory::Pool::event)). Where the region has
     /// no room, the call waits, without the lock, for what frees its oldest span: the submission
     /// that carries it, after submitting the uploads not yet submitted where it is in one. Where
@@ -1325,19 +1309,13 @@ impl Work {
     /// span until [`unread`](Self::unread), for a copy the host reads once it completed. The
     /// caller passes the stage to [`upload`](Self::upload).
     ///
-    /// Err: [`Error::Quiesced`]; what making the region or the staging buffer can return;
-    /// [`Error::Vulkan`] with `VK_ERROR_DEVICE_LOST` where the device is lost while the call
-    /// waits.
-    pub(crate) fn stage(&self, core: &Arc<Core>, len: u64, read: bool) -> Result<Stage, Error> {
+    /// Err: [`Error::Quiesced`]; what making the region can return; [`Error::Vulkan`] with
+    /// `VK_ERROR_DEVICE_LOST` where the device is lost while the call waits.
+    pub(crate) fn stage(&self, core: &Core, len: u64, read: bool) -> Result<Stage, Error> {
+        debug_assert!(len <= BAND_LEN, "a band of {len} bytes");
         // Counted, at the time now, before the work lock, which the pool's lock may be taken under,
         // is taken.
         core.pool.event(crate::host_time());
-        if len > REGION_LEN {
-            if self.lock().closed {
-                return Err(Error::Quiesced);
-            }
-            return Ok(Stage::Own(Arc::new(Staging::new(core, len)?)));
-        }
         let mut state = self.lock();
         if state.closed {
             return Err(Error::Quiesced);
@@ -1365,7 +1343,7 @@ impl Work {
             };
             region.ring.reclaim(completed.max(core.done.completed()));
             if let Some((number, offset)) = region.ring.take(len, read) {
-                return Ok(Stage::Region {
+                return Ok(Stage {
                     number,
                     len,
                     buffer: region.buffer,
@@ -1603,9 +1581,9 @@ impl Work {
     pub(crate) fn pending(&self) -> (usize, u64, usize) {
         let state = self.lock();
         let released = self.released.load(Ordering::Relaxed);
-        let (entries, staging) = state.unsent_calls();
+        let entries = state.unsent_calls();
         let homes = state.unsent().map(|upload| upload.homes.len()).sum();
-        (entries, staging + released, homes)
+        (entries, released, homes)
     }
 
     /// For the device tests: the entries of the Managed buffers' ranges named and of their bytes
@@ -1971,22 +1949,16 @@ impl WorkState {
         self.sealed.iter_mut().chain(&mut self.upload)
     }
 
-    /// The calls the uploads not yet submitted hold, and the bytes of the staging buffers of their
-    /// own they hold.
-    fn unsent_calls(&self) -> (usize, u64) {
-        (self.unsent()).fold((0, 0), |(entries, staging), upload| {
-            (entries + upload.entries, staging + upload.staging)
-        })
+    /// The calls the uploads not yet submitted hold.
+    fn unsent_calls(&self) -> usize {
+        self.unsent().map(|upload| upload.entries).sum()
     }
 
-    /// Whether a call of `staging` bytes waits for the uploads not yet submitted: they hold a
-    /// call, and they are at [`UPLOAD_ENTRIES`], or the call would take what they alone keep
-    /// (with `released`) past [`UPLOAD_BYTES`].
-    fn full(&self, staging: u64, released: u64) -> bool {
-        let (entries, kept) = self.unsent_calls();
-        entries > 0
-            && (entries >= UPLOAD_ENTRIES
-                || kept.saturating_add(released).saturating_add(staging) > UPLOAD_BYTES)
+    /// Whether a call waits for the uploads not yet submitted: they hold a call, and they are at
+    /// [`UPLOAD_ENTRIES`], or what they alone keep, `released`, is past [`UPLOAD_BYTES`].
+    fn full(&self, released: u64) -> bool {
+        let entries = self.unsent_calls();
+        entries > 0 && (entries >= UPLOAD_ENTRIES || released > UPLOAD_BYTES)
     }
 
     /// Takes the uploads the submission of progress `value` carries, oldest first: each whose

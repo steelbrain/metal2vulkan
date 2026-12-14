@@ -55,7 +55,7 @@ use crate::over::Span;
 use crate::places::Place;
 use crate::reaper::{Free, Job};
 use crate::shadow::{self, Area};
-use crate::staging::Stage;
+use crate::staging::{self, Band};
 use crate::submit::Held;
 use crate::ImportHandle;
 use crate::PlaneLayout;
@@ -5514,14 +5514,46 @@ struct Transfer {
 }
 
 impl Transfer {
-    /// The staging buffer's bytes: the region's rows, packed.
+    /// The staged bytes: the region's rows, packed.
     fn len(&self) -> u64 {
         self.row * self.rows * self.images
     }
 
-    /// The runs of bytes between the caller's bytes and the staging buffer, which holds the
-    /// region's rows packed: each run's offset in the caller's bytes, its offset in the staging
-    /// buffer and its length. One run where the caller's rows lie packed too, else one a row.
+    /// Its bands ([`staging::bands`]), in order, each its offset in the caller's bytes and its own
+    /// copy, of whole rows of the region: the copy whole where it is at most
+    /// [`staging::BAND_LEN`] bytes.
+    fn bands(&self) -> impl Iterator<Item = (usize, Transfer)> + '_ {
+        staging::bands(self.row, self.rows, self.images).map(|band| self.band(band))
+    }
+
+    /// `band` of the copy: its offset in the caller's bytes, and its copy, of its rows and
+    /// images, its region's rows the band's blocks of texels, the last ending where the copy's
+    /// region does.
+    fn band(&self, band: Band) -> (usize, Transfer) {
+        let bh = self.unit.block[1];
+        // Rows and images of a region inside one level, whose extent is a `u32`.
+        let (first, images) = ((band.row as u32) * bh, band.images as u32);
+        let mut placed = self.placed;
+        placed.origin[1] += first;
+        placed.size[1] = ((band.rows as u32) * bh).min(self.placed.size[1] - first);
+        placed.origin[2] += band.image as u32;
+        placed.size[2] = images;
+        let from = band.image * self.bytes_per_image + band.row * self.bytes_per_row;
+        let copy = Transfer {
+            unit: self.unit,
+            placed,
+            row: self.row,
+            rows: band.rows,
+            images: band.images,
+            bytes_per_row: self.bytes_per_row,
+            bytes_per_image: self.bytes_per_image,
+        };
+        (from as usize, copy)
+    }
+
+    /// The runs of bytes between the caller's bytes and the stage, which holds the region's rows
+    /// packed: each run's offset in the caller's bytes, its offset in the stage and its length.
+    /// One run where the caller's rows lie packed too, else one a row.
     fn runs(&self) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
         self.runs_to(self.row, self.row * self.rows)
     }
@@ -5805,9 +5837,12 @@ impl TextureInner {
         Ok(Some((unsafe { host.as_ptr().add(start as usize) }, named)))
     }
 
-    /// Records `copy` between `region` of `buffer` and the image, `to_image` for a replace: the
-    /// subresource leaves home for the transfer layout and comes back, and a read's bytes are
-    /// made visible to the host. Its two barriers are counted in `counters`.
+    /// Records `copy` between `region` of `buffer` and the image, a replace's where `write`
+    /// names a region: the subresource leaves home for the transfer layout and comes back, and a
+    /// read's bytes are made visible to the host. Its two barriers are counted in `counters`.
+    /// `write` is the region whose write decides whether the barrier discards the subresource
+    /// ([`away_into`](Self::away_into)): the call's for its first band, which the later bands
+    /// follow, and a later band's own, which writes no subresource whole.
     ///
     /// # Safety
     ///
@@ -5820,10 +5855,11 @@ impl TextureInner {
         command: vk::CommandBuffer,
         copy: &Transfer,
         (buffer, region): (vk::Buffer, vk::BufferImageCopy),
-        to_image: bool,
+        write: Option<&Placed>,
     ) {
         use vk::AccessFlags2 as Access;
         use vk::PipelineStageFlags2 as Stage;
+        let to_image = write.is_some();
         let (layout, access) = match to_image {
             true => (
                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
@@ -5831,11 +5867,11 @@ impl TextureInner {
             ),
             false => (vk::ImageLayout::TRANSFER_SRC_OPTIMAL, Access::TRANSFER_READ),
         };
-        // A copy into the image that writes its whole subresource moves it from undefined
+        // A copy into the image whose call writes its whole subresource moves it from undefined
         // (`away_into`).
-        let away = match to_image {
-            true => [self.away_into(&copy.placed, copy.unit.aspect)],
-            false => [self.away(&copy.placed, layout, access)],
+        let away = match write {
+            Some(whole) => [self.away_into(whole, copy.unit.aspect)],
+            None => [self.away(&copy.placed, layout, access)],
         };
         let home = [self.back(&copy.placed, layout)];
         let image = self.imaged();
@@ -6765,10 +6801,12 @@ impl Texture {
     /// level's edge (the one 4 x 4 block of a level of 4 x 2 texels), which plain Metal copies
     /// whole. The call reads `bytes` in place, each byte of the region's rows once, by raw
     /// copies ([`HostBytes`]): the CPU copies them once, at the call, as Metal's does. The bytes go
-    /// to the device's staging region before the call returns (a staging buffer of their own past
-    /// the region's 16 MiB), and the upload copies them into the image ahead of every command
-    /// buffer committed after it, so the call is ordered as Metal's CPU write is. Where the region has no room, the call first waits for the oldest copy in it to
-    /// complete. Counted in [`Metrics::bytes_copied`]. An empty region copies nothing.
+    /// to the device's staging region before the call returns, a copy past 4 MiB in bands of whole
+    /// rows of at most 4 MiB, each recorded once written, so the GPU copies earlier bands while
+    /// the CPU writes later ones. The upload copies them into the image ahead of every command
+    /// buffer committed after the call, so the call is ordered as Metal's CPU write is. Where the
+    /// region has no room for a band, the call first waits for the oldest copy in it to complete.
+    /// Counted in [`Metrics::bytes_copied`]. An empty region copies nothing.
     ///
     /// A heap texture ([`Device::new_heap_texture`]) whose bytes another resource of its heap
     /// wrote since its last write moves from undefined ahead of the copy, counted in
@@ -6786,10 +6824,10 @@ impl Texture {
     /// [`Refusal::TextureBytesPrivate`]; [`Refusal::TextureRegion`] for a level, slice or
     /// region outside the texture or off its format's block grid;
     /// [`Refusal::TextureBytesLayout`]; [`Gap::TextureBytes`]; [`Limit::MemoryAllocations`] where
-    /// the region's block or a staging buffer's memory would take the device past its count;
-    /// [`Error::Vulkan`] where either cannot be made, and with `VK_ERROR_DEVICE_LOST` where the
-    /// device is lost while the call waits; [`Error::Quiesced`]; over a Managed buffer, what
-    /// [`Buffer::did_modify_range`] returns.
+    /// the staging region's memory would take the device past its count; [`Error::Vulkan`] where
+    /// it cannot be made, and with `VK_ERROR_DEVICE_LOST` where the device is lost while the call
+    /// waits; [`Error::Quiesced`]; over a Managed buffer, what [`Buffer::did_modify_range`]
+    /// returns. A call that fails after its first band leaves the bands before it written.
     ///
     /// [`Metrics::bytes_copied`]: crate::Metrics::bytes_copied
     /// [`Metrics::heap_moves`]: crate::Metrics::heap_moves
@@ -6828,48 +6866,60 @@ impl Texture {
             return named.buffer.did_modify_range(start, span);
         }
         let core = &inner.core;
-        let stage = core.work.stage(core, copy.len(), false)?;
-        let host = stage.host().as_ptr();
-        for (from, to, len) in copy.runs() {
-            // SAFETY: `copy` checked that each row lies in `bytes`, and the stage holds every row
-            // packed; it is this call's alone until its copy is recorded.
-            unsafe { bytes.copy_to(from, host.add(to), len) };
+        for (index, (start, band)) in copy.bands().enumerate() {
+            let stage = core.work.stage(core, band.len(), false)?;
+            let host = stage.host.get().as_ptr();
+            for (from, to, len) in band.runs() {
+                // SAFETY: `copy` checked that each row lies in `bytes`, and the band's rows are
+                // its rows from `start`; the stage holds every row of the band packed, and it is
+                // this call's alone until its copy is recorded.
+                unsafe { bytes.copy_to(start + from, host.add(to), len) };
+            }
+            // The rows written are the GPU's before the copy runs (`crate::coherence`).
+            if let Some(coherence) = &core.coherence {
+                let written = stage.range(coherence.atom);
+                coherence.flush(core, Point::Staging, written.as_slice());
+            }
+            core.counters.copied(band.len());
+            // The first band's barrier discards the subresource where the call writes it whole.
+            let write = match index {
+                0 => &copy.placed,
+                _ => &band.placed,
+            };
+            core.work.upload(
+                core,
+                Some(&stage),
+                [Held::Texture(Arc::clone(inner.imaged()))],
+                // SAFETY: recording under the work lock, the upload holding the image and the
+                // stage.
+                |device, command| unsafe {
+                    // A heap texture an alias's write left stale moves from undefined before the
+                    // copy, and the textures over its bytes are left stale (`crate::alias`).
+                    if let Some(place) = inner.placement() {
+                        crate::alias::host_write(core, command, place);
+                    }
+                    let region = band.buffer_image_copy(stage.offset, 0, 0);
+                    inner.record(
+                        device,
+                        &core.counters,
+                        command,
+                        &band,
+                        (stage.buffer, region),
+                        Some(write),
+                    )
+                },
+            )?;
         }
-        // The rows written are the GPU's before the copy runs (`crate::coherence`).
-        if let Some(coherence) = &core.coherence {
-            let written = stage.range(copy.len(), coherence.atom);
-            coherence.flush(core, Point::Staging, written.as_slice());
-        }
-        core.counters.copied(copy.len());
-        core.work.upload(
-            core,
-            Some(&stage),
-            [Held::Texture(Arc::clone(inner.imaged()))],
-            // SAFETY: recording under the work lock, the upload holding the image and the stage.
-            |device, command| unsafe {
-                // A heap texture an alias's write left stale moves from undefined before the
-                // copy, and the textures over its bytes are left stale (`crate::alias`).
-                if let Some(place) = inner.placement() {
-                    crate::alias::host_write(core, command, place);
-                }
-                let region = copy.buffer_image_copy(stage.offset(), 0, 0);
-                inner.record(
-                    device,
-                    &core.counters,
-                    command,
-                    &copy,
-                    (stage.buffer(), region),
-                    true,
-                )
-            },
-        )
+        Ok(())
     }
 
     /// `getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:`: the image's bytes of
     /// `region` of `level` and `slice`, laid out in `bytes` as [`Texture::replace_region`] takes
     /// them. The upload copies them to the device's staging region, the call submits it at once
-    /// and waits for it, and copies them out. Metal's contract holds: the program has waited for
-    /// the work that writes the texture. Counted in [`Metrics::bytes_copied`].
+    /// and waits for it, and copies them out; a read past 4 MiB goes in bands of whole rows of at
+    /// most 4 MiB, each submitted, waited for and copied out before the next. Metal's contract
+    /// holds: the program has waited for the work that writes
+    /// the texture. Counted in [`Metrics::bytes_copied`].
     ///
     /// A texture over a buffer ([`Buffer::new_texture`]) reads them in
     /// the buffer, with no submission or wait: the GPU's writes are there once the work that
@@ -6936,52 +6986,61 @@ impl Texture {
         }
     }
 
-    /// Reads `copy` of the image into `bytes` through the staging region, submitting the upload
-    /// and waiting for it.
+    /// Reads `copy` of the image into `bytes` through the staging region, band by band
+    /// ([`Transfer::bands`]): each band's upload submitted and waited for, and its rows copied out,
+    /// before the next band is staged.
     fn read_image(&self, bytes: &mut [u8], copy: &Transfer) -> Result<(), Error> {
         let inner = &self.inner;
         let core = &inner.core;
-        let stage = core.work.stage(core, copy.len(), true)?;
-        core.work.upload(
-            core,
-            Some(&stage),
-            [Held::Texture(Arc::clone(inner.imaged()))],
-            // SAFETY: as in `replace_region`.
-            |device, command| unsafe {
-                // An unmoved heap texture moves from undefined before the copy
-                // (`crate::alias`).
-                if let Some(place) = inner.placement() {
-                    crate::alias::host_read(core, command, place);
+        for (start, band) in copy.bands() {
+            let stage = core.work.stage(core, band.len(), true)?;
+            core.work.upload(
+                core,
+                Some(&stage),
+                [Held::Texture(Arc::clone(inner.imaged()))],
+                // SAFETY: as in `replace_region`.
+                |device, command| unsafe {
+                    // An unmoved heap texture moves from undefined before the copy
+                    // (`crate::alias`).
+                    if let Some(place) = inner.placement() {
+                        crate::alias::host_read(core, command, place);
+                    }
+                    let region = band.buffer_image_copy(stage.offset, 0, 0);
+                    inner.record(
+                        device,
+                        &core.counters,
+                        command,
+                        &band,
+                        (stage.buffer, region),
+                        None,
+                    )
+                },
+            )?;
+            let value = core.work.flush();
+            let waited = core.done.wait(core, value);
+            if waited.is_ok() {
+                // What the copy wrote is the host's before it reads it (`crate::coherence`).
+                if let Some(coherence) = &core.coherence {
+                    let written = stage.range(coherence.atom);
+                    coherence.settle(core, Point::Staging, written.as_slice());
                 }
-                let region = copy.buffer_image_copy(stage.offset(), 0, 0);
-                inner.record(
-                    device,
-                    &core.counters,
-                    command,
-                    copy,
-                    (stage.buffer(), region),
-                    false,
-                )
-            },
-        )?;
-        let value = core.work.flush();
-        let waited = core.done.wait(core, value);
-        if waited.is_ok() {
-            // What the copy wrote is the host's before it reads it (`crate::coherence`).
-            if let Some(coherence) = &core.coherence {
-                let written = stage.range(copy.len(), coherence.atom);
-                coherence.settle(core, Point::Staging, written.as_slice());
+                // SAFETY: the stage holds every row of the band packed, the copy into it completed
+                // and its writes are visible to the host, and no other call takes its span while
+                // this one reads it; `copy` checked that each row lies in `bytes`, and the band's
+                // rows are its rows from `start`.
+                unsafe {
+                    crate::readback::texels(
+                        stage.host.get().as_ptr(),
+                        &mut bytes[start..],
+                        band.runs(),
+                    )
+                };
+                core.counters.copied(band.len());
             }
-            // SAFETY: the stage holds every row packed, the copy into it completed and its writes
-            // are visible to the host, and no other call takes its span while this one reads it;
-            // `copy` checked that each row lies in `bytes`.
-            unsafe { crate::readback::texels(stage.host().as_ptr(), bytes, copy.runs()) };
-            core.counters.copied(copy.len());
+            core.work.unread(stage.number);
+            waited?;
         }
-        if let Stage::Region { number, .. } = stage {
-            core.work.unread(number);
-        }
-        waited
+        Ok(())
     }
 }
 

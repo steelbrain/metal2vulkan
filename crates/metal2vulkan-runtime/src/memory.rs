@@ -1128,12 +1128,6 @@ pub(crate) enum Loose {
         memory: vk::DeviceMemory,
         bytes: u64,
     },
-    /// A copy's staging buffer of its own and its memory of `bytes` (`crate::staging::Staging`).
-    Staging {
-        buffer: vk::Buffer,
-        memory: vk::DeviceMemory,
-        bytes: u64,
-    },
     /// An idle preprocess region of `bytes`, its buffer and memory (`crate::indirect::Region`).
     Preprocess {
         buffer: vk::Buffer,
@@ -1157,7 +1151,6 @@ impl Loose {
         match self {
             Loose::Texture { bytes, .. }
             | Loose::SurfaceImport { bytes, .. }
-            | Loose::Staging { bytes, .. }
             | Loose::Preprocess { bytes, .. }
             | Loose::RingBlock { bytes, .. } => *bytes,
         }
@@ -4255,14 +4248,6 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
             unsafe { free(&core.device, memory) };
             counters.fall(Gauge::Blocks);
             counters.surface_import_freed(bytes);
-        }
-        Loose::Staging { buffer, memory, .. } => {
-            // SAFETY: the caller's; freeing the memory unmaps it.
-            unsafe {
-                core.device.destroy_buffer(buffer, None);
-                free(&core.device, memory);
-            }
-            counters.fall(Gauge::Blocks);
         }
         Loose::Preprocess {
             buffer,

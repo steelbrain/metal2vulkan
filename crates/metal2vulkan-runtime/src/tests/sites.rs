@@ -19,13 +19,12 @@ mod on_device {
     use std::sync::atomic::Ordering::Relaxed;
 
     /// Each site's counter in `metrics`, by name.
-    fn sites(metrics: &Metrics) -> [(&'static str, SiteAllocations); 8] {
+    fn sites(metrics: &Metrics) -> [(&'static str, SiteAllocations); 7] {
         [
             ("texture", metrics.texture_allocations),
             ("texture block", metrics.texture_block_allocations),
             ("ring block", metrics.ring_block_allocations),
             ("staging region", metrics.staging_region_allocations),
-            ("staging buffer", metrics.staging_buffer_allocations),
             ("zero source", metrics.zero_source_allocations),
             ("shared take", metrics.shared_take_allocations),
             ("private take", metrics.private_take_allocations),
@@ -202,8 +201,7 @@ mod on_device {
         });
         let placed = placed.expect("the second small texture");
 
-        // The device's first copy of 16 MiB or less makes the staging region; the next reuses
-        // it.
+        // The device's first copy makes the staging region; the next reuses it.
         step(
             name,
             device,
@@ -217,16 +215,10 @@ mod on_device {
             replace(name, &placed, 64, 64);
         });
 
-        // A copy larger than the region has a staging buffer of its own.
-        step(
-            name,
-            device,
-            "a 32 MiB replace",
-            &[("staging buffer", 32 * MIB)],
-            || {
-                replace(name, &large, 2048, 4096);
-            },
-        );
+        // A copy larger than the region goes through it in bands, and allocates nothing.
+        step(name, device, "a 32 MiB replace", &[], || {
+            replace(name, &large, 2048, 4096);
+        });
 
         // A ring write with no chunk free makes a ring block; one after the chunks are given
         // back takes one of them.
