@@ -180,10 +180,9 @@ impl FunctionBuilder<'_> {
         self.emit(Inst::Convert { op, a, contract }, to)
     }
 
-    /// The low word then the high word of each 64-bit integer lane, with the bits of both
-    /// words kept. On an Adreno 840, `OpBitcast` from `ulong` to `uint2` and from `ulong2` to
-    /// `uint4` gave only the low 16 bits of each 32-bit word, even in a copy between storage
-    /// buffers. The runtime's `copy_pairs` reads a `set_bytes` copy through both paths.
+    /// The words of each 64-bit integer lane of `a`, low then high, as `to`: each word a
+    /// `UConvert`, the high one's after a logical shift right by 32, since a driver has been seen
+    /// to drop bits of the words of one `OpBitcast` of such lanes.
     fn integer_words(&mut self, a: Value, n: u8, to: TypeId) -> BResult<Value> {
         let word = self.uint_ty(32)?;
         let words = self.vec_of(word, 2 * n)?;
