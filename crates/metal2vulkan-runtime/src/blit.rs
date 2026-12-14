@@ -284,36 +284,10 @@ impl BlitCommandEncoder {
         }
         building.wrote_shared_texture(destination);
         building.overs_after(overs, false);
-        let (read, write) = match copy.shared {
-            false => (
-                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-            ),
-            true => (vk::ImageLayout::GENERAL, vk::ImageLayout::GENERAL),
-        };
+        let (read, write) = copy.layouts();
         let earlier = [memory_barrier(Reach::Commands)];
-        // Regions apart in one subresource: one barrier moves it to the general layout and one
-        // home, the copy reading and writing it there.
-        let (away_two, back_two, away_one, back_one);
-        let (away, back): (&[_], &[_]) = match copy.shared {
-            false => {
-                away_two = [
-                    source.away(&copy.from, read, vk::AccessFlags2::TRANSFER_READ),
-                    destination.away(&copy.to, write, vk::AccessFlags2::TRANSFER_WRITE),
-                ];
-                back_two = [
-                    source.back(&copy.from, read),
-                    destination.back(&copy.to, write),
-                ];
-                (&away_two, &back_two)
-            }
-            true => {
-                let both = vk::AccessFlags2::TRANSFER_READ | vk::AccessFlags2::TRANSFER_WRITE;
-                away_one = [destination.away(&copy.to, write, both)];
-                back_one = [destination.back(&copy.to, write)];
-                (&away_one, &back_one)
-            }
-        };
+        let moves = copy.moves(source, destination);
+        let (away, back) = (moves.away(), moves.back());
         let between = [between()];
         let device = &core.device;
         let (named_read, named_write) = (source.copy_layout(read), destination.copy_layout(write));
@@ -1534,7 +1508,7 @@ pub(crate) struct Side<'a> {
 }
 
 impl<'a> Side<'a> {
-    fn of(texture: &'a Texture) -> Side<'a> {
+    pub(crate) fn of(texture: &'a Texture) -> Side<'a> {
         Side {
             descriptor: texture.descriptor(),
             format: texture.format(),
@@ -1590,6 +1564,48 @@ pub(crate) struct ImageCopy {
 }
 
 impl ImageCopy {
+    /// The transfer layouts the copy reads its source and writes its destination in: within one
+    /// subresource both the general layout, else `TRANSFER_SRC_OPTIMAL` and
+    /// `TRANSFER_DST_OPTIMAL`.
+    pub(crate) fn layouts(&self) -> (vk::ImageLayout, vk::ImageLayout) {
+        match self.shared {
+            false => (
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            ),
+            true => (vk::ImageLayout::GENERAL, vk::ImageLayout::GENERAL),
+        }
+    }
+
+    /// The barriers that move the copy's subresources from home to its [`layouts`](Self::layouts)
+    /// after every earlier command's writes, and back home once it has run. Two subresources: the
+    /// source's for the copy's reads, and the destination's for its writes. Regions apart in one
+    /// subresource: one move to the general layout, the copy reading and writing it there.
+    pub(crate) fn moves(&self, source: &Texture, destination: &Texture) -> Moves {
+        let (read, write) = self.layouts();
+        match self.shared {
+            false => Moves {
+                away: [
+                    source.away(&self.from, read, vk::AccessFlags2::TRANSFER_READ),
+                    destination.away(&self.to, write, vk::AccessFlags2::TRANSFER_WRITE),
+                ],
+                back: [
+                    source.back(&self.from, read),
+                    destination.back(&self.to, write),
+                ],
+                count: 2,
+            },
+            true => {
+                let both = vk::AccessFlags2::TRANSFER_READ | vk::AccessFlags2::TRANSFER_WRITE;
+                Moves {
+                    away: [destination.away(&self.to, write, both), Default::default()],
+                    back: [destination.back(&self.to, write), Default::default()],
+                    count: 1,
+                }
+            }
+        }
+    }
+
     /// Its copy commands' regions, in the order they run: one a slab.
     pub(crate) fn regions(&self) -> impl Iterator<Item = vk::ImageCopy> + '_ {
         self.slabs.into_iter().flat_map(move |slabs| {
@@ -1607,6 +1623,26 @@ impl ImageCopy {
                 }
             })
         })
+    }
+}
+
+/// The layout moves of a copy between textures ([`ImageCopy::moves`]): for each of its one or two
+/// subresources, the move away from home before the copy and the move back after it.
+pub(crate) struct Moves {
+    away: [vk::ImageMemoryBarrier2<'static>; 2],
+    back: [vk::ImageMemoryBarrier2<'static>; 2],
+    count: usize,
+}
+
+impl Moves {
+    /// The moves from home, the source's first where there are two.
+    pub(crate) fn away(&self) -> &[vk::ImageMemoryBarrier2<'static>] {
+        &self.away[..self.count]
+    }
+
+    /// The moves back home, in the same order.
+    pub(crate) fn back(&self) -> &[vk::ImageMemoryBarrier2<'static>] {
+        &self.back[..self.count]
     }
 }
 

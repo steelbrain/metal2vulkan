@@ -970,6 +970,8 @@ labels! {
     VisibilitySplit = "visibility_split",
     VisibilitySums = "visibility_sums",
     WgLattice = "wg_lattice",
+    WholeCopyBetweenKeeps = "whole_copy_between_keeps",
+    WholeCopyBetweenMoves = "whole_copy_between_moves",
     WholeCopyInLayouts = "whole_copy_in_layouts",
     WholeCopyInMoves = "whole_copy_in_moves",
     WholeCopyInRefills = "whole_copy_in_refills",

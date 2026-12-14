@@ -1,11 +1,18 @@
-//! A copy from a buffer that writes a whole subresource moves that level and layer from undefined
-//! (`TextureObject::away_into`), and every other copy into a texture moves it from home.
+//! A copy from a buffer, or from another texture, that writes a whole subresource moves that
+//! level and layer from undefined (`TextureObject::away_into`, `ImageCopy::moves`), and every
+//! other copy into a texture moves it from home.
 //!
 //! - The move's old layout: undefined for a region from the level's first texel to its edge on
 //!   every axis of every aspect, at the first level and past it, a 3D level's depth whole; home
 //!   for a region short of the level on any axis (a 3D level's depth among them), one aspect of a
 //!   depth and stencil format, and a texture in place over a buffer, whose bytes the buffer keeps.
 //!   The move's range and its source scope are the old form's either way.
+//! - A copy between textures: its destination's move as a copy from a buffer's, of the level and
+//!   slice it writes (a whole slice of an array, a whole level past the first of the texture it
+//!   reads, both aspects of depth and stencil), and from home within one subresource; the
+//!   source's from home always. Under a device cfg, whole and partial copies into a render
+//!   target's levels and slices, and into images of a 3D level: each texel the copy names is the
+//!   source's, and every other texel of the texture keeps its bytes.
 //! - Whole refills through rt: an R8Unorm 1920 x 1080 texture of ShaderRead and RenderTarget,
 //!   refilled [`REFILLS`] times on one queue by a copy from a Shared staging buffer into a Private
 //!   one and from that into the texture, then read back whole to Shared memory, each read
@@ -14,12 +21,13 @@
 //!   4 x 2 cell of the previous refill in about 2 of 1000 such refills (7 of 4000 in a pure Vulkan
 //!   repro of the same calls), and none with the move from undefined.
 
+use crate::blit::{texture_copy, Side};
 use crate::tests::command::on_device::{each_device, finished};
 use crate::tests::labels::Label;
 use crate::texture::{Placed, TextureObject};
 use crate::{
-    BufferLayout, CommandBufferStatus, Device, IndexClass, MemoryClass, PixelFormat, StorageMode,
-    Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+    BufferLayout, CommandBufferStatus, Device, HostBytes, IndexClass, MemoryClass, PixelFormat,
+    Region, StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
 };
 use ash::vk;
 
@@ -131,6 +139,366 @@ fn the_move_before_a_copy_in_starts_from_undefined_for_a_whole_subresource() {
                 "{name}"
             );
         }
+    });
+}
+
+/// The moves a copy of `size` texels from `from` in `source` to `to` in `destination` records:
+/// whether each starts from undefined, the source's first where there are two.
+fn copy_discards(
+    source: &Texture,
+    from: TexturePlace,
+    size: [u32; 3],
+    destination: &Texture,
+    to: TexturePlace,
+) -> Vec<bool> {
+    let same = source.id() == destination.id();
+    let (s, d) = (Side::of(source), Side::of(destination));
+    let copy = (texture_copy(&s, from, size, &d, to, same))
+        .unwrap_or_else(|error| panic!("{error}"))
+        .expect("the copy copies something");
+    let moves = copy.moves(source, destination);
+    (moves.away().iter())
+        .map(|away| away.old_layout == vk::ImageLayout::UNDEFINED)
+        .collect()
+}
+
+fn at(slice: u32, level: u32, origin: [u32; 3]) -> TexturePlace {
+    TexturePlace {
+        slice,
+        level,
+        origin,
+    }
+}
+
+#[test]
+fn the_move_before_a_copy_between_textures_starts_from_undefined_for_a_whole_subresource() {
+    each_device(Label::WholeCopyBetweenMoves, |name, _, device| {
+        let _grant = (device.grant_indices(IndexClass::Texture, 1, 8)).expect("indices");
+        let read = TextureUsage::SHADER_READ;
+        let make = |d: &TextureDescriptor, index: u32| {
+            (device.new_texture(d, Some(index)))
+                .unwrap_or_else(|error| panic!("{name}: a texture: {error}"))
+        };
+        // R8, 64 x 32, three levels: level 1 is 32 x 16.
+        let mut d = private(PixelFormat::R8Unorm, [64, 32, 1], read);
+        d.mipmap_level_count = 3;
+        let (from, to) = (make(&d, 1), make(&d, 2));
+        let origin = at(0, 0, [0; 3]);
+        assert_eq!(
+            copy_discards(&from, origin, [64, 32, 1], &to, origin),
+            [false, true],
+            "{name}: a whole level"
+        );
+        let one = at(0, 1, [0; 3]);
+        assert_eq!(
+            copy_discards(&from, one, [32, 16, 1], &to, one),
+            [false, true],
+            "{name}: a whole level past the first"
+        );
+        for (origin, size) in [
+            ([0, 0, 0], [63, 32, 1]),
+            ([0, 0, 0], [64, 31, 1]),
+            ([1, 0, 0], [63, 32, 1]),
+            ([0, 1, 0], [64, 31, 1]),
+            ([0, 0, 0], [32, 16, 1]),
+        ] {
+            let place = at(0, 0, origin);
+            assert_eq!(
+                copy_discards(&from, place, size, &to, place),
+                [false, false],
+                "{name}: {origin:?} {size:?}"
+            );
+        }
+        // Within one texture: its first level's corner into the whole of its second level, two
+        // subresources; regions apart in one subresource, one move from home.
+        assert_eq!(
+            copy_discards(&to, origin, [32, 16, 1], &to, one),
+            [false, true],
+            "{name}: a level into the next"
+        );
+        assert_eq!(
+            copy_discards(&to, origin, [32, 32, 1], &to, at(0, 0, [32, 0, 0])),
+            [false],
+            "{name}: regions apart in one subresource"
+        );
+        // A whole slice of an array: its barrier names that slice alone.
+        let mut d = private(PixelFormat::R8Unorm, [16, 16, 1], read);
+        d.texture_type = TextureType::Type2DArray;
+        d.array_length = 2;
+        let array = make(&d, 3);
+        assert_eq!(
+            copy_discards(
+                &array,
+                at(0, 0, [0; 3]),
+                [16, 16, 1],
+                &array,
+                at(1, 0, [0; 3])
+            ),
+            [false, true],
+            "{name}: a whole slice"
+        );
+        // A 3D level: its depth whole, and one image of it from a 2D texture.
+        let volume = |index| make(&private(PixelFormat::R8Unorm, [16, 16, 4], read), index);
+        let (a, b) = (volume(4), volume(5));
+        assert_eq!(
+            copy_discards(&a, origin, [16, 16, 4], &b, origin),
+            [false, true],
+            "{name}: a 3D level whole"
+        );
+        assert_eq!(
+            copy_discards(&a, origin, [16, 16, 3], &b, origin),
+            [false, false],
+            "{name}: a 3D level short of its depth"
+        );
+        let flat = make(&private(PixelFormat::R8Unorm, [16, 16, 1], read), 6);
+        assert_eq!(
+            copy_discards(&flat, origin, [16, 16, 1], &b, at(0, 0, [0, 0, 2])),
+            [false, false],
+            "{name}: one image of a 3D level"
+        );
+        // Both aspects of depth and stencil.
+        let both = private(
+            PixelFormat::Depth32FloatStencil8,
+            [64, 32, 1],
+            TextureUsage::RENDER_TARGET,
+        );
+        if let (Ok(x), Ok(y)) = (
+            device.new_texture(&both, Some(7)),
+            device.new_texture(&both, Some(8)),
+        ) {
+            assert_eq!(
+                copy_discards(&x, origin, [64, 32, 1], &y, origin),
+                [false, true],
+                "{name}: depth and stencil whole"
+            );
+            assert_eq!(
+                copy_discards(&x, origin, [64, 16, 1], &y, origin),
+                [false, false],
+                "{name}: depth and stencil short"
+            );
+        }
+    });
+}
+
+/// `seed`'s bytes for `len` bytes: different at every offset of one call and between calls.
+fn seeded(len: usize, seed: u8) -> Vec<u8> {
+    (0..len)
+        .map(|i| {
+            (i as u8)
+                .wrapping_mul(31)
+                .wrapping_add(seed.wrapping_mul(97))
+        })
+        .collect()
+}
+
+/// One level and slice of an RGBA8 texture, whole: its extent and its bytes' layout.
+struct Whole<'a> {
+    texture: &'a Texture,
+    level: u32,
+    slice: u32,
+}
+
+impl Whole<'_> {
+    fn extent(&self) -> [u32; 3] {
+        let d = self.texture.descriptor();
+        [d.width, d.height, d.depth].map(|e| (e >> self.level).max(1))
+    }
+
+    fn layout(&self) -> (Region, u64, u64, usize) {
+        let [w, h, d] = self.extent();
+        let row = u64::from(w) * 4;
+        let image = row * u64::from(h);
+        let region = Region {
+            origin: [0; 3],
+            size: [w, h, d],
+        };
+        (region, row, image, (image * u64::from(d)) as usize)
+    }
+
+    /// Writes `seed`'s bytes over the whole level and slice, and returns them.
+    fn write(&self, seed: u8) -> Vec<u8> {
+        let (region, row, image, len) = self.layout();
+        let bytes = seeded(len, seed);
+        (self.texture.replace_region(
+            region,
+            self.level,
+            self.slice,
+            HostBytes::from(&bytes[..]),
+            row,
+            image,
+        ))
+        .expect("replace_region");
+        bytes
+    }
+
+    fn read(&self) -> Vec<u8> {
+        let (region, row, image, len) = self.layout();
+        let mut bytes = vec![0; len];
+        (self
+            .texture
+            .get_bytes(&mut bytes, row, image, region, self.level, self.slice))
+        .expect("get_bytes");
+        bytes
+    }
+
+    /// `before` with `size` texels from `from_at` of `source`, laid out as `from`, at `to_at`.
+    fn after(
+        &self,
+        before: &[u8],
+        (from, source, from_at): (&Whole<'_>, &[u8], [u32; 3]),
+        to_at: [u32; 3],
+        size: [u32; 3],
+    ) -> Vec<u8> {
+        let (fe, te) = (from.extent(), self.extent());
+        let offset = |e: [u32; 3], at: [u32; 3], y: u32, z: u32| {
+            ((((at[2] + z) * e[1] + at[1] + y) * e[0] + at[0]) * 4) as usize
+        };
+        let mut bytes = before.to_vec();
+        let len = size[0] as usize * 4;
+        for z in 0..size[2] {
+            for y in 0..size[1] {
+                let (s, d) = (offset(fe, from_at, y, z), offset(te, to_at, y, z));
+                bytes[d..d + len].copy_from_slice(&source[s..s + len]);
+            }
+        }
+        bytes
+    }
+}
+
+#[test]
+fn a_copy_between_textures_keeps_every_texel_outside_its_region() {
+    each_device(Label::WholeCopyBetweenKeeps, |name, _, device| {
+        let _grant = (device.grant_indices(IndexClass::Texture, 1, 8)).expect("indices");
+        let shared = |kind, [w, h, depth]: [u32; 3], levels, slices, usage| {
+            let mut d = TextureDescriptor::new(kind, PixelFormat::RGBA8Unorm, w, h);
+            d.depth = depth;
+            d.mipmap_level_count = levels;
+            d.array_length = slices;
+            d.usage = usage;
+            d.storage_mode = StorageMode::Shared;
+            d
+        };
+        let make = |d: &TextureDescriptor, index: u32| {
+            (device.new_texture(d, Some(index)))
+                .unwrap_or_else(|error| panic!("{name}: a texture: {error}"))
+        };
+        // A render target, which a device may keep compressed.
+        let rendered = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+        let array = shared(TextureType::Type2DArray, [64, 32, 1], 2, 2, rendered);
+        let (source, target) = (make(&array, 1), make(&array, 2));
+        let whole = |texture, level, slice| Whole {
+            texture,
+            level,
+            slice,
+        };
+        let levels = [(0, 0), (0, 1), (1, 0), (1, 1)];
+        let sources: Vec<_> = (levels.iter().zip(1..))
+            .map(|(&(level, slice), seed)| whole(&source, level, slice).write(seed))
+            .collect();
+        let queue = device.new_command_queue(4).expect("a queue");
+        let run = |copies: &[(TexturePlace, [u32; 3], &Texture, &Texture, TexturePlace)]| {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            for &(from, size, s, d, to) in copies {
+                (encoder.copy_from_texture(s, from, size, d, to))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+        };
+        // Into the whole of level 0 slice 1, which moves from undefined; then into it again, a
+        // region short of the level's edge on each side; and into level 1 slice 0, a region
+        // inside it. Each in its own command buffer, then, the target written again, the same
+        // three in one.
+        let into_whole = (at(0, 0, [0; 3]), [64, 32, 1], at(1, 0, [0; 3]));
+        let into_part = (at(0, 0, [3, 2, 0]), [57, 27, 1], at(1, 0, [1, 4, 0]));
+        let into_level = (at(1, 1, [5, 3, 0]), [20, 9, 1], at(0, 1, [7, 6, 0]));
+        assert_eq!(
+            copy_discards(&source, into_whole.0, into_whole.1, &target, into_whole.2),
+            [false, true],
+            "{name}: the whole copy's move"
+        );
+        assert_eq!(
+            copy_discards(&source, into_part.0, into_part.1, &target, into_part.2),
+            [false, false],
+            "{name}: the partial copy's move"
+        );
+        let index = |place: TexturePlace| {
+            (levels.iter())
+                .position(|&(level, slice)| (level, slice) == (place.level, place.slice))
+                .expect("a level and slice")
+        };
+        let w = |place: TexturePlace, texture| whole(texture, place.level, place.slice);
+        for (together, seeds) in [(false, 11..), (true, 21..)] {
+            let mut want: Vec<_> = (levels.iter().zip(seeds))
+                .map(|(&(level, slice), seed)| whole(&target, level, slice).write(seed))
+                .collect();
+            let copies = [into_whole, into_part, into_level];
+            for &(from, size, to) in &copies {
+                let (f, t) = (index(from), index(to));
+                want[t] = w(to, &target).after(
+                    &want[t],
+                    (&w(from, &source), &sources[f], from.origin),
+                    to.origin,
+                    size,
+                );
+            }
+            let recorded = copies.map(|(from, size, to)| (from, size, &source, &target, to));
+            match together {
+                false => recorded
+                    .iter()
+                    .for_each(|copy| run(std::slice::from_ref(copy))),
+                true => run(&recorded),
+            }
+            for (&(level, slice), want) in levels.iter().zip(&want) {
+                assert!(
+                    whole(&target, level, slice).read() == *want,
+                    "{name}: level {level} slice {slice}, together {together}"
+                );
+            }
+        }
+        // A 3D level: one image of it from a 2D texture, the others kept; then the whole level
+        // from another 3D texture.
+        let read = TextureUsage::SHADER_READ;
+        let volume = shared(TextureType::Type3D, [16, 8, 4], 1, 1, read);
+        let (deep, flat) = (
+            make(&volume, 3),
+            make(&shared(TextureType::Type2D, [16, 8, 1], 1, 1, read), 4),
+        );
+        let (into, plane) = (whole(&deep, 0, 0), whole(&flat, 0, 0));
+        let (before, image) = (into.write(31), plane.write(32));
+        let one_image = into.after(&before, (&plane, &image, [0; 3]), [0, 0, 2], [16, 8, 1]);
+        run(&[(
+            at(0, 0, [0; 3]),
+            [16, 8, 1],
+            &flat,
+            &deep,
+            at(0, 0, [0, 0, 2]),
+        )]);
+        assert!(into.read() == one_image, "{name}: one image of a 3D level");
+        let other = make(&volume, 5);
+        let other_bytes = whole(&other, 0, 0).write(33);
+        assert_eq!(
+            copy_discards(
+                &other,
+                at(0, 0, [0; 3]),
+                [16, 8, 4],
+                &deep,
+                at(0, 0, [0; 3])
+            ),
+            [false, true],
+            "{name}: the whole 3D level's move"
+        );
+        run(&[(
+            at(0, 0, [0; 3]),
+            [16, 8, 4],
+            &other,
+            &deep,
+            at(0, 0, [0; 3]),
+        )]);
+        assert!(into.read() == other_bytes, "{name}: a whole 3D level");
     });
 }
 
