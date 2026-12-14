@@ -271,13 +271,15 @@ pub enum ArithStrategy {
         form: Form,
         contract: Contraction,
     },
-    /// `pow` / `fast_pow` / `powr` / `fast_powr` raised to a small positive integer constant
-    /// exponent `k` (`2..=16`) via binary exponentiation (`FMul` chain), avoiding `log2`/`exp2`
-    /// transcendentals and runtime exponent classification while preserving Metal's special values
-    /// (`x < 0 => NaN` and `powr(-0, odd) = +0` when `non_negative` is true).
+    /// `pow`, `fast::pow`, `powr` or `fast::powr` raised to a constant integer exponent `k`
+    /// (`2..=16`): a chain of products by binary exponentiation ([`math::pow_const_int`]), with no
+    /// transcendental and no test of the exponent.
     PowConstInt {
         k: u8,
-        non_negative: bool,
+        /// Precise `powr` on `float` lanes, decided by the intrinsic and the type alone: a negative
+        /// base answers a NaN and `-0` at an odd `k` answers `+0`, Metal's answer there; every
+        /// other form answers the chain's signed power and signed zero, as Metal does.
+        precise_powr: bool,
         form: Form,
         contract: Contraction,
     },
@@ -1874,7 +1876,8 @@ fn select_call(
                     if let Some(k) = args.get(1).and_then(|v| const_small_pow_int(cx, *v, form)) {
                         return Ok(ArithStrategy::PowConstInt {
                             k,
-                            non_negative: matches!(refined, FloatFn::Powr | FloatFn::FastPowr),
+                            precise_powr: refined == FloatFn::Powr
+                                && form.float_fmt() == Some(FloatFmt::F32),
                             form,
                             contract,
                         });
@@ -2840,12 +2843,12 @@ fn value(
         }
         S::PowConstInt {
             k,
-            non_negative,
+            precise_powr,
             form,
             contract,
         } => {
             let x = a(cx, 0)?;
-            math::pow_const_int(fb, *form, x, *k, *non_negative, *contract)?
+            math::pow_const_int(fb, *form, x, *k, *precise_powr, *contract)?
         }
         S::Fma(f) => fma::emit(fb, *f, xs)?,
         S::FastFmod { fma: f } => {

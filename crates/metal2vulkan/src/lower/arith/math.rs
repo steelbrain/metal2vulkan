@@ -1328,21 +1328,25 @@ pub fn float_fn(
     Ok(r)
 }
 
-/// `pow(x, k)` / `powr(x, k)` for a small positive integer constant `k` (`2..=16`) via binary
-/// exponentiation (`FMul` chain).
+/// `pow(x, k)`, `fast::pow`, `powr` and `fast::powr` of `x` (lanes of form `f`) to a constant
+/// integer exponent `k` (`2..=16`): a chain of products by binary exponentiation, each rounded,
+/// with no transcendental, and on `half` lanes the `float` chain rounded once to `half`.
 ///
-/// - For `pow` / `fast_pow` (`non_negative == false`), the `FMul` chain matches C99 Annex F on
-///   every special value (`±0`, `±1`, `±inf`, `NaN`, negative bases) without any special-case
-///   selects or transcendentals.
-/// - For `powr` / `fast_powr` (`non_negative == true`), negative bases (`x < 0`, including `-inf`)
-///   produce quiet `NaN`, and odd `k` maps `-0.0` to `+0.0` (even `k` already squares `-0.0` to
-///   `+0.0`).
+/// The chain answers a zero, an infinity, a NaN and the sign of a negative base's power as C99
+/// Annex F's `pow` does for an integral exponent. That is Metal's answer for `pow` on `float` and
+/// `half`, `fast::pow` and `fast::powr` on `float`, and `powr` on `half`, at every sign, zero,
+/// infinity, NaN, overflow and underflow operand of the validation case
+/// `pow-and-powr-of-constant-integer-exponents-at-special-and-rounded-operands` (an Apple M3
+/// Max), an `f32` denormal the device's (`PrecisionNote::DeviceDenormals`). Metal's precise
+/// `float` `powr` answers a negative base, `-inf` included, as a NaN and `-0` at an odd `k` as
+/// `+0`, which `precise_powr` selects. MSL defines `powr` for `x >= 0` only, so below zero the
+/// other forms owe nothing, and they keep the chain's answer, which is Metal's there too.
 pub(super) fn pow_const_int(
     fb: &mut FunctionBuilder<'_>,
     f: Form,
     x: Value,
     k: u8,
-    non_negative: bool,
+    precise_powr: bool,
     contract: Contraction,
 ) -> BResult<Value> {
     debug_assert!((2..=16).contains(&k));
@@ -1362,7 +1366,7 @@ pub(super) fn pow_const_int(
         }
     }
     let mut r = acc.expect("k >= 2");
-    if non_negative {
+    if precise_powr {
         if k & 1 != 0 {
             let xz = is_zero(fb, f, x)?;
             let zero = wide_splat(fb, f, 0.0)?;

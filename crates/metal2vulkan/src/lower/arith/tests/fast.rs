@@ -239,15 +239,15 @@ fn fast_functions_are_metals_compositions() {
     }
 }
 
-/// `pow_const_int` lowers `pow(x, k)` and `powr(x, k)` for small integer `k` (`2..=16`) to an
-/// `FMul` binary-exponentiation chain with zero transcendentals (`Pow`/`Exp2`/`Log2`), matching
-/// Metal's exact special values (`±0`, `±1`, `±inf`, `NaN`, negative bases).
+/// `pow_const_int` lowers `pow(x, k)` and `powr(x, k)` for a constant integer `k` (`2..=16`) to an
+/// `FMul` binary-exponentiation chain with no transcendental (`Pow`, `Exp2`, `Log2`), with and
+/// without precise `float` `powr`'s selects.
 #[test]
 fn pow_const_int_emits_fmul_chain_without_transcendentals() {
     const OP_EXT_INST: u32 = 12;
     const OP_FMUL: u32 = 133;
     let f = float(32);
-    for (k, non_negative, want_fmuls) in [
+    for (k, precise_powr, want_fmuls) in [
         (2u8, false, 1u32),
         (3, false, 2),
         (4, false, 2),
@@ -257,7 +257,7 @@ fn pow_const_int_emits_fmul_chain_without_transcendentals() {
         (16, true, 4),
     ] {
         let m = kernel(&[f], f, &|fb, a| {
-            math::pow_const_int(fb, f, a[0], k, non_negative, Contraction::Allowed)
+            math::pow_const_int(fb, f, a[0], k, precise_powr, Contraction::Allowed)
         })
         .expect("kernel");
         let words = crate::spirv::serialize::serialize(m).expect("words").words;
@@ -273,17 +273,19 @@ fn pow_const_int_emits_fmul_chain_without_transcendentals() {
             }
             i += n.max(1);
         }
-        assert_eq!(ext, 0, "k={k} non_negative={non_negative} emitted ExtInst");
+        assert_eq!(ext, 0, "k={k} precise_powr={precise_powr} emitted ExtInst");
         assert_eq!(
             fmul, want_fmuls,
-            "k={k} non_negative={non_negative} fmul count"
+            "k={k} precise_powr={precise_powr} fmul count"
         );
     }
 }
 
-/// `pow_const_int` matches C99 Annex F (`pow`) and MSL (`powr`) bit for bit at every special and
-/// finite operand across even and odd exponents (`2..=16`), on both `float` and `half`, under
-/// `spirv-val` and the SPIR-V interpreter.
+/// `pow_const_int` answers C99 Annex F's `pow` of an integral exponent bit for bit at every special
+/// and finite operand across even and odd exponents (`2..=16`), on `float` and `half`, and with
+/// `precise_powr` precise `float` `powr`'s NaN below zero and `+0` at `-0`, under `spirv-val` and
+/// the SPIR-V interpreter. Selection takes `precise_powr` on `float` lanes only, so the `half`
+/// chain is checked without it.
 #[test]
 fn pow_const_int_answers_as_metal_at_every_special_operand() {
     let f = float(32);
@@ -307,11 +309,11 @@ fn pow_const_int_answers_as_metal_at_every_special_operand() {
         .iter()
         .map(|&b| vec![vec![u64::from(b)]])
         .collect();
-    let expected = |x: f32, k: u8, non_negative: bool| -> u32 {
+    let expected = |x: f32, k: u8, precise_powr: bool| -> u32 {
         if x.is_nan() {
             return f32::NAN.to_bits();
         }
-        if non_negative {
+        if precise_powr {
             if x < 0.0 {
                 return f32::NAN.to_bits();
             }
@@ -322,16 +324,16 @@ fn pow_const_int_answers_as_metal_at_every_special_operand() {
         x.powi(i32::from(k)).to_bits()
     };
     for k in [2u8, 3, 4, 5, 7, 8, 15, 16] {
-        for non_negative in [false, true] {
+        for precise_powr in [false, true] {
             check_accept(
-                &format!("pow_const_int f32 k={k} non_negative={non_negative}"),
+                &format!("pow_const_int f32 k={k} precise_powr={precise_powr}"),
                 &[f],
                 f,
-                &|fb, a| math::pow_const_int(fb, f, a[0], k, non_negative, Contraction::Forbidden),
+                &|fb, a| math::pow_const_int(fb, f, a[0], k, precise_powr, Contraction::Forbidden),
                 &cases_f32,
                 &|c| {
                     let x = f32::from_bits(arg(c, 0) as u32);
-                    Some(vec![u64::from(expected(x, k, non_negative))])
+                    Some(vec![u64::from(expected(x, k, precise_powr))])
                 },
                 &|g, w| g == w || (is_nan(f, g) && is_nan(f, w)),
             );
@@ -357,21 +359,19 @@ fn pow_const_int_answers_as_metal_at_every_special_operand() {
     .map(|&b| vec![vec![u64::from(b)]])
     .collect();
     for k in [3u8, 8] {
-        for non_negative in [false, true] {
-            check_accept(
-                &format!("pow_const_int half k={k} non_negative={non_negative}"),
-                &[h],
-                h,
-                &|fb, a| math::pow_const_int(fb, h, a[0], k, non_negative, Contraction::Forbidden),
-                &cases_h,
-                &|c| {
-                    let x = f16_to_f64(arg(c, 0) as u16) as f32;
-                    let w = f32::from_bits(expected(x, k, non_negative));
-                    Some(vec![u64::from(f64_to_f16(f64::from(w)))])
-                },
-                &|g, w| g == w || (is_nan(h, g) && is_nan(h, w)),
-            );
-        }
+        check_accept(
+            &format!("pow_const_int half k={k}"),
+            &[h],
+            h,
+            &|fb, a| math::pow_const_int(fb, h, a[0], k, false, Contraction::Forbidden),
+            &cases_h,
+            &|c| {
+                let x = f16_to_f64(arg(c, 0) as u16) as f32;
+                let w = f32::from_bits(expected(x, k, false));
+                Some(vec![u64::from(f64_to_f16(f64::from(w)))])
+            },
+            &|g, w| g == w || (is_nan(h, g) && is_nan(h, w)),
+        );
     }
 }
 
@@ -390,21 +390,21 @@ fn pow_const_int_stays_within_its_word_estimate() {
     for f in [float(32), vec(float(32), 4), float(16), vec(float(16), 4)] {
         let bare = module_words(f, &|_, x| Ok(x[0]));
         for k in [2u8, 3, 8, 15, 16] {
-            for non_negative in [false, true] {
+            for precise_powr in [false, true] {
                 let used = module_words(f, &|fb, x| {
-                    math::pow_const_int(fb, f, x[0], k, non_negative, Contraction::Allowed)
+                    math::pow_const_int(fb, f, x[0], k, precise_powr, Contraction::Allowed)
                 });
                 let emitted = used - bare;
                 let bound = crate::lower::arith::ArithStrategy::PowConstInt {
                     k,
-                    non_negative,
+                    precise_powr,
                     form: f,
                     contract: Contraction::Allowed,
                 }
                 .words() as usize;
                 assert!(
                     emitted <= bound,
-                    "PowConstInt(k={k}, non_negative={non_negative}, {f:?}): {emitted} words > {bound}"
+                    "PowConstInt(k={k}, precise_powr={precise_powr}, {f:?}): {emitted} words > {bound}"
                 );
             }
         }
