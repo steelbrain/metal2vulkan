@@ -172,7 +172,8 @@ mod on_device {
 
     /// One cold ask of every pixel format's minimum linear texture alignment
     /// (`Device::minimum_linear_texture_alignment`) makes at most three plans a format: one for
-    /// each usage it tries, whatever the widths it lays.
+    /// each usage it tries, whatever the widths it lays. Each answer, or refusal, is the one a plan
+    /// of each width reaches (`Device::linear_texture_alignment_by_width`).
     #[test]
     fn every_device_plans_a_formats_linear_alignment_once_a_usage() {
         each_device(Label::TextureFactsLinearAlignment, |name, _, device| {
@@ -180,10 +181,11 @@ mod on_device {
             let plans = || counters.metrics().texture_plans.count;
             let start = plans();
             let mut most = (0, PixelFormat::Invalid);
+            let mut answers = Vec::new();
             for &pf in PixelFormat::ALL {
                 let before = plans();
                 // A format no texture is made of is refused; its plans count all the same.
-                let _ = device.minimum_linear_texture_alignment(pf);
+                answers.push((pf, device.minimum_linear_texture_alignment(pf).ok()));
                 most = most.max((plans() - before, pf));
             }
             println!(
@@ -194,6 +196,10 @@ mod on_device {
                 most.1
             );
             assert!(most.0 <= 3, "{name}: {} plans for {:?}", most.0, most.1);
+            for (pf, answer) in answers {
+                let by_width = device.linear_texture_alignment_by_width(pf).ok();
+                assert_eq!(answer, by_width, "{name}: {pf:?}");
+            }
         });
     }
 }

@@ -1699,7 +1699,6 @@ impl Device {
         &self,
         pixel_format: PixelFormat,
     ) -> Result<u64, Error> {
-        const WIDTHS: [u32; 9] = [1, 3, 17, 64, 65, 100, 129, 1000, 1920];
         let core = self.core();
         if let Some(&answer) = lock(&core.linear_alignments).get(&pixel_format) {
             return Ok(answer);
@@ -1712,9 +1711,68 @@ impl Device {
         ];
         let mut answer = None;
         for usage in usages {
-            let mut rows = Vec::with_capacity(WIDTHS.len());
+            let at = |width| {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pixel_format, width, 3);
+                d.usage = usage;
+                d
+            };
+            // One plan of the usage serves every width: a plan reads the extent only against the
+            // device's limits, and every width here is within the least maximum extent the image
+            // format query may answer for a 2D image that is not cube-compatible (Vulkan's
+            // "Allowed Extent Values": `maxImageDimension2D`, at least 4,096). The widest is
+            // planned.
+            let plan = match self.prepare(&at(LINEAR_WIDTHS[LINEAR_WIDTHS.len() - 1])) {
+                Ok((_, plan, _)) => plan,
+                Err(error) if usage == read => return Err(error),
+                Err(_) => continue,
+            };
+            let Some(unit) = plan.unit.filter(|unit| unit.block == [1, 1]) else {
+                continue;
+            };
+            let texel = u64::from(unit.bytes);
+            let mut rows = Vec::with_capacity(LINEAR_WIDTHS.len());
+            for width in LINEAR_WIDTHS {
+                let d = at(width);
+                let shape = match own_checks(&d) {
+                    Ok((shape, _)) => shape,
+                    Err(error) if usage == read => return Err(error),
+                    Err(_) => break,
+                };
+                let Some((layout, _)) = linear_layout(core, &d, &shape, &plan) else {
+                    break;
+                };
+                rows.push((u64::from(width * unit.bytes), layout.row_pitch));
+            }
+            if rows.len() < LINEAR_WIDTHS.len() {
+                continue;
+            }
+            answer = answer.max(linear_rounding(&rows, texel));
+        }
+        let answer = answer.unwrap_or(16);
+        lock(&core.linear_alignments).insert(pixel_format, answer);
+        Ok(answer)
+    }
+
+    /// For the device tests: [`Device::minimum_linear_texture_alignment`]'s answer as it was
+    /// reached before one plan of a usage served every width, a plan of each width, with no
+    /// answer kept: the reference its answer is compared with.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn linear_texture_alignment_by_width(
+        &self,
+        pixel_format: PixelFormat,
+    ) -> Result<u64, Error> {
+        let core = self.core();
+        let read = TextureUsage::SHADER_READ;
+        let usages = [
+            read,
+            read | TextureUsage::RENDER_TARGET,
+            read | TextureUsage::SHADER_WRITE,
+        ];
+        let mut answer = None;
+        for usage in usages {
+            let mut rows = Vec::with_capacity(LINEAR_WIDTHS.len());
             let mut texel = 1;
-            for width in WIDTHS {
+            for width in LINEAR_WIDTHS {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, pixel_format, width, 3);
                 d.usage = usage;
                 let (shape, plan) = match self.prepare(&d) {
@@ -1731,14 +1789,12 @@ impl Device {
                 texel = u64::from(unit.bytes);
                 rows.push((u64::from(width * unit.bytes), layout.row_pitch));
             }
-            if rows.len() < WIDTHS.len() {
+            if rows.len() < LINEAR_WIDTHS.len() {
                 continue;
             }
             answer = answer.max(linear_rounding(&rows, texel));
         }
-        let answer = answer.unwrap_or(16);
-        lock(&core.linear_alignments).insert(pixel_format, answer);
-        Ok(answer)
+        Ok(answer.unwrap_or(16))
     }
 
     /// For the device tests: the memory alignment of the device's linear image of `d`, `None`
@@ -3557,6 +3613,10 @@ fn linear_extent(
         && memory.compatible_handle_types.contains(handle);
     binds.then_some(max)
 }
+
+/// The widths of the linear images [`Device::minimum_linear_texture_alignment`] lays, 3 rows
+/// each.
+const LINEAR_WIDTHS: [u32; 9] = [1, 3, 17, 64, 65, 100, 129, 1000, 1920];
 
 /// The smallest power of two from `texel` (a texel's bytes, rounded up to one) to 4,096 at which
 /// every `(row, pitch)`, a linear image's row bytes and the pitch the device lays it at, has its
