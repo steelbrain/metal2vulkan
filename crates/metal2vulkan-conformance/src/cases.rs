@@ -244,6 +244,7 @@ pub mod visible_tables;
 pub mod wide_int_attributes;
 pub mod wide_points;
 pub mod xr10_surface_planes;
+pub mod ycbcr_converted_targets;
 pub mod ycbcr_gathers;
 pub mod ycbcr_minify;
 pub mod ycbcr_plane_samples;
@@ -604,6 +605,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(ycbcr_gathers::all());
     cases.extend(ycbcr_plane_samples::all());
     cases.extend(ycbcr_plane_targets::all());
+    cases.extend(ycbcr_converted_targets::all());
     cases.extend(xr10_surface_planes::all());
     cases.extend(compute_threadgroups::all());
     cases.extend(buffer_blits::all());
