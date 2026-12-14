@@ -323,6 +323,11 @@ struct Planes {
     /// its store writes through, taken at the first pass that stores it and kept for its life
     /// ([`Texture::ycbcr_store_run`]).
     store_run: Mutex<Option<LevelRun>>,
+    /// A converted texture a pass may render whose planes take no store, as the device's linear
+    /// tiling of a plane's format lacks what the store's storage view asks of it
+    /// ([`linear_stores`]): its planes are made without storage, and a pass into it is refused
+    /// (`YCbCrPlanesGap::LinearStorage`). `false` for any other texture.
+    unstored: bool,
 }
 
 /// The formats held as their planes that render through a half-float image: the two-plane RGB
@@ -331,6 +336,26 @@ struct Planes {
 pub(crate) fn renders_planes(pf: PixelFormat) -> bool {
     matches!(pf, PixelFormat::RGB84442P | PixelFormat::RGB84202P)
         || ConvertedLayout::of(pf).is_some()
+}
+
+/// Whether the device's linear tiling of each of a converted texture's plane formats `planes`
+/// keeps what an image's storage usage asks of it beside its copies and sampling, of what its
+/// optimal tiling has ([`kept_features`]): the storage image, and its reads and writes without a
+/// format, the test [`linear_keeps`] takes of a plane made for the store, of its storage alone. One
+/// format query of each. Where it does not, the texture's planes are made without storage, so
+/// they lie in place for its reads, as a texture's that never renders do, and take no store
+/// ([`Planes`]'s `unstored`).
+fn linear_stores(core: &Core, planes: [PixelFormat; 2]) -> bool {
+    let storage = vk::ImageUsageFlags::STORAGE;
+    planes.into_iter().all(|pf| {
+        let Some(format) = formats::direct_format(pf) else {
+            return false;
+        };
+        let (linear, optimal) = core.format_features(format);
+        let asked =
+            kept_features(format, storage) & !kept_features(format, vk::ImageUsageFlags::empty());
+        linear.contains(optimal & asked)
+    })
 }
 
 /// A two-plane RGB texture's image of floats ([`Planes`]'s `floats`), which a pass renders in the
@@ -5682,6 +5707,13 @@ impl TextureInner {
         self.planes.is_some() && self.alpha_plane().is_none()
     }
 
+    /// Whether it is a converted texture a pass may render whose planes take no store
+    /// ([`Planes`]'s `unstored`), which a pass into it is refused for
+    /// (`YCbCrPlanesGap::LinearStorage`).
+    pub(crate) fn planes_unstored(&self) -> bool {
+        (self.planes.as_ref()).is_some_and(|planes| planes.unstored)
+    }
+
     /// Whether a copy of its bytes moves its own image alone: every texture's but a two-plane
     /// YCbCr texture's, whose texels its two planes hold. A texture of a format with a second
     /// plane of its own moves its colour words alone, as Metal's copies do, over a surface too.
@@ -8853,14 +8885,19 @@ impl Buffer {
     /// action is `Load`, and its end stores it into the planes by one dispatch of the runtime's
     /// store kernel (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`), each texel's codes by
     /// Metal's rule, through each plane's storage view: such a texture's planes are made for
-    /// shader writes, and are never attachments. A copy of its bytes ([`Texture::get_bytes`],
+    /// shader writes, and are never attachments. On a device whose linear tiling of a plane's
+    /// format lacks what that storage asks of it that its optimal tiling has, its planes are made
+    /// without storage, as those of a texture that never renders are, so they lie in place for its
+    /// reads where that tiling takes them, and a pass into it is refused
+    /// ([`YCbCrPlanesGap::LinearStorage`]). A copy of its bytes ([`Texture::get_bytes`],
     /// [`Texture::replace_region`], a blit copy) is [`Gap::TextureBytes`], and a view of it
     /// [`Gap::YCbCrPlanes`].
     ///
     /// The texture is made of any usage and answers it, as Metal's is. A render pass into one
-    /// whose usage has no `RenderTarget`, or into a converted 4:2:0 one of an odd width or height,
-    /// is [`Gap::YCbCrPlanes`] at the pass's start, and a shader write of any of the five, which
-    /// its planes hold no storage element for, is [`Gap::StorageElement`] at its dispatch.
+    /// whose usage has no `RenderTarget`, into a converted 4:2:0 one of an odd width or height, or
+    /// into a converted one whose planes take no store, is [`Gap::YCbCrPlanes`] at the pass's
+    /// start, and a shader write of any of the five, which its planes hold no storage element
+    /// for, is [`Gap::StorageElement`] at its dispatch.
     ///
     /// Of `RGB10A8_2P_XR10` (a `b3a8` surface's), a format with a second plane of its own
     /// (`metal::format::second_plane`), `range` and `matrix` unread: the texture's own image is
@@ -8941,6 +8978,12 @@ impl Buffer {
         // at that use.
         let renders =
             renders_planes(pf) && !odd && usage_taken(&d).contains(TextureUsage::RENDER_TARGET);
+        // A converted texture's store writes its planes as storage images; where a plane format's
+        // linear tiling lacks what that storage asks of it, the planes are made without it, as a
+        // texture's that never renders are, so a texture that is only sampled reads them in
+        // place, not through the counted copy, and a pass into it is refused.
+        let unstored = renders && layout.is_some() && !linear_stores(device.core(), [luma, chroma]);
+        let renders = renders && !unstored;
         if d.swizzle != TextureSwizzleChannels::DEFAULT {
             return planes_gap(YCbCrPlanesGap::Swizzle);
         }
@@ -8997,12 +9040,17 @@ impl Buffer {
                 floats,
                 converted,
                 store_run: Mutex::new(None),
+                unstored,
             }),
         };
         let (offset, bytes_per_row) = planes[0];
         let over = Source::Over(self, offset, bytes_per_row, Unplaced::Copy);
         let reach = Reach::Index(index);
-        device.texture_answered(&luma, reach, over, None, Some(answered))
+        let texture = device.texture_answered(&luma, reach, over, None, Some(answered))?;
+        if unstored {
+            device.core().counters.count(Metric::YCbCrUnstoredTextures);
+        }
+        Ok(texture)
     }
 
     /// [`Buffer::new_ycbcr_texture`] of `d`, of a format with a second plane of its own
@@ -9079,6 +9127,7 @@ impl Buffer {
                 floats: None,
                 converted: None,
                 store_run: Mutex::new(None),
+                unstored: false,
             }),
         };
         let (offset, bytes_per_row) = planes[0];

@@ -1891,6 +1891,7 @@ field	metal2vulkan-runtime::Metrics.word_pipelines_created	pub word_pipelines_cr
 field	metal2vulkan-runtime::Metrics.ycbcr_load_draws	pub ycbcr_load_draws: u64
 field	metal2vulkan-runtime::Metrics.ycbcr_store_dispatches	pub ycbcr_store_dispatches: u64
 field	metal2vulkan-runtime::Metrics.ycbcr_store_draws	pub ycbcr_store_draws: u64
+field	metal2vulkan-runtime::Metrics.ycbcr_unstored_textures	pub ycbcr_unstored_textures: u64
 field	metal2vulkan-runtime::Metrics.zero_source_allocations	pub zero_source_allocations: SiteAllocations
 field	metal2vulkan-runtime::Metrics.zero_writes	pub zero_writes: Timed
 field	metal2vulkan-runtime::OverCopyKind.cause	pub cause: OverCause
@@ -9244,6 +9245,7 @@ variant	metal2vulkan-runtime::YCbCrMatrix::Bt2020	Bt2020
 variant	metal2vulkan-runtime::YCbCrMatrix::Bt601	Bt601
 variant	metal2vulkan-runtime::YCbCrMatrix::Bt709	Bt709
 variant	metal2vulkan-runtime::YCbCrPlanesGap::Displaced	Displaced
+variant	metal2vulkan-runtime::YCbCrPlanesGap::LinearStorage	LinearStorage
 variant	metal2vulkan-runtime::YCbCrPlanesGap::RenderTarget	RenderTarget
 variant	metal2vulkan-runtime::YCbCrPlanesGap::SecondPlaneArray	SecondPlaneArray
 variant	metal2vulkan-runtime::YCbCrPlanesGap::Swizzle	Swizzle

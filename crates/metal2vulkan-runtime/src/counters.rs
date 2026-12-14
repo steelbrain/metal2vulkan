@@ -443,6 +443,8 @@ pub(crate) enum Metric {
     YCbCrStoreDraws,
     /// [`Metrics::ycbcr_store_dispatches`].
     YCbCrStoreDispatches,
+    /// [`Metrics::ycbcr_unstored_textures`].
+    YCbCrUnstoredTextures,
     /// [`Metrics::home_moves`].
     HomeMoves,
     /// [`Metrics::content_lookups_at_encode`].
@@ -575,6 +577,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::YCbCrLoadDraws,
     Metric::YCbCrStoreDraws,
     Metric::YCbCrStoreDispatches,
+    Metric::YCbCrUnstoredTextures,
     Metric::HomeMoves,
     Metric::ContentLookupsAtEncode,
     Metric::OverCopyBatches,
@@ -1205,6 +1208,7 @@ struct Atomics {
     ycbcr_load_draws: AtomicU64,
     ycbcr_store_draws: AtomicU64,
     ycbcr_store_dispatches: AtomicU64,
+    ycbcr_unstored_textures: AtomicU64,
     home_moves: AtomicU64,
     content_lookups_at_encode: AtomicU64,
     over_copy_batches: AtomicU64,
@@ -1496,6 +1500,7 @@ impl Counters {
             Metric::YCbCrLoadDraws => &a.ycbcr_load_draws,
             Metric::YCbCrStoreDraws => &a.ycbcr_store_draws,
             Metric::YCbCrStoreDispatches => &a.ycbcr_store_dispatches,
+            Metric::YCbCrUnstoredTextures => &a.ycbcr_unstored_textures,
             Metric::HomeMoves => &a.home_moves,
             Metric::ContentLookupsAtEncode => &a.content_lookups_at_encode,
             Metric::OverCopyBatches => &a.over_copy_batches,
@@ -2895,6 +2900,7 @@ impl Counters {
             ycbcr_load_draws: a.ycbcr_load_draws.load(Relaxed),
             ycbcr_store_draws: a.ycbcr_store_draws.load(Relaxed),
             ycbcr_store_dispatches: a.ycbcr_store_dispatches.load(Relaxed),
+            ycbcr_unstored_textures: a.ycbcr_unstored_textures.load(Relaxed),
             home_moves: a.home_moves.load(Relaxed),
             content_lookups_at_encode: a.content_lookups_at_encode.load(Relaxed),
             over_copy_batches: a.over_copy_batches.load(Relaxed),
@@ -4688,12 +4694,20 @@ pub struct Metrics {
     /// planes as its pass ends.
     pub ycbcr_store_draws: u64,
     /// The runtime's dispatches that store a converted attachment's image of floats into its
-    /// planes (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`), each texel's codes as Metal
-    /// stores them: one a stored attachment of a pass that began its rendering, over its store's
-    /// reach where its load action is not `Load`, and over the box its draws cover where it is,
-    /// none where they cover nothing, recorded as the pass ends. Metal stores the texels into the
-    /// planes as its pass ends.
+    /// planes (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`), each texel's codes worked by
+    /// Metal's rule and written as the device rounds each code's value to the plane's code
+    /// (`PrecisionNote::DeviceColorConversion`): one a stored attachment of a pass that began its
+    /// rendering, over its store's reach where its load action is not `Load`, and over the box
+    /// its draws cover where it is, none where they cover nothing, recorded as the pass ends.
+    /// Metal stores the texels into the planes as its pass ends.
     pub ycbcr_store_dispatches: u64,
+    /// Converted textures (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`) of `RenderTarget`
+    /// usage, Metal's unknown usage included, made on a device whose linear tiling of a plane's
+    /// format lacks what the store's storage view asks of it that its optimal tiling has: their
+    /// planes are made without storage, and a pass into one is refused
+    /// ([`YCbCrPlanesGap::LinearStorage`](crate::YCbCrPlanesGap::LinearStorage)). Counted as each
+    /// is made. Metal renders into the planes of each.
+    pub ycbcr_unstored_textures: u64,
     /// The image barriers the runtime records that move an image out of its home layout for a
     /// pass, a blit, a copy or a staging write, or back home after it, or between two layouts of
     /// such a use (a mipmap chain's level from the one it was written in to the one the next blit

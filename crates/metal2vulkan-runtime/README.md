@@ -3535,7 +3535,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   begins its rendering ends with one dispatch of the runtime's store kernel
   (`Metrics::ycbcr_store_dispatches`), which reads the image and writes both planes through
   storage views of their own, out of every resource ID's reach, each plane at home in the general
-  layout. The kernel works each texel's codes by Metal's rule, in integers: each
+  layout. A plane already in the counted copy for another cause is at home in the general layout
+  too, and that layout's cost on its image is not measured. The kernel works each texel's codes by Metal's rule, in integers: each
   channel's `half` clamped to `[0, 1]` and taken to its step of 1/2048, each code a fixed-point
   row of the three steps rounded half up and clamped, a 4:2:0 chroma code the mean of its 2 x 2
   group's sums rounded half up, a 10-bit code the high ten bits of its word
@@ -3569,7 +3570,18 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (`PrecisionNote::DeviceColorConversion`). The image of floats, the load's draw and the store's
   dispatch are work Metal does not do. A pass into such a texture made for shader write alone, or
   into a 4:2:0 one of an odd width or height, which is made, is `Gap::YCbCrPlanes` of
-  `RenderTarget` at the pass's start; Metal's answer to an odd 4:2:0 one is not recorded.
+  `RenderTarget` at the pass's start; Metal's answer to an odd 4:2:0 one is not recorded. On a
+  device whose linear tiling of a plane's format lacks what the store's storage view asks of it
+  that its optimal tiling has (the storage image, and its reads and writes without a format), one
+  format query of each plane's format at the texture's make, the planes are made without storage,
+  as those of a texture that never renders are, so a texture that is only sampled reads them in
+  place rather than through the counted copy, the device counts the texture
+  (`Metrics::ycbcr_unstored_textures`), and a pass into it is `Gap::YCbCrPlanes` of
+  `LinearStorage` at the pass's start. No device the tests run on lacks the features; the
+  validation crate's rdna2, ARL and Pascal profiles (`amd-rdna2-apu-radv`, `intel-arl-anv`,
+  `nvidia-pascal-linux`) are unaudited, as their records hold the storage image in each plane
+  format's linear tiling but no `VkFormatProperties3`, which carries the reads and writes without a
+  format.
 - A texture of `RGB10A8_2P_XR10` over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`)
   is the format's own image over the first plane, its colour words, and an `R8Unorm` texture over
   the second, its alpha bytes, whose view with its byte in every lane is the texture's element of

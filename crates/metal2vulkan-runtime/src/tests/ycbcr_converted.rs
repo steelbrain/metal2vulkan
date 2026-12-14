@@ -36,8 +36,9 @@
 //!   shader's read without a format.
 //! - Each format's texture of Metal's unknown usage, which a pass may render, takes no plane's
 //!   counted copy for its linear tiling's features, whatever that tiling lacks of the storage
-//!   usage's: where it lacks any, the planes are made without storage and a pass into the texture
-//!   is refused at its start. It prints the formats whose planes take no store.
+//!   usage's: where it lacks any, the planes are made without storage, the device counts the
+//!   texture (`Metrics::ycbcr_unstored_textures`) and a pass into it is refused at its start
+//!   (`YCbCrPlanesGap::LinearStorage`). It prints the formats whose planes take no store.
 //!
 //! `llvm-as` assembles the pipeline's functions; without it the tests skip visibly.
 
@@ -54,7 +55,7 @@ mod on_device {
         FunctionDescriptor, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat, PrecisionNote,
         PrimitiveType, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
         RenderPipelineState, ScissorRect, StageSource, StoreAction, Texture, TextureDescriptor,
-        TextureType, TextureUsage, YCbCrMatrix, YCbCrRange,
+        TextureType, TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
     };
     use ash::vk;
     use metal2vulkan_devtools::engine_dir;
@@ -798,8 +799,8 @@ mod on_device {
     /// counted copy for its linear tiling's features (`OverCause::LinearFeatures`), the form it
     /// would take at each use, whatever that tiling lacks of what the
     /// storage usage asks of it ([`storage_asked`]): where it lacks any of it, its planes are made
-    /// without storage, as those of a texture that never renders are, and a pass into it is
-    /// refused at its start.
+    /// without storage, as those of a texture that never renders are, the device counts it, and a
+    /// pass into it is refused at its start.
     #[test]
     fn every_device_makes_a_converted_texture_s_planes_with_no_copy_for_their_store() {
         each_device(Label::YcbcrConvertedUnstored, |name, _, device| {
@@ -812,6 +813,8 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
             let queue = device.new_command_queue(4).expect("a queue");
             let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+            let counted = || device.counters().metrics().ycbcr_unstored_textures;
+            let before = counted();
             let mut unstored = Vec::new();
             for (at, pf) in (first..).zip(FORMATS) {
                 let surface = surface(name, &device, &vec![0x5A; LEN as usize]);
@@ -844,12 +847,21 @@ mod on_device {
                     let loaded = pass(&texture, LoadAction::Load);
                     let refused =
                         (attempt.render_command_encoder(&loaded)).map(|e| e.end_encoding());
+                    let linear_storage = Gap::YCbCrPlanes {
+                        pixel_format: pf,
+                        cause: YCbCrPlanesGap::LinearStorage,
+                    };
                     assert!(
-                        matches!(refused, Err(Error::Unsupported(Gap::YCbCrPlanes { .. }))),
+                        matches!(refused, Err(Error::Unsupported(gap)) if gap == linear_storage),
                         "{name}: {pf:?}: a pass into planes that take no store: {refused:?}"
                     );
                 }
             }
+            assert_eq!(
+                counted() - before,
+                unstored.len() as u64,
+                "{name}: the textures counted as made with planes that take no store"
+            );
             println!(
                 "{name}: converted textures whose planes' linear tiling lacks the storage: [{}]",
                 unstored.join(", ")

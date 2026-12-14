@@ -1226,8 +1226,9 @@ impl Pass {
     /// [`Refusal::AttachmentUsage`]; [`Refusal::AttachmentPlace`]; [`Refusal::AttachmentFormat`];
     /// [`Refusal::ResolveTexture`]; [`Refusal::ResolveFormat`]; [`Refusal::NoAttachmentPass`];
     /// [`Refusal::SamplePositions`]; [`Gap::RenderPass`]; [`Gap::YCbCrPlanes`] for a colour
-    /// attachment held as its planes with no image of floats ([`YCbCrPlanesGap::RenderTarget`])
-    /// or whose index a later texture took ([`YCbCrPlanesGap::Displaced`]). Also the errors of
+    /// attachment held as its planes with no image of floats ([`YCbCrPlanesGap::RenderTarget`];
+    /// [`YCbCrPlanesGap::LinearStorage`] for a converted one whose planes take no store) or whose
+    /// index a later texture took ([`YCbCrPlanesGap::Displaced`]). Also the errors of
     /// `TextureObject::stand_in` and [`Error::Vulkan`] where an attachment's view or a stand-in
     /// cannot be made.
     pub(crate) fn check(core: &Arc<Core>, d: &RenderPassDescriptor) -> Result<Pass, Error> {
@@ -1262,7 +1263,8 @@ impl Pass {
             // A two-plane RGB or converted texture of render-target usage renders through its
             // image of floats, which the pass loads from its planes and stores into them
             // (`crate::render_encoder`), through the elements of its index; no other texture held
-            // as its planes renders (`Buffer::new_ycbcr_texture`).
+            // as its planes renders (`Buffer::new_ycbcr_texture`), a converted one whose planes
+            // take no store among them.
             let planes_gap = |cause| {
                 Err(Error::Unsupported(Gap::YCbCrPlanes {
                     pixel_format: pf,
@@ -1271,6 +1273,9 @@ impl Pass {
             };
             let ycbcr = match texture.ycbcr_target() {
                 Some(..) if !texture.owns_index() => return planes_gap(YCbCrPlanesGap::Displaced),
+                None if texture.object().planes_unstored() => {
+                    return planes_gap(YCbCrPlanesGap::LinearStorage)
+                }
                 None if texture.object().held_as_planes() => {
                     return planes_gap(YCbCrPlanesGap::RenderTarget)
                 }

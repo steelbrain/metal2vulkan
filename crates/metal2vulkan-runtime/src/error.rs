@@ -1544,8 +1544,9 @@ pub enum Gap {
     /// floats.
     ///
     /// Basis: ours (the runtime builds the texture's reads and samples through its slots and
-    /// handles, and the render passes of those five formats, a 4:2:0 converted texture's of an
-    /// even width and height, and nothing else of it).
+    /// handles, and the render passes of those five formats, a converted texture's where the
+    /// device's linear tiling of its planes' formats keeps the store's storage and a 4:2:0 one's
+    /// of an even width and height, and nothing else of it).
     YCbCrPlanes {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
@@ -2593,7 +2594,7 @@ pub enum YCbCrPlanesGap {
     /// the pass's start: one whose usage has no `RenderTarget` (Metal's unknown usage has it),
     /// which Metal's validation refuses too, and a converted 4:2:0 one (`YCBCR8_420_2P`,
     /// `YCBCR10_420_2P`) of an odd width or height, which Metal makes and whose pass's answer is
-    /// not recorded.
+    /// not recorded. A converted one whose planes take no store is [`Self::LinearStorage`].
     RenderTarget,
     /// A swizzle other than each channel from itself, which would apply to the converted texel.
     Swizzle,
@@ -2604,6 +2605,14 @@ pub enum YCbCrPlanesGap {
     /// texture's planes and its image of floats through the index's elements, which are the
     /// later texture's.
     Displaced,
+    /// A render pass into a converted texture (`YCBCR8_420_2P`, `YCBCR8_444_2P`,
+    /// `YCBCR10_420_2P`) on a device whose linear tiling of a plane's format lacks what the
+    /// store's storage view asks of it that its optimal tiling has (the storage image, and its
+    /// reads and writes without a format), refused at the pass's start: its planes are made
+    /// without storage, so a texture that is only sampled reads them in place, and no store writes
+    /// them ([`Metrics::ycbcr_unstored_textures`](crate::Metrics::ycbcr_unstored_textures)
+    /// counts such textures). Metal renders into the planes.
+    LinearStorage,
 }
 
 /// Why an observing kernel's partial-threadgroups variant does not run a grid that ends in
