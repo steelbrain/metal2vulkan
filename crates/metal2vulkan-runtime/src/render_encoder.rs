@@ -2720,11 +2720,12 @@ impl RenderCommandEncoder {
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
     fn results_owed(&mut self) -> Result<(), Error> {
+        let access = self.results_access();
         let (Some(buffer), Some(building)) = (&self.visibility, self.building.as_deref_mut())
         else {
             return Ok(());
         };
-        let written = [(Reached::Buffer(buffer.span()), self.results_access())];
+        let written = [(Reached::Buffer(buffer.span()), access)];
         let copies = building.overs_owed(written, false);
         let mut backs = Vec::new();
         building.managed_reach(&**buffer, &mut backs);
