@@ -56,6 +56,12 @@ use std::sync::{Arc, Mutex, Weak};
 /// The most render pass objects the device keeps for its recent passes.
 pub(crate) const KEPT: usize = 64;
 
+#[cfg(test)]
+thread_local! {
+    /// The framebuffers this thread's passes made (`vkCreateFramebuffer`), which a test reads.
+    pub(crate) static FRAMEBUFFERS_MADE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The attachments' formats and samples of a pass, which a render pipeline knows: what a render
 /// pass object it is made against holds, and what Vulkan's render pass compatibility compares.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -762,6 +768,8 @@ fn framebuffer(
     let made = unsafe { core.device.create_framebuffer(&info, None) }
         .map_err(Error::vulkan("vkCreateFramebuffer"))?;
     core.counters.rise(Gauge::Framebuffers);
+    #[cfg(test)]
+    FRAMEBUFFERS_MADE.with(|made| made.set(made.get() + 1));
     Ok(Arc::new(Framebuffer {
         core: Arc::clone(core),
         framebuffer: made,

@@ -8382,6 +8382,14 @@ pub(crate) trait TextureObject {
             .collect()
     }
 
+    /// For the device tests: the `VkImageView`s of the attachment views it keeps, in no order.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    fn attachment_view_handles(&self) -> Vec<vk::ImageView> {
+        (lock(&self.object().attachments).views.iter())
+            .map(|(a, _)| a.view)
+            .collect()
+    }
+
     /// For the device tests: the bytes its image's memory requirements name.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     fn image_size(&self) -> u64 {
