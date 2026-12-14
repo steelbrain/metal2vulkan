@@ -235,6 +235,7 @@ pub mod vertex_step_rate;
 pub mod vertex_stride_binds;
 pub mod viewport_cuts;
 pub mod visibility;
+pub mod visibility_fetches;
 pub mod visible_tables;
 pub mod wide_int_attributes;
 pub mod wide_points;
@@ -559,6 +560,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         cases.push(Box::new(case));
     }
     for case in visibility::all() {
+        cases.push(Box::new(case));
+    }
+    for case in visibility_fetches::all() {
         cases.push(Box::new(case));
     }
     for case in textures::all() {
