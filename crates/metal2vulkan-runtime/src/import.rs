@@ -14,7 +14,11 @@
 //! heap. Anything else is refused. It makes one choice from the query and one import, and never
 //! tries a type after another: on NVIDIA's Linux driver (620.70.06) one failed dma-buf import into
 //! a later type broke every later allocation of that type, the Shared type among them, so the rule
-//! attempts nothing it is not sure of. And it is
+//! attempts nothing it is not sure of. That driver's query offers first a type with no property
+//! flag, neither a coherent view nor device memory, which the rule refuses: an import into it took
+//! at 64 KiB and failed at 4 KiB, `vkAllocateMemory` answering out of device memory, on the RTX
+//! 5080 Laptop (615.71.09), and took at both on the RTX 2080 (620.85.02), and no query tells the
+//! lengths it takes from those it fails. And it is
 //! imported only on a device whose Shared type is host-coherent (one that holds no
 //! `crate::coherence::Coherence`), and refused elsewhere ([`Limit::ImportCoherence`]). The
 //! consumer writes the pages through its own cached mapping, which no Vulkan flush reaches; a
