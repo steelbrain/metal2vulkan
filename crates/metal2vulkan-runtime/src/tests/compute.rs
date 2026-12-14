@@ -314,12 +314,13 @@ entry:
 "#;
 
     /// A dispatch of a kernel of [`COPY_WORDS`] over a `set_bytes` copy ([`read_copies`]): the
-    /// kernel, the copy, its threads, and the words its `out` holds after.
+    /// kernel, the copy, its threads, and the words its `out` may hold after, one reading of them
+    /// or another where Vulkan leaves the device a choice, and nothing else.
     struct CopyRead {
         function: &'static str,
         copy: &'static [u8],
         threads: u32,
-        words: &'static [u32],
+        readings: &'static [&'static [u32]],
     }
 
     /// `copy_words` over 5 bytes, whose bound is 8: word 1 is the copy's fifth byte and the three
@@ -328,7 +329,7 @@ entry:
         function: "copy_words",
         copy: &[1, 2, 3, 4, 5],
         threads: 4,
-        words: &[0x0403_0201, 0x0000_0005, 0, 0],
+        readings: &[&[0x0403_0201, 0x0000_0005, 0, 0]],
     };
 
     /// `constant_words` over the same 5 bytes, at constant offsets: as [`WORDS_READ`].
@@ -336,24 +337,28 @@ entry:
         function: "constant_words",
         copy: &[1, 2, 3, 4, 5],
         threads: 1,
-        words: &[0x0403_0201, 0x0000_0005, 0, 0],
+        readings: &[&[0x0403_0201, 0x0000_0005, 0, 0]],
     };
 
-    /// `copy_pairs` over 9 bytes, whose bound is 12: pair 1, bytes 8 to 15, straddles the bound,
-    /// its low word the copy's ninth byte and the three zeros past it and its high word, past the
-    /// bound, 0, as a storage view reads it where the device checks the 64-bit load as two 32-bit
-    /// accesses (Vulkan's robust buffer access 2 allows it); pair 2 reads 0.
+    /// `copy_pairs` over 9 bytes, whose bound is 12, through a view: pair 1, bytes 8 to 15,
+    /// straddles the bound, and robust buffer access 2 lets the device check the 64-bit load as
+    /// two 32-bit accesses, its low word the copy's ninth byte and the three zeros past it and its
+    /// high word, past the bound, 0 (lavapipe, RADV), or as one, partly past the range, which reads
+    /// 0 in both words (the RTX 2080); pair 2 reads 0. Its high word reads nothing else.
     const PAIRS_READ: CopyRead = CopyRead {
         function: "copy_pairs",
         copy: &[1, 2, 3, 4, 5, 6, 7, 8, 9],
         threads: 3,
-        words: &[0x0403_0201, 0x0807_0605, 0x0000_0009, 0, 0, 0],
+        readings: &[
+            &[0x0403_0201, 0x0807_0605, 0x0000_0009, 0, 0, 0],
+            &[0x0403_0201, 0x0807_0605, 0, 0, 0, 0],
+        ],
     };
 
     /// [`PAIRS_READ`] at the copy's address, whose check takes the 8-byte load whole
     /// (`psb::limit`, the normative check): pair 1, partly past the bound, reads 0.
     const PAIRS_READ_AT_ADDRESSES: CopyRead = CopyRead {
-        words: &[0x0403_0201, 0x0807_0605, 0, 0, 0, 0],
+        readings: &[&[0x0403_0201, 0x0807_0605, 0, 0, 0, 0]],
         ..PAIRS_READ
     };
 
@@ -447,7 +452,7 @@ entry:
         };
         let mut wrong = Vec::new();
         for (((read, reach), state), out) in reads.iter().zip(&states).zip(&outs) {
-            let got = &words(out)[..read.words.len()];
+            let got = &words(out)[..read.readings[0].len()];
             let reached = slot_zero(state);
             println!(
                 "{name}: {} over {} bytes, through {reached}, reads {}",
@@ -455,12 +460,13 @@ entry:
                 read.copy.len(),
                 hex(got)
             );
-            if got != read.words || reached != *reach {
+            if !read.readings.contains(&got) || reached != *reach {
+                let readings: Vec<String> = read.readings.iter().copied().map(hex).collect();
                 wrong.push(format!(
                     "{}: through {reached} read {}, not through {reach} {}",
                     read.function,
                     hex(got),
-                    hex(read.words)
+                    readings.join(" or ")
                 ));
             }
         }
@@ -521,9 +527,10 @@ entry:
     /// through a uniform buffer, [`storage_views_alone`]), where an earlier command buffer left
     /// 0xff in its ring chunk ([`read_copies`]): a 5-byte copy's word 1 is its fifth byte and three
     /// zeros, on a device whose `robustStorageBufferAccessSizeAlignment` is 1 as on one where it
-    /// is 4, and a 9-byte copy's 64-bit pair 1, which straddles its bound, reads that byte and
-    /// zeros in its low word and 0 in its high word. `constant_words` reads its constant-space
-    /// argument through a storage view here.
+    /// is 4, and a 9-byte copy's 64-bit pair 1, which straddles its bound, reads 0 in its high
+    /// word and, in its low word, that byte and zeros or 0, as the device checks the load
+    /// ([`PAIRS_READ`]). `constant_words` reads its constant-space argument through a storage
+    /// view here.
     #[test]
     fn every_device_reads_zero_past_a_set_bytes_copy_in_a_reused_ring_chunk() {
         let Some(library) = copy_library() else {
