@@ -1889,6 +1889,7 @@ field	metal2vulkan-runtime::Metrics.word_contents	pub word_contents: u64
 field	metal2vulkan-runtime::Metrics.word_pipeline_nanos	pub word_pipeline_nanos: u64
 field	metal2vulkan-runtime::Metrics.word_pipelines_created	pub word_pipelines_created: u64
 field	metal2vulkan-runtime::Metrics.ycbcr_load_draws	pub ycbcr_load_draws: u64
+field	metal2vulkan-runtime::Metrics.ycbcr_store_dispatches	pub ycbcr_store_dispatches: u64
 field	metal2vulkan-runtime::Metrics.ycbcr_store_draws	pub ycbcr_store_draws: u64
 field	metal2vulkan-runtime::Metrics.zero_source_allocations	pub zero_source_allocations: SiteAllocations
 field	metal2vulkan-runtime::Metrics.zero_writes	pub zero_writes: Timed
@@ -10671,6 +10672,7 @@ variant	metal2vulkan::pipeline::VertexStride::PerBind	PerBind
 variant	metal2vulkan::pipeline::VertexStride::Static	Static(u32)
 variant	metal2vulkan::pipeline::Window::Bounded	Bounded { start: i64, len: u64 }
 variant	metal2vulkan::pipeline::Window::Whole	Whole
+variant	metal2vulkan::pipeline::YCbCrDraw::LoadConverted	LoadConverted(ConvertedPlanes)
 variant	metal2vulkan::pipeline::YCbCrDraw::LoadRgb84202p	LoadRgb84202p
 variant	metal2vulkan::pipeline::YCbCrDraw::LoadRgb84442p	LoadRgb84442p
 variant	metal2vulkan::pipeline::YCbCrDraw::StoreRgb84202pChroma	StoreRgb84202pChroma

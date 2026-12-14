@@ -24,7 +24,7 @@
 //!   outside the region, a helper of a quad the region's edge cuts, reads the region's first unit
 //!   instead, so no invocation reads outside the region's bytes.
 
-use super::{k32, umin};
+use super::{k32, umin, ConvertedPlanes};
 use crate::budget::{Budget, Meter};
 use crate::device::DeviceProfile;
 use crate::error::Error;
@@ -187,7 +187,7 @@ pub enum YCbCrDraw {
     /// holds exactly: `Location(0)` = `(r, g, b, 1.0)`. Metal's tile holds those values where a
     /// loaded pass's draws write none (an Apple M3 Max, macOS 27.0.1: the conformance cases
     /// `ycbcr-converted-targets-*-load-draw` and `-partial`).
-    LoadConverted(super::ConvertedPlanes),
+    LoadConverted(ConvertedPlanes),
 }
 
 /// The modules of a two-plane YCbCr helper draw, for a device of `profile`.
@@ -522,7 +522,7 @@ fn nearer_and_farther(fb: &mut FunctionBuilder<'_>, at: Value, size: Value) -> B
 fn converted_rgb(
     fb: &mut FunctionBuilder<'_>,
     t: &Types,
-    planes: super::ConvertedPlanes,
+    planes: ConvertedPlanes,
     [y, cb, cr]: [Value; 3],
 ) -> BResult<[Value; 3]> {
     use crate::metal::format::YCbCrRange;
