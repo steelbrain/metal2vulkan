@@ -15,6 +15,7 @@
 //! | `ycbcr-plane-targets-420-wide-clear-beside-small` | a 40 x 36 `420f` texture cleared beside the 3 x 3 target cleared |
 //! | `ycbcr-plane-targets-420-wide-load-beside-small` | the 40 x 36 texture loaded beside the 3 x 3 target cleared, with no draw |
 //! | `ycbcr-plane-targets-444-wide-clear-beside-small` | a 40 x 36 `444f` texture cleared beside the 3 x 3 target cleared |
+//! | `ycbcr-plane-targets-420-sweep` | a 16 x 8 `420f` texture cleared, then one draw a texel, so each 2 x 2 group's four blues and four reds are chosen values: codes whose sum lands on a half, a quarter or three quarters of a code, low, middle and high, and values between codes |
 //! | `ycbcr-plane-targets-odd-makes` | whether Metal makes a texture over a `420f` surface of an odd width, an odd height or both, of shader-read usage, of render-target usage too and of Metal's unknown usage, and one over a `444f` surface of an odd size of render-target usage: each answer, no pass |
 //!
 //! Each surface's codes are stated in its buffer, which the Metal side lays out as an IOSurface of
@@ -261,6 +262,15 @@ const NARROW: Surface = Surface {
     codes: Codes::Ramp,
 };
 
+/// The 16 x 8 `420f` surface of the sweep, every texel drawn.
+const SWEEP: Surface = Surface {
+    ostype: *b"420f",
+    format: PixelFormat::RGB84202P,
+    size: [16, 8],
+    row: 64,
+    codes: Codes::Solid([96, 128, 160]),
+};
+
 /// The 40 x 36 `420f` surface, past one 32-pixel step each way.
 const WIDE_420: Surface = Surface {
     ostype: *b"420f",
@@ -378,6 +388,72 @@ const CLAMPED: [Draw; 5] = [
         color: PAST,
     },
 ];
+
+/// The sweep's 2 x 2 groups, in eighths of a code: each group's four blues, then its four reds, of
+/// its texels `(2x, 2y)`, `(2x + 1, 2y)`, `(2x, 2y + 1)` and `(2x + 1, 2y + 1)`, group `g` at pair
+/// `(g mod 8, g / 8)`. The first two groups' blues are the draw case's two groups (codes 40, 56,
+/// 255 and 255; 255, 255, 104 and 120); the rest were chosen so that the rules a store's mean
+/// might follow (the sum of the four codes rounded half up or half to even, a mean of the
+/// `half`s in `float` or in `half`, of `half`s rounded to nearest even or toward zero, a mean in
+/// 16-bit fixed point, the exact mean) each store another code than each other at six sites or
+/// more.
+const SWEEP_GROUPS: [[[u16; 4]; 2]; 32] = [
+    [[320, 448, 2040, 2040], [312, 344, 360, 344]],
+    [[2040, 2040, 832, 960], [272, 272, 376, 344]],
+    [[104, 64, 64, 40], [360, 344, 280, 280]],
+    [[56, 96, 0, 120], [336, 344, 376, 272]],
+    [[88, 56, 32, 96], [1944, 2032, 2008, 1976]],
+    [[304, 336, 328, 392], [1344, 1320, 1360, 1360]],
+    [[336, 272, 312, 344], [24, 0, 0, 16]],
+    [[1328, 1344, 1368, 1416], [280, 320, 280, 376]],
+    [[744, 672, 760, 688], [1664, 1672, 1776, 1744]],
+    [[368, 352, 336, 272], [1664, 1688, 1680, 1744]],
+    [[712, 664, 760, 696], [2032, 1960, 1920, 1936]],
+    [[672, 672, 720, 672], [1728, 1768, 1672, 1720]],
+    [[1368, 1416, 1368, 1336], [106, 108, 108, 107]],
+    [[288, 280, 312, 288], [982, 988, 983, 988]],
+    [[96, 8, 56, 80], [1420, 1420, 1412, 1420]],
+    [[64, 64, 96, 48], [1436, 1430, 1436, 1428]],
+    [[48, 16, 96, 48], [1450, 1452, 1452, 1444]],
+    [[64, 16, 48, 16], [1916, 1913, 1916, 1914]],
+    [[296, 368, 312, 320], [87, 84, 84, 91]],
+    [[312, 288, 352, 344], [116, 117, 121, 116]],
+    [[776, 768, 680, 736], [47, 52, 50, 52]],
+    [[768, 752, 768, 672], [468, 474, 468, 476]],
+    [[664, 696, 672, 704], [948, 948, 952, 952]],
+    [[688, 688, 776, 744], [996, 996, 989, 993]],
+    [[752, 688, 760, 664], [1412, 1412, 1408, 1404]],
+    [[1304, 1320, 1328, 1408], [1396, 1403, 1396, 1403]],
+    [[1312, 1384, 1416, 1312], [1956, 1956, 1948, 1951]],
+    [[1304, 1400, 1408, 1376], [1956, 1956, 1954, 1954]],
+    [[72, 104, 16, 16], [84, 83, 76, 82]],
+    [[80, 96, 40, 56], [112, 111, 114, 108]],
+    [[360, 288, 376, 336], [71, 69, 71, 69]],
+    [[328, 376, 336, 288], [76, 71, 68, 76]],
+];
+
+/// The sweep's draws: one a texel, of red, green and blue its group's red, blue and blue (so the
+/// luma plane stores each blue alone), opaque.
+const SWEEP_DRAWS: [Draw; 128] = {
+    let mut draws = [Draw {
+        scissor: ScissorBox::new(0, 0, 1, 1),
+        color: [0.0; 4],
+    }; 128];
+    let mut at = 0;
+    while at < 128 {
+        let (group, texel) = (at / 4, at % 4);
+        let [blue, red] = SWEEP_GROUPS[group];
+        let x = (group % 8 * 2 + texel % 2) as u64;
+        let y = (group / 8 * 2 + texel / 2) as u64;
+        let (b, r) = (blue[texel] as f32 / 2040.0, red[texel] as f32 / 2040.0);
+        draws[at] = Draw {
+            scissor: ScissorBox::new(x, y, 1, 1),
+            color: [r, b, b, 1.0],
+        };
+        at += 1;
+    }
+    draws
+};
 
 /// The clear of every case that clears its texture, but the clamp case's.
 const CLEAR: [u8; 3] = [204, 102, 51];
@@ -498,6 +574,14 @@ pub fn all() -> Vec<Box<dyn Case>> {
             CLEAR,
             Small,
             NO_DRAWS,
+        ),
+        case(
+            "ycbcr-plane-targets-420-sweep",
+            SWEEP,
+            Clear,
+            CLEAR,
+            Alone,
+            (&SWEEP_DRAWS[..], &[]),
         ),
         Box::new(OddMakes),
     ]
@@ -909,12 +993,50 @@ mod tests {
     #[test]
     fn every_surface_s_planes_fit_their_rows() {
         let odd = ODD_MAKES.map(|(surface, _)| surface);
-        for surface in [NARROW, WIDE_420, WIDE_444, LARGE_444].iter().chain(&odd) {
+        for surface in [NARROW, WIDE_420, WIDE_444, LARGE_444, SWEEP]
+            .iter()
+            .chain(&odd)
+        {
             let [columns, _] = surface.pairs();
             assert!(u64::from(surface.size[0]) <= surface.row, "{surface:?}");
             assert!(2 * u64::from(columns) <= surface.row, "{surface:?}");
             assert_eq!(surface.bytes().len() as u64, surface.len(), "{surface:?}");
         }
+    }
+
+    /// The sweep draws every texel of its surface once, each in its group's 2 x 2 block, and every
+    /// colour is its group's value over 2040, below 1.
+    #[test]
+    fn the_sweep_draws_each_texel_once_with_its_group_s_values() {
+        let [width, height] = SWEEP.size.map(u64::from);
+        let mut drawn = vec![0; (width * height) as usize];
+        for (at, draw) in SWEEP_DRAWS.iter().enumerate() {
+            let ScissorBox {
+                x,
+                y,
+                width: w,
+                height: h,
+            } = draw.scissor;
+            assert_eq!((w, h), (1, 1), "draw {at}");
+            assert!(x < width && y < height, "draw {at}");
+            drawn[(y * width + x) as usize] += 1;
+            let (group, texel) = (at / 4, at % 4);
+            assert_eq!(((x / 2) as usize, (y / 2) as usize), (group % 8, group / 8));
+            assert_eq!(((x % 2) as usize, (y % 2) as usize), (texel % 2, texel / 2));
+            let [blue, red] = SWEEP_GROUPS[group];
+            let [r, g, b, a] = draw.color;
+            assert_eq!(
+                [r, g, b, a],
+                [
+                    red[texel] as f32 / 2040.0,
+                    blue[texel] as f32 / 2040.0,
+                    blue[texel] as f32 / 2040.0,
+                    1.0
+                ]
+            );
+            assert!(r <= 1.0 && b <= 1.0, "draw {at}");
+        }
+        assert!(drawn.iter().all(|&n| n == 1));
     }
 
     /// A make reads as not made where Metal's side answered its nil, or the runtime refused that
