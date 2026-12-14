@@ -492,10 +492,14 @@ impl RenderPassDescriptor {
     /// Metal stores its own clear's code (an sRGB channel's through its twelve-bit table); and a
     /// target rendered through its 8-bit sRGB word stores the codes of the sRGB transfer in
     /// `f64`. Metal's codes for such a clear are unmeasured. Also where a color attachment's texture
-    /// is `RGB8_444_2P` or `RGB8_420_2P` and its store action differs from `DontCare`, whatever
-    /// its load. The pass holds the texture's values in an image of `half`s. The device rounds
-    /// the `float` written there to a `half` and converts the clamped channels to 8-bit codes,
-    /// after averaging 2 by 2 groups for 4:2:0 chroma (`metal::format::ycbcr_renders`).
+    /// is `RGB8_444_2P` or `RGB8_420_2P` and its store action is not `DontCare`, whatever its
+    /// load: the pass holds the texture's values in its image of floats as `half`s, as Metal's
+    /// tile holds an `RGB8_444_2P` pass's, each the device's rounding of the `float` written
+    /// there, which Vulkan leaves to the device, where Metal rounds to nearest even; and its end
+    /// stores the image into the planes, the device converting each channel's `half`, clamped to
+    /// `[0, 1]`, and an `RGB8_420_2P` chroma code's mean of its 2 x 2 group's clamped channels,
+    /// to its 8-bit code, which Vulkan lets be either code nearest the value, where Metal rounds
+    /// to nearest (`metal::format::ycbcr_renders`), 0.5, its one tie, to 128.
     /// [`PrecisionNote::DeviceRoundedResolve`] where a color attachment's store action resolves
     /// (or is `Unknown` with a resolve texture), as Vulkan's `AVERAGE` leaves the average's
     /// rounding, and an sRGB format's conversion, to the device. Empty where neither holds: an
@@ -794,8 +798,12 @@ pub(crate) struct YCbCrTarget {
     pub(crate) reach: [u32; 2],
     /// Whether the store writes a half-size chroma plane in a separate draw.
     pub(crate) halved: bool,
-    /// The load and optional separate chroma store pipelines.
+    /// The load's pipeline, made as the pass begins (null where the pass loads nothing).
     pub(crate) loaded: vk::Pipeline,
+    /// The store's second pipeline, made as the pass begins: an `RGB8_420_2P` target's chroma
+    /// store, whose draw writes the chroma plane at half size after the luma's
+    /// ([`stored`](Self::stored)). `None` for `RGB8_444_2P`, whose one store draw writes both
+    /// planes, and where the pass stores nothing.
     pub(crate) chroma_store: Option<vk::Pipeline>,
     /// Whether the pass loads the planes, for a `Load` action.
     pub(crate) load: bool,
@@ -1135,9 +1143,11 @@ impl Pass {
             let Some(y) = t.ycbcr.as_deref_mut() else {
                 continue;
             };
-            // On an M4 Pro, with a 3 x 3 sibling, a clear of an 80 x 48 target of
-            // either format reaches 32 x 32. A 4:2:0 store also resamples the whole
-            // band, even where no fragment runs.
+            // The store reaches the pass's area rounded up to 32 pixels a side, cut to this
+            // attachment alone: on an Apple M3 Max (macOS 27.0.1), beside a 3 x 3 attachment, a
+            // clear of a 40 x 36 target of either format stores 32 x 32 and a load of a 4:2:0 one
+            // resamples that band where no fragment runs (the conformance cases
+            // `ycbcr-plane-targets-*-wide-*-beside-small`).
             y.reach = std::array::from_fn(|axis| {
                 self.area[axis]
                     .next_multiple_of(REACH)

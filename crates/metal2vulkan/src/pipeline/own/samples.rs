@@ -131,7 +131,9 @@ pub struct OwnDrawModules {
 }
 
 /// Which two-plane YCbCr helper draw the runtime runs for `RGB8_444_2P` and `RGB8_420_2P`
-/// render targets.
+/// render targets. No Metal counterpart: Metal's tile loads and stores such a texture's planes
+/// itself, and each draw, with the image of floats it reads or writes, is a copy Metal does not
+/// make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum YCbCrDraw {
     /// Stores an `R16G16B16A16_SFLOAT` backing image (read from set 1 binding 0 at the block's
@@ -143,20 +145,31 @@ pub enum YCbCrDraw {
     /// `Location(0)` = `(chroma.g, luma.r, chroma.r, 1.0)`.
     LoadRgb84442p,
     /// Stores the backing image's green into `RGB8_420_2P`'s luma plane, at the luma's own
-    /// texel: `Location(0)` (`R8_UNORM`) = green. The block: the image's `u32` index in set 1.
+    /// texel: `Location(0)` (`R8_UNORM`) = green, clamped to `[0, 1]`. The block: the image's
+    /// `u32` index in set 1. What differs from Metal: the device converts green to its code
+    /// (`PrecisionNote::DeviceColorConversion`), either code nearest the value, where Metal
+    /// rounds to nearest.
     StoreRgb84202pLuma,
     /// Stores the backing image into `RGB8_420_2P`'s chroma plane, drawn over the half-size
     /// plane: chroma texel `(x, y)` takes the mean of the image's texels `(2x, 2y)` to
-    /// `(2x + 1, 2y + 1)`, each clamped to the image, of each clamped channel: `Location(0)`
-    /// (`RG8_UNORM`) = `(blue, red)`. The block: the image's `u32` index, then its width and its
-    /// height. On an M4 Pro each position in a 2 × 2 group contributes a quarter,
-    /// after clamping that channel to `[0, 1]`.
+    /// `(2x + 1, 2y + 1)`, of each channel clamped to `[0, 1]`: `Location(0)` (`RG8_UNORM`) =
+    /// `(blue, red)`. The block: the image's `u32` index, then its width and its height. Metal
+    /// stores the same mean, each channel clamped first (an Apple M3 Max, macOS 27.0.1: the
+    /// conformance case `ycbcr-plane-targets-420-clamp`). What differs: the device converts the
+    /// mean to its code (`PrecisionNote::DeviceColorConversion`), either code nearest the value,
+    /// where Metal stored the higher code at both means of the case
+    /// `ycbcr-plane-targets-420-draw` that lie halfway between two codes (151.5 as 152, 183.5 as
+    /// 184; llvmpipe stores 151 and 183).
     StoreRgb84202pChroma,
     /// Loads `RGB8_420_2P`'s two planes (luma in set 1 binding 0 and chroma in set 2 binding 0,
     /// both at the block's `u32` index, then the chroma plane's width and height) into its
     /// `R16G16B16A16_SFLOAT` backing target as Metal reads such a texture
     /// (`bind::ycbcr_convert`): `Location(0)` = `(Cr, Y, Cb, 1.0)`, each chroma code the four
-    /// nearest chroma texels weighted 9, 3, 3 and 1, `C = (S + 8) >> 4`, over 255.
+    /// nearest chroma texels weighted 9, 3, 3 and 1, the last pair standing for the one past the
+    /// plane's edge, `C = (S + 8) >> 4`, over 255. What differs from Metal: the device rounds
+    /// each value to a `half` in the image, where Metal's tile holding an `RGB8_420_2P` pass's
+    /// values is not measured; on llvmpipe, a load beside a smaller attachment with no draw
+    /// stores what Metal stores (the conformance cases `ycbcr-plane-targets-420-*load-beside-*`).
     LoadRgb84202p,
 }
 
