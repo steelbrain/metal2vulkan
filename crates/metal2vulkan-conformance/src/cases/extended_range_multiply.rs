@@ -151,8 +151,9 @@ fn format() -> &'static Format {
         .expect("the two-plane format is one of the extended-range formats")
 }
 
-/// The fill's `half4` of each output: colour channels from [`MASKS`] in three different strides,
-/// so each pairs with each, and alpha from [`ALPHAS`].
+/// The fill's `half4` of each output: colour channels from [`MASKS`] at strides of one, of
+/// [`MASKS`]' length and of three outputs, so each channel meets every mask, and alpha from
+/// [`ALPHAS`] at a stride of seven.
 fn masks() -> Vec<u8> {
     let n = MASKS.len();
     (0..(WIDTH * HEIGHT) as usize)
@@ -160,7 +161,7 @@ fn masks() -> Vec<u8> {
             [
                 MASKS[i % n],
                 MASKS[(i / n) % n],
-                MASKS[(i / (n * n)) % n],
+                MASKS[(i / 3) % n],
                 ALPHAS[(i / 7) % ALPHAS.len()],
             ]
         })

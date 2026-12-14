@@ -260,11 +260,18 @@ impl Case for TwoPlaneUsage {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        let mut allowances = Vec::new();
+        // Metal announces nothing. A texture held as its planes states `plane-sample-conversion`
+        // (`Texture::precision_note`), which the rt side announces for every texture it makes: a
+        // declaration at the notices site alone, every value still compared exactly.
+        let mut allowances = vec![crate::replay::notice_allowance(
+            Degradation::PlaneSampleConversion.code(),
+        )];
         // `rt6_samples` is a fast-math module: a pipeline that stores its `half4` fill into a
-        // color attachment announces that the half output's rounding may not be Metal's. Only the
-        // notice set is loosened; every value still compares exactly.
-        if self.renders() {
+        // color attachment announces that the half output's rounding may not be Metal's, at the
+        // draw. Only the notice set is loosened; every value still compares exactly. A pass into a
+        // converted format is refused before any draw (the runtime README's known gaps of
+        // textures), so only `RGB8_420_2P`'s cases announce it.
+        if self.renders() && self.format == PixelFormat::RGB84202P {
             allowances.push(crate::replay::notice_allowance(
                 Degradation::HalfOutputFastMathBlend.code(),
             ));
