@@ -106,7 +106,9 @@ mod on_device {
     use super::refusal;
     use crate::arrays::{
         layout_counts, make_plane_set, supported, with_arrays_layout, with_planes_layout, Arrays,
+        SAMPLED_BINDING,
     };
+    use crate::floor::TEXTURES;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::{
         Device, DeviceOptions, IndexClass, MemoryClass, PixelFormat, Refusal, SamplerDescriptor,
@@ -276,6 +278,73 @@ mod on_device {
             );
             println!("{name}: one call each: {seen:?}");
             drop((plain, displacing, data, block, device));
+        }
+    }
+
+    /// Each call that writes an index's second element writes it first, before the index's
+    /// sampled, storage, set 2 and texel-buffer elements (`Arrays::calls`, each call's writes in
+    /// its order): a colour render target's placement, whose sampled element is null and whose
+    /// second element is its view; a render target's vacating; and a texture's placement that
+    /// displaces a render target, which writes the second element null. On a device without the
+    /// attachment feedback loop no placement or vacating writes a second element, and the test
+    /// says so.
+    #[test]
+    fn every_device_writes_an_index_s_second_element_first_in_its_call() {
+        let instance = crate::tests::validation::instance(&[]);
+        for (name, physical) in devices_of_the_cfgs_kind(&instance) {
+            let device = Device::new(&physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            let counters = device.counters();
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let slots = || counters.gauges().descriptor_slots;
+            let fell_to = |slots_then: u64| {
+                let deadline = Instant::now() + std::time::Duration::from_secs(20);
+                while slots() > slots_then {
+                    assert!(Instant::now() < deadline, "{name}: a vacating never ran");
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            };
+            let texture = |usage: TextureUsage, index: u32| {
+                let mut d =
+                    TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+                d.usage = usage;
+                d.storage_mode = StorageMode::Private;
+                (device.new_texture(&d, Some(index)))
+                    .unwrap_or_else(|error| panic!("{name}: a texture at {index}: {error}"))
+            };
+            let from = core.arrays.calls().len();
+            let target = texture(TextureUsage::RENDER_TARGET, 1);
+            let vacated = texture(TextureUsage::RENDER_TARGET, 2);
+            let held = slots();
+            drop(vacated);
+            fell_to(held - 1);
+            let read_write = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let displacing = texture(read_write, 1);
+            let calls = core.arrays.calls().split_off(from);
+            let set = core.arrays.set();
+            let with_second: Vec<usize> = (calls.iter())
+                .filter_map(|call| {
+                    (call.iter()).position(|&(written, binding, element)| {
+                        written == set && binding == SAMPLED_BINDING && element >= TEXTURES
+                    })
+                })
+                .collect();
+            if !core.feedback_loop {
+                println!("{name}: no feedback loop, so no call writes a second element: {calls:?}");
+                assert!(with_second.is_empty(), "{name}: {calls:?}");
+                continue;
+            }
+            assert_eq!(
+                with_second,
+                [0, 0, 0, 0],
+                "{name}: the place of the second element's write in each call that writes it \
+                 (the target's placement, the vacated target's placement and vacating, the \
+                 displacing texture's placement); calls: {calls:?}"
+            );
+            println!("{name}: the second element first in each of 4 calls: {calls:?}");
+            drop((target, displacing, device));
         }
     }
 

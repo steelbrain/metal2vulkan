@@ -407,9 +407,10 @@ pub(crate) struct Arrays {
     /// integer texture, as last written: a default, or a sampler the index's owner holds, so a
     /// handle here is never one destroyed. Written under the grants' lock.
     samplers: Mutex<Box<[[vk::Sampler; SAMPLER_ARRAYS as usize]]>>,
-    /// For the device tests: the calls [`Arrays::write`] made ([`Arrays::updates`]).
+    /// For the device tests: each call [`Arrays::write`] made, as the set, binding and element of
+    /// each of its writes, in the call's order ([`Arrays::updates`], [`Arrays::calls`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    updates: std::sync::atomic::AtomicU64,
+    calls: Mutex<Vec<Vec<(vk::DescriptorSet, u32, u32)>>>,
 }
 
 impl Arrays {
@@ -766,7 +767,11 @@ impl Arrays {
             return;
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        (self.updates).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        lock(&self.calls).push(
+            (writes[..count].iter())
+                .map(|write| (write.dst_set, write.dst_binding, write.dst_array_element))
+                .collect(),
+        );
         // SAFETY: the caller's contract; the bindings are update-after-bind and
         // update-unused-while-pending, so elements of other owners may be written meanwhile, each
         // element written is the index's owner's alone, and a null image or buffer view is a null
@@ -778,7 +783,14 @@ impl Arrays {
     /// textures and texture buffers made ([`Arrays::write`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn updates(&self) -> u64 {
-        (self.updates).load(std::sync::atomic::Ordering::SeqCst)
+        lock(&self.calls).len() as u64
+    }
+
+    /// For the device tests: each call [`Arrays::write`] made, as the set, binding and element of
+    /// each of its writes, in the call's order.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn calls(&self) -> Vec<Vec<(vk::DescriptorSet, u32, u32)>> {
+        lock(&self.calls).clone()
     }
 
     /// Places a sampler state or a constexpr sampler at `index` ([`Grants::place`]) and writes its
@@ -1259,7 +1271,7 @@ impl Made {
                 vec![[plain, compare, plain]; SAMPLER_ELEMENTS as usize].into_boxed_slice(),
             ),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            updates: std::sync::atomic::AtomicU64::new(0),
+            calls: Mutex::new(Vec::new()),
         })
     }
 
