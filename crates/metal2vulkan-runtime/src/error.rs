@@ -2541,11 +2541,11 @@ pub enum YCbCrPlanesGap {
     /// whose element is the chroma plane a function reads: a device can meet the runtime's floor
     /// and not hold it.
     SecondPlaneArray,
-    /// Only `RGB8_444_2P` and `RGB8_420_2P` can store into the planes. Other formats
-    /// fail on `RenderTarget` usage at creation or, for Metal's unknown usage, at the
-    /// start of a render pass.
+    /// Only `RGB8_444_2P` and `RGB8_420_2P` can store into the planes. A converted format
+    /// requested as a render target alone fails at creation. With reads or Metal's unknown
+    /// usage it fails at the start of a render pass.
     RenderTarget,
-    /// `ShaderWrite` usage: a function's write of a texel into the planes is not built.
+    /// A shader write with no read or supported render use. The planes lack storage elements.
     ShaderWrite,
     /// A swizzle other than each channel from itself, which would apply to the converted texel.
     Swizzle,
