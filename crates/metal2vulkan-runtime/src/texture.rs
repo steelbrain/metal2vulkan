@@ -40,7 +40,7 @@ use crate::arrays::{Owner, ResourceId};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::coherence::Point;
 use crate::copy_out;
-use crate::counters::{Counters, Gauge, Metric, OverCause, OverCopyKind, Part, Site};
+use crate::counters::{home_moves, Counters, Gauge, Metric, OverCause, OverCopyKind, Part, Site};
 use crate::device::{lock, Core, Device};
 use crate::error::{
     ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit, Refusal, RenderPassKind,
@@ -5920,6 +5920,7 @@ impl TextureInner {
         }
         counters.count(Metric::UploadBarriers);
         counters.count(Metric::UploadBarriers);
+        counters.count_by(Metric::HomeMoves, home_moves(&away) + home_moves(&home));
     }
 }
 

@@ -508,6 +508,7 @@ labels! {
     HeapViews = "heap_views",
     HeldLoopReads = "held_loop_reads",
     HeldReadWalks = "held_read_walks",
+    HomeMoves = "home_moves",
     HostByType = "host_by_type",
     HostBytes = "host_bytes",
     HostFence = "host_fence",

@@ -28,7 +28,7 @@
 
 use super::{BlitCommandEncoder, BlitOption, BufferLayout, Side, Span, TexturePlace};
 use crate::buffer::{Buffer, BufferObject};
-use crate::counters::Metric;
+use crate::counters::{home_moves, Metric};
 use crate::error::{Error, Gap, Refusal, TextureBytesCause};
 use crate::hazard::Access;
 use crate::over::Reached;
@@ -477,6 +477,7 @@ impl BlitCommandEncoder {
                 }
                 building.count(Metric::BlitBarriers);
                 building.count(Metric::BlitBarriers);
+                building.count_by(Metric::HomeMoves, home_moves(&away) + home_moves(&back));
             }
         }
         building.count(Metric::SampleCopies);

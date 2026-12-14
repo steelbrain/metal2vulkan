@@ -39,7 +39,7 @@
 use crate::buffer::{Buffer, BufferObject};
 use crate::command::{Building, CommandBuffer};
 use crate::copy_out;
-use crate::counters::Metric;
+use crate::counters::{home_moves, Metric};
 use crate::device::Core;
 use crate::encoder::Resource;
 use crate::error::{ChromaPairsGap, Error, Gap, Refusal, TextureBytesCause, TwoPlaneGap};
@@ -319,6 +319,7 @@ impl BlitCommandEncoder {
         }
         building.count(Metric::BlitBarriers);
         building.count(Metric::BlitBarriers);
+        building.count_by(Metric::HomeMoves, home_moves(away) + home_moves(back));
         Ok(())
     }
 
@@ -932,6 +933,7 @@ impl BlitCommandEncoder {
         }
         building.count(Metric::BlitBarriers);
         building.count(Metric::BlitBarriers);
+        building.count_by(Metric::HomeMoves, home_moves(away) + home_moves(back));
         Ok(())
     }
 
@@ -1204,6 +1206,7 @@ impl BlitCommandEncoder {
             layer_count: slices,
         };
         let device = &core.device;
+        let mut moved = home_moves(&away) + home_moves(&back);
         // SAFETY: the command buffer records outside any render pass and keeps the image until it
         // retires; its levels are in their home layout between commands and in the chain's
         // layouts between its barriers; each blit reads one level and writes the next, two
@@ -1246,6 +1249,7 @@ impl BlitCommandEncoder {
                     command,
                     &vk::DependencyInfo::default().image_memory_barriers(&written),
                 );
+                moved += home_moves(&written);
             }
             close(core, command, &back);
         }
@@ -1253,6 +1257,7 @@ impl BlitCommandEncoder {
         for _ in 0..levels {
             building.count(Metric::BlitBarriers);
         }
+        building.count_by(Metric::HomeMoves, moved);
         Ok(())
     }
 

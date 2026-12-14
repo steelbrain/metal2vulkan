@@ -117,7 +117,7 @@
 use crate::alias;
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Building, CommandBuffer, Unbound};
-use crate::counters::{Gauge, Metric};
+use crate::counters::{home_moves, Gauge, Metric};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
 use crate::encoder::{
@@ -1406,6 +1406,7 @@ fn begin(
             );
         }
         building.count(Metric::PassStartBarriers);
+        building.count_by(Metric::HomeMoves, home_moves(&away));
     }
     // A stand-in the pass loads takes the plane's render area, after the barrier that ordered
     // the plane's earlier writes before it, and then moves to the attachment layout: a copy Metal
@@ -1438,6 +1439,7 @@ fn begin(
             );
         }
         building.count(Metric::OtherBarriers);
+        building.count_by(Metric::HomeMoves, home_moves(&moves));
     }
     // A load draws the planes into the image of floats before rendering. If a smaller
     // sibling clips the main rendering, clear the image out to its own store's reach too.
@@ -3353,6 +3355,7 @@ impl RenderCommandEncoder {
             }
             building.count(Metric::OtherBarriers);
             building.count(Metric::OtherBarriers);
+            building.count_by(Metric::HomeMoves, home_moves(&away) + home_moves(&back));
             core.counters.attachment_read_copied(count, &copied_bytes);
             Ok(())
         })
@@ -5939,6 +5942,7 @@ impl RenderCommandEncoder {
                 );
             }
             building.count(Metric::PassHomeBarriers);
+            building.count_by(Metric::HomeMoves, home_moves(&back));
         }
         // A resolve into a resolve image copies its render area into the buffer's bytes, at the
         // texture's pitch, after the barrier that moved the image home; the barrier that orders
@@ -6068,6 +6072,7 @@ impl RenderCommandEncoder {
                         building.count(Metric::OtherBarriers);
                     }
                 }
+                building.count_by(Metric::HomeMoves, home_moves(&into) + home_moves(&back));
                 building.count(Metric::YCbCrStoreDraws);
                 // The planes are written: each goes back to its buffer where it is in an image of
                 // its own, and the texture's Managed marks are the store's.

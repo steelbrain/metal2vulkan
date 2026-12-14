@@ -75,7 +75,7 @@ use crate::capture::{self, Changes, CopyIn, Modified};
 use crate::coherence::{self, Point, Range, Ranges};
 use crate::command::{self, CbInner, CommandBufferError, DeviceLoss, Handler, Pending, Segment};
 use crate::complete;
-use crate::counters::{Counters, Gauge, Metric, Part, Site};
+use crate::counters::{home_moves, Counters, Gauge, Metric, Part, Site};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::event::EventInner;
@@ -516,6 +516,7 @@ impl Upload {
             // acquire names, a dma-buf's, whose foreign family is enabled (`check_over`).
             unsafe { device.cmd_pipeline_barrier2(self.command, &dependency) };
             core.counters.count(Metric::UploadBarriers);
+            core.counters.count_by(Metric::HomeMoves, home_moves(moves));
         };
         let firsts: Vec<_> = homes.iter().map(|home| home.first).collect();
         let acquires: Vec<_> = homes.iter().filter_map(|home| home.buffer).collect();
@@ -581,6 +582,7 @@ impl Upload {
             // render pass; each image is the device's and held by the upload.
             unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
             core.counters.count(Metric::UploadBarriers);
+            core.counters.count_by(Metric::HomeMoves, home_moves(moves));
             recorded.set(recorded.get() + 1);
         };
         let copy = |from: (vk::Buffer, u64), to: (vk::Buffer, u64), restore: &Restoring| {
@@ -686,6 +688,8 @@ impl Upload {
         for _ in 0..barriers {
             core.counters.count(Metric::UploadBarriers);
         }
+        core.counters
+            .count_by(Metric::HomeMoves, home_moves(&moves) + home_moves(&images));
         core.counters.count_by(Metric::SubmitBarriers, barriers);
         core.counters.count(match acquire {
             true => Metric::ExternalAcquires,

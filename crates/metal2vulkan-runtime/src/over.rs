@@ -55,7 +55,7 @@
 //! before costs a scan of a few spans.
 
 use crate::copy_out;
-use crate::counters::{Counters, Gauge, Metric};
+use crate::counters::{home_moves, Counters, Gauge, Metric};
 use crate::device::lock;
 use crate::hazard::Access;
 use crate::kept::AddressHasher;
@@ -587,6 +587,7 @@ pub(crate) unsafe fn record_side(
     }
     counters.count(cause);
     counters.count(cause);
+    counters.count_by(Metric::HomeMoves, home_moves(&away) + home_moves(&back));
     2
 }
 

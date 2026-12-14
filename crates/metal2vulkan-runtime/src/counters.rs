@@ -436,10 +436,12 @@ pub(crate) enum Metric {
     YCbCrLoadDraws,
     /// [`Metrics::ycbcr_store_draws`].
     YCbCrStoreDraws,
+    /// [`Metrics::home_moves`].
+    HomeMoves,
 }
 
 /// The number of [`Metric`]s.
-const METRICS: usize = Metric::YCbCrStoreDraws as usize + 1;
+const METRICS: usize = Metric::HomeMoves as usize + 1;
 
 /// Every [`Metric`], in its order: each at its own index.
 const METRIC_ORDER: [Metric; METRICS] = [
@@ -551,6 +553,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::RenderingsNotBegun,
     Metric::YCbCrLoadDraws,
     Metric::YCbCrStoreDraws,
+    Metric::HomeMoves,
 ];
 
 // Each metric of the order is at its own index.
@@ -594,6 +597,23 @@ impl Tally {
         self.counts[metric as usize] += n;
         self.counted |= 1 << metric as usize;
     }
+}
+
+/// Of `barriers`, image barriers the runtime records, those [`Metrics::home_moves`] counts: a
+/// move between two layouts, from neither undefined nor preinitialized, that names neither the
+/// attachment feedback layout nor the present layout.
+pub(crate) fn home_moves(barriers: &[ash::vk::ImageMemoryBarrier2<'_>]) -> u64 {
+    use ash::vk::ImageLayout as L;
+    let kept = [L::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT, L::PRESENT_SRC_KHR];
+    let first = [L::UNDEFINED, L::PREINITIALIZED];
+    (barriers.iter())
+        .filter(|b| {
+            b.old_layout != b.new_layout
+                && !first.contains(&b.old_layout)
+                && !kept.contains(&b.old_layout)
+                && !kept.contains(&b.new_layout)
+        })
+        .count() as u64
 }
 
 /// A gauge the runtime moves.
@@ -1150,6 +1170,7 @@ struct Atomics {
     renderings_not_begun: AtomicU64,
     ycbcr_load_draws: AtomicU64,
     ycbcr_store_draws: AtomicU64,
+    home_moves: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
     parts: [[AtomicU64; 7]; PARTS],
@@ -1426,6 +1447,7 @@ impl Counters {
             Metric::RenderingsNotBegun => &a.renderings_not_begun,
             Metric::YCbCrLoadDraws => &a.ycbcr_load_draws,
             Metric::YCbCrStoreDraws => &a.ycbcr_store_draws,
+            Metric::HomeMoves => &a.home_moves,
         }
     }
 
@@ -2784,6 +2806,7 @@ impl Counters {
             renderings_not_begun: a.renderings_not_begun.load(Relaxed),
             ycbcr_load_draws: a.ycbcr_load_draws.load(Relaxed),
             ycbcr_store_draws: a.ycbcr_store_draws.load(Relaxed),
+            home_moves: a.home_moves.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
@@ -4478,6 +4501,15 @@ pub struct Metrics {
     /// ends, one for both `RGB8_444_2P` planes and two for `RGB8_420_2P`, one per plane.
     /// A `DontCare` store and a pass that never begins rendering make no store draws.
     pub ycbcr_store_draws: u64,
+    /// The image barriers the runtime records that move an image out of its home layout for a
+    /// pass, a blit, a copy or a staging write, or back home after it, or between two layouts of
+    /// such a use (a mipmap chain's level from the one it was written in to the one the next blit
+    /// reads it in): each barrier of an image's range whose old and new layouts differ, the old
+    /// neither undefined nor preinitialized (a discard, or a first move home), and neither the
+    /// attachment feedback layout (a draw's read of an attachment through the loop,
+    /// [`attachment_loop_reads`](Self::attachment_loop_reads)) nor the present layout. No Metal
+    /// counterpart: Metal has no layouts.
+    pub home_moves: u64,
     /// Takes from the pool on the consumer's threads, each whole: a block of
     /// [`Device::take_block`](crate::Device::take_block) and a texture block, carved from a free
     /// range or from an allocation the take made ([`take_makes`](Self::take_makes)); their bytes

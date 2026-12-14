@@ -22,6 +22,10 @@
 //! queue it gave ([`queues_gotten`]), and each queue a `vkQueueSubmit2` call named
 //! ([`submitted_on`]).
 //!
+//! Its barrier commands' image barriers are counted by kind too: those that move an image out of
+//! its home layout or back for a use (`crate::counters::home_moves`, [`home_moves`]), and those
+//! to or from the attachment feedback layout ([`feedback_moves`]).
+//!
 //! Each command buffer's barriers, copies to a buffer and timestamp writes are kept in the order
 //! recorded, for every command buffer submitted ([`submitted`]). So are each barrier's entries
 //! that move ownership to or from another API's queue family, the external or the foreign one, its
@@ -197,6 +201,12 @@ struct Record {
     barriers: HashMap<vk::Device, u64>,
     /// Of those, each recorded device's on its submit thread ([`submit_thread_barriers`]).
     submit_barriers: HashMap<vk::Device, u64>,
+    /// Each recorded device's image barriers that move an image out of its home layout or back
+    /// ([`home_moves`]).
+    home_moves: HashMap<vk::Device, u64>,
+    /// Each recorded device's image barriers to or from the attachment feedback layout
+    /// ([`feedback_moves`]).
+    feedback_moves: HashMap<vk::Device, u64>,
     /// Each recorded device's driver commands.
     drivers: HashMap<vk::Device, Driver>,
     /// Each recorded device's `vkFlushMappedMemoryRanges` and `vkInvalidateMappedMemoryRanges`
@@ -431,6 +441,18 @@ const SUBMIT_THREAD: &str = "m2v-submit";
 /// Of [`barriers`], those recorded for `device` on its submit thread so far.
 pub(crate) fn submit_thread_barriers(device: vk::Device) -> u64 {
     record().submit_barriers.get(&device).copied().unwrap_or(0)
+}
+
+/// The image barriers recorded for `device` so far that move an image out of its home layout or
+/// back, as `crate::counters::home_moves` tells them, which `Metrics::home_moves` counts.
+pub(crate) fn home_moves(device: vk::Device) -> u64 {
+    record().home_moves.get(&device).copied().unwrap_or(0)
+}
+
+/// The image barriers recorded for `device` so far whose old or new layout is the attachment
+/// feedback layout: a draw's reads of an attachment through the loop.
+pub(crate) fn feedback_moves(device: vk::Device) -> u64 {
+    record().feedback_moves.get(&device).copied().unwrap_or(0)
 }
 
 /// Forgets the layouts recorded so far: a handle of a destroyed image may name another since.
@@ -1147,6 +1169,15 @@ unsafe extern "system" fn cmd_pipeline_barrier2(
             ),
         )
     };
+    let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+    let feedback = (barriers.iter())
+        .filter(|b| b.old_layout == looped || b.new_layout == looped)
+        .count() as u64;
+    {
+        let mut record = record();
+        *record.home_moves.entry(device).or_default() += crate::counters::home_moves(barriers);
+        *record.feedback_moves.entry(device).or_default() += feedback;
+    }
     let other =
         |family: u32| [vk::QUEUE_FAMILY_EXTERNAL, vk::QUEUE_FAMILY_FOREIGN_EXT].contains(&family);
     for acquire in [true, false] {
@@ -1654,8 +1685,8 @@ fn a_first_move_from_the_general_layout_is_a_move_home_only_over_another_api_s_m
 
 mod on_device {
     use super::{
-        barriers, forget, moves, named, submit_thread_barriers, submitted, Ordered, Recording,
-        COPY_IN,
+        barriers, feedback_moves, forget, home_moves, moves, named, submit_thread_barriers,
+        submitted, Ordered, Recording, COPY_IN,
     };
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::labels::Label;
@@ -1928,6 +1959,86 @@ mod on_device {
                 "layouts: {name}: {recorded} barriers recorded, each counted in its cause: \
                  {grown:?}"
             );
+        });
+    }
+
+    /// Every image barrier rt records that moves an image out of its home layout or back is
+    /// counted in [`crate::Metrics::home_moves`], and no other: new textures of shader-read usage
+    /// (a replace's destination, a blit's two sides, a mipmap chain's texture) and a target of
+    /// shader-read and render-target usage, through a replace, a blit copy, a mipmap chain, a pass
+    /// that clears the target and a read, counted against the moves the device's table saw
+    /// (`crate::counters::home_moves` telling them). The work reads no attachment through the
+    /// loop: no barrier names the feedback layout.
+    #[test]
+    fn every_home_move_rt_records_is_counted() {
+        let _recording = Recording::start();
+        each_device(Label::HomeMoves, |name, _, device| {
+            let handle = device.core().device.handle();
+            let before = (device.counters().metrics(), home_moves(handle));
+            let looped_before = feedback_moves(handle);
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
+            let new = |d: &TextureDescriptor, index| {
+                (device.new_texture(d, Some(index))).unwrap_or_else(|e| panic!("{name}: {e}"))
+            };
+            let (a, b) = (new(&d, first), new(&d, first + 1));
+            d.mipmap_level_count = 4;
+            let chain = new(&d, first + 2);
+            d.mipmap_level_count = 1;
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let target = new(&d, first + 3);
+            let size = [WIDTH, HEIGHT, 1];
+            let whole = Region {
+                origin: [0; 3],
+                size,
+            };
+            let written = vec![0x69u8; (ROW * u64::from(HEIGHT)) as usize];
+            (a.replace_region(whole, 0, 0, HostBytes::from(&written[..]), ROW, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
+            let at = TexturePlace::default();
+            (blit.copy_from_texture(&a, at, size, &b, at))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            (blit.generate_mipmaps(&chain)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            blit.end_encoding();
+            let mut pass = RenderPassDescriptor::default();
+            let color = &mut pass.color_attachments[0];
+            color.texture = Some(target.clone());
+            color.load_action = LoadAction::Clear;
+            color.store_action = StoreAction::Store;
+            let encoder = (command_buffer.render_command_encoder(&pass))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            let mut read = vec![0u8; written.len()];
+            (b.get_bytes(&mut read, ROW, 0, whole, 0, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(read, written, "{name}: the bytes through the copy");
+            let after = (device.counters().metrics(), home_moves(handle));
+            let (counted, recorded) =
+                (after.0.home_moves - before.0.home_moves, after.1 - before.1);
+            println!("home moves: {name}: {recorded} recorded, {counted} counted");
+            assert_eq!(
+                counted, recorded,
+                "{name}: home moves counted, against those recorded"
+            );
+            // At least: the replace's move home (its move away discards), the blit's source away
+            // and both sides home (the destination's move away discards), the chain's first level
+            // away, its two levels between blits and its two ranges home (its other levels'
+            // moves away discard), the pass's target away and home, and the read's two.
+            assert!(recorded >= 13, "{name}: {recorded} home moves recorded");
+            assert_eq!(
+                feedback_moves(handle) - looped_before,
+                0,
+                "{name}: no barrier names the feedback layout"
+            );
+            drop((a, b, chain, target, command_buffer, queue));
         });
     }
 
