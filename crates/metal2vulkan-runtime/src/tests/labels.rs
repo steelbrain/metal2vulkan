@@ -255,6 +255,7 @@ labels! {
     ComputeBarriers = "compute_barriers",
     ComputeBothFlags = "compute_both_flags",
     ComputeBound = "compute_bound",
+    ComputeBytesTail = "compute_bytes_tail",
     ComputeCounts = "compute_counts",
     ComputeDeclaredBound = "compute_declared_bound",
     ComputeDispatchVariant = "compute_dispatch_variant",

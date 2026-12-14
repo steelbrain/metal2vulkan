@@ -3,7 +3,8 @@
 //! through the ring, indirect dispatch, indirect arguments read only at a multiple of 4 of their
 //! block, barriers only at hazards in a serial encoder and only on
 //! request in a concurrent one, end barriers that reach the host only after Shared writes and
-//! signals, a dispatch of a kernel without effects that records nothing, 2,000 dispatches whose
+//! signals, a `set_bytes` copy that reads zero past its end in a ring chunk an earlier command
+//! buffer filled, a dispatch of a kernel without effects that records nothing, 2,000 dispatches whose
 //! counts reach the device's counters only at their encoder's end, on a GPU the lock budget of
 //! dispatches (`crate::tests::locks`), a dispatch's instructions unchanged under a stage-in region
 //! its kernel does not read, a dispatch of four textures and eight buffers within its instruction
@@ -14,7 +15,9 @@
 pub(crate) mod on_device {
     use crate::hazard::Access;
     use crate::pipeline::{Constant, Field, FieldValue, Interface, Memory, OwnMemory, Place};
-    use crate::tests::command::on_device::{each_device, finished, shared_event, Arena, PATIENCE};
+    use crate::tests::command::on_device::{
+        each_device, each_device_with, finished, shared_event, Arena, PATIENCE,
+    };
     use crate::tests::kernels;
     use crate::tests::labels::Label;
     use crate::{
@@ -234,6 +237,131 @@ pub(crate) mod on_device {
             run(name, &command_buffer);
             let expected: Vec<u32> = (0..WORDS as u32).map(|index| 2 * index + 100).collect();
             assert_eq!(words(&o), expected, "{name}");
+        });
+    }
+
+    /// A kernel written for this test, as AIR text (no MSL source): `out[index] = copy[index]`,
+    /// `copy` a device `uint` buffer at slot 0 that the kernel only reads, at a run-time index, and
+    /// `out` one at slot 1.
+    const COPY_WORDS: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+define void @copy_words(ptr addrspace(1) noundef readonly "air-buffer-no-alias" %copy, ptr addrspace(1) noundef "air-buffer-no-alias" %out, i32 noundef %index) {
+entry:
+  %w = zext i32 %index to i64
+  %p = getelementptr inbounds i32, ptr addrspace(1) %copy, i64 %w
+  %v = load i32, ptr addrspace(1) %p, align 4
+  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %w
+  store i32 %v, ptr addrspace(1) %o, align 4
+  ret void
+}
+
+!air.kernel = !{!0}
+!air.version = !{!1}
+!air.language_version = !{!2}
+!0 = !{ptr @copy_words, !3, !4}
+!1 = !{i32 2, i32 8, i32 0}
+!2 = !{!"Metal", i32 4, i32 0, i32 0}
+!3 = !{}
+!4 = !{!5, !6, !7}
+!5 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"copy"}
+!6 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
+!7 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"index"}
+"#;
+
+    /// The options of a device whose translator binds a kernel's buffer arguments as storage
+    /// buffers of set 0 but reads none of them through a uniform buffer: it reads a
+    /// `maxStorageBufferRange` of `u32::MAX` in place of the device's own
+    /// (`DeviceOptions::described`), so a device whose range alone keeps it from binding them,
+    /// lavapipe's 128 MiB, binds them, and a `maxPerStageDescriptorUniformBuffers` of 30, one
+    /// below set 0's uniform bindings, so `DeviceProfile::binds_constant_buffers` is false on every
+    /// device. Every buffer the test binds is far below the device's own range.
+    fn storage_views_alone() -> crate::DeviceOptions {
+        crate::DeviceOptions {
+            described: Some(|mut description| {
+                description.limits.max_storage_buffer_range = u32::MAX;
+                description.limits.max_per_stage_descriptor_uniform_buffers = 30;
+                description
+            }),
+            ..crate::DeviceOptions::default()
+        }
+    }
+
+    /// A `set_bytes` copy reads zero past its end within its storage view's range, which robust
+    /// buffer access 2 checks rounded up to the device's `robustStorageBufferAccessSizeAlignment`,
+    /// where an earlier command buffer left other bytes in its ring chunk: a command buffer that
+    /// retired copied 40 whole chunks of 0xff bytes, every chunk of the ring's first block among
+    /// them, and the next one's 5-byte copy, the first bytes it writes to the ring, lies at the
+    /// start of one of them. A dispatch reads the copy's words 0 and 1 at a run-time index, through
+    /// the copy's storage view on a device that binds a kernel's buffers (a liberty: a device
+    /// described so that it binds them, and reads none through a uniform buffer,
+    /// [`storage_views_alone`]): word 0 is the copy's first four bytes, and word 1 the copy's
+    /// fifth byte or 0 (the device's answer for a word that is partly past the range) in its low
+    /// byte, and zeros in its other three, never the earlier command buffer's 0xff.
+    #[test]
+    fn every_device_reads_zero_past_a_set_bytes_copy_in_a_reused_ring_chunk() {
+        use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
+        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+        let library = match llvm_assemble_text(COPY_WORDS) {
+            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("copy_words: {error:?}"),
+        };
+        let test = Label::ComputeBytesTail;
+        each_device_with(test, storage_views_alone, |name, _, device| {
+            let profile = device.translator().profile();
+            let alignment = profile.limits().robust_storage_buffer_access_size_alignment;
+            println!(
+                "{name}: binds a kernel's buffers {}, robustStorageBufferAccessSizeAlignment \
+                 {alignment}",
+                profile.binds_kernel_buffers()
+            );
+            let function = library.function("copy_words").expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            let state = device
+                .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let fill = vec![0xff; crate::ring::CHUNK as usize];
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer
+                .compute_command_encoder(DispatchType::Serial)
+                .expect("an encoder");
+            for _ in 0..40 {
+                (encoder.set_bytes(&fill, 0)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let mut arena = Arena::new(&device);
+            let out = arena.buffer();
+            write_words(&out, |_| 0x5a5a_5a5a);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer
+                .compute_command_encoder(DispatchType::Serial)
+                .expect("an encoder");
+            encoder.set_compute_pipeline_state(&state).expect("a state");
+            (encoder.set_bytes(&[1, 2, 3, 4, 5], 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.set_buffer(Some(&out), 0, 1).expect("a buffer");
+            (encoder.dispatch_threads([2, 1, 1], [2, 1, 1])).expect("a dispatch");
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let got = words(&out);
+            println!(
+                "{name}: the copy's words read {:#010x} {:#010x}",
+                got[0], got[1]
+            );
+            assert_eq!(got[0], u32::from_le_bytes([1, 2, 3, 4]), "{name}: word 0");
+            assert!(
+                matches!(got[1], 0 | 5),
+                "{name}: word 1, the copy's fifth byte and the three past its end, read {:#010x}",
+                got[1]
+            );
         });
     }
 
