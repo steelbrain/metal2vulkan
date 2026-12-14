@@ -2121,9 +2121,9 @@ pub fn writes_dropped(pf: PixelFormat) -> bool {
 /// Such an attachment renders into `R16G16B16A16_SFLOAT` ([`FormatEmulation::YCbCrRendered`]),
 /// whose store into the planes is `RGB8_444_2P`'s and `RGB8_420_2P`'s alone, each channel the
 /// device's conversion of its `half`, clamped to `[0, 1]`, to its code, and an `RGB8_420_2P`
-/// chroma code the device's conversion of the mean of its 2 x 2 group's channels, each clamped
-/// first, as Metal stores it (an Apple M3 Max under macOS 27.0.1: the conformance case
-/// `ycbcr-plane-targets-420-clamp`)
+/// chroma code the mean of the codes of its 2 x 2 group's channels, each clamped first, their
+/// sum rounded half up, as Metal stores it (an Apple M3 Max under macOS 27.0.1: the conformance
+/// cases `ycbcr-plane-targets-420-sweep` and `-clamp`)
 /// ([`PrecisionNote::DeviceColorConversion`](crate::pipeline::PrecisionNote::DeviceColorConversion),
 /// [`YCbCrDraw`](crate::pipeline::YCbCrDraw)), through any write mask and any blend but an
 /// `_sRGB` twin's: Metal's blend into one and its load of one are not measured (whether its

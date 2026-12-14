@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1504 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9453 |
+| ledger rows (a case whose gap is recorded) | 9447 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -11571,12 +11571,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
 | `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
 | `layered-volume-past-depth` | Refusal::AttachmentPlace (its basis, metal-measured): a layered pass whose layers run past a 3D texture's depth, two layers from the last of four planes. Metal'… |
-| `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
-| `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
-| `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
-| `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
-| `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
-| `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
 | `two-plane-usage-rgb8-420-read-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
 | `two-plane-usage-rgb8-420-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
 | `two-plane-usage-rgb8-420-write` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |

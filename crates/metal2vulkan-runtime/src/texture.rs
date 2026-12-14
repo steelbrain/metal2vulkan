@@ -8743,8 +8743,9 @@ impl Buffer {
     /// `RGB8_420_2P` texture renders through an `RGBA16Float` image of the runtime's, made
     /// private at the texture's first such pass, which the pass's own draws load from the planes
     /// and store into them, both planes in one draw for `RGB8_444_2P`, and for `RGB8_420_2P` its
-    /// luma plane and then its chroma plane, each pair the mean of its 2 x 2 group's clamped
-    /// blues and reds: copies Metal does not make, whose tile renders the planes' texels
+    /// luma plane and then its chroma plane, each pair the mean of the codes of its 2 x 2
+    /// group's clamped blues and reds, rounded half up: copies Metal does not make, whose tile
+    /// renders the planes' texels
     /// itself. A copy of its bytes ([`Texture::get_bytes`],
     /// [`Texture::replace_region`], a blit copy) is [`Gap::TextureBytes`], and a view of it
     /// [`Gap::YCbCrPlanes`].

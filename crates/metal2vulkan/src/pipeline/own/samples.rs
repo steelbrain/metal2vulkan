@@ -151,16 +151,15 @@ pub enum YCbCrDraw {
     /// rounds to nearest.
     StoreRgb84202pLuma,
     /// Stores the backing image into `RGB8_420_2P`'s chroma plane, drawn over the half-size
-    /// plane: chroma texel `(x, y)` takes the mean of the image's texels `(2x, 2y)` to
-    /// `(2x + 1, 2y + 1)`, of each channel clamped to `[0, 1]`: `Location(0)` (`RG8_UNORM`) =
-    /// `(blue, red)`, for an image of an even width and height. The block: the image's `u32`
-    /// index in set 1. Metal stores the same mean, each channel clamped first (an Apple M3 Max,
-    /// macOS 27.0.1: the conformance case `ycbcr-plane-targets-420-clamp`). What differs: the
-    /// device converts the mean to its code (`PrecisionNote::DeviceColorConversion`), either
-    /// code nearest the value, where Metal stored the higher code at both means of the case
-    /// `ycbcr-plane-targets-420-draw` that lie halfway between two codes in exact codes (151.5 as
-    /// 152, 183.5 as 184); at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on
-    /// llvmpipe, Apple M3 Max (KosmicKrisp) and the RTX 2080; cause not established.
+    /// plane: chroma texel `(x, y)` takes the mean of the codes of the image's texels `(2x, 2y)`
+    /// to `(2x + 1, 2y + 1)`, each channel clamped to `[0, 1]` and rounded to its 8-bit code, the
+    /// four codes' sum rounded half up (`(sum + 2) / 4`), over 255: `Location(0)` (`RG8_UNORM`)
+    /// = `(blue, red)`, for an image of an even width and height, so the device converts an
+    /// exact code. The block: the image's `u32` index in set 1. Metal stores the same codes (an
+    /// Apple M3 Max, macOS 27.0.1: the conformance cases `ycbcr-plane-targets-420-sweep`, whose
+    /// 64 means this rule alone of nine fits, `-clamp` and `-draw`). What differs: each texel is
+    /// the image's `half`, the device's rounding of the `float` written there
+    /// (`PrecisionNote::DeviceColorConversion`).
     StoreRgb84202pChroma,
     /// Loads `RGB8_420_2P`'s two planes (luma in set 1 binding 0 and chroma in set 2 binding 0,
     /// both at the block's `u32` index, then the chroma plane's width and height) into its
@@ -328,17 +327,33 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
             let y0 = fb.binary(BinOp::ShiftLeftLogical, y, one_u)?;
             let x1 = fb.binary(BinOp::IAdd, x0, one_u)?;
             let y1 = fb.binary(BinOp::IAdd, y0, one_u)?;
-            let (mut red, mut blue) = (zero_f, zero_f);
+            // Metal's rule (the conformance case `ycbcr-plane-targets-420-sweep`): each texel's
+            // channel, clamped, to its 8-bit code, the four codes' sum rounded half up, so the
+            // device converts an exact code.
+            let scale = f32_value(&mut fb, t.f32_, 255.0)?;
+            let code = |fb: &mut FunctionBuilder<'_>, texel: Value, ch: u32| -> BResult<Value> {
+                let v = clamped(fb, texel, ch)?;
+                let v = fb.binary(BinOp::FMul, v, scale)?;
+                let v = fb.glsl(GlslOp::RoundEven, &[v])?;
+                fb.convert(ConvOp::ConvertFToU, v, t.u32_)
+            };
+            let (mut red, mut blue) = (zero_u, zero_u);
             for (tx, ty) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
                 let texel = fetch(&mut fb, img0, tx, ty)?;
-                let r = clamped(&mut fb, texel, 0)?;
-                let b = clamped(&mut fb, texel, 2)?;
-                red = fb.binary(BinOp::FAdd, red, r)?;
-                blue = fb.binary(BinOp::FAdd, blue, b)?;
+                let r = code(&mut fb, texel, 0)?;
+                let b = code(&mut fb, texel, 2)?;
+                red = fb.binary(BinOp::IAdd, red, r)?;
+                blue = fb.binary(BinOp::IAdd, blue, b)?;
             }
-            let quarter = f32_value(&mut fb, t.f32_, 0.25)?;
-            let red = fb.binary(BinOp::FMul, red, quarter)?;
-            let blue = fb.binary(BinOp::FMul, blue, quarter)?;
+            let two = k32(&mut fb, 2)?;
+            let mut mean = |sum: Value| -> BResult<Value> {
+                let sum = fb.binary(BinOp::IAdd, sum, two)?;
+                let c = fb.binary(BinOp::ShiftRightLogical, sum, two)?;
+                let c = fb.convert(ConvOp::ConvertUToF, c, t.f32_)?;
+                fb.binary(BinOp::FDiv, c, scale)
+            };
+            let red = mean(red)?;
+            let blue = mean(blue)?;
             let chroma = fb.composite_construct(vec4, &[blue, red, zero_f, one_f])?;
             fb.store(out0, chroma, MemAccess::default())?;
         }

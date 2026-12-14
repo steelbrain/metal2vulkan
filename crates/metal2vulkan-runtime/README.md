@@ -3499,11 +3499,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   that stores it, by an action other than `DontCare`, and begins its rendering draws the image into
   the planes at its end (`Metrics::ycbcr_store_draws`): one draw writes both planes of an
   `RGB8_444_2P` texture, and two write an `RGB8_420_2P` texture's, its luma plane and then its
-  chroma plane at half size, each pair the mean of its 2 x 2 group's blues and reds, each clamped
-  to `[0, 1]` first. Each code is the device's conversion of its `half`, clamped to `[0, 1]`, or
-  of the mean, to its 8-bit code, either code nearest the value, which Vulkan leaves to the device
-  where Metal rounds to nearest, 0.5, its one tie among the `half`s, to 128
-  (`PrecisionNote::DeviceColorConversion`). The store reaches the pass's area rounded up to 32
+  chroma plane at half size. Each luma code and each `RGB8_444_2P` code is the device's
+  conversion of its `half`, clamped to `[0, 1]`, to its 8-bit code, either code nearest the value,
+  which Vulkan leaves to the device where Metal rounds to nearest, 0.5, its one tie among the
+  `half`s, to 128 (`PrecisionNote::DeviceColorConversion`). Each `RGB8_420_2P` chroma code is the
+  mean of the codes of its 2 x 2 group's blues or reds, each clamped to `[0, 1]` and rounded to its
+  code, the four codes' sum rounded half up, as Metal stores it: that rule alone, of nine, fits the
+  64 means of the conformance case `ycbcr-plane-targets-420-sweep`. The store reaches the pass's area rounded up to 32
   pixels a side and clipped to the texture's own size, keeping the planes past it; where a smaller
   attachment cuts the pass's rendering short of that band, a `Clear` the pass stores first clears
   the band in the image, in a rendering of its own. A pass that never begins its rendering stores
@@ -3512,11 +3514,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   M3 Max, macOS 27.0.1): a clear, a scissored draw over loaded codes, the clamp before the mean, a
   load's resample where a smaller attachment begins the rendering and no fragment runs, the
   32-pixel band of a pass that attachment cuts, for each format, and the surface untouched where no
-  rendering begins. The two
-  means of the case `ycbcr-plane-targets-420-draw` that lie halfway between two codes in exact
-  codes, 151.5 and 183.5, Metal stores as 152 and 184; the runtime reads, at the two tie sites, 151
-  for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max (KosmicKrisp) and the RTX 2080;
-  cause not established. The
+  rendering begins. The
   image of floats, the load's draw, the store's draws (one for `RGB8_444_2P`, two for
   `RGB8_420_2P`) and the band's clear are copies Metal does not make. A draw's read of the
   planes inside the pass is refused (`Gap::Draw` of `AttachmentRead`), and so is a pass into the

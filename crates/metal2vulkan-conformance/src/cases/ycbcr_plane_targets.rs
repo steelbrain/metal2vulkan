@@ -29,10 +29,9 @@
 //! compute them (the texel read's 9, 3, 3 and 1 filter of the four nearest chroma pairs, then the
 //! mean of each 2 x 2 group), no mean but the draw case's two falls halfway between two codes.
 //! Those two, 151.5 and 183.5, are read at sites of their own (`target-planes/ties/151.5` and
-//! `/183.5`), `0xee` in their places in `target-planes/chroma`, so that a known-gaps row of such
-//! a site covers that code alone: the runtime reads, at the two tie sites, 151 for Metal's 152 and
-//! 183 for Metal's 184 on llvmpipe, Apple M3 Max (KosmicKrisp) and the RTX 2080; cause not
-//! established. The case asserts its pass announces `device-color-conversion`.
+//! `/183.5`), `0xee` in their places in `target-planes/chroma`. Metal stores the higher code at
+//! each: each texel's code, the four codes' sum rounded half up, the one rule of nine the sweep
+//! case's 64 means fit. The case asserts its pass announces `device-color-conversion`.
 //!
 //! One pass a case, no loop: nothing here can fault a GPU.
 
@@ -650,9 +649,8 @@ impl Case for YCbCrPlaneTarget {
     }
 
     fn asserted_notices(&self) -> Vec<Degradation> {
-        // The ledger's rows of the ties rest on the device's conversion of the group's mean to
-        // its code, which every pass that stores the target announces
-        // (`RenderPassDescriptor::precision_notes`).
+        // Every pass that stores the target announces it (`RenderPassDescriptor::precision_notes`):
+        // each texel's `half` and each luma code stay the device's, the ties' groups among them.
         match self.ties.is_empty() {
             true => Vec::new(),
             false => vec![Degradation::DeviceColorConversion],

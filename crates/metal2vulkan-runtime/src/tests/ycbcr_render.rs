@@ -659,15 +659,11 @@ mod on_device {
                     let at = chroma + i / 4 * pitch + i % 4 * 2;
                     want[at..at + 2].copy_from_slice(pair);
                 }
+                // Every byte, padding too, exactly: the blue draw's two half-code means,
+                // 151.5 and 183.5, store 152 and 184, the four codes' sum rounded half up.
                 for (i, (&byte, &code)) in bytes.iter().zip(&want).enumerate() {
-                    // Only the blue draw's two half-code means, 151.5 and 183.5, take
-                    // one below Metal's code too: at the two tie sites, 151 for Metal's 152
-                    // and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080;
-                    // cause not established. Check every other byte, padding too, exactly.
-                    let tie = (i == chroma + 2 && code == 152)
-                        || (i == chroma + pitch + 2 && code == 184);
                     assert!(
-                        byte == code || (tie && byte == code - 1),
+                        byte == code,
                         "{name}: {what}: byte {i} holds {byte}, expected {code}"
                     );
                 }
@@ -804,9 +800,10 @@ mod on_device {
     /// nearest pairs, the last pair standing for the one past the plane's edge) answers at the
     /// texels of the pair's 2 x 2 group, and the bytes between the rows as they were. So the
     /// load's filter is the read's at every texel, the edges included. Each value is its code over
-    /// 255 in a 16-bit float, under an eighth of a step from it, so the mean is the codes' mean
-    /// but where that is halfway between two codes, which may store either. Metal makes no such
-    /// render target of an odd size (`Refusal::YCbCrTargetExtent`).
+    /// 255 in a 16-bit float, under an eighth of a step from it, and each pair is the codes' sum
+    /// rounded half up, as Metal stores it (`ycbcr-plane-targets-420-sweep`), halfway means
+    /// included. Metal makes no such render target of an odd size
+    /// (`Refusal::YCbCrTargetExtent`).
     #[test]
     fn every_device_loads_and_stores_an_rgb8_420_2p_texture_as_a_read_of_it_predicts() {
         use crate::tests::chroma_pairs::on_device as reads;
@@ -871,7 +868,7 @@ mod on_device {
                 let own = run(&label, &device, &queue, &pass, |_| {});
                 assert_eq!(own, [1, 2], "{label}: a load and the store's two draws");
                 // The luma codes and the bytes between the rows as they were, and each pair the
-                // mean of its group's reads; a mean halfway between two codes is either.
+                // sum of its group's reads rounded half up.
                 let mut want = bytes.clone();
                 let mut ties = Vec::new();
                 for y in 0..rows {
@@ -895,11 +892,14 @@ mod on_device {
                 // SAFETY: the buffer is Shared, `len` bytes long, and its pass completed.
                 let stored = unsafe { std::slice::from_raw_parts(contents.as_ptr(), len) };
                 for (at, (&got, &code)) in stored.iter().zip(&want).enumerate() {
-                    let tie = ties.contains(&at);
                     assert!(
-                        got == code || (tie && got + 1 == code),
+                        got == code,
                         "{label}: byte {at} holds {got}, where a read predicts {code}{}",
-                        if tie { " or one below" } else { "" }
+                        if ties.contains(&at) {
+                            ", a halfway mean rounded up"
+                        } else {
+                            ""
+                        }
                     );
                 }
                 println!(
