@@ -248,7 +248,9 @@
                     "value": {
                       "variant": {
                         "name": "Ok",
-                        "payload": "absent"
+                        "payload": {
+                          "bool": true
+                        }
                       }
                     }
                   }
@@ -269,16 +271,9 @@
                   "observed": {
                     "value": {
                       "variant": {
-                        "name": "Err",
+                        "name": "Ok",
                         "payload": {
-                          "variant": {
-                            "name": "NewTextureWithIOSurfacePlane",
-                            "payload": {
-                              "lines": [
-                                "format 540 over plane 0 of a 7x5 '420f' surface returned nil"
-                              ]
-                            }
-                          }
+                          "bool": false
                         }
                       }
                     }
@@ -301,7 +296,9 @@
                     "value": {
                       "variant": {
                         "name": "Ok",
-                        "payload": "absent"
+                        "payload": {
+                          "bool": true
+                        }
                       }
                     }
                   }
@@ -322,16 +319,9 @@
                   "observed": {
                     "value": {
                       "variant": {
-                        "name": "Err",
+                        "name": "Ok",
                         "payload": {
-                          "variant": {
-                            "name": "NewTextureWithIOSurfacePlane",
-                            "payload": {
-                              "lines": [
-                                "format 540 over plane 0 of a 7x4 '420f' surface returned nil"
-                              ]
-                            }
-                          }
+                          "bool": false
                         }
                       }
                     }
@@ -354,7 +344,9 @@
                     "value": {
                       "variant": {
                         "name": "Ok",
-                        "payload": "absent"
+                        "payload": {
+                          "bool": true
+                        }
                       }
                     }
                   }
@@ -375,16 +367,9 @@
                   "observed": {
                     "value": {
                       "variant": {
-                        "name": "Err",
+                        "name": "Ok",
                         "payload": {
-                          "variant": {
-                            "name": "NewTextureWithIOSurfacePlane",
-                            "payload": {
-                              "lines": [
-                                "format 540 over plane 0 of a 8x5 '420f' surface returned nil"
-                              ]
-                            }
-                          }
+                          "bool": false
                         }
                       }
                     }
@@ -407,7 +392,9 @@
                     "value": {
                       "variant": {
                         "name": "Ok",
-                        "payload": "absent"
+                        "payload": {
+                          "bool": true
+                        }
                       }
                     }
                   }
@@ -428,16 +415,9 @@
                   "observed": {
                     "value": {
                       "variant": {
-                        "name": "Err",
+                        "name": "Ok",
                         "payload": {
-                          "variant": {
-                            "name": "NewTextureWithIOSurfacePlane",
-                            "payload": {
-                              "lines": [
-                                "format 540 over plane 0 of a 7x5 '420f' surface returned nil"
-                              ]
-                            }
-                          }
+                          "bool": false
                         }
                       }
                     }
@@ -459,16 +439,9 @@
                   "observed": {
                     "value": {
                       "variant": {
-                        "name": "Err",
+                        "name": "Ok",
                         "payload": {
-                          "variant": {
-                            "name": "NewTextureWithIOSurfacePlane",
-                            "payload": {
-                              "lines": [
-                                "format 540 over plane 0 of a 7x4 '420f' surface returned nil"
-                              ]
-                            }
-                          }
+                          "bool": false
                         }
                       }
                     }
@@ -490,16 +463,9 @@
                   "observed": {
                     "value": {
                       "variant": {
-                        "name": "Err",
+                        "name": "Ok",
                         "payload": {
-                          "variant": {
-                            "name": "NewTextureWithIOSurfacePlane",
-                            "payload": {
-                              "lines": [
-                                "format 540 over plane 0 of a 8x5 '420f' surface returned nil"
-                              ]
-                            }
-                          }
+                          "bool": false
                         }
                       }
                     }
@@ -543,56 +509,56 @@
       "chip": "apple-m3-max",
       "os_build": "26A434",
       "rounds": 8,
-      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 7.53",
-      "instrument": 287,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 2.24",
+      "instrument": 285,
       "times": {
         "case": "ycbcr-plane-targets-odd-makes",
         "calls": 20,
-        "in_calls": 781456,
-        "on_cpu": 784666,
+        "in_calls": 819168,
+        "on_cpu": 822959,
         "blocked": 0,
-        "elsewhere": 709,
-        "spend": 782248,
-        "spend_least": 775206,
-        "spend_most": 1115208,
+        "elsewhere": 1250,
+        "spend": 820124,
+        "spend_least": 794581,
+        "spend_most": 1052917,
         "per_call": [
           {
             "call": "buffer",
             "least_calls": 10,
             "most_calls": 10,
-            "wall": 6042,
-            "on_cpu": 6208,
+            "wall": 6333,
+            "on_cpu": 6459,
             "blocked": 0,
-            "wall_least": 5959,
-            "wall_most": 6750,
-            "wall_total": 60917,
-            "on_cpu_total": 62418,
+            "wall_least": 6208,
+            "wall_most": 7167,
+            "wall_total": 64708,
+            "on_cpu_total": 66375,
             "blocked_total": 0
           },
           {
             "call": "plane_target",
             "least_calls": 7,
             "most_calls": 7,
-            "wall": 72500,
-            "on_cpu": 72708,
+            "wall": 75375,
+            "on_cpu": 75583,
             "blocked": 0,
-            "wall_least": 70625,
-            "wall_most": 84542,
-            "wall_total": 505207,
-            "on_cpu_total": 506417,
+            "wall_least": 71416,
+            "wall_most": 80708,
+            "wall_total": 528749,
+            "on_cpu_total": 530248,
             "blocked_total": 0
           },
           {
             "call": "plane_texture",
             "least_calls": 3,
             "most_calls": 3,
-            "wall": 72209,
-            "on_cpu": 72375,
+            "wall": 73916,
+            "on_cpu": 74125,
             "blocked": 0,
-            "wall_least": 69208,
-            "wall_most": 93167,
-            "wall_total": 215458,
-            "on_cpu_total": 215957,
+            "wall_least": 72167,
+            "wall_most": 86292,
+            "wall_total": 223916,
+            "on_cpu_total": 224541,
             "blocked_total": 0
           }
         ]
