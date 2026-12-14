@@ -39,9 +39,9 @@
 //! later acquire of it is a use, and its first move from the general layout by any other barrier
 //! is a step before its move home, as for every other image. An exported surface's dma-buf planes
 //! are bound to the runtime's own imports of its export, which the record does not tell from
-//! another API's. A later move of its first level from the
-//! undefined layout is a discard, which the image's next step must be a copy from a buffer into
-//! its whole first level to make good. Any other second move of an image that moved home is a
+//! another API's. A later move of its first level from the undefined layout is a discard, which
+//! the image's next step must be a copy into its whole first level, from a buffer or from another
+//! image, to make good. Any other second move of an image that moved home is a
 //! step that drops its bytes, as is a discard that any other step follows, and any other command
 //! that names it before its move home (a copy into it among them) reads or writes it in a layout
 //! it is not in; each is noted against the device.
@@ -112,6 +112,8 @@ enum Step {
     Acquire,
     /// A copy from a buffer into it, and whether a region of it writes its whole first level.
     CopyIn { whole: bool },
+    /// A copy from an image into it, and whether a region of it writes its whole first level.
+    ImageCopyIn { whole: bool },
     /// Any other command that names it, `what` saying which.
     Use(&'static str),
 }
@@ -524,7 +526,11 @@ fn take(record: &mut Record, device: vk::Device, command_buffer: vk::CommandBuff
         };
         let shown = format!("image {:#x}", ash::vk::Handle::as_raw(image));
         let discarded = record.discarding.remove(&(device, image));
-        if discarded && !matches!(step, Step::CopyIn { whole: true }) {
+        let made_good = matches!(
+            step,
+            Step::CopyIn { whole: true } | Step::ImageCopyIn { whole: true }
+        );
+        if discarded && !made_good {
             let broken = format!("{shown}: a move from the undefined layout not followed by a copy into its whole first level");
             moves.broken.push(broken);
         }
@@ -556,6 +562,15 @@ fn take(record: &mut Record, device: vk::Device, command_buffer: vk::CommandBuff
                 }
                 moves.uses += 1;
                 moves.copies_in += 1;
+                moves.discards += u64::from(discarded && whole);
+            }
+            Step::ImageCopyIn { whole } => {
+                if !*homed {
+                    let broken =
+                        format!("{shown}: an image copy's destination before its move home");
+                    moves.broken.push(broken);
+                }
+                moves.uses += 1;
                 moves.discards += u64::from(discarded && whole);
             }
             Step::Use(what) => {
@@ -1210,11 +1225,25 @@ unsafe extern "system" fn cmd_copy_image(
             ),
         ],
     );
+    let extent = record().extents.get(&(device, destination)).copied();
+    // SAFETY: the caller's `count` regions.
+    let whole = unsafe { slice(regions, count) }.iter().any(|region| {
+        let at = region.dst_offset;
+        region.dst_subresource.mip_level == 0
+            && [at.x, at.y, at.z] == [0; 3]
+            && extent.is_some_and(|extent| {
+                let size = region.extent;
+                [size.width, size.height, size.depth] == [extent.width, extent.height, extent.depth]
+            })
+    });
+    // The destination's step first: a copy between two levels of one image, its destination
+    // level moved from undefined, names the image as its source too, which is no step between
+    // the discard and the copy that makes it good.
     step(
         command_buffer,
         [
+            (destination, Step::ImageCopyIn { whole }),
             (source, Step::Use("an image copy's source")),
-            (destination, Step::Use("an image copy's destination")),
         ],
     );
     // SAFETY: the caller's arguments, passed on.
