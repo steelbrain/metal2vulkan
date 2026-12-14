@@ -394,6 +394,10 @@ pub(crate) struct Core {
     /// in device test builds alone, and so does its read ([`Core::image_format_properties`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) extended_attachment_refused: AtomicBool,
+    /// For the device tests: the image format queries asked of the device
+    /// ([`image_format_properties`](Self::image_format_properties)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) image_format_asks: std::sync::atomic::AtomicU64,
     /// For the device tests: the linear image query of a texture over a buffer refuses the input
     /// attachment usage (`texture::Plan`'s `linear_inputs`), as a device whose linear tiling
     /// query makes the image without it does. It exists in device test builds alone, and so does
@@ -1133,6 +1137,8 @@ impl Device {
             extended_linear_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             extended_attachment_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            image_format_asks: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_inputs_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2163,6 +2169,8 @@ impl Core {
         {
             return None;
         }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        (self.image_format_asks).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut properties = vk::ImageFormatProperties2::default();
         // SAFETY: the physical device is the instance's, which is Vulkan 1.3.
         unsafe {

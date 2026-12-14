@@ -943,6 +943,7 @@ labels! {
     TextureBufferWordsShapes = "texture_buffer_words_shapes",
     TextureBuffers = "texture_buffers",
     TextureBuffersReadAndWritten = "texture_buffers_read_and_written",
+    TextureFactsAgain = "texture_facts_again",
     TextureViews = "texture_views",
     TextureViewsOfCubes = "texture_views_of_cubes",
     TwoPlaneHandleEdge = "two_plane_handle_edge",
