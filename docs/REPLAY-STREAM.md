@@ -393,8 +393,9 @@ and the (name id, value) answer pairs.
   record signals, so a commit record does not promise that the work ran, or could run, before the
   records after it.
 - **Synchronization:** `encodeSignalEvent:value:` and `encodeWaitForEvent:value:` on a command
-  buffer; fences as encoder calls; `setSignaledValue:`; and `waitUntilCompleted` and
-  `waitUntilSignaledValue:timeoutMS:` where the program's CPU waited.
+  buffer; fences as encoder calls; `barrierAfterQueueStages:beforeStages:` on a render, compute or
+  blit encoder (`[after, before]`, each a raw `MTLStages`); `setSignaledValue:`; and
+  `waitUntilCompleted` and `waitUntilSignaledValue:timeoutMS:` where the program's CPU waited.
 - **The host's own commit splits** (no Metal counterpart): `m2v.split` commits its command buffer
   as a part and makes the command buffer of the same queue that goes on from it (its result);
   `m2v.part` makes a command buffer of the same queue for a later range (its result), and
@@ -865,6 +866,8 @@ contract (below) where the surface is made, and each check matches where the sta
   it; the run stops there and the report keeps what ran. Indirect command buffers are among them:
   the backend makes none and executes none, so a recording that makes one stops at that call.
 - The backend plays compute, render, blits, `synchronizeResource:`, fences, events and queues.
+  `barrierAfterQueueStages:beforeStages:` on a render, compute or blit encoder plays as the
+  runtime's `barrier_after_queue_stages`, which takes no stages: its two words go unread.
   Visibility results play as the runtime's: a pass's `visibilityResultBuffer` and
   `visibilityResultType`, and each `setVisibilityResultMode:offset:` (`[mode, offset]`), whose
   counts the runtime writes into the buffer at the pass's end.

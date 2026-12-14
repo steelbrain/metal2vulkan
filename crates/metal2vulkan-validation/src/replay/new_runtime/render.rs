@@ -1103,6 +1103,11 @@ impl NewRuntime {
             "memoryBarrierWithScope:afterStages:beforeStages:" => {
                 self.render(id).encoder.memory_barrier()
             }
+            // Its two stage words go unread: the runtime takes no stages.
+            "barrierAfterQueueStages:beforeStages:" => {
+                self.render(id).encoder.barrier_after_queue_stages();
+                Ok(())
+            }
             "setVisibilityResultMode:offset:" => {
                 let mode = visibility_result_mode(call, uint(call, 0)?)?;
                 let offset = uint(call, 1)?;
