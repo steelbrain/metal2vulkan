@@ -2779,10 +2779,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   into which the translator's pipeline writes Metal's word and a `Clear` writes the word of
   Metal's clear. Copies move its bytes, the two formats' texels being the same size. On such a
   device every single-sample texture of the format whose usage has `RenderTarget` (Metal's
-  unknown usage among them) is made so, sampled or not. The mutable flag's cost on its reads,
-  against an image of its own format without the flag: on an RTX 3090 (4096x4096 RG16Unorm, 200
-  runs, one sequential pass) a mutable-format image read within +0.05% (sampled) and +0.8% (texel
-  loads) of a plain one at the median, inside the runs' spread; not measured on other cards. An
+  unknown usage among them) is made so, sampled or not. The mutable flag's cost on its sampled
+  reads, against an image of its own format without the flag: on an RTX 3090, 4096x4096 RG16Unorm,
+  200 runs, one sequential pass: +0.05% at the median, inside the runs' spread; not measured on
+  other cards. An
   `R8Unorm_sRGB` clear stores the 8-bit codes of the sRGB transfer of each channel in `f64`, where
   Metal's clear encodes through its twelve-bit table: the two may store different
   codes, unmeasured (`PrecisionNote::DeviceColorConversion`, which
@@ -2953,10 +2953,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   is dropped, an 8-bit sRGB texture's among them, and a storage read there answers zeros.
 - The storage alias's costs: each variant's compile at its first dispatch or draw; the
   conversion's, an `RGB9E5Float` write 45% slower than a store of the same words on an RTX 2080 (a
-  kernel that only writes, so the encode is all of its work); and the mutable image's: on an RTX
-  3090 (4096x4096 RG16Unorm, 200 runs, one sequential pass) a mutable-format image read within
-  +0.05% (sampled) and +0.8% (texel loads) of a plain one at the median, inside the runs' spread;
-  not measured on other cards. A `BGRA8Unorm` texture's on a device that aliases it (one whose
+  kernel that only writes, so the encode is all of its work); and the mutable image's cost: on an
+  RTX 3090, 4096x4096 RG16Unorm, 200 runs, one sequential pass: sampled reads +0.05% and texel loads
+  +0.8% at the median, inside the runs' spread; not measured on other cards. A `BGRA8Unorm`
+  texture's on a device that aliases it (one whose
   `B8G8R8A8_UNORM` lacks the storage write without a format) is unmeasured, no such card in
   the lab. A texture written through its alias holds one of the 4,096 runs of level elements while
   it lives, so a dispatch or draw that binds one more when every run is held is
