@@ -284,10 +284,14 @@ pub(crate) struct Core {
     /// without clock calibration, which pairs the clocks at completions (`times::Calibration`).
     pub(crate) calibrated: Option<crate::times::CalibratedTimestamps>,
     /// Device creation enabled the attachment feedback loop (`floor::Capabilities::feedback_loop`):
-    /// a draw reads an attachment of its pass with the image in the feedback layout, through a
-    /// pipeline of a state whose functions can read a texture through a slot, which takes the
-    /// loop's colour flag at the state's make (`crate::render::Draws::reads_textures`).
+    /// a draw reads an attachment of its pass with the image in the feedback layout, and sets the
+    /// loop's enable, which every render pipeline takes as dynamic state, to the colour aspect
+    /// where it reads one through the loop (`crate::render_encoder`).
     pub(crate) feedback_loop: bool,
+    /// `VK_EXT_attachment_feedback_loop_dynamic_state`'s command, where device creation enabled the
+    /// attachment feedback loop ([`feedback_loop`](Self::feedback_loop)): each draw sets the loop's
+    /// enable through it where it changes (`crate::command::Building::loop_needed`).
+    pub(crate) loop_enable: Option<ash::ext::attachment_feedback_loop_dynamic_state::Device>,
     /// Device creation enabled the tile image's colour read (`floor::Capabilities::
     /// tile_image_color_read`): every render content is lowered under
     /// `VariantKey::tile_image_attachments`, and a draw reads a colour attachment its fragment
@@ -777,6 +781,7 @@ impl Device {
             mut robustness2,
             mut portability,
             mut feedback_loop,
+            mut feedback_loop_dynamic,
             mut divisor,
             mut border_swizzle,
             mut linear_attachment,
@@ -834,7 +839,9 @@ impl Device {
             features = features.push_next(&mut portability);
         }
         if capabilities.feedback_loop {
-            features = features.push_next(&mut feedback_loop);
+            features = features
+                .push_next(&mut feedback_loop)
+                .push_next(&mut feedback_loop_dynamic);
         }
         if capabilities.tile_image_color_read {
             features = features.push_next(&mut tile_image);
@@ -1003,6 +1010,9 @@ impl Device {
         let mesh = (capabilities.extensions)
             .contains(&ash::ext::mesh_shader::NAME)
             .then(|| ash::ext::mesh_shader::Device::new(vk_instance, &device));
+        let loop_enable = (capabilities.feedback_loop).then(|| {
+            ash::ext::attachment_feedback_loop_dynamic_state::Device::new(vk_instance, &device)
+        });
         let sample_locations = (capabilities.extensions)
             .contains(&ash::ext::sample_locations::NAME)
             .then(|| {
@@ -1101,6 +1111,7 @@ impl Device {
             ticks,
             calibrated,
             feedback_loop: capabilities.feedback_loop,
+            loop_enable,
             tile_image_color_read: capabilities.tile_image_color_read,
             render_passes,
             fault,

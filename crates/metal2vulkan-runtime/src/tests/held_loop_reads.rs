@@ -16,6 +16,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::command::LoopEvent;
     use crate::pass::TARGET_WALKS;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
@@ -25,8 +26,8 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, FunctionDescriptor, HostBytes, IndexClass, PixelFormat,
-        PrimitiveType, Region, RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState,
-        Resource, ResourceUsage, SamplerDescriptor, StageSource,
+        PrimitiveType, Region, RenderCommandEncoder, RenderPipelineDescriptor, Resource,
+        ResourceUsage, SamplerDescriptor, StageSource,
     };
     use ash::vk;
     use metal2vulkan_devtools::engine_dir;
@@ -44,10 +45,10 @@ mod on_device {
     /// one in the first pass through the loop, none in the second. A control pass first draws the
     /// same way through an entry naming a green texture, which is no attachment: it counts none,
     /// and the target's first pixel is green, so the entry's triangle covers it and the fragment
-    /// function runs and reads its texture. On a device with the loop, the slot's state takes the
-    /// loop's colour flag and the argument-buffer state, which reads nothing through a slot, does
-    /// not. The layer's messages, where it has any, fail the test as any other does; it does not
-    /// check a run-time-indexed element's layout.
+    /// function runs and reads its texture. On a device with the loop, the slot's read sets the
+    /// loop's enable to the colour aspect, and the argument-buffer draw, which reads nothing
+    /// through a slot, sets none. The layer's messages, where it has any, fail the test as any
+    /// other does; it does not check a run-time-indexed element's layout.
     #[test]
     fn every_device_reads_its_attachment_through_an_argument_buffer_in_its_own_pass() {
         let (Some(examples), Some(engine)) =
@@ -77,19 +78,11 @@ mod on_device {
             });
             let own = state(name, &device, &own);
             let held = state(name, &device, &held);
-            // The loop's colour flag, on a device with the loop: the state that reads the
-            // attachment through a slot takes it, and the one that reads only beyond its slots,
-            // whose read names the texture's own element in its home layout, does not
-            // (`Draws::reads_textures`).
-            let flag = vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT;
-            let flagged = |state: &RenderPipelineState| state.inner.compiled.flags.contains(flag);
             let draws = &held.inner.compiled.draws;
             assert!(
                 draws.reads_unbound && draws.textures.is_empty() && draws.fetched.is_empty(),
                 "{name}: the argument-buffer state reads beyond its slots alone"
             );
-            assert_eq!(flagged(&own), looped, "{name}: the slot's state's flag");
-            assert!(!flagged(&held), "{name}: the argument-buffer state's flag");
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, TEXTURE);
             let green = readable(&device, PixelFormat::RGBA8Unorm, 1, TEXTURE + 1);
             let texel = [0u8, 255, 0, 255];
@@ -163,6 +156,31 @@ mod on_device {
                 draw(encoder.set_render_pipeline_state(&held));
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
+                // The loop's enable, on a device with the loop: the colour aspect for the slot's
+                // read, none for the argument-buffer draw, whose read names the texture's own
+                // element in its home layout.
+                let events: Vec<LoopEvent> = (command_buffer.loop_log_for_test().into_iter())
+                    .filter(|event| matches!(event, LoopEvent::Set(_) | LoopEvent::Draw { .. }))
+                    .collect();
+                let drew = |decided| LoopEvent::Draw {
+                    decided,
+                    named: decided,
+                };
+                let set = |aspects| looped.then_some(LoopEvent::Set(aspects));
+                let (none, colour) = (vk::ImageAspectFlags::NONE, vk::ImageAspectFlags::COLOR);
+                let want: Vec<LoopEvent> = match through_slot {
+                    true => vec![
+                        set(colour),
+                        Some(drew(looped)),
+                        set(none),
+                        Some(drew(false)),
+                    ],
+                    false => vec![set(none), Some(drew(false))],
+                }
+                .into_iter()
+                .flatten()
+                .collect();
+                assert_eq!(events, want, "{name} {case}: the loop's enables and draws");
                 run(name, &command_buffer);
                 let after = counters.metrics();
                 let loop_reads = after.attachment_loop_reads - before.attachment_loop_reads;

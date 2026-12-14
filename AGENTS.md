@@ -67,8 +67,13 @@ order, and a lower one never overrides a higher one.
    elsewhere; and a Shared heap's image texture in its heap on an integrated or CPU device, and
    elsewhere an optimal image of its own in device memory, its heap range left unused, whose
    device memory beside the heap's block is recorded as a known gap), the attachment feedback
-   loop (a device without it renders every pass through a render pass object of one subpass, of
-   one of two forms: where each colour attachment the pass attaches below 4 takes the input
+   loop (decided by the layout feature and the dynamic-state feature,
+   `attachmentFeedbackLoopLayout` and `attachmentFeedbackLoopDynamicState`, both enabled at device
+   creation; a device with them takes the loop's enable as every render pipeline's dynamic state,
+   which each draw sets to the colour aspect where it reads an attachment through the loop and to
+   none elsewhere, with no create flag of the loop's; a device without them, one with the layout
+   alone included, renders every pass through a render pass object of one subpass, of one of two
+   forms: where each colour attachment the pass attaches below 4 takes the input
    attachment usage, the subpass takes each as the input attachment of its own index too, in the
    general layout, with a by-region dependency of the subpass on itself, and a draw reads such a
    colour at its own pixel in place; else the subpass takes no input attachment; each render
