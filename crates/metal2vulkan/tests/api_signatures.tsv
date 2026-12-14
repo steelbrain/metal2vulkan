@@ -1718,6 +1718,7 @@ field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_spilled	pub over_cop
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_surface	pub over_copies_unkept_kind_surface: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_view_storage	pub over_copies_unkept_kind_view_storage: u64
 field	metal2vulkan-runtime::Metrics.over_copies_view_storage	pub over_copies_view_storage: u64
+field	metal2vulkan-runtime::Metrics.over_copy_batches	pub over_copy_batches: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes	pub over_copy_bytes: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_alignment	pub over_copy_bytes_alignment: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_before_clears	pub over_copy_bytes_before_clears: u64
@@ -1851,6 +1852,10 @@ field	metal2vulkan-runtime::Metrics.texture_clears	pub texture_clears: u64
 field	metal2vulkan-runtime::Metrics.texture_elements	pub texture_elements: Timed
 field	metal2vulkan-runtime::Metrics.texture_place_lock_waits	pub texture_place_lock_waits: Timed
 field	metal2vulkan-runtime::Metrics.texture_plans	pub texture_plans: Timed
+field	metal2vulkan-runtime::Metrics.textures_copied_over_gone_copied_2_to_10	pub textures_copied_over_gone_copied_2_to_10: u64
+field	metal2vulkan-runtime::Metrics.textures_copied_over_gone_copied_at_most_once	pub textures_copied_over_gone_copied_at_most_once: u64
+field	metal2vulkan-runtime::Metrics.textures_copied_over_gone_copied_over_10	pub textures_copied_over_gone_copied_over_10: u64
+field	metal2vulkan-runtime::Metrics.textures_copied_over_made	pub textures_copied_over_made: u64
 field	metal2vulkan-runtime::Metrics.textures_in_place_over_imports	pub textures_in_place_over_imports: u64
 field	metal2vulkan-runtime::Metrics.translation_at_encode_max_nanos	pub translation_at_encode_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.translation_at_encode_nanos	pub translation_at_encode_nanos: u64

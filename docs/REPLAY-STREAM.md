@@ -697,14 +697,18 @@ contract (below) where the surface is made, and each check matches where the sta
   frame's `textures_in_place_over_imports` counting those made, a host-memory import's (on an
   integrated or CPU device alone) with one save and write-back pair inside its making in
   `over_copies_host_memory_restore`; else it is the runtime's counted copy. Each frame's `over_copies` and
-  `over_copy_bytes` count every copy of a texture over a buffer, and its `over_copies_imported` and
+  `over_copy_bytes` count every copy of a texture over a buffer, `over_copy_batches` the runs of them one
+  command buffer records between one pair of barriers, and its `over_copies_imported` and
   `over_copy_bytes_imported` those over an imported one alone; the rest are over the runtime's own
   blocks, where the device's linear image does not take the texture. `over_copies_host_memory`,
   `over_copies_pitch` and the eleven like them, each beside its `over_copy_bytes_` sum, split them by
   the runtime's cause (`Metrics::over_copies_host_memory` and the rest), and its
   `over_copy_bytes_private` and `over_copy_bytes_shared` split their bytes by the memory class
-  the buffer's bytes are in, the rest being over a Managed buffer's device copy. Each frame's
-  `rendering_interrupts` counts the renderings a render encoder ended and began again inside
+  the buffer's bytes are in, the rest being over a Managed buffer's device copy. Its
+  `textures_copied_over_made` counts the images of their own made for such textures, and its
+  `textures_copied_over_gone_copied_at_most_once`, `textures_copied_over_gone_copied_2_to_10` and
+  `textures_copied_over_gone_copied_over_10` those gone, by the copies each took in its life. Each
+  frame's `rendering_interrupts` counts the renderings a render encoder ended and began again inside
   itself (`Metrics::rendering_interrupts`), its `renderings_before_first_draw` those ended
   before the encoder's first draw, and its `renderings_not_begun` the render encoders that began
   none (no draw, no clear, no resolve and no visibility result query). Its `repeated_state_sets`

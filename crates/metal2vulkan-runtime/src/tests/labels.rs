@@ -756,6 +756,7 @@ labels! {
     OverAliases = "over_aliases",
     OverAliveInstructions = "over_alive_instructions",
     OverCauses = "over_causes",
+    OverCopiedLife = "over_copied_life",
     OverCopyLayouts = "over_copy_layouts",
     OverDeclared = "over_declared",
     OverDrawBack = "over_draw_back",

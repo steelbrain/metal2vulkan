@@ -7,6 +7,8 @@
 //!   after a fill of the buffer takes the filled bytes, in the fill's command buffer or the next
 //!   one's; a blit's write to the texture is in the buffer for the host once the command buffer
 //!   completes.
+//! - Such textures' images are counted as each is made and, as each goes, by the copies it took:
+//!   three over one Shared buffer, copied 0, 5 and 11 times, fall one in each of the three counts.
 //! - Over a Managed buffer's device copy, where the device keeps one (and, on a device that keeps
 //!   none, through the two-copy view, `command::on_device::each_device_in_both_forms`), only at
 //!   Metal's Managed events: 100 command buffers using the texture copy it in once; a didModifyRange over part of
@@ -228,6 +230,11 @@ pub(crate) mod on_device {
                     1,
                     "{name}: round {round}"
                 );
+                assert_eq!(
+                    after.over_copy_batches - before.over_copy_batches,
+                    1,
+                    "{name}: round {round}: one batch, between one pair of barriers"
+                );
                 // The copy's bytes, the texture's texels, count in both byte metrics.
                 let bytes = TEXELS as u64;
                 assert_eq!(
@@ -305,6 +312,71 @@ pub(crate) mod on_device {
                 "{name}: the texture's write in the buffer"
             );
             drop((texture, scratch, source, buffer, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// The images of textures over a buffer in an image of their own are counted as each is made,
+    /// and as each goes, by the copies it took in its life (`Metrics::textures_copied_over_made`
+    /// and the three `textures_copied_over_gone_copied_` fields): three such textures over one
+    /// Shared buffer, copied in by 0, 5 and 11 command buffers that each blit it alone in their
+    /// submission, the host writing the buffer before each, count three made, and once all three
+    /// are dropped, one gone in each of the three counts (none or one copy, 2 to 10, over 10).
+    #[test]
+    fn every_device_counts_a_texture_over_a_buffer_by_its_copies_when_it_goes() {
+        each_device(Label::OverCopiedLife, |name, _, device| {
+            let pitch = pitch(&device);
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer = (device.new_buffer(cpu.id, 0, LEN, Some(0)))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let counts = || {
+                let m = device.counters().metrics();
+                [
+                    m.textures_copied_over_made,
+                    m.textures_copied_over_gone_copied_at_most_once,
+                    m.textures_copied_over_gone_copied_2_to_10,
+                    m.textures_copied_over_gone_copied_over_10,
+                ]
+            };
+            let before = counts();
+            // A colour render target takes an index: each texture its own.
+            (device.grant_indices(IndexClass::Texture, 4096, 3)).expect("a grant");
+            let textures: Vec<Texture> = (4096..4099)
+                .map(|index| {
+                    let texture = (buffer.new_texture(&descriptor(), Some(index), 0, pitch))
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                    assert!(
+                        texture.copied_over().is_some(),
+                        "{name}: an image of its own"
+                    );
+                    texture
+                })
+                .collect();
+            let made = counts();
+            assert_eq!(made[0] - before[0], 3, "{name}: three made");
+            let scratch = plain(name, &device, &texels(0));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut now: Vec<u8> = (0..LEN).map(|i| (i % 251) as u8).collect();
+            for (texture, runs) in textures.iter().zip([0, 5, 11]) {
+                for run_ in 0..runs {
+                    now.iter_mut().for_each(|byte| *byte = byte.wrapping_add(1));
+                    write(&buffer, &now);
+                    let before = copies(&device);
+                    run(name, &queue, |cb| blit(cb, texture, &scratch));
+                    assert_eq!(copies(&device) - before, 1, "{name}: run {run_}: one copy");
+                }
+            }
+            assert_eq!(counts(), made, "{name}: none gone while they live");
+            drop(textures);
+            let gone = |counts: [u64; 4]| [1, 2, 3].map(|at| counts[at] - before[at]);
+            wait_until("the three images gone", || gone(counts()) == [1, 1, 1]);
+            println!(
+                "over copied life: {name}: made {}, gone by copies {:?}",
+                counts()[0] - before[0],
+                gone(counts())
+            );
+            drop((scratch, buffer, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }

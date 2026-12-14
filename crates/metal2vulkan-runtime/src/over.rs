@@ -500,6 +500,7 @@ pub(crate) unsafe fn record_side(
     if copies.is_empty() {
         return 0;
     }
+    counters.count(Metric::OverCopyBatches);
     let access = match into {
         true => A::TRANSFER_WRITE,
         false => A::TRANSFER_READ,
@@ -582,7 +583,13 @@ pub(crate) unsafe fn record_side(
                     copy_out::regions(&copy.unit, copy.region).as_slice(),
                 ),
             }
-            counters.over_copied(copy.bytes, copy.imported, copy.class, copy.kind);
+            counters.over_copied(
+                Some(copy.image),
+                copy.bytes,
+                copy.imported,
+                copy.class,
+                copy.kind,
+            );
         }
         device.cmd_pipeline_barrier2(
             command,

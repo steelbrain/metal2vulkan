@@ -3519,6 +3519,23 @@ impl Backend for NewRuntime {
                 metrics.sample_interpolating_states,
             ),
             ("over_copies", metrics.over_copies),
+            ("over_copy_batches", metrics.over_copy_batches),
+            (
+                "textures_copied_over_made",
+                metrics.textures_copied_over_made,
+            ),
+            (
+                "textures_copied_over_gone_copied_at_most_once",
+                metrics.textures_copied_over_gone_copied_at_most_once,
+            ),
+            (
+                "textures_copied_over_gone_copied_2_to_10",
+                metrics.textures_copied_over_gone_copied_2_to_10,
+            ),
+            (
+                "textures_copied_over_gone_copied_over_10",
+                metrics.textures_copied_over_gone_copied_over_10,
+            ),
             ("over_copy_bytes", metrics.over_copy_bytes),
             ("over_copies_imported", metrics.over_copies_imported),
             ("over_copy_bytes_imported", metrics.over_copy_bytes_imported),

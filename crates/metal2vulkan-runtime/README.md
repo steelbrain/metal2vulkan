@@ -244,7 +244,10 @@ not yet in a group (`held_for_room`); the command buffers of the runtime's own i
 the Managed buffers' copy-ins (`runtime_command_buffers`), and the GPU's time they ran, on
 timestamps of their own (`runtime_command_buffer_gpu_nanos`);
 the copies of textures over a buffer that no linear image holds are split by cause
-(`over_copies_pitch` and the rest, in Textures below); the exported blocks a public call handed
+(`over_copies_pitch` and the rest, in Textures below), and their runs between one pair of barriers
+(`over_copy_batches`); such textures' images made (`textures_copied_over_made`), and those gone by
+the copies each took (`textures_copied_over_gone_copied_at_most_once`, `_2_to_10`, `_over_10`);
+the exported blocks a public call handed
 out a device address of, each counted at the first (`exported_blocks_addressed`, the exported
 block's rule in Textures below), 0 where none went out; the pipeline cache's replacements past its
 bound and its blob writes skipped past it (`pipeline_caches_replaced`,

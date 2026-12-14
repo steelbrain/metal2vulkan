@@ -682,7 +682,9 @@ impl Upload {
             // SAFETY: as above; the import's buffer spans its memory, which holds the range, and
             // the block holds `size` bytes, both held by the upload.
             unsafe { device.cmd_copy_buffer(command, from.0, to.0, &region) };
-            (core.counters).over_copied(restore.size, true, Some(restore.class), restore.kind);
+            // An image in place over the import: none of its own.
+            let (class, kind) = (Some(restore.class), restore.kind);
+            (core.counters).over_copied(None, restore.size, true, class, kind);
         };
         let copy_writes = (Stage::COPY, Access::TRANSFER_WRITE);
         barrier(

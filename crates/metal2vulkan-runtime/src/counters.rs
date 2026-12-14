@@ -6,9 +6,10 @@
 use crate::pipeline::DispatchVariant;
 use crate::shadow::Copied;
 use crate::{MemoryClass, PixelFormat, TextureUsage};
-use std::collections::VecDeque;
+use ash::vk;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The most threads a device runs at once: its reaper, block-maker, submit and completion
 /// threads, and its cache directory's removal thread while one runs.
@@ -440,10 +441,20 @@ pub(crate) enum Metric {
     HomeMoves,
     /// [`Metrics::content_lookups_at_encode`].
     ContentLookupsAtEncode,
+    /// [`Metrics::over_copy_batches`].
+    OverCopyBatches,
+    /// [`Metrics::textures_copied_over_made`].
+    TexturesCopiedOverMade,
+    /// [`Metrics::textures_copied_over_gone_copied_at_most_once`].
+    TexturesCopiedOverGoneAtMostOnce,
+    /// [`Metrics::textures_copied_over_gone_copied_2_to_10`].
+    TexturesCopiedOverGone2To10,
+    /// [`Metrics::textures_copied_over_gone_copied_over_10`].
+    TexturesCopiedOverGoneOver10,
 }
 
 /// The number of [`Metric`]s.
-const METRICS: usize = Metric::ContentLookupsAtEncode as usize + 1;
+const METRICS: usize = Metric::TexturesCopiedOverGoneOver10 as usize + 1;
 
 /// Every [`Metric`], in its order: each at its own index.
 const METRIC_ORDER: [Metric; METRICS] = [
@@ -557,6 +568,11 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::YCbCrStoreDraws,
     Metric::HomeMoves,
     Metric::ContentLookupsAtEncode,
+    Metric::OverCopyBatches,
+    Metric::TexturesCopiedOverMade,
+    Metric::TexturesCopiedOverGoneAtMostOnce,
+    Metric::TexturesCopiedOverGone2To10,
+    Metric::TexturesCopiedOverGoneOver10,
 ];
 
 // Each metric of the order is at its own index.
@@ -1077,6 +1093,10 @@ struct Atomics {
     over_by_cause: [[AtomicU64; 2]; OVER_CAUSES],
     /// The first [`OVER_COPY_KINDS`] kinds copied, in that order ([`Counters::over_copy_kinds`]).
     over_kinds: Mutex<Vec<OverCopyKind>>,
+    /// Each live image of a texture over a buffer in an image of its own, with its copies so far
+    /// ([`Counters::copied_over_made`], [`Counters::copied_over_gone`]): one entry for each such
+    /// image the device holds.
+    copied_over_images: Mutex<HashMap<vk::Image, u64>>,
     /// Each [`OverCause`]'s copies of a kind not kept, at its index; their sum is
     /// [`Metrics::over_copies_unkept_kind`].
     over_unkept_by_cause: [AtomicU64; OVER_CAUSES],
@@ -1175,6 +1195,11 @@ struct Atomics {
     ycbcr_store_draws: AtomicU64,
     home_moves: AtomicU64,
     content_lookups_at_encode: AtomicU64,
+    over_copy_batches: AtomicU64,
+    textures_copied_over_made: AtomicU64,
+    textures_copied_over_gone_at_most_once: AtomicU64,
+    textures_copied_over_gone_2_to_10: AtomicU64,
+    textures_copied_over_gone_over_10: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
     parts: [[AtomicU64; 7]; PARTS],
@@ -1307,6 +1332,11 @@ struct Atomics {
     /// Dispatches and draws that ran a words twin, for the tests.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     twin_runs: AtomicU64,
+}
+
+/// [`Atomics::copied_over_images`], locked.
+fn lock_images(a: &Atomics) -> MutexGuard<'_, HashMap<vk::Image, u64>> {
+    (a.copied_over_images.lock()).unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Counters {
@@ -1453,6 +1483,11 @@ impl Counters {
             Metric::YCbCrStoreDraws => &a.ycbcr_store_draws,
             Metric::HomeMoves => &a.home_moves,
             Metric::ContentLookupsAtEncode => &a.content_lookups_at_encode,
+            Metric::OverCopyBatches => &a.over_copy_batches,
+            Metric::TexturesCopiedOverMade => &a.textures_copied_over_made,
+            Metric::TexturesCopiedOverGoneAtMostOnce => &a.textures_copied_over_gone_at_most_once,
+            Metric::TexturesCopiedOverGone2To10 => &a.textures_copied_over_gone_2_to_10,
+            Metric::TexturesCopiedOverGoneOver10 => &a.textures_copied_over_gone_over_10,
         }
     }
 
@@ -1987,15 +2022,22 @@ impl Counters {
     /// [`Metrics::over_copy_bytes_private`] or [`Metrics::over_copy_bytes_shared`]; in the pair of
     /// the texture's cause; and its `kind` kept where it is new and fewer than
     /// [`OVER_COPY_KINDS`] are kept, else, new, in [`Metrics::over_copies_unkept_kind`] under its
-    /// cause.
+    /// cause. A copy of a texture's image of its own counts for that `image` too
+    /// ([`copied_over_gone`](Self::copied_over_gone)).
     pub(crate) fn over_copied(
         &self,
+        image: Option<vk::Image>,
         bytes: u64,
         imported: bool,
         class: Option<MemoryClass>,
         kind: OverCopyKind,
     ) {
         let a = &self.atomics;
+        if let Some(image) = image {
+            if let Some(copies) = lock_images(a).get_mut(&image) {
+                *copies += 1;
+            }
+        }
         a.over_copies.fetch_add(1, Relaxed);
         a.over_copy_bytes.fetch_add(bytes, Relaxed);
         a.bytes_copied.fetch_add(bytes, Relaxed);
@@ -2022,6 +2064,28 @@ impl Counters {
         } else {
             a.over_unkept_by_cause[kind.cause as usize].fetch_add(1, Relaxed);
         }
+    }
+
+    /// `image`, of a texture over a buffer in an image of its own, made
+    /// ([`Metrics::textures_copied_over_made`]): its copies count from here until
+    /// [`copied_over_gone`](Self::copied_over_gone).
+    pub(crate) fn copied_over_made(&self, image: vk::Image) {
+        let a = &self.atomics;
+        a.textures_copied_over_made.fetch_add(1, Relaxed);
+        lock_images(a).insert(image, 0);
+    }
+
+    /// `image`, of [`copied_over_made`](Self::copied_over_made), gone: counted by its copies
+    /// ([`Metrics::textures_copied_over_gone_copied_at_most_once`] and the two beside it).
+    pub(crate) fn copied_over_gone(&self, image: vk::Image) {
+        let a = &self.atomics;
+        let copies = lock_images(a).remove(&image).unwrap_or(0);
+        let bucket = match copies {
+            0 | 1 => &a.textures_copied_over_gone_at_most_once,
+            2..=10 => &a.textures_copied_over_gone_2_to_10,
+            _ => &a.textures_copied_over_gone_over_10,
+        };
+        bucket.fetch_add(1, Relaxed);
     }
 
     /// No Metal counterpart, as Metal makes no such copy: the kinds of texture over a buffer the
@@ -2815,6 +2879,17 @@ impl Counters {
             ycbcr_store_draws: a.ycbcr_store_draws.load(Relaxed),
             home_moves: a.home_moves.load(Relaxed),
             content_lookups_at_encode: a.content_lookups_at_encode.load(Relaxed),
+            over_copy_batches: a.over_copy_batches.load(Relaxed),
+            textures_copied_over_made: a.textures_copied_over_made.load(Relaxed),
+            textures_copied_over_gone_copied_at_most_once: (a
+                .textures_copied_over_gone_at_most_once)
+                .load(Relaxed),
+            textures_copied_over_gone_copied_2_to_10: a
+                .textures_copied_over_gone_2_to_10
+                .load(Relaxed),
+            textures_copied_over_gone_copied_over_10: a
+                .textures_copied_over_gone_over_10
+                .load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
@@ -3883,6 +3958,32 @@ pub struct Metrics {
     /// wrote the buffer, and the image back into the buffer after a command wrote the texture.
     /// The textures held so are [`Gauges::textures_copied_over`].
     pub over_copies: u64,
+    /// The batches of [`over_copies`](Self::over_copies): each run of them, in or back, that one
+    /// command buffer records together between one pair of barriers, which move each image out of
+    /// its home layout and back. A command that reaches a texture over a buffer, a submission's
+    /// upload (the copies back owed and the copies in), a copy-in's copies into the textures over
+    /// its ranges, and a copy back after a command wrote a texture each record one, whatever its
+    /// count of copies. No Metal counterpart: Metal reads such a texture in place.
+    pub over_copy_batches: u64,
+    /// The images of textures over a buffer made in an image of their own, which
+    /// [`over_copies`](Self::over_copies) copy, counted as each is made: a texture whose view
+    /// shares its parent's image counts once. No Metal counterpart: Metal reads such a texture in
+    /// place.
+    pub textures_copied_over_made: u64,
+    /// Of [`textures_copied_over_made`](Self::textures_copied_over_made), the images gone,
+    /// counted as each goes by the copies made of it in its life, in and back, each one of
+    /// [`over_copies`](Self::over_copies): those of none or one copy.
+    pub textures_copied_over_gone_copied_at_most_once: u64,
+    /// As [`textures_copied_over_gone_copied_at_most_once`], those of 2 to 10 copies.
+    ///
+    /// [`textures_copied_over_gone_copied_at_most_once`]:
+    ///     Self::textures_copied_over_gone_copied_at_most_once
+    pub textures_copied_over_gone_copied_2_to_10: u64,
+    /// As [`textures_copied_over_gone_copied_at_most_once`], those of more than 10 copies.
+    ///
+    /// [`textures_copied_over_gone_copied_at_most_once`]:
+    ///     Self::textures_copied_over_gone_copied_at_most_once
+    pub textures_copied_over_gone_copied_over_10: u64,
     /// The bytes of those copies, which count in [`bytes_copied`](Self::bytes_copied) too.
     pub over_copy_bytes: u64,
     /// Of [`over_copies`](Self::over_copies), those of a texture whose buffer's bytes are in an
