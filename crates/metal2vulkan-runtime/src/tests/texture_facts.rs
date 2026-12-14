@@ -1,6 +1,7 @@
 //! What a texture's plan asks the device, under a device cfg, on every device of the cfg's kind: a
 //! descriptor made again asks the device's image format query nothing, its plan taking the answers
-//! its first make asked.
+//! its first make asked; a pixel format's minimum linear texture alignment is planned once for
+//! each usage it tries, not once for each width.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -38,6 +39,33 @@ mod on_device {
                 again.0, again.1
             );
             assert_eq!(again, (0, 100), "{name}");
+        });
+    }
+
+    /// One cold ask of every pixel format's minimum linear texture alignment
+    /// (`Device::minimum_linear_texture_alignment`) makes at most three plans a format: one for
+    /// each usage it tries, whatever the widths it lays.
+    #[test]
+    fn every_device_plans_a_formats_linear_alignment_once_a_usage() {
+        each_device(Label::TextureFactsLinearAlignment, |name, _, device| {
+            let counters = device.counters();
+            let plans = || counters.metrics().texture_plans.count;
+            let start = plans();
+            let mut most = (0, PixelFormat::Invalid);
+            for &pf in PixelFormat::ALL {
+                let before = plans();
+                // A format no texture is made of is refused; its plans count all the same.
+                let _ = device.minimum_linear_texture_alignment(pf);
+                most = most.max((plans() - before, pf));
+            }
+            println!(
+                "{name}: one cold ask of each of {} pixel formats made {} plans, at most {} ({:?})",
+                PixelFormat::ALL.len(),
+                plans() - start,
+                most.0,
+                most.1
+            );
+            assert!(most.0 <= 3, "{name}: {} plans for {:?}", most.0, most.1);
         });
     }
 }
