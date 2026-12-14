@@ -2456,6 +2456,17 @@ category, and says what makes an operation carry the note and what may differ. E
   the device's there is a blended texel's `half`. A device whose blending rounds its result into
   the `half` otherwise than to nearest even, whose conversion to the code is not to nearest, or
   that stores 127 at 0.5 (the RTX 3090, NVIDIA 620.70.06), may store a code one apart from Metal's.
+  Also a render pass's store of a `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` attachment
+  by an action other than `DontCare` (the runtime's `RenderPassDescriptor::precision_notes`): the
+  store's kernel works each texel's codes by Metal's rule in integers (`OwnKernel::YCbCrStore`)
+  and writes each to its plane's normalized storage view as a `float`, an 8-bit code over 255 or
+  a 10-bit code's 16-bit word over 65535. The code the plane stores is the device's rounding of
+  that value to the plane's code, which Vulkan lets be either code nearest the value times the
+  format's largest code (`convertFloatToUint`), and that product is seldom an integer in `f32`.
+  The device test `every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes` found
+  Metal's codes, with every 8-bit code of `YCBCR8_444_2P` and every 10-bit word of
+  `YCBCR10_420_2P` round-tripped, on lavapipe (LLVM 23.1.7), the RX 7900 XTX (RADV, Mesa 26.3.2)
+  and the RTX 5080 Laptop GPU (NVIDIA 615.71.09).
 - `metal2vulkan-degrade-device-interpolation` (precision). `PrecisionNote::DeviceInterpolation`: A
   fragment function reads a varying the device interpolates (`center_perspective`, `centroid`,
   `sample` or `no_perspective`, not `flat`), on every device. Vulkan states no precision for

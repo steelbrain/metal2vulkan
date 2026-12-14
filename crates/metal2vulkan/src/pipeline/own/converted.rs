@@ -5,8 +5,10 @@
 //! The kernel reads the image of floats through set 1's sampled-image array (binding 0) at the
 //! block's element, and writes the planes through set 1's storage-image array (binding 1), the
 //! luma plane's view at the block's plane element and the chroma plane's at the one after it,
-//! each texel a code over `2^8 - 1`, or a 10-bit code's word over `2^16 - 1`, which the device's
-//! conversion into the plane's unsigned normalized texel takes to the code itself.
+//! each texel a code over `2^8 - 1`, or a 10-bit code's word over `2^16 - 1`, as a `float`, which
+//! the device converts into the plane's unsigned normalized texel: Vulkan lets it store either
+//! code nearest the value times the format's largest code, so the code stored is the device's
+//! rounding (`PrecisionNote::DeviceColorConversion`, which the pass carries).
 
 use super::samples::{block_address, f32_value, types, word};
 use crate::bind::ycbcr_store::{mean_bits, store_rows, StoreRow};

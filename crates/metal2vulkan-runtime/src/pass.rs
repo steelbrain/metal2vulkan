@@ -481,8 +481,8 @@ pub struct RenderPassDescriptor {
 }
 
 impl RenderPassDescriptor {
-    /// No Metal counterpart: the static notes of the pass's clears, its stores into an
-    /// `RGB8_444_2P` or `RGB8_420_2P` texture's planes and its color resolves, each once,
+    /// No Metal counterpart: the static notes of the pass's clears, its stores into a texture's
+    /// planes (two-plane RGB or converted) and its color resolves, each once,
     /// in [`PrecisionNote`]'s order, decided by the descriptor alone, never by a clear's colour,
     /// and returned by value, with nothing allocated ([`PassNotes`]).
     /// [`PrecisionNote::DeviceColorConversion`] where a color attachment whose texture (or view)
@@ -503,10 +503,14 @@ impl RenderPassDescriptor {
     /// `[0, 1]`, to its 8-bit code, which Vulkan lets be either code nearest the value, where
     /// Metal rounds to nearest (`metal::format::ycbcr_renders`), 0.5, its one tie, to 128; an
     /// `RGB8_420_2P` chroma code the store's draw works out as Metal does, from the codes of its
-    /// 2 x 2 group's clamped channels, their sum rounded half up. Not a store into a converted
-    /// format's planes (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`), whose kernel works
-    /// Metal's codes exactly (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`); a blend into its
-    /// image of floats carries the note at its pipeline.
+    /// 2 x 2 group's clamped channels, their sum rounded half up. Also where it is a converted
+    /// texture (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`) and its store action is not
+    /// `DontCare`: the store's kernel works Metal's codes in integers
+    /// (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`) and writes each to its plane's normalized
+    /// storage view as the `float` of the code over `2^8 - 1` (a 10-bit code's word over
+    /// `2^16 - 1`), which the device rounds to the plane's code, either code nearest the value
+    /// times the format's largest code; a blend into its image of floats carries the note at its
+    /// pipeline.
     /// [`PrecisionNote::DeviceRoundedResolve`] where a color attachment's store action resolves
     /// (or is `Unknown` with a resolve texture), as Vulkan's `AVERAGE` leaves the average's
     /// rounding, and an sRGB format's conversion, to the device. Empty where neither holds: an
@@ -524,10 +528,8 @@ impl RenderPassDescriptor {
             if c.load_action == LoadAction::Clear && texture.normalized_color() {
                 notes = notes.with(0);
             }
-            let stores_planes = matches!(
-                texture.descriptor().pixel_format,
-                PixelFormat::RGB84442P | PixelFormat::RGB84202P
-            ) && c.store_action != StoreAction::DontCare;
+            let stores_planes = crate::texture::renders_planes(texture.descriptor().pixel_format)
+                && c.store_action != StoreAction::DontCare;
             if stores_planes {
                 notes = notes.with(0);
             }

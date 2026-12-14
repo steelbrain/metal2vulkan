@@ -2146,8 +2146,11 @@ pub fn writes_dropped(pf: PixelFormat) -> bool {
 /// ([`PrecisionNote::DeviceColorConversion`](crate::pipeline::PrecisionNote::DeviceColorConversion),
 /// [`YCbCrDraw`](crate::pipeline::YCbCrDraw)). `YCBCR8_420_2P`, `YCBCR8_444_2P` and
 /// `YCBCR10_420_2P` under each range and matrix: each texel's codes by Metal's own rule, worked
-/// exactly ([`OwnKernel::YCbCrStore`](crate::pipeline::OwnKernel::YCbCrStore); an Apple M3 Max
-/// under macOS 27.0.1: the conformance family `ycbcr-converted-targets`), over the box a loaded
+/// in integers ([`OwnKernel::YCbCrStore`](crate::pipeline::OwnKernel::YCbCrStore); an Apple M3
+/// Max under macOS 27.0.1: the conformance family `ycbcr-converted-targets`), each written as its
+/// plane's normalized value, which the device rounds to the code
+/// ([`PrecisionNote::DeviceColorConversion`](crate::pipeline::PrecisionNote::DeviceColorConversion)),
+/// over the box a loaded
 /// pass's draws cover where Metal stores the 32 x 32 tiles they touch (`docs/API.md`'s accepted
 /// differences). A pipeline takes any write mask and any blend into such an attachment but an
 /// `_sRGB` twin's: Metal's blend into one and its load of one are not measured (whether its

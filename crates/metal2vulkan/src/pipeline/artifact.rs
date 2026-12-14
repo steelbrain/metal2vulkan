@@ -900,6 +900,14 @@ pub enum PrecisionNote {
     /// or that stores 127 at 0.5 (an RTX 3090, NVIDIA 620.70.06), may store a code one apart from
     /// Metal's.
     ///
+    /// Also (the runtime records it): a render pass stores a `YCBCR8_420_2P`, `YCBCR8_444_2P` or
+    /// `YCBCR10_420_2P` attachment, by a store action other than `DontCare`, into its two planes.
+    /// The store's kernel works each texel's codes by Metal's rule in integers
+    /// ([`OwnKernel::YCbCrStore`](crate::pipeline::OwnKernel::YCbCrStore)) and writes each to its
+    /// plane's normalized storage view as a `float`, the code over its format's largest code. The
+    /// code the plane stores is the device's rounding of that value to the plane's code, which
+    /// Vulkan lets be either code nearest the value times the largest code.
+    ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.
     DeviceColorConversion,

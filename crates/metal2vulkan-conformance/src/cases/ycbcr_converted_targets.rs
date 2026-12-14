@@ -1078,6 +1078,14 @@ impl Case for YCbCrConvertedTarget {
         allowances
     }
 
+    fn asserted_notices(&self) -> Vec<Degradation> {
+        // Every case's pass stores the target, which announces the device's conversion
+        // (`RenderPassDescriptor::precision_notes`): the store writes each code as its plane's
+        // normalized value, which the device rounds to the code. The suite declares the notice
+        // (`replay::NATIVE_NOTES`), and the blend case's rows rest on it.
+        vec![Degradation::DeviceColorConversion]
+    }
+
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         if self.kind.fills() {

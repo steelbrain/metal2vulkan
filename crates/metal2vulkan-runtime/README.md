@@ -3535,17 +3535,20 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   begins its rendering ends with one dispatch of the runtime's store kernel
   (`Metrics::ycbcr_store_dispatches`), which reads the image and writes both planes through
   storage views of their own, out of every resource ID's reach, each plane at home in the general
-  layout. Each texel's codes are Metal's: each
+  layout. The kernel works each texel's codes by Metal's rule, in integers: each
   channel's `half` clamped to `[0, 1]` and taken to its step of 1/2048, each code a fixed-point
   row of the three steps rounded half up and clamped, a 4:2:0 chroma code the mean of its 2 x 2
   group's sums rounded half up, a 10-bit code the high ten bits of its word
-  (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`). That rule, fitted to the conformance family
+  (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`). It writes each code to its plane's
+  normalized storage view as a `float`, the code over 255 or the word over 65535, which the
+  device rounds to the plane's code, either code nearest the value times the format's largest
+  code (`PrecisionNote::DeviceColorConversion`, which the pass carries). That rule, fitted to the conformance family
   `ycbcr-converted-targets` (33 cases over `420v`, `420f`, `444v`, `444f`, `x420` and `xf20`
   surfaces under BT.601, BT.709 and BT.2020: every step of each channel alone and of gray, the
   values a store clamps, random colours, and colours chosen where another table that fits the
   sweeps stores another code; an Apple M3 Max, macOS 27.0.1), stores every code Metal stored
   there; the device test `every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes`
-  checks each device it runs on against it, under each range and matrix, its full-range BT.601
+  checks the codes each device it runs on stores against it, under each range and matrix, its full-range BT.601
   planes holding every 8-bit code of `YCBCR8_444_2P` and every 10-bit word of `YCBCR10_420_2P` in
   each channel. A pass whose load action is not
   `Load` stores the store's reach, the pass's area rounded up to 32 pixels a side and clipped to
