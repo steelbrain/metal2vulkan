@@ -14,6 +14,8 @@
 //! - **A handler's signal.** A command buffer whose completed handler sets the value a later
 //!   command buffer of its queue waits for completes, its handler runs, and the later one, held
 //!   on the host until then, completes.
+//! - **Handlers before recycling.** Every completed handler of a round's command buffers begins
+//!   before the round resets any command pool; the round's pools are reset after them.
 //! - **The commit.** Metal's `commit` returns at once, and so does the runtime's while other queues
 //!   are in use: no commit of a run's 1,800, less the committing thread's wait for a CPU where the
 //!   kernel counts it, takes [`STALL`] or more.
@@ -22,7 +24,8 @@
 //! before the command buffer's other completed handler, so it is the first to run at its
 //! completion.
 
-use crate::tests::command::on_device::{each_device, finished, PATIENCE};
+use crate::submit::UNSEEN_JOINS;
+use crate::tests::command::on_device::{each_device, finished, within, BODY_RUN, PATIENCE};
 use crate::tests::labels::Label;
 use crate::{
     host_time, Block, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, Event,
@@ -687,5 +690,64 @@ fn a_commit_returns_while_other_queues_are_waited_for() {
              lock or worked that long, not for a submission"
         );
         drop((runner, device));
+    });
+}
+
+/// A round's completed handlers all begin before it resets any command pool: with the submit
+/// thread paused ([`Work::pause`](crate::submit::Work::pause)), as many short command buffers of
+/// one queue (its expected run [`BODY_RUN`]) as a group takes while none of its queue's retires
+/// ([`UNSEEN_JOINS`]) are committed, each a fill with a completed handler that reads how many
+/// command pool resets have begun. Resumed, the thread sends them in one submission, so one round
+/// retires them, and every handler reads the same count: the last one's began before the round
+/// reset any of their pools. The round then resets all of them.
+#[test]
+fn every_device_runs_a_round_s_handlers_before_it_resets_a_command_pool() {
+    each_device(Label::CompletionRecycle, |name, _, device| {
+        let (block, buffer) = private(&device, 256);
+        let queue = queue(&device);
+        let probe = queue.command_buffer().expect("a command buffer");
+        probe.queue().set_run_for_test(BODY_RUN);
+        drop(probe);
+        let core = device.core();
+        let given = core.work.assigned().len();
+        let reads = Arc::new(Mutex::new(Vec::new()));
+        core.work.pause();
+        let work: Vec<CommandBuffer> = (1..=UNSEEN_JOINS)
+            .map(|value| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                blit_fill(&command_buffer, &buffer, value as u8);
+                let (reads, core) = (Arc::clone(&reads), Arc::clone(core));
+                (command_buffer.add_completed_handler(move |_| {
+                    crate::device::lock(&reads).push(core.recorders.resets());
+                }))
+                .expect("a completed handler");
+                command_buffer.commit().expect("a commit");
+                command_buffer
+            })
+            .collect();
+        core.work.resume();
+        for command_buffer in &work {
+            finished(name, command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+        }
+        let values: Vec<u64> = (core.work.assigned().split_off(given).into_iter())
+            .map(|(_, value)| value)
+            .collect();
+        assert!(
+            values.len() == UNSEEN_JOINS && values.iter().all(|&value| value == values[0]),
+            "{name}: the command buffers' progress values, one submission's: {values:?}"
+        );
+        let reads = crate::device::lock(&reads).clone();
+        assert_eq!(reads.len(), UNSEEN_JOINS, "{name}: the handlers that ran");
+        assert!(
+            reads.iter().all(|&read| read == reads[0]),
+            "{name}: the command pool resets each handler read as it began, in order: {reads:?}; \
+             a reset of the round before its last handler"
+        );
+        let after = reads[0] + UNSEEN_JOINS as u64;
+        within("the round's command pool resets", || {
+            core.recorders.resets() >= after
+        });
+        drop((work, buffer, block, queue, device));
     });
 }

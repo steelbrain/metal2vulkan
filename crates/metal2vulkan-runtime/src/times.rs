@@ -591,25 +591,39 @@ pub(crate) enum OwnEnd {
     Lost,
 }
 
-/// Gives back `pair` ([`begin_own`]) as its command buffer retires (`end`). Where it completed,
-/// its span is added to `Metrics::runtime_command_buffer_gpu_nanos` where both timestamps read,
-/// and one that reads as not available is counted ([`Pair::times`]); where it was submitted, both
-/// queries are reset first ([`reset`]). Answers the two timestamps where it completed and both
-/// read, for the completion thread's spans ([`Spans`]).
-pub(crate) fn retire_own(core: &Core, pair: Option<Pair>, end: OwnEnd) -> Option<(u64, u64)> {
-    let pair = pair?;
+/// Reads `pair` ([`begin_own`]) as its command buffer retires (`end`). Where it completed, its
+/// span is added to `Metrics::runtime_command_buffer_gpu_nanos` where both timestamps read, and one
+/// that reads as not available is counted ([`Pair::times`]). Answers the two timestamps where it
+/// completed and both read, for the completion thread's spans ([`Spans`]), and the pair with how
+/// many of its queries its recycling resets ([`recycle`]): both where it was submitted, none where
+/// not.
+pub(crate) fn read_own(
+    core: &Core,
+    pair: Option<Pair>,
+    end: OwnEnd,
+) -> (Option<(u64, u64)>, Option<(Pair, u32)>) {
+    let Some(pair) = pair else {
+        return (None, None);
+    };
     let mut read = None;
     if end == OwnEnd::Completed {
-        // SAFETY: the pair's pool is the device's, and only this retirement resets its two
-        // queries, after this read.
+        // SAFETY: the pair's pool is the device's, and only its recycling resets its two queries,
+        // after this read.
         read = unsafe { pair.times(&core.device, &core.counters) };
         if let Some((start, stop)) = read {
             (core.counters).runtime_command_buffer_ran(core.ticks.span(start, stop));
         }
     }
-    if end != OwnEnd::Unsent {
-        reset(&core.device, pair.pool, pair.first, 2);
-    }
+    let count = match end {
+        OwnEnd::Unsent => 0,
+        OwnEnd::Completed | OwnEnd::Lost => 2,
+    };
+    (read, Some((pair, count)))
+}
+
+/// Gives back `pair`, the first `count` of its queries reset first ([`reset`]): a retired command
+/// buffer's once its round's handlers returned (`complete::Recycle`), or an unsent one's.
+pub(crate) fn recycle(core: &Core, pair: Pair, count: u32) {
+    reset(&core.device, pair.pool, pair.first, count);
     core.stamps.give_back(pair);
-    read
 }

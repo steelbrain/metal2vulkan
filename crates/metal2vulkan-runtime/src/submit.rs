@@ -4009,12 +4009,33 @@ fn withdraw(
 
 impl Upload {
     /// Recycles the upload's recorder and gives up what it holds, and its pair of timestamp
-    /// queries, read where its submission completed (`end`, [`times::retire_own`]): once its
-    /// submission completed, or ended at a loss, or where it never went. Answers its two
-    /// timestamps where it completed and both read.
+    /// queries, read where its submission completed (`end`, [`times::read_own`]): where it never
+    /// went. Answers its two timestamps where it completed and both read.
     pub(crate) fn retire(self, core: &Core, end: times::OwnEnd) -> Option<(u64, u64)> {
-        let read = times::retire_own(core, self.stamps, end);
-        core.recorders.give_back(core, self.recorder);
+        let (read, recycle) = self.answer(core, end);
+        recycle.run(core);
         read
+    }
+
+    /// Gives up what the upload holds and reads its pair of timestamp queries where its submission
+    /// completed (`end`, [`times::read_own`]): once its submission completed, or ended at a loss.
+    /// Answers its two timestamps where it completed and both read, and its recorder and pair,
+    /// which go back once the completion thread's round ran its handlers
+    /// ([`Recycle`](crate::complete::Recycle)).
+    pub(crate) fn answer(
+        self,
+        core: &Core,
+        end: times::OwnEnd,
+    ) -> (Option<(u64, u64)>, crate::complete::Recycle) {
+        let Upload {
+            recorder, stamps, ..
+        } = self;
+        let (read, stamps) = times::read_own(core, stamps, end);
+        let recycle = crate::complete::Recycle {
+            recorder: Some(recorder),
+            stamps,
+            ..Default::default()
+        };
+        (read, recycle)
     }
 }

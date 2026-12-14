@@ -5,7 +5,7 @@ use crate::alias::{Aliased, Marks, Placement};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::capture;
 use crate::coherence::{self, Ranges};
-use crate::complete::Completion;
+use crate::complete::{Completion, Recycle};
 use crate::counters::{Metric, Stage, Tally};
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Refusal};
@@ -1126,6 +1126,9 @@ impl CommandBuffer {
     /// lock ended in 15 to 69 ms. They run on the device's one completion thread, which runs every
     /// queue's completed handlers and listeners in turn: a handler or listener of any queue that
     /// runs before them and waits for a lock this call's thread holds never lets the call return.
+    /// It returns once that thread's round that retired the command buffer recycled what it used,
+    /// after the handlers of the round's later command buffers too, where Metal's returns once its
+    /// own handlers returned.
     ///
     /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; [`Refusal::WaitOnOwnThread`]
     /// in a completed handler or a listener of its device for one not yet completed or ended.
@@ -2603,9 +2606,11 @@ pub(crate) fn run_scheduled(inner: Arc<CbInner>, handlers: Vec<Handler>) {
 }
 
 /// On the completion thread: retires a command buffer that completed (`error` None), with its GPU
-/// times where they were read (`completion`), or ended, recycling its recorder and giving up its
-/// blocks, its pair of timestamp queries with the `written` of them reset, its occlusion queries'
-/// pools, and its place in the queue, then runs its handlers.
+/// times where they were read (`completion`), or ended, giving up its blocks and its place in the
+/// queue, then runs its handlers. Answers what goes back once its round's handlers returned
+/// (`complete::Recycle`): its recorder, its pair of timestamp queries with the `written` of them
+/// reset, its ring chunks, its occlusion queries' pools and its sets; then a wait for its
+/// completion returns ([`finish`]).
 pub(crate) fn retire(
     core: &Core,
     inner: Arc<CbInner>,
@@ -2614,7 +2619,7 @@ pub(crate) fn retire(
     error: Option<CommandBufferError>,
     written: u32,
     completion: Completion<'_>,
-) {
+) -> Recycle {
     let Completion {
         gpu_times,
         gpu_run,
@@ -2707,10 +2712,6 @@ pub(crate) fn retire(
         invalid_resource: _,
         unbound: _,
     } = gpu;
-    if let Some(recorder) = recorder {
-        core.recorders.give_back(core, recorder);
-    }
-    ring.give_back(core);
     drop((
         segments,
         blocks,
@@ -2720,15 +2721,19 @@ pub(crate) fn retire(
         executed,
         render_passes,
     ));
-    queries.give_back(core);
-    sets.give_back(core, &core.buffer_sets);
-    input_sets.give_back(core, &core.input_sets);
     kept.clear();
-    if let Some(pair) = stamps {
-        times::reset(&core.device, pair.pool, pair.first, written);
-        core.stamps.give_back(pair);
-    }
     inner.queue.release(kept);
+    // Its recorder, its timestamp queries, its ring chunks, occlusion pools and sets go back once
+    // its round's handlers returned (`complete::Recycle`), and a wait for its completion returns
+    // after that.
+    let mut recycle = Recycle {
+        recorder,
+        stamps: stamps.map(|pair| (pair, written)),
+        ring: Some(ring),
+        queries: Some(queries),
+        sets: Some([sets, input_sets]),
+        finish: None,
+    };
     // Its stages from its scheduling on, by the times it already holds and the host time its
     // handlers begin (`Metrics::scheduled_to_gpu_start` and the two after it): the part of the
     // first under the spans retired before it, and the steps of the last.
@@ -2756,12 +2761,17 @@ pub(crate) fn retire(
         }
         handler(&handle);
     }
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    core.done
-        .enter("retiring a command buffer: marking it finished".to_owned());
-    let mut state = lock(&handle.inner.state);
+    recycle.finish = Some(handle.inner);
+    recycle
+}
+
+/// On the completion thread, once the round that retired the command buffer recycled what it
+/// used (`complete::Recycle`): a wait for its completion returns
+/// ([`CommandBuffer::wait_until_completed`]).
+pub(crate) fn finish(inner: &CbInner) {
+    let mut state = lock(&inner.state);
     state.finished = true;
-    handle.inner.changed.notify_all();
+    inner.changed.notify_all();
 }
 
 /// The writes `segments` recorded of textures over a Managed buffer's device copy in an image of

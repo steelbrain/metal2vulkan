@@ -244,6 +244,7 @@ labels! {
     CommandWaitSplitSharer = "command_wait_split_sharer",
     CommitReturns = "commit_returns",
     CompletionOrder = "completion_order",
+    CompletionRecycle = "completion_recycle",
     CompressedDecodeNote = "compressed_decode_note",
     ComputeAbsentRead = "compute_absent_read",
     ComputeAddressedAndViewed = "compute_addressed_and_viewed",

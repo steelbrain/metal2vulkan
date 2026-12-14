@@ -397,11 +397,22 @@ impl CopyIn {
         })
     }
 
-    /// Gives its recorder back and drops what it holds, and its pair of timestamp queries, read
-    /// where its submission completed (`end`, [`times::retire_own`]): once what took it retired,
-    /// or ended at a loss, or where it never went. Answers its two timestamps where it completed
-    /// and both read.
-    pub(crate) fn retire(self, core: &Core, end: times::OwnEnd) -> Option<(u64, u64)> {
+    /// Gives its recorder back and drops what it holds, and its pair of timestamp queries
+    /// ([`times::read_own`]): where it never went.
+    pub(crate) fn retire(self, core: &Core, end: times::OwnEnd) {
+        let (_, recycle) = self.answer(core, end);
+        recycle.run(core);
+    }
+
+    /// Drops what it holds and reads its pair of timestamp queries where its submission completed
+    /// (`end`, [`times::read_own`]): once what took it retired, or ended at a loss. Answers its two
+    /// timestamps where it completed and both read, and its recorder and pair, which go back once
+    /// the completion thread's round ran its handlers ([`Recycle`](crate::complete::Recycle)).
+    pub(crate) fn answer(
+        self,
+        core: &Core,
+        end: times::OwnEnd,
+    ) -> (Option<(u64, u64)>, crate::complete::Recycle) {
         let CopyIn {
             recorder,
             modified,
@@ -409,10 +420,14 @@ impl CopyIn {
             stamps,
             ..
         } = self;
-        let read = times::retire_own(core, stamps, end);
-        core.recorders.give_back(core, recorder);
+        let (read, stamps) = times::read_own(core, stamps, end);
         drop((modified, images));
-        read
+        let recycle = crate::complete::Recycle {
+            recorder: Some(recorder),
+            stamps,
+            ..Default::default()
+        };
+        (read, recycle)
     }
 }
 
@@ -476,7 +491,9 @@ pub(crate) fn copy_in(core: &Core, named: &[Modified], number: u64) -> Result<Co
     times::end_own(device, command, stamps);
     // SAFETY: the command buffer is recording, and only this thread has it.
     if let Err(result) = unsafe { device.end_command_buffer(command) } {
-        times::retire_own(core, stamps, times::OwnEnd::Unsent);
+        if let Some(pair) = stamps {
+            times::recycle(core, pair, 0);
+        }
         core.recorders.give_back(core, recorder);
         return Err(Error::Vulkan {
             call: "vkEndCommandBuffer",

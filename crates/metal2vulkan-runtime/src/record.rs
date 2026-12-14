@@ -253,6 +253,9 @@ pub(crate) fn end(
 pub(crate) struct Recorders {
     family: u32,
     idle: Mutex<Idle>,
+    /// For the device tests: the command pool resets begun ([`resets`](Self::resets)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    resets: std::sync::atomic::AtomicU64,
 }
 
 /// The idle recorders, by whether their pools kept their memory.
@@ -267,6 +270,8 @@ impl Recorders {
         Recorders {
             family,
             idle: Mutex::new(Idle::default()),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            resets: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -306,6 +311,8 @@ impl Recorders {
     /// of the count that another thread's give-back can pass meanwhile: a recorder whose reset kept
     /// its memory then goes among the released ones, and holds it until its next use.
     pub(crate) fn give_back(&self, core: &Core, mut recorder: Recorder) {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        (self.resets).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let warm = lock(&self.idle).warm.len() < WARM;
         let flags = match warm {
             true => vk::CommandPoolResetFlags::empty(),
@@ -330,6 +337,12 @@ impl Recorders {
             true => idle.warm.push(recorder),
             false => idle.cold.push(recorder),
         }
+    }
+
+    /// For the device tests: how many command pool resets ([`give_back`](Self::give_back)) began.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn resets(&self) -> u64 {
+        (self.resets).load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// For the device tests: the idle recorders whose pools kept their memory at the reset that
