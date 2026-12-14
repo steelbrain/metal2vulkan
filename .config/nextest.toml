@@ -39,3 +39,11 @@ threads-required = 'num-test-threads'
 [[profile.default.overrides]]
 filter = 'package(metal2vulkan-runtime) & test(/::a_dma_buf_surface_takes_the_no_modifier_copy_only_without_the_modifier_extension$/)'
 success-output = 'immediate'
+
+# The runtime's device test of the image moves out of home prints, where it passes too, the form
+# the device took and the moves recorded and counted: on CI's lavapipe legs, the general layout
+# (unified image layouts, no move) on lavapipe's own device and each use's layout through the
+# driver shim that hides `VK_KHR_unified_image_layouts` (devtools' no_unified_layouts_icd).
+[[profile.default.overrides]]
+filter = 'package(metal2vulkan-runtime) & test(/::every_home_move_rt_records_is_counted$/)'
+success-output = 'immediate'

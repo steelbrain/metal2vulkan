@@ -7,7 +7,9 @@
 //! barrier an earlier encoder owed, and the hazard sets start again. The second moves them home
 //! once the copy has run, and holds one global memory barrier beside the image barriers, so the
 //! copy's writes are visible to every later command through any resource over the same bytes (a
-//! heap's aliases), not through the image alone. Nothing is copied but the region Metal names.
+//! heap's aliases), not through the image alone. Under unified image layouts (`Core::home`) each
+//! texture stays at home in the general layout, which the copy names, and the two barriers order
+//! the copy with no move but the destination's from undefined. Nothing is copied but the region Metal names.
 //! Regions whose bytes meet, of one level and slice or of two textures in place over one buffer,
 //! are the one exception to one command: slabs along one axis, or rows one at a time each cut
 //! across, one `vkCmdCopyImage` each, an execution barrier between two ([`Slabs`]). Memory a

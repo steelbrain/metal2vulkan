@@ -58,7 +58,7 @@ order, and a lower one never overrides a higher one.
    limit and memory-type queries. Product code holds no vendor, device or driver ID, and no
    runtime policy switch. A test enforces this for `metal2vulkan-runtime`. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for nineteen only: 16-bit floats, storage-image reads without a format, 64-bit
+   second form, for twenty only: 16-bit floats, storage-image reads without a format, 64-bit
    atomics, 64-bit floats, SIMD groups (the subgroup size range with its stages and operations,
    and maximal reconvergence), unified memory (decided by
    Vulkan's physical device type alone: one copy of a Managed buffer on an integrated or CPU
@@ -226,6 +226,15 @@ order, and a lower one never overrides a higher one.
    derivative of a value computed from it is undefined at a primitive's edge, which every such read
    notes whatever the device answers (`PrecisionNote::UndefinedFetchInHelpers`), and that no device
    the tests run on lists the extension, so the form has run on none of them, are recorded as a
+   known gap), home layouts (ruled 12-14; a device that lists `VK_KHR_unified_image_layouts` and
+   reports `unifiedImageLayouts` enables that feature and keeps every image at home in the general
+   layout, an `RGB10A8_2P_XR10` render target's alpha plane read through the loop excepted, which
+   is at home in the attachment feedback layout on every device, so no pass, blit or copy moves an
+   image out of its home and back: an image moves only to the attachment feedback layout for a
+   pass that reads its own colour, never through `VkAttachmentFeedbackLoopInfoEXT`, to the present
+   layout for a present, and from undefined where its contents are discarded; a device without it
+   keeps each image at home in the layout of its use (shader-read-only, the attachment layout or
+   general) and moves it for each other use; those moves' cost on such a device is recorded as a
    known gap), and
    Shared memory's host
    coherence (decided by the host-coherent flag of the memory type

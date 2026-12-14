@@ -593,12 +593,7 @@ fn color(t: &Target) -> Laid {
     let ops = (t.load, t.store);
     match &t.stand_in {
         Some(s) => Laid {
-            described: Described::color(
-                a.format,
-                a.samples,
-                ops,
-                vk::ImageLayout::ATTACHMENT_OPTIMAL,
-            ),
+            described: Described::color(a.format, a.samples, ops, s.layout),
             view: s.view,
             clear: t.clear,
         },
@@ -677,7 +672,7 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass) -> Result<Begun, Error> {
     let mut resolve = |r: &crate::pass::Resolve| {
         let a = &r.attachment;
         let (view, layout) = match &r.stand_in {
-            Some(s) => (s.view, vk::ImageLayout::ATTACHMENT_OPTIMAL),
+            Some(s) => (s.view, s.layout),
             None => (a.view, r.layout),
         };
         let mut described = Described::color(a.format, a.samples, resolve_ops, layout);

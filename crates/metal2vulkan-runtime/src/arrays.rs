@@ -640,10 +640,10 @@ impl Arrays {
     }
 
     /// Writes the second element of the texture of `owner` at `index` with `view`, its view of its
-    /// image's shadow, in the shadow's home layout, shader-read-only, where the texture still owns
-    /// the index: a draw reads an attachment through it on a device without the attachment
-    /// feedback loop (`crate::shadow`). A displaced texture writes nothing: the element is its
-    /// displacer's, which wrote it null.
+    /// image's shadow, in `layout`, the shadow's home layout (shader-read-only, or general under
+    /// unified image layouts), where the texture still owns the index: a draw reads an attachment
+    /// through it on a device without the attachment feedback loop (`crate::shadow`). A displaced
+    /// texture writes nothing: the element is its displacer's, which wrote it null.
     ///
     /// # Safety
     ///
@@ -653,11 +653,11 @@ impl Arrays {
         &self,
         device: &ash::Device,
         (index, owner): (u32, Owner),
-        view: vk::ImageView,
+        (view, layout): Sampled,
     ) {
         let grants = lock(&self.grants);
         if grants.owns(IndexClass::Texture, index, owner) {
-            let second = (view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+            let second = (view, layout);
             // SAFETY: the caller's contract; the texture owns the index, and the lock is held.
             unsafe { self.write_second(device, index, second) };
         }

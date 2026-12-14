@@ -298,6 +298,10 @@ pub(crate) struct Core {
     /// function fetches in place through its tile image where the attachment allows it
     /// (`crate::render_encoder`'s attachment reads), with no barrier.
     pub(crate) tile_image_color_read: bool,
+    /// Device creation enabled unified image layouts (`floor::Capabilities::unified_layouts`):
+    /// every image's home is the general layout, and a pass, blit, copy or staging write uses an
+    /// image there with no move ([`home`](Self::home)).
+    pub(crate) unified_layouts: bool,
     /// Without the loop, every pass renders through a render pass object (`crate::render_pass`):
     /// the render pass objects the device keeps.
     pub(crate) render_passes: crate::render_pass::RenderPasses,
@@ -795,6 +799,7 @@ impl Device {
             mut extended_dynamic_state,
             mut mesh,
             mut tile_image,
+            mut unified_layouts,
         } = enabled_features;
         // `sparseBinding` for imports over several dma-bufs (`Device::import_dma_bufs`), only where
         // the device's queries offer that import: it changes no other path, as only that import
@@ -846,6 +851,9 @@ impl Device {
         }
         if capabilities.tile_image_color_read {
             features = features.push_next(&mut tile_image);
+        }
+        if capabilities.unified_layouts {
+            features = features.push_next(&mut unified_layouts);
         }
         if enabled(ash::khr::vertex_attribute_divisor::NAME)
             || enabled(ash::ext::vertex_attribute_divisor::NAME)
@@ -1114,6 +1122,7 @@ impl Device {
             feedback_loop: capabilities.feedback_loop,
             loop_enable,
             tile_image_color_read: capabilities.tile_image_color_read,
+            unified_layouts: capabilities.unified_layouts,
             render_passes,
             fault,
             mesh,
@@ -2114,6 +2123,24 @@ pub(crate) struct EncoderLimits {
 }
 
 impl Core {
+    /// The home layout of an image whose use's own layout is `wanted`: the general layout where
+    /// device creation enabled unified image layouts ([`unified_layouts`](Self::unified_layouts)),
+    /// in which every use of the image is as fast as in its own (Vulkan's `unifiedImageLayouts`);
+    /// `wanted` elsewhere. The attachment feedback layout and the present layout are kept on both:
+    /// a read through the loop moves the image to the feedback layout (the general layout in its
+    /// place would take `VkAttachmentFeedbackLoopInfoEXT` on the rendering, which the runtime does
+    /// not chain), and a drawable is presented from the present layout.
+    pub(crate) fn home(&self, wanted: vk::ImageLayout) -> vk::ImageLayout {
+        let kept = [
+            vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT,
+            vk::ImageLayout::PRESENT_SRC_KHR,
+        ];
+        match self.unified_layouts && !kept.contains(&wanted) {
+            true => vk::ImageLayout::GENERAL,
+            false => wanted,
+        }
+    }
+
     /// The layout of a pipeline that reads set 3 where `inputs` ([`Core::inputs_layout`], which a
     /// pipeline that reads it is made only beside: `crate::pipeline::reads_input_attachments`),
     /// else of one that reads set 2 where `planes` ([`Core::planes_layout`], likewise:

@@ -1869,11 +1869,15 @@ mod on_device {
     /// end, all upload barriers; a command buffer's blit between two textures, two blit barriers;
     /// a pass that renders a texture whose home is the shader-read layout, its start and its move
     /// home; and the segment's end. Counted against the barrier commands the device's table saw.
+    /// Under unified image layouts the texture is at home in the general layout, which the pass
+    /// renders it in: it moves nothing, so its end records no barrier, owing the segment's end
+    /// the order (`floor::Capabilities::unified_layouts`).
     #[test]
     fn every_barrier_rt_records_is_counted() {
         let _recording = Recording::start();
         each_device(Label::BarrierCount, |name, _, device| {
             let handle = device.core().device.handle();
+            let unified = device.core().unified_layouts;
             let causes = |m: &crate::Metrics| {
                 [
                     m.pass_start_barriers,
@@ -1929,9 +1933,11 @@ mod on_device {
             let after = (device.counters().metrics(), barriers(handle));
             let recorded = after.1 - before.1;
             // At least: a move home, two for the replace, an upload's end, two for the blit, two
-            // for the pass, the segment's end, two for the read and its upload's end.
+            // for the pass (its start alone under unified image layouts), the segment's end, two
+            // for the read and its upload's end.
+            let least = if unified { 11 } else { 12 };
             assert!(
-                recorded >= 12,
+                recorded >= least,
                 "{name}: {recorded} barrier commands recorded"
             );
             assert_eq!(
@@ -1950,9 +1956,10 @@ mod on_device {
             );
             let uploads = grown[5];
             assert!(uploads >= 6, "{name}: {uploads} upload barriers");
+            let pass_home = u64::from(!unified);
             assert_eq!(
                 grown,
-                [1, 1, 2, 0, 1, uploads, 0],
+                [1, pass_home, 2, 0, 1, uploads, 0],
                 "{name}: pass start, pass home, blit, dispatch hazard, segment end, upload, other"
             );
             println!(
@@ -1968,12 +1975,17 @@ mod on_device {
     /// shader-read and render-target usage, through a replace, a blit copy, a mipmap chain, a pass
     /// that clears the target and a read, counted against the moves the device's table saw
     /// (`crate::counters::home_moves` telling them). The work reads no attachment through the
-    /// loop: no barrier names the feedback layout.
+    /// loop: no barrier names the feedback layout. On a device with unified image layouts
+    /// (`floor::Capabilities::unified_layouts`) none is recorded, and every layout a command names
+    /// for the four textures is the general one but a first move's undefined old layout and the
+    /// feedback layout the target's second element names, through the loop; on a device without
+    /// them, at least the moves listed below.
     #[test]
     fn every_home_move_rt_records_is_counted() {
         let _recording = Recording::start();
         each_device(Label::HomeMoves, |name, _, device| {
             let handle = device.core().device.handle();
+            let unified = device.core().unified_layouts;
             let before = (device.counters().metrics(), home_moves(handle));
             let looped_before = feedback_moves(handle);
             let mut d =
@@ -2023,16 +2035,34 @@ mod on_device {
             let after = (device.counters().metrics(), home_moves(handle));
             let (counted, recorded) =
                 (after.0.home_moves - before.0.home_moves, after.1 - before.1);
-            println!("home moves: {name}: {recorded} recorded, {counted} counted");
+            let form = if unified { "unified" } else { "own" };
+            println!("home moves: {name}: {form} layouts: {recorded} recorded, {counted} counted");
             assert_eq!(
                 counted, recorded,
                 "{name}: home moves counted, against those recorded"
             );
-            // At least: the replace's move home (its move away discards), the blit's source away
-            // and both sides home (the destination's move away discards), the chain's first level
-            // away, its two levels between blits and its two ranges home (its other levels'
-            // moves away discard), the pass's target away and home, and the read's two.
-            assert!(recorded >= 13, "{name}: {recorded} home moves recorded");
+            if unified {
+                assert_eq!(recorded, 0, "{name}: home moves under unified layouts");
+                let first = vk::ImageLayout::UNDEFINED;
+                let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+                for texture in [&a, &b, &chain, &target] {
+                    for n in named(handle, texture.image()) {
+                        let second = n.what == "descriptor" && n.layout == looped;
+                        assert!(
+                            [vk::ImageLayout::GENERAL, first].contains(&n.layout) || second,
+                            "{name}: under unified layouts, {}",
+                            n.shown()
+                        );
+                    }
+                }
+            } else {
+                // At least: the replace's move home (its move away discards), the blit's source
+                // away and both sides home (the destination's move away discards), the chain's
+                // first level away, its two levels between blits and its two ranges home (its
+                // other levels' moves away discard), the pass's target away and home, and the
+                // read's two.
+                assert!(recorded >= 13, "{name}: {recorded} home moves recorded");
+            }
             assert_eq!(
                 feedback_moves(handle) - looped_before,
                 0,
@@ -2147,10 +2177,12 @@ mod on_device {
             assert_eq!(clears, 0, "{name}: no texture zeroed");
             // At least the replace's upload's end and the read's.
             assert!(submit >= 2, "{name}: {submit} submit barriers");
-            // At least two for the replace, two for the blit, two for the pass, the segment's
-            // end and two for the read.
+            // At least two for the replace, two for the blit, two for the pass (its start alone
+            // under unified image layouts, where the target moves nothing), the segment's end and
+            // two for the read.
+            let least = if device.core().unified_layouts { 8 } else { 9 };
             assert!(
-                all - submit >= 9,
+                all - submit >= least,
                 "{name}: {} barriers at the calls",
                 all - submit
             );

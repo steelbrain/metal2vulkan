@@ -13,7 +13,7 @@ use crate::floor::{
     MIN_LOD_CLAMPS, OPTIONAL, OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS,
     PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK, PORTABILITY, PORTABILITY_STATED, PRIVATE_MEMORY,
     QUAD_CONTROL, REQUIRED, RING_MEMORY, SHARED_MEMORY, STEP_RATES, TILE_IMAGE_EXTENSIONS,
-    TIMESTAMP_BITS, TIME_DOMAINS, VERSION,
+    TIMESTAMP_BITS, TIME_DOMAINS, UNIFIED_LAYOUTS, UNIFIED_LAYOUT_EXTENSIONS, VERSION,
 };
 use ash::vk;
 use std::collections::BTreeSet;
@@ -2219,6 +2219,11 @@ fn the_readme_states_the_floor() {
                  reads accelerated",
             )
         }))
+        .chain(
+            UNIFIED_LAYOUT_EXTENSIONS
+                .iter()
+                .map(|name| (name, "device, where listed with its feature")),
+        )
         .map(|(name, place)| (name.to_string_lossy().into_owned(), place.to_string()))
         .collect();
     let created: BTreeSet<String> = crate::floor::creation_extensions()
@@ -2292,6 +2297,10 @@ fn the_readme_states_the_floor() {
         (
             ["Mesh-stage feature", "Structure", "Used for"],
             crate::floor::MESH_STAGES,
+        ),
+        (
+            ["Unified-layout feature", "Structure", "Used for"],
+            UNIFIED_LAYOUTS,
         ),
     ] {
         let stated: BTreeSet<(String, String)> = table(&section, &header)
@@ -2482,6 +2491,7 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             mut extended_dynamic_state,
             mut mesh,
             mut tile_image,
+            mut unified_layouts,
         } = capabilities.features;
         let mut features = vk::PhysicalDeviceFeatures2::default()
             .features(core)
@@ -2516,6 +2526,9 @@ fn every_device_the_loader_lists_is_above_the_floor() {
         }
         if capabilities.tile_image_color_read {
             features = features.push_next(&mut tile_image);
+        }
+        if capabilities.unified_layouts {
+            features = features.push_next(&mut unified_layouts);
         }
         if enabled(ash::khr::vertex_attribute_divisor::NAME)
             || enabled(ash::ext::vertex_attribute_divisor::NAME)
@@ -2789,4 +2802,40 @@ fn shader_tile_image_color_read_requires_feedback_loop_and_coherent_acceleration
         .attachment_feedback_loop_layout = vk::FALSE;
     let no_loop = decide(&device).unwrap_or_else(|below| panic!("{below}"));
     assert!(!no_loop.tile_image_color_read);
+}
+
+/// Unified image layouts are taken, the extension and `unifiedImageLayouts` enabled, where the
+/// device lists the extension and reports the feature, and neither is enabled where it lacks
+/// either; `unifiedImageLayoutsVideo` is never enabled.
+#[test]
+fn unified_layouts_require_the_extension_and_its_feature() {
+    let extension = UNIFIED_LAYOUT_EXTENSIONS[0];
+    let mut device = at_the_floor();
+    device.features.unified_layouts.unified_image_layouts = vk::TRUE;
+    device.features.unified_layouts.unified_image_layouts_video = vk::TRUE;
+    let unlisted = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    assert!(!unlisted.unified_layouts);
+    assert!(!unlisted.extensions.contains(&extension));
+    assert_eq!(
+        unlisted.features.unified_layouts.unified_image_layouts,
+        vk::FALSE
+    );
+
+    device.extensions.push(extension.to_owned());
+    let caps = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    assert!(caps.unified_layouts);
+    assert!(caps.extensions.contains(&extension));
+    assert_eq!(
+        caps.features.unified_layouts.unified_image_layouts,
+        vk::TRUE
+    );
+    assert_eq!(
+        caps.features.unified_layouts.unified_image_layouts_video,
+        vk::FALSE
+    );
+
+    device.features.unified_layouts.unified_image_layouts = vk::FALSE;
+    let unreported = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    assert!(!unreported.unified_layouts);
+    assert!(!unreported.extensions.contains(&extension));
 }

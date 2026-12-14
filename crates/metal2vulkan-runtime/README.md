@@ -2151,7 +2151,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   render target, sampled, with the feedback usage where it has
   the attachment feedback loop (Render encoders). Its home layout is general where it has a storage
   element, shader-read-only where shaders only read it, and the attachment layout where only render
-  passes use it. Its elements of set 1 are written before the call returns, with that layout, and
+  passes use it; on a device with unified image layouts (Floor: Image layouts) it is general
+  whatever its usage, an alpha plane at home in the feedback layout excepted (Render encoders).
+  Its elements of set 1 are written before the call returns, with that layout, and
   never rewritten; a colour render target shaders neither read nor write leaves both null, so a
   slot that binds it reads Metal's nil texture, and writes only its second element (Set 1). The
   image moves from undefined to home in the upload of the next commit, ahead of every command
@@ -6276,7 +6278,8 @@ cache is answered compile-required on both.
   rendering: the attachment's `VkRenderingAttachmentInfo` names a view of the resolve texture's
   `resolve_level` and `resolve_slice` and a resolve mode, so no pass, copy or barrier of its own
   is added; a resolve texture whose home is shader-read-only moves to the attachment layout and
-  back with the pass, as an attachment does. Both actions also store the samples, as `DontCare`
+  back with the pass, as an attachment does (on a device with unified image layouts its home is
+  general, which the pass resolves into). Both actions also store the samples, as `DontCare`
   keeps them: a rendering the encoder ends early and begins again resolves again as it ends, and
   its last resolve holds the whole pass. A color attachment resolves by `AVERAGE`, the mode
   Vulkan requires of a float, normalized or sRGB format, under the static note
@@ -6357,7 +6360,10 @@ cache is answered compile-required on both.
 - A pass orders itself as a blit's copy does, with two barriers. The first runs it after every
   earlier command, makes their writes visible to it, and moves each attachment whose home layout
   is shader-read-only to the attachment layout; one whose home is general or the attachment layout
-  renders there. It pays a barrier an encoder owed, and the hazard sets start again. A pass that
+  renders there. On a device with unified image layouts every attachment's home is general
+  (Floor: Image layouts), so no attachment moves for the pass, and a blit's or copy's image is
+  copied at home with no move either; only a read through the feedback loop moves an image, to
+  the feedback layout and home. It pays a barrier an encoder owed, and the hazard sets start again. A pass that
   opens its command buffer (its command buffer's first command, or the first after an event's
   signal or wait) and moves no attachment records no first barrier: every command before it is
   in a command buffer that ended with a barrier ordering it before every later command on the
@@ -7203,14 +7209,23 @@ cache is answered compile-required on both.
   known; it would also take the late store action `RenderPassKind::LateStore` refuses. It is not
   built while no tile-based phone GPU is in the lab, no measurement on one shows the write-back
   as a cost, and no guest program is known to meet that refusal.
-- An attachment whose home layout is shader-read-only (a texture of shader-read and render-target
-  usage) is moved to the attachment layout and back by every pass that renders into it. A pass
-  that reads it through a texture moves the whole image to the feedback layout at its first
-  reading draw and home at its end, also where the next pass over it reads it so again. Their
-  cost, measured in the harness (release; Mesa 26.2.6, NVIDIA 620.70.06): a pass that clears a
-  `BGRA8Unorm` target of shader-read and render-target usage and draws over it once, the
-  fragment function reading its own pixel of the target, against the same pass reading another
-  texture of the same size; GPU time a pass, the median over four rounds of each round's median.
+- On a device without unified image layouts (`unifiedImageLayouts`,
+  `VK_KHR_unified_image_layouts`; Floor: Image layouts), an attachment whose home layout is
+  shader-read-only (a texture of shader-read and render-target usage) is moved to the attachment
+  layout and back by every pass that renders into it, and a blit, a copy or a staging write moves
+  each image it reads or writes to a transfer layout and home (`Metrics::home_moves` counts those
+  moves). Of the lab's drivers, RADV on the RX 550 (a GFX8 card; RADV lists the extension from
+  GFX11) and AMD's open Linux driver (AMDVLK 2025.Q2.1) list no such extension, and neither does
+  ANV; those devices take that form. NVIDIA's drivers and RADV on the RX 7900 XTX and the Radeon
+  780M list it and take the general layout. Not run: no tile-based GPU is in the lab, and Turnip's
+  source was not read, so whether it lists the extension, and how it renders an attachment at home
+  in the general layout, are unknown. On every device, a pass that reads it through a texture
+  moves the whole image to the feedback layout at its first reading draw and home at its end, also
+  where the next pass over it reads it so again. Their cost, measured in the harness (release;
+  Mesa 26.2.6, NVIDIA 620.70.06): a pass that clears a `BGRA8Unorm` target of shader-read and
+  render-target usage and draws over it once, the fragment function reading its own pixel of the
+  target, against the same pass reading another texture of the same size; GPU time a pass, the
+  median over four rounds of each round's median.
   The moves are timed alone by timestamps around their barriers: the move in, and how much more
   the pass's last barrier takes moving the image home from the feedback layout than from the
   attachment layout.
@@ -7761,6 +7776,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_EXT_attachment_feedback_loop_layout` | device, with the feedback loop | a draw's read of an attachment of its own pass through a texture, in the feedback layout (Render encoders) |
 | `VK_EXT_attachment_feedback_loop_dynamic_state` | device, with the feedback loop | the loop's enable as every render pipeline's dynamic state, which each draw sets to the colour aspect where it reads an attachment through the loop and to none elsewhere (Render encoders) |
 | `VK_EXT_shader_tile_image` | device, with the feedback loop, where listed with its colour read and coherent reads accelerated | a fragment function's colour read (`[[color(n)]]`) in place through the attachment's tile image, coherent, through the colour read feature below (Attachment reads, below) |
+| `VK_KHR_unified_image_layouts` | device, where listed with its feature | every image kept in the general layout, through the unified-layout feature below (Image layouts, below) |
 | `VK_KHR_vertex_attribute_divisor` | device, where listed | a vertex layout stepped per instance at a rate above 1, through the step-rate feature below |
 | `VK_EXT_vertex_attribute_divisor` | device, where listed | the same, on a device that lists only this extension, which the KHR was promoted from with the same feature and pipeline structures |
 | `VK_EXT_external_memory_host` | device, where listed | importing host memory by its address (`Device::import_host_memory`) |
@@ -8081,11 +8097,12 @@ apart from 1.8 to 3% Private, so the host link's rate above is not on their path
 
 ### Chosen by a query
 
-Seven features choose between two forms by the device's answer: 16-bit floats, storage-image reads
-without a format, 64-bit atomics, 64-bit floats, SIMD groups, run-time texel offsets and clock
-calibration. Beside them, a device without the
-attachment feedback loop reads attachments through a copy, the one form left there, which is a
-known gap (Known gaps of render encoders), and a kernel reaches its buffers through storage
+Eight features choose between two forms by the device's answer: 16-bit floats, storage-image reads
+without a format, 64-bit atomics, 64-bit floats, SIMD groups, run-time texel offsets, clock
+calibration, and unified image layouts (every image at home in the general layout where the device
+has them, else in its use's layout, with the moves between; Image layouts, below). Beside them, a
+device without the attachment feedback loop reads attachments through a copy, the one form left
+there, which is a known gap (Known gaps of render encoders), and a kernel reaches its buffers through storage
 buffers of set 0 where the device answers that form's query and at their addresses elsewhere
 (Bound kernel buffers below). `floor::Capabilities` holds each answer the floor
 reads, and the features and extensions to enable: the floor's, and each optional one the device
@@ -8144,6 +8161,21 @@ per sample.
 |---|---|---|
 | `shaderTileImageColorReadAccess` | `VkPhysicalDeviceShaderTileImageFeaturesEXT` | the `TileImageColorReadAccessEXT` capability, enabled where the device takes the form |
 | `shaderTileImageCoherentReadAccelerated` | `VkPhysicalDeviceShaderTileImagePropertiesEXT` | read, never enabled: a device that answers false keeps the feedback loop's form |
+
+### Image layouts
+
+Where the device lists `VK_KHR_unified_image_layouts` and reports `unifiedImageLayouts`, device
+creation enables the extension and that feature, never `unifiedImageLayoutsVideo`
+(`floor::Capabilities::unified_layouts`), and every image's home is the general layout: a pass, a
+blit, a copy and a staging write use an image in it, with no move out and back (Textures). A device
+without either enables neither, and each image's home is its use's own layout, with those moves
+(`Metrics::home_moves` counts them). On both, a read through the attachment feedback loop moves the
+image to the feedback layout, a drawable moves to the present layout, and an image's first use
+moves it from the undefined layout.
+
+| Unified-layout feature | Structure | Used for |
+|---|---|---|
+| `unifiedImageLayouts` | `VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR` | the general layout as every image's home |
 
 ### Bound kernel buffers
 

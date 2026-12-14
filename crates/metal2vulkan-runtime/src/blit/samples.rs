@@ -377,7 +377,8 @@ impl BlitCommandEncoder {
                     | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS;
                 let access = vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
                     | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE;
-                let layout = vk::ImageLayout::ATTACHMENT_OPTIMAL;
+                // The attachment layout, or the general one, home, under unified image layouts.
+                let layout = core.home(vk::ImageLayout::ATTACHMENT_OPTIMAL);
                 let [away, back] = texture.moved(&samples.placed, layout, (stage, access));
                 let (away, back) = ([away], [back]);
                 // The draw's writes visible to every later command through any resource that

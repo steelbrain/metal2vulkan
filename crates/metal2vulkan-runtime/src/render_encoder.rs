@@ -21,7 +21,8 @@
 //! that barrier is owed instead (`Building::owe_pass`): the segment's next command records it
 //! first, reaching every later command, and where none follows, the segment's end barrier is it.
 //! So a command buffer of one pass whose attachments render at home records one barrier, its
-//! end's.
+//! end's. Under unified image layouts (`Core::home`) every attachment's home is general, so no
+//! pass moves one but to the feedback layout and back.
 //!
 //! Draws record into the rendering with no barrier between them, as Metal orders the memory
 //! accesses of no two draws of one encoder: what a draw writes, a later draw of the encoder sees
@@ -35,8 +36,9 @@
 //! on every device: through the attachment feedback loop where the device has it, else through a
 //! copy. Its image is a colour render target not in place over a
 //! buffer, whose home is general where it has a storage view, shader-read-only where shaders read
-//! it, else the attachment layout. An attachment renders at home general or attachment, and a move
-//! to the feedback layout and back is from and to its home.
+//! it, else the attachment layout, and general whatever its usage under unified image layouts. An
+//! attachment renders at home general or attachment, and a move to the feedback layout and back is
+//! from and to its home.
 //!
 //! Through the feedback loop: at the pass's first draw that reads the image, the rendering ends,
 //! one barrier moves the whole image to the feedback layout (its rendered level and layer from the
@@ -137,8 +139,8 @@ use crate::memory::BlockId;
 use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Reached};
 use crate::pass::{
-    layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, StoreAction, Target,
-    VisibilityResultType,
+    layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, StandIn, StoreAction,
+    Target, VisibilityResultType,
 };
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
@@ -1379,13 +1381,13 @@ fn begin(
         );
     }
     // Each marked plane's stand-in (`crate::pass::StandIn`) moves from undefined: to the transfer
-    // destination layout where the pass loads the plane into it, else to the attachment layout.
-    let attachment = vk::ImageLayout::ATTACHMENT_OPTIMAL;
-    let into = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
+    // destination layout where the pass loads the plane into it, else to the attachment layout
+    // (each the general layout under unified image layouts).
+    let into = |s: &StandIn| s.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL);
     away.extend(pass.stand_ins().map(|s| {
         let to = match s.copy_in {
-            true => into,
-            false => attachment,
+            true => into(s),
+            false => s.layout,
         };
         s.barrier(vk::ImageLayout::UNDEFINED, to)
     }));
@@ -1424,13 +1426,15 @@ fn begin(
                     s.plane,
                     vk::ImageLayout::GENERAL,
                     s.image,
-                    into,
+                    into(s),
                     &[s.region(pass.reach, true)],
                 )
             };
             core.counters.plane_copied(true, s.bytes(pass.reach));
         }
-        let moves: Vec<_> = loads.iter().map(|s| s.barrier(into, attachment)).collect();
+        let moves: Vec<_> = (loads.iter())
+            .map(|s| s.barrier(into(s), s.layout))
+            .collect();
         // SAFETY: as above; each stand-in is in the transfer destination layout.
         unsafe {
             device.cmd_pipeline_barrier2(
@@ -3261,11 +3265,15 @@ impl RenderCommandEncoder {
         if planned.iter().all(Vec::is_empty) {
             return Ok(());
         }
+        // The copies' layouts, and the shadows' home (`TextureObject::shadow`): each the general
+        // layout under unified image layouts (`Core::home`), where the attachment's image is at
+        // home and rendered in it too.
+        let core = &*self.core;
         let (source, destination) = (
-            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            core.home(vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
+            core.home(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
         );
-        let read_only = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+        let read_only = core.home(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
         let (mut away, mut back, mut copies) = (Vec::new(), Vec::new(), Vec::new());
         let mut clears = Vec::new();
         let (mut count, mut copied_bytes) = (0, Copied::default());
@@ -5901,13 +5909,12 @@ impl RenderCommandEncoder {
             );
         }
         // Each stand-in the pass stores from moves to the transfer source layout, for its copy
-        // into the plane.
-        let out = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
-        let attachment = vk::ImageLayout::ATTACHMENT_OPTIMAL;
+        // into the plane: a barrier of the general layout alone under unified image layouts.
+        let out = |s: &StandIn| s.copy_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL);
         back.extend(
             (self.pass.stand_ins())
                 .filter(|s| s.copy_out)
-                .map(|s| s.barrier(attachment, out)),
+                .map(|s| s.barrier(s.layout, out(s))),
         );
         let device = &core.device;
         if self.begun {
@@ -5952,8 +5959,8 @@ impl RenderCommandEncoder {
         let copies = (self.pass.resolving.then(|| self.pass.resolves()))
             .into_iter()
             .flatten()
-            .filter_map(|r| Some((r.attachment.image, r.copy.as_ref()?)));
-        for (image, copy) in copies {
+            .filter_map(|r| Some((r.attachment.image, r.attachment.home, r.copy.as_ref()?)));
+        for (image, source, copy) in copies {
             let region = vk::BufferImageCopy {
                 image_extent: vk::Extent3D {
                     width,
@@ -5962,7 +5969,6 @@ impl RenderCommandEncoder {
                 },
                 ..copy.region
             };
-            let source = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
             // SAFETY: the command buffer records outside any rendering and keeps the texture, and
             // so the image and the buffer, until it retires; the image is in its home layout, and
             // the region lies in the level and in the buffer, at a whole texel.
@@ -5984,7 +5990,7 @@ impl RenderCommandEncoder {
                 device.cmd_copy_image(
                     self.command,
                     s.image,
-                    out,
+                    out(s),
                     s.plane,
                     vk::ImageLayout::GENERAL,
                     &[s.region(self.pass.reach, false)],

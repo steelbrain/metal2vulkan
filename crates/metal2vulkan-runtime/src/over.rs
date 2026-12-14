@@ -500,9 +500,15 @@ pub(crate) unsafe fn record_side(
     if copies.is_empty() {
         return 0;
     }
-    let (layout, access) = match into {
-        true => (vk::ImageLayout::TRANSFER_DST_OPTIMAL, A::TRANSFER_WRITE),
-        false => (vk::ImageLayout::TRANSFER_SRC_OPTIMAL, A::TRANSFER_READ),
+    let access = match into {
+        true => A::TRANSFER_WRITE,
+        false => A::TRANSFER_READ,
+    };
+    // The transfer layout of the side, or home under unified image layouts
+    // (`OverCopy::into_layout`).
+    let layout = |copy: &OverCopy| match into {
+        true => copy.into_layout,
+        false => copy.back_layout,
     };
     let image = |copy: &OverCopy, old, new| {
         vk::ImageMemoryBarrier2::default()
@@ -525,7 +531,7 @@ pub(crate) unsafe fn record_side(
     };
     let away: Vec<_> = (copies.iter())
         .map(|copy| {
-            image(copy, from(copy), layout)
+            image(copy, from(copy), layout(copy))
                 .src_stage_mask(S::ALL_COMMANDS)
                 .src_access_mask(A::MEMORY_WRITE)
                 .dst_stage_mask(S::COPY)
@@ -534,7 +540,7 @@ pub(crate) unsafe fn record_side(
         .collect();
     let back: Vec<_> = (copies.iter())
         .map(|copy| {
-            image(copy, layout, copy.home)
+            image(copy, layout(copy), copy.home)
                 .src_stage_mask(S::COPY)
                 .src_access_mask(A::TRANSFER_WRITE)
                 .dst_stage_mask(S::ALL_COMMANDS)
@@ -565,13 +571,13 @@ pub(crate) unsafe fn record_side(
                     command,
                     copy.buffer,
                     copy.image,
-                    layout,
+                    layout(copy),
                     &[copy.region],
                 ),
                 false => device.cmd_copy_image_to_buffer(
                     command,
                     copy.image,
-                    layout,
+                    layout(copy),
                     copy.buffer,
                     copy_out::regions(&copy.unit, copy.region).as_slice(),
                 ),

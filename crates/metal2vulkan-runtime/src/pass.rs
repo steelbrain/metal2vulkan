@@ -620,9 +620,12 @@ pub(crate) struct Resolve {
 }
 
 impl Resolve {
-    /// Whether the pass moves its image out of home and back.
+    /// Whether the pass moves its image out of home and back: where it resolves into a layout
+    /// other than home, and for a resolve image (`copy`), which each pass moves from undefined and
+    /// whose move at the pass's end orders the resolve's writes before its copy, of the same
+    /// layout under unified image layouts.
     pub(crate) fn moves(&self) -> bool {
-        self.layout != self.attachment.home
+        self.copy.is_some() || self.layout != self.attachment.home
     }
 
     /// The layout the pass moves its image away from: its home, or undefined for a resolve image
@@ -662,9 +665,9 @@ pub(crate) fn range(a: &Attachment) -> vk::ImageSubresourceRange {
 
 /// A marked surface plane's stand-in in a pass that mixes the plane with another attachment
 /// ([`mixes_linear`]): the optimal image the pass renders or resolves into in the plane's place
-/// (`TextureObject::stand_in`), in the attachment layout through the rendering, and the copies of
-/// the pass's render area that its begin and its end make between it and the plane, which stays
-/// in its home layout, general (`crate::render_encoder`).
+/// (`TextureObject::stand_in`), in the attachment layout through the rendering (`layout`), and the
+/// copies of the pass's render area that its begin and its end make between it and the plane,
+/// which stays in its home layout, general (`crate::render_encoder`).
 pub(crate) struct StandIn {
     /// The stand-in's attachment view and its image.
     pub(crate) view: vk::ImageView,
@@ -681,6 +684,12 @@ pub(crate) struct StandIn {
     /// The pass stores into the plane (a store action but `DontCare`, or a resolve): its end
     /// copies the stand-in into the plane.
     pub(crate) copy_out: bool,
+    /// The layout the pass renders the stand-in in: the attachment layout, or the general one
+    /// under unified image layouts (`Core::home`).
+    pub(crate) layout: vk::ImageLayout,
+    /// Whether its copies name it in the general layout, under unified image layouts, in place of
+    /// the transfer layouts ([`copy_layout`](Self::copy_layout)).
+    general: bool,
 }
 
 impl StandIn {
@@ -689,6 +698,7 @@ impl StandIn {
     ///
     /// Err: as `TextureObject::stand_in`.
     fn of(
+        core: &Core,
         texture: &Texture,
         a: &Attachment,
         copy_in: bool,
@@ -704,7 +714,18 @@ impl StandIn {
             texel: texture.unit().map_or(0, |unit| u64::from(unit.bytes)),
             copy_in,
             copy_out,
+            layout: core.home(vk::ImageLayout::ATTACHMENT_OPTIMAL),
+            general: core.unified_layouts,
         })
+    }
+
+    /// The layout a copy names the stand-in in, for its role's `transfer` layout: the general
+    /// layout under unified image layouts, `transfer` elsewhere.
+    pub(crate) fn copy_layout(&self, transfer: vk::ImageLayout) -> vk::ImageLayout {
+        match self.general {
+            true => vk::ImageLayout::GENERAL,
+            false => transfer,
+        }
     }
 
     /// The barrier that moves the stand-in from `old` to `new`, after every earlier command and
@@ -843,7 +864,7 @@ impl Target {
     /// Where it resolves, the rendering resolves it as it ends, each time it begins.
     pub(crate) fn info(&self, resumed: bool) -> vk::RenderingAttachmentInfo<'static> {
         let (view, layout) = match &self.stand_in {
-            Some(s) => (s.view, vk::ImageLayout::ATTACHMENT_OPTIMAL),
+            Some(s) => (s.view, s.layout),
             None => (self.attachment.view, self.layout),
         };
         let info = vk::RenderingAttachmentInfo::default()
@@ -858,7 +879,7 @@ impl Target {
         match &self.resolve {
             Some(r) => {
                 let (view, layout) = match &r.stand_in {
-                    Some(s) => (s.view, vk::ImageLayout::ATTACHMENT_OPTIMAL),
+                    Some(s) => (s.view, s.layout),
                     None => (r.attachment.view, r.layout),
                 };
                 info.resolve_mode(r.mode)
@@ -1463,10 +1484,11 @@ impl Pass {
                 if t.ycbcr.is_none() && t.attachment.linear {
                     let load = c.load_action == LoadAction::Load;
                     let store = c.store_action != StoreAction::DontCare;
-                    t.stand_in = Some(StandIn::of(&t.texture, &t.attachment, load, store)?);
+                    let stand_in = StandIn::of(core, &t.texture, &t.attachment, load, store)?;
+                    t.stand_in = Some(stand_in);
                 }
                 if let Some(r) = t.resolve.as_deref_mut().filter(|r| r.attachment.linear) {
-                    r.stand_in = Some(StandIn::of(&r.texture, &r.attachment, false, true)?);
+                    r.stand_in = Some(StandIn::of(core, &r.texture, &r.attachment, false, true)?);
                 }
             }
         }

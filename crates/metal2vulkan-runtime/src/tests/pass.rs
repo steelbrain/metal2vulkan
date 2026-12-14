@@ -263,8 +263,9 @@ mod on_device {
     /// alone is one submission, three barriers and one pass where an attachment moves (a
     /// shader-read texture's), and one barrier, its command buffer's end, where every attachment
     /// renders at home, colour targets made for rendering alone among them (they take an index and
-    /// the attachment-read usages, and a pass that does not fetch does not move them); each view is
-    /// made once and freed with its texture.
+    /// the attachment-read usages, and a pass that does not fetch does not move them), as every
+    /// attachment does under unified image layouts (`floor::Capabilities::unified_layouts`); each
+    /// view is made once and freed with its texture.
     #[test]
     fn every_device_clears_loads_and_stores_render_attachments() {
         each_device(Label::RenderPasses, |name, _, device| {
@@ -349,6 +350,7 @@ mod on_device {
                 .end_encoding();
             run(name, &command_buffer);
             let after = counters.metrics();
+            let unified = device.core().unified_layouts;
             assert_eq!(
                 (
                     after.submissions - before.submissions,
@@ -356,7 +358,7 @@ mod on_device {
                     after.bytes_copied - before.bytes_copied,
                     after.passes - before.passes,
                 ),
-                (1, 3, 0, 1),
+                (1, if unified { 1 } else { 3 }, 0, 1),
                 "{name}: submissions, barriers, bytes copied, passes"
             );
             assert_eq!(
@@ -386,7 +388,8 @@ mod on_device {
             }
 
             // A load and store keeps the texels; a clear cut to 2x1 reaches 32 pixels a side, cut
-            // to the 4x2 level: the whole level. Two passes, two barriers each, and no new view.
+            // to the 4x2 level: the whole level. Two passes, two barriers each, and no new view;
+            // under unified image layouts the second pass's start and the command buffer's end.
             let mut keep = RenderPassDescriptor::default();
             keep.color_attachments[0].texture = Some(colors.clone());
             keep.color_attachments[0].level = 1;
@@ -413,7 +416,7 @@ mod on_device {
                     after.barriers - before.barriers,
                     after.passes - before.passes,
                 ),
-                (1, 5, 2),
+                (1, if unified { 2 } else { 5 }, 2),
                 "{name}: submissions, barriers, passes"
             );
             assert_eq!(

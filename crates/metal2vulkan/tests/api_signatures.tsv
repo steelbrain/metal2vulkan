@@ -416,6 +416,7 @@ const	metal2vulkan-runtime::floor::OPTIONAL_EXTENSIONS	pub const OPTIONAL_EXTENS
 const	metal2vulkan-runtime::floor::OPTIONAL_INSTANCE_EXTENSIONS	pub const OPTIONAL_INSTANCE_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::TILE_IMAGE_EXTENSIONS	pub const TILE_IMAGE_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::TIME_DOMAINS	pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2]
+const	metal2vulkan-runtime::floor::UNIFIED_LAYOUT_EXTENSIONS	pub const UNIFIED_LAYOUT_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::VERSION	pub const VERSION: u32
 const	metal2vulkan::bind::ARGUMENT_HANDLE_BYTES	pub const ARGUMENT_HANDLE_BYTES: u64
 const	metal2vulkan::bind::MAX_SCREEN_EXTENT	pub const MAX_SCREEN_EXTENT: u32
@@ -490,6 +491,7 @@ const-value	metal2vulkan-runtime::floor::OPTIONAL_EXTENSIONS	&[ash::khr::shader_
 const-value	metal2vulkan-runtime::floor::OPTIONAL_INSTANCE_EXTENSIONS	&[ash::khr::portability_enumeration::NAME]
 const-value	metal2vulkan-runtime::floor::TILE_IMAGE_EXTENSIONS	&[ash::ext::shader_tile_image::NAME]
 const-value	metal2vulkan-runtime::floor::TIME_DOMAINS	[vk::TimeDomainKHR::DEVICE, crate::times::HOST_DOMAIN]
+const-value	metal2vulkan-runtime::floor::UNIFIED_LAYOUT_EXTENSIONS	&[c"VK_KHR_unified_image_layouts"]
 const-value	metal2vulkan-runtime::floor::VERSION	vk::API_VERSION_1_3
 const-value	metal2vulkan::bind::ARGUMENT_HANDLE_BYTES	8
 const-value	metal2vulkan::bind::MAX_SCREEN_EXTENT	1 <<16
@@ -2097,6 +2099,7 @@ field	metal2vulkan-runtime::floor::Capabilities.storage_read_without_format	pub 
 field	metal2vulkan-runtime::floor::Capabilities.subgroup_uniform_control_flow	pub subgroup_uniform_control_flow: bool
 field	metal2vulkan-runtime::floor::Capabilities.texel_offset_operand	pub texel_offset_operand: bool
 field	metal2vulkan-runtime::floor::Capabilities.tile_image_color_read	pub tile_image_color_read: bool
+field	metal2vulkan-runtime::floor::Capabilities.unified_layouts	pub unified_layouts: bool
 field	metal2vulkan-runtime::floor::DgcFeatures.device_generated_commands	pub device_generated_commands: vk::Bool32
 field	metal2vulkan-runtime::floor::DgcFeatures.dynamic_generated_pipeline_layout	pub dynamic_generated_pipeline_layout: vk::Bool32
 field	metal2vulkan-runtime::floor::Features.barycentric	pub barycentric: vk::PhysicalDeviceFragmentShaderBarycentricFeaturesKHR<'static>
@@ -2121,6 +2124,7 @@ field	metal2vulkan-runtime::floor::Features.quad_control	pub quad_control: vk::P
 field	metal2vulkan-runtime::floor::Features.robustness2	pub robustness2: vk::PhysicalDeviceRobustness2FeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.subgroup_uniform_control_flow	pub subgroup_uniform_control_flow: vk::PhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR<'static>
 field	metal2vulkan-runtime::floor::Features.tile_image	pub tile_image: vk::PhysicalDeviceShaderTileImageFeaturesEXT<'static>
+field	metal2vulkan-runtime::floor::Features.unified_layouts	pub unified_layouts: UnifiedImageLayoutsFeatures
 field	metal2vulkan-runtime::floor::Features.vulkan11	pub vulkan11: vk::PhysicalDeviceVulkan11Features<'static>
 field	metal2vulkan-runtime::floor::Features.vulkan12	pub vulkan12: vk::PhysicalDeviceVulkan12Features<'static>
 field	metal2vulkan-runtime::floor::Features.vulkan13	pub vulkan13: vk::PhysicalDeviceVulkan13Features<'static>
@@ -2133,6 +2137,8 @@ field	metal2vulkan-runtime::floor::Maintenance8Features.maintenance8	pub mainten
 field	metal2vulkan-runtime::floor::MemoryTypes.private	pub private: u32
 field	metal2vulkan-runtime::floor::MemoryTypes.ring	pub ring: u32
 field	metal2vulkan-runtime::floor::MemoryTypes.shared	pub shared: u32
+field	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures.unified_image_layouts	pub unified_image_layouts: vk::Bool32
+field	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures.unified_image_layouts_video	pub unified_image_layouts_video: vk::Bool32
 field	metal2vulkan::Budget.cancel	pub cancel: Option<CancelToken>
 field	metal2vulkan::Budget.deadline	pub deadline: Option<Instant>
 field	metal2vulkan::bind::ArgumentBufferLayout.alignment	pub alignment: u64
@@ -7247,6 +7253,7 @@ struct	metal2vulkan-runtime::floor::Features	#[derive(Clone, Copy, Default)] pub
 struct	metal2vulkan-runtime::floor::IndirectCommandLimits	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct IndirectCommandLimits
 struct	metal2vulkan-runtime::floor::Maintenance8Features	#[derive(Clone, Copy)] #[repr(C)] pub struct Maintenance8Features
 struct	metal2vulkan-runtime::floor::MemoryTypes	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct MemoryTypes
+struct	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures	#[derive(Clone, Copy)] #[repr(C)] pub struct UnifiedImageLayoutsFeatures
 struct	metal2vulkan::Budget	#[derive(Clone, Debug, Default)] #[non_exhaustive] pub struct Budget
 struct	metal2vulkan::CancelToken	#[derive(Clone, Debug, Default)] pub struct CancelToken(Arc<AtomicBool>)
 struct	metal2vulkan::bind::ArgumentBufferLayout	#[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ArgumentBufferLayout
@@ -7517,6 +7524,11 @@ trait-impl	metal2vulkan-runtime::floor::Maintenance8Features impl fe impl Sync	u
 trait-impl	metal2vulkan-runtime::floor::Maintenance8Features impl fe impl vk::ExtendsDeviceCreateInfo	unsafe impl vk::ExtendsDeviceCreateInfo for Maintenance8Features
 trait-impl	metal2vulkan-runtime::floor::Maintenance8Features impl fe impl vk::ExtendsPhysicalDeviceFeatures2	unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for Maintenance8Features
 trait-impl	metal2vulkan-runtime::floor::Missing impl fmt::Display	impl fmt::Display for Missing
+trait-impl	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures impl Default	impl Default for UnifiedImageLayoutsFeatures
+trait-impl	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures impl fe impl Send	unsafe impl Send for UnifiedImageLayoutsFeatures
+trait-impl	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures impl fe impl Sync	unsafe impl Sync for UnifiedImageLayoutsFeatures
+trait-impl	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures impl fe impl vk::ExtendsDeviceCreateInfo	unsafe impl vk::ExtendsDeviceCreateInfo for UnifiedImageLayoutsFeatures
+trait-impl	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures impl fe impl vk::ExtendsPhysicalDeviceFeatures2	unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for UnifiedImageLayoutsFeatures
 trait-impl	metal2vulkan::bind::ArgumentLayoutError impl From<Error>	impl From<Error> for ArgumentLayoutError
 trait-impl	metal2vulkan::bind::RateMapDescriptor impl Default	impl Default for RateMapDescriptor
 trait-impl	metal2vulkan::bind::RateMapError impl fmt::Display	impl fmt::Display for RateMapError

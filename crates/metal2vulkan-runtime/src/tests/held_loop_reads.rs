@@ -3,7 +3,9 @@
 //! sampled element of set 1 names the image's home layout, as every element does, and the draw
 //! reads it while the pass holds the image in another layout: the attachment layout, or the
 //! feedback layout once an earlier draw of the pass read the attachment through a slot
-//! (`crate::render_encoder`'s feedback moves). Vulkan asks that the layout an image descriptor
+//! (`crate::render_encoder`'s feedback moves). Under unified image layouts
+//! (`floor::Capabilities::unified_layouts`) the pass renders the image at home, in the general
+//! layout, so only the feedback layout is another. Vulkan asks that the layout an image descriptor
 //! names match the layout the image is in when a draw accesses it
 //! (`VUID-vkCmdDraw-imageLayout-00344`, `VUID-vkCmdDraw-None-09600`).
 //!
@@ -194,7 +196,12 @@ mod on_device {
                 );
                 let want = u64::from(through_slot && looped);
                 assert_eq!(loop_reads, want, "{name} {case}: the pass's loop reads");
-                let want = u64::from(case != "control");
+                // Under unified image layouts only a slot's read through the loop holds the target
+                // out of home.
+                let want = match device.core().unified_layouts {
+                    true => u64::from(through_slot && looped),
+                    false => u64::from(case != "control"),
+                };
                 assert_eq!(
                     unslotted, want,
                     "{name} {case}: the pass's unslotted attachment reads"
@@ -217,7 +224,8 @@ mod on_device {
     /// target, which the pass holds in the attachment layout: draws of a pipeline state whose
     /// functions read nothing beyond their slots, before the target is declared read and after,
     /// count none; draws of the argument-buffer pipeline state, which may read beyond its slots,
-    /// count one each.
+    /// count one each. Under unified image layouts the pass holds the target at home, in the
+    /// general layout, and no draw counts.
     #[test]
     fn every_device_walks_no_attachment_at_a_draw_after_no_change() {
         const DRAWS: u64 = 64;
@@ -311,9 +319,12 @@ mod on_device {
                 "{name}: the attachments walked by {DRAWS} draws after the first: before the \
                  target's read declaration, after it, and of the argument-buffer pipeline state"
             );
+            let want = match device.core().unified_layouts {
+                true => 0,
+                false => DRAWS + 1,
+            };
             assert_eq!(
-                unslotted,
-                DRAWS + 1,
+                unslotted, want,
                 "{name}: the unslotted attachment reads, one a draw of the argument-buffer state"
             );
         });

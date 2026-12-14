@@ -644,8 +644,9 @@ mod on_device {
     }
 
     /// The same texture of render-target usage alone, which shaders do not read: its alpha plane
-    /// is at home in the attachment layout on a device with the attachment feedback loop, so it
-    /// is no element of set 2, whose sampled-image elements no such layout may name
+    /// is at home in the attachment layout on a device with the attachment feedback loop (in the
+    /// general layout under unified image layouts), so it is no element of set 2, whose
+    /// sampled-image elements the attachment layout may not name
     /// (`VUID-VkWriteDescriptorSet-descriptorType-04149`); its passes copy as the shader-read
     /// target's do ([`alpha_plane_copies`]).
     #[test]

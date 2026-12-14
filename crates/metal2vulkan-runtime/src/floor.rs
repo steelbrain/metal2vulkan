@@ -178,6 +178,69 @@ pub const ATTACHMENT_READ_EXTENSIONS: &[&CStr] = &[
 /// on every such read).
 pub const TILE_IMAGE_EXTENSIONS: &[&CStr] = &[ash::ext::shader_tile_image::NAME];
 
+/// No Metal counterpart: the device extension of unified image layouts
+/// (`VK_KHR_unified_image_layouts`, which ash 0.38 does not bind), through which the general
+/// layout serves every use of an image as well as each use's own layout does. Device creation
+/// enables it, with its feature `unifiedImageLayouts` ([`UnifiedImageLayoutsFeatures`]) and not
+/// `unifiedImageLayoutsVideo`, where the device lists it and reports that feature, and not
+/// otherwise (`Capabilities::unified_layouts`). On such a device every image of the runtime's
+/// keeps the general layout as its home, and a pass, blit, copy or staging write moves no image
+/// out of it; the feedback layout of a read through the attachment feedback loop, a drawable's
+/// present layout and an image's first use from the undefined layout stay as they are on every
+/// device. A device without it keeps each image in its use's own layout, with the moves between
+/// them.
+pub const UNIFIED_LAYOUT_EXTENSIONS: &[&CStr] = &[c"VK_KHR_unified_image_layouts"];
+
+/// No Metal counterpart: `VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR`, of
+/// `VK_KHR_unified_image_layouts` ([`UNIFIED_LAYOUT_EXTENSIONS`]), which ash 0.38 does not declare,
+/// laid out as the registry defines it (`sType`, `pNext`, `unifiedImageLayouts`,
+/// `unifiedImageLayoutsVideo`), as the floor reads and enables it ([`Features`]).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct UnifiedImageLayoutsFeatures {
+    s_type: vk::StructureType,
+    pub(crate) p_next: *mut std::ffi::c_void,
+    /// `unifiedImageLayouts`.
+    pub unified_image_layouts: vk::Bool32,
+    /// `unifiedImageLayoutsVideo`: read, never enabled; the runtime makes no video image.
+    pub unified_image_layouts_video: vk::Bool32,
+}
+
+// SAFETY: plain data; the chain pointer is cleared once the structure is read, as ash's
+// structures' are.
+unsafe impl Send for UnifiedImageLayoutsFeatures {}
+// SAFETY: as above.
+unsafe impl Sync for UnifiedImageLayoutsFeatures {}
+// SAFETY: it starts with `sType` and `pNext`, as the chain requires, and the registry lists both
+// structures in its `structextends`.
+unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for UnifiedImageLayoutsFeatures {}
+// SAFETY: as above.
+unsafe impl vk::ExtendsDeviceCreateInfo for UnifiedImageLayoutsFeatures {}
+
+impl Default for UnifiedImageLayoutsFeatures {
+    fn default() -> UnifiedImageLayoutsFeatures {
+        UnifiedImageLayoutsFeatures {
+            // `VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_UNIFIED_IMAGE_LAYOUTS_FEATURES_KHR`: extension
+            // number 528, offset 0.
+            s_type: vk::StructureType::from_raw(1_000_527_000),
+            p_next: std::ptr::null_mut(),
+            unified_image_layouts: vk::FALSE,
+            unified_image_layouts_video: vk::FALSE,
+        }
+    }
+}
+
+/// The structure's size and members' offsets, as the registry's C declaration lays them out on a
+/// 64-bit target: a wrong declaration fails the build, not a driver call.
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    use std::mem::{offset_of, size_of};
+    assert!(size_of::<UnifiedImageLayoutsFeatures>() == 24);
+    assert!(offset_of!(UnifiedImageLayoutsFeatures, p_next) == 8);
+    assert!(offset_of!(UnifiedImageLayoutsFeatures, unified_image_layouts) == 16);
+    assert!(offset_of!(UnifiedImageLayoutsFeatures, unified_image_layouts_video) == 20);
+};
+
 /// The device extension of a sampler's border colour through a view's component mapping
 /// (`VK_EXT_border_color_swizzle`), after `VK_EXT_custom_border_color`, which it requires and of
 /// which no feature is enabled: device creation enables both, with the border swizzle's two
@@ -514,6 +577,10 @@ pub struct Features {
     /// `shaderTileImageColorReadAccess` enabled where
     /// [`Capabilities::tile_image_color_read`] holds; none of its other features.
     pub tile_image: vk::PhysicalDeviceShaderTileImageFeaturesEXT<'static>,
+    /// `VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR`, of `VK_KHR_unified_image_layouts`
+    /// ([`UNIFIED_LAYOUT_EXTENSIONS`]): read where the device lists it, and `unifiedImageLayouts`
+    /// enabled where [`Capabilities::unified_layouts`] holds; never `unifiedImageLayoutsVideo`.
+    pub unified_layouts: UnifiedImageLayoutsFeatures,
 }
 
 /// One feature: the Vulkan structure that reports it, its member as ash spells it, the member, and
@@ -600,6 +667,9 @@ macro_rules! feature {
     };
     (@structure tile_image) => {
         "VkPhysicalDeviceShaderTileImageFeaturesEXT"
+    };
+    (@structure unified_layouts) => {
+        "VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR"
     };
     (@translator) => {
         None
@@ -899,6 +969,12 @@ pub(crate) const TILE_IMAGE: &[Feature] = &[feature!(
     tile_image.shader_tile_image_color_read_access => ShaderTileImageColorReadAccess
 )];
 
+/// The feature of `VK_KHR_unified_image_layouts` ([`UNIFIED_LAYOUT_EXTENSIONS`]): enabled with the
+/// extension where the device lists it and reports the feature, and neither otherwise
+/// ([`Capabilities::unified_layouts`]). Its answer chooses the images' homes: the general layout
+/// where it is enabled, each use's own layout elsewhere. The translator does not name it.
+pub(crate) const UNIFIED_LAYOUTS: &[Feature] = &[feature!(unified_layouts.unified_image_layouts)];
+
 /// The features of `VK_EXT_border_color_swizzle` ([`BORDER_SWIZZLE_EXTENSIONS`]): enabled together
 /// where the device lists the extensions and reports `borderColorSwizzleFromImage` (Vulkan requires
 /// `borderColorSwizzle` of a device that lists it), and neither otherwise. No answer chooses a
@@ -996,6 +1072,7 @@ pub(crate) const ENABLED: &[&[Feature]] = &[
     INDIRECT_COMMAND_FEATURES,
     MESH_STAGES,
     TILE_IMAGE,
+    UNIFIED_LAYOUTS,
 ];
 
 /// Each feature of a table device creation enables ([`ENABLED`]) that the translator names, with
@@ -1015,6 +1092,7 @@ pub(crate) fn creation_extensions() -> impl Iterator<Item = &'static CStr> {
         .chain(INDIRECT_COMMANDS)
         .chain(MESH_EXTENSIONS)
         .chain(TILE_IMAGE_EXTENSIONS)
+        .chain(UNIFIED_LAYOUT_EXTENSIONS)
         .copied()
 }
 
@@ -1248,6 +1326,15 @@ pub struct Capabilities {
     /// the rendering ended, one barrier recorded and the rendering begun again before each
     /// fetching draw after an earlier draw of the pass.
     pub tile_image_color_read: bool,
+    /// The device lists [`UNIFIED_LAYOUT_EXTENSIONS`] and reports `unifiedImageLayouts`, which
+    /// device creation then enables: every image's home is the general layout, and a pass, blit,
+    /// copy or staging write uses an image in it, with no move out and back (Metal has no image
+    /// layouts; its moves are this runtime's). Where it does not hold, each image's home is its
+    /// use's own layout, and a use in another layout moves the image there and back. On both, a
+    /// read through the attachment feedback loop moves the image to the feedback layout, a
+    /// drawable moves to the present layout, and an image's first use moves it from the undefined
+    /// layout.
+    pub unified_layouts: bool,
     /// The features device creation enables: every one the floor requires, each of the optional,
     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
     /// and fault-report ones the device reports, the attachment-read ones where
@@ -1255,7 +1342,7 @@ pub struct Capabilities {
     /// both, the barycentric one where the device lists its extension and reports it, the
     /// mesh stages' three where the device lists `VK_EXT_mesh_shader` and reports all three, and
     /// the tile image's colour read where [`tile_image_color_read`](Self::tile_image_color_read)
-    /// holds.
+    /// holds, and unified image layouts where [`unified_layouts`](Self::unified_layouts) holds.
     pub features: Features,
     /// The device extensions device creation enables: [`DEVICE_EXTENSIONS`], then each of
     /// [`OPTIONAL_EXTENSIONS`] the device lists, then [`ATTACHMENT_READ_EXTENSIONS`] where
@@ -1266,7 +1353,8 @@ pub struct Capabilities {
     /// ([`indirect_commands`](Self::indirect_commands)), then [`MESH_EXTENSIONS`] where the device
     /// lists it and reports its three features (`taskShader`, `meshShader` and
     /// `multiDrawIndirect`), then [`TILE_IMAGE_EXTENSIONS`] where
-    /// [`tile_image_color_read`](Self::tile_image_color_read) holds.
+    /// [`tile_image_color_read`](Self::tile_image_color_read) holds, then
+    /// [`UNIFIED_LAYOUT_EXTENSIONS`] where [`unified_layouts`](Self::unified_layouts) holds.
     pub extensions: Vec<&'static CStr>,
     /// The first queue family with graphics and compute, whose timestamps the floor checked.
     pub queue_family: u32,
@@ -1302,6 +1390,7 @@ impl std::fmt::Debug for Capabilities {
             .field("texel_offset_operand", &self.texel_offset_operand)
             .field("attachment_reads", &self.attachment_reads)
             .field("feedback_loop", &self.feedback_loop)
+            .field("unified_layouts", &self.unified_layouts)
             .field("extensions", &self.extensions)
             .field("queue_family", &self.queue_family)
             .field("indirect_commands", &self.indirect_commands)
@@ -1433,6 +1522,7 @@ unsafe fn query(
         let pipeline_robustness_listed = listed(ash::ext::pipeline_robustness::NAME);
         let extended_dynamic_state_listed = listed(ash::ext::extended_dynamic_state::NAME);
         let mesh_listed = listed(ash::ext::mesh_shader::NAME);
+        let unified_layouts_listed = UNIFIED_LAYOUT_EXTENSIONS.iter().all(|&name| listed(name));
 
         let Features {
             core,
@@ -1460,6 +1550,7 @@ unsafe fn query(
             extended_dynamic_state,
             mesh,
             tile_image,
+            unified_layouts,
         } = &mut queried.features;
         let mut features = vk::PhysicalDeviceFeatures2::default()
             .push_next(&mut *vulkan11)
@@ -1528,6 +1619,9 @@ unsafe fn query(
         if tile_image_listed {
             features = features.push_next(&mut *tile_image);
         }
+        if unified_layouts_listed {
+            features = features.push_next(&mut *unified_layouts);
+        }
         instance.get_physical_device_features2(physical, &mut features);
         *core = features.features;
         vulkan11.p_next = std::ptr::null_mut();
@@ -1554,6 +1648,7 @@ unsafe fn query(
         extended_dynamic_state.p_next = std::ptr::null_mut();
         mesh.p_next = std::ptr::null_mut();
         tile_image.p_next = std::ptr::null_mut();
+        unified_layouts.p_next = std::ptr::null_mut();
 
         queried.families = instance.get_physical_device_queue_family_properties(physical);
         queried.memory = instance.get_physical_device_memory_properties(physical);
@@ -1676,6 +1771,13 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             *(feature.field)(&mut features) = vk::TRUE;
         }
     }
+    let unified_layouts = UNIFIED_LAYOUT_EXTENSIONS.iter().all(|&name| listed(name))
+        && (UNIFIED_LAYOUTS.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
+    if unified_layouts {
+        for feature in UNIFIED_LAYOUTS {
+            *(feature.field)(&mut features) = vk::TRUE;
+        }
+    }
     let border_swizzle = BORDER_SWIZZLE_EXTENSIONS.iter().all(|&name| listed(name))
         && (BORDER_SWIZZLE.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
     if border_swizzle {
@@ -1737,6 +1839,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         attachment_reads,
         feedback_loop,
         tile_image_color_read,
+        unified_layouts,
         features,
         extensions: DEVICE_EXTENSIONS
             .iter()
@@ -1759,6 +1862,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
                     .iter()
                     .filter(|_| tile_image_color_read),
             )
+            .chain(UNIFIED_LAYOUT_EXTENSIONS.iter().filter(|_| unified_layouts))
             .copied()
             .chain(
                 CALIBRATED_TIMESTAMP_EXTENSIONS

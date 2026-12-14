@@ -989,8 +989,11 @@ pub(crate) struct Zeroing {
     pub(crate) aspects: vk::ImageAspectFlags,
     pub(crate) zero: Zero,
     pub(crate) bytes: u64,
-    /// The move from the transfer destination layout to the image's home layout, after the
-    /// zeroing's writes.
+    /// The layout the zeroing names the image in: the transfer destination layout, or home where
+    /// a copy names the image there ([`Image::copy_layout`]).
+    pub(crate) layout: vk::ImageLayout,
+    /// The move from that layout to the image's home layout, after the zeroing's writes: a
+    /// barrier of the same layout where it is home.
     pub(crate) home: vk::ImageMemoryBarrier2<'static>,
 }
 
@@ -1001,7 +1004,7 @@ impl Zeroing {
     /// # Safety
     ///
     /// `command` is recording, outside a render pass; the image is the device's, live until the
-    /// command completes, and in the transfer destination layout (its move [`Homing::first`]
+    /// command completes, and in the zeroing's layout (`layout`, its move [`Homing::first`]
     /// recorded); `zeros` is the device's zero source.
     pub(crate) unsafe fn record(
         &self,
@@ -1009,7 +1012,7 @@ impl Zeroing {
         command: vk::CommandBuffer,
         zeros: vk::Buffer,
     ) {
-        let layout = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
+        let layout = self.layout;
         let range = [whole(self.aspects)];
         // SAFETY: the caller's contract. Every image the runtime makes has transfer-destination
         // usage, which its format query checked.
@@ -1252,10 +1255,10 @@ impl Image {
                 }),
             });
         };
-        // Cleared or copied over in the transfer destination layout, then moved home: the
-        // clears and copies are transfers (`VK_PIPELINE_STAGE_2_CLEAR_BIT` is in
-        // `ALL_TRANSFER`).
-        let transfer = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
+        // Cleared or copied over in the transfer destination layout (or home, where a copy names
+        // the image there), then moved home: the clears and copies are transfers
+        // (`VK_PIPELINE_STAGE_2_CLEAR_BIT` is in `ALL_TRANSFER`).
+        let transfer = self.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL);
         Some(Homing {
             first: barrier
                 .src_stage_mask(vk::PipelineStageFlags2::NONE)
@@ -1270,6 +1273,7 @@ impl Image {
                 aspects: self.aspects,
                 zero,
                 bytes: self.bytes,
+                layout: transfer,
                 home: barrier
                     .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
                     .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
@@ -1297,10 +1301,12 @@ impl Image {
     /// general, for an image whose move home starts preinitialized (a linear image over a buffer
     /// in place), which stays in a host-accessible layout through every use, copies included, so
     /// that it and the buffer are aliases that interpret their bytes alike (Vulkan's memory
-    /// aliasing); `transfer` for any other image.
+    /// aliasing), and for an image at home in the general layout under unified image layouts
+    /// (`Core::home`), which every copy uses there; `transfer` for any other image.
     pub(crate) fn copy_layout(&self, transfer: vk::ImageLayout) -> vk::ImageLayout {
         let in_place = self.first == vk::ImageLayout::PREINITIALIZED || self.imported.is_some();
-        match in_place || self.surface() {
+        let unified = self.core.unified_layouts && self.home == vk::ImageLayout::GENERAL;
+        match in_place || self.surface() || unified {
             true => self.home,
             false => transfer,
         }
@@ -1320,7 +1326,8 @@ impl Image {
 
     /// Its shadow, made where it has none yet: an image of its format, extent, levels and layers,
     /// bound as a texture's image is, whose move from undefined to its home layout,
-    /// shader-read-only, the upload of the next commit records, ahead of every command buffer
+    /// shader-read-only (general under unified image layouts, `Core::home`), the upload of the
+    /// next commit records, ahead of every command buffer
     /// committed after this returns. The shadow gauges rise with it. `None` for an image of no
     /// shadow.
     ///
@@ -1348,7 +1355,7 @@ impl Image {
             bytes,
             sampled: None,
             storage: None,
-            home: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            home: core.home(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL),
             attachment_reads: false,
             shadowing: None,
             shadow: true,
@@ -2068,10 +2075,10 @@ impl Device {
             && (swapchain.image_usage).contains(
                 vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::INPUT_ATTACHMENT,
             );
-        let home = match plan.home {
+        let home = core.home(match plan.home {
             vk::ImageLayout::ATTACHMENT_OPTIMAL if inputs => vk::ImageLayout::GENERAL,
             home => home,
-        };
+        });
         core.counters.rise(Gauge::Textures);
         let image = Arc::new(Image {
             core: Arc::clone(core),
@@ -4075,6 +4082,8 @@ fn planned(
             plan.home = vk::ImageLayout::GENERAL;
         }
     }
+    // Under unified image layouts every image is at home in the general layout (`Core::home`).
+    plan.home = core.home(plan.home);
     let properties = properties.ok_or_else(|| gap(TextureFormatCause::ImageQuery))?;
     size_within(shape.extent, shape.layers, &properties)?;
     if !d.sample_count.is_power_of_two() || !properties.sample_counts.contains(plan.samples) {
@@ -4754,7 +4763,7 @@ fn second_plane(
         bytes,
         sampled,
         storage: None,
-        home: plan.home,
+        home: core.home(plan.home),
         attachment_reads: false,
         shadowing: None,
         shadow: false,
@@ -6267,9 +6276,9 @@ impl Texture {
         if let Some(at) = self.inner.index {
             // SAFETY: set 1 holds every index's second element; the view is of the image the
             // texture keeps until its index is vacated with its second element (its drop), at
-            // home, shader-read-only, whenever work reads it there; the element is written where
-            // the texture still owns the index.
-            unsafe { core.arrays.place_shadow(&core.device, at, view) };
+            // home whenever work reads it there; the element is written where the texture still
+            // owns the index.
+            unsafe { (core.arrays).place_shadow(&core.device, at, (view, image.home)) };
         }
         core.counters.rise(Gauge::YCbCrFloatImages);
         core.counters
@@ -7247,10 +7256,11 @@ pub(crate) trait TextureObject {
                 )
             }?;
             *view = Some(made);
+            let home = core.home(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
             // SAFETY: the set has the second elements (the device reads attachments); the view
-            // lives until the texture's elements are vacated, and the shadow is at home,
-            // shader-read-only, whenever work reads it.
-            unsafe { (core.arrays).place_shadow(&core.device, index, made) };
+            // lives until the texture's elements are vacated, and the shadow is at home
+            // (`Image::shadow`) whenever work reads it.
+            unsafe { (core.arrays).place_shadow(&core.device, index, (made, home)) };
         }
         Ok(Some(shadow))
     }
@@ -7480,8 +7490,9 @@ pub(crate) trait TextureObject {
             layers: 1,
             volume: false,
             aspects: vk::ImageAspectFlags::COLOR,
-            // Where each pass leaves it, for its copy (`pass::Resolve::from`).
-            home: vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            // Where each pass leaves it, for its copy (`pass::Resolve::from`): the general layout
+            // under unified image layouts.
+            home: core.home(vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
             extent: [d.width, d.height],
             format: plan.format,
             word: None,
@@ -8302,6 +8313,8 @@ pub(crate) trait TextureObject {
         let copy = OverCopy {
             image: image.image,
             home: image.home,
+            into_layout: image.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
+            back_layout: image.copy_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
             aspects: image.aspects,
             buffer,
             region,
@@ -9475,6 +9488,10 @@ pub(crate) struct OverCopy {
     pub(crate) image: vk::Image,
     /// The image's layout outside a copy.
     pub(crate) home: vk::ImageLayout,
+    /// The layouts a copy into the image and a copy back name it in ([`Image::copy_layout`] of
+    /// the transfer destination and source layouts): home itself under unified image layouts.
+    pub(crate) into_layout: vk::ImageLayout,
+    pub(crate) back_layout: vk::ImageLayout,
     pub(crate) aspects: vk::ImageAspectFlags,
     /// The `VkBuffer` of the bytes shaders reach: the block's, or a Managed buffer's device copy's.
     pub(crate) buffer: vk::Buffer,

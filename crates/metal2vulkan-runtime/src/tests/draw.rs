@@ -1884,9 +1884,11 @@ pub(crate) mod on_device {
     /// A pass with a depth attachment (a shader-read `Depth32Float` texture, as a replay stream's)
     /// clears, loads and stores it while its draws, under Metal's default depth-stencil state,
     /// neither test nor write it: a pass is one submission, three barriers (the attachment moves
-    /// from its shader-read home and back) and one pass. A pipeline state's depth format is the
-    /// pass's: a state without one, or one drawn in a pass without a depth attachment, is the
-    /// formats' gap.
+    /// from its shader-read home and back) and one pass; under unified image layouts
+    /// (`floor::Capabilities::unified_layouts`) one barrier, the segment's end: the attachment is
+    /// at home in the general layout, which the pass renders it in, and the pass opens its command
+    /// buffer. A pipeline state's depth format is the pass's: a state without one, or one drawn in
+    /// a pass without a depth attachment, is the formats' gap.
     #[test]
     fn every_device_clears_loads_and_stores_a_depth_attachment_its_draws_do_not_test() {
         let Some(library) = examples() else {
@@ -1929,9 +1931,10 @@ pub(crate) mod on_device {
             // its upload's, which moves the two new images from undefined to their home layouts
             // in one and ends in the other, and one more where it clears a new image the runtime
             // placed between its move and its home.
+            let moves = if device.core().unified_layouts { 0 } else { 2 };
             for (load, first, color_of, barriers) in [
-                (crate::LoadAction::Clear, 3, BLUE, 5),
-                (crate::LoadAction::Load, 6, WHITE, 3),
+                (crate::LoadAction::Clear, 3, BLUE, 3 + moves),
+                (crate::LoadAction::Load, 6, WHITE, 1 + moves),
             ] {
                 settled(&device);
                 let before = counters.metrics();
@@ -3601,9 +3604,17 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// place, on a device without the loop whose target takes the input usage, the read at the
     /// fragment's own pixel goes through the pass's input attachment: nothing ends the rendering
     /// or is copied, and the memory barrier's one barrier is inside the subpass. The copies,
-    /// their bytes and the live shadows are printed.
+    /// their bytes and the live shadows are printed. Under unified image layouts
+    /// (`floor::Capabilities::unified_layouts`) the target is at home in the general layout, which
+    /// the pass renders it in, so the pass, which opens its command buffer, records no start
+    /// barrier, and its end records a barrier only for the feedback layout's move home: through
+    /// the loop the device's table sees the same two feedback moves as on a device without unified
+    /// layouts, and no move out of home (`crate::counters::home_moves`), which the metric counts
+    /// alike.
     #[test]
     fn every_device_reads_its_attachment_through_a_texture_after_a_memory_barrier() {
+        use crate::tests::layouts::{feedback_moves, home_moves, Recording};
+        let _recording = Recording::start();
         let Some(library) = examples() else {
             return;
         };
@@ -3614,6 +3625,8 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let looped = device.core().feedback_loop;
+            let unified = device.core().unified_layouts;
+            let handle = device.core().device.handle();
             let plain = state(name, &device, &plain);
             let mut buffers = Buffers::new(&device);
             // Three triangles over the whole target, their colors none, blue and green.
@@ -3638,6 +3651,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 let counters = device.counters();
                 settled(&device);
                 let before = counters.metrics();
+                let seen = (home_moves(handle), feedback_moves(handle));
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -3666,11 +3680,15 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 // records ahead of the pass: the one that moves the new shadow home, from
                 // undefined to shader-read-only, where the copies' barriers take it from, and the
                 // upload's end. In place: the pass's two, the memory barrier's inside the subpass,
-                // the segment's end.
-                let barriers = match (looped, in_place) {
-                    (true, _) => 5,
-                    (false, true) => 4,
-                    (false, false) => 9,
+                // the segment's end. Under unified image layouts the pass's start records nothing,
+                // and its end only the feedback layout's move home.
+                let barriers = match (looped, in_place, unified) {
+                    (true, _, false) => 5,
+                    (true, _, true) => 4,
+                    (false, true, false) => 4,
+                    (false, true, true) => 2,
+                    (false, false, false) => 9,
+                    (false, false, true) => 7,
                 };
                 assert_eq!(
                     (
@@ -3697,12 +3715,42 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     .zip(causes(&before))
                     .map(|(after, before)| after - before)
                     .collect();
+                let (start, home) = match unified {
+                    true => (0, u64::from(looped)),
+                    false => (1, 1),
+                };
                 let expected = match (looped, in_place) {
-                    (true, _) => [1, 1, 0, 0, 1, 0, 2],
-                    (false, true) => [1, 1, 0, 0, 1, 0, 1],
-                    (false, false) => [1, 1, 0, 0, 1, 2, 4],
+                    (true, _) => [start, home, 0, 0, 1, 0, 2],
+                    (false, true) => [start, home, 0, 0, 1, 0, 1],
+                    (false, false) => [start, home, 0, 0, 1, 2, 4],
                 };
                 assert_eq!(grown, expected, "{name} {case}: barriers by cause");
+                // The moves the device's table saw: through the loop, the move to the feedback
+                // layout and its move home on both forms; under unified image layouts no other
+                // move of the pass's, and the metric counts what the table saw.
+                let moves = (home_moves(handle) - seen.0, feedback_moves(handle) - seen.1);
+                println!(
+                    "{name} {case}: home moves {}, feedback moves {}, {} layouts",
+                    moves.0,
+                    moves.1,
+                    if unified { "unified" } else { "own" }
+                );
+                assert_eq!(
+                    after.home_moves - before.home_moves,
+                    moves.0,
+                    "{name} {case}: home moves counted, against those recorded"
+                );
+                assert_eq!(
+                    moves.1,
+                    if looped { 2 } else { 0 },
+                    "{name} {case}: feedback moves recorded"
+                );
+                if unified {
+                    assert_eq!(
+                        moves.0, 0,
+                        "{name} {case}: home moves under unified layouts"
+                    );
+                }
                 assert_eq!(
                     after.in_pass_barriers - before.in_pass_barriers,
                     u64::from(in_place),
