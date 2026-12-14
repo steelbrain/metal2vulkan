@@ -35,7 +35,7 @@
 //! it moves it from home to the present layout at its end
 //! ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)).
 
-use crate::alias::{Moved, Placement};
+use crate::alias::{Homed, Moved, Placement};
 use crate::arrays::{Owner, ResourceId};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::coherence::Point;
@@ -727,7 +727,8 @@ pub(crate) struct Image {
     /// texture or a pass renders it: an image of its own, of the texture's extent, levels and
     /// layers ([`Plan::second_plane`]), in memory of the runtime's own, zeroed in its move home
     /// as the texture's own image is, or a heap's texture's in its heap range past its own image
-    /// ([`plane_offset`]), moved from undefined where the texture's own image is (`crate::alias`).
+    /// ([`plane_offset`]), moved from undefined where the texture's own image is, to its own home
+    /// layout (`crate::alias`).
     /// Its sampled view is the texture's element of set 2 (`crate::arrays`), and a pass renders it
     /// as a color attachment of its own ([`TextureObject::plane_attachment`]). `None` for every
     /// other image.
@@ -2482,13 +2483,19 @@ impl Device {
         // bytes meet its (`crate::alias`). Placed over another's bytes, it is unmoved: its first
         // use in the command stream moves it from undefined, after every command before it, and
         // no upload does.
-        // A second plane lies past it in the range, and moves with it.
+        // A second plane lies past it in the range, and moves with it, to its own home layout.
         let place = (heap_id.as_ref().zip(heap_at)).map(|(heap, at)| {
             let moved = Moved {
-                image,
-                home,
-                aspects: plan.aspects,
-                plane: plane.as_ref().map(|plane| plane.image),
+                own: Homed {
+                    image,
+                    home,
+                    aspects: plan.aspects,
+                },
+                plane: plane.as_ref().map(|plane| Homed {
+                    image: plane.image,
+                    home: plane.home,
+                    aspects: plane.aspects,
+                }),
             };
             let end = planed_end.unwrap_or(bytes).max(bytes);
             Placement::new(heap, at, at.saturating_add(end), Some(moved))
