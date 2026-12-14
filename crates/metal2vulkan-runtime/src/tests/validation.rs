@@ -376,9 +376,17 @@ fn a_log_s_messages_are_counted_by_their_first_lines() {
 
 mod on_device {
     use super::{instance, unvalidated, validation_tool, UNVALIDATED};
+    use crate::device::lock;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::{Device, DeviceOptions};
     use ash::vk;
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+    use std::time::Duration;
+
+    /// How long the test of a guard's wait gives a guard to return while its instance's
+    /// destruction is held: a guard that does not wait for it returns at once.
+    const HELD: Duration = Duration::from_millis(200);
 
     /// A sampler whose `maxLod` is below its `minLod` is invalid usage
     /// (`VUID-VkSamplerCreateInfo-maxLod-01973`), and one a driver takes as it takes any clamp:
@@ -409,6 +417,39 @@ mod on_device {
             // SAFETY: the sampler is the device's, unused.
             unsafe { device.core().device.destroy_sampler(sampler, None) };
         }
+    }
+
+    /// A guard returns once its instance is destroyed, not once its last handle drops: the last
+    /// handle, a device's, drops on a thread of the test's own, and the instance's destruction is
+    /// held there before `vkDestroyInstance` (`Shared::park_destroy`); a guard dropped meanwhile
+    /// on another thread has not returned [`HELD`] later, and returns once the destruction is
+    /// released. A guard that returned while the destruction ran would let the test's process end
+    /// under it, in the driver and the layer.
+    #[test]
+    fn a_guard_returns_once_its_instance_is_destroyed() {
+        let (instance, watch) = instance(&[]).split();
+        let devices = devices_of_the_cfgs_kind(&instance);
+        let (name, physical) = &devices[0];
+        let device = Device::new(physical, DeviceOptions::default())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let park = Arc::new(Barrier::new(2));
+        *lock(&instance.shared.park_destroy) = Some(Arc::clone(&park));
+        drop(devices);
+        drop(instance);
+        // The device holds the instance's last handle; its thread meets the test once its
+        // teardown reaches the instance's destruction.
+        let holder = thread::spawn(move || drop(device));
+        park.wait();
+        let guard = thread::spawn(move || drop(watch));
+        thread::sleep(HELD);
+        let returned = guard.is_finished();
+        park.wait();
+        holder.join().expect("the device's teardown");
+        guard.join().expect("the guard's check");
+        assert!(
+            !returned,
+            "the guard returned while its instance's destruction was held"
+        );
     }
 
     /// What makes [`unvalidated_child`] run.
