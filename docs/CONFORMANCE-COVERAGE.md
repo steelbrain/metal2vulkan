@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1439 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9275 |
+| ledger rows (a case whose gap is recorded) | 9272 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -8313,16 +8313,13 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `blit-optimize-indirect-command-buffer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `blit-optimized-contents` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no optimizeContents call). The rt side of the su… |
 | `blit-reset-commands-in-buffer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
-| `blit-synchronized-managed-buffer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every fillBuffer:range:value: range at a whole 4… |
 | `blit-synchronized-managed-texture` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no synchronizeTexture:slice:level:). The rt side… |
 | `blit-texture-counts-of-none` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no slice-and-level copy). The rt side of the sui… |
 | `blit-texture-slice-and-level-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no slice-and-level copy). The rt side of the sui… |
 | `blit-whole-texture-copy` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no copyFromTexture:toTexture:). The rt side of t… |
-| `buffer-blit-any-range` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every fillBuffer:range:value: range at a whole 4… |
 | `buffer-depth-samples-d16-54-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
 | `buffer-depth-samples-d16-54-4` | The device's own answer (rule 1): a 16-bit depth texel's decode to `float` is one ulp from Metal's (Metal 0x3cac80ad, ours 0x3cac80ac at the first differing ele… |
 | `buffer-depth-samples-s8-54-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
-| `buffer-fills-of-every-size` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every fillBuffer:range:value: range at a whole 4… |
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |

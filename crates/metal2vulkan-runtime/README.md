@@ -364,7 +364,8 @@ in its memory.
   its handle).
 - The runtime's fixed-size internals but the staging region are made by the block-maker thread,
   never on a caller's thread and never inside `Device::new`: its first work once `Device::new`
-  starts it is the zero source (64 KiB) and the parameter ring's first block (2 MiB). The staging
+  starts it is the zero source (64 KiB of zeros, then 8 bytes of each other byte value, which a
+  fill off whole words copies) and the parameter ring's first block (2 MiB). The staging
   region (16 MiB) is made by the first copy that needs it, on its thread (below). The ring's next
   block is made one ahead: when a take leaves fewer free chunks than a block holds
   (32 of 64 KiB), the block-maker thread makes the next, so the ring holds at most one block more
@@ -4387,11 +4388,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   between the two ranges, one `vkCmdCopyBuffer` a chunk, the chunk at the end the shift points to
   first, an execution barrier between two: a shift of n bytes takes the size over n commands,
   rounded up. Two ranges on the same bytes copy nothing.
-- `fill_buffer` is `fillBuffer:range:value:`: one `vkCmdFillBuffer` of the byte in each word,
-  between the same two barriers, a fill of a Shared buffer marking the segment as a copy into
-  one does. Refused (`Refusal::FillRange`), as Metal's validation stops them: an empty range and
-  one past the buffer's end. Not built (`Gap::FillAlignment`): a range that does not start and end
-  on whole 4-byte words of the bytes shaders reach, which Metal fills byte by byte.
+- `fill_buffer` is `fillBuffer:range:value:`: one `vkCmdFillBuffer` of the byte in each whole
+  4-byte word of the range in the bytes shaders reach, and, where the range starts or ends off a
+  word, one `vkCmdCopyBuffer` of the up to 3 bytes before those words and the up to 3 after them
+  (up to 6 where no whole word lies inside) from the zero source's 8 bytes of that value, so it
+  writes each byte of the range and no other, as Metal fills byte by byte; between the same two
+  barriers, a fill of a Shared buffer marking the segment as a copy into one does. Refused
+  (`Refusal::FillRange`), as Metal's validation stops them: an empty range and one past the
+  buffer's end.
 - `synchronize_resource` is `synchronizeResource:`, counted in `Metrics::synchronizations` and
   never a submission of its own. Of a Managed buffer with a device copy it records one
   `vkCmdCopyBuffer` of the copy into the consumer's bytes between the same two barriers; of a

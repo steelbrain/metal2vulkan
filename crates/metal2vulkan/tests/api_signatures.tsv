@@ -8755,7 +8755,6 @@ variant	metal2vulkan-runtime::Gap::BufferCopyAlignment	BufferCopyAlignment { pix
 variant	metal2vulkan-runtime::Gap::ChromaPairsUse	ChromaPairsUse { cause: ChromaPairsGap }
 variant	metal2vulkan-runtime::Gap::D3d11SurfaceBuffer	D3d11SurfaceBuffer
 variant	metal2vulkan-runtime::Gap::Draw	Draw { kind: DrawKind }
-variant	metal2vulkan-runtime::Gap::FillAlignment	FillAlignment { start: u64, end: u64 }
 variant	metal2vulkan-runtime::Gap::HeapTexture	HeapTexture { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::ImageblockLength	ImageblockLength
 variant	metal2vulkan-runtime::Gap::IndirectCommandBuffers	IndirectCommandBuffers { kind: IndirectCommandsKind }

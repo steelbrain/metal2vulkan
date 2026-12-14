@@ -1680,19 +1680,6 @@ pub enum Gap {
         /// The bytes from one image's start to the next's.
         bytes_per_image: u64,
     },
-    /// [`BlitCommandEncoder::fill_buffer`](crate::BlitCommandEncoder::fill_buffer) of a range
-    /// that does not start and end on whole 4-byte words of the bytes shaders reach, which Metal
-    /// fills byte by byte (probe `blit_fill_rules.m` in the conformance crate, an Apple M3 Max,
-    /// macOS 27.0.1).
-    ///
-    /// Basis: ours (`vkCmdFillBuffer` writes whole words; a byte fill is built when a replay
-    /// stream makes one).
-    FillAlignment {
-        /// The range's first byte.
-        start: u64,
-        /// The byte after its last.
-        end: u64,
-    },
     /// A render pipeline state of something the runtime does not build yet: what `kind` names.
     ///
     /// Basis: ours (the replay streams' render pipelines draw into colour, depth and stencil
@@ -3766,10 +3753,6 @@ impl fmt::Display for Gap {
             } => write!(
                 f,
                 "a copy of {pixel_format:?} at {offset} with rows {bytes_per_row} and images {bytes_per_image} bytes apart in a buffer is not built"
-            ),
-            Gap::FillAlignment { start, end } => write!(
-                f,
-                "a fill of {start}..{end}, not whole 4-byte words, is not built"
             ),
             Gap::SwizzledReadWrite { slot } => write!(
                 f,

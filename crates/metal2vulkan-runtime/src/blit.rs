@@ -963,14 +963,17 @@ impl BlitCommandEncoder {
         Ok(())
     }
 
-    /// `fillBuffer:range:value:`: `value` in every byte of `range` of `buffer`, one
-    /// `vkCmdFillBuffer` of the byte four times over in each word. The command buffer keeps the
-    /// buffer until it retires.
+    /// `fillBuffer:range:value:`: `value` in every byte of `range` of `buffer`, at any byte
+    /// offset and length, as Metal fills: one `vkCmdFillBuffer` of the byte four times over in
+    /// each whole 4-byte word of the bytes shaders reach, and one `vkCmdCopyBuffer` of the up to 3
+    /// bytes before those words and the up to 3 after them from the device's run of `value` (up to
+    /// 6 where no whole word lies inside), which writes the bytes Metal writes and no other. The
+    /// command buffer keeps the buffer until it retires.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::FillRange`] for an
-    /// empty range or one past the buffer's end; [`Gap::FillAlignment`] for a range that does not
-    /// start and end on whole 4-byte words of the bytes shaders reach; [`Error::Vulkan`] where the
-    /// command buffer cannot record.
+    /// empty range or one past the buffer's end; what making the device's source of the bytes
+    /// outside whole words returns, where the range has such bytes and the block-maker thread made
+    /// none; [`Error::Vulkan`] where the command buffer cannot record.
     pub fn fill_buffer(
         &mut self,
         buffer: &Buffer,
@@ -982,7 +985,8 @@ impl BlitCommandEncoder {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
         let (vk_buffer, base) = buffer.device_range();
-        let (offset, length) = fill_range(base, buffer.length(), range)?;
+        let (offset, end) = fill_range(base, buffer.length(), range)?;
+        let source = crate::fill::zeros_for(core, offset, end)?;
         // The fill's segment marks what it does and takes the copies back owed to it, in a new
         // one past a signal.
         building.open_segment()?;
@@ -1008,20 +1012,14 @@ impl BlitCommandEncoder {
         let written = [written()];
         let device = &core.device;
         // SAFETY: the command buffer records outside any render pass and keeps the buffer until it
-        // retires; the range lies in the buffer's device range, in whole words
-        // (`fill_range`).
+        // retires; the range lies in the buffer's device range (`fill_range`), and `source` is
+        // what `zeros_for` answered for it, which lives as long as the device.
         unsafe {
             device.cmd_pipeline_barrier2(
                 command,
                 &vk::DependencyInfo::default().memory_barriers(&earlier),
             );
-            device.cmd_fill_buffer(
-                command,
-                vk_buffer,
-                offset,
-                length,
-                u32::from_ne_bytes([value; 4]),
-            );
+            crate::fill::record(device, command, source, vk_buffer, (offset, end), value);
             device.cmd_pipeline_barrier2(
                 command,
                 &vk::DependencyInfo::default().memory_barriers(&written),
@@ -1720,21 +1718,16 @@ impl Slabs {
     }
 }
 
-/// Checks a fill of `range` of a buffer at `base` in its block, `len` bytes long: its offset in
-/// the block and its length.
+/// Checks a fill of `range` of a buffer at `base` in its block, `len` bytes long: its first byte
+/// and the byte after its last, in the block.
 ///
-/// Err: [`Refusal::FillRange`]; [`Gap::FillAlignment`].
+/// Err: [`Refusal::FillRange`].
 pub(crate) fn fill_range(base: u64, len: u64, range: Range<u64>) -> Result<(u64, u64), Error> {
     let Range { start, end } = range;
     if start >= end || end > len {
         return Err(Error::Refused(Refusal::FillRange { start, end, len }));
     }
-    let offset = base + start;
-    let length = end - start;
-    if offset % 4 != 0 || length % 4 != 0 {
-        return Err(Error::Unsupported(Gap::FillAlignment { start, end }));
-    }
-    Ok((offset, length))
+    Ok((base + start, base + end))
 }
 
 /// Bytes a copy reaches: the `VkBuffer` shaders reach them in, their offset there, and their

@@ -63,10 +63,10 @@
 //!   too, each byte of the range and no other, as plain Metal's copy (probe
 //!   `blit_buffer_copy_unaligned.m`, jobs m3-max-69613 and m3-max-69614); a copy into a Managed
 //!   buffer lands in the bytes shaders reach, which a synchronize brings to the host.
-//! - A fill takes a range of whole words inside the buffer: an empty range or one past the end is
-//!   `Refusal::FillRange`, one of no whole words `Gap::FillAlignment`. Under a device cfg its
-//!   bytes are plain Metal's (probe `blit_fill_rules.m`, job m3-max-43571), at one submission and
-//!   three barriers alone.
+//! - A fill takes any range inside the buffer: an empty range or one past the end is
+//!   `Refusal::FillRange`. Under a device cfg its bytes are plain Metal's (probe
+//!   `blit_fill_rules.m`, job m3-max-43571), at one submission and three barriers alone, a range
+//!   off whole words too, each byte of the range and no other.
 //! - Under a device cfg: a synchronize brings the host's bytes of a Managed buffer up to date with
 //!   a fill before it, to plain Metal's bytes (probe `blit_synchronize_rules.m`, job
 //!   m3-max-43632): by one copy between two barriers where the buffer has a device copy, which
@@ -1391,9 +1391,10 @@ fn a_copy_between_buffers_takes_ranges_inside_both_and_cuts_two_buffers_bytes_th
 }
 
 #[test]
-fn a_fill_takes_whole_words_of_a_range_inside_the_buffer() {
-    // The range's offset is the buffer's in its block plus its own.
-    assert!(matches!(fill_range(256, 64, 4..12), Ok((260, 8))));
+fn a_fill_takes_any_range_inside_the_buffer() {
+    // The range's first byte and the byte after its last, in the block: the buffer's offset
+    // there plus the range's own.
+    assert!(matches!(fill_range(256, 64, 4..12), Ok((260, 268))));
     for (start, end) in [(8, 8), (60, 68), (12, 4)] {
         assert!(
             matches!(
@@ -1403,11 +1404,12 @@ fn a_fill_takes_whole_words_of_a_range_inside_the_buffer() {
             "{start}..{end}"
         );
     }
-    for (base, start, end) in [(0, 1, 9), (0, 4, 10), (2, 4, 12)] {
+    // Off whole words, as Metal fills them byte by byte.
+    for (base, start, end) in [(0, 1, 9), (0, 4, 10), (2, 4, 12), (0, 5, 7)] {
         assert!(
             matches!(
                 fill_range(base, 64, start..end),
-                Err(Error::Unsupported(Gap::FillAlignment { .. }))
+                Ok(range) if range == (base + start, base + end)
             ),
             "{base}: {start}..{end}"
         );

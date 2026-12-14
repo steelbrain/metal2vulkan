@@ -1696,7 +1696,7 @@ impl Work {
             // SAFETY: the upload's command buffer is recording, under the lock; `held` holds the
             // buffer, which has every usage, `start..end` lies in it, and `zeros` is what
             // `zeros_for` answered for it.
-            unsafe { fill::record(device, upload.command, zeros, buffer, start, end) }
+            unsafe { fill::record(device, upload.command, zeros, buffer, (start, end), 0) }
         })
     }
 

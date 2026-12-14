@@ -170,7 +170,6 @@ impl Gap {
             Gap::SurfaceUsage { .. } => RefusalBasis::Device,
             Gap::D3d11SurfaceBuffer => RefusalBasis::Ours,
             Gap::BufferCopyAlignment { .. } => RefusalBasis::Ours,
-            Gap::FillAlignment { .. } => RefusalBasis::Ours,
             Gap::RenderPipeline { .. } => RefusalBasis::Ours,
             Gap::SwizzledReadWrite { .. } => RefusalBasis::Ours,
             Gap::OpenClLineTexture { .. } => RefusalBasis::Ours,
