@@ -6259,10 +6259,9 @@ fn store_converted(
     if x0 >= x1 || y0 >= y1 {
         return;
     }
-    let mut block = Vec::with_capacity(YCbCrStoreBlock::BYTES as usize);
-    for word in [y.element, *run, x0, y0, x1, y1] {
-        block.extend(word.to_le_bytes());
-    }
+    let words = [y.element, *run, x0, y0, x1, y1];
+    let block: [u8; YCbCrStoreBlock::BYTES as usize] =
+        std::array::from_fn(|i| words[i / 4].to_le_bytes()[i % 4]);
     // SAFETY: the block's bytes were reserved as the pass began, and the command buffer still
     // records.
     unsafe { reserved.write(0, &block) };
