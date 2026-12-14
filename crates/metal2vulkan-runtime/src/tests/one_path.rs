@@ -205,9 +205,11 @@ const ALLOWED: &[(&str, &str)] = &[
 /// The driver-bug table's file (AGENTS.md, "Driver-bug rows"), the one place a row may key on a
 /// driver's identity. It is made with its first row. Each row is a `DriverBug {` literal whose
 /// lines name the driver's ID (`driver: vk::DriverId::...`), the range of driver versions with the
-/// bug (`versions: first..fixed`, or `first..` until a fixed driver is known), the reference of the
-/// repro the owner filed upstream (`repro: "https://..."`) and the test of this crate that fails
-/// once a driver at the fixed version still falls in the row (`dies: "name"`).
+/// bug (`versions: first..fixed`, ending below the fixed driver, or `versions: first..`, open,
+/// while no fixed driver exists), the reference of the repro the owner filed upstream
+/// (`repro: "https://..."`) and, where the range is closed, the test of this crate that holds that
+/// the row applies inside its range and not at the fixed version (`dies: "name"`). An open row
+/// names no such test.
 const DRIVER_BUGS: &str = "metal2vulkan-runtime/src/driver_bugs.rs";
 
 /// One finding: the file, the 1-based line and what it named.
@@ -335,19 +337,22 @@ fn driver_bug_rows(text: &str) -> Vec<Row> {
         if driver.is_none_or(str::is_empty) {
             faults.push("driver-bug row lacks `driver`".to_string());
         }
-        match field("versions") {
-            None => faults.push("driver-bug row lacks `versions`".to_string()),
-            Some(versions) => {
-                if !versions
-                    .split_once("..")
-                    .is_some_and(|(first, _)| !first.trim().is_empty())
-                {
+        // Whether the range is open (no fixed version), where it is a range.
+        let open = match field("versions") {
+            None => {
+                faults.push("driver-bug row lacks `versions`".to_string());
+                None
+            }
+            Some(versions) => match versions.split_once("..") {
+                Some((first, fixed)) if !first.trim().is_empty() => Some(fixed.trim().is_empty()),
+                _ => {
                     faults.push(
                         "driver-bug row's `versions` is no range of driver versions".to_string(),
                     );
+                    None
                 }
-            }
-        }
+            },
+        };
         match field("repro") {
             None => faults.push("driver-bug row lacks `repro`".to_string()),
             Some(repro) => {
@@ -359,9 +364,13 @@ fn driver_bug_rows(text: &str) -> Vec<Row> {
                 }
             }
         }
-        match field("dies") {
-            None => faults.push("driver-bug row lacks `dies`".to_string()),
-            Some(dies) => {
+        match (field("dies"), open) {
+            (None, Some(true)) => {}
+            (None, _) => faults.push("driver-bug row lacks `dies`".to_string()),
+            (Some(_), Some(true)) => faults.push(
+                "driver-bug row's `dies` has no fixed version: its range is open".to_string(),
+            ),
+            (Some(dies), _) => {
                 if !quoted(dies).is_some_and(|name| is_a_test_of_this_crate(&name)) {
                     faults.push("driver-bug row's `dies` names no test of this crate".to_string());
                 }
