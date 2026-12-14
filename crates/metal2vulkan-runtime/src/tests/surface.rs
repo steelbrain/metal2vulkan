@@ -2203,6 +2203,131 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A group's hand-overs record in one recorder where it goes member by member, a part whose
+    /// call fails among them: three command buffers that each bind an exported surface's plane in
+    /// place, in a render pass that draws nothing, held behind busy work and sent member by
+    /// member, a part each (`submit::parts`), each its own `vkQueueSubmit2` that acquires the
+    /// plane at its head and releases it at its end. The first part's call goes; the second's
+    /// fails out of memory, and so does its retry, so the parts from it go with the runtime's work
+    /// alone, their hand-overs among it (`submit::withdraw`): five calls in all, the first member
+    /// complete and the other two `OutOfMemory`. From the members' making to their completion,
+    /// the device's recorders are taken once for each member, once for each of the runtime's
+    /// other command buffers and once for all six hand-overs, across the three calls they go in.
+    /// That one recorder's pool is reset once the submission's value is reached, which its last
+    /// part signals after all of its commands and every earlier one's
+    /// (`complete::Done::submitted`); the layer would report a reset of a pool whose command
+    /// buffer is still pending (VUID-vkResetCommandPool-commandPool-00040), and it reports
+    /// nothing.
+    #[test]
+    fn every_device_records_a_group_s_hand_overs_in_one_recorder_through_a_failed_part() {
+        use crate::CommandBufferError;
+        use std::sync::atomic::Ordering::Relaxed;
+        each_device(Label::SurfaceHandRecorderApart, |name, _, device| {
+            let core = device.core();
+            let queue = device.new_command_queue(64).expect("a queue");
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            d.usage = TextureUsage::RENDER_TARGET;
+            let target = (device.new_texture_for_views(&d)).expect("a render target");
+            let mut descriptor =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::R8Unorm, 256, 64);
+            descriptor.usage = TextureUsage::SHADER_READ;
+            let exports = &core.exports;
+            let offered = (ExportHandle::ALL.into_iter())
+                .find(|&handle| exports.offers(handle) && (!handle.foreign() || exports.foreign));
+            let Some(handle) = offered else {
+                println!("surface-hand-recorder-apart: {name}: no handle exported");
+                return;
+            };
+            let planes = [PlaneSpec {
+                descriptor,
+                index: Some(first),
+                rows_below: 0,
+            }];
+            let spec = SurfaceSpec {
+                handle,
+                pitch_multiple: 1,
+                start_multiple: 1,
+                planes: &planes,
+                modifiers: &[],
+            };
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+            if export.form != SurfaceForm::InPlace {
+                println!("surface-hand-recorder-apart: {name}: {handle:?}: not in place");
+                return;
+            }
+            let label = format!("{name}: {handle:?}");
+            let plane = &surface.planes()[0];
+            // The making's release, and the target's first move, go in a submission of their own.
+            let made = queue.command_buffer().expect("a command buffer");
+            bind_only(&label, &made, &target, plane);
+            made.commit().expect("a commit");
+            finished(&label, &made);
+            let counts = || {
+                let metrics = core.counters.metrics();
+                [
+                    core.recorders.taken(),
+                    metrics.external_acquires + metrics.external_releases,
+                    metrics.runtime_command_buffers,
+                    metrics.submissions,
+                ]
+            };
+            let mut members: Vec<CommandBuffer> = Vec::new();
+            let (mut before, mut after) = ([0; 4], [0; 4]);
+            behind_busy(&label, &device, &queue, |busy, _, _| {
+                before = counts();
+                members = (0..3)
+                    .map(|_| {
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        bind_only(&label, &command_buffer, &target, plane);
+                        command_buffer
+                    })
+                    .collect();
+                for member in &members {
+                    member.commit().expect("a commit");
+                }
+                for member in &members {
+                    within(&label, || member.status() != CommandBufferStatus::Committed);
+                }
+                // A long run seen before the group goes: it goes member by member.
+                members[0].queue().ran(1_000_000_000);
+                core.pass_submits.store(1, Relaxed);
+                core.fail_submits.store(2, Relaxed);
+                busy.open();
+                for member in &members {
+                    finished(&label, member);
+                }
+                after = counts();
+            });
+            let [taken, hands, own, calls] = [0, 1, 2, 3].map(|at| after[at] - before[at]);
+            let uploads = own - hands;
+            let errors: Vec<_> = members.iter().map(CommandBuffer::error).collect();
+            println!(
+                "surface-hand-recorder-apart: {label}: {} members in {calls} calls, {hands} \
+                 hand-overs and {uploads} other command buffers of the runtime's: {taken} \
+                 recorders taken; errors {errors:?}",
+                members.len()
+            );
+            let out = Some(CommandBufferError::OutOfMemory);
+            assert_eq!(errors, [None, out, out], "{label}: the members' errors");
+            assert_eq!(calls, 5, "{label}: the calls");
+            assert_eq!(
+                hands, 6,
+                "{label}: an acquire and a release in each member's part"
+            );
+            assert_eq!(
+                taken,
+                members.len() as u64 + uploads + 1,
+                "{label}: one recorder for each member, each upload and all of the group's \
+                 hand-overs"
+            );
+            assert_eq!(device.loss(), None, "{label}: the device lives");
+            drop((members, made, surface, target, queue));
+        });
+    }
+
     /// Every hand-over of an exported surface's plane in place names the general layout as its
     /// old and its new layout, the making's release included: a release's layouts are its
     /// acquire's (Vulkan 1.4, section 7.7.6), and every acquire names the general layout, so the

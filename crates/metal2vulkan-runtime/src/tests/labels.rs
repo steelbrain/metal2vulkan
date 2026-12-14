@@ -954,6 +954,7 @@ labels! {
     SurfaceDrop = "surface_drop",
     SurfaceGeneral = "surface_general",
     SurfaceHandRecorder = "surface_hand_recorder",
+    SurfaceHandRecorderApart = "surface_hand_recorder_apart",
     SurfaceJoin = "surface_join",
     SurfaceLayouts = "surface_layouts",
     SurfaceLoop = "surface_loop",
