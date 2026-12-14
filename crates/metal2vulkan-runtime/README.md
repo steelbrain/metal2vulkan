@@ -5550,24 +5550,26 @@ cache is answered compile-required on both.
   |---|---|---|---|---|---|---|
   | RTX 3090 (NVIDIA 620.85.02) | 159.4-161.1 | 119.5-126.8 | +27.5% | 164.9-170.5 | 142.9-151.2 | +12.1% |
   | RTX 2080 (NVIDIA 620.85.02) | 408.7-420.4 | 337.9-342.6 | +22.6% | 427.8-433.4 | 360.4-361.2 | +19.9% |
+  | RTX 5080 Laptop GPU (NVIDIA 615.71.09) | 158.6-167.2 | 137.5-146.4 | +14.9% | 170.9-177.3 | 160.2-165.2 | +7.6% |
   | Radeon 780M (RADV, Mesa 26.3.2) | 874.9-876.6 | 912.3-914.5 | -4.0% | 876.4-878.6 | 1,067.6-1,070.6 | -17.9% |
   | RX 7900 XTX (RADV, Mesa 26.3.2) | 154.5-155.1 | 163.7-165.0 | -5.9% | 153.9-154.6 | 173.9-175.2 | -11.5% |
   | RX 550 (RADV, Mesa 26.3.2), 64-lane subgroups | 12,009.9-12,011.7 | 12,138.4-12,141.0 | -1.1% | 12,178.7-12,180.0 | 12,176.8-12,180.3 | +0.0%, a tree of shuffles in both |
   | Iris Xe (ANV, Mesa 26.2.6), measured 12-06, not rerun | 2,512.5-2,512.8 | 2,559.2-2,559.9 | -1.8% | 2,512.0-2,513.5 | 3,286.1-3,286.7 | -23.6% to -23.5% |
 
-  The harness's integer `simd_reduce` is within 1.7% between the forms on each card. Vulkan has no
-  clustered scan, so where the subgroup is wider than 32 lanes a prefix form is a tree of shuffles:
-  in each of five rounds a lane reads the total of the other block of its aligned lanes, by a quad
-  swap in rounds one and two where the stage takes quad instructions and a shuffle-xor elsewhere,
-  or, where part of the SIMD group may take part, from that block's first lane found by a ballot. A
-  `half` sum or product is Metal's tree of rounded `half` operations, five clustered reductions in
-  which each block's first lane brings its partial and every other lane the identity: held at 16
-  bits where the module computes `half` under the 16-bit float controls (the 16-bit floats query),
-  and in `float` rounded to `half` each round elsewhere; the emulated tier keeps its workgroup tree.
-  A guest kernel with a subgroup addition inside a loop nest that never finished on an RTX 5080
-  Laptop (NVIDIA 615.71.09) wrote past its threadgroup memory, which the translator now keeps in
-  range; in this form that dispatch runs to its end on the same card and driver, with values equal
-  to lavapipe's.
+  The harness's integer `simd_reduce` is within 1.7% between the forms on each card but the RTX 5080
+  Laptop GPU, where the device's form is 2.0% faster, 105.4-105.5 µs inside the tree's 96.2-107.9
+  µs. Vulkan has no clustered scan, so where the subgroup is wider than 32 lanes a prefix form is a
+  tree of shuffles: in each of five rounds a lane reads the total of the other block of its aligned
+  lanes, by a quad swap in rounds one and two where the stage takes quad instructions and a
+  shuffle-xor elsewhere, or, where part of the SIMD group may take part, from that block's first
+  lane found by a ballot. A `half` sum or product is Metal's tree of rounded `half` operations, five
+  clustered reductions in which each block's first lane brings its partial and every other lane the
+  identity: held at 16 bits where the module computes `half` under the 16-bit float controls (the
+  16-bit floats query), and in `float` rounded to `half` each round elsewhere; the emulated tier
+  keeps its workgroup tree. A guest kernel with a subgroup addition inside a loop nest that never
+  finished on an RTX 5080 Laptop (NVIDIA 615.71.09) wrote past its threadgroup memory, which the
+  translator now keeps in range; in this form that dispatch runs to its end on the same card and
+  driver, with values equal to lavapipe's.
 - A `float` or `half` `simd_min` or `simd_max` whose call does not carry `nnan` hands the device's
   subgroup minimum or maximum the reduction's identity (`+inf` for the minimum, `-inf` for the
   maximum) in place of each NaN lane's operand, on every device: SPIR-V picks the number of a NaN
