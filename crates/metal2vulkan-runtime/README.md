@@ -406,8 +406,11 @@ in its memory.
   frees no block it would make again. Once the device is quiet (below), every idle block past the
   first goes.
 - A Metal command buffer, and an upload, records with a recorder: a command pool and its command
-  buffers, with the hazard table of what the command buffer's work touched. A recorder whose work
-  completed goes idle for the next. The device keeps at most 64 idle, and destroys one given back
+  buffers, with the hazard table of what the command buffer's work touched. A submission's
+  hand-overs of memory another API shares (its making's release, each part's acquire and release)
+  record in one recorder for them all, taken at the first and reset once the submission
+  completes, each still a command buffer of its own with its own pair of timestamps. A recorder
+  whose work completed goes idle for the next. The device keeps at most 64 idle, and destroys one given back
   past them. While fewer than 48 idle recorders kept their pools' memory, the reset that idles
   one keeps its pool's memory and its table for its next use; past them the reset releases both,
   so those recorders hold neither while idle (what memory the driver gets back is not measured).

@@ -409,7 +409,11 @@ struct Entry {
 /// whose command buffers' last was committed at or after them, which keeps what they use until it
 /// retires.
 pub(crate) struct Upload {
-    pub(crate) recorder: Recorder,
+    /// The recorder its command buffer came from, given back as it retires: its own, or, for a
+    /// submission's hand-overs, which record in one recorder ([`Upload::hand_over`]), the one
+    /// recorder of them all on the last of the submission's uploads, none on the others; a
+    /// submission's uploads retire together once it completes.
+    pub(crate) recorder: Option<Recorder>,
     command: vk::CommandBuffer,
     /// The commit number its calls come before ([`WorkState::current`]).
     number: u64,
@@ -541,34 +545,44 @@ impl Upload {
     ///
     /// Err: [`Error::Vulkan`] where a command pool or buffer cannot be made.
     fn begin(core: &Core, number: u64) -> Result<Upload, Error> {
-        let device = &core.device;
-        let mut recorder = core.recorders.take(device)?;
+        let mut recorder = core.recorders.take(&core.device)?;
         match record::next_own(core, &mut recorder) {
-            Ok(command) => Ok(Upload {
-                recorder,
-                command,
-                number,
-                held: HeldList::default(),
-                met: 0,
-                entries: 0,
-                spans: Vec::new(),
-                span_bytes: 0,
-                ready: None,
-                created: Vec::new(),
-                created_prune_at: HOMES_PRUNE,
-                homes: Vec::new(),
-                homing: Vec::new(),
-                prune_at: HOMES_PRUNE,
-                restores: Vec::new(),
-                filled: Vec::new(),
-                leading: None,
-                stamps: times::begin_own(core, command),
-                waits: Vec::new(),
-            }),
+            Ok(command) => Ok(Upload::recording(core, number, command, Some(recorder))),
             Err(error) => {
                 core.recorders.give_back(core, recorder);
                 Err(error)
             }
+        }
+    }
+
+    /// An upload for the calls before the commit numbered `number`, `command` recording, from
+    /// `recorder` where it is the upload's own, its start timestamp written.
+    fn recording(
+        core: &Core,
+        number: u64,
+        command: vk::CommandBuffer,
+        recorder: Option<Recorder>,
+    ) -> Upload {
+        Upload {
+            recorder,
+            command,
+            number,
+            held: HeldList::default(),
+            met: 0,
+            entries: 0,
+            spans: Vec::new(),
+            span_bytes: 0,
+            ready: None,
+            created: Vec::new(),
+            created_prune_at: HOMES_PRUNE,
+            homes: Vec::new(),
+            homing: Vec::new(),
+            prune_at: HOMES_PRUNE,
+            restores: Vec::new(),
+            filled: Vec::new(),
+            leading: None,
+            stamps: times::begin_own(core, command),
+            waits: Vec::new(),
         }
     }
 
@@ -756,14 +770,36 @@ impl Upload {
     /// making's at its own submission's head, must happen before it (Vulkan 1.4, section 7.7.6:
     /// "VK_PIPELINE_STAGE_ALL_COMMANDS_BIT is the only valid stage to wait on or wait for these
     /// operations"). A release or a making holds what it hands over until it retires.
-    fn hand_over(core: &Core, handed: &[Handed], hand: Hand) -> Result<Upload, DeviceLoss> {
-        record::retried(core, || Upload::handing(core, handed, hand))
+    ///
+    /// Its command buffer is the next of `hands`, the recorder of all of its submission's
+    /// hand-overs, taken at the first of them: one command pool for them all, taken and reset
+    /// once a submission, each still a command buffer of its own with its own pair of
+    /// timestamps. The upload holds no recorder; the submission gives `hands` to its last upload
+    /// ([`submit`]). A command buffer whose recording failed stays spent in that pool until its
+    /// reset.
+    fn hand_over(
+        core: &Core,
+        handed: &[Handed],
+        hand: Hand,
+        hands: &mut Option<Recorder>,
+    ) -> Result<Upload, DeviceLoss> {
+        record::retried(core, || Upload::handing(core, handed, hand, hands))
     }
 
     /// One recording of [`hand_over`](Self::hand_over)'s upload, ended, and only then counted;
-    /// where a call fails, the upload begun is given back.
-    fn handing(core: &Core, handed: &[Handed], hand: Hand) -> Result<Upload, Error> {
-        let upload = Upload::begin(core, 0)?;
+    /// where a call fails, the upload begun retires, its command buffer spent in `hands`.
+    fn handing(
+        core: &Core,
+        handed: &[Handed],
+        hand: Hand,
+        hands: &mut Option<Recorder>,
+    ) -> Result<Upload, Error> {
+        let recorder = match hands.take() {
+            Some(recorder) => recorder,
+            None => core.recorders.take(&core.device)?,
+        };
+        let command = record::next_own(core, hands.insert(recorder))?;
+        let upload = Upload::recording(core, 0, command, None);
         let device = &core.device;
         let acquire = hand == Hand::Acquire;
         let mut barriers = 0;
@@ -3731,11 +3767,13 @@ fn submit(
     // What each part acquires at its head and releases at its end: the same lists, but where the
     // uploads go as a part of their own.
     let released = released.as_deref().unwrap_or(&handed);
+    // The recorder of the submission's hand-overs, taken at the first ([`Upload::hand_over`]).
+    let mut recorder = None;
     // The makings are recorded once, in a command buffer of their own at the submission's head,
     // ahead of the first part's acquire (`crate::handed`).
     let made = match making.is_empty() {
         true => None,
-        false => match Upload::hand_over(core, &making, Hand::Make) {
+        false => match Upload::hand_over(core, &making, Hand::Make, &mut recorder) {
             Ok(upload) => Some(upload),
             Err(loss) => {
                 ok = ok.and(Err(loss));
@@ -3810,7 +3848,7 @@ fn submit(
                 true => Hand::Acquire,
                 false => Hand::Release,
             };
-            let upload = match Upload::hand_over(core, handed, hand) {
+            let upload = match Upload::hand_over(core, handed, hand, &mut recorder) {
                 Ok(upload) => upload,
                 Err(loss) => {
                     if ok.is_ok() {
@@ -3899,6 +3937,18 @@ fn submit(
     }
     uploads.extend(hands);
     uploads.extend(made);
+    // The hand-overs' recorder goes back as the last upload retires, which is a hand-over where
+    // any recorded; the submission's uploads retire together, once it completes. Where every
+    // hand-over failed, it goes back now: none of its command buffers was submitted.
+    if let Some(recorder) = recorder {
+        match uploads
+            .last_mut()
+            .filter(|upload| upload.recorder.is_none())
+        {
+            Some(last) => last.recorder = Some(recorder),
+            None => core.recorders.give_back(core, recorder),
+        }
+    }
     if ok.is_ok() {
         // The host's writes to the Shared memory its command buffers and copy-ins reach are the
         // GPU's before it runs, where the Shared type is not host-coherent (`crate::coherence`).
@@ -4255,7 +4305,7 @@ impl Upload {
         } = self;
         let (read, stamps) = times::read_own(core, stamps, end);
         let recycle = crate::complete::Recycle {
-            recorder: Some(recorder),
+            recorder,
             stamps,
             semaphores: waits,
         };
