@@ -539,12 +539,14 @@ mod on_device {
                     let texture = target(name, &surface, pf, conversion, at);
                     at += 1;
                     let before = planes(&rule, &bytes(&surface));
-                    run(
-                        name,
-                        &queue,
-                        &pass(&texture, LoadAction::Clear),
-                        |encoder| drawn(name, encoder, &state, (&fills.0, &fills.1), None),
-                    );
+                    let cleared = pass(&texture, LoadAction::Clear);
+                    // The store is Metal's rule, worked exactly, and the clear's colour the
+                    // runtime's `half`s: the pass carries no note.
+                    let notes: Vec<_> = cleared.precision_notes().into_iter().collect();
+                    assert!(notes.is_empty(), "{name}: {what}: the pass's notes {notes:?}");
+                    run(name, &queue, &cleared, |encoder| {
+                        drawn(name, encoder, &state, (&fills.0, &fills.1), None)
+                    });
                     let halfs = image_halfs(name, &device, &queue, &texture);
                     let want = stored(&rule, &halfs, &before, [[0, SIDE], [0, SIDE]]);
                     let got = planes(&rule, &bytes(&surface));
