@@ -392,10 +392,10 @@ const CLAMPED: [Draw; 5] = [
 /// The sweep's 2 x 2 groups, in eighths of a code: each group's four blues, then its four reds, of
 /// its texels `(2x, 2y)`, `(2x + 1, 2y)`, `(2x, 2y + 1)` and `(2x + 1, 2y + 1)`, group `g` at pair
 /// `(g mod 8, g / 8)`. The first two groups' blues are the draw case's two groups (codes 40, 56,
-/// 255 and 255; 255, 255, 104 and 120). Of the other 62 means, 36 are of four codes whose sum
-/// lands on a half code, six at each of low (below 64), middle and high (192 and above) codes
-/// with an even floor and six with an odd one; 8 land on a quarter or three quarters of a code,
-/// at each level; 20 are of values between codes, eighths of a code apart. They were chosen so
+/// 255 and 255; 255, 255, 104 and 120). With those two, 36 of the 64 means are of four codes
+/// whose sum lands on a half code, six at each of low (below 64), middle and high (192 and above)
+/// codes with an even floor and six with an odd one; 8 land on a quarter or three quarters of a
+/// code, at each level; 20 are of values between codes, eighths of a code apart. They were chosen so
 /// that the rules a store's mean might follow (the sum of the four codes rounded half up or half
 /// to even, a mean of the `half`s in `float` or in `half`, of `half`s rounded to nearest even or
 /// toward zero, a mean in 16-bit fixed point, the exact mean) each store another code than each
