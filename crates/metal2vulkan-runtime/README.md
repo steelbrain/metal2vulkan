@@ -7972,8 +7972,8 @@ reference count change. A texture or buffer in memory another API shares (an exp
 plane or buffer, an exported block, a Direct3D 11 plane) is noted for its segment's hand-over as
 one pointer that takes no count, in a list that keeps its room from one recording to the next;
 the commit lists what each segment hands over, taking each exported surface's living resources
-under a lock once for each segment that uses it, and a command buffer that used none pays one
-length test there. Each encoder holds the device once; a command borrows it,
+under a lock once for the commit, whatever the segments that use it, and a command buffer that
+used none pays one length test there. Each encoder holds the device once; a command borrows it,
 the pipeline state and the bound resources, and counts into the encoder's own tally, which the
 device's counters take once, at the encoder's end. What a draw or a dispatch learns from its
 bindings (the vertex buffers it binds, the alignments it checks, whether it reads an attachment,

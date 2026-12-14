@@ -12,7 +12,7 @@ use crate::error::{Error, Refusal};
 use crate::event::{Event, EventInner};
 use crate::fault::{Binds, DeviceFault};
 use crate::fence::Fences;
-use crate::handed::{HandedList, Noted};
+use crate::handed::{HandedList, Noted, Taken};
 use crate::hazard::{Access, Hazards};
 use crate::kept::{Handle, Lent, Objects, Uncounted};
 use crate::memory::{Block, BlockId};
@@ -1573,14 +1573,15 @@ impl Building {
     /// its commands end at its commit, off the work lock. In order: a segment after one that
     /// signals takes that one's list first, as a resource kept after the signal is kept for the
     /// command that split; then each resource noted in it, with each living resource that aliases
-    /// its memory (`crate::handed::HandedList`), so the surface's set is taken once for each
-    /// segment that uses it. The notes go; none is read past here. A command buffer that noted
-    /// none pays one length test.
+    /// its memory (`crate::handed::HandedList`), each surface's set taken once for the commit
+    /// (`crate::handed::Taken`), whatever its segments, and dropped here. The notes go; none is
+    /// read past here. A command buffer that noted none pays one length test.
     fn list_handed(&mut self) {
         let Gpu { segments, kept, .. } = &mut self.gpu;
         if kept.handed.is_empty() {
             return;
         }
+        let mut taken = Taken::new();
         let mut next = 0;
         for at in 0..segments.len() {
             let (before, from) = segments.split_at_mut(at);
@@ -1589,7 +1590,7 @@ impl Building {
                 segment.handed.clone_from(&last.handed);
             }
             while let Some((noted, _)) = kept.handed.get(next).filter(|(_, of)| *of == at) {
-                segment.handed.keep_noted(noted);
+                segment.handed.keep_noted(noted, &mut taken);
                 next += 1;
             }
         }

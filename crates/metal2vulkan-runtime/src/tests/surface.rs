@@ -1795,7 +1795,10 @@ pub(crate) mod on_device {
     /// commit, so in place a member made between the bind and the commit (the surface's buffer) is
     /// handed over with the plane, and a member dropped in that window (the buffer, with the
     /// surface) is not listed, while the plane, bound through a view dropped there too, stays held
-    /// by the command buffer and is. A command buffer dropped before its commit, and one whose
+    /// by the command buffer and is. Each commit takes the set anew, never keeping it from one to
+    /// the next: the commit after the buffer's hands it over with the plane, and the commit after
+    /// the surface and its buffer are gone hands over the plane alone, bound through its view. A
+    /// command buffer dropped before its commit, and one whose
     /// commit fails after its commands ended (the device quiesced), hand nothing over, the next
     /// command buffer of the queue starts with no note and lists nothing of theirs, the failed
     /// commit's notes are gone, and the counts are back at their values before the binds.
@@ -1950,6 +1953,24 @@ pub(crate) mod on_device {
                     (vec![(true, true)], vec![(true, true)]),
                     "{label}: the part hands over the plane and the buffer made after its bind"
                 );
+                // The next commit takes the set anew: the buffer, made before it, goes with the
+                // plane.
+                let at = transfers(vk_device).len();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                bind_only(label, &command_buffer, &target, plane);
+                command_buffer.commit().expect("a commit");
+                finished(label, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{label}");
+                let [acquires, releases] = named_since(vk_device, at, image, made);
+                println!(
+                    "surface-bind-notes: {label}: the next commit, the buffer made before it: \
+                     {acquires:?}, {releases:?}"
+                );
+                assert_eq!(
+                    (acquires, releases),
+                    (vec![(true, true)], vec![(true, true)]),
+                    "{label}: the next commit hands over the plane and the buffer"
+                );
                 // A member dropped between the bind and the commit is not listed: the surface and
                 // its buffer, dropped after a bind of a view of its plane, which the command buffer
                 // keeps and hands over.
@@ -1964,16 +1985,19 @@ pub(crate) mod on_device {
                 .unwrap_or_else(|error| panic!("{label}: a view: {error}"));
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 bind_only(label, &command_buffer, &target, &view);
-                drop((view, buffer, surface));
+                drop((buffer, surface));
                 command_buffer.commit().expect("a commit");
                 finished(label, &command_buffer);
                 assert_eq!(command_buffer.error(), None, "{label}");
-                let shown: Vec<(bool, bool, usize)> = (transfers(vk_device).split_off(at).iter())
-                    .map(|t| {
-                        let plane = t.images.iter().any(|e| Some(e.0) == image);
-                        (t.acquire, plane, t.buffers.len())
-                    })
-                    .collect();
+                let shown_since = |at: usize| -> Vec<(bool, bool, usize)> {
+                    (transfers(vk_device).split_off(at).iter())
+                        .map(|t| {
+                            let plane = t.images.iter().any(|e| Some(e.0) == image);
+                            (t.acquire, plane, t.buffers.len())
+                        })
+                        .collect()
+                };
+                let shown = shown_since(at);
                 println!(
                     "surface-bind-notes: {label}: the surface dropped after the bind: each \
                      hand-over as whether it acquires, whether it names the plane and the \
@@ -1984,6 +2008,24 @@ pub(crate) mod on_device {
                     [(true, true, 0), (false, true, 0)],
                     "{label}: the plane is handed over, the buffer dropped before the commit not"
                 );
+                // The commit after takes the set anew, the buffer gone from it, though the commits
+                // before took it with the buffer in it.
+                let at = transfers(vk_device).len();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                bind_only(label, &command_buffer, &target, &view);
+                command_buffer.commit().expect("a commit");
+                finished(label, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{label}");
+                let shown = shown_since(at);
+                println!(
+                    "surface-bind-notes: {label}: the commit after the surface's drop: {shown:?}"
+                );
+                assert_eq!(
+                    shown,
+                    [(true, true, 0), (false, true, 0)],
+                    "{label}: the commit after the drop hands over the plane alone"
+                );
+                drop(view);
             }
             // A command buffer dropped before its commit, and one whose commit fails after its
             // commands ended, hand nothing over; the next command buffer lists nothing of theirs.

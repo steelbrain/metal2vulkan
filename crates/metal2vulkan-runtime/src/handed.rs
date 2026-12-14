@@ -20,7 +20,8 @@
 //!
 //! An encoder call that binds or uses such a resource notes it for its segment ([`Noted`]), with
 //! no count and no lock; the command buffer's commit lists each segment's hand-over from its
-//! notes ([`HandedList`]), taking each surface's living resources then. A resource that joins the
+//! notes ([`HandedList`]), taking each surface's living resources then, once for the commit
+//! ([`Taken`]). A resource that joins the
 //! surface's memory before the commit is listed with the others, the part's acquire and release
 //! covering that memory, of which every alias is a view; one gone before it is not, and the
 //! resource noted stays held by the command buffer, which keeps what holds it.
@@ -129,6 +130,23 @@ impl Aliases {
         self.version.fetch_add(1, Relaxed);
     }
 
+    /// The version and living members of the set as one commit took it: from `taken`, where the
+    /// commit took it already, else taken now and added there.
+    fn taken<'a>(self: &Arc<Self>, taken: &'a mut Taken) -> (u64, &'a [Handed]) {
+        let at = match (taken.iter()).position(|(set, ..)| Arc::ptr_eq(set, self)) {
+            Some(at) => at,
+            None => {
+                // Read ahead of the members, so a join between the two is taken again at the
+                // next keep past the commit.
+                let version = self.version.load(Relaxed);
+                taken.push((Arc::clone(self), version, self.living()));
+                taken.len() - 1
+            }
+        };
+        let (_, version, members) = &taken[at];
+        (*version, members)
+    }
+
     /// The members that live.
     fn living(&self) -> Vec<Handed> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -152,7 +170,7 @@ impl Handed {
     /// Adds it to `list` where it is not there yet, with each living resource that aliases its
     /// memory ([`Aliases`]) not there yet, as a list keeps it ([`HandedList`]).
     pub(crate) fn keep(&self, list: &mut HandedList) {
-        list.keep(self.aliases(), |kept| kept.is(self), || self.clone());
+        list.keep(self.aliases(), |kept| kept.is(self), || self.clone(), None);
     }
 
     /// The resources that alias its memory: an exported surface's, in place or, for the copy
@@ -186,6 +204,11 @@ impl Handed {
     }
 }
 
+/// The sets of aliases ([`Aliases`]) one commit's notes reach, each with its version and its
+/// living members as the commit took it, once ([`HandedList::keep_noted`]). The commit drops it
+/// at its end, so no set is kept from one commit to the next.
+pub(crate) type Taken = Vec<(Arc<Aliases>, u64, Vec<Handed>)>;
+
 /// What a segment or a part hands over ([`Handed`]), each resource once, with the version of each
 /// set of aliases ([`Aliases`]) at which the list last took it whole: a keep of a listed member of
 /// a set whose version has not moved since returns at once, with no lock taken and no member
@@ -200,12 +223,14 @@ pub(crate) struct HandedList {
 impl HandedList {
     /// Adds the resource `is` finds, made by `make`, where it is not there yet, and where it has
     /// `aliases`, each of the set's living members not there yet, unless it is there and the
-    /// list took the set whole at its version now.
+    /// list took the set whole at its version now. With `taken`, the set's version and members
+    /// are those its commit took ([`Taken`]).
     fn keep(
         &mut self,
         aliases: Option<&Arc<Aliases>>,
         is: impl Fn(&Handed) -> bool,
         make: impl FnOnce() -> Handed,
+        taken: Option<&mut Taken>,
     ) {
         let Some(aliases) = aliases else {
             if !self.items.iter().any(is) {
@@ -213,47 +238,65 @@ impl HandedList {
             }
             return;
         };
-        // Read ahead of the members, so a join between the two is taken again at the next keep.
-        let version = aliases.version.load(Relaxed);
         let at = (self.sets.iter()).position(|(set, _)| Arc::ptr_eq(set, aliases));
         let listed = self.items.iter().any(&is);
+        let Some(taken) = taken else {
+            // Read ahead of the members, so a join between the two is taken again at the next
+            // keep.
+            let version = aliases.version.load(Relaxed);
+            if listed && at.is_some_and(|at| self.sets[at].1 == version) {
+                return;
+            }
+            if !listed {
+                self.items.push(make());
+            }
+            for member in aliases.living() {
+                if !self.items.iter().any(|kept| kept.is(&member)) {
+                    self.items.push(member);
+                }
+            }
+            self.took(at, aliases, version);
+            return;
+        };
+        let (version, members) = aliases.taken(taken);
         if listed && at.is_some_and(|at| self.sets[at].1 == version) {
             return;
         }
         if !listed {
             self.items.push(make());
         }
-        for member in aliases.living() {
-            if !self.items.iter().any(|kept| kept.is(&member)) {
-                self.items.push(member);
+        for member in members {
+            if !self.items.iter().any(|kept| kept.is(member)) {
+                self.items.push(member.clone());
             }
         }
+        self.took(at, aliases, version);
+    }
+
+    /// Notes that the list took `aliases` whole at `version`; `at`, where it took it before.
+    fn took(&mut self, at: Option<usize>, aliases: &Arc<Aliases>, version: u64) {
         match at {
             Some(at) => self.sets[at].1 = version,
             None => self.sets.push((Arc::clone(aliases), version)),
         }
     }
 
-    /// Adds `image` as [`Handed::keep`] does, cloning it only where it is not there yet.
-    pub(crate) fn keep_image(&mut self, image: &Arc<Image>) {
-        let is = |kept: &Handed| matches!(kept, Handed::Image(kept) if Arc::ptr_eq(kept, image));
-        self.keep(image.aliases(), is, || Handed::Image(Arc::clone(image)));
-    }
-
-    /// Adds `block` as [`Handed::keep`] does, cloning it only where it is not there yet.
-    pub(crate) fn keep_block(&mut self, block: &Arc<Block>) {
-        let is = |kept: &Handed| matches!(kept, Handed::Block(kept) if Arc::ptr_eq(kept, block));
-        self.keep(block.aliases.as_ref(), is, || {
-            Handed::Block(Arc::clone(block))
-        });
-    }
-
     /// Adds the resource `noted` notes as [`Handed::keep`] does, cloning it only where it is not
-    /// there yet.
-    pub(crate) fn keep_noted(&mut self, noted: &Noted) {
+    /// there yet, with the set of aliases its commit took (`taken`).
+    pub(crate) fn keep_noted(&mut self, noted: &Noted, taken: &mut Taken) {
         match noted {
-            Noted::Image(image) => self.keep_image(image),
-            Noted::Block(block) => self.keep_block(block),
+            Noted::Image(image) => {
+                let is =
+                    |kept: &Handed| matches!(kept, Handed::Image(kept) if Arc::ptr_eq(kept, image));
+                let make = || Handed::Image(Arc::clone(image));
+                self.keep(image.aliases(), is, make, Some(taken));
+            }
+            Noted::Block(block) => {
+                let is =
+                    |kept: &Handed| matches!(kept, Handed::Block(kept) if Arc::ptr_eq(kept, block));
+                let make = || Handed::Block(Arc::clone(block));
+                self.keep(block.aliases.as_ref(), is, make, Some(taken));
+            }
         }
     }
 

@@ -1232,10 +1232,17 @@ pub(crate) mod on_device {
     /// locked instructions per added segment than that of one of 200, beyond a control whose
     /// segments bind an ordinary texture: the first bind of the plane in each segment takes no
     /// count and no lock for the segment's hand-over (`crate::handed`), which the commit lists,
-    /// outside the count. The commit's instructions on the committing thread, the least of each
-    /// kind's commits of 400 segments, are printed beside it: where the command buffer bound
-    /// nothing in memory another API shares, its hand-overs cost the commit one length test. A
-    /// device that exports no surface in place says so and measures nothing.
+    /// outside the count. Where the thread's instruction counter opens, the instructions of each
+    /// kind's encodings and commits of 200 and 400 segments, the least and the most of the
+    /// rounds, are printed beside it, with the encoding's per added segment beyond the control's,
+    /// and the instructions of a segment's first bind alone, the plane's and the control's (the
+    /// plane's first keep in each segment); the commit's per added segment that binds the plane
+    /// is held to `COMMIT_BOUND`: the commit takes the surface's set once, whatever its segments,
+    /// and lists each segment's hand-over from that. On every device, the takes of the set under
+    /// its lock from a plane-bound command buffer's first encoder call to its completion, the
+    /// least of the rounds, are the same at 200 segments and at 400. Where the command buffer
+    /// bound nothing in memory another API shares, its hand-overs cost the commit one length
+    /// test. A device that exports no surface in place says so and measures nothing.
     #[test]
     #[cfg(m2v_gpu)]
     fn every_gpu_adds_no_locked_instruction_per_segment_s_bind_of_a_plane_in_place() {
@@ -1248,6 +1255,8 @@ pub(crate) mod on_device {
         };
         /// The segments of the shorter recording.
         const SEGMENTS: u32 = 200;
+        /// The commit's instructions per added segment that binds the plane, at most.
+        const COMMIT_BOUND: f64 = 1000.0;
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         locks.each_device(|name, _, device| {
             let Some(surface) = plane_in_place(name, &device) else {
@@ -1280,51 +1289,159 @@ pub(crate) mod on_device {
             let event = device.new_event().expect("an event");
             let queue = device.new_command_queue(4).expect("a queue");
             let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // The thread's instruction counter, where it opens, and the least and the most
+            // instructions of each kind's encodings and commits, the plane's then the control's,
+            // of 200 segments then 400.
+            let counter = std::cell::RefCell::new(crate::tests::budget::open(name));
+            let mut encodings = [[(u64::MAX, 0); 2]; 2];
+            let mut commits = [[(u64::MAX, 0); 2]; 2];
+            // The set's takes under its lock (`crate::handed::Aliases`), and the least of them
+            // from a plane-bound command buffer's first encoder call to its completion, at 200
+            // segments then 400.
+            let takes = || {
+                let image = surface.planes()[0].held_image();
+                let set = image
+                    .aliases()
+                    .expect("a plane in place in a set of aliases");
+                set.takes.load(std::sync::atomic::Ordering::Relaxed)
+            };
+            let mut taken = [u64::MAX; 2];
+            let least = |of: &mut [[(u64, u64); 2]; 2], control: bool, count: u32, retired: u64| {
+                let (least, most) =
+                    &mut of[usize::from(control)][usize::from(count == 2 * SEGMENTS)];
+                (*least, *most) = ((*least).min(retired), (*most).max(retired));
+            };
             let encode = |control: bool, count: u32| {
                 let texture = if control { &ordinary } else { &plane };
+                let before = takes();
+                let record = || {
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    for _ in 0..count {
+                        draw(command_buffer.encode_wait_for_event(&event, 0));
+                        let mut encoder = (command_buffer
+                            .render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                        draw(encoder.set_render_pipeline_state(&state));
+                        draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                        draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                        draw(encoder.set_fragment_texture(Some(texture), 0));
+                        draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                        encoder.end_encoding();
+                    }
+                    command_buffer
+                };
+                let command_buffer = match counter.borrow_mut().as_mut() {
+                    Some(counter) => {
+                        let (command_buffer, retired) = (counter.measure(record))
+                            .unwrap_or_else(|error| panic!("{name}: the counter: {error}"));
+                        least(&mut encodings, control, count, retired);
+                        command_buffer
+                    }
+                    None => record(),
+                };
+                (command_buffer, count, before)
+            };
+            let finish =
+                |control: bool, (command_buffer, count, before): (CommandBuffer, u32, u64)| {
+                    let committed = match counter.borrow_mut().as_mut() {
+                        Some(counter) => {
+                            let (committed, retired) = (counter
+                                .measure(|| command_buffer.commit()))
+                            .unwrap_or_else(|error| panic!("{name}: the counter: {error}"));
+                            least(&mut commits, control, count, retired);
+                            committed
+                        }
+                        None => command_buffer.commit(),
+                    };
+                    committed.unwrap_or_else(|error| panic!("{name}: the commit: {error}"));
+                    finished(name, &command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{name}");
+                    if !control {
+                        let least = &mut taken[usize::from(count == 2 * SEGMENTS)];
+                        *least = (*least).min(takes() - before);
+                    }
+                };
+            let what = ("plane bound segment", "plane_segment_bind");
+            let beyond = locks.per_added_over(name, what, SEGMENTS, encode, finish);
+            // A segment's first bind of a texture alone, on the encoding thread: the least and the
+            // median of the instructions of each of 200 segments' binds, the plane's then the
+            // control's, where the thread's counter opens.
+            let first_binds = |texture: &crate::Texture| -> Option<(u64, u64)> {
+                let mut counter = counter.borrow_mut();
+                let counter = counter.as_mut()?;
                 let command_buffer = queue.command_buffer().expect("a command buffer");
-                for _ in 0..count {
+                let mut retired = Vec::with_capacity(SEGMENTS as usize);
+                for _ in 0..SEGMENTS {
                     draw(command_buffer.encode_wait_for_event(&event, 0));
                     let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
                     draw(encoder.set_render_pipeline_state(&state));
                     draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
                     draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
-                    draw(encoder.set_fragment_texture(Some(texture), 0));
+                    let (bound, count) = (counter
+                        .measure(|| encoder.set_fragment_texture(Some(texture), 0)))
+                    .unwrap_or_else(|error| panic!("{name}: the counter: {error}"));
+                    draw(bound);
+                    retired.push(count);
                     draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                     encoder.end_encoding();
                 }
-                (command_buffer, count)
-            };
-            // The least instructions of each kind's commits of 400 segments, the plane's then the
-            // control's, where the thread's counter opens.
-            let mut counter = crate::tests::budget::open(name);
-            let mut commits = [u64::MAX; 2];
-            let finish = |control: bool, (command_buffer, count): (CommandBuffer, u32)| {
-                let committed = match &mut counter {
-                    Some(counter) => {
-                        let (committed, retired) = (counter.measure(|| command_buffer.commit()))
-                            .unwrap_or_else(|error| panic!("{name}: the counter: {error}"));
-                        if count == 2 * SEGMENTS {
-                            let least = &mut commits[usize::from(control)];
-                            *least = (*least).min(retired);
-                        }
-                        committed
-                    }
-                    None => command_buffer.commit(),
-                };
-                committed.unwrap_or_else(|error| panic!("{name}: the commit: {error}"));
+                (command_buffer.commit()).unwrap_or_else(|error| panic!("{name}: {error}"));
                 finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                retired.sort_unstable();
+                Some((retired[0], retired[retired.len() / 2]))
             };
-            let what = ("plane bound segment", "plane_segment_bind");
-            let beyond = locks.per_added_over(name, what, SEGMENTS, encode, finish);
+            let binds = [first_binds(&plane), first_binds(&ordinary)];
+            let added = |[(shorter, _), (longer, _)]: [(u64, u64); 2]| {
+                (longer as f64 - shorter as f64) / f64::from(SEGMENTS)
+            };
+            let spread = |[(a, b), (c, d)]: [(u64, u64); 2]| format!("[{a}..{b}, {c}..{d}]");
+            let measured = counter.borrow().is_some();
+            let commit = added(commits[0]);
+            if measured {
+                println!(
+                    "PLANE-SEGMENT-ENCODE {name}: encodings of 200 and 400 segments retired \
+                     {} instructions where each bound a plane in place, {} where each bound an \
+                     ordinary texture (the least and the most of the rounds): {:.1} per added \
+                     segment beyond the control's, of the least",
+                    spread(encodings[0]),
+                    spread(encodings[1]),
+                    added(encodings[0]) - added(encodings[1])
+                );
+                println!(
+                    "PLANE-SEGMENT-COMMIT {name}: commits of 200 and 400 segments retired {} \
+                     instructions where each bound a plane in place, {commit:.1} per added \
+                     segment of the least (at most {COMMIT_BOUND}), {} where each bound an \
+                     ordinary texture (the least and the most of the rounds)",
+                    spread(commits[0]),
+                    spread(commits[1])
+                );
+            }
+            if let [Some((least, median)), Some((control, control_median))] = binds {
+                println!(
+                    "PLANE-FIRST-BIND {name}: a segment's first bind of the plane retired {least} \
+                     instructions (the least of 200 segments; the median {median}), of an \
+                     ordinary texture {control} (the median {control_median}): {} beyond the \
+                     control's, of the least",
+                    least as i64 - control as i64
+                );
+            }
             println!(
-                "PLANE-SEGMENT-COMMIT {name}: a commit of 400 segments retired {} instructions \
-                 where each bound a plane in place, {} where each bound an ordinary texture",
-                commits[0], commits[1]
+                "PLANE-SEGMENT-TAKES {name}: the set's takes under its lock from the first \
+                 encoder call of a command buffer of 200 and of 400 plane-bound segments to its \
+                 completion, the least of the rounds: {taken:?}"
             );
             locks.within(name, what.0, beyond);
+            assert_eq!(
+                taken[0], taken[1],
+                "{name}: the set's takes from a command buffer's first encoder call to its \
+                 completion grow with its segments"
+            );
+            assert!(
+                !measured || commit <= COMMIT_BOUND,
+                "{name}: {commit:.1} instructions per added plane-bound segment at the commit, \
+                 over the budget's {COMMIT_BOUND}"
+            );
             drop((plane, surface));
         });
     }
