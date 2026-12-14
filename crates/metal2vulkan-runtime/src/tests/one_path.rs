@@ -196,6 +196,14 @@ const ALLOWED: &[(&str, &str)] = &[
     ("metal2vulkan/src/spv.rs", "PhysicalStorageBuffer64 = 5348,"),
 ];
 
+/// The driver-bug table's file (AGENTS.md, "Driver-bug rows"), the one place a row may key on a
+/// driver's identity. It is made with its first row. Each row is a `DriverBug {` literal whose
+/// lines name the driver's ID (`driver: vk::DriverId::...`), the range of driver versions with the
+/// bug (`versions: first..fixed`, or `first..` until a fixed driver is known), the reference of the
+/// repro the owner filed upstream (`repro: "https://..."`) and the test of this crate that fails
+/// once a driver at the fixed version still falls in the row (`dies: "name"`).
+const DRIVER_BUGS: &str = "metal2vulkan-runtime/src/driver_bugs.rs";
+
 /// One finding: the file, the 1-based line and what it named.
 #[derive(Debug, PartialEq, Eq)]
 struct Finding {
@@ -251,6 +259,16 @@ fn scan(file: &str, text: &str) -> Vec<Finding> {
         }
     }
     findings
+}
+
+/// What the scan of `sources`, each a label and its text, finds that nothing allows: a finding on
+/// a line [`ALLOWED`] lists is allowed.
+fn stray(sources: &[(String, String)]) -> Vec<Finding> {
+    sources
+        .iter()
+        .flat_map(|(label, text)| scan(label, text))
+        .filter(|f| !ALLOWED.contains(&(f.file.as_str(), f.text.as_str())))
+        .collect()
 }
 
 /// Whether `rest`, after a vendor literal, is an integer type suffix (`u32`, `u64`, `i32` ...).
@@ -395,14 +413,12 @@ fn without_inline_tests(text: &str) -> String {
 
 #[test]
 fn the_product_sources_take_one_path_for_every_device() {
-    let findings: Vec<Finding> = sources()
+    let sources = sources();
+    let findings: Vec<Finding> = sources
         .iter()
         .flat_map(|(label, text)| scan(label, text))
         .collect();
-    let stray: Vec<&Finding> = findings
-        .iter()
-        .filter(|f| !ALLOWED.contains(&(f.file.as_str(), f.text.as_str())))
-        .collect();
+    let stray = stray(&sources);
     assert!(
         stray.is_empty(),
         "product code must decide by Vulkan queries alone (AGENTS.md, rule 2): {stray:#?}"
@@ -413,6 +429,91 @@ fn the_product_sources_take_one_path_for_every_device() {
             "{file}: `{text}` holds nothing the scan finds, so ALLOWED need not list it"
         );
     }
+}
+
+/// A complete row of the driver-bug table, in its file, is the one identity key the scan allows.
+/// The same row in another file is stray, and so is a row that lacks a field or whose field is not
+/// of its form, with the row's fault named, as is an identity name in the table's file outside a
+/// row.
+#[test]
+fn a_driver_bug_row_is_the_one_identity_key() {
+    let table = |fields: &[&str]| {
+        let lines: String = fields.iter().map(|f| format!("        {f}\n")).collect();
+        format!("const ROWS: &[DriverBug] = &[\n    DriverBug {{\n{lines}    }},\n];\n")
+    };
+    let stray_in = |file: &str, text: String| stray(&[(file.to_string(), text)]);
+    let complete = [
+        "driver: vk::DriverId::MESA_RADV,",
+        "versions: 0x0060_0000..0x0061_0000,",
+        "repro: \"https://example.org/issues/1\",",
+        "dies: \"the_scan_finds_each_forbidden_form\",",
+    ];
+    assert_eq!(stray_in(DRIVER_BUGS, table(&complete)), Vec::new());
+    let open = [
+        complete[0],
+        "versions: 0x0060_0000..,",
+        complete[2],
+        complete[3],
+    ];
+    assert_eq!(stray_in(DRIVER_BUGS, table(&open)), Vec::new());
+    let elsewhere = stray_in("metal2vulkan-runtime/src/device.rs", table(&complete));
+    assert!(
+        elsewhere
+            .iter()
+            .any(|f| f.what == "identity name `DriverId`"),
+        "a row outside the table's file is stray: {elsewhere:?}"
+    );
+    let faults = [
+        (0, "", "driver-bug row lacks `driver`"),
+        (1, "", "driver-bug row lacks `versions`"),
+        (2, "", "driver-bug row lacks `repro`"),
+        (3, "", "driver-bug row lacks `dies`"),
+        (
+            1,
+            "versions: 0x0060_0000,",
+            "driver-bug row's `versions` is no range of driver versions",
+        ),
+        (
+            1,
+            "versions: ..0x0061_0000,",
+            "driver-bug row's `versions` is no range of driver versions",
+        ),
+        (
+            2,
+            "repro: \"\",",
+            "driver-bug row's `repro` is no https reference",
+        ),
+        (
+            3,
+            "dies: \"no_such_test\",",
+            "driver-bug row's `dies` names no test of this crate",
+        ),
+    ];
+    for (field, line, fault) in faults {
+        let mut fields: Vec<&str> = complete.to_vec();
+        if line.is_empty() {
+            fields.remove(field);
+        } else {
+            fields[field] = line;
+        }
+        let found = stray_in(DRIVER_BUGS, table(&fields));
+        assert!(
+            found.iter().any(|f| f.what == fault),
+            "`{line}` in place of `{}` should report {fault}, reported {found:?}",
+            complete[field]
+        );
+        assert!(
+            field == 0 || found.iter().any(|f| f.what == "identity name `DriverId`"),
+            "an incomplete row's driver is stray: {found:?}"
+        );
+    }
+    let outside = stray_in(DRIVER_BUGS, "let id = props.driver_id;\n".to_string());
+    assert!(
+        outside
+            .iter()
+            .any(|f| f.what == "identity name `driver_id`"),
+        "an identity name outside a row is stray: {outside:?}"
+    );
 }
 
 /// The scan reads the translator's product files, and none of its tests: not a `tests`
