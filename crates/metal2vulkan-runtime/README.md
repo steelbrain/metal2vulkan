@@ -8472,10 +8472,11 @@ a read through the attachment feedback loop moves the image to the feedback layo
 `VkAttachmentFeedbackLoopInfoEXT`, a drawable moves to the present layout, and an image moves from
 the undefined layout at its first use and where its contents are discarded. The barriers that order
 an image's uses stay where nothing moves, of the general layout alone: among them the barrier at a
-pass's end that orders what the pass rendered before the pass's own copies and draws after its
-rendering (a resolve image's copy into its bytes, a stand-in's copy into its plane, the store of an
-`RGB8_444_2P` or `RGB8_420_2P` attachment into its planes, the latter's two renderings, luma then
-chroma, both after it), and the barrier after each of a pass's own renderings into such an
+pass's end that orders what the pass rendered before the pass's own copies, draws and dispatches
+after its rendering (a resolve image's copy into its bytes, a stand-in's copy into its plane, the
+store of an `RGB8_444_2P` or `RGB8_420_2P` attachment into its planes, the latter's two
+renderings, luma then chroma, both after it, and the store kernel's dispatch of a `YCBCR8_420_2P`,
+`YCBCR8_444_2P` or `YCBCR10_420_2P` attachment into its planes), and the barrier after each of a pass's own renderings into such an
 attachment's image of floats before its rendering (a `Load`'s draw, and a stored `Clear`'s clear of
 the band past the pass's smaller attachment).
 

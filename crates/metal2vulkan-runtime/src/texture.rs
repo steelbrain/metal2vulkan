@@ -8844,15 +8844,21 @@ impl Buffer {
     /// and store into them, both planes in one draw for `RGB8_444_2P`, and for `RGB8_420_2P` its
     /// luma plane and then its chroma plane, each pair the mean of the codes of its 2 x 2
     /// group's clamped blues and reds, rounded half up: copies Metal does not make, whose tile
-    /// renders the planes' texels
-    /// itself. A copy of its bytes ([`Texture::get_bytes`],
+    /// renders the planes' texels itself. A render pass into a `YCBCR8_420_2P`, `YCBCR8_444_2P`
+    /// or `YCBCR10_420_2P` texture of `RenderTarget` usage (Metal's unknown usage included), a
+    /// 4:2:0 one of an even width and height, renders through such an image too: the pass's
+    /// begin draws the planes into it, each texel as a read of the texture gives it, where its load
+    /// action is `Load`, and its end stores it into the planes by one dispatch of the runtime's
+    /// store kernel (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`), each texel's codes by
+    /// Metal's rule, through each plane's storage view: such a texture's planes are made for
+    /// shader writes, and are never attachments. A copy of its bytes ([`Texture::get_bytes`],
     /// [`Texture::replace_region`], a blit copy) is [`Gap::TextureBytes`], and a view of it
     /// [`Gap::YCbCrPlanes`].
     ///
-    /// The texture is made of any usage and answers it, as Metal's is. A render pass into a
-    /// texture of a format other than `RGB8_444_2P` and `RGB8_420_2P` is [`Gap::YCbCrPlanes`] at
-    /// the pass's start, and a shader write of any of the five, which its planes hold no storage
-    /// element for, is [`Gap::StorageElement`] at its dispatch.
+    /// The texture is made of any usage and answers it, as Metal's is. A render pass into one
+    /// whose usage has no `RenderTarget`, or into a converted 4:2:0 one of an odd width or height,
+    /// is [`Gap::YCbCrPlanes`] at the pass's start, and a shader write of any of the five, which
+    /// its planes hold no storage element for, is [`Gap::StorageElement`] at its dispatch.
     ///
     /// Of `RGB10A8_2P_XR10` (a `b3a8` surface's), a format with a second plane of its own
     /// (`metal::format::second_plane`), `range` and `matrix` unread: the texture's own image is

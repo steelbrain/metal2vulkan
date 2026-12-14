@@ -186,12 +186,17 @@ pub enum FormatEmulation {
     /// texel's value, as Metal's tile keeps it). Metal's tile holds an `RGB8_444_2P` pass's values
     /// as `half`s too (an Apple M3 Max under macOS 27.0.1: a pass cleared to 0.5 that blends a
     /// quarter of a `half`'s unit there, `2^-13`, one and one 256 times stores what 0.5 stores,
-    /// where `2^-10` adds up); the other formats' tiles are not measured.
-    /// `metal2vulkan-runtime` renders an `RGB8_444_2P` or `RGB8_420_2P` texture through such an
-    /// image of its own and stores it into the texture's two planes at the pass's end
-    /// ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)), and refuses a pass into a texture of the
-    /// other formats (`Gap::YCbCrPlanes`). Admitted for a color attachment and its blend, which
-    /// Vulkan requires of the format on every device.
+    /// where `2^-10` adds up), and a `YCBCR8_420_2P` or `YCBCR8_444_2P` pass's as the nearest-even
+    /// `half` of each `float` written there (fitted to the conformance cases
+    /// `ycbcr-converted-targets-420f-601-float` and `-444f-601-float`, whose colours are finer
+    /// than a `half` holds); the other formats' tiles are not measured. `metal2vulkan-runtime`
+    /// renders a texture held as its planes through such an image of its own and stores it into
+    /// the texture's two planes at the pass's end: an `RGB8_444_2P` or `RGB8_420_2P` texture by
+    /// its draws ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)), a `YCBCR8_420_2P`, `YCBCR8_444_2P`
+    /// or `YCBCR10_420_2P` texture by its store kernel
+    /// ([`OwnKernel::YCbCrStore`](crate::pipeline::OwnKernel::YCbCrStore)). It holds no other
+    /// format as its planes ([`plane_formats`]), so it makes no texture of the others. Admitted for
+    /// a color attachment and its blend, which Vulkan requires of the format on every device.
     YCbCrRendered,
     /// A pipeline's color attachment of a packed 10-bit two-plane YCbCr format whose pass is
     /// refused ([`ycbcr_pass_refused`]): `R32G32B32A32_SFLOAT`, which no pass renders into.

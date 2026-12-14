@@ -1259,11 +1259,10 @@ impl Pass {
                     pixel_format: pf,
                 }));
             }
-            // A two-plane RGB texture renders through its image of floats, which the pass's own
-            // draws load from its planes and store into them (`crate::render_encoder`), through
-            // the elements of its index; no other texture held as its planes renders: its planes
-            // take no attachment usage (`Buffer::new_ycbcr_texture`), Metal's unknown usage
-            // included.
+            // A two-plane RGB or converted texture of render-target usage renders through its
+            // image of floats, which the pass loads from its planes and stores into them
+            // (`crate::render_encoder`), through the elements of its index; no other texture held
+            // as its planes renders (`Buffer::new_ycbcr_texture`).
             let planes_gap = |cause| {
                 Err(Error::Unsupported(Gap::YCbCrPlanes {
                     pixel_format: pf,
