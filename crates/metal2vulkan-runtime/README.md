@@ -5647,8 +5647,10 @@ cache is answered compile-required on both.
   device's map of contents, so a reuse makes nothing; a content the map forgot is made again where
   its state does not keep it. Each state keeps the last two contents it took for its passes, draws
   or dispatches (a 4:2:2 texture alive and none, say), so taking one of them again neither keys
-  the descriptor nor looks the map up, and the map's bound decides only for a third; a state so
-  keeps up to two contents alive beside its own while it lives.
+  the descriptor nor looks the map up, and the map's bound decides only for a third. A render
+  state's content for a pass keeps the last two contents it took for its draws the same way, so a
+  render state keeps up to six contents alive beside its own while it lives (two for its passes,
+  each with two for its draws), and a compute state up to two.
   `Metrics::content_lookups_at_encode` counts the lookups of the map at encode.
   `Metrics::translations_at_encode` counts these makes, made or refused,
   `translation_at_encode_nanos` sums their time and `translation_at_encode_max_nanos` holds the

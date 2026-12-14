@@ -3538,8 +3538,9 @@ pub struct Metrics {
     /// its draws reach; and a compute state's content for its dispatches' likewise. Each takes
     /// the map's lock, and a render state's a key of its descriptor too, found or made (a make
     /// counts in [`translations_at_encode`](Self::translations_at_encode) as well). A state keeps
-    /// the last two such contents it took, so a set, draw or dispatch that asks one of them again
-    /// looks nothing up. No Metal counterpart: Metal compiles a state whole when it is made.
+    /// the last two such contents it took, and a render state's content for a pass the last two it
+    /// took for its draws, so a set, draw or dispatch that asks one of them again looks nothing up.
+    /// No Metal counterpart: Metal compiles a state whole when it is made.
     pub content_lookups_at_encode: u64,
     /// `vkAllocateMemory` and `vkFreeMemory` calls made ahead of need, off the consumer's calls:
     /// the block-maker thread's (the runtime's fixed-size internals, the pool's units, and the

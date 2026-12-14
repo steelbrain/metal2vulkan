@@ -189,8 +189,10 @@ pub(crate) struct RenderInner {
     /// The states of this state's contents for a pass or for its draws
     /// ([`RenderPipelineState::for_pass`], [`RenderPipelineState::for_draws`]), each under what it
     /// was made for: the last [`MEMO_ENTRIES`](crate::kernel_map::MEMO_ENTRIES) taken, so a state
-    /// takes one again with no key of its descriptor and no lookup of the device's map, and holds
-    /// up to that many contents beside its own while it lives.
+    /// takes one again with no key of its descriptor and no lookup of the device's map. A content
+    /// for a pass taken here keeps the contents for its draws in its own `taken`, so a state holds
+    /// up to six contents beside its own while it lives (two for its passes, each with two for its
+    /// draws).
     taken: Mutex<Memo<Taken, RenderPipelineState>>,
 }
 
