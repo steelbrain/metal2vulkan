@@ -6475,14 +6475,18 @@ cache is answered compile-required on both.
   which compiles the vertex stage alone, and a link (Render pipeline states). Over a recorded
   stream with every cache cold, the line class's first-use waits come to 5.5 ms in all on an
   RX 7900 XTX (RADV, Mesa 26.3.2), against 278 ms with whole pipelines on the same card, the two
-  forms alternated.
+  forms alternated; over another, 6.1 ms against 303 ms on a Radeon 780M (1002:15bf, RADV, Mesa
+  26.3.2). On that 780M the runtime's own heavy test content (`tests::line_first_draw_cost`, a
+  fragment function of 320 texture samples) waits 0.46 to 0.48 ms at its first draw of lines,
+  against 73.5 to 75.9 ms made whole.
 - A content made as graphics pipeline libraries gives up what a whole compile learns across the
   vertex and fragment stages. A whole compile can drop a vertex output the fragment function never
   reads and compile each stage for the other; libraries compiled apart and linked without
-  link-time optimization do neither. Over the same recorded stream, alternated with whole
+  link-time optimization do neither. Over the same recorded streams, alternated with whole
   pipelines, the frames take 0.01% less GPU time on the RX 7900 XTX, inside the arms' spread of
-  0.1%, and 0.75% less on an RTX 3090 (NVIDIA 620.85.02). The pipelines take 16.6% less creation
-  time on the XTX and 1.5% less on the 3090. Not measured on an Intel device.
+  0.1%, 0.08% less on the Radeon 780M, inside its spread of 0.6%, and 0.75% less on an RTX 3090
+  (NVIDIA 620.85.02). The pipelines take 16.6% less creation time on the XTX, 22.6% less on the
+  780M and 1.5% less on the 3090. Not measured on an Intel device.
 - A render content's first make, whole or as libraries, compiles every stage of the content, so a
   cold make pays the content's whole compile. A recorded session's heaviest content, a fragment
   function of about 30,800 SPIR-V instructions, takes 1,408 ms of driver time cold on an RTX 3090
