@@ -1325,7 +1325,8 @@ function by name, was made before), its `commit lock wait longest N ns` (the run
 the executed counter `commit_lock_wait_nanos` gives the waits by frame, summed), its
 `translation at encode longest N ns` (the runtime's `translation_at_encode_max_nanos`: the longest
 translation the play's draws and dispatches waited for on the encoding thread; the executed counter
-`translations_at_encode` gives their count by frame), its
+`translations_at_encode` gives their count by frame, and `content_lookups_at_encode` the encoders'
+lookups of the device's map of contents, `Metrics::content_lookups_at_encode`, by frame), its
 `loss CALL RESULT` where the device was lost (`Device::loss`: the first loss's call and result,
 then, where the runtime read the driver's fault report, `; fault "DESCRIPTION"` and an
 `; access KIND ADDRESS precision P PLACES`, `; instruction KIND ADDRESS precision P` or

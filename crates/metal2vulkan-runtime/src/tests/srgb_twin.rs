@@ -16,11 +16,12 @@
 //!   of each value written within one code, and its alpha linear; elsewhere the dispatch is
 //!   `Gap::StorageElement` of slot 0, `StorageElementCase::Absent`;
 //! - a kernel's sRGB variant is lowered at its first dispatch onto a twin and kept in the
-//!   device's map of contents: a second dispatch onto the same texture, or one onto an
-//!   `RGBA8Unorm` texture, lowers nothing; filled past a cap of 2, the map holds 2, and a variant
-//!   it forgot is lowered again at its kernel's next dispatch onto a twin (on a device whose
-//!   textures have their twins). It prints the translation time of the float kernel's state and
-//!   of its variant;
+//!   device's map of contents and by its state: a second dispatch onto the same texture, or one
+//!   onto an `RGBA8Unorm` texture, lowers nothing; filled past a cap of 2, the map holds 2, a
+//!   variant it forgot that its state keeps lowers nothing at the state's next dispatch onto a
+//!   twin, and one neither keeps, of a new state of the kernel once the first is gone, is
+//!   lowered again (on a device whose textures have their twins). It prints the translation time
+//!   of the float kernel's state and of its variant;
 //! - a draw whose vertex or fragment function writes such a texture at a slot it does not read
 //!   runs the render state's sRGB variant: through the owned fixture `fpv_srgb_draw_storage`'s
 //!   `fpv_srgb_fragment_write` and `fpv_srgb_fragment_write_half` behind `fpv_srgb_cover`'s one
@@ -32,10 +33,11 @@
 //!   each), a draw onto an `RGBA8Unorm` texture lowering nothing; where the texture has no twin
 //!   the draw is `Gap::StorageElement` of slot 0, `StorageElementCase::Absent`. It prints,
 //!   per device and function, the variant's make and the largest distance from the MSL encode;
-//! - a render state's sRGB variant is kept in the device's map of contents beside its content:
-//!   filled past a cap of 2 by another state's content and variant, the map holds 2, and a variant
-//!   it forgot is lowered again at its state's next draw onto a twin (on a device whose textures
-//!   have their twins); with the device dropped every render content is gone (the
+//! - a render state's sRGB variant is kept in the device's map of contents beside its content,
+//!   and by its state: filled past a cap of 2 by another state's content and variant, the map
+//!   holds 2, a variant it forgot that its state keeps is made at no draw, and one neither keeps,
+//!   of a new state of the writer once the first is gone, is lowered again at its next draw onto a
+//!   twin (on a device whose textures have their twins); with the device dropped every render content is gone (the
 //!   gauges' settle in `each_device`). It prints the translation time of the float fragment
 //!   writer's state and of its variant.
 //!
@@ -347,16 +349,27 @@ pub(crate) mod on_device {
             let forgotten = lowered();
             run(&float, &rgba);
             assert_eq!(
-                lowered() - forgotten,
+                lowered(),
+                forgotten,
+                "{name}: a variant the map forgot and its state keeps lowers nothing"
+            );
+            // A new state of the kernel, the first gone, keeps none: the variant the map forgot
+            // is lowered again.
+            drop(float);
+            let again = state(&device, &library, "fpv_srgb_write");
+            let made = lowered();
+            run(&again, &rgba);
+            assert_eq!(
+                lowered() - made,
                 each,
-                "{name}: a forgotten variant lowered again"
+                "{name}: a variant neither the map nor a state keeps lowered again"
             );
             assert_eq!(entries(), 2, "{name}: the map holds its cap");
-            drop((float, half, rgba, bgra, unorm));
+            drop((again, half, rgba, bgra, unorm));
             println!(
-                "{name}: one sRGB variant a kernel, kept in a map of 2 filled past its cap, a \
-                 forgotten one lowered again; fpv_srgb_write's state took {plain} ns of \
-                 translation, its sRGB variant {variant} ns"
+                "{name}: one sRGB variant a kernel, kept in a map of 2 filled past its cap and by \
+                 its state, one neither keeps lowered again; fpv_srgb_write's state took {plain} \
+                 ns of translation, its sRGB variant {variant} ns"
             );
         });
     }
@@ -608,15 +621,26 @@ pub(crate) mod on_device {
             run(&float, &rgba);
             assert_eq!(
                 at_encode() - encoded,
+                2,
+                "{name}: a variant the map forgot and its state keeps made at no draw"
+            );
+            // A new state of the writer, the first gone, keeps none: the variant the map forgot
+            // is made again.
+            drop(float);
+            let again = render_state(name, &device, &library, fragment("fpv_srgb_fragment_write"));
+            run(&again, &rgba);
+            assert_eq!(
+                at_encode() - encoded,
                 3,
-                "{name}: a forgotten variant made again"
+                "{name}: a variant neither the map nor a state keeps made again"
             );
             assert_eq!(entries(), 2, "{name}: the map holds its cap");
-            drop((float, half, rgba, bgra, unorm));
+            drop((again, half, rgba, bgra, unorm));
             println!(
-                "{name}: one sRGB variant a render state, kept in a map of 2 filled past its cap, \
-                 a forgotten one made again at its next draw; fpv_srgb_fragment_write's state \
-                 took {plain} ns of translation, its sRGB variant {variant} ns"
+                "{name}: one sRGB variant a render state, kept in a map of 2 filled past its cap \
+                 and by its state, one neither keeps made again at its next draw; \
+                 fpv_srgb_fragment_write's state took {plain} ns of translation, its sRGB variant \
+                 {variant} ns"
             );
         });
     }

@@ -4197,11 +4197,14 @@ attributes #1 = { convergent nounwind willreturn }
 
     /// A state's variants of buffers bound at a multiple of 4 below their argument's alignment
     /// (`LoweringInputs::word_bound_buffers`) live in the device's bounded map of contents under
-    /// the state's key with their slots' mask (`KernelKey::words`): `vwp_vec16` with both its
-    /// `float4` buffers 4 and 8 bytes past a multiple of 16 lowers one variant at its first
-    /// dispatch and none at its second; with only `a` so bound, another. Filled past a cap of 2,
-    /// the map holds 2, and a variant it forgot lowers again at its next dispatch. Each make
-    /// counts once in `Metrics::translations_at_encode`, a reuse not at all.
+    /// the state's key with their slots' mask (`KernelKey::words`), and the state keeps the last
+    /// two it took: `vwp_vec16` with both its `float4` buffers 4 and 8 bytes past a multiple of
+    /// 16 lowers one variant at its first dispatch and none at its second; with only `a` so
+    /// bound, another. Filled past a cap of 2, the map holds 2, and a variant it forgot that the
+    /// state keeps lowers nothing at its next dispatch; with only `b` so bound, a third, which
+    /// lets the state's least recently used go, and that one, which the map forgot too, lowers
+    /// again at its next dispatch. Each make counts once in `Metrics::translations_at_encode`, a
+    /// reuse not at all.
     #[test]
     fn every_device_keeps_a_word_bound_variant_in_the_bounded_map_of_contents() {
         use metal2vulkan_devtools::vector_word_phases::{inputs, FIXTURE, THREADS, VEC16, WORDS};
@@ -4271,26 +4274,46 @@ attributes #1 = { convergent nounwind willreturn }
                 "{name}: a second variant lowered"
             );
             assert_eq!(entries(), 2, "{name}: the map holds its cap");
-            // Another kernel's content forgets the least recently used, the first variant.
+            // Another kernel's content forgets the least recently used, the first variant, which
+            // the state keeps.
             let words = state(name, &device, &phased);
             assert_eq!(entries(), 2, "{name}: the map holds its cap");
             let forgotten = lowered();
             run([4, 8]);
             assert_eq!(
-                lowered() - forgotten,
-                each,
-                "{name}: a forgotten variant lowered again"
+                lowered(),
+                forgotten,
+                "{name}: a variant the map forgot and its state keeps lowers nothing"
             );
             assert_eq!(
                 at_encode() - encoded,
-                3,
-                "{name}: the second mask's and the forgotten variant's makes at encode"
+                2,
+                "{name}: the two masks' makes at encode"
+            );
+            // A third mask lets the state's least recently used, the second, go; the map forgets
+            // it too, so it lowers again.
+            run([16, 8]);
+            assert_eq!(
+                lowered() - forgotten,
+                each,
+                "{name}: a third variant lowered"
+            );
+            run([4, 64]);
+            assert_eq!(
+                lowered() - forgotten,
+                2 * each,
+                "{name}: a variant its state let go and the map forgot lowered again"
+            );
+            assert_eq!(
+                at_encode() - encoded,
+                4,
+                "{name}: the three masks' makes and the second's again at encode"
             );
             assert_eq!(entries(), 2, "{name}: the map holds its cap");
             drop((vec16, words));
             println!(
-                "{name}: one variant a mask, kept in a map of 2 filled past its cap, a forgotten \
-                 one lowered again"
+                "{name}: one variant a mask, kept in a map of 2 filled past its cap and by its \
+                 state, two at most; one both let go lowered again"
             );
         });
     }

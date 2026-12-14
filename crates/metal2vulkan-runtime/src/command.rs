@@ -2283,7 +2283,7 @@ impl Building {
     }
 
     /// Keeps `content`, a kernel's variant that a dispatch runs, until the command buffer
-    /// retires: no state holds it (`PipelineInner::variant`).
+    /// retires: its state keeps only its last two (`PipelineInner::variant`).
     pub(crate) fn hold_content(&mut self, content: &Arc<Compiled>) {
         self.gpu.kept.contents.hold(content);
     }

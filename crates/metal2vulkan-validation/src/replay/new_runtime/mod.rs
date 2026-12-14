@@ -3639,6 +3639,10 @@ impl Backend for NewRuntime {
             ("made_ahead_variants", metrics.made_ahead_variants),
             ("made_ahead_variant_nanos", metrics.made_ahead_variant_nanos),
             ("translations_at_encode", metrics.translations_at_encode),
+            (
+                "content_lookups_at_encode",
+                metrics.content_lookups_at_encode,
+            ),
             ("chroma_contents", metrics.chroma_contents),
             ("chroma_launches", metrics.chroma_launches),
             ("two_plane_contents", metrics.two_plane_contents),

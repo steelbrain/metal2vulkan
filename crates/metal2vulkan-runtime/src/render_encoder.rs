@@ -1610,8 +1610,9 @@ impl RenderCommandEncoder {
     /// (Metal's validation stops it). A state whose fragment function fetches a colour
     /// (`[[color(n)]]`) whose attachment is a 2D array texture draws through its content that
     /// fetches it through an element holding a 2D array view. Either costs one key of the
-    /// descriptor and a lookup of the device's contents at each such call, and that content's
-    /// translation where the device holds none. A state that renders into the pass and fetches
+    /// descriptor and a lookup of the device's contents at the first such call, and that
+    /// content's translation where the device holds none; the state keeps the last two such
+    /// contents it took, so a later call takes one of them with neither. A state that renders into the pass and fetches
     /// no 2D array attachment takes none of it.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's state; the error of making that content
@@ -1714,8 +1715,8 @@ impl RenderCommandEncoder {
     }
 
     /// Where the buffers and textures bound change what a draw draws through: `base`, or the
-    /// state's content for them ([`RenderPipelineState::for_draws`]), found in the device's map of
-    /// contents or made now: where a buffer argument of a function the state lowers whose
+    /// state's content for them ([`RenderPipelineState::for_draws`]), one of the last two the
+    /// state took, else found in the device's map of contents or made now: where a buffer argument of a function the state lowers whose
     /// alignment is 8 or 16 is bound at a multiple of 4 below it, one that holds those slots to
     /// what their accesses need, which plain Metal draws, each element at its own address; and
     /// where a texture slot such a function writes, or reads through `access::read_write`, holds

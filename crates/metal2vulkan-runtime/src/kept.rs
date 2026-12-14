@@ -263,7 +263,8 @@ pub(crate) struct ByKind {
     pub(crate) pipelines: Kept<ComputePipelineState>,
     pub(crate) render_pipelines: Kept<RenderPipelineState>,
     pub(crate) variants: Kept<Arc<Listed>>,
-    /// The variants of kernels the recording dispatched, which no state holds.
+    /// The variants of kernels the recording dispatched, of which a state keeps only its last
+    /// two.
     pub(crate) contents: Kept<Arc<Compiled>>,
     /// The attachment views the recording's passes rendered through: a texture evicts only a
     /// view no list holds.

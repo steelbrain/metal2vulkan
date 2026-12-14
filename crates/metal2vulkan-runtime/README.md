@@ -2985,7 +2985,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   draw that binds such a texture at such a slot runs a variant of its state's content that
   declares each such slot as its texture's alias and converts there, lowered at the first such
   dispatch or draw and kept in the device's map of contents (1,024 entries, the least recently
-  used forgotten past them).
+  used forgotten past them) and by the state, which keeps the last two such contents it took.
 - A draw or dispatch whose function writes a texture with no storage element and no storage alias
   (above) bound to a slot, or reads it there through its storage image (`access::read_write`), is
   `Gap::StorageElement`, and so is one whose function the consumer compiled, which has no
@@ -4255,7 +4255,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   alignment bound at a multiple of 4 is not refused: plain Metal reaches each element at its own
   address there, and the dispatch runs the state's variant that holds those buffers to 4
   (`LoweringInputs::word_bound_buffers`), lowered at its first such dispatch and kept in the
-  device's map of contents under the state's key with the mask of those slots. The variant
+  device's map of contents under the state's key with the mask of those slots, and by the state
+  among the last two it took. The variant
   holds a buffer a 64-bit atomic may reach to 8, and refuses it off a multiple of 8. A kernel the
   consumer compiled has no variant and refuses such a bind. A draw takes such a bind of its
   vertex or fragment function the same way (render encoders).
@@ -5643,7 +5644,12 @@ cache is answered compile-required on both.
   not render into as made (a colour attachment the pass lacks, or a fetched colour in a 2D
   array); a compute or render state's content for the 4:2:2 textures a dispatch or draw reaches;
   and a render content's depth range twin. Each is made once and kept, with its content or in the
-  device's map of contents, so a reuse makes nothing; a content the map forgot is made again.
+  device's map of contents, so a reuse makes nothing; a content the map forgot is made again where
+  its state does not keep it. Each state keeps the last two contents it took for its passes, draws
+  or dispatches (a 4:2:2 texture alive and none, say), so taking one of them again neither keys
+  the descriptor nor looks the map up, and the map's bound decides only for a third; a state so
+  keeps up to two contents alive beside its own while it lives.
+  `Metrics::content_lookups_at_encode` counts the lookups of the map at encode.
   `Metrics::translations_at_encode` counts these makes, made or refused,
   `translation_at_encode_nanos` sums their time and `translation_at_encode_max_nanos` holds the
   longest one. Only the first kind has a pre-pass that moves it off the encoding thread.
@@ -6441,7 +6447,7 @@ cache is answered compile-required on both.
   plain Metal reaches each element at its own address there, and the draw draws through the
   state's content that holds those buffers to 4 (`LoweringInputs::word_bound_buffers`), kept
   in the device's map of contents under the state's key with the mask of those slots of both
-  functions. The first such draw lowers both functions again and makes
+  functions, and by the state among the last two it took. The first such draw lowers both functions again and makes
   the content's `VkPipeline` (a first-use wait); a draw after it finds the content. The encoder
   looks at its buffers again only after a change. A buffer a 64-bit atomic may reach is held to
   8 and refused off a multiple of 8. An execution of an indirect command buffer's commands
@@ -6636,8 +6642,8 @@ cache is answered compile-required on both.
   image alone, so `set_render_pipeline_state` binds, for a pass whose fetched attachment is such
   an array, the state's content whose fragment function fetches that colour as an arrayed image at
   layer 0 (`LoweringInputs::arrayed_fetches`): made at the first such set and kept in the device's
-  map of contents as any content, each later such set keying the descriptor and looking it up, as
-  for a pass that lacks the state's colours (below). The state's own content is the same as
+  map of contents as any content, and by the state among the last two it took, which a later such
+  set takes, as for a pass that lacks the state's colours (below). The state's own content is the same as
   without it.
 - On a device without the feedback loop, every pass renders through a render pass object of one
   subpass (`vkCmdBeginRenderPass2`), with a framebuffer of its views, in place of a dynamic
@@ -6746,10 +6752,12 @@ cache is answered compile-required on both.
   fragment function stores them nowhere. The first such set makes that state's content, which the
   device's map of contents keeps as any content, and its first draw makes its `VkPipeline`, a
   first-use wait (`first_use_unfinished_waits`): about 3.3 ms once per state and pass shape on an
-  RTX 5080 Laptop card, from a proxy (a state of the same functions with colour 0 alone). Each later
-  such set keys that descriptor and looks its content up: about 14,500 user-space instructions on
-  lavapipe, where a set of a state that renders into its pass is 140 and takes neither, nor do its
-  draws. Every render state keeps its descriptor while it lives, and through it its functions' own
+  RTX 5080 Laptop card, from a proxy (a state of the same functions with colour 0 alone). The state
+  keeps that content among the last two it took, so a later such set takes it with no key of the
+  descriptor and no lookup of the map (`Metrics::content_lookups_at_encode`); only a state that
+  meets a third such pass shape keys the descriptor and looks a content up again, about 14,500
+  user-space instructions on lavapipe, where a set of a state that renders into its pass is 140
+  and takes neither, nor do its draws. Every render state keeps its descriptor while it lives, and through it its functions' own
   modules, not their libraries (Compute pipeline states). Keeping it costs every render state's make
   the descriptor's copy, and its drop the copy's: a make of a content the device already holds takes
   about 13,500 user-space instructions on lavapipe against about 11,800 without it, once a state and

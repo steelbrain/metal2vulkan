@@ -31,6 +31,7 @@ pub(crate) mod command;
 mod completion_orders;
 mod compute;
 mod constant_views;
+mod content_memo;
 mod copy_cause;
 mod copy_out;
 mod copy_over;

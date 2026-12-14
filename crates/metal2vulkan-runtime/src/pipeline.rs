@@ -67,7 +67,7 @@ use crate::encoder::{
 };
 use crate::error::{Error, Gap, IndirectCommandsKind, KernelInputKind, Refusal};
 use crate::hazard::Access;
-use crate::kernel_map::{Aliases, Chroma, KernelKey};
+use crate::kernel_map::{Aliases, Chroma, KernelKey, Memo};
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
 use crate::sampler::{canonical, constexpr_notes, hold_constexpr, release_constexpr};
@@ -199,6 +199,12 @@ pub(crate) struct PipelineInner {
     /// variants are lowered from and kept under ([`PipelineInner::variant`]). `None` for a
     /// kernel the consumer compiled, which has none.
     source: Option<(ComputePipelineDescriptor, KernelKey)>,
+    /// The state's variants ([`PipelineInner::variant`]), each under its storage-alias slots,
+    /// word-bound slots and 4:2:2 or two-plane reads: the last
+    /// [`MEMO_ENTRIES`](crate::kernel_map::MEMO_ENTRIES) taken, so a dispatch takes one again
+    /// with no lookup of the device's map, and the state holds up to that many contents beside
+    /// its own while it lives.
+    taken: Mutex<Memo<(Aliases, u64, Chroma), Arc<Compiled>>>,
 }
 
 /// What one compute pipeline content ([`KernelKey`]) compiles to, shared by every state of it
@@ -1269,6 +1275,7 @@ impl crate::Device {
                 tag: AtomicU64::new(0),
                 numbered,
                 source,
+                taken: Mutex::default(),
             }),
         })
     }
@@ -2727,6 +2734,7 @@ impl ComputePipelineState {
                 tag: AtomicU64::new(0),
                 numbered: Numbered::default(),
                 source: None,
+                taken: Mutex::default(),
             }),
         })
     }
@@ -2753,10 +2761,13 @@ impl PipelineInner {
     /// below their argument's alignment, each held to what its accesses need
     /// (`LoweringInputs::word_bound_buffers`), and its reads of the 4:2:2 textures `chroma`
     /// reaches decoded (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`): the
-    /// one the device's map of contents holds under the state's key with them, else lowered now
-    /// and kept there, so the map bounds how many live. It numbers the state's samplers, as it
-    /// lowers the same function. `None` for a kernel the consumer compiled, which has no function
-    /// to lower it from. A make, at the dispatch that needs it, counts in
+    /// one the state took for them among its last two (`taken`), else the one the device's map of
+    /// contents holds under the state's key with them, else lowered now and kept there; the
+    /// state keeps either among its last two, so the map's bound decides only for a third. It
+    /// numbers the state's samplers, as it lowers the same function. `None` for a kernel the
+    /// consumer compiled, which has no function to lower it from. A lookup of the map counts in
+    /// [`Metrics::content_lookups_at_encode`](crate::Metrics). A make, at the dispatch that needs
+    /// it, counts in
     /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
     /// in [`Metrics::chroma_contents`](crate::Metrics) too, and for its textures held in two planes
     /// in [`Metrics::two_plane_contents`](crate::Metrics).
@@ -2772,13 +2783,21 @@ impl PipelineInner {
     ) -> Option<Result<Arc<Compiled>, Error>> {
         let core = self.core();
         let (descriptor, key) = self.source.as_ref()?;
+        let found =
+            lock(&self.taken).find(|(a, w, c)| (*w, *c) == (words, chroma) && *a == aliases);
+        if let Some(compiled) = found {
+            return Some(Ok(compiled));
+        }
         let key = KernelKey {
             aliases,
             words,
             chroma,
             ..key.clone()
         };
+        let taken = (key.aliases.clone(), words, chroma);
+        core.counters.count(Metric::ContentLookupsAtEncode);
         if let Some(compiled) = core.kernels.find(&key) {
+            let (compiled, _gone) = lock(&self.taken).keep(taken, compiled);
             return Some(Ok(compiled));
         }
         let began = host_time();
@@ -2796,13 +2815,17 @@ impl PipelineInner {
                 }
             });
         (core.counters).translation_at_encode(host_time().saturating_sub(began));
+        let made = made.map(|compiled| {
+            let (compiled, _gone) = lock(&self.taken).keep(taken, compiled);
+            compiled
+        });
         Some(made)
     }
 }
 
 impl crate::kept::Handle for Arc<Compiled> {
     /// The content itself: a command buffer that dispatched a variant keeps it
-    /// ([`PipelineInner::variant`]), which no state holds.
+    /// ([`PipelineInner::variant`]), which its state may let go: it keeps its last two.
     type Kept = Arc<Compiled>;
 
     fn object(&self) -> &Arc<Compiled> {

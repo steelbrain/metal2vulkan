@@ -397,3 +397,54 @@ impl<K: Eq + Hash + Clone, V: Clone, S: Copy + Ord> Lru<K, V, S> {
         self.cap = cap;
     }
 }
+
+/// The contents a state keeps beside its own: [`Memo`]'s entries.
+pub(crate) const MEMO_ENTRIES: usize = 2;
+
+/// A state's own memo of the contents it was drawn or dispatched through beside its own, each
+/// under what it was taken for (`RenderPipelineState::for_pass`, `RenderPipelineState::for_draws`,
+/// `PipelineInner::variant`): at most [`MEMO_ENTRIES`], the least recently used forgotten first.
+/// Two hold a state's content for a texture alive on the device and its own, or for two binding
+/// shapes, in turn with no lookup of the device's map; what it holds lives while its state does,
+/// whatever the map forgets.
+pub(crate) struct Memo<K, V> {
+    /// The entries, the most recently used first.
+    entries: [Option<(K, V)>; MEMO_ENTRIES],
+}
+
+impl<K, V> Default for Memo<K, V> {
+    fn default() -> Memo<K, V> {
+        Memo {
+            entries: std::array::from_fn(|_| None),
+        }
+    }
+}
+
+impl<K: PartialEq, V: Clone> Memo<K, V> {
+    /// The value of the first key `is` takes, now the most recently used.
+    pub(crate) fn find(&mut self, is: impl Fn(&K) -> bool) -> Option<V> {
+        let at =
+            (self.entries.iter()).position(|entry| entry.as_ref().is_some_and(|(k, _)| is(k)))?;
+        self.entries[..=at].rotate_right(1);
+        self.entries[0].as_ref().map(|(_, value)| value.clone())
+    }
+
+    /// The value held under `key`, now the most recently used: the one held already (another
+    /// thread took it first), or `value`, kept now; and what that let go: `value` where `key` held
+    /// one already, the least recently used entry's where keeping `value` passed the bound, else
+    /// nothing. The caller drops it after its lock.
+    pub(crate) fn keep(&mut self, key: K, value: V) -> (V, Option<V>) {
+        if let Some(held) = self.find(|k| *k == key) {
+            return (held, Some(value));
+        }
+        self.entries.rotate_right(1);
+        let gone = self.entries[0].replace((key, value.clone()));
+        (value, gone.map(|(_, value)| value))
+    }
+
+    /// The entries held.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.iter().flatten().count()
+    }
+}

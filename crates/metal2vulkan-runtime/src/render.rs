@@ -97,7 +97,7 @@ use crate::error::{
     DrawInputCause, Error, Gap, Refusal, RenderPipelineKind, StageGap, WorkGroupLimit,
 };
 use crate::hazard::Access;
-use crate::kernel_map::{Aliases, Chroma, KernelKey};
+use crate::kernel_map::{Aliases, Chroma, KernelKey, Memo};
 use crate::pass::Pass;
 use crate::pipeline::{
     access, loaded, lower, made_through_cache, number_samplers, of_the_device,
@@ -186,6 +186,23 @@ pub(crate) struct RenderInner {
     /// The state of the content's depth range twin ([`RenderPipelineState::folded`]), made at the
     /// state's first draw that needs it.
     folded: OnceLock<RenderPipelineState>,
+    /// The states of this state's contents for a pass or for its draws
+    /// ([`RenderPipelineState::for_pass`], [`RenderPipelineState::for_draws`]), each under what it
+    /// was made for: the last [`MEMO_ENTRIES`](crate::kernel_map::MEMO_ENTRIES) taken, so a state
+    /// takes one again with no key of its descriptor and no lookup of the device's map, and holds
+    /// up to that many contents beside its own while it lives.
+    taken: Mutex<Memo<Taken, RenderPipelineState>>,
+}
+
+/// What a render state's content beside its own was taken for: a pass whose colours of the
+/// first (one bit an index) it lacks and whose colours of the second it fetches through 2D
+/// array views ([`RenderPipelineState::for_pass`]), or its draws' bindings and the textures
+/// alive on the device, as its content is made for them ([`MadeFor`],
+/// [`RenderPipelineState::for_draws`]).
+#[derive(PartialEq)]
+enum Taken {
+    Pass(u8, u8),
+    Draws(MadeFor),
 }
 
 /// The vertex function's index in a draw's tables, and the fragment function's.
@@ -1249,6 +1266,7 @@ impl crate::Device {
                 numbered,
                 descriptor: None,
                 folded: OnceLock::new(),
+                taken: Mutex::default(),
             }),
         })
     }
@@ -1268,7 +1286,8 @@ impl crate::Device {
     /// of contents keeps
     /// each under the descriptor's key with them, and the cache directory neither reads nor keeps
     /// such a content's record (the record is the descriptor's own content's). Where `encode`,
-    /// the caller is a render encoder's, and a content made here counts in
+    /// the caller is a render encoder's: the lookup counts in
+    /// [`Metrics::content_lookups_at_encode`](crate::Metrics), and a content made here counts in
     /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
     /// in [`Metrics::chroma_contents`](crate::Metrics) too, and for its textures held in two planes
     /// in [`Metrics::two_plane_contents`](crate::Metrics).
@@ -1280,6 +1299,9 @@ impl crate::Device {
     ) -> Result<RenderPipelineState, Error> {
         refuse(descriptor)?;
         let core = self.core();
+        if encode {
+            core.counters.count(Metric::ContentLookupsAtEncode);
+        }
         let key = KernelKey {
             pipeline: core.translator.queried_render_descriptor_key(descriptor),
             required: None,
@@ -1363,6 +1385,7 @@ impl crate::Device {
                 numbered,
                 descriptor: Some(descriptor.clone()),
                 folded: OnceLock::new(),
+                taken: Mutex::default(),
             }),
         })
     }
@@ -3161,9 +3184,10 @@ impl RenderPipelineState {
     /// for any descriptor that leaves them unset; and with the colours of `arrays` (one bit an
     /// index) fetched through elements holding 2D array views, at their layer 0, for a pass whose
     /// attachments of those colours are 2D array textures ([`RenderCompiled::arrayed_fetches`]),
-    /// as `LoweringInputs::arrayed_fetches` lowers them. A content of its own, which the device's
-    /// map of contents holds as any content, and which the calling thread makes where the device
-    /// holds none, its functions lowered again. Its samplers are numbered at this state's
+    /// as `LoweringInputs::arrayed_fetches` lowers them. A content of its own, which this state
+    /// keeps among the last two it took (`taken`), taking it again with no key of the
+    /// descriptor and no lookup; else the device's map of contents holds it as any content, and
+    /// the calling thread makes it where the device holds none, its functions lowered again. Its samplers are numbered at this state's
     /// indices; its `VkPipeline` is made by the first draw (a first-use wait,
     /// `Metrics::first_use_unfinished_waits`).
     ///
@@ -3187,21 +3211,30 @@ impl RenderPipelineState {
         let Some(descriptor) = &self.inner.descriptor else {
             return Err(refused());
         };
-        let mut descriptor = descriptor.clone();
-        for (at, color) in descriptor.color_attachments.iter_mut().enumerate() {
-            if lacked & 1 << at != 0 {
-                *color = None;
+        let taken = Taken::Pass(lacked, arrays);
+        let found = lock(&self.inner.taken).find(|k| *k == taken);
+        let state = match found {
+            Some(state) => state,
+            None => {
+                let mut descriptor = descriptor.clone();
+                for (at, color) in descriptor.color_attachments.iter_mut().enumerate() {
+                    if lacked & 1 << at != 0 {
+                        *color = None;
+                    }
+                }
+                let numbered = (&self.inner.compiled.numbered, &self.inner.numbered.ids);
+                let state = device.render_pipeline_state(
+                    &descriptor,
+                    (arrays, 0, &Aliases::default(), Chroma::default(), true),
+                    |samplers| match samplers == numbered.0.as_slice() {
+                        true => Ok(numbered.1.clone()),
+                        false => Err(refused()),
+                    },
+                )?;
+                let (state, _gone) = lock(&self.inner.taken).keep(taken, state);
+                state
             }
-        }
-        let numbered = (&self.inner.compiled.numbered, &self.inner.numbered.ids);
-        let state = device.render_pipeline_state(
-            &descriptor,
-            (arrays, 0, &Aliases::default(), Chroma::default(), true),
-            |samplers| match samplers == numbered.0.as_slice() {
-                true => Ok(numbered.1.clone()),
-                false => Err(refused()),
-            },
-        )?;
+        };
         match state.inner.compiled.renders_into(pass) {
             true => Ok(state),
             false => Err(refused()),
@@ -3261,6 +3294,7 @@ impl RenderPipelineState {
                 numbered,
                 descriptor: Some(descriptor.clone()),
                 folded: OnceLock::new(),
+                taken: Mutex::default(),
             }),
         };
         Ok(self.inner.folded.get_or_init(|| state).clone())
@@ -3317,8 +3351,9 @@ impl RenderPipelineState {
     /// (`LoweringInputs::storage_images`), as Metal stores and reads the texture's format; and with its reads of the 4:2:2 textures `chroma` reaches decoded
     /// (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`), and of those held in two
     /// planes (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`). A content
-    /// of its own, which the device's map of contents holds as any content, and which the calling
-    /// thread makes where the device holds none. Its samplers are
+    /// of its own, which this state keeps among the last two it took (`taken`), taking it again
+    /// with no key of the descriptor and no lookup; else the device's map of contents holds it as
+    /// any content, and the calling thread makes it where the device holds none. Its samplers are
     /// numbered at this state's indices; its `VkPipeline` is made by its first draw (a first-use
     /// wait, `Metrics::first_use_unfinished_waits`).
     ///
@@ -3336,7 +3371,14 @@ impl RenderPipelineState {
         let Some(descriptor) = &self.inner.descriptor else {
             return Ok(self.clone());
         };
-        device.render_pipeline_state(
+        let found = lock(&self.inner.taken).find(|taken| match taken {
+            Taken::Draws((a, w, al, c)) => (*a, *w, *c) == (arrays, words, chroma) && al == aliases,
+            Taken::Pass(..) => false,
+        });
+        if let Some(state) = found {
+            return Ok(state);
+        }
+        let state = device.render_pipeline_state(
             descriptor,
             (arrays, words, aliases, chroma, true),
             |samplers| match samplers == numbered.0.as_slice() {
@@ -3345,7 +3387,10 @@ impl RenderPipelineState {
                     crate::error::KernelInputKind::ConstexprSampler,
                 )),
             },
-        )
+        )?;
+        let taken = Taken::Draws((arrays, words, aliases.clone(), chroma));
+        let (state, _gone) = lock(&self.inner.taken).keep(taken, state);
+        Ok(state)
     }
 
     /// No Metal counterpart: makes the state's main `VkPipeline`s on the calling thread, through

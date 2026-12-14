@@ -438,10 +438,12 @@ pub(crate) enum Metric {
     YCbCrStoreDraws,
     /// [`Metrics::home_moves`].
     HomeMoves,
+    /// [`Metrics::content_lookups_at_encode`].
+    ContentLookupsAtEncode,
 }
 
 /// The number of [`Metric`]s.
-const METRICS: usize = Metric::HomeMoves as usize + 1;
+const METRICS: usize = Metric::ContentLookupsAtEncode as usize + 1;
 
 /// Every [`Metric`], in its order: each at its own index.
 const METRIC_ORDER: [Metric; METRICS] = [
@@ -554,6 +556,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::YCbCrLoadDraws,
     Metric::YCbCrStoreDraws,
     Metric::HomeMoves,
+    Metric::ContentLookupsAtEncode,
 ];
 
 // Each metric of the order is at its own index.
@@ -1171,6 +1174,7 @@ struct Atomics {
     ycbcr_load_draws: AtomicU64,
     ycbcr_store_draws: AtomicU64,
     home_moves: AtomicU64,
+    content_lookups_at_encode: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
     parts: [[AtomicU64; 7]; PARTS],
@@ -1448,6 +1452,7 @@ impl Counters {
             Metric::YCbCrLoadDraws => &a.ycbcr_load_draws,
             Metric::YCbCrStoreDraws => &a.ycbcr_store_draws,
             Metric::HomeMoves => &a.home_moves,
+            Metric::ContentLookupsAtEncode => &a.content_lookups_at_encode,
         }
     }
 
@@ -2809,6 +2814,7 @@ impl Counters {
             ycbcr_load_draws: a.ycbcr_load_draws.load(Relaxed),
             ycbcr_store_draws: a.ycbcr_store_draws.load(Relaxed),
             home_moves: a.home_moves.load(Relaxed),
+            content_lookups_at_encode: a.content_lookups_at_encode.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
@@ -3524,6 +3530,17 @@ pub struct Metrics {
     /// of [`host_time`](crate::host_time); a maximum since the device was made, so the difference
     /// of two reads does not apply to it.
     pub translation_at_encode_max_nanos: u64,
+    /// The encoders' lookups of the device's map of contents for a content of what a pass, a
+    /// draw's or a dispatch's bindings, or the textures alive on the device ask of the state set:
+    /// a render state's content for a pass it does not render into as made, or that fetches a 2D
+    /// array attachment, and for its draws' buffers bound below their alignment, its textures
+    /// written through their storage aliases, and the 4:2:2 textures and those held in two planes
+    /// its draws reach; and a compute state's content for its dispatches' likewise. Each takes
+    /// the map's lock, and a render state's a key of its descriptor too, found or made (a make
+    /// counts in [`translations_at_encode`](Self::translations_at_encode) as well). A state keeps
+    /// the last two such contents it took, so a set, draw or dispatch that asks one of them again
+    /// looks nothing up. No Metal counterpart: Metal compiles a state whole when it is made.
+    pub content_lookups_at_encode: u64,
     /// `vkAllocateMemory` and `vkFreeMemory` calls made ahead of need, off the consumer's calls:
     /// the block-maker thread's (the runtime's fixed-size internals, the pool's units, and the
     /// frees of idle allocations and of the imported and exported blocks given back), and each
