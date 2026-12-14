@@ -1629,14 +1629,18 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
     in-place form exists there; the Radeon 780M and the RX 7900 XTX answer that query alike. Each
     plane is copied in once a change of its bytes, the other API's writes that
     `external_writes_done` marks among them (the exported block's rule, Textures over a buffer).
-  - A dma-buf surface on NVIDIA (`SurfaceCopy::Tiling`): on the RTX 3090 and the RTX 5080 Laptop
-    GPU (NVIDIA 620.70.06) the `DRM_FORMAT_MOD_LINEAR` modifier's features carry
-    `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`, not the colour attachment feature, for
-    every plane format it is listed for (R8, RG8, R16 and RG16 among them on the RTX 3090), and that
-    bit holds no modifier's image in place (Exported surfaces); the other formats measured have no
-    such modifier there. The opaque fd surface of the same planes is in place where its pitch
-    multiple divides the driver's pitch (above), its planes marked, and is the NVIDIA route a
-    consumer takes.
+  - A dma-buf surface on NVIDIA (`SurfaceCopy::Tiling`): on the RTX 3090 and the RTX 2080 (NVIDIA
+    620.85.02) and the RTX 5080 Laptop GPU (615.71.09) the `DRM_FORMAT_MOD_LINEAR` modifier's
+    features carry `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`, not the colour attachment
+    feature, for every format asked: `B8G8R8A8` and `R8G8B8A8` in UNORM and sRGB,
+    `A2R10G10B10_UNORM_PACK32`, `A2B10G10R10_UNORM_PACK32`, `R16G16B16A16_SFLOAT`, R8, RG8, R16 and
+    RG16. That bit holds no modifier's image in place (Exported surfaces), and a plane's image in
+    place takes the colour attachment usage whatever its texture's usage, so every dma-buf surface
+    takes the copy form there, a window-sized `BGRA8Unorm` one among them. The same drivers list six block-linear modifiers for each of those formats whose
+    features hold the colour attachment, which the runtime's dma-buf surface does not take: it lies
+    in place in `DRM_FORMAT_MOD_LINEAR` alone. The opaque fd surface of the same planes is in place
+    where its pitch multiple divides the driver's pitch (above), its planes marked, and is the
+    NVIDIA route a consumer takes.
   - A plane whose texture asks a usage its image in place does not hold (`SurfaceCopy::Usage`):
     storage, for a `ShaderWrite` plane, where the tiling's format features lack what the optimal
     image has for it or the external image format query does not offer it with the handle. The
