@@ -416,13 +416,15 @@ pub enum PrecisionNote {
     /// can carry its difference to any later value.
     DeviceDenormals,
     /// A pixel-coordinate sampler's coordinate reaches the device's normalized sampler divided by
-    /// the texture's level-0 size in the shader, and the device's sampler reads its texels from
-    /// that coordinate in its own arithmetic: the position it reads, `(x / N) N` in the device's
-    /// rounding and its sub-texel precision, lies within a few units in the last place of the
-    /// coordinate `x` as given, where Metal's sampler reads `x` itself on its own sub-texel grid. So
-    /// a linear sample or a gather reads Metal's texels and weights but where `x` lies that close
-    /// to the edge of a texel pair, a gather's 2x2 block or one of the sub-texel steps of the
-    /// filter's weight, where it may read the neighbouring pair, block or step. Recorded on every
+    /// the texture's level-0 size in the shader (through a runtime sampler slot, a texture slot's
+    /// coordinate times the size's reciprocal, `1 / N` made once per slot pair), and the device's
+    /// sampler reads its texels from that coordinate in its own arithmetic: the position it reads,
+    /// `(x / N) N` or `(x · (1 / N)) N` in the device's rounding and its sub-texel precision, lies
+    /// within a few units in the last place of the coordinate `x` as given, where Metal's sampler
+    /// reads `x` itself on its own sub-texel grid. So a linear sample or a gather reads Metal's
+    /// texels and weights but where `x` lies that close to the edge of a texel pair, a gather's 2x2
+    /// block or one of the sub-texel steps of the filter's weight, where it may read the
+    /// neighbouring pair, block or step. Recorded on every
     /// device where no other form takes the coordinate: a linear sample or a gather through a
     /// constexpr pixel sampler (whose device sampler the consumer makes normalized), a level
     /// query, and every linear sample, gather and comparison through a runtime

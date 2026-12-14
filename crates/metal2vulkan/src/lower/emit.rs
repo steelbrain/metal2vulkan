@@ -258,6 +258,15 @@ enum Invariant {
         width: u8,
         part: u8,
     },
+    /// Value `part` of the pixel-coordinate scaling of texture slot `texture` sampled through
+    /// runtime sampler slot `sampler` ([`EmitCx::pixel_pair`]), for sites of `lanes` plane lanes
+    /// where the value has lanes, made in the function's first block.
+    PixelPair {
+        texture: u32,
+        sampler: u32,
+        lanes: u8,
+        part: u8,
+    },
 }
 
 /// A value of a buffer slot's address under the identity domains, made once
@@ -685,6 +694,31 @@ impl<'a> EmitCx<'a> {
             self.remember_at_entry(fb, key(part), v);
         }
         Ok(made)
+    }
+
+    /// Value `part` of the pixel-coordinate scaling of texture slot `texture` sampled through
+    /// runtime sampler slot `sampler`, for sites of `lanes` plane lanes
+    /// (`lower::sampler::emit::pair_scaling`): made by `make` once, in the function's first block,
+    /// which dominates every site; its operands are the slots' push fields, the texture's image and
+    /// constants.
+    pub(crate) fn pixel_pair(
+        &mut self,
+        fb: &mut FunctionBuilder<'_>,
+        (texture, sampler, lanes, part): (u32, u32, u8, u8),
+        make: impl FnOnce(&mut Self, &mut FunctionBuilder<'_>) -> BResult<SValue>,
+    ) -> BResult<SValue> {
+        let key = Invariant::PixelPair {
+            texture,
+            sampler,
+            lanes,
+            part,
+        };
+        if let Some(v) = self.recall(fb, key) {
+            return Ok(v);
+        }
+        let v = fb.in_entry_block(|fb| make(self, fb))?;
+        self.remember_at_entry(fb, key, v);
+        Ok(v)
     }
 
     /// Line `line` of the function's parameter block at device address `block`

@@ -2038,8 +2038,10 @@ category, and says what makes an operation carry the note and what may differ. E
   outright.
 - `metal2vulkan-degrade-pixel-sampler-scaling` (precision). `PrecisionNote::PixelSamplerScaling`: A
   pixel-coordinate sampler's coordinate reaches the device's normalized sampler divided by the
-  texture's level-0 size in the shader, and the device reads its texels and weights from that
-  coordinate in its own arithmetic: within a few units in the last place of the edge of a linear
+  texture's level-0 size in the shader (through a runtime sampler slot, a texture slot's coordinate
+  times the size's reciprocal, which the function makes once per slot pair), and the device reads
+  its texels and weights from that coordinate in its own arithmetic: within a few units in the last
+  place of the edge of a linear
   filter's pair of texels, a gather's block or one of the filter's sub-texel steps it may read the
   neighbouring pair, block or step, where Metal's sampler reads the coordinate as given. Recorded
   for a linear sample, a gather and a level query through a constexpr pixel sampler, whose device
