@@ -18,8 +18,6 @@ use crate::spirv::ir::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GroupMode {
     Reduce,
-    InclusiveScan,
-    ExclusiveScan,
     /// A reduction within clusters of this many lanes (a power of two).
     Clustered(u32),
 }
@@ -137,8 +135,6 @@ impl FunctionBuilder<'_> {
         let v = self.want(o, 0, value, want)?;
         let group = match mode {
             GroupMode::Reduce => GroupOperation::Reduce,
-            GroupMode::InclusiveScan => GroupOperation::InclusiveScan,
-            GroupMode::ExclusiveScan => GroupOperation::ExclusiveScan,
             GroupMode::Clustered(size) => {
                 let (size, id) = self.cluster(o, 2, size)?;
                 GroupOperation::ClusteredReduce { size, id }

@@ -38,8 +38,6 @@ fn uniform_subgroup_operations() {
         let w1 = f.composite_extract(ballot, &[1])?;
         let sum = f.group_arith(GroupArith::IAdd, GroupMode::Reduce, li)?;
         let one = c32(f, 1);
-        let incl = f.group_arith(GroupArith::IAdd, GroupMode::InclusiveScan, one)?;
-        let excl = f.group_arith(GroupArith::IAdd, GroupMode::ExclusiveScan, li)?;
         let xor = f.group_shuffle(ShuffleOp::Xor, li, one)?;
         let first = f.group_broadcast_first(li)?;
         let elect = f.group_elect()?;
@@ -51,12 +49,12 @@ fn uniform_subgroup_operations() {
             f,
             b[0],
             li,
-            &[w0, w1, sum, incl, excl, xor, first, elect, quad, swap, umax],
+            &[w0, w1, sum, xor, first, elect, quad, swap, umax],
         )
     });
     for sg in WIDTHS {
         let n = sg.lanes();
-        let out = run_both(&m, cfg(1, sg, Order::Forward), &buffers(&[64 * 11]));
+        let out = run_both(&m, cfg(1, sg, Order::Forward), &buffers(&[64 * 9]));
         let w = words(&out.buffers[0]);
         for li in 0..64u32 {
             let base = li / n * n;
@@ -68,13 +66,11 @@ fn uniform_subgroup_operations() {
                     ballot |= 1 << (m - base);
                 }
             }
-            let row = &w[(li * 11) as usize..(li * 11 + 11) as usize];
+            let row = &w[(li * 9) as usize..(li * 9 + 9) as usize];
             let want = [
                 ballot as u32,
                 (ballot >> 32) as u32,
                 members.iter().sum::<u32>(),
-                lane + 1,
-                (base..li).sum::<u32>(),
                 li ^ 1,
                 base,
                 u32::from(lane == 0),

@@ -571,13 +571,12 @@ impl ImageQuery {
     }
 }
 
-/// The `GroupOperation` of a subgroup reduction or scan.
+/// The `GroupOperation` of a subgroup reduction. No subgroup scan is emitted: a simdgroup prefix
+/// sum or product reads its lanes by shuffles (`lower::simd::group::shuffle_tree`).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GroupOperation {
     Reduce,
-    InclusiveScan,
-    ExclusiveScan,
     /// Reduce within clusters of `size` lanes (a power of two, carried by constant `id`).
     ClusteredReduce {
         size: u32,
@@ -590,14 +589,12 @@ impl GroupOperation {
     pub fn to_spirv(self) -> crate::spv::GroupOperation {
         match self {
             GroupOperation::Reduce => crate::spv::GroupOperation::Reduce,
-            GroupOperation::InclusiveScan => crate::spv::GroupOperation::InclusiveScan,
-            GroupOperation::ExclusiveScan => crate::spv::GroupOperation::ExclusiveScan,
             GroupOperation::ClusteredReduce { .. } => crate::spv::GroupOperation::ClusteredReduce,
         }
     }
 }
 
-/// Subgroup arithmetic, bitwise, and logical reductions and scans.
+/// Subgroup arithmetic, bitwise, and logical reductions.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GroupArith {

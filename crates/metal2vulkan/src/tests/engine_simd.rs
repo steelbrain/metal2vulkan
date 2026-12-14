@@ -697,13 +697,13 @@ fn float_sums_record_their_precision() {
 
 /// Metal's `half` simdgroup sums and products (`metal2vulkan_devtools::half_simd_reductions`,
 /// measured on an M3 Max) are a tree of rounded `half` operations, in a block every lane executes
-/// and over a mask of lanes, and each subgroup tier computes them by five clustered reductions
-/// (`group::narrow_fold`): the `Direct` tier at 32 lanes (with the quad class and without it) and
-/// the `Cluster32` tier at 64, on the CPU interpreter; the tree held in `f32` (MoltenVK's and the
+/// and over a mask of lanes, and each subgroup tier computes them: the `Direct` tier at 32 lanes
+/// (with the quad class, its first two rounds quad swaps, and without it, shuffle-xors) and the
+/// `Cluster32` tier at 64, on the CPU interpreter; the tree held in `f32` (MoltenVK's and the
 /// wave64 profile) and at 16 bits under the 16-bit float controls (NVIDIA's Linux profile). Every
-/// lane takes part in the full kernel's block, where each block's first lane is the one whose
-/// index is a multiple of the block's width; the masked kernel's rounds find each block's first
-/// live lane by the ballot.
+/// lane takes part in the full kernel's block (rounds 1 and 2 by quad swaps where the stage takes
+/// quad instructions); the masked kernel's rounds read each block's first live lane by the ballot
+/// (`group::tree_fold`).
 #[test]
 fn half_simd_sums_and_products_are_metals_trees() {
     use metal2vulkan_devtools::half_simd_reductions::{self as h, FULL, MASKED, THREADS};
@@ -911,14 +911,15 @@ fn prefix_tree<T: Copy>(
     prefix
 }
 
-/// A simdgroup prefix sum or product on the `Cluster32` tier, where Vulkan has no clustered scan
-/// and every lane takes part (`group::tree_scan`), is F4's tree bit for bit: its rounds 1 and 2
-/// by quad swaps read the lanes F4's shuffle-xors read, in the same order ([`prefix_tree`]), for
-/// an exclusive form over the operands shifted one lane. Checked on the CPU interpreter for
-/// `float` and `half` (each `half` step rounded) inclusive and exclusive sums and products at 64
-/// lanes. Each operand set's tree differs from the lane-order chain on some lane, so the order is
-/// what the test reads, and the modules hold quad swaps where the stage takes quad instructions and
-/// no broadcast. The other subgroup tiers take the device's scan.
+/// A simdgroup prefix sum or product where every lane takes part (`group::tree_scan`) is F4's
+/// tree bit for bit: its rounds 1 and 2 by quad swaps read the lanes F4's shuffle-xors read, in
+/// the same order ([`prefix_tree`]), for an exclusive form over the operands shifted one lane.
+/// Checked on the CPU interpreter for `float` and `half` (each `half` step rounded) inclusive and
+/// exclusive sums and products, on the `Direct` tier at 32 lanes (MoltenVK's profile, its `half`
+/// held in `f32`; NVIDIA's Linux profile, at 16 bits; the `Direct` tier with no quad class, whose
+/// first two rounds are shuffle-xors) and the `Cluster32` tier at 64 lanes. Each operand set's
+/// tree differs from the lane-order chain on some lane, so the order is what the test reads, and
+/// the modules hold quad swaps where the stage takes quad instructions and no broadcast.
 #[test]
 fn whole_simdgroup_prefixes_keep_the_tree_order() {
     use metal2vulkan_devtools::half_simd_reductions::{
@@ -990,7 +991,13 @@ fn whole_simdgroup_prefixes_keep_the_tree_order() {
         want.insert(format!("prefix_float_{stem}"), floats);
         want.insert(format!("prefix_half_{stem}"), halves);
     }
-    for (p, lanes, tier) in [(wave64(), SubgroupSize::W64, Tier::Cluster32)] {
+    let nvidia = profile("nvidia-rtx50-linux").expect("profile");
+    for (p, lanes, tier) in [
+        (moltenvk(), SubgroupSize::W32, Tier::Direct),
+        (nvidia, SubgroupSize::W32, Tier::Direct),
+        (moltenvk_without_quads(), SubgroupSize::W32, Tier::Direct),
+        (wave64(), SubgroupSize::W64, Tier::Cluster32),
+    ] {
         let quads = p.fields().subgroup.quad_instructions(Stage::Kernel);
         for (kernel, words) in &want {
             let (plan, m) = typed_module(&bc, kernel, &p).expect("typed module");
@@ -1015,88 +1022,103 @@ fn whole_simdgroup_prefixes_keep_the_tree_order() {
     }
 }
 
-/// Every simdgroup sum and prefix sum of `simd_ops` is the device's subgroup arithmetic on the
-/// subgroup tiers. On the `Direct` tier at 32 lanes (NVIDIA's Linux profile, and MoltenVK's with
-/// no quad class in any stage) `simd_sum_k`'s `uint` and `float` sums are one
-/// `OpGroupNonUniformIAdd` and one `OpGroupNonUniformFAdd` `Reduce`, `simd_prefix_k`'s inclusive
-/// and exclusive `uint` prefix sums under a branch on the lane an `IAdd` `InclusiveScan` and
-/// `ExclusiveScan`, and `simd_float_prefix_k`'s exclusive `float` prefix sum an `FAdd`
-/// `ExclusiveScan`. On the `Cluster32` tier (the wave64 profile) the sums are `ClusteredReduce`s
-/// over 32 lanes, and the prefix sums, for which Vulkan has no clustered scan, take no subgroup
-/// arithmetic. A `half` sum (`simd_half_sum_k`) is Metal's tree on both: five `FAdd`
-/// `ClusteredReduce`s, over 2, 4, 8, 16 and 32 lanes.
+/// No simdgroup sum, product, prefix sum or prefix product is the device's subgroup arithmetic on
+/// any committed profile (`lower::simd::group::shuffle_tree`): a subgroup addition in a loop nest
+/// can keep a device from ever finishing the dispatch (the RTX 5080 Laptop, NVIDIA 615.71.09). So
+/// the modules of `simd_sum_k` (a `uint` and a `float` sum), `simd_half_sum_k`, `simd_prefix_k`
+/// (`uint` prefix sums under a branch on the lane) and `simd_float_prefix_k` hold no
+/// `OpGroupNonUniformIAdd`, `FAdd`, `IMul` or `FMul`. Where every lane takes part a sum's five
+/// rounds read lane `m ^ d` (`group::other_block`): on NVIDIA's Linux profile, the `Direct` tier
+/// at 32 lanes, and on the wave64 profile, the `Cluster32` tier, two `OpGroupNonUniformQuadSwap`s
+/// and three `OpGroupNonUniformShuffleXor`s by a constant a sum; on the `Direct` tier with no quad
+/// class in any stage, five shuffle-xors. No sum reads a lane by a broadcast or an indexed shuffle
+/// there. A prefix sum under a branch on the lane may be partly live: its rounds read each block's
+/// first live lane by indexed shuffles through the ballot, with no quad swap (`group::tree_scan`).
+/// `simd_minmax_k` keeps the device's minimum and maximum, which the count reads.
 #[test]
-fn simd_sums_and_scans_take_subgroup_arithmetic() {
-    const CONSTANT: u32 = 43;
+fn simd_sums_and_scans_emit_no_subgroup_arithmetic() {
+    const BROADCAST: u32 = 337;
+    const SHUFFLE: u32 = 345;
+    const SHUFFLE_XOR: u32 = 346;
+    const QUAD_SWAP: u32 = 366;
     const IADD: u32 = 349;
     const FADD: u32 = 350;
+    const IMUL: u32 = 351;
+    const FMUL: u32 = 352;
     let Some(bc) = assemble("simd_ops") else {
         return;
     };
-    // Each subgroup addition of a kernel's module, sorted: its opcode, its group operation (0
-    // `Reduce`, 1 `InclusiveScan`, 2 `ExclusiveScan`, 3 `ClusteredReduce`) and its cluster size
-    // (0 where it has none).
-    let adds = |kernel: &str, p: &DeviceProfile| -> Vec<(u32, u32, u32)> {
-        let a = compile(&bc, kernel, p).unwrap_or_else(|e| panic!("{kernel}: {e}"));
+    // Each group operation of a kernel's module, by its opcode.
+    let ops = |kernel: &str, p: &DeviceProfile| -> Option<BTreeMap<u32, usize>> {
+        let a = compile(&bc, kernel, p).ok()?;
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{kernel}: L3: {e}"));
         let words = &a.module.words;
-        let mut constants = BTreeMap::new();
-        let mut adds = Vec::new();
+        let mut ops = BTreeMap::new();
         let mut at = 5;
         while let Some(&w) = words.get(at) {
             let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
-            let word = |i: usize| words.get(at + i).copied().unwrap_or(u32::MAX);
-            if op == CONSTANT && len == 4 {
-                constants.insert(word(2), word(3));
-            }
-            if op == IADD || op == FADD {
-                let cluster = match len {
-                    7 => constants.get(&word(6)).copied().unwrap_or(u32::MAX),
-                    _ => 0,
-                };
-                adds.push((op, word(4), cluster));
+            if (333..=366).contains(&op) {
+                *ops.entry(op).or_insert(0) += 1;
             }
             at += len.max(1);
         }
-        adds.sort_unstable();
-        adds
+        Some(ops)
     };
-    let half = vec![
-        (FADD, 3, 2),
-        (FADD, 3, 4),
-        (FADD, 3, 8),
-        (FADD, 3, 16),
-        (FADD, 3, 32),
+    let kernels = [
+        "simd_sum_k",
+        "simd_half_sum_k",
+        "simd_prefix_k",
+        "simd_float_prefix_k",
     ];
-    let direct = [
-        ("simd_sum_k", vec![(IADD, 0, 0), (FADD, 0, 0)]),
-        ("simd_half_sum_k", half.clone()),
-        ("simd_prefix_k", vec![(IADD, 1, 0), (IADD, 2, 0)]),
-        ("simd_float_prefix_k", vec![(FADD, 2, 0)]),
-    ];
-    let cluster = [
-        ("simd_sum_k", vec![(IADD, 3, 32), (FADD, 3, 32)]),
-        ("simd_half_sum_k", half),
-        ("simd_prefix_k", vec![]),
-        ("simd_float_prefix_k", vec![]),
-    ];
-    let nvidia = profile("nvidia-rtx50-linux").expect("profile");
-    for (stem, p, tier, want) in [
-        ("nvidia-rtx50-linux", nvidia, Tier::Direct, &direct),
-        (
-            "moltenvk-m3, no quads",
-            moltenvk_without_quads(),
-            Tier::Direct,
-            &direct,
-        ),
-        ("wave64", wave64(), Tier::Cluster32, &cluster),
-    ] {
-        for &(kernel, ref want) in want {
-            let (plan, _) = typed_module(&bc, kernel, &p).expect("typed module");
-            assert_eq!(plan.simd.1, tier, "{stem} {kernel}");
-            assert_eq!(&adds(kernel, &p), want, "{stem} {kernel}");
+    let mut compiled = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for kernel in kernels {
+            let Some(ops) = ops(kernel, &p) else {
+                continue;
+            };
+            compiled += 1;
+            for op in [IADD, FADD, IMUL, FMUL] {
+                assert_eq!(
+                    ops.get(&op),
+                    None,
+                    "{stem} {kernel}: opcode {op} in {ops:?}"
+                );
+            }
         }
     }
+    assert!(compiled > 0, "no profile compiled a kernel");
+    let nvidia = profile("nvidia-rtx50-linux").expect("profile");
+    let count = |p: &DeviceProfile, kernel: &str, op: u32| {
+        ops(kernel, p).expect(kernel).get(&op).copied().unwrap_or(0)
+    };
+    // (profile, kernel, quad swaps, broadcasts, shuffle-xors, shuffles) where every lane takes
+    // part: `simd_sum_k` holds two sums, `simd_half_sum_k` one.
+    let whole: [(&DeviceProfile, &str, [usize; 4]); 6] = [
+        (&nvidia, "simd_sum_k", [4, 0, 6, 0]),
+        (&nvidia, "simd_half_sum_k", [2, 0, 3, 0]),
+        (&wave64(), "simd_sum_k", [4, 0, 6, 0]),
+        (&wave64(), "simd_half_sum_k", [2, 0, 3, 0]),
+        (&moltenvk_without_quads(), "simd_sum_k", [0, 0, 10, 0]),
+        (&moltenvk_without_quads(), "simd_half_sum_k", [0, 0, 5, 0]),
+    ];
+    for (p, kernel, want) in whole {
+        let got = [QUAD_SWAP, BROADCAST, SHUFFLE_XOR, SHUFFLE].map(|op| count(p, kernel, op));
+        assert_eq!(
+            got, want,
+            "{kernel}: quad swaps, broadcasts, xors, shuffles"
+        );
+    }
+    // Two prefix sums that may be partly live, an inclusive and an exclusive one: five indexed
+    // shuffles each through the ballot, and the exclusive one's read of the lane below.
+    let partly = ops("simd_prefix_k", &nvidia).expect("simd_prefix_k");
+    assert_eq!(partly.get(&QUAD_SWAP), None, "{partly:?}");
+    assert_eq!(partly.get(&BROADCAST), None, "{partly:?}");
+    assert_eq!(partly.get(&SHUFFLE), Some(&11), "{partly:?}");
+    let minmax = ops("simd_minmax_k", &nvidia).expect("simd_minmax_k");
+    assert!(
+        (353..=358).any(|op| minmax.contains_key(&op)),
+        "simd_minmax_k keeps the device's reductions: {minmax:?}"
+    );
 }
 
 /// `gsm2_vertex_quad_permutes`' quad broadcasts and shuffle-xors by a constant lane or mask in

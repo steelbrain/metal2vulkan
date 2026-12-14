@@ -5929,8 +5929,6 @@ pub enum Scope {
 #[repr(u32)]
 pub enum GroupOperation {
     Reduce = 0,
-    InclusiveScan = 1,
-    ExclusiveScan = 2,
     ClusteredReduce = 3,
 }
 
