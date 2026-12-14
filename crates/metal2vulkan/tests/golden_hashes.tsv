@@ -4,7 +4,7 @@
 # A cell is the first 64 bits of SHA-256 over the final SPIR-V of its subject, or its
 # refusal class. A cell that changes under an unchanged fixture source and profile
 # fingerprint needs cache::SEMANTICS_VERSION above the semantics line, its bless's.
-semantics	2454
+semantics	2455
 profile	amd-780m-hawkpoint-radv	a53ac27439ff23bc
 profile	amd-780m-radv	a53ac27439ff23bc
 profile	amd-rdna2-apu-radv	c03baa0a53f11cd6
@@ -2134,6 +2134,8 @@ engine/pooled_cells.ll	fe0aa03083b07180	pooled_bytes	5d5cb39115d86997	5d5cb39115
 engine/pooled_cells.ll	fe0aa03083b07180	pooled_closures	1718295ed6923d27	1718295ed6923d27	1718295ed6923d27	332c6b1910d9838a	332c6b1910d9838a	1718295ed6923d27	1718295ed6923d27	1718295ed6923d27	1718295ed6923d27	332c6b1910d9838a	332c6b1910d9838a	1718295ed6923d27	1718295ed6923d27	1718295ed6923d27	332c6b1910d9838a
 engine/pooled_cells.ll	fe0aa03083b07180	pooled_context	4601b3d25bce4d86	4601b3d25bce4d86	4601b3d25bce4d86	70b61cd7e8a230f8	70b61cd7e8a230f8	4601b3d25bce4d86	4601b3d25bce4d86	4601b3d25bce4d86	4601b3d25bce4d86	70b61cd7e8a230f8	70b61cd7e8a230f8	4601b3d25bce4d86	4601b3d25bce4d86	4601b3d25bce4d86	70b61cd7e8a230f8
 engine/pooled_cells.ll	fe0aa03083b07180	pooled_spill	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}
+engine/pow_constant_exponents.air.ll	c1de4673106b18ea	pow_constant_exponents	1349517f9d83a0a9	1349517f9d83a0a9	1349517f9d83a0a9	127d9ab892c47771	127d9ab892c47771	1b5610f8fb255540	1b5610f8fb255540	1b5610f8fb255540	1b5610f8fb255540	127d9ab892c47771	ae9bfcc4ed450da2	dfce8b3c3862f7e0	f5b472a2c6245669	f5b472a2c6245669	5573d305ed4c4939
+engine/pow_constant_exponents.ll	072b0b3575a4f85b	pow_constant_exponents	1349517f9d83a0a9	1349517f9d83a0a9	1349517f9d83a0a9	127d9ab892c47771	127d9ab892c47771	1b5610f8fb255540	1b5610f8fb255540	1b5610f8fb255540	1b5610f8fb255540	127d9ab892c47771	ae9bfcc4ed450da2	dfce8b3c3862f7e0	f5b472a2c6245669	f5b472a2c6245669	5573d305ed4c4939
 engine/primitive_ids.air.ll	d9e2a4f362c0a94f	pi_attrib	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706	5c32e3cdd7ac9706
 engine/primitive_ids.air.ll	d9e2a4f362c0a94f	pi_counts	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d	f33f4b067e48a19d
 engine/primitive_ids.air.ll	d9e2a4f362c0a94f	pi_five	7982a2afd3a07aa4	7982a2afd3a07aa4	7982a2afd3a07aa4	7982a2afd3a07aa4	7982a2afd3a07aa4	7982a2afd3a07aa4	7982a2afd3a07aa4	7982a2afd3a07aa4	7982a2afd3a07aa4	7982a2afd3a07aa4	84d3a091126f5609	7982a2afd3a07aa4	7982a2afd3a07aa4	7982a2afd3a07aa4	84d3a091126f5609

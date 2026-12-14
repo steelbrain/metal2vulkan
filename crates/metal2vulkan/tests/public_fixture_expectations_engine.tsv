@@ -2275,6 +2275,8 @@ engine/pooled_cells.ll	pooled_closures	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/pooled_cells.ll	pooled_bytes	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/pooled_cells.ll	pooled_spill	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}
 engine/pooled_cells.ll	pooled_context	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/pow_constant_exponents.air.ll	pow_constant_exponents	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/pow_constant_exponents.ll	pow_constant_exponents	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/primitive_ids.air.ll	pi_place	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/primitive_ids.air.ll	pi_points	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/primitive_ids.air.ll	pi_attrib	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
