@@ -27,6 +27,13 @@
 //!   low bits among them. A draw through an empty scissor, or through one past the render area,
 //!   adds nothing, so a loaded pass of only such draws stores nothing, and a loaded pass with no
 //!   draw stores nothing either, as Metal leaves its planes (`ycbcr-converted-targets-420v-601-load`).
+//! - Each format's render target over a Shared buffer lays each plane in place, not the counted
+//!   copy for its linear tiling's features (`OverCause::LinearFeatures`), wherever that tiling
+//!   keeps what the plane's uses take of its optimal tiling's: both copies, sampling and its
+//!   linear filter, and of its storage the store's write without a format alone, as no slot
+//!   reaches its storage view and the store reads none ([`STORE_KEPT`]). Each plane prints
+//!   whether it lies in place, and its linear tiling's losses of the store's features and of a
+//!   shader's read without a format.
 //!
 //! `llvm-as` assembles the pipeline's functions; without it the tests skip visibly.
 
@@ -43,6 +50,9 @@ mod on_device {
         ScissorRect, StageSource, StoreAction, Texture, TextureDescriptor, TextureType,
         TextureUsage, YCbCrMatrix, YCbCrRange,
     };
+    use crate::counters::OverCause;
+    use crate::texture::{linear_losses, TextureObject};
+    use ash::vk;
     use metal2vulkan_devtools::engine_dir;
 
     /// The textures' width and height.
@@ -52,6 +62,18 @@ mod on_device {
     const CHROMA: u64 = PITCH * SIDE as u64;
     /// The surface's bytes.
     const LEN: u64 = CHROMA + PITCH * SIDE as u64;
+
+    /// The format features a converted target's plane, made for shader reads and writes, uses
+    /// (the module docs): its copies, its sampling and linear filter, and its store's write
+    /// through its storage view without a format.
+    const STORE_KEPT: vk::FormatFeatureFlags2 = vk::FormatFeatureFlags2::from_raw(
+        vk::FormatFeatureFlags2::TRANSFER_SRC.as_raw()
+            | vk::FormatFeatureFlags2::TRANSFER_DST.as_raw()
+            | vk::FormatFeatureFlags2::SAMPLED_IMAGE.as_raw()
+            | vk::FormatFeatureFlags2::SAMPLED_IMAGE_FILTER_LINEAR.as_raw()
+            | vk::FormatFeatureFlags2::STORAGE_IMAGE.as_raw()
+            | vk::FormatFeatureFlags2::STORAGE_WRITE_WITHOUT_FORMAT.as_raw(),
+    );
 
     /// The three formats.
     const FORMATS: [PixelFormat; 3] = [
@@ -702,6 +724,61 @@ mod on_device {
                 );
             }
             println!("{name}: loaded converted passes stored their draws' box alone");
+        });
+    }
+    /// Each converted format's render target over a Shared buffer lays each plane in place
+    /// wherever its linear tiling keeps [`STORE_KEPT`] of its optimal tiling's features (the
+    /// module docs).
+    #[test]
+    fn every_device_lays_a_converted_target_s_planes_in_place_where_the_store_s_writes_hold() {
+        each_device(Label::YcbcrConvertedPlanesInPlace, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array, no texture held as its planes");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, FORMATS.len() as u32))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+            let read = vk::FormatFeatureFlags2::STORAGE_READ_WITHOUT_FORMAT;
+            let mut held = Vec::new();
+            for (at, pf) in (first..).zip(FORMATS) {
+                let surface = surface(name, &device, &vec![0x5A; LEN as usize]);
+                let texture = target(name, &surface, pf, conversion, at);
+                let (_, chroma, _) = texture.ycbcr_target().expect("a converted target");
+                for (plane, t) in [("luma", &texture), ("chroma", chroma)] {
+                    let cause = t.copied_over().map(|(_, copy)| copy.kind.cause);
+                    let mut store_lost = vk::FormatFeatureFlags2::empty();
+                    let mut read_lost = vk::FormatFeatureFlags2::empty();
+                    for (format, _) in linear_losses(t) {
+                        let (linear, optimal) = device.core().format_features(format);
+                        store_lost |= optimal & STORE_KEPT & !linear;
+                        read_lost |= optimal & read & !linear;
+                    }
+                    let form = match cause {
+                        Some(cause) => format!("the counted copy for {cause:?}"),
+                        None => "in place".to_owned(),
+                    };
+                    println!(
+                        "{name}: {pf:?} {plane}: {form}; its linear tiling lacks \
+                         {store_lost:?} of the store's features and {read_lost:?} of the read"
+                    );
+                    if store_lost.is_empty() {
+                        assert_ne!(
+                            cause,
+                            Some(OverCause::LinearFeatures),
+                            "{name}: {pf:?} {plane}: its linear tiling keeps the store's features"
+                        );
+                    }
+                    if !read_lost.is_empty() {
+                        held.push(format!("{pf:?} {plane} ({form})"));
+                    }
+                }
+            }
+            println!(
+                "{name}: converted planes whose linear tiling lacks the read: [{}]",
+                held.join(", ")
+            );
         });
     }
 }
