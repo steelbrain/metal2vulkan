@@ -3090,7 +3090,10 @@ pub(crate) mod on_device {
     }
 
     /// A fill's bytes are plain Metal's, everything around the range kept, at one submission and
-    /// three barriers alone, the segment's end reaching the host.
+    /// three barriers alone, the segment's end reaching the host; so are a fill's of a range that
+    /// starts or ends off a whole 4-byte word, or both, the rows of the probe `blit_fill_rules.m`
+    /// that Metal fills byte by byte (`offset-byte` 1..9, `length-byte` 4..10, `bytes` 3..13), and
+    /// one of 2 bytes inside a word, each byte of the range and no other.
     #[test]
     fn every_device_fills_a_range_of_a_buffer() {
         each_device(Label::BlitFill, |name, _, device| {
@@ -3129,6 +3132,35 @@ pub(crate) mod on_device {
                 metal(want, 0x5d28_bc84_b408_472d),
                 "{name}: the fill"
             );
+            for (start, end) in [(1, 9), (4, 10), (3, 13), (5, 7)] {
+                let before = pattern(64, 21);
+                write(&buffer, &before);
+                settled(&device);
+                let metrics = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                encoder
+                    .fill_buffer(&buffer, start..end, 0xab)
+                    .unwrap_or_else(|error| panic!("{name}: {start}..{end}: {error}"));
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}: {start}..{end}");
+                let after = counters.metrics();
+                assert_eq!(
+                    (
+                        after.submissions - metrics.submissions,
+                        after.barriers - metrics.barriers,
+                        after.bytes_copied - metrics.bytes_copied,
+                        after.passes - metrics.passes,
+                    ),
+                    (1, 3, 0, 1),
+                    "{name}: {start}..{end}: submissions, barriers, bytes copied, passes"
+                );
+                let mut want = before;
+                want[start as usize..end as usize].fill(0xab);
+                assert_eq!(read(&buffer), want, "{name}: the fill of {start}..{end}");
+            }
         });
     }
 

@@ -258,6 +258,7 @@ labels! {
     ComputeIndirectPlace = "compute_indirect_place",
     ComputeLengthPastTheAnswer = "compute_length_past_the_answer",
     ComputeLocks = "compute_locks",
+    ComputeLongBytes = "compute_long_bytes",
     ComputeMakeTimes = "compute_make_times",
     ComputeMisalignedAddress = "compute_misaligned_address",
     ComputeMisalignedBinds = "compute_misaligned_binds",

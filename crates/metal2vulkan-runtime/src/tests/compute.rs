@@ -1,5 +1,5 @@
 //! Compute encoders, under a device cfg on every device of the cfg's kind: dispatches over bound
-//! buffers and `set_bytes`, parameters past the push window
+//! buffers and `set_bytes`, of a ring chunk or less and past one, parameters past the push window
 //! through the ring, indirect dispatch, indirect arguments read only at a multiple of 4 of their
 //! block, barriers only at hazards in a serial encoder and only on
 //! request in a concurrent one, end barriers that reach the host only after Shared writes and
@@ -234,6 +234,77 @@ pub(crate) mod on_device {
             run(name, &command_buffer);
             let expected: Vec<u32> = (0..WORDS as u32).map(|index| 2 * index + 100).collect();
             assert_eq!(words(&o), expected, "{name}");
+        });
+    }
+
+    /// `set_bytes` data longer than one parameter ring chunk, 80,000 bytes, which Metal takes as it
+    /// takes any length: a dispatch reads every word of the copy, those past the chunk's 64 KiB
+    /// among them, and a second copy of 4 bytes set after it on the same encoder lies in the ring
+    /// as before; and the block the long copy took goes back once its command buffer retired: with
+    /// the block-maker thread's frees held it counts in `Gauges::unfreed_bytes`, at least the
+    /// copy's bytes, and once they go on those read 0.
+    #[test]
+    fn every_device_dispatches_over_set_bytes_past_one_ring_chunk() {
+        const LONG: usize = 20_000;
+        each_device(Label::ComputeLongBytes, |name, _, device| {
+            let len = (LONG * 4) as u64;
+            let block = (device.take_block(MemoryClass::Shared, 2 * len)).expect("a Shared block");
+            let a = (device.new_buffer(block.id, 0, len, Some(0))).expect("a buffer");
+            let o = (device.new_buffer(block.id, len, len, Some(0))).expect("a buffer");
+            let contents = a.contents().expect("a Shared buffer").cast::<u32>();
+            for index in 0..LONG {
+                // SAFETY: the buffer is alive, `LONG` words long, and no GPU work uses it.
+                unsafe { (contents.as_ptr().add(index)).write_volatile(index as u32) };
+            }
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let (counters, core) = (device.counters(), device.core());
+            let unfreed = || counters.gauges().unfreed_bytes;
+            let until = |what: &str, done: &dyn Fn() -> bool| {
+                let deadline = std::time::Instant::now() + PATIENCE;
+                while !done() {
+                    assert!(std::time::Instant::now() < deadline, "{name}: {what}");
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            };
+            until("nothing given back", &|| unfreed() == 0);
+            // The frees go on again however the test ends, so the device's teardown never waits on
+            // a held one.
+            struct Held<'a>(&'a crate::submit_calls::SubmitCalls);
+            impl Drop for Held<'_> {
+                fn drop(&mut self) {
+                    self.0.hold_frees(false);
+                }
+            }
+            core.submit_calls.hold_frees(true);
+            let held_frees = Held(&core.submit_calls);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer
+                .compute_command_encoder(DispatchType::Serial)
+                .expect("an encoder");
+            encoder.set_compute_pipeline_state(&state).expect("a state");
+            encoder.set_buffer(Some(&a), 0, 0).expect("a buffer");
+            let bytes: Vec<u8> = (0..LONG as u32)
+                .flat_map(|index| (100 + index).to_le_bytes())
+                .collect();
+            (encoder.set_bytes(&bytes, 1)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.set_buffer(Some(&o), 0, 2).expect("a buffer");
+            (encoder.dispatch_threads([LONG as u32, 1, 1], [16, 1, 1])).expect("a dispatch");
+            encoder.set_bytes(&7u32.to_le_bytes(), 1).expect("bytes");
+            (encoder.dispatch_threads([1, 1, 1], [1, 1, 1])).expect("a dispatch");
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let contents = o.contents().expect("a Shared buffer").cast::<u32>();
+            // SAFETY: the buffer is alive and `LONG` words long, and its work completed.
+            let got: Vec<u32> = (0..LONG)
+                .map(|index| unsafe { contents.as_ptr().add(index).read_volatile() })
+                .collect();
+            let mut want: Vec<u32> = (0..LONG as u32).map(|index| 2 * index + 100).collect();
+            want[0] = 7;
+            assert_eq!(got, want, "{name}");
+            until("the long copy's block given back", &|| unfreed() >= len);
+            drop(held_frees);
+            until("the long copy's block freed", &|| unfreed() == 0);
         });
     }
 
