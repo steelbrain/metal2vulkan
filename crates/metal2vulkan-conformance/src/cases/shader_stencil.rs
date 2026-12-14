@@ -36,33 +36,36 @@
 //!
 //! `stencil-output-counted` asks what a pass's visibility result counts of a draw whose fragment
 //! function writes `[[stencil]]`. Each of its three shapes is a pass of its own, in a command
-//! buffer of its own, over a fresh 8 by 8 `Stencil8` attachment cleared to `0x40` beside a fresh
-//! 8 by 8 `Depth32Float` one cleared to 1, and a visibility buffer of one word that starts as
-//! `0xaa` bytes, so a word Metal never wrote reads as itself. The vertex function places each
-//! vertex where buffer 0 holds it: Metal's fullscreen triangle at depth 0.25, then the same
-//! triangle at 0.75. The output is `stx_stencil_by_pixel` over 64 words, `0x41` up to `0x80`, each
-//! a value no clear and no reference states. Every output draw is under both faces `Always` and
-//! `Replace`, so the output decides no test and the stencil after it is the output:
+//! buffer of its own, over a fresh 8 by 8 attachment whose stencil is cleared to `0x40`, and a
+//! visibility buffer of one word that starts as `0xaa` bytes, so a word Metal never wrote reads as
+//! itself. The vertex function places each vertex where buffer 0 holds it: Metal's fullscreen
+//! triangle at depth 0.25, then the same triangle at 0.75. The output is `stx_stencil_by_pixel`
+//! over 64 words, `0x41` up to `0x80`, each a value no clear and no reference states. Every output
+//! draw is under both faces `Always` and `Replace`, so the output decides no test and the stencil
+//! after it is the output:
 //!
-//! - `counted`, `Counting`: the front triangle through the output, then through the pipeline
-//!   without a fragment function under Metal's default state, which keeps the stencil. Each
-//!   passes 64 samples, so the word is 128.
-//! - `overlap`, `Counting`: **one** draw of both triangles, the back one second, under depth
-//!   `Less` with depth writes on. Each fragment is tested against the depth the draw's earlier
-//!   fragments wrote, so the back triangle passes nothing and the word is 64; 128 would say the
-//!   two triangles were tested apart. Both triangles write the same output at a pixel, so the
-//!   stencil the overlap leaves is defined either way.
-//! - `boolean`, `Boolean`: the front triangle through the output. The word compares as zero or
-//!   nonzero (`docs/API.md`'s accepted difference that a `Boolean` result is the count).
+//! - `counted`, `Counting`, over a `Stencil8` attachment alone: the front triangle through the
+//!   output, then through the pipeline without a fragment function under Metal's default state,
+//!   which keeps the stencil. Each passes 64 samples, so the word is expected to be 128.
+//! - `overlap`, `Counting`, over one `Depth32Float_Stencil8` attachment, its depth cleared to 1:
+//!   **one** draw of both triangles, the back one second, under depth `Less` with depth writes
+//!   on. Each fragment is tested against the depth the draw's earlier fragments wrote, so the back
+//!   triangle passes nothing and the word is expected to be 64; 128 would say the two triangles
+//!   were tested apart. Both triangles write the same output at a pixel, so the stencil the
+//!   overlap leaves is defined either way.
+//! - `boolean`, `Boolean`, over a `Stencil8` attachment alone: the front triangle through the
+//!   output. The word compares as zero or nonzero (`docs/API.md`'s accepted difference that a
+//!   `Boolean` result is the count).
 //!
-//! Each shape reads its stencil back too, which is the output under every shape. Metal on an Apple
-//! M3 Max under macOS 27.0.1 wrote exactly that, record job m3-max-99273: 128, 64 and 1 in the
-//! three words, three runs of one outcome, its API validation layer silent, and every shape's
-//! stencil the 64 outputs.
+//! The two `Stencil8` shapes read their stencil back too, which is expected to be the output. The
+//! overlap shape's stencil is not read: a combined texture's stencil reaches a buffer only through
+//! `MTLBlitOptionStencilFromDepthStencil`, which the runtime's side does not answer. Its attachment
+//! is combined because separate depth and stencil textures need a pipeline of two formats, which
+//! the runtime refuses on every device before any draw.
 //!
 //! Nothing here can fault a GPU: two render passes of three triangles each over a 4 by 1 target
 //! and one blit of four bytes for the first two rows, three passes of at most two triangles over an
-//! 8 by 8 target and three blits of 64 bytes for the counted row, and no loop in any fixture.
+//! 8 by 8 target and two blits of 64 bytes for the counted row, and no loop in any fixture.
 
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
@@ -471,13 +474,13 @@ const POSITIONS_VERTEX: &str = "cfb_depth_vertex";
 /// The side of the counted row's attachments: a draw that covers them passes 64 samples at 1x.
 const SIDE: u32 = 8;
 
-/// The counted row's depth attachment's format. The depth is a texture of its own beside the
-/// `Stencil8` one rather than an aspect of a combined format, because a combined texture's stencil
-/// reads back only through `MTLBlitOptionStencilFromDepthStencil`, which the runtime's side does
-/// not answer.
-const DEPTH_FORMAT: PixelFormat = PixelFormat::Depth32Float;
+/// The overlap shape's attachment: one combined texture the pass attaches as its depth and as its
+/// stencil, so the pipeline states one format for both. Separate `Depth32Float` and `Stencil8`
+/// textures would be the other way to give a pass both, and the runtime refuses the pipeline of
+/// two formats on every device (`RenderPipelineKind::DepthStencilFormats`), before any draw.
+const DEPTH_STENCIL: PixelFormat = PixelFormat::Depth32FloatStencil8;
 
-/// The depth the depth attachment is cleared to: both triangles lie in front of it.
+/// The depth the overlap shape's attachment is cleared to: both triangles lie in front of it.
 const CLEARED_DEPTH: f64 = 1.0;
 
 /// The front triangle's depth.
@@ -537,31 +540,43 @@ fn side_bytes() -> Vec<u8> {
     SIDE.to_le_bytes().to_vec()
 }
 
-/// The counted row's stencil attachment: a plain 8 by 8 `Stencil8` render target.
-fn counted_stencil_spec() -> TargetSpec {
-    TargetSpec::plain(FORMAT, [SIDE, SIDE])
+/// What a counted shape's pass attaches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Attachment {
+    /// A `Stencil8` texture as the stencil attachment, and no depth: the stencil reads back by a
+    /// plain blit, as the other rows' does.
+    Stencil,
+    /// One [`DEPTH_STENCIL`] texture as both the depth and the stencil attachment. Its stencil is
+    /// not read back: a combined texture's stencil reaches a buffer only through
+    /// `MTLBlitOptionStencilFromDepthStencil`, which the runtime's side answers `Unavailable`, so
+    /// reading it would hold a refusal of its own in the case on every venue.
+    DepthStencil,
 }
 
-/// The counted row's depth attachment: a plain 8 by 8 `Depth32Float` render target.
-fn counted_depth_spec() -> TargetSpec {
-    TargetSpec::plain(DEPTH_FORMAT, [SIDE, SIDE])
-}
+impl Attachment {
+    /// The attachment's texture: a plain 8 by 8 render target.
+    fn spec(self) -> TargetSpec {
+        match self {
+            Attachment::Stencil => TargetSpec::plain(FORMAT, [SIDE, SIDE]),
+            Attachment::DepthStencil => TargetSpec::plain(DEPTH_STENCIL, [SIDE, SIDE]),
+        }
+    }
 
-/// The counted row's pipeline of the `[[stencil]]` output, over both attachments' formats and no
-/// colour attachment.
-fn counted_output_pipeline(stencil: Handle) -> RenderPipelineSpec<'static> {
-    RenderPipelineSpec::of(
-        StageFunction::named(POSITIONS_VERTEX),
-        Some(StageFunction::of(stencil, FRAGMENT)),
-        &[],
-    )
-    .depth_stencil(Some(DEPTH_FORMAT), Some(FORMAT))
-}
+    /// The depth and stencil formats a pipeline drawn into the attachment states.
+    fn formats(self) -> (Option<PixelFormat>, PixelFormat) {
+        match self {
+            Attachment::Stencil => (None, FORMAT),
+            Attachment::DepthStencil => (Some(DEPTH_STENCIL), DEPTH_STENCIL),
+        }
+    }
 
-/// The counted row's pipeline **without a fragment function**, over both attachments' formats.
-fn counted_plain_pipeline() -> RenderPipelineSpec<'static> {
-    RenderPipelineSpec::of(StageFunction::named(POSITIONS_VERTEX), None, &[])
-        .depth_stencil(Some(DEPTH_FORMAT), Some(FORMAT))
+    /// The name the attachment's pipelines and texture take in the case's sites and inputs.
+    fn name(self) -> &'static str {
+        match self {
+            Attachment::Stencil => "stencil",
+            Attachment::DepthStencil => "depth-stencil",
+        }
+    }
 }
 
 /// The layout the counted row's stencil is read under: eight rows of eight one-byte elements, so
@@ -650,6 +665,48 @@ enum Through {
     Plain,
 }
 
+/// The counted row's pipelines, in the order the case makes them: each draw's pipeline and the
+/// attachment its pass has.
+const COUNTED_PIPELINES: [(Through, Attachment); 3] = [
+    (Through::Output, Attachment::Stencil),
+    (Through::Plain, Attachment::Stencil),
+    (Through::Output, Attachment::DepthStencil),
+];
+
+/// Where `(through, attachment)` is in [`COUNTED_PIPELINES`], or `None` for a pipeline the case
+/// does not make.
+fn pipeline_index(through: Through, attachment: Attachment) -> Option<usize> {
+    COUNTED_PIPELINES
+        .iter()
+        .position(|held| *held == (through, attachment))
+}
+
+/// The site and input name of the pipeline `(through, attachment)`.
+fn pipeline_name(through: Through, attachment: Attachment) -> String {
+    let stage = match through {
+        Through::Output => "output",
+        Through::Plain => "plain",
+    };
+    format!("{stage}/{}", attachment.name())
+}
+
+/// The counted row's pipeline `through` over `attachment`'s formats and no colour attachment: the
+/// vertex function of the positions library, and the `[[stencil]]` output of `stencil`'s, or no
+/// fragment function.
+fn counted_pipeline(
+    through: Through,
+    attachment: Attachment,
+    stencil: Handle,
+) -> RenderPipelineSpec<'static> {
+    let fragment = match through {
+        Through::Output => Some(StageFunction::of(stencil, FRAGMENT)),
+        Through::Plain => None,
+    };
+    let (depth, stencil_format) = attachment.formats();
+    RenderPipelineSpec::of(StageFunction::named(POSITIONS_VERTEX), fragment, &[])
+        .depth_stencil(depth, Some(stencil_format))
+}
+
 /// One draw of a counted shape: from vertex 0, `vertices` of [`positions`], so 3 is the front
 /// triangle alone and 6 both triangles in one draw.
 #[derive(Clone, Copy, Debug)]
@@ -659,11 +716,12 @@ struct CountedDraw {
     vertices: u32,
 }
 
-/// One shape of the counted row: a pass of its own that sets `mode` at offset 0 and then draws
-/// `draws`.
+/// One shape of the counted row: a pass of its own over `attachment` that sets `mode` at offset 0
+/// and then draws `draws`.
 struct CountedShape {
     /// The site the shape's answer is emitted under.
     name: &'static str,
+    attachment: Attachment,
     mode: VisibilityResultMode,
     draws: &'static [CountedDraw],
 }
@@ -674,6 +732,7 @@ const COUNTED_SHAPES: &[CountedShape] = &[
     // function under Metal's default state: 64 samples each, 128 in the word.
     CountedShape {
         name: "counted",
+        attachment: Attachment::Stencil,
         mode: VisibilityResultMode::Counting,
         draws: &[
             CountedDraw {
@@ -692,6 +751,7 @@ const COUNTED_SHAPES: &[CountedShape] = &[
     // where each fragment is tested against the depth the draw's earlier fragments wrote.
     CountedShape {
         name: "overlap",
+        attachment: Attachment::DepthStencil,
         mode: VisibilityResultMode::Counting,
         draws: &[CountedDraw {
             through: Through::Output,
@@ -702,6 +762,7 @@ const COUNTED_SHAPES: &[CountedShape] = &[
     // The front triangle through the output, as a `Boolean` result.
     CountedShape {
         name: "boolean",
+        attachment: Attachment::Stencil,
         mode: VisibilityResultMode::Boolean,
         draws: &[CountedDraw {
             through: Through::Output,
@@ -712,17 +773,15 @@ const COUNTED_SHAPES: &[CountedShape] = &[
 ];
 
 /// The handles one counted shape's pass names: the case's pipelines, states and buffers, and the
-/// shape's own attachments and visibility buffer.
+/// shape's own attachment and visibility buffer.
 #[derive(Clone, Copy)]
 struct CountedHandles {
-    output: Handle,
-    plain: Handle,
+    pipelines: [Handle; 3],
     states: [Handle; 3],
     positions: Handle,
     side: Handle,
     outputs: Handle,
-    stencil: Handle,
-    depth: Handle,
+    target: Handle,
     visibility: Handle,
 }
 
@@ -731,25 +790,24 @@ impl CountedHandles {
     fn fingerprint() -> Self {
         let any = Handle(0);
         Self {
-            output: any,
-            plain: any,
+            pipelines: [any; 3],
             states: [any; 3],
             positions: any,
             side: any,
             outputs: any,
-            stencil: any,
-            depth: any,
+            target: any,
             visibility: any,
         }
     }
 }
 
-/// The pass of `shape`: both attachments cleared, the encoder's reference set, the buffers bound,
+/// The pass of `shape`: its attachment cleared, the encoder's reference set, the buffers bound,
 /// the mode set at offset 0, then each draw under its pipeline and state.
 ///
 /// One function, read by the run and by the input fingerprint, so the pass a recording was keyed
-/// by is the pass the run encodes.
-fn counted_pass(shape: &CountedShape, held: &CountedHandles) -> RenderPass {
+/// by is the pass the run encodes. A draw through a pipeline the case does not make is an error
+/// here, which the bookkeeping test holds no shape to.
+fn counted_pass(shape: &CountedShape, held: &CountedHandles) -> Result<RenderPass, String> {
     let mut steps = vec![
         RenderStep::vertex_buffer(held.positions, 0),
         RenderStep::StencilReference(REFERENCE),
@@ -766,10 +824,14 @@ fn counted_pass(shape: &CountedShape, held: &CountedHandles) -> RenderPass {
             state,
             vertices,
         } = *draw;
-        steps.push(RenderStep::Pipeline(match through {
-            Through::Output => held.output,
-            Through::Plain => held.plain,
-        }));
+        let pipeline = pipeline_index(through, shape.attachment).ok_or_else(|| {
+            format!(
+                "{}: no pipeline {}",
+                shape.name,
+                pipeline_name(through, shape.attachment)
+            )
+        })?;
+        steps.push(RenderStep::Pipeline(held.pipelines[pipeline]));
         steps.push(RenderStep::DepthStencilState(held.states[state.index()]));
         steps.push(RenderStep::Draw {
             primitive: PrimitiveType::Triangle,
@@ -778,25 +840,31 @@ fn counted_pass(shape: &CountedShape, held: &CountedHandles) -> RenderPass {
             instances: 1,
         });
     }
-    RenderPass::clearing(Vec::new())
-        .with_depth(PassDepth::cleared(held.depth, CLEARED_DEPTH))
-        .with_stencil(PassStencil::cleared(held.stencil, CLEARED))
-        .counting_into(held.visibility)
-        .drawing(steps)
+    let stencil = PassStencil::cleared(held.target, CLEARED);
+    let pass = match shape.attachment {
+        Attachment::Stencil => RenderPass::clearing(Vec::new()).with_stencil(stencil),
+        Attachment::DepthStencil => RenderPass::clearing(Vec::new())
+            .with_depth(PassDepth::cleared(held.target, CLEARED_DEPTH))
+            .with_stencil(stencil),
+    };
+    Ok(pass.counting_into(held.visibility).drawing(steps))
 }
 
-/// The bytes a shape's input fingerprint covers beside its pass's own words: its mode, and each
-/// draw's pipeline, state and vertex count, which the pass's words name only by the call.
+/// The bytes a shape's input fingerprint covers beside its pass's own words: its attachment, its
+/// mode, and each draw's pipeline, state and vertex count, which the pass's words name only by the
+/// call.
 ///
 /// [`CountedShape`] and [`CountedDraw`] are this module's own types and are destructured with no
 /// `..`, so a field added to either is a compile error here rather than a field the key misses.
 fn counted_shape_words(shape: &CountedShape) -> Vec<u8> {
     let CountedShape {
         name: _,
+        attachment,
         mode,
         draws,
     } = shape;
-    let mut bytes = b"setVisibilityResultModeOffset".to_vec();
+    let mut bytes = attachment.spec().words();
+    bytes.extend(b"setVisibilityResultModeOffset");
     bytes.extend(mode.raw().to_le_bytes());
     for draw in *draws {
         let CountedDraw {
@@ -804,10 +872,7 @@ fn counted_shape_words(shape: &CountedShape) -> Vec<u8> {
             state,
             vertices,
         } = draw;
-        bytes.extend(match through {
-            Through::Output => b"output".as_slice(),
-            Through::Plain => b"plain".as_slice(),
-        });
+        bytes.extend(pipeline_name(*through, *attachment).as_bytes());
         bytes.extend((state.index() as u32).to_le_bytes());
         bytes.extend(vertices.to_le_bytes());
     }
@@ -882,16 +947,15 @@ impl Case for StencilOutputCounted {
                 digest: Digest::sha256(held.text(METAL_TEXT)?.as_bytes()),
             });
         }
+        // A handle the pipeline's fragment stage names never reaches the fingerprint, as the other
+        // rows' key says.
+        for (through, attachment) in COUNTED_PIPELINES {
+            inputs.push(Input::bytes(
+                format!("pipeline:{}", pipeline_name(through, attachment)),
+                &counted_pipeline(through, attachment, Handle(1)).words(),
+            ));
+        }
         inputs.extend([
-            Input::bytes("target:stencil", &counted_stencil_spec().words()),
-            Input::bytes("target:depth", &counted_depth_spec().words()),
-            // A handle the pipeline's fragment stage names never reaches the fingerprint, as the
-            // other rows' key says.
-            Input::bytes(
-                "pipeline:output",
-                &counted_output_pipeline(Handle(1)).words(),
-            ),
-            Input::bytes("pipeline:plain", &counted_plain_pipeline().words()),
             Input::bytes("buffer:positions", &position_bytes()),
             Input::bytes("buffer:width", &side_bytes()),
             Input::bytes("buffer:outputs", &counted_output_bytes()),
@@ -911,7 +975,7 @@ impl Case for StencilOutputCounted {
             ));
             inputs.push(Input::bytes(
                 format!("pass:{}", shape.name),
-                &counted_pass(shape, &held).words(),
+                &counted_pass(shape, &held)?.words(),
             ));
         }
         Ok(inputs)
@@ -938,16 +1002,17 @@ impl Case for StencilOutputCounted {
             "library/stencil",
             side.library(&stencil_source.source()),
         )?;
-        let output = made(
-            sites,
-            "pipeline/output",
-            side.render_pipeline(vertex_library, &counted_output_pipeline(stencil_library)),
-        )?;
-        let plain = made(
-            sites,
-            "pipeline/plain",
-            side.render_pipeline(vertex_library, &counted_plain_pipeline()),
-        )?;
+        let mut pipelines = [Handle(0); 3];
+        for (at, (through, attachment)) in COUNTED_PIPELINES.into_iter().enumerate() {
+            pipelines[at] = made(
+                sites,
+                &format!("pipeline/{}", pipeline_name(through, attachment)),
+                side.render_pipeline(
+                    vertex_library,
+                    &counted_pipeline(through, attachment, stencil_library),
+                ),
+            )?;
+        }
         let mut states = [Handle(0); 3];
         for state in COUNTED_STATES {
             states[state.index()] = made(
@@ -967,50 +1032,51 @@ impl Case for StencilOutputCounted {
         let stencil_bytes = (SIDE * SIDE) as usize;
         for shape in COUNTED_SHAPES {
             let at = shape.name;
-            let stencil = made(
+            let stop = |at: String, failure: Failure| Abort { at, failure };
+            let target = made(
                 sites,
-                &format!("{at}/stencil-target"),
-                side.target(&counted_stencil_spec()),
-            )?;
-            let depth = made(
-                sites,
-                &format!("{at}/depth-target"),
-                side.target(&counted_depth_spec()),
+                &format!("{at}/{}-target", shape.attachment.name()),
+                side.target(&shape.attachment.spec()),
             )?;
             let visibility = made(
                 sites,
                 &format!("{at}/visibility"),
                 side.buffer(&[UNWRITTEN; WORD]),
             )?;
-            let read_back = made(
-                sites,
-                &format!("{at}/read-back"),
-                side.zeroed_buffer(stencil_bytes),
-            )?;
             let held = CountedHandles {
-                output,
-                plain,
+                pipelines,
                 states,
                 positions,
                 side: width,
                 outputs,
-                stencil,
-                depth,
+                target,
                 visibility,
             };
-            let work = [
-                RenderWork::Pass(counted_pass(shape, &held)),
-                RenderWork::ReadTexture {
-                    texture: stencil,
-                    into: read_back,
-                    offset: 0,
-                    row_pitch: SIDE,
-                    size: [SIDE, SIDE],
-                    plane: Plane::Whole,
-                    at: ReadAt::BASE,
-                },
-            ];
-            let stop = |at: String, failure: Failure| Abort { at, failure };
+            let pass = counted_pass(shape, &held)
+                .map_err(|why| stop(format!("{at}/pass"), Failure::named("NoPipeline", why)))?;
+            let mut work = vec![RenderWork::Pass(pass)];
+            // Only a `Stencil8` attachment's stencil is read back (`Attachment::DepthStencil`
+            // says why).
+            let read_back = match shape.attachment {
+                Attachment::Stencil => {
+                    let read_back = made(
+                        sites,
+                        &format!("{at}/read-back"),
+                        side.zeroed_buffer(stencil_bytes),
+                    )?;
+                    work.push(RenderWork::ReadTexture {
+                        texture: target,
+                        into: read_back,
+                        offset: 0,
+                        row_pitch: SIDE,
+                        size: [SIDE, SIDE],
+                        plane: Plane::Whole,
+                        at: ReadAt::BASE,
+                    });
+                    Some(read_back)
+                }
+                Attachment::DepthStencil => None,
+            };
             let outcome = side
                 .render(&work)
                 .map_err(|failure| stop(format!("{at}/render"), failure))?;
@@ -1058,14 +1124,16 @@ impl Case for StencilOutputCounted {
                     ByteLayout::buffer(0, WORD as u64, Element::U64),
                 ),
             ));
-            node = node.with(Node::leaf(
-                "stencil",
-                Observed::bytes(
-                    side.read_buffer(read_back, 0, stencil_bytes)
-                        .map_err(|failure| stop(format!("{at}/stencil"), failure))?,
-                    counted_layout(),
-                ),
-            ));
+            if let Some(read_back) = read_back {
+                node = node.with(Node::leaf(
+                    "stencil",
+                    Observed::bytes(
+                        side.read_buffer(read_back, 0, stencil_bytes)
+                            .map_err(|failure| stop(format!("{at}/stencil"), failure))?,
+                        counted_layout(),
+                    ),
+                ));
+            }
             sites.push(node);
         }
         Ok(())
@@ -1253,6 +1321,12 @@ mod tests {
             .find(|shape| shape.name == "overlap")
             .expect("the overlap shape");
         assert_eq!(overlap.mode, VisibilityResultMode::Counting);
+        // One texture holds the depth and the stencil, so the pipeline states one format for both.
+        assert_eq!(overlap.attachment, Attachment::DepthStencil);
+        assert_eq!(
+            overlap.attachment.formats(),
+            (Some(DEPTH_STENCIL), DEPTH_STENCIL)
+        );
         assert_eq!(overlap.draws.len(), 1);
         assert_eq!(overlap.draws[0].vertices, 6);
         let state = overlap.draws[0].state.descriptor();
@@ -1261,12 +1335,19 @@ mod tests {
     }
 
     /// Every output draw of the counted row is under both faces `Always` and `Replace`, so the
-    /// output decides no test; the plain draw keeps the stencil; and the three states, shapes and
-    /// passes are each different inputs.
+    /// output decides no test; the plain draw keeps the stencil; every draw's pipeline is one the
+    /// case makes, over its own pass's attachment, and no pipeline states two formats; and the
+    /// three states, pipelines, shapes and passes are each different inputs.
     #[test]
     fn the_counted_rows_bookkeeping_holds() {
         for shape in COUNTED_SHAPES {
             for draw in shape.draws {
+                assert!(
+                    pipeline_index(draw.through, shape.attachment).is_some(),
+                    "{}: no pipeline {}",
+                    shape.name,
+                    pipeline_name(draw.through, shape.attachment)
+                );
                 let state = draw.state.descriptor();
                 for face in [&state.front_face_stencil, &state.back_face_stencil] {
                     let pass = face.depth_stencil_pass_operation;
@@ -1288,14 +1369,21 @@ mod tests {
         for (at, state) in COUNTED_STATES.iter().enumerate() {
             assert_eq!(state.index(), at);
         }
+        let mut pipelines = BTreeSet::new();
+        for (through, attachment) in COUNTED_PIPELINES {
+            let spec = counted_pipeline(through, attachment, Handle(1));
+            if let Some(depth) = spec.depth_format {
+                assert_eq!(Some(depth), spec.stencil_format);
+            }
+            pipelines.insert(spec.words());
+        }
+        assert_eq!(pipelines.len(), COUNTED_PIPELINES.len());
         let held = CountedHandles::fingerprint();
         let keys: BTreeSet<(Vec<u8>, Vec<u8>)> = COUNTED_SHAPES
             .iter()
             .map(|shape| {
-                (
-                    counted_shape_words(shape),
-                    counted_pass(shape, &held).words(),
-                )
+                let pass = counted_pass(shape, &held).expect("every draw's pipeline is made");
+                (counted_shape_words(shape), pass.words())
             })
             .collect();
         assert_eq!(keys.len(), COUNTED_SHAPES.len());
