@@ -17,7 +17,8 @@
 //!
 //! The loader takes it through a manifest whose `library_path` names this library
 //! (`VK_DRIVER_FILES`). Linux alone; elsewhere the library is empty. The driver's loading and the
-//! loader's entry points are `icd_shim`'s, which it shares with `no_feedback_loop_icd`.
+//! loader's entry points are `icd_shim`'s, which it shares with `no_feedback_loop_icd` and
+//! `no_unified_layouts_icd`.
 
 #[cfg(target_os = "linux")]
 mod icd_shim;

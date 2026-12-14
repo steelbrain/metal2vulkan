@@ -91,6 +91,24 @@ no_feedback_loop() {
         --env CARGO_MANIFEST_DIR="$PWD/crates/metal2vulkan-conformance" target/debug/conformance
 }
 
+no_unified_layouts() {
+    local manifest=$PWD/target/no-unified-layouts-icd.json shim
+    printf '{"file_format_version": "1.0.1", "ICD": {"library_path": "%s", "api_version": "1.3.0"}}\n' \
+        "$PWD/target/debug/examples/libno_unified_layouts_icd.so" > "$manifest"
+    shim=(--env VK_DRIVER_FILES="$manifest" --env M2V_SHIM_DRIVER=/usr/lib/libvulkan_lvp.so)
+    scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-unified.txt"
+    grep -E 'deviceName|unified_image_layouts' "$out/vulkaninfo-unified.txt" | sort -u
+    grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-unified.txt"
+    if grep -q VK_KHR_unified_image_layouts "$out/vulkaninfo-unified.txt"; then
+        echo "the shim's device lists VK_KHR_unified_image_layouts" >&2
+        return 1
+    fi
+    echo "the shim's device does not list VK_KHR_unified_image_layouts"
+    scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
+    scripts/lavapipe-image/lavapipe-image replay "${shim[@]}" \
+        --env CARGO_MANIFEST_DIR="$PWD/crates/metal2vulkan-conformance" target/debug/conformance
+}
+
 qualify_public_cases() {
     scripts/lavapipe-image/lavapipe-image run --write crates/metal2vulkan-validation/corpus \
         --env CARGO_MANIFEST_DIR="$PWD/crates/metal2vulkan-validation" -- bash scripts/qualify-public-cases target/debug
@@ -101,5 +119,6 @@ step "Test validation suite and the runtime on the CPU Vulkan ICD (Linux)" devic
 step "Test the runtime on the CPU Vulkan ICD at 128-bit vectors (Linux)" device_tests_128
 step "Replay the conformance suite on the CPU Vulkan ICD (Linux)" replay
 step "Test the runtime without the attachment feedback loop on the CPU Vulkan ICD (Linux)" no_feedback_loop
+step "Test the runtime without unified image layouts on the CPU Vulkan ICD (Linux)" no_unified_layouts
 step "Qualify public cases on native Vulkan (Linux)" qualify_public_cases
 echo "::: linux-gate: the device steps passed ($((SECONDS - gate_start)) s)"

@@ -1,5 +1,5 @@
-//! What the device tests' driver shims share (`no_feedback_loop_icd` and
-//! `cached_types_incoherent_icd`): the driver whose library `M2V_SHIM_DRIVER` names, loaded once
+//! What the device tests' driver shims share (`no_feedback_loop_icd`, `no_unified_layouts_icd`
+//! and `cached_types_incoherent_icd`): the driver whose library `M2V_SHIM_DRIVER` names, loaded once
 //! and never unloaded, and the three entry points the loader takes from a driver, each the
 //! driver's own. The example that includes this module defines `shim::wrapped`, which gives the
 //! loader, for an entry point the driver offers, the shim's wrapper where the shim changes that

@@ -364,6 +364,36 @@ jobs:
           scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
           scripts/lavapipe-image/lavapipe-image replay "${shim[@]}" target/debug/conformance
 
+      # The runtime's device tests and the conformance replay again on a device without
+      # VK_KHR_unified_image_layouts: lavapipe through a driver shim that leaves that extension out
+      # of its devices' extension lists
+      # (crates/metal2vulkan-devtools/examples/no_unified_layouts_icd.rs), so each image takes its
+      # use's own layout with the moves between them, where lavapipe's own device keeps every image
+      # in the general layout; from the archive and the conformance build of the steps above. The
+      # replay's venue is the one the plain leg names: an image's layout changes no answer.
+      # vulkaninfo is printed first, and the step fails unless it shows llvmpipe without the
+      # extension.
+      - name: Test the runtime without unified image layouts on the CPU Vulkan ICD (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          out=$RUNNER_TEMP/cpu-icd
+          cargo build -p metal2vulkan-devtools --example no_unified_layouts_icd
+          manifest=$PWD/target/no-unified-layouts-icd.json
+          printf '{"file_format_version": "1.0.1", "ICD": {"library_path": "%s", "api_version": "1.3.0"}}\n' \
+            "$PWD/target/debug/examples/libno_unified_layouts_icd.so" > "$manifest"
+          shim=(--env VK_DRIVER_FILES="$manifest" --env M2V_SHIM_DRIVER=/usr/lib/libvulkan_lvp.so)
+          scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-unified.txt"
+          grep -E 'deviceName|unified_image_layouts' "$out/vulkaninfo-unified.txt" | sort -u
+          grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-unified.txt"
+          if grep -q VK_KHR_unified_image_layouts "$out/vulkaninfo-unified.txt"; then
+            echo "the shim's device lists VK_KHR_unified_image_layouts" >&2
+            exit 1
+          fi
+          echo "the shim's device does not list VK_KHR_unified_image_layouts"
+          scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
+          scripts/lavapipe-image/lavapipe-image replay "${shim[@]}" target/debug/conformance
+
       # Machine-specific semantic qualification remains explicit. On lavapipe in the image, it
       # executes the owned public cases with the engine, in both robustness legs, against their
       # exact committed Metal observations without a physical GPU. Rows written here (in the

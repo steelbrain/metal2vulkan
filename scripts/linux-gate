@@ -60,7 +60,8 @@
 #   which records engine `ci-lavapipe` rows with no profile: --profile needs an explicit command.
 # - The default command's device steps (ci.yml's steps that call scripts/lavapipe-image/lavapipe-image:
 #   the device tests at lavapipe's width and at 128-bit vectors, the conformance replay, the runtime's
-#   device tests and replay through the no-feedback-loop driver shim, public case qualification) run
+#   device tests and replay through the no-feedback-loop driver shim and through the
+#   no-unified-layouts one, public case qualification) run
 #   on this host after the container's steps pass, in the lavapipe image, the Mesa and LLVM the
 #   conformance ledger's llvmpipe rows hold on, with the host's /dev/udmabuf where it has one. So the
 #   default command needs what that image needs: a Linux x86-64 host, docker, cargo-nextest on PATH,
@@ -68,7 +69,7 @@
 #   $TMPDIR, removed at the end: `tree`, a copy of the file list the container got, and `out`. The
 #   command container mounts it at /scratch, so --scratch needs an explicit command. There
 #   linux-gate-ci's last step leaves what the image runs, built by ci.yml's `cargo` commands: the
-#   device tests' listings and nextest archive in `out`, and the conformance binary, the shim and the
+#   device tests' listings and nextest archive in `out`, and the conformance binary, the shims and the
 #   validation binaries in `tree/target/debug`. Each image container is held to the share: CPUs by
 #   CARGO_BUILD_JOBS, memory by LAVAPIPE_IMAGE_MEMORY (both set to the container's).
 # - --profile P stacks VK_LAYER_KHRONOS_profiles, configured with the committed
