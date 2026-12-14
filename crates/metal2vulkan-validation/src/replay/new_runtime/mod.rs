@@ -1096,6 +1096,7 @@ fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
         ("imports", gauges.imports),
         ("exports", gauges.exports),
         ("surface_imports", gauges.surface_imports),
+        ("over_imports", gauges.over_imports),
         ("events", gauges.events),
         ("device_samplers", gauges.device_samplers),
         ("lod_clamp_variants", gauges.lod_clamp_variants),
@@ -3620,6 +3621,16 @@ impl Backend for NewRuntime {
                 "over_copy_bytes_image_memory",
                 metrics.over_copy_bytes_image_memory,
             ),
+            ("over_copies_plane_layout", metrics.over_copies_plane_layout),
+            (
+                "over_copy_bytes_plane_layout",
+                metrics.over_copy_bytes_plane_layout,
+            ),
+            ("over_copies_allocations", metrics.over_copies_allocations),
+            (
+                "over_copy_bytes_allocations",
+                metrics.over_copy_bytes_allocations,
+            ),
             ("attachment_read_copies", metrics.attachment_read_copies),
             (
                 "attachment_read_copy_bytes",
@@ -3831,6 +3842,7 @@ impl Backend for NewRuntime {
             ("imports", gauges.imports),
             ("exports", gauges.exports),
             ("surface_imports", gauges.surface_imports),
+            ("over_imports", gauges.over_imports),
             ("buffers", gauges.buffers),
             ("textures", gauges.textures),
             ("textures_copied_over", gauges.textures_copied_over),
