@@ -1456,13 +1456,7 @@ impl VulkanContext {
         };
         let enabled = enables::enabled_set(&enables);
         let opened_description = description
-            .and_then(|description| crate::acceptance::opened_description(description, &enabled))
-            .map(|mut description| {
-                // The description records what the context enabled: no context enables
-                // `VK_EXT_device_generated_commands`, so it states no generated-commands facts.
-                description.generated_commands = None;
-                description
-            });
+            .and_then(|description| crate::acceptance::opened_description(description, &enabled));
         if let Ok(description) = &opened_description {
             let making = match runs_moltenvk(description) {
                 true => blendless_warnings(description),

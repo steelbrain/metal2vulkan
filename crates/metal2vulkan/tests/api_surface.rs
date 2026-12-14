@@ -226,7 +226,6 @@ surface! {
         struct FormatProperties N;
         struct FormatSupport N;
         struct SubgroupProperties N;
-        struct GeneratedCommandsProperties N;
         struct AllocationLimits N;
         struct EnableSet N;
         enum Exposure N;

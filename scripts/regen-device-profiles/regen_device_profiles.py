@@ -397,7 +397,6 @@ UNMODELLED_PROPERTY_STRUCTS = {
     "VkPhysicalDevicePushDescriptorProperties",
     "VkPhysicalDevicePortabilitySubsetPropertiesKHR",
     "VkPhysicalDeviceAccelerationStructurePropertiesKHR",
-    "VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT",
 }
 
 # Capability blocks holding the Vulkan 1.2 Required Format Support tables: every unconditional

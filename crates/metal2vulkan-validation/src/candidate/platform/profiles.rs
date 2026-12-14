@@ -936,9 +936,6 @@ enum Bound {
     /// robust buffer access 2's storage-buffer granule. A profile's 0 states none; its value needs
     /// the device's, and at least it.
     OptionalMinimum,
-    /// An optional member (the generated-commands facts): a profile that states it needs a device
-    /// that does; where both do, its members have their own rules.
-    Present,
 }
 
 /// The [`Bound`] of the capability member at `path` (the description's serialized member names),
@@ -964,13 +961,6 @@ fn bound(path: &[String]) -> Option<Bound> {
         ["filter_minmax_single_component_formats"
         | "rgba4_opaque_black_swizzled"
         | "khr_format_feature_flags2"] => Bound::Implies,
-        ["generated_commands"] => Bound::Present,
-        ["generated_commands", "max_indirect_pipeline_count"
-        | "max_indirect_sequence_count"
-        | "max_indirect_commands_token_count"
-        | "max_indirect_commands_token_offset"
-        | "max_indirect_commands_indirect_stride"] => Bound::AtMost,
-        ["generated_commands", "supported_stages" | "pipeline_binding_stages"] => Bound::Flags,
         _ => return None,
     })
 }
@@ -1188,7 +1178,6 @@ fn within(rule: Bound, profile: &Value, device: &Value) -> bool {
             (Some(p), Some(d)) => d != 0 && p >= d,
             _ => false,
         },
-        Bound::Present => profile.is_null() || !device.is_null(),
     }
 }
 

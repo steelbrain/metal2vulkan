@@ -36,7 +36,7 @@ use serde_json::{Map, Value};
 
 use crate::device::description::{
     required_features, AllocationLimits, DeviceDescription, FormatProperties, FormatSupport,
-    GeneratedCommandsProperties, SubgroupProperties,
+    SubgroupProperties,
 };
 use crate::device::profile::{FloatControls, FloatWidthControls, Independence, Limits, MeshLimits};
 use crate::device::requirements::{ApiVersion, VkExtension, VkFeature};
@@ -391,37 +391,6 @@ impl Merged {
             };
         // `VkFormatProperties3` is core in 1.3 and the extension's before.
         desc.khr_format_feature_flags2 = self.extensions.contains("VK_KHR_format_feature_flags2");
-        // `VK_EXT_device_generated_commands` where the document lists it with the EXT
-        // structure's `deviceGeneratedCommands` true; a document that omits a stage list states no
-        // stage.
-        let generated = self.extensions.contains("VK_EXT_device_generated_commands")
-            && self
-                .features
-                .get("VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT")
-                .and_then(|members| members.get("deviceGeneratedCommands"))
-                .copied()
-                .unwrap_or(false);
-        desc.generated_commands = if generated {
-            Some(GeneratedCommandsProperties::new(
-                [
-                    p.u32("maxIndirectPipelineCount")?,
-                    p.u32("maxIndirectSequenceCount")?,
-                    p.u32("maxIndirectCommandsTokenCount")?,
-                    p.u32("maxIndirectCommandsTokenOffset")?,
-                    p.u32("maxIndirectCommandsIndirectStride")?,
-                ],
-                p.flags_any(
-                    &["supportedIndirectCommandsShaderStages"],
-                    vk::ShaderStageFlags::from_name,
-                )?,
-                p.flags_any(
-                    &["supportedIndirectCommandsShaderStagesPipelineBinding"],
-                    vk::ShaderStageFlags::from_name,
-                )?,
-            ))
-        } else {
-            None
-        };
         let mut formats = FormatSupport::default();
         for (name, props) in self.formats {
             // Formats outside the pinned registry cannot be named by the core; skip them.
@@ -1100,7 +1069,6 @@ const PROPERTY_STRUCTS: &[&str] = &[
     "VkPhysicalDevicePortabilitySubsetPropertiesKHR",
     "VkPhysicalDeviceMaintenance10PropertiesKHR",
     "VkPhysicalDeviceAccelerationStructurePropertiesKHR",
-    "VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT",
     "VkPhysicalDeviceDepthStencilResolveProperties",
     "VkPhysicalDeviceDepthStencilResolvePropertiesKHR",
     "VkPhysicalDeviceSampleLocationsPropertiesEXT",

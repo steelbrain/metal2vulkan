@@ -17,8 +17,7 @@ use std::collections::BTreeSet;
 use ash::vk as avk;
 
 use crate::device::description::{
-    AllocationLimits, DeviceDescription, FormatProperties,
-    GeneratedCommandsProperties as DgcProperties, SubgroupProperties,
+    AllocationLimits, DeviceDescription, FormatProperties, SubgroupProperties,
 };
 use crate::device::khronos::extension_from_name;
 use crate::device::profile::{FloatControls, FloatWidthControls, Independence, Limits, MeshLimits};
@@ -191,93 +190,6 @@ unsafe impl avk::TaggedStructure for Maintenance10Properties {
 // SAFETY: the registry lists `VkPhysicalDeviceProperties2` in the structure's `structextends`.
 unsafe impl avk::ExtendsPhysicalDeviceProperties2 for Maintenance10Properties {}
 
-/// `VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT`, which `ash 0.38` predates, laid out as
-/// the registry defines it (`vk.xml`: `sType`, `pNext`, `VkBool32 deviceGeneratedCommands`,
-/// `dynamicGeneratedPipelineLayout`; extension number 573, so its structure type is
-/// `1000000000 + 572 * 1000`). It extends `VkPhysicalDeviceFeatures2`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct GeneratedCommandsFeatures {
-    s_type: avk::StructureType,
-    p_next: *mut std::ffi::c_void,
-    device_generated_commands: avk::Bool32,
-    dynamic_generated_pipeline_layout: avk::Bool32,
-}
-
-impl Default for GeneratedCommandsFeatures {
-    fn default() -> Self {
-        GeneratedCommandsFeatures {
-            s_type: <Self as avk::TaggedStructure>::STRUCTURE_TYPE,
-            p_next: std::ptr::null_mut(),
-            device_generated_commands: avk::FALSE,
-            dynamic_generated_pipeline_layout: avk::FALSE,
-        }
-    }
-}
-
-// SAFETY: the layout is the registry's `VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT`, which
-// begins with `sType` and `pNext` as every chained structure must, and this is its structure type.
-unsafe impl avk::TaggedStructure for GeneratedCommandsFeatures {
-    const STRUCTURE_TYPE: avk::StructureType = avk::StructureType::from_raw(1_000_572_000);
-}
-
-// SAFETY: the registry lists `VkPhysicalDeviceFeatures2` in the structure's `structextends`.
-unsafe impl avk::ExtendsPhysicalDeviceFeatures2 for GeneratedCommandsFeatures {}
-
-/// `VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT`, which `ash 0.38` predates, laid out as
-/// the registry defines it (`vk.xml`: six `uint32_t` limits, the input-mode flags, three
-/// `VkShaderStageFlags`, two `VkBool32`; structure type `1000000000 + 572 * 1000 + 1`). It extends
-/// `VkPhysicalDeviceProperties2`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct GeneratedCommandsProperties {
-    s_type: avk::StructureType,
-    p_next: *mut std::ffi::c_void,
-    max_indirect_pipeline_count: u32,
-    max_indirect_shader_object_count: u32,
-    max_indirect_sequence_count: u32,
-    max_indirect_commands_token_count: u32,
-    max_indirect_commands_token_offset: u32,
-    max_indirect_commands_indirect_stride: u32,
-    supported_input_modes: avk::Flags,
-    supported_stages: avk::ShaderStageFlags,
-    supported_stages_pipeline_binding: avk::ShaderStageFlags,
-    supported_stages_shader_binding: avk::ShaderStageFlags,
-    transform_feedback: avk::Bool32,
-    multi_draw_indirect_count: avk::Bool32,
-}
-
-impl Default for GeneratedCommandsProperties {
-    fn default() -> Self {
-        GeneratedCommandsProperties {
-            s_type: <Self as avk::TaggedStructure>::STRUCTURE_TYPE,
-            p_next: std::ptr::null_mut(),
-            max_indirect_pipeline_count: 0,
-            max_indirect_shader_object_count: 0,
-            max_indirect_sequence_count: 0,
-            max_indirect_commands_token_count: 0,
-            max_indirect_commands_token_offset: 0,
-            max_indirect_commands_indirect_stride: 0,
-            supported_input_modes: 0,
-            supported_stages: avk::ShaderStageFlags::empty(),
-            supported_stages_pipeline_binding: avk::ShaderStageFlags::empty(),
-            supported_stages_shader_binding: avk::ShaderStageFlags::empty(),
-            transform_feedback: avk::FALSE,
-            multi_draw_indirect_count: avk::FALSE,
-        }
-    }
-}
-
-// SAFETY: the layout is the registry's `VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT`,
-// which begins with `sType` and `pNext` as every chained structure must, and this is its
-// structure type.
-unsafe impl avk::TaggedStructure for GeneratedCommandsProperties {
-    const STRUCTURE_TYPE: avk::StructureType = avk::StructureType::from_raw(1_000_572_001);
-}
-
-// SAFETY: the registry lists `VkPhysicalDeviceProperties2` in the structure's `structextends`.
-unsafe impl avk::ExtendsPhysicalDeviceProperties2 for GeneratedCommandsProperties {}
-
 /// `VkPhysicalDeviceDepthClampControlFeaturesEXT`, which `ash 0.38` predates, laid out as the
 /// registry defines it (`vk.xml`: `sType`, `pNext`, `VkBool32 depthClampControl`; extension
 /// number 583, so its structure type is `1000000000 + 582 * 1000`). It extends
@@ -362,7 +274,6 @@ struct FeatureChain {
     ray_query: avk::PhysicalDeviceRayQueryFeaturesKHR<'static>,
     acceleration_structure: avk::PhysicalDeviceAccelerationStructureFeaturesKHR<'static>,
     portability_subset: avk::PhysicalDevicePortabilitySubsetFeaturesKHR<'static>,
-    generated_commands: GeneratedCommandsFeatures,
     mesh_shader: avk::PhysicalDeviceMeshShaderFeaturesEXT<'static>,
 }
 
@@ -417,7 +328,6 @@ const EXT_MULTI_DRAW: &[&str] = &["VK_EXT_multi_draw"];
 const EXT_RAY_QUERY: &[&str] = &["VK_KHR_ray_query"];
 const EXT_ACCELERATION_STRUCTURE: &[&str] = &["VK_KHR_acceleration_structure"];
 const EXT_PORTABILITY_SUBSET: &[&str] = &["VK_KHR_portability_subset"];
-const EXT_GENERATED_COMMANDS: &[&str] = &["VK_EXT_device_generated_commands"];
 const EXT_MESH_SHADER: &[&str] = &["VK_EXT_mesh_shader"];
 const EXT_TILE_IMAGE: &[&str] = &["VK_EXT_shader_tile_image"];
 
@@ -468,7 +378,6 @@ pub(crate) struct Chained {
     ray_query: bool,
     acceleration_structure: bool,
     portability_subset: bool,
-    generated_commands: bool,
     mesh_shader: bool,
 }
 
@@ -521,7 +430,6 @@ impl Chained {
             ray_query: x.ext(EXT_RAY_QUERY),
             acceleration_structure: x.ext(EXT_ACCELERATION_STRUCTURE),
             portability_subset: x.ext(EXT_PORTABILITY_SUBSET),
-            generated_commands: x.ext(EXT_GENERATED_COMMANDS),
             mesh_shader: x.ext(EXT_MESH_SHADER),
             tile_image: x.ext(EXT_TILE_IMAGE),
         }
@@ -596,7 +504,6 @@ impl FeatureChain {
                 ray_query,
                 acceleration_structure,
                 portability_subset,
-                generated_commands,
                 mesh_shader
             );
             // SAFETY: the caller guarantees `pd` belongs to `instance` at version ≥ 1.2; every
@@ -865,7 +772,6 @@ struct PropertyChain {
     portability: avk::PhysicalDevicePortabilitySubsetPropertiesKHR<'static>,
     maintenance10: Maintenance10Properties,
     acceleration_structure: avk::PhysicalDeviceAccelerationStructurePropertiesKHR<'static>,
-    generated_commands: GeneratedCommandsProperties,
     mesh_shader: avk::PhysicalDeviceMeshShaderPropertiesEXT<'static>,
     maintenance5: avk::PhysicalDeviceMaintenance5PropertiesKHR<'static>,
     robustness2: avk::PhysicalDeviceRobustness2PropertiesEXT<'static>,
@@ -883,7 +789,6 @@ struct PropertiesChained {
     portability: bool,
     maintenance10: bool,
     acceleration_structure: bool,
-    generated_commands: bool,
     mesh_shader: bool,
     maintenance5: bool,
     robustness2: bool,
@@ -903,7 +808,6 @@ impl PropertiesChained {
             portability: x.ext(&["VK_KHR_portability_subset"]),
             maintenance10: x.ext(&["VK_KHR_maintenance10"]),
             acceleration_structure: x.ext(EXT_ACCELERATION_STRUCTURE),
-            generated_commands: x.ext(EXT_GENERATED_COMMANDS),
             mesh_shader: x.ext(EXT_MESH_SHADER),
             maintenance5: x.promoted(EXT_MAINTENANCE5, Some(4)),
             robustness2: x.ext(EXT_ROBUSTNESS2),
@@ -943,7 +847,6 @@ impl PropertyChain {
                 portability,
                 maintenance10,
                 acceleration_structure,
-                generated_commands,
                 mesh_shader,
                 maintenance5,
                 robustness2
@@ -1051,23 +954,6 @@ impl DeviceDescription {
         desc.filter_minmax_single_component_formats =
             on(properties.v12.filter_minmax_single_component_formats);
         desc.rgba4_opaque_black_swizzled = on(properties.maintenance10.rgba4_opaque_black_swizzled);
-        // `VK_EXT_device_generated_commands` where the device supports its feature, with its
-        // limits and stages.
-        desc.generated_commands =
-            on(features.generated_commands.device_generated_commands).then(|| {
-                let g = &properties.generated_commands;
-                DgcProperties::new(
-                    [
-                        g.max_indirect_pipeline_count,
-                        g.max_indirect_sequence_count,
-                        g.max_indirect_commands_token_count,
-                        g.max_indirect_commands_token_offset,
-                        g.max_indirect_commands_indirect_stride,
-                    ],
-                    vk::ShaderStageFlags::from_raw(g.supported_stages.as_raw()),
-                    vk::ShaderStageFlags::from_raw(g.supported_stages_pipeline_binding.as_raw()),
-                )
-            });
         // No query reports where a driver departs from the specifications, and translation reads
         // no driver identity (`Device::from_queries`). `VkFormatProperties3` where the effective
         // version or an available extension has it, whose storage-without-format bits decide per
