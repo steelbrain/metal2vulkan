@@ -4,10 +4,11 @@
 //! `fragment_fetch`'s `fetch_ordered` reads `[[color(0)]]` and returns half of it, and every draw
 //! is the fullscreen triangle over an 8 by 8 `RGBA8Unorm` target, so each draw passes 64 samples.
 //! Metal counts every draw of a mode in its word, whatever the draws read. A device that reads the
-//! attachment through the attachment feedback loop rather than through its tile ends the pass's
-//! rendering before each fetching draw that follows another draw of the pass, so a mode's count
-//! there spans several renderings (`metal2vulkan-runtime`'s `crate::visibility`): the question
-//! this case puts is whether the word still holds the whole count.
+//! attachment through the attachment feedback loop rather than through its tile orders each
+//! fetching draw that follows another draw of the pass after it, by a barrier inside the
+//! rendering, around which the mode's query is split, or, through a copy, by ending the rendering,
+//! so a mode's count there spans several queries (`metal2vulkan-runtime`'s `crate::visibility`):
+//! the question this case puts is whether the word still holds the whole count.
 //!
 //! One pass, one command buffer: `Counting` at 0 over three draws, `Boolean` at 8 over two,
 //! `Counting` at 16 set with no draw, and `Counting` at 24 over one. The words are read after the

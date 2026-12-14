@@ -4369,7 +4369,10 @@ pub struct Metrics {
     /// No Metal counterpart: occlusion queries of a `Boolean` or `Counting` visibility result
     /// that a command ending the pass's rendering ended while they counted the draws (a memory
     /// barrier after draws that wrote memory, a move to the feedback layout, a copy recorded
-    /// between two draws), the mode's next draw beginning the next query; and, on a device
+    /// between two draws), the mode's next draw beginning the next query; those ended inside the
+    /// rendering before a by-region barrier there, which orders a read at the fragments' own
+    /// pixels ([`in_pass_barriers`](Self::in_pass_barriers)), the read's draw beginning the next,
+    /// so no query spans such a barrier; and, on a device
     /// without `VK_EXT_shader_stencil_export`, those a draw whose fragment function writes
     /// `[[stencil]]` ended inside the rendering so that they count one of its draws by bits
     /// alone ([`stencil_bit_draws`](Self::stencil_bit_draws)): after its first, or, where it

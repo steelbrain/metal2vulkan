@@ -2719,7 +2719,9 @@ impl RenderCommandEncoder {
     /// end ends it, and where a command ends the rendering while it counts (a memory barrier after
     /// draws that wrote memory, a draw that moves an attachment to the feedback layout or copies
     /// first), that query ended before it and the next begun at the mode's next draw
-    /// ([`Metrics::visibility_queries_split`](crate::Metrics::visibility_queries_split)). On a
+    /// ([`Metrics::visibility_queries_split`](crate::Metrics::visibility_queries_split)), as
+    /// before a by-region barrier inside the rendering that a read at the fragments' own pixels
+    /// takes, so no query spans a barrier inside the rendering. On a
     /// device without `VK_EXT_shader_stencil_export`, a draw whose fragment function writes
     /// `[[stencil]]` takes several draws
     /// ([`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws)), and the mode counts one
@@ -3073,9 +3075,12 @@ impl RenderCommandEncoder {
     /// Before a draw that reads in place (`self.in_place`), through input attachments: the barrier
     /// owed, by region ([`pixel_ordered`](Self::pixel_ordered)). Counted in
     /// [`Metrics::attachment_in_place_reads`](crate::Metrics::attachment_in_place_reads).
-    fn in_place_ordered(&mut self) {
-        self.pixel_ordered(vk::AccessFlags2::INPUT_ATTACHMENT_READ);
+    ///
+    /// Err: as [`pixel_ordered`](Self::pixel_ordered).
+    fn in_place_ordered(&mut self) -> Result<(), Error> {
+        self.pixel_ordered(vk::AccessFlags2::INPUT_ATTACHMENT_READ)?;
         self.building().count(Metric::AttachmentInPlaceReads);
+        Ok(())
     }
 
     /// Whether a by-region barrier orders a read at a fragment's own pixel after every earlier
@@ -3097,13 +3102,29 @@ impl RenderCommandEncoder {
     /// `dynamicRenderingLocalRead`, enabled with the loop, allows it, before a read through the
     /// loop: a global memory barrier, never an image barrier, as the image the draw reads is in the
     /// feedback layout. Counted in [`Metrics::in_pass_barriers`](crate::Metrics::in_pass_barriers).
-    fn pixel_ordered(&mut self, read: vk::AccessFlags2) {
+    ///
+    /// A visibility result's query that counts the draws ends before the barrier, its result
+    /// summed, and the draw begins the mode's next query after it
+    /// ([`Metrics::visibility_queries_split`](crate::Metrics::visibility_queries_split)), so no
+    /// query spans a barrier inside the rendering: KosmicKrisp (Mesa 26.3.1) ends its Metal render
+    /// encoder at such a barrier and begins another, and a query that spans it there counts the
+    /// last encoder's samples alone (`kk_CmdPipelineBarrier2`).
+    ///
+    /// Err: [`Error::Translation`] or [`Error::Vulkan`] where the visibility results' sum kernel
+    /// cannot be made; [`Error::Vulkan`] where the ring takes no page for the sum.
+    fn pixel_ordered(&mut self, read: vk::AccessFlags2) -> Result<(), Error> {
         if !self.pixel_owed {
-            return;
+            return Ok(());
         }
         let core = &*self.core;
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
+        if self.results.counting() {
+            self.results.split(building, core)?;
+            // SAFETY: the command buffer is inside the pass's rendering (below), and keeps the
+            // query's pool until it retires.
+            unsafe { self.results.pause(building, &core.device, self.command) };
+        }
         let barrier = [vk::MemoryBarrier2::default()
             .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
             .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
@@ -3128,6 +3149,7 @@ impl RenderCommandEncoder {
         building.count(Metric::OtherBarriers);
         building.count(Metric::InPassBarriers);
         self.pixel_owed = false;
+        Ok(())
     }
 
     /// The pass writes memory outside its draws, a copy of a texture over a buffer or of a
@@ -5517,7 +5539,7 @@ impl RenderCommandEncoder {
                 } else if found.reads && found.beyond && self.owed {
                     self.ordered()?;
                 } else if found.reads {
-                    self.pixel_ordered(vk::AccessFlags2::SHADER_SAMPLED_READ);
+                    self.pixel_ordered(vk::AccessFlags2::SHADER_SAMPLED_READ)?;
                 }
                 if !found.shadow_reads.is_empty() {
                     self.shadow_copies(&found.shadow_reads)?;
@@ -5536,7 +5558,7 @@ impl RenderCommandEncoder {
                         // writes of every earlier fragment, so no barrier goes before it.
                         self.building().count(Metric::AttachmentInPlaceReads);
                     } else {
-                        self.in_place_ordered();
+                        self.in_place_ordered()?;
                     }
                 }
             }

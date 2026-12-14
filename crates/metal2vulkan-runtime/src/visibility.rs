@@ -10,7 +10,9 @@
 //! while a query counts (a memory barrier after draws that wrote memory, a move to the feedback
 //! layout, a copy the encoder records between two draws), the query ends first, and the segment's
 //! next draw begins the next query in the rendering begun again
-//! (`Metrics::visibility_queries_split`). The last query ends as the segment ends; a segment with
+//! (`Metrics::visibility_queries_split`). Before a by-region barrier the encoder records inside
+//! the rendering, which orders a read at the fragments' own pixels, the query that counts ends too,
+//! and the reading draw begins the next, so no query spans a barrier inside the rendering. The last query ends as the segment ends; a segment with
 //! no draw begins and ends its query as it ends, which counts no sample.
 //!
 //! The segment's result is the sum of its queries' counts, which Metal's one count is. After the

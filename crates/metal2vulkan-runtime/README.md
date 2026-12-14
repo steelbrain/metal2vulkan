@@ -7126,8 +7126,13 @@ cache is answered compile-required on both.
   outside the rendering; a draw that moves an attachment to the feedback layout, pays the barrier
   owed before an attachment read, or copies into an attachment's shadow what it reads; and a draw
   that looks at textures over a buffer in images of their own, or reaches a Managed buffer with
-  textures over its device copy. The mode's count is the sum of its queries' counts, as Metal's
-  one count is. After the rendering ends, the pass copies the count of each mode of one query in
+  textures over its device copy. A query that counts ends inside the rendering too before a
+  by-region barrier there (`memory_barrier`, above), the reading draw beginning the next, counted
+  in `Metrics::visibility_queries_split`, so no query spans a barrier inside the rendering:
+  KosmicKrisp (Mesa 26.3.1) ends its Metal render encoder at such a barrier and begins another,
+  and a query that spans it there counts the last encoder's samples alone (`kk_CmdPipelineBarrier2`
+  in its source); on every device it costs a query, 8 bytes of the ring and a summed result. The
+  mode's count is the sum of its queries' counts, as Metal's one count is. After the rendering ends, the pass copies the count of each mode of one query in
   a `Reset` pass, 64 bits, into the visibility result buffer (`visibility_result_buffer`, Metal's
   `visibilityResultBuffer`) at its offset, one `vkCmdCopyQueryPoolResults` for each run of
   offsets 8 bytes apart. Every other mode, one of several queries and each mode of a pass whose
