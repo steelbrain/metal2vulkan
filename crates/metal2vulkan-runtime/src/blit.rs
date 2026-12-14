@@ -1,8 +1,9 @@
 //! Blit command encoders: each copy recorded at once into the command buffer's current segment.
 //!
 //! A copy between textures is one `vkCmdCopyImage` between two barriers. The first moves each
-//! texture's level and slice from its home layout to a transfer layout after every earlier
-//! command, and makes every earlier command's writes visible to every later command: it pays the
+//! texture's level and slice from its home layout to a transfer layout after every earlier command
+//! (the destination's from undefined where the copy writes all of it, as a copy from a buffer moves
+//! it), and makes every earlier command's writes visible to every later command: it pays the
 //! barrier an earlier encoder owed, and the hazard sets start again. The second moves them home
 //! once the copy has run, and holds one global memory barrier beside the image barriers, so the
 //! copy's writes are visible to every later command through any resource over the same bytes (a
@@ -1579,7 +1580,9 @@ impl ImageCopy {
 
     /// The barriers that move the copy's subresources from home to its [`layouts`](Self::layouts)
     /// after every earlier command's writes, and back home once it has run. Two subresources: the
-    /// source's for the copy's reads, and the destination's for its writes. Regions apart in one
+    /// source's for the copy's reads, and the destination's for its writes, from undefined where
+    /// the copy writes every texel of every aspect of the level and slice
+    /// (`TextureObject::away_into`), as a copy from a buffer moves it. Regions apart in one
     /// subresource: one move to the general layout, the copy reading and writing it there.
     pub(crate) fn moves(&self, source: &Texture, destination: &Texture) -> Moves {
         let (read, write) = self.layouts();
@@ -1587,7 +1590,7 @@ impl ImageCopy {
             false => Moves {
                 away: [
                     source.away(&self.from, read, vk::AccessFlags2::TRANSFER_READ),
-                    destination.away(&self.to, write, vk::AccessFlags2::TRANSFER_WRITE),
+                    destination.away_into(&self.to, self.aspect),
                 ],
                 back: [
                     source.back(&self.from, read),
