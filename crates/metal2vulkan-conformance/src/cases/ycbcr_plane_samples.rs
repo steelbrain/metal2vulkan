@@ -173,10 +173,22 @@ const MIRROR_NAMES: [[&str; 4]; 5] = [
 
 /// The mirror cases' filters and address modes, in [`MIRROR_NAMES`]' order.
 const MIRROR_STATES: [(SamplerMinMagFilter, SamplerAddressMode); 4] = [
-    (SamplerMinMagFilter::Linear, SamplerAddressMode::MirrorRepeat),
-    (SamplerMinMagFilter::Linear, SamplerAddressMode::MirrorClampToEdge),
-    (SamplerMinMagFilter::Nearest, SamplerAddressMode::MirrorRepeat),
-    (SamplerMinMagFilter::Nearest, SamplerAddressMode::MirrorClampToEdge),
+    (
+        SamplerMinMagFilter::Linear,
+        SamplerAddressMode::MirrorRepeat,
+    ),
+    (
+        SamplerMinMagFilter::Linear,
+        SamplerAddressMode::MirrorClampToEdge,
+    ),
+    (
+        SamplerMinMagFilter::Nearest,
+        SamplerAddressMode::MirrorRepeat,
+    ),
+    (
+        SamplerMinMagFilter::Nearest,
+        SamplerAddressMode::MirrorClampToEdge,
+    ),
 ];
 
 /// Positions a third of a texel apart on each axis, from a texel before the texture to a texel
@@ -388,17 +400,20 @@ pub fn all() -> Vec<Box<dyn Case>> {
         sets.into_iter()
             .zip(MIRROR_NAMES)
             .flat_map(move |((surfaces, conversion), names)| {
-                MIRROR_STATES.into_iter().zip(names).map(move |((filter, mode), name)| {
-                    Box::new(YCbCrPlaneSamples {
-                        name,
-                        sampler: Some(SamplerSpec::filtered(filter).addressed(mode)),
-                        content: Content::Noise,
-                        gather: None,
-                        surfaces,
-                        conversion,
-                        margin: MIRROR_MARGIN,
-                    }) as Box<dyn Case>
-                })
+                MIRROR_STATES
+                    .into_iter()
+                    .zip(names)
+                    .map(move |((filter, mode), name)| {
+                        Box::new(YCbCrPlaneSamples {
+                            name,
+                            sampler: Some(SamplerSpec::filtered(filter).addressed(mode)),
+                            content: Content::Noise,
+                            gather: None,
+                            surfaces,
+                            conversion,
+                            margin: MIRROR_MARGIN,
+                        }) as Box<dyn Case>
+                    })
             });
     noise
         .into_iter()
