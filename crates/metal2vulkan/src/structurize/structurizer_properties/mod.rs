@@ -4,7 +4,8 @@
 //! balance, determinism, and linear work. Every graph `check` accepts runs through all of P0–P7.
 //!
 //! **Gate and soak**. Every graph of at most five blocks with out-degree at most two and of at most
-//! four blocks with switches is checked in every run. The two large families, six blocks with
+//! four blocks with switches (the four-block ones in four tests, by enumeration index) is checked
+//! in every run. The two large families, six blocks with
 //! out-degree at most two (710,556 graphs) and five blocks with switches (15,794,698), are
 //! enumerated in full (their counts are asserted) and checked on a deterministic hash sample
 //! (`generate::in_sample`, one in [`SIX_BLOCK_SAMPLE`] and one in [`FIVE_BLOCK_SWITCH_SAMPLE`]) in
@@ -236,16 +237,16 @@ const FIVE_BLOCK_SWITCH_SAMPLE: u64 = 256;
 /// Check the canonical graphs of `n` blocks over `choices` in the one-in-`every` sample; returns
 /// how many were enumerated and how many checked.
 fn exhaustive_sampled(n: u32, choices: Vec<Vec<u32>>, every: u64) -> (u64, u64) {
+    exhaustive_kept(n, choices, |i| generate::in_sample(i, every))
+}
+
+/// [`exhaustive_sampled`] over the graphs whose enumeration index `keep` accepts.
+fn exhaustive_kept(n: u32, choices: Vec<Vec<u32>>, keep: impl Fn(u64) -> bool) -> (u64, u64) {
     let mut checked = 0;
-    let total = generate::canonical_sampled(
-        n,
-        &choices,
-        |i| generate::in_sample(i, every),
-        |g| {
-            check_ok(g, 0..3);
-            checked += 1;
-        },
-    );
+    let total = generate::canonical_sampled(n, &choices, keep, |g| {
+        check_ok(g, 0..3);
+        checked += 1;
+    });
     (total, checked)
 }
 
@@ -287,11 +288,42 @@ fn soak_exhaustive_out_degree_two_six_blocks() {
 }
 
 #[test]
-fn exhaustive_switches_up_to_four_blocks() {
-    let counts: Vec<u64> = (1..=4)
+fn exhaustive_switches_up_to_three_blocks() {
+    let counts: Vec<u64> = (1..=3)
         .map(|n| exhaustive(n, generate::switch_choices(n)))
         .collect();
     assert!(counts.iter().all(|&c| c > 0));
+}
+
+/// The 111,807 four-block switch graphs are checked in this many tests: part `p` checks the
+/// graphs whose enumeration index is `p` modulo the parts, so the parts together check every one.
+const FOUR_BLOCK_SWITCH_PARTS: u64 = 4;
+
+fn exhaustive_switches_four_blocks_part(part: u64) {
+    let keep = |i: u64| i % FOUR_BLOCK_SWITCH_PARTS == part;
+    let (total, checked) = exhaustive_kept(4, generate::switch_choices(4), keep);
+    assert_eq!(total, 111_807);
+    assert_eq!(checked, (0..total).filter(|&i| keep(i)).count() as u64);
+}
+
+#[test]
+fn exhaustive_switches_four_blocks_part_1_of_4() {
+    exhaustive_switches_four_blocks_part(0);
+}
+
+#[test]
+fn exhaustive_switches_four_blocks_part_2_of_4() {
+    exhaustive_switches_four_blocks_part(1);
+}
+
+#[test]
+fn exhaustive_switches_four_blocks_part_3_of_4() {
+    exhaustive_switches_four_blocks_part(2);
+}
+
+#[test]
+fn exhaustive_switches_four_blocks_part_4_of_4() {
+    exhaustive_switches_four_blocks_part(3);
 }
 
 #[test]
