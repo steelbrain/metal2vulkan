@@ -1172,9 +1172,8 @@ mod tests {
             match (case.kind.loads(), case.code_bytes()) {
                 (false, _) => assert!(bytes.iter().all(|&b| b == PAD), "{}", case.name),
                 (true, 2) => assert!(
-                    bytes
-                        .chunks_exact(2)
-                        .all(|w| u16::from_le_bytes([w[0], w[1]]) & 0x3f == LOW_BITS),
+                    (bytes.as_chunks::<2>().0.iter())
+                        .all(|&w| u16::from_le_bytes(w) & 0x3f == LOW_BITS),
                     "{}",
                     case.name
                 ),
