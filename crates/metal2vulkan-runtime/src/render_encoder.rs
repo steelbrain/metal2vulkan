@@ -5897,7 +5897,9 @@ impl RenderCommandEncoder {
     /// Ends the pass's rendering, has `record` record into the command buffer, and begins the
     /// rendering again, loading what it stored; the rendering's draws since it began are
     /// unwritten again. Counted in
-    /// [`Metrics::rendering_interrupts`](crate::Metrics::rendering_interrupts). Before the
+    /// [`Metrics::rendering_interrupts`](crate::Metrics::rendering_interrupts); the rendering's end
+    /// resolves each resolve of the pass, each counted in
+    /// [`Metrics::resolves`](crate::Metrics::resolves). Before the
     /// rendering began there is nothing to end: `record` records ahead of it, but where what it
     /// records reads or writes what the rendering's begin or end writes (`loaded`: an image the
     /// pass's load clears, or one it resolves into), for which the rendering begins first. A
@@ -5938,6 +5940,10 @@ impl RenderCommandEncoder {
             self.pass.end(&core.device, self.command);
         }
         building.count(Metric::RenderingInterrupts);
+        // The rendering's end resolved each resolve of the pass, as the encoder's end does again.
+        if self.pass.resolving {
+            building.count_by(Metric::Resolves, self.pass.resolves().count() as u64);
+        }
         // A rendering that holds no draw: the encoder's first draw is still to come.
         if !self.pass_drew {
             building.count(Metric::RenderingsBeforeFirstDraw);

@@ -4472,8 +4472,10 @@ pub struct Metrics {
     pub sparse_bind_pending_max_nanos: u64,
     /// Resolves of render passes' multisample attachments, each by Vulkan's resolve in the pass's
     /// rendering as it ends (`MTLStoreActionMultisampleResolve` and
-    /// `MTLStoreActionStoreAndMultisampleResolve`): one per attachment a pass resolves, counted
-    /// as its encoder ends.
+    /// `MTLStoreActionStoreAndMultisampleResolve`): one per attachment a pass resolves, once per
+    /// rendering that ends with the resolve, so 1 + interrupts: each rendering its encoder ends
+    /// early and begins again ([`rendering_interrupts`](Self::rendering_interrupts)) resolves as
+    /// it ends, and the encoder's last as the encoder ends.
     pub resolves: u64,
     /// No Metal counterpart: preprocess regions of indirect command buffers' executions made
     /// within a second after the device freed an idle one past its bound of idle regions (128

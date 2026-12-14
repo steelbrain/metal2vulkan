@@ -851,7 +851,8 @@ contract (below) where the surface is made, and each check matches where the sta
     (`Metrics::dispatch_after_write_barriers` and the rest), of the upload barriers those the
     submit thread records as it sends a submission (`submit_barriers`), the image barriers that
     move an image out of its home layout for a pass, a blit or a copy and back (`home_moves`,
-    `Metrics::home_moves`), the textures over a
+    `Metrics::home_moves`), the resolves the GPU ran, one per attachment a pass resolves for
+    each rendering that ends with the resolve (`resolves`, `Metrics::resolves`), the textures over a
     Managed buffer released owing their copy back and the copies back taken for them
     (`managed_over_releases`, `managed_over_release_copies`), and the dispatches by the form their
     kernel reaches its buffers in: through storage buffers of set 0 (`bound_dispatches`, with the

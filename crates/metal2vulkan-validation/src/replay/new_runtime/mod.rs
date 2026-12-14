@@ -3547,6 +3547,7 @@ impl Backend for NewRuntime {
                 metrics.managed_over_release_copies,
             ),
             ("rendering_interrupts", metrics.rendering_interrupts),
+            ("resolves", metrics.resolves),
             (
                 "renderings_before_first_draw",
                 metrics.renderings_before_first_draw,

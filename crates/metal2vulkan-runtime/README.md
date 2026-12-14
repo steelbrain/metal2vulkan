@@ -6475,7 +6475,9 @@ cache is answered compile-required on both.
   back with the pass, as an attachment does (on a device with unified image layouts its home is
   general, which the pass resolves into). Both actions also store the samples, as `DontCare`
   keeps them: a rendering the encoder ends early and begins again resolves again as it ends, and
-  its last resolve holds the whole pass. A color attachment resolves by `AVERAGE`, the mode
+  its last resolve holds the whole pass. `Metrics::resolves` counts each resolve the GPU runs:
+  one per attachment the pass resolves for each rendering that ends with the resolve, so 1 plus
+  the encoder's rendering interrupts. A color attachment resolves by `AVERAGE`, the mode
   Vulkan requires of a float, normalized or sRGB format, under the static note
   `PrecisionNote::DeviceRoundedResolve` (`RenderPassDescriptor::precision_notes`) on every device:
   the device rounds the average, and decodes and encodes an sRGB channel, by its own rules. A
