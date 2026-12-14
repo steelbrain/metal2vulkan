@@ -1054,22 +1054,30 @@ modifier list for each format the image takes (`VkDrmFormatModifierPropertiesLis
 optimal tiling holds. Third, the external image query for the dma-buf with that modifier
 (`VkPhysicalDeviceImageDrmFormatModifierInfoEXT`) answers the handle importable and compatible at
 the texture's extent; an answer of dedicated-only is no bar, since the image always has an import
-of its own. Fourth, the block holds a duplicate of the dma-buf's fd: `import_dma_buf` keeps one
-while the block lives on a device that enables both that extension and
-`VK_EXT_queue_family_foreign`, so each such block holds one more open fd of the process, closed
-when its import is freed after its last texture. The image's one plane is the texture's place in
-the dma-buf, its rows `bytes_per_row` apart (`VkImageDrmFormatModifierExplicitCreateInfoEXT`). The
-driver judges that layout when the image is made, and one it refuses
-(`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) is the counted copy
-(`over_copies_plane_layout`). The texture's import takes a duplicate of the block's fd, of the
+of its own. The block holds a duplicate of the dma-buf's fd: `import_dma_buf` keeps one while the
+block lives on a device that enables both that extension and `VK_EXT_queue_family_foreign`, so
+each such block holds one more open fd of the process, closed when its import is freed after its
+last texture. The image's one plane is the texture's place in the dma-buf, its rows
+`bytes_per_row` apart (`VkImageDrmFormatModifierExplicitCreateInfoEXT`). A plane that ends past the
+dma-buf (its place plus its height of rows at that pitch), though the texture's last row ends
+within it, is the counted copy (`over_copies_plane_layout`) before the image is made. The driver
+judges the layout when the image is made, and one it refuses
+(`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) is the counted copy too. The texture's
+import takes a duplicate of the block's fd, of the
 dma-buf's whole length, dedicated to the image (`VkMemoryDedicatedAllocateInfo`), into the block's
 memory type where the fd's query (`vkGetMemoryFdPropertiesKHR`) and the image's memory
 requirements both take it, else the first type both take, and the image is bound at its start.
 That import is one allocation, counted in `Gauges::blocks` and `Gauges::over_imports`, and its
 pages count in no bytes gauge, since the dma-buf's one import counts them in
-`Gauges::import_bytes`. Where the device's live allocations have reached its
-`maxMemoryAllocationCount`, no such import is made, and the texture is the counted copy
-(`over_copies_allocations`). The image is made undefined and moves home as the linear one does, by
+`Gauges::import_bytes`. Such imports take at most half the device's allocation count
+(`maxMemoryAllocationCount`), leaving the other half for every other allocation: a fixed fraction,
+the same on every device, chosen as a safety margin, not measured. Where that half is live in
+`Gauges::over_imports`, where the device's live allocations have reached its
+`maxMemoryAllocationCount`, or where the process has no fd to spare for the duplicate (the
+block's, where its import found none, or the texture's own), no such import is made, and the
+texture is the counted copy (`over_copies_allocations`). Where the import fails, the duplicate is
+closed only where its number still names the dma-buf, as `import_dma_buf` closes the fd it was
+given. The image is made undefined and moves home as the linear one does, by
 one acquire from the foreign queue family of the image and of the buffer's range of its rows,
 counted in `Metrics::external_acquires`, and the texture counts in
 `Metrics::textures_in_place_over_imports`. A CPU write to the dma-buf's pages after a use reaches
@@ -1706,12 +1714,14 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   and GPU time, where each use of the counted copy cost 1.2 to 1.5 times that; by wall time the
   form was ahead after 2.3 and 2.8 uses of the `A8Unorm` texture and 1.6 and 1.1 of the
   `BGRA8Unorm` one. Each such texture also holds one of the device's allocations while it lives
-  (`Gauges::over_imports`), and where the live allocations have reached `maxMemoryAllocationCount`
-  (4,294,967,295 on both 780Ms) it is the counted copy (`over_copies_allocations`). Second, each
+  (`Gauges::over_imports`); such textures take at most half the device's allocation count
+  (`maxMemoryAllocationCount`, 4,294,967,295 on both 780Ms), and past it, or where the process has
+  no fd to spare, a texture is the counted copy (`over_copies_allocations`). Second, each
   block over a dma-buf holds one duplicate of its fd while it lives, on every device that enables
   the modifier and foreign queue family extensions, whether or not a texture over it takes the
-  explicit image. Third, a texture whose place the driver does not take as the image's plane stays
-  the counted copy (`over_copies_plane_layout`): on that driver an `A8Unorm` 96x24 at its tight
+  explicit image. Third, a texture whose place the driver does not take as the image's plane, or
+  whose plane ends past the dma-buf, stays the counted copy (`over_copies_plane_layout`): on that
+  driver an `A8Unorm` 96x24 at its tight
   pitch of 96 bytes, and one at a pitch of 256 at an offset of 64, are refused, where a pitch of
   256 at an offset of 0 or 4,608 is taken.
 - On the Iris Xe of RPL-P (ANV, Mesa 26.2.6, the i915 kernel driver) a udmabuf's query offers types
@@ -2629,8 +2639,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   row pitch or
   start (`_pitch`), a render target's reach (`_render_reach`), the place off its memory
   alignment (`_alignment`) and its other memory requirements (`_image_memory`), and of an explicit
-  `DRM_FORMAT_MOD_LINEAR` image over a dma-buf (Imported blocks) the plane its driver refuses
-  (`_plane_layout`) and its own import past the device's allocation count (`_allocations`), each
+  `DRM_FORMAT_MOD_LINEAR` image over a dma-buf (Imported blocks) the plane its driver refuses or
+  that ends past the dma-buf (`_plane_layout`) and its own import past half the device's
+  allocation count, past that count, or with no fd to spare (`_allocations`), each
   with its `over_copy_bytes_` field. A texture in place over host memory's import counts its one restore
   pair in `over_copies_host_memory_restore` (Imported blocks), its kind under
   `OverCause::HostMemoryRestore`. `Counters::over_copy_kinds(from)` names each kind of copied texture
@@ -2747,7 +2758,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   buffer of that kind of memory at every place, so a caller may keep it per descriptor and kind of
   memory and import no further buffer to ask. `Spilled`, `Pitch`, `Alignment`, `RenderReach`,
   `ImageMemory` and `PlaneLayout` depend on the buffer and its place, and `Allocations` on the
-  device's live allocations when it is asked. A texture at offset 32 with rows 3648 bytes
+  device's live allocations and textures' own imports of dma-bufs when it is asked, and on the
+  process's spare fds when it is asked or when the buffer's block was imported. A texture at offset 32 with rows 3648 bytes
   apart (`R8Unorm` 3648 wide, or `RGBA8Unorm`, `BGRA8Unorm` or `R32Uint` 912 wide) is in place on
   the Iris Xe (ANV, Mesa 26.2.6), which lays those rows at 3648 and aligns their memory to the
   texel. The RTX 3090 (NVIDIA 620.70.06) and the RX 7900 XTX (RADV, Mesa 26.2.6) lay them at 3712

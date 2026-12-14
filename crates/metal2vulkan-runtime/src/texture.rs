@@ -3403,10 +3403,9 @@ fn check_over(
     // format, usage and size, or does not make binding in the import, or whose linear tiling
     // lacks a feature: the explicit `DRM_FORMAT_MOD_LINEAR` image, on the texture's own import of
     // the dma-buf, where the device lists that modifier for each format with one plane and the
-    // features, and its external image query offers that modifier's image for the dma-buf, and
-    // the block holds the dma-buf's fd (`memory::Block::dma_buf`). The same question the linear
-    // image's, asked of the one other in-place image a dma-buf takes before the copy, for the
-    // plan and for its plain form alike.
+    // features, and its external image query offers that modifier's image for the dma-buf. The
+    // same question the linear image's, asked of the one other in-place image a dma-buf takes
+    // before the copy, for the plan and for its plain form alike.
     let route = |plan: &Plan| {
         let (extent, features) = held(plan, base);
         if let Laid::DmaBuf {
@@ -3418,13 +3417,18 @@ fn check_over(
                 memory_type,
                 explicit: true,
             };
-            let modifiers = core.exports.modifiers && holds_dma_buf(block);
+            let modifiers = core.exports.modifiers;
             if !(extent && features) && modifiers && held(plan, explicit) == (true, true) {
                 return (explicit, true, true);
             }
         }
         (base, extent, features)
     };
+    // The explicit image's own import takes a duplicate of the block's fd of the dma-buf
+    // (`memory::Block::dma_buf`), which a block whose import found no fd to spare holds none of
+    // ([`OverCause::Allocations`]).
+    let spent =
+        |laid: Laid| matches!(laid, Laid::DmaBuf { explicit: true, .. }) && !holds_dma_buf(block);
     let (laid, extent, features) = route(plan);
     let (linear, _) = tiling_features(core, laid, plan.format);
     // An extended plan whose in-place image the device makes plain but not extended (its linear
@@ -3432,14 +3436,17 @@ fn check_over(
     // plan's query made extended (`plan`), so that a write through the view it is extended for
     // lands; plain, in place, that view would have no storage element.
     let plain = |plan: &Plan| {
-        let (_, extent, features) = route(plan);
-        extent && features
+        let (laid, extent, features) = route(plan);
+        extent && features && !spent(laid)
     };
     if plan.extended && !(extent && features) && plain(&plan.unextended()) {
         return Ok(Err(match spilled {
             true => OverCause::Spilled,
             false => OverCause::ViewStorage,
         }));
+    }
+    if !spilled && spent(laid) {
+        return Ok(Err(OverCause::Allocations));
     }
     // In place in a block of the runtime's own, its linear image takes the colour attachment
     // usage where the plan resolves, its tiling's features hold the attachment and the query
@@ -3535,6 +3542,13 @@ pub(crate) fn linear_losses(
             )
         })
         .collect()
+}
+
+/// For the device tests: whether `texture`'s image lies in place on its own import of a dma-buf,
+/// the explicit `DRM_FORMAT_MOD_LINEAR` image ([`Backing::OverImport`]).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) fn over_imported(texture: &Texture) -> bool {
+    matches!(texture.object().imaged().backing, Backing::OverImport(_))
 }
 
 /// Why a texture over a buffer in `own`'s memory, which no in-place image takes
@@ -5230,7 +5244,8 @@ unsafe fn explicit_past_reach(device: &ash::Device, image: vk::Image, bind: Bind
 
 /// The count of live allocations a texture's own import of a dma-buf is held to: the device's
 /// `maxMemoryAllocationCount`, or the device tests' lower cap where they set one
-/// (`Core::allocation_cap`).
+/// (`Core::allocation_cap`). The over imports themselves are held to half of it
+/// ([`over_import_bound`]).
 fn over_import_max(core: &Core) -> u32 {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     return core.spill_max_allocations();
@@ -5238,12 +5253,78 @@ fn over_import_max(core: &Core) -> u32 {
     core.max_allocations
 }
 
+/// The count of live over imports (`Gauge::OverImports`), textures' own imports of a dma-buf,
+/// held to half the allocation count they are held to ([`over_import_max`]), the other half left
+/// for every other allocation: a fixed fraction, the same on every device, chosen as a safety
+/// margin so that textures over dma-bufs cannot take the allocations the rest of the program needs,
+/// not a measured crossover. A texture past it is the counted copy ([`OverCause::Allocations`]).
+fn over_import_bound(core: &Core) -> u64 {
+    u64::from(over_import_max(core) / 2)
+}
+
+/// The explicit `DRM_FORMAT_MOD_LINEAR` image of `bind`, made of `info` ([`explicit_info`]),
+/// where its one plane ([`explicit_planes`]) ends within the dma-buf's import: its place plus its
+/// height of rows at its pitch, at most the import's length. A plane that ends past it, though
+/// the texture's last row ends within it, the driver may take, its rows past the dma-buf's pages
+/// in a memory of the import's length; it is refused here as the driver's refusal of a plane is
+/// ([`OverCause::PlaneLayout`]).
+///
+/// Err: [`Unmade::Unfit`] of [`OverCause::PlaneLayout`] there, and where the driver refuses the
+/// plane (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`, in the device tests also under
+/// their stand-in `Core::plane_layout_refused`); [`Error::Vulkan`] where the create fails
+/// otherwise.
+///
+/// # Safety
+///
+/// As [`make`]: the device's queries offer the modifier's image.
+unsafe fn explicit_image(
+    core: &Core,
+    info: &vk::ImageCreateInfo,
+    bind: Bind,
+) -> Result<vk::Image, Unmade> {
+    if let Bind::InPlace {
+        base,
+        at,
+        bytes_per_row,
+        block_len,
+        ..
+    } = bind
+    {
+        let end = (u64::from(info.extent.height).checked_mul(bytes_per_row))
+            .and_then(|rows| rows.checked_add(base))
+            .and_then(|rows| rows.checked_add(at));
+        if !end.is_some_and(|end| end <= block_len) {
+            return Err(Unmade::Unfit(OverCause::PlaneLayout));
+        }
+    }
+    // SAFETY: the caller's contract.
+    let made = unsafe { core.device.create_image(info, None) };
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    let made = match made {
+        Ok(image) if (core.plane_layout_refused).load(std::sync::atomic::Ordering::Relaxed) => {
+            // SAFETY: nothing else holds the image, which is bound to nothing.
+            unsafe { core.device.destroy_image(image, None) };
+            Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT)
+        }
+        made => made,
+    };
+    match made {
+        Ok(image) => Ok(image),
+        Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT) => {
+            Err(Unmade::Unfit(OverCause::PlaneLayout))
+        }
+        Err(result) => Err(Error::vulkan("vkCreateImage")(result).into()),
+    }
+}
+
 /// Why the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind` would not lie in place, as
-/// [`Made::make`] finds it: the driver refuses its plane ([`OverCause::PlaneLayout`]); its size
-/// passes the dma-buf's import, or no memory type both the fd and the image take
-/// ([`OverCause::ImageMemory`]); its own import would pass the allocation bound
-/// ([`OverCause::Allocations`], [`over_import_max`]). The image is made, read and destroyed,
-/// never bound. `Ok` where it lies there.
+/// [`Made::make`] finds it: its plane ends past the dma-buf or the driver refuses it
+/// ([`OverCause::PlaneLayout`], [`explicit_image`]); its size passes the dma-buf's import, or no
+/// memory type both the fd and the image take ([`OverCause::ImageMemory`]); its own import would
+/// pass the over imports' bound or the allocation bound, or would find no fd to spare for its
+/// duplicate of the dma-buf's fd ([`OverCause::Allocations`], [`over_import_bound`],
+/// [`over_import_max`], [`crate::import::duplicate`]). The image is made, read and destroyed,
+/// never bound; the duplicate is made and closed. `Ok` where it lies there.
 ///
 /// # Safety
 ///
@@ -5272,13 +5353,7 @@ unsafe fn explicit_fit(
         &mut explicit,
     );
     // SAFETY: the caller's contract: the device's queries offer the modifier's image.
-    let image = match unsafe { device.create_image(&info, None) } {
-        Ok(image) => image,
-        Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT) => {
-            return Err(Unmade::Unfit(OverCause::PlaneLayout));
-        }
-        Err(result) => return Err(Error::vulkan("vkCreateImage")(result).into()),
-    };
+    let image = unsafe { explicit_image(core, &info, bind) }?;
     // SAFETY: the image is the device's.
     let requirements = unsafe { device.get_image_memory_requirements(image) };
     // SAFETY: the image is the device's, of the modifier tiling, of one plane.
@@ -5287,14 +5362,34 @@ unsafe fn explicit_fit(
     unsafe { device.destroy_image(image, None) };
     let types = dma_buf_types(core, fd)?;
     let max = u64::from(over_import_max(core));
+    let counters = &core.counters;
+    let bound = counters.live(Gauge::OverImports) >= over_import_bound(core)
+        || counters.live(Gauge::Blocks) >= max;
     if past {
         Err(Unmade::Unfit(OverCause::RenderReach))
     } else if requirements.size > block_len || types & requirements.memory_type_bits == 0 {
         Err(Unmade::Unfit(OverCause::ImageMemory))
-    } else if core.counters.live(Gauge::Blocks) >= max {
+    } else if bound || !spares_fd(core, fd) {
         Err(Unmade::Unfit(OverCause::Allocations))
     } else {
         Ok(())
+    }
+}
+
+/// Whether the process has an fd to spare for a duplicate of the dma-buf fd `fd`, as a texture's
+/// own import takes one ([`crate::import::duplicate`]): one is made and closed. None off Unix,
+/// where no block holds a dma-buf.
+fn spares_fd(core: &Core, fd: i32) -> bool {
+    #[cfg(unix)]
+    {
+        // SAFETY: the block that holds `fd` holds it open (the callers' contract).
+        let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+        crate::import::duplicate(core, borrowed).is_some()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (core, fd);
+        false
     }
 }
 
@@ -5327,12 +5422,16 @@ fn dma_buf_types(core: &Core, fd: i32) -> Result<u32, Error> {
 /// the dma-buf import's `len` bytes, dedicated to the image, in `memory_type` where the fd's
 /// query and the image take it, else the first type both take: the dma-buf's pages, imported
 /// once more, counted in the over imports and blocks gauges and in no bytes gauge (the block's
-/// import counts them). The import takes a duplicate of `fd`, which Vulkan owns once it succeeds.
+/// import counts them). The import takes a duplicate of `fd` ([`crate::import::duplicate`]),
+/// which Vulkan owns once it succeeds; where it fails, the duplicate is closed where its number
+/// still names the dma-buf, as [`crate::Device::import_dma_buf`] closes the fd it was given: a
+/// driver may have closed it, and the number may name another file since.
 ///
 /// Err: [`Unmade::Unfit`] of [`OverCause::ImageMemory`] where the image's size passes `len` or no
-/// type both take, of [`OverCause::Allocations`] where the import would pass
-/// [`over_import_max`], and of [`OverCause::DmaBuf`] where the process has no fd to spare;
-/// [`Error::Vulkan`] where the query or the import fails.
+/// type both take, and of [`OverCause::Allocations`] where the import would pass the over
+/// imports' bound ([`over_import_bound`]) or the allocation bound ([`over_import_max`]), or the
+/// process has no fd to spare for the duplicate; [`Error::Vulkan`] where the query or the import
+/// fails.
 ///
 /// # Safety
 ///
@@ -5347,7 +5446,7 @@ unsafe fn explicit_import(
 ) -> Result<vk::DeviceMemory, Unmade> {
     #[cfg(unix)]
     {
-        use std::os::fd::{AsRawFd, BorrowedFd, IntoRawFd};
+        use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd};
         if requirements.size > len {
             return Err(Unmade::Unfit(OverCause::ImageMemory));
         }
@@ -5357,15 +5456,23 @@ unsafe fn explicit_import(
             0 => bits.trailing_zeros(),
             _ => memory_type,
         };
+        // The over imports' bound, risen to before the import and fallen again where it fails.
+        let counters = &core.counters;
+        if !counters.rise_below(Gauge::OverImports, over_import_bound(core)) {
+            return Err(Unmade::Unfit(OverCause::Allocations));
+        }
         // SAFETY: the block that holds `fd` holds it open (the caller's contract).
         let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
-        let Ok(duplicate) = borrowed.try_clone_to_owned() else {
-            return Err(Unmade::Unfit(OverCause::DmaBuf));
+        let Some(duplicate) = crate::import::duplicate(core, borrowed) else {
+            counters.fall(Gauge::OverImports);
+            return Err(Unmade::Unfit(OverCause::Allocations));
         };
+        let identity = crate::import::identity(duplicate.as_raw_fd());
+        let raw = duplicate.into_raw_fd();
         let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
         let mut import = vk::ImportMemoryFdInfoKHR::default()
             .handle_type(handle)
-            .fd(duplicate.as_raw_fd());
+            .fd(raw);
         let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(len)
@@ -5375,18 +5482,26 @@ unsafe fn explicit_import(
         let max = over_import_max(core);
         // SAFETY: an import of the dma-buf, dedicated to the image, in a type the fd's query and
         // the image take, at least the image's size (`VUID-VkMemoryDedicatedAllocateInfo-image-02964`).
-        let memory = match unsafe { over_allocate(core, max, &info, duplicate.as_raw_fd()) } {
-            Ok(memory) => memory,
-            // The duplicate is still ours, closed here.
-            Err(Error::Limit(Limit::MemoryAllocations { .. })) => {
-                return Err(Unmade::Unfit(OverCause::Allocations));
+        match unsafe { over_allocate(core, max, &info, raw) } {
+            // A successful import owns the duplicate.
+            Ok(memory) => Ok(memory),
+            Err(error) => {
+                counters.fall(Gauge::OverImports);
+                // Nothing was imported, so the duplicate is still ours: closed, where it is still
+                // the dma-buf.
+                if identity.is_some() && identity == crate::import::identity(raw) {
+                    // SAFETY: `raw` is open and names the dma-buf the duplicate was made of, and no
+                    // one else owns it.
+                    drop(unsafe { OwnedFd::from_raw_fd(raw) });
+                }
+                Err(match error {
+                    Error::Limit(Limit::MemoryAllocations { .. }) => {
+                        Unmade::Unfit(OverCause::Allocations)
+                    }
+                    error => Unmade::Failed(error),
+                })
             }
-            Err(error) => return Err(Unmade::Failed(error)),
-        };
-        // A successful import owns the duplicate.
-        let _ = duplicate.into_raw_fd();
-        core.counters.rise(Gauge::OverImports);
-        Ok(memory)
+        }
     }
     #[cfg(not(unix))]
     {
@@ -5716,16 +5831,13 @@ impl Made {
             Bind::Pooled | Bind::Heap { .. } => info,
         };
         let started = crate::host_time();
-        // SAFETY: the caller's contract: the device makes such an image; an explicit one's plane
-        // the driver judges, and refuses as `VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`.
-        let image = match unsafe { device.create_image(&info, None) } {
-            Ok(image) => image,
-            Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT)
-                if planes.is_some() =>
-            {
-                return Err(Unmade::Unfit(OverCause::PlaneLayout));
-            }
-            Err(result) => return Err(Error::vulkan("vkCreateImage")(result).into()),
+        let image = match planes {
+            // SAFETY: the caller's contract: the device's queries offer the modifier's image; its
+            // plane is checked against the dma-buf, and the driver judges it.
+            Some(_) => unsafe { explicit_image(core, &info, bind) }?,
+            // SAFETY: the caller's contract: the device makes such an image.
+            None => unsafe { device.create_image(&info, None) }
+                .map_err(Error::vulkan("vkCreateImage"))?,
         };
         let created = crate::host_time() - started;
         self.image = Some(image);
@@ -9176,8 +9288,9 @@ impl Buffer {
     /// write whose own format the device does not store, through a view of a format it does,
     /// `PixelFormatView` with `ShaderWrite` or an 8-bit sRGB texture's unorm sibling, which a
     /// plain image would give no storage element), an explicit `DRM_FORMAT_MOD_LINEAR` image's
-    /// plane the driver refuses ([`OverCause::PlaneLayout`]), or its import past the device's
-    /// `maxMemoryAllocationCount` ([`OverCause::Allocations`])),
+    /// plane the driver refuses or that ends past the dma-buf ([`OverCause::PlaneLayout`]), or
+    /// its import past half the device's `maxMemoryAllocationCount` in such imports, past its
+    /// `maxMemoryAllocationCount`, or with no fd to spare ([`OverCause::Allocations`])),
     /// over a buffer in an import over several dma-bufs
     /// (`Device::import_dma_bufs` on Unix, whose buffer is sparse), and over a buffer in an
     /// exported block ([`Device::new_exported_block`], whose memory is dedicated to its buffer), the
@@ -9642,23 +9755,26 @@ impl Buffer {
     /// does not lie in place), the image `new_texture` would bind, or over a dma-buf's import the
     /// explicit `DRM_FORMAT_MOD_LINEAR` image it would bind; it makes no texture, binds nothing
     /// and records nothing. The answer is a prediction that holds for the life of the buffer's
-    /// block, [`OverCause::Allocations`] excepted: the same call over the same buffer answers the same, `new_texture` makes
-    /// the form it answers, and [`Buffer::new_texture_in_place`] makes the texture where it answers
-    /// `None` and refuses for the cause it answers elsewhere. A texture buffer
-    /// (`MTLTextureTypeTextureBuffer`), a view of the buffer's bytes, is never copied: `None`, its
-    /// descriptor unchecked.
+    /// block, [`OverCause::Allocations`] excepted: the same call over the same buffer answers the
+    /// same, `new_texture` makes the form it answers, and [`Buffer::new_texture_in_place`] makes
+    /// the texture where it answers `None` and refuses for the cause it answers elsewhere. A
+    /// texture buffer (`MTLTextureTypeTextureBuffer`), a view of the buffer's bytes, is never
+    /// copied: `None`, its descriptor unchecked.
     ///
     /// Most causes come from the device's queries of the descriptor alone (its pixel format, usage
     /// and size) and the kind of memory the buffer's bytes lie in (an import's or export's kind,
-    /// or a block of the runtime's own), never from the buffer or its place: [`OverCause::HostMemory`], [`OverCause::DmaBuf`],
-    /// [`OverCause::DmaBufs`], [`OverCause::Dedicated`], [`OverCause::Surface`],
-    /// [`OverCause::Linear`], [`OverCause::LinearFeatures`] and [`OverCause::ViewStorage`]. Where
-    /// one of them is the answer, a texture of that descriptor over any buffer of that kind of
-    /// memory is copied, so a caller may keep the answer per descriptor and kind of memory and
-    /// import no further buffer to ask it again. [`OverCause::Spilled`], [`OverCause::Pitch`],
-    /// [`OverCause::Alignment`], [`OverCause::RenderReach`], [`OverCause::ImageMemory`] and
-    /// [`OverCause::PlaneLayout`] depend on the buffer and its place, and
-    /// [`OverCause::Allocations`] on the device's live allocations when it is asked.
+    /// or a block of the runtime's own), never from the buffer or its place:
+    /// [`OverCause::HostMemory`], [`OverCause::DmaBuf`], [`OverCause::DmaBufs`],
+    /// [`OverCause::Dedicated`], [`OverCause::Surface`], [`OverCause::Linear`],
+    /// [`OverCause::LinearFeatures`] and [`OverCause::ViewStorage`]. Where one of them is the
+    /// answer, a texture of that descriptor over any buffer of that kind of memory is copied, so a
+    /// caller may keep the answer per descriptor and kind of memory and import no further buffer
+    /// to ask it again. [`OverCause::Spilled`], [`OverCause::Pitch`], [`OverCause::Alignment`],
+    /// [`OverCause::RenderReach`], [`OverCause::ImageMemory`] and [`OverCause::PlaneLayout`]
+    /// depend on the buffer and its place, and [`OverCause::Allocations`] on the device's live
+    /// allocations and the textures' own imports of dma-bufs live when it is asked, and on the
+    /// process's spare fds when it is asked or when the buffer's block was imported: the call
+    /// makes and closes one duplicate of the dma-buf's fd to ask it.
     ///
     /// Err: as [`Buffer::new_texture`], but for its index's refusals.
     pub fn texture_copy_cause(

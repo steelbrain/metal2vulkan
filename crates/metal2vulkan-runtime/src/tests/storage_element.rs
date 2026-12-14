@@ -849,10 +849,13 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     }
 
     /// What a texture over a buffer took and did: the answer of `texture_copy_cause`, the form
-    /// made (equal to it), the answer of a dispatch writing its `RGBA8Unorm` view, and the
-    /// view-storage pair's move over that dispatch.
+    /// made (equal to it), whether it lies in place over a dma-buf's explicit
+    /// `DRM_FORMAT_MOD_LINEAR` image on its own import (`texture::over_imported`), the answer of a
+    /// dispatch writing its `RGBA8Unorm` view, and the view-storage pair's move over that
+    /// dispatch.
     struct Written {
         answer: Option<OverCause>,
+        explicit: bool,
         written: Result<(), Error>,
         moved: (u64, u64),
     }
@@ -873,6 +876,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             .unwrap_or_else(|error| panic!("{label}: the answer: {error}"));
         let texture = (buffer.new_texture(d, Some(index), 0, pitch))
             .unwrap_or_else(|error| panic!("{label}: the texture: {error}"));
+        let explicit = crate::texture::over_imported(&texture);
         let made = texture.copied_over().map(|(_, copy)| copy.kind.cause);
         assert_eq!(made, answer, "{label}: the form made against the answer");
         let view = texture.new_texture_view(
@@ -903,6 +907,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         }
         Written {
             answer,
+            explicit,
             written,
             moved: (after.0 - before.0, after.1 - before.1),
         }
@@ -1153,9 +1158,10 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                             }
                         }
                         println!(
-                            "view storage: {label}: answered {:?}; the write {}; the view-storage \
-                             pair moved {:?}",
+                            "view storage: {label}: answered {:?}, on its own import of a \
+                             dma-buf: {}; the write {}; the view-storage pair moved {:?}",
                             w.answer,
+                            w.explicit,
                             match w.written {
                                 Ok(()) => "landed",
                                 Err(_) => "refused, Unextended",

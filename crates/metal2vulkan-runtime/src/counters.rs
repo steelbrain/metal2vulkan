@@ -897,12 +897,17 @@ pub enum OverCause {
     Alignment,
     /// The linear image's other memory requirements ([`Metrics::over_copies_image_memory`]).
     ImageMemory,
-    /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose one plane, at the texture's place in the
-    /// dma-buf and at its `bytes_per_row`, the driver refuses
-    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) ([`Metrics::over_copies_plane_layout`]).
+    /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose one plane, at the texture's place
+    /// in the dma-buf and at its `bytes_per_row`, the driver refuses
+    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), or ends past the dma-buf (its
+    /// place plus its height of rows at that pitch) ([`Metrics::over_copies_plane_layout`]).
     PlaneLayout,
-    /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose own import of the dma-buf would pass the
-    /// device's `maxMemoryAllocationCount` of live allocations ([`Metrics::over_copies_allocations`]).
+    /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose own import of the dma-buf would
+    /// pass half the device's `maxMemoryAllocationCount` in such imports
+    /// ([`Gauges::over_imports`](crate::Gauges::over_imports)) or its `maxMemoryAllocationCount`
+    /// of live allocations, or finds no fd to spare for its duplicate of the dma-buf's fd (its
+    /// own, or the block's, which a block whose import found none holds none of)
+    /// ([`Metrics::over_copies_allocations`]).
     Allocations,
 }
 
@@ -4164,9 +4169,12 @@ pub struct Metrics {
     pub over_copies_plane_layout: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_plane_layout: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a dma-buf's one import
-    /// whose explicit `DRM_FORMAT_MOD_LINEAR` image would take its own import of the dma-buf past the
-    /// device's `maxMemoryAllocationCount` of live allocations ([`Gauges::blocks`](crate::Gauges::blocks)).
+    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a dma-buf's one
+    /// import whose explicit `DRM_FORMAT_MOD_LINEAR` image would take its own import of the
+    /// dma-buf past half the device's `maxMemoryAllocationCount` in such imports
+    /// ([`Gauges::over_imports`](crate::Gauges::over_imports)) or its `maxMemoryAllocationCount`
+    /// of live allocations ([`Gauges::blocks`](crate::Gauges::blocks)), or with no fd to spare
+    /// for its duplicate of the dma-buf's fd ([`OverCause::Allocations`]).
     pub over_copies_allocations: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_allocations: u64,
@@ -5269,7 +5277,9 @@ pub struct Gauges {
     /// a buffer in a dma-buf's one import (`Device::import_dma_buf`, on Unix) in place as an
     /// explicit `DRM_FORMAT_MOD_LINEAR` image, on its own dedicated import of the dma-buf. Each is
     /// also one of [`blocks`](Self::blocks); their pages are the dma-buf's, counted once, in
-    /// [`import_bytes`](Self::import_bytes), and in no other bytes gauge.
+    /// [`import_bytes`](Self::import_bytes), and in no other bytes gauge. At most half the
+    /// device's `maxMemoryAllocationCount`: a texture past it is the counted copy
+    /// ([`OverCause::Allocations`]).
     pub over_imports: u64,
     /// Bytes of textures' places in texture blocks: each placed texture's image size. Those
     /// blocks are Private blocks, counted in [`private_placed_bytes`](Self::private_placed_bytes)
