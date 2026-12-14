@@ -2096,12 +2096,16 @@ pub(crate) mod on_device {
     /// A submission's hand-overs of memory another API shares (its making's release, each part's
     /// acquire and release) record in one recorder of their own, each still a command buffer of
     /// its own with its own pair of timestamps: from the commit of command buffers that bind an
-    /// exported surface's plane in place, each in a render pass that draws nothing, to their
-    /// completion (a wait returns once what its command buffer used went back), the device's
-    /// recorders' pools are reset once for each of the command buffers, once for each of the
-    /// runtime's other command buffers (its uploads) and once for all of the hand-overs; the
-    /// recorders taken in that time are printed beside them (an upload begun before the commit,
-    /// the make's, took its recorder before it). Three submissions: the first after the surface's make,
+    /// exported surface's plane in place, each in a render pass that draws nothing, to the end of
+    /// the completion round that retired them, the device's recorders' pools are reset once for
+    /// each of the command buffers, once for each of the runtime's other command buffers (its
+    /// uploads) and once for all of the hand-overs; the recorders taken in that time are printed
+    /// beside them (an upload begun before the commit, the make's, took its recorder before it).
+    /// A command buffer's own pool is reset before its wait returns (`command::retire`); the
+    /// pools of the uploads, which go in its submission, and of the hand-overs, whose recorder
+    /// the last upload carries, are reset as that round ends, once its handlers and listeners
+    /// returned (`complete::Recycle`), which may be after the wait returned: the test waits for
+    /// them within [`PATIENCE`]. Three submissions: the first after the surface's make,
     /// which carries the making's release; a later one of one command buffer; and one of two,
     /// committed while the submit thread is paused so they go in one submission. The hand-overs
     /// are counted from the device's metrics (`external_acquires`, `external_releases`) and the
@@ -2177,15 +2181,23 @@ pub(crate) mod on_device {
                     assert_eq!(command_buffer.error(), None, "{label}");
                 }
                 let now = counts();
-                let [taken, resets, hands, own] = [0, 1, 2, 3].map(|at| now[at] - before[at]);
+                let [hands, own] = [2, 3].map(|at| now[at] - before[at]);
                 let uploads = own - hands;
+                let expected = members as u64 + uploads + 1;
+                // The uploads' and the hand-overs' pools are reset as the round that retired the
+                // command buffers ends, which may follow their waits.
+                within(&format!("{label}: the round's pool resets"), || {
+                    core.recorders.resets() - before[1] >= expected
+                });
+                let now = counts();
+                let [taken, resets] = [0, 1].map(|at| now[at] - before[at]);
                 println!(
                     "surface-hand-recorder: {label}: {members} command buffers, {hands} \
                      hand-overs and {uploads} other command buffers of the runtime's: {taken} \
                      recorders taken and {resets} pools reset"
                 );
                 assert!(hands >= 2, "{label}: an acquire and a release at least");
-                (label, resets, members as u64 + uploads + 1)
+                (label, resets, expected)
             };
             let submitted = [
                 submit("the first submission, with the making", 1),
