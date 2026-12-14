@@ -3103,7 +3103,9 @@ named states the rule in full.
   (`RenderCommandEncoder::VISIBILITY_NOTE`, section 9). The conformance cases `visibility-boolean-*`
   compare its word as nonzero alone.
 - **A pass whose `visibilityResultType` is `Accumulate` adds its results into their words, as
-  an Apple M3 Max does, on every device.** `MTLRenderPass.h` documents
+  an Apple M3 Max does, on every device.** Metal on a Radeon Pro 5300M and a UHD Graphics 630
+  answers `Accumulate` as `Reset`, Metal on an M3 Max adds, and the runtime adds on every device.
+  `MTLRenderPass.h` documents
   `MTLVisibilityResultTypeAccumulate` in one sentence: "Accumulate visibility results data across
   multiple render passes." Measured (the conformance cases `visibility-*-accumulate*`), Metal on
   an Apple M3 Max (macOS 27.0.1) adds a `Counting` result into the word's low 32 bits, wrapping
