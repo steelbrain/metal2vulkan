@@ -1156,8 +1156,12 @@ pub enum Refusal {
     /// depth attachment of a format without depth, or a stencil attachment of a format without
     /// stencil.
     ///
-    /// Basis: metal-documented (a color attachment takes a color-renderable format, a depth
-    /// attachment a format with depth and a stencil attachment a format with stencil; Metal's
+    /// Basis: metal-measured (Metal's API validation: not color renderable. On an Apple M3 Max,
+    /// macOS 27.0.1, record job m3-max-99665, plain Metal makes a render encoder with a
+    /// `BC1_RGBA` or `ASTC_4x4_LDR` color attachment, and Metal's API validation layer reports
+    /// "PixelFormat MTLPixelFormatBC1_RGBA at color attachment 0 is not color renderable", the
+    /// same for the ASTC format; a color attachment takes a color-renderable format, a depth
+    /// attachment a format with depth and a stencil attachment a format with stencil, and Metal's
     /// validation stops the descriptor).
     AttachmentFormat {
         /// The texture's pixel format.

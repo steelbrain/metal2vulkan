@@ -91,7 +91,7 @@ impl Refusal {
             Refusal::ResolveTexture => RefusalBasis::MetalDocumented,
             Refusal::ResolveFormat { .. } => RefusalBasis::MetalMeasured,
             Refusal::AttachmentPlace { .. } => RefusalBasis::MetalMeasured,
-            Refusal::AttachmentFormat { .. } => RefusalBasis::MetalDocumented,
+            Refusal::AttachmentFormat { .. } => RefusalBasis::MetalMeasured,
             Refusal::NoAttachmentPass { .. } => RefusalBasis::MetalMeasured,
             Refusal::SamplePositions { .. } => RefusalBasis::MetalDocumented,
             Refusal::DefaultSamplePositions { .. } => RefusalBasis::MetalMeasured,
