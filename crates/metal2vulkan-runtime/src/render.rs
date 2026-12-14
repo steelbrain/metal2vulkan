@@ -553,6 +553,10 @@ pub(crate) struct RenderCompiled {
     /// The content's number, which no other content of the process takes: the key of its
     /// executions' shapes (`crate::indirect`), which outlive no content they name.
     pub(crate) id: u64,
+    /// For the device tests: where held, the meeting of the two forms' makes of one make of both
+    /// ([`RenderCompiled::make_formed`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) meeting: Meeting,
     /// What the content was made for beside its descriptor: the colours its fragment function
     /// fetches through 2D array views, the buffer slots it holds to 4, and the texture slots it
     /// encodes sRGB writes at, as
@@ -863,6 +867,63 @@ thread_local! {
     /// [`Main`] in flight, for a test that ends that make once a call waits for it.
     pub(crate) static WAITING: std::cell::RefCell<Option<std::sync::mpsc::Sender<()>>> =
         const { std::cell::RefCell::new(None) };
+}
+
+/// For the device tests: the meeting of the two forms' makes of one make of both
+/// ([`RenderCompiled::make_formed`]). Where [`hold`](Self::hold) held it, each form's make waits
+/// at its start, up to [`Meeting::PATIENCE`], until both forms' makes have been in flight at once,
+/// and counts a meeting where they have: two for a make whose forms ran at once, none for one
+/// whose forms ran one after the other, each giving up its wait.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+#[derive(Default)]
+pub(crate) struct Meeting {
+    held: std::sync::atomic::AtomicBool,
+    /// The forms' makes in flight, the most in flight at once, and the meetings counted.
+    forms: Mutex<(u32, u32, u32)>,
+    arrived: Condvar,
+}
+
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+impl Meeting {
+    /// How long a form's make waits for the other's: a make whose forms run one after the other
+    /// never meets, so each gives up and the test fails rather than hangs.
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// Holds each form's make of the content's next makes at its start until it meets the other's.
+    pub(crate) fn hold(&self) {
+        self.held.store(true, Relaxed);
+    }
+
+    /// The meetings counted: one for each form's make that met the other's.
+    pub(crate) fn met(&self) -> u32 {
+        lock(&self.forms).2
+    }
+
+    /// A form's make begins: where held, it waits until both forms' makes have been in flight at
+    /// once, or for [`PATIENCE`](Self::PATIENCE), and counts a meeting where they have.
+    fn arrive(&self) {
+        if !self.held.load(Relaxed) {
+            return;
+        }
+        let mut forms = lock(&self.forms);
+        forms.0 += 1;
+        forms.1 = forms.1.max(forms.0);
+        self.arrived.notify_all();
+        let waited = self
+            .arrived
+            .wait_timeout_while(forms, Self::PATIENCE, |forms| forms.1 < 2);
+        let (mut forms, _) = waited.unwrap_or_else(PoisonError::into_inner);
+        if forms.1 >= 2 {
+            forms.2 += 1;
+        }
+    }
+
+    /// A form's make ends.
+    fn leave(&self) {
+        if self.held.load(Relaxed) {
+            lock(&self.forms).0 -= 1;
+        }
+    }
 }
 
 /// A make of a [`Main`] in flight: when it ends, made or not, panicking included, the cell is no
@@ -2419,6 +2480,8 @@ impl RenderCompiled {
             id: CONTENT_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             content: content.made_for,
             twin: OnceLock::new(),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            meeting: Meeting::default(),
         })
     }
 
@@ -2716,12 +2779,12 @@ impl RenderCompiled {
         raster: Raster,
         inputs: bool,
     ) -> Result<vk::Pipeline, Error> {
-        let made = self.make_twinned(class, raster, inputs)?;
         if self.bare.is_none() {
-            return Ok(made);
+            return self.make_twinned(class, raster, inputs);
         }
+        let made = self.formed(|| self.make_twinned(class, raster, inputs))?;
         let (cells, _) = self.cells_of(!inputs);
-        let other = || self.make_twinned(class, raster, !inputs);
+        let other = || self.formed(|| self.make_twinned(class, raster, !inputs));
         match self.ahead(cells, (class, raster), other) {
             Ok(()) => Ok(made),
             Err(error) => {
@@ -2729,6 +2792,17 @@ impl RenderCompiled {
                 Err(error)
             }
         }
+    }
+
+    /// `make`, one form's make of a make of both ([`make_formed`](Self::make_formed)), for the
+    /// device tests met by the other form's where the content's `Meeting` is held.
+    fn formed<T>(&self, make: impl FnOnce() -> T) -> T {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.meeting.arrive();
+        let made = make();
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.meeting.leave();
+        made
     }
 
     /// Makes the `VkPipeline` of `cells` for `class` under `raster` with `make` where it is
