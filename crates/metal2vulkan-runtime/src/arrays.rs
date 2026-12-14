@@ -407,11 +407,16 @@ pub(crate) struct Arrays {
     /// integer texture, as last written: a default, or a sampler the index's owner holds, so a
     /// handle here is never one destroyed. Written under the grants' lock.
     samplers: Mutex<Box<[[vk::Sampler; SAMPLER_ARRAYS as usize]]>>,
-    /// For the device tests: each call [`Arrays::write`] made, as the set, binding and element of
-    /// each of its writes, in the call's order ([`Arrays::updates`], [`Arrays::calls`]).
+    /// For the device tests: each call [`Arrays::write`] made, each of its writes in the call's
+    /// order ([`Arrays::updates`], [`Arrays::calls`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    calls: Mutex<Vec<Vec<(vk::DescriptorSet, u32, u32)>>>,
+    calls: Mutex<Vec<Vec<Written>>>,
 }
+
+/// For the device tests: one write of a call [`Arrays::write`] made, its set, binding and element,
+/// and whether it writes a null descriptor.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) type Written = (vk::DescriptorSet, u32, u32, bool);
 
 impl Arrays {
     /// Makes set 1 and writes every element its default. Set 0's layout holds `buffers` bindings
@@ -769,7 +774,18 @@ impl Arrays {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         lock(&self.calls).push(
             (writes[..count].iter())
-                .map(|write| (write.dst_set, write.dst_binding, write.dst_array_element))
+                .map(|write| {
+                    // SAFETY: each write names one element, whose image info or texel-buffer view
+                    // is a local of this call, alive through it.
+                    let null = unsafe {
+                        match write.p_image_info.is_null() {
+                            false => (*write.p_image_info).image_view == vk::ImageView::null(),
+                            true => *write.p_texel_buffer_view == vk::BufferView::null(),
+                        }
+                    };
+                    let at = (write.dst_set, write.dst_binding, write.dst_array_element);
+                    (at.0, at.1, at.2, null)
+                })
                 .collect(),
         );
         // SAFETY: the caller's contract; the bindings are update-after-bind and
@@ -786,10 +802,10 @@ impl Arrays {
         lock(&self.calls).len() as u64
     }
 
-    /// For the device tests: each call [`Arrays::write`] made, as the set, binding and element of
-    /// each of its writes, in the call's order.
+    /// For the device tests: each call [`Arrays::write`] made, each of its writes in the call's
+    /// order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn calls(&self) -> Vec<Vec<(vk::DescriptorSet, u32, u32)>> {
+    pub(crate) fn calls(&self) -> Vec<Vec<Written>> {
         lock(&self.calls).clone()
     }
 

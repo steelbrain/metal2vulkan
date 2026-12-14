@@ -281,22 +281,23 @@ mod on_device {
         }
     }
 
-    /// Each call that writes an index's second element writes it first, before the index's
-    /// sampled, storage, set 2 and texel-buffer elements (`Arrays::calls`, each call's writes in
-    /// its order): a colour render target's placement, whose sampled element is null and whose
-    /// second element is its view; a render target's vacating; and a texture's placement that
-    /// displaces a render target, which writes the second element null. On a device without the
-    /// attachment feedback loop no placement or vacating writes a second element, and the test
-    /// says so.
+    /// No call writes a null element before an element that names a view, and a colour render
+    /// target's placement writes its second element, its view, first (`Arrays::calls`: each
+    /// call's writes in its order, each null or not): a render target's placement, whose sampled
+    /// element is null; another's placement and its vacating; a texture's placement that
+    /// displaces the first, which writes the second element null beside its own views; and a
+    /// texture shaders only write, whose sampled element is null beside its storage view. On a
+    /// device without the attachment feedback loop no placement writes a second element; the
+    /// order of the rest still holds, and the test says so.
     #[test]
-    fn every_device_writes_an_index_s_second_element_first_in_its_call() {
+    fn every_device_writes_an_index_s_views_before_its_nulls_in_its_call() {
         let instance = crate::tests::validation::instance(&[]);
         for (name, physical) in devices_of_the_cfgs_kind(&instance) {
             let device = Device::new(&physical, DeviceOptions::default())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let core = device.core();
             let counters = device.counters();
-            let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let slots = || counters.gauges().descriptor_slots;
             let fell_to = |slots_then: u64| {
@@ -322,29 +323,35 @@ mod on_device {
             fell_to(held - 1);
             let read_write = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
             let displacing = texture(read_write, 1);
+            let written = texture(TextureUsage::SHADER_WRITE, 3);
             let calls = core.arrays.calls().split_off(from);
-            let set = core.arrays.set();
-            let with_second: Vec<usize> = (calls.iter())
-                .filter_map(|call| {
-                    (call.iter()).position(|&(written, binding, element)| {
-                        written == set && binding == SAMPLED_BINDING && element >= TEXTURES
-                    })
+            let null_first: Vec<_> = (calls.iter())
+                .filter(|call| {
+                    !(call.iter())
+                        .skip_while(|write| !write.3)
+                        .all(|write| write.3)
                 })
                 .collect();
-            if !core.feedback_loop {
-                println!("{name}: no feedback loop, so no call writes a second element: {calls:?}");
-                assert!(with_second.is_empty(), "{name}: {calls:?}");
-                continue;
-            }
-            assert_eq!(
-                with_second,
-                [0, 0, 0, 0],
-                "{name}: the place of the second element's write in each call that writes it \
-                 (the target's placement, the vacated target's placement and vacating, the \
-                 displacing texture's placement); calls: {calls:?}"
+            assert!(
+                null_first.is_empty(),
+                "{name}: calls that write a null element before a view: {null_first:?}; \
+                 every call: {calls:?}"
             );
-            println!("{name}: the second element first in each of 4 calls: {calls:?}");
-            drop((target, displacing, device));
+            let set = core.arrays.set();
+            let first = (calls.first()).and_then(|call| call.first()).copied();
+            match core.feedback_loop {
+                true => assert_eq!(
+                    first,
+                    Some((set, SAMPLED_BINDING, 1 + TEXTURES, false)),
+                    "{name}: the render target's placement's first write; every call: {calls:?}"
+                ),
+                false => println!("{name}: no feedback loop, so no second element is written"),
+            }
+            println!(
+                "{name}: views before nulls in each of {} calls: {calls:?}",
+                calls.len()
+            );
+            drop((target, displacing, written, device));
         }
     }
 
