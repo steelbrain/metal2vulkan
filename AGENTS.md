@@ -297,8 +297,7 @@ the slowest GPU and record the loss on the others as a known gap.
 - a check that runs beside the program's work, device-start self-checks included;
 - a second permanent form behind a switch.
 
-**Thresholds.** No performance lane below 5% on a guest-visible workload. A single-vendor
-investigation gets a time box, then rung 4.
+**Time box.** A single-vendor investigation gets a time box, then rung 4.
 
 **Copies.** Nothing is copied that Metal would not copy. A copy is never the answer to a design
 question: it is allowed only as the last form on a device that has no other, and it is reported
