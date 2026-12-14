@@ -9096,7 +9096,7 @@ impl Buffer {
     /// import of its own of the dma-buf, dedicated to it, where the device lists that modifier
     /// with one memory plane and the features for the texture's formats, its external image query
     /// takes that modifier's image for the dma-buf, and the block holds a duplicate of the
-    /// dma-buf's fd ([`Device::import_dma_buf`]); it is made undefined and moved home as the
+    /// dma-buf's fd (`Device::import_dma_buf`, on Unix); it is made undefined and moved home as the
     /// linear one is. That import is one more of the device's allocations while the texture lives,
     /// counted in [`Gauges::blocks`](crate::Gauges::blocks) and
     /// [`Gauges::over_imports`](crate::Gauges::over_imports); Metal makes none.
