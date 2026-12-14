@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1537 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9447 |
+| ledger rows (a case whose gap is recorded) | 9443 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -516,11 +516,11 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `metal_run` | 1445 |
 | cases whose Metal answer is `carried` | 88 |
 | cases whose Metal answer is `never_returned` | 4 |
-| modules that loosen a measured value | 24 |
-| tolerances in all | 29 |
+| modules that loosen a measured value | 25 |
+| tolerances in all | 30 |
 | modules declaring a notice (loosening no value) | 60 |
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
-| justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression`, `metal_validation` |
+| justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression`, `metal_validation` |
 | modules forbidding a re-record | 9 |
 | `Side` methods (the suite's whole device vocabulary) | 139 |
 | `Side` methods the Metal leg reaches an SDK item through | 131 |
@@ -746,7 +746,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `wide_int_attributes` | 2 | 2 | every field | 106 |
 | `wide_points` | 1 | 1 | every field | 120 |
 | `xr10_surface_planes` | 2 | 2 | every field | 50 |
-| `ycbcr_converted_targets` | 33 | 33 | every field | 126 |
+| `ycbcr_converted_targets` | 33 | 33 | 1 tolerance(s): `AcceptedDifference` | 126 |
 | `ycbcr_gathers` | 4 | 4 | every field | 50 |
 | `ycbcr_minify` | 2 | 2 | every field | 50 |
 | `ycbcr_plane_samples` | 68 | 68 | every field | 56 |
@@ -11575,11 +11575,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `two-plane-usage-rgb8-420-read-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
 | `two-plane-usage-rgb8-420-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
 | `two-plane-usage-rgb8-420-write` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
-| `two-plane-usage-ycbcr8-420-read-write-target` | A known gap of the runtime (its README, Known gaps of textures): a render pass into a `YCBCR8_420_2P` texture held as its planes is `Gap::YCbCrPlanes` of `Rende… |
 | `two-plane-usage-ycbcr8-420-read-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
-| `two-plane-usage-ycbcr8-420-read-write-target` | Follows the refused pass at case/program/renderCommandEncoder (the runtime README's known gap of a pass into a converted format): the read after it answers the … |
-| `two-plane-usage-ycbcr8-420-write-target` | A known gap of the runtime (its README, Known gaps of textures): a render pass into a `YCBCR8_420_2P` texture held as its planes is `Gap::YCbCrPlanes` of `Rende… |
 | `two-plane-usage-ycbcr8-420-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
-| `two-plane-usage-ycbcr8-420-target` | A known gap of the runtime (its README, Known gaps of textures): a render pass into a `YCBCR8_420_2P` texture held as its planes is `Gap::YCbCrPlanes` of `Rende… |
 | `two-plane-usage-ycbcr8-420-write` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
 
