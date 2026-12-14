@@ -354,11 +354,14 @@ in its memory.
   buffer), `export_handles` (the handle's export, `vkGetMemoryFdKHR` or
   `vkGetMemoryWin32HandleKHR`) and `export_claims` (the block's claim, which enters the device's
   map of claims); the rest of a make is the buffer's creation, the binding and the address. A
-  texture's make is timed by step: `image_creates` (`vkCreateImage`, a surface plane's too),
-  `image_binds` (`vkBindImageMemory`), `image_view_creates` (every `vkCreateImageView`),
-  `texture_place_lock_waits` (its placement's wait for the arrays' lock, at an index) and
-  `home_lock_waits` (its entry's wait for the work lock in the next commit's upload, which moves
-  it to its home layout). A texture block it takes is among the `takes`; its place in a block,
+  texture's make is timed by step: `texture_plans` (its plan: its formats and usage from the
+  device's profile and its `vkGetPhysicalDeviceImageFormatProperties2` queries, up to seven, twice
+  that for a texture extended for its views' storage; a heap's size and alignment answer plans
+  too), `image_creates` (`vkCreateImage`, a surface plane's too), `image_binds`
+  (`vkBindImageMemory`), `image_view_creates` (every `vkCreateImageView`), `texture_elements`
+  (its placement at an index: the wait for the arrays' lock and its elements' writes),
+  `texture_place_lock_waits` (that wait alone) and `home_lock_waits` (its entry's wait for the
+  work lock in the next commit's upload, which moves it to its home layout). A texture block it takes is among the `takes`; its place in a block,
   found under the texture blocks' lock, is not timed. An exported surface's in-place make adds
   `surface_allocations` (its exportable `vkAllocateMemory`) and `surface_handles` (each export of
   its handle).

@@ -114,10 +114,14 @@ pub(crate) enum Part {
     SurfaceAllocation,
     /// [`Metrics::surface_handles`].
     SurfaceHandle,
+    /// [`Metrics::texture_plans`].
+    TexturePlan,
+    /// [`Metrics::texture_elements`].
+    TextureElements,
 }
 
 /// The number of [`Part`]s.
-const PARTS: usize = Part::SurfaceHandle as usize + 1;
+const PARTS: usize = Part::TextureElements as usize + 1;
 
 /// Where a first-use wait made the `VkPipeline` it waited for ([`Metrics::first_use_waits`]).
 #[derive(Clone, Copy)]
@@ -2797,6 +2801,8 @@ impl Counters {
             image_view_creates: part(Part::ImageViewCreate),
             surface_allocations: part(Part::SurfaceAllocation),
             surface_handles: part(Part::SurfaceHandle),
+            texture_plans: part(Part::TexturePlan),
+            texture_elements: part(Part::TextureElements),
         }
     }
 
@@ -4536,6 +4542,19 @@ pub struct Metrics {
     /// `vkGetMemoryWin32HandleKHR`): one for an opaque handle, and for a dma-buf one for each
     /// plane's import and two more; their bytes the allocation's.
     pub surface_handles: Timed,
+    /// Each plan of a texture's make (a plane's stand-in's included), and of the heap's size and
+    /// alignment answer
+    /// ([`Device::heap_texture_size_and_align`](crate::Device::heap_texture_size_and_align)), so a
+    /// heap's texture counts two: its format, usage and view formats as the device's profile
+    /// answers them, and the device's image format queries
+    /// (`vkGetPhysicalDeviceImageFormatProperties2`, up to seven a plan, and up to seven more
+    /// where the texture is extended for its views' storage); no bytes.
+    pub texture_plans: Timed,
+    /// Each placement of a texture's elements at its index in set 1: its wait for the arrays' lock
+    /// ([`texture_place_lock_waits`](Self::texture_place_lock_waits)) and its sampled, storage,
+    /// feedback and second-plane elements' writes (`vkUpdateDescriptorSets`), with set 2's make
+    /// where its first second plane makes it; no bytes.
+    pub texture_elements: Timed,
 }
 
 /// No Metal counterpart: the calls of one part of the consumer's takes, buffer makes, exported

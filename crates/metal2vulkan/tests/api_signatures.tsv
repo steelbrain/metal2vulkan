@@ -1843,7 +1843,9 @@ field	metal2vulkan-runtime::Metrics.texture_block_allocations	pub texture_block_
 field	metal2vulkan-runtime::Metrics.texture_clear_barriers	pub texture_clear_barriers: u64
 field	metal2vulkan-runtime::Metrics.texture_clear_bytes	pub texture_clear_bytes: u64
 field	metal2vulkan-runtime::Metrics.texture_clears	pub texture_clears: u64
+field	metal2vulkan-runtime::Metrics.texture_elements	pub texture_elements: Timed
 field	metal2vulkan-runtime::Metrics.texture_place_lock_waits	pub texture_place_lock_waits: Timed
+field	metal2vulkan-runtime::Metrics.texture_plans	pub texture_plans: Timed
 field	metal2vulkan-runtime::Metrics.textures_in_place_over_imports	pub textures_in_place_over_imports: u64
 field	metal2vulkan-runtime::Metrics.translation_at_encode_max_nanos	pub translation_at_encode_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.translation_at_encode_nanos	pub translation_at_encode_nanos: u64

@@ -3685,23 +3685,26 @@ pub(crate) fn shape(d: &TextureDescriptor) -> Result<Shape, Error> {
 /// format it lists for its views does, is extended for those views' storage (`Plan::extended`)
 /// where the device's image format query makes the extended image with every usage, flag and
 /// sample count it makes the plain one with; else it is made plain, and its views of another
-/// format have no storage element (`Gap::StorageElement`).
+/// format have no storage element (`Gap::StorageElement`). Timed as one
+/// [`Metrics::texture_plans`](crate::Metrics::texture_plans).
 fn plan(
     core: &Core,
     d: &TextureDescriptor,
     usage: TextureUsage,
     shape: &Shape,
 ) -> Result<Plan, Error> {
-    match planned(core, d, usage, shape, true) {
-        Ok(plan) if !plan.extended => Ok(plan),
-        extended => {
-            let plain = planned(core, d, usage, shape, false)?;
-            Ok(match extended {
-                Ok(extended) if extended.keeps(&plain) => extended,
-                _ => plain,
-            })
+    (core.counters).time(Part::TexturePlan, 0, || {
+        match planned(core, d, usage, shape, true) {
+            Ok(plan) if !plan.extended => Ok(plan),
+            extended => {
+                let plain = planned(core, d, usage, shape, false)?;
+                Ok(match extended {
+                    Ok(extended) if extended.keeps(&plain) => extended,
+                    _ => plain,
+                })
+            }
         }
-    }
+    })
 }
 
 /// [`plan`]'s plan, extended where `extend` and the texture takes it.

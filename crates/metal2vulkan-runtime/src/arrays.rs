@@ -482,7 +482,8 @@ impl Arrays {
     /// first where it is not yet ([`Arrays::plane_set_made`]); without, where it displaced and set
     /// 2 is made, it writes that element null. The
     /// descriptor-slot gauge rises where no object held the index. Its owner word, which
-    /// [`Arrays::vacate_texture`] and [`Arrays::place_shadow`] take.
+    /// [`Arrays::vacate_texture`] and [`Arrays::place_shadow`] take. Timed as one
+    /// [`Metrics::texture_elements`](crate::Metrics::texture_elements).
     ///
     /// Err: [`Refusal::IndicesNotGranted`]; [`Error::Vulkan`] where set 2 cannot be made.
     ///
@@ -501,40 +502,42 @@ impl Arrays {
         (sampled, storage, plane): (Option<Sampled>, Option<vk::ImageView>, Option<Sampled>),
         looped: Option<vk::ImageView>,
     ) -> Result<Owner, Error> {
-        // Set 2 before the index, so that a failure to make it places nothing.
-        let planes = match plane {
-            // SAFETY: the caller's contract.
-            Some(_) => unsafe { self.plane_set_made(device, counters) }?,
-            None => None,
-        };
-        let mut grants = counters.time(Part::TexturePlaceLock, 0, || lock(&self.grants));
-        let Placed { owner, displaced } = grants.place(IndexClass::Texture, index)?;
-        if !displaced {
-            counters.rise(Gauge::DescriptorSlots);
-        }
-        let storage = storage.or(displaced.then(vk::ImageView::null));
-        let second = match looped {
-            Some(view) => Some((view, vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT)),
-            None => displaced.then(|| {
-                (
-                    vk::ImageView::null(),
-                    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                )
-            }),
-        };
-        // SAFETY: the caller's contract; the texture owns the index, and the lock is held.
-        unsafe {
-            self.write_texture(device, index, sampled, storage, second);
-            match (plane, planes) {
-                (Some(plane), Some(set)) => write_plane(device, set, index, plane),
-                (None, _) if displaced => self.null_plane(device, index),
-                _ => {}
+        counters.time(Part::TextureElements, 0, || {
+            // Set 2 before the index, so that a failure to make it places nothing.
+            let planes = match plane {
+                // SAFETY: the caller's contract.
+                Some(_) => unsafe { self.plane_set_made(device, counters) }?,
+                None => None,
+            };
+            let mut grants = counters.time(Part::TexturePlaceLock, 0, || lock(&self.grants));
+            let Placed { owner, displaced } = grants.place(IndexClass::Texture, index)?;
+            if !displaced {
+                counters.rise(Gauge::DescriptorSlots);
             }
-            if displaced {
-                self.write_texels(device, index, [vk::BufferView::null(); 2]);
+            let storage = storage.or(displaced.then(vk::ImageView::null));
+            let second = match looped {
+                Some(view) => Some((view, vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT)),
+                None => displaced.then(|| {
+                    (
+                        vk::ImageView::null(),
+                        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                    )
+                }),
+            };
+            // SAFETY: the caller's contract; the texture owns the index, and the lock is held.
+            unsafe {
+                self.write_texture(device, index, sampled, storage, second);
+                match (plane, planes) {
+                    (Some(plane), Some(set)) => write_plane(device, set, index, plane),
+                    (None, _) if displaced => self.null_plane(device, index),
+                    _ => {}
+                }
+                if displaced {
+                    self.write_texels(device, index, [vk::BufferView::null(); 2]);
+                }
             }
-        }
-        Ok(owner)
+            Ok(owner)
+        })
     }
 
     /// Places a texture buffer at `index` ([`Grants::place`]) and writes its elements before
