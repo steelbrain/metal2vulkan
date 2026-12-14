@@ -78,9 +78,7 @@ fn chroma_weights(range: YCbCrRange, matrix: YCbCrMatrix) -> [[i64; 3]; 2] {
         (YCbCrRange::Full, YCbCrMatrix::Bt601) => {
             [[-22148, -43384, 65532], [65536, -54920, -10616]]
         }
-        (YCbCrRange::Full, YCbCrMatrix::Bt709) => {
-            [[-15024, -50516, 65536], [65536, -59536, -6004]]
-        }
+        (YCbCrRange::Full, YCbCrMatrix::Bt709) => [[-15024, -50516, 65536], [65536, -59536, -6004]],
         (YCbCrRange::Full, YCbCrMatrix::Bt2020) => {
             [[-18296, -47240, 65536], [65536, -60268, -5272]]
         }

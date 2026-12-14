@@ -1291,7 +1291,7 @@ pub(crate) mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {usage:?}: {error}"));
                 assert_eq!(texture.descriptor().usage, usage);
                 let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.render_command_encoder(&cleared(&texture)))
+                let encoder = (command_buffer.render_command_encoder(&cleared(&texture)))
                     .unwrap_or_else(|error| panic!("{name}: a pass of {usage:?}: {error}"));
                 encoder.end_encoding();
                 command_buffer.commit().expect("a commit");

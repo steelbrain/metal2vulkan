@@ -448,9 +448,24 @@ mod tests {
     #[test]
     fn the_converted_layouts_are_the_three_formats() {
         let layouts = [
-            (PixelFormat::YCBCR84202P, ConvertedLayout::Ycbcr8420, 8, true),
-            (PixelFormat::YCBCR84442P, ConvertedLayout::Ycbcr8444, 8, false),
-            (PixelFormat::YCBCR104202P, ConvertedLayout::Ycbcr10420, 10, true),
+            (
+                PixelFormat::YCBCR84202P,
+                ConvertedLayout::Ycbcr8420,
+                8,
+                true,
+            ),
+            (
+                PixelFormat::YCBCR84442P,
+                ConvertedLayout::Ycbcr8444,
+                8,
+                false,
+            ),
+            (
+                PixelFormat::YCBCR104202P,
+                ConvertedLayout::Ycbcr10420,
+                10,
+                true,
+            ),
         ];
         for (pf, layout, bits, halved) in layouts {
             assert_eq!(ConvertedLayout::of(pf), Some(layout), "{pf:?}");

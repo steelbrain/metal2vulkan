@@ -212,7 +212,11 @@ fn the_rows_keep_black_white_and_gray() {
                     YCbCrRange::Full => (0, (1 << bits) - 1),
                 };
                 assert_eq!(code(&rows[0], bits, [0; 3]), black, "{range:?} {matrix:?}");
-                assert_eq!(code(&rows[0], bits, [2048; 3]), white, "{range:?} {matrix:?}");
+                assert_eq!(
+                    code(&rows[0], bits, [2048; 3]),
+                    white,
+                    "{range:?} {matrix:?}"
+                );
                 for row in &rows[1..] {
                     let sum = row.weights.iter().sum::<i64>();
                     assert!(sum == 0 || sum == -4 * up, "{range:?} {matrix:?}: {sum}");

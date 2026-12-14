@@ -247,11 +247,11 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
     let planes_heap = match draw {
         YCbCrDraw::LoadRgb84442p | YCbCrDraw::LoadRgb84202p | YCbCrDraw::LoadConverted(_) => {
             Some(mb.resource(
-            ResourceSlot {
-                stage: Stage::Fragment,
-                kind: ResourceKind::Heap(HandleClass::SecondPlane(img_class)),
-                index: 0,
-            },
+                ResourceSlot {
+                    stage: Stage::Fragment,
+                    kind: ResourceKind::Heap(HandleClass::SecondPlane(img_class)),
+                    index: 0,
+                },
                 StorageClass::UniformConstant,
                 images,
             )?)
@@ -673,7 +673,12 @@ pub(super) fn types(mb: &mut ModuleBuilder) -> BResult<Types> {
 }
 
 /// The block's `u32` at `offset`.
-pub(super) fn word(fb: &mut FunctionBuilder<'_>, t: &Types, block: Value, offset: u32) -> BResult<Value> {
+pub(super) fn word(
+    fb: &mut FunctionBuilder<'_>,
+    t: &Types,
+    block: Value,
+    offset: u32,
+) -> BResult<Value> {
     let at = match offset {
         0 => block,
         offset => {
@@ -693,7 +698,11 @@ fn aligned(bytes: u32) -> MemAccess {
 }
 
 /// The block's address, from the push range.
-pub(super) fn block_address(fb: &mut FunctionBuilder<'_>, push: Value, member: u32) -> BResult<Value> {
+pub(super) fn block_address(
+    fb: &mut FunctionBuilder<'_>,
+    push: Value,
+    member: u32,
+) -> BResult<Value> {
     let member = k32(fb, member)?;
     let at = fb.access_chain(push, &[member])?;
     fb.load(at, MemAccess::default())

@@ -1304,7 +1304,10 @@ impl Pass {
                             // The luma plane's view again, until the pass's begin puts its image
                             // of floats' in its place ([`Pass::floats`]): the two share their
                             // extent and samples, which the checks below read.
-                            (planes, texture.attachment(place.0, place.1, place.2, place.3)?)
+                            (
+                                planes,
+                                texture.attachment(place.0, place.1, place.2, place.3)?,
+                            )
                         }
                     };
                     let target = YCbCrTarget {
