@@ -709,6 +709,10 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
         if unified {
             expected.extend(floor::UNIFIED_LAYOUT_EXTENSIONS);
         }
+        // The pipeline libraries' pair, where device creation took it.
+        if device.core().pipeline_libraries {
+            expected.extend(floor::PIPELINE_LIBRARY_EXTENSIONS);
+        }
         // The clock calibration's: the first of the floor's calibration extensions the device
         // lists whose time domains, by that extension's own query, hold both of the floor's.
         let calibrates = |extension: &CStr| {
@@ -729,10 +733,6 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
             (floor::CALIBRATED_TIMESTAMP_EXTENSIONS.into_iter())
                 .find(|&extension| lists(extension) && calibrates(extension)),
         );
-        // The pipeline libraries' pair, where device creation took it.
-        if device.core().pipeline_libraries {
-            expected.extend(floor::PIPELINE_LIBRARY_EXTENSIONS);
-        }
         if maintenance && offered {
             expected.push(swapchain);
         }

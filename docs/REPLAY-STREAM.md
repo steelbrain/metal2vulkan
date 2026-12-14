@@ -1261,7 +1261,8 @@ intervals, one command buffer's, and that command buffer's stream id (the first 
 and 0 where the runtime gives none); and the backend's gauges then, as they stand, never as growth:
 the runtime's live blocks, imports, exports, surface imports, surface buffers, buffers, textures and
 those copied over, samplers, LOD clamp variants, level elements, pipelines, kernels, kernel
-variants and entries, render contents, attachment views, command buffers, descriptor slots,
+variants and entries, render contents and their pipeline libraries, attachment views, command
+buffers, descriptor slots,
 events, device samplers, shadows, resolve images, plane stand-ins, timestamp, occlusion and buffer
 set pools, indirect command buffers, releases waiting, handles out, the pipeline cache's bytes,
 spilled bytes, Managed buffers'
