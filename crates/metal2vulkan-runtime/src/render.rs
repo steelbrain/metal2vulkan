@@ -52,6 +52,18 @@
 //! [`RenderPipelineState::finish_pipeline`] call makes them after, on a thread of its own, or else
 //! the first draw that needs each, which waits for it ([`Main`]).
 //!
+//! How a `VkPipeline` is made is one Vulkan query's choice (`floor::Capabilities::pipeline_libraries`:
+//! `VK_EXT_graphics_pipeline_library` with `graphicsPipelineLibrary`, fast linking and
+//! independent interpolation decorations). With it, each of a content's `VkPipeline`s, the
+//! triangle class's included, is a link of two graphics pipeline libraries, never a link-time
+//! optimized one: a front, the vertex input interface with the pre-rasterization shaders, for its
+//! class and raster state, and a back, the fragment shader with the fragment output interface
+//! ([`Part`]), each made by the first make that takes it and kept with the content ([`Parts`]). So
+//! a first draw of another class compiles the vertex stage alone, and the fragment stage once a
+//! content. Without it, each `VkPipeline` is made whole, and that draw compiles the content again
+//! wherever the driver keeps the class in a pipeline (`dynamicPrimitiveTopologyUnrestricted`
+//! false).
+//!
 //! A point's size is the `PointSize` the vertex module writes: the function's `[[point_size]]`,
 //! at most Metal's 511 pixels, or 1.0 for a function without one, which the device draws with
 //! `largePoints` (Floor), clamped to its `pointSizeRange` (`PrecisionNote::DevicePointSize` where

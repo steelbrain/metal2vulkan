@@ -59,7 +59,7 @@ order, and a lower one never overrides a higher one.
    its identity, environment and policy-switch items for `metal2vulkan-runtime`, where the
    driver-bug table is `src/driver_bugs.rs`, made with its first row. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for the twenty below only. A second form chosen by anything else is not allowed.
+   second form, for the twenty-one below only. A second form chosen by anything else is not allowed.
    Each form's mechanics, its figures and the known gaps it records are in the runtime README's
    sections its row links; its row carries its ruling date.
 
@@ -84,6 +84,7 @@ order, and a lower one never overrides a higher one.
    | Clock calibration (ruled 12-10) | `VK_KHR_calibrated_timestamps` or `VK_EXT_calibrated_timestamps`, the KHR first, whose time domains hold both the device's domain and the host clock's (`floor::TIME_DOMAINS`) | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query), [Queues, command buffers and events](crates/metal2vulkan-runtime/README.md#queues-command-buffers-and-events) |
    | Coherent colour reads (ruled 12-11) | with the attachment feedback loop, `VK_EXT_shader_tile_image` with `shaderTileImageColorReadAccess` and `shaderTileImageCoherentReadAccelerated` | [Attachment reads](crates/metal2vulkan-runtime/README.md#attachment-reads), [Render encoders](crates/metal2vulkan-runtime/README.md#render-encoders) |
    | Home layouts (ruled 12-14) | `VK_KHR_unified_image_layouts` with `unifiedImageLayouts` | [Image layouts](crates/metal2vulkan-runtime/README.md#image-layouts) |
+   | Render pipelines as a front and a back library, each `VkPipeline` a fast link of the two (ruled 12-14) | `VK_KHR_pipeline_library` and `VK_EXT_graphics_pipeline_library` with `graphicsPipelineLibrary`, `graphicsPipelineLibraryFastLinking` and `graphicsPipelineLibraryIndependentInterpolationDecoration` | [Pipeline libraries](crates/metal2vulkan-runtime/README.md#pipeline-libraries), [Render pipeline states](crates/metal2vulkan-runtime/README.md#render-pipeline-states) |
    | Shared memory's host coherence | the host-coherent flag of the memory type Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one first | [Shared memory's coherence](crates/metal2vulkan-runtime/README.md#shared-memorys-coherence) |
 
 3. **Native-like speed.** Structure decides speed: driver-owned memory, optimal images in real

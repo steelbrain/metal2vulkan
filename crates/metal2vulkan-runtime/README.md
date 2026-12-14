@@ -267,7 +267,9 @@ for the bound ones and those that kept the set written last (`buffer_sets_writte
 multisample texture's samples, each the runtime's own draw or dispatch (`sample_copies`, Blit
 encoders below); the render pipeline states made whose fragment module interpolates an input at
 a sample (`sample_interpolating_states`), counted where a state's compiled content is made, once
-a content, from the translator's pipeline; the executions of indirect command buffers' commands,
+a content, from the translator's pipeline; the render contents' `VkPipeline`s linked from graphics
+pipeline libraries and the libraries made (`pipelines_linked`, `libraries_made`, with the live
+libraries in `gauges().libraries`, Render pipeline states below); the executions of indirect command buffers' commands,
 each `execute_commands_in_buffer` or `execute_commands_in_buffer_with_range` call that answered
 `Ok` (`indirect_executions`), and the commands their ranges named, a range the CPU gives by its
 length and a range a buffer holds by the indirect command buffer's size, the most it runs
@@ -5870,7 +5872,8 @@ cache is answered compile-required on both.
   is made at the consumer's `prepare_dispatch` call or at the dispatch, a render content's line or point class, unless its
   descriptor names that class, at its first draw of it (one `VkPipeline` for every class needs
   `dynamicPrimitiveTopologyUnrestricted`, which the floor does not require, and no second form is
-  chosen by it), and its `VkPipeline` under the depth clip mode `Clamp` or the triangle fill mode
+  chosen by it; on a device with graphics pipeline libraries that make is the class's front
+  library, which compiles the vertex stage alone, and a link, Render pipeline states), and its `VkPipeline` under the depth clip mode `Clamp` or the triangle fill mode
   `Lines` at its first draw under it (Known gaps of
   render pipeline states). Each such make at a dispatch or a draw is a first-use wait, and on a
   cold cache it compiles in that call, where Metal changes these with no compile: on a cold play,
@@ -6268,6 +6271,27 @@ cache is answered compile-required on both.
   state, which the content's first such draw makes and waits for (`first_use_raster_waits`). The
   fill mode is a triangle's alone, in Metal and in Vulkan, so a draw of lines or points takes the
   clip mode alone, and a triangle's edges under `Lines` are drawn by Bresenham's rule as lines are.
+- How each `VkPipeline` is made is one query's choice (Floor, Pipeline libraries). On a device
+  with graphics pipeline libraries, each of a content's `VkPipeline`s, the triangle class's
+  included, is a link of two libraries with no link-time optimization
+  (`Metrics::pipelines_linked`): a front, the vertex input interface and the pre-rasterization
+  shaders, for each class, depth clip mode and fill mode; and a back, the fragment shader and the
+  fragment output interface, for each sample positions. A content without a fragment function
+  holds its fragment shader state in its front, as Vulkan makes no fragment shader library
+  without a stage, and its back holds the output alone. Each library is made by the first make
+  that takes it (`Metrics::libraries_made`), a make that meets another thread's make of it in
+  flight waits for that one, and each lives as long as its content (`Gauges::libraries`, at most
+  68 a content), freed after every `VkPipeline` linked from it. So a content's first draw of lines
+  or of points, or under `Clamp` or `Lines`, makes that front, which compiles the vertex stage
+  alone, and a link, and compiles the fragment stage no more. Each library holds a stage with the
+  state it meets, the vertex stage with its vertex input and the fragment stage with its
+  attachments, since a stage compiled without its neighbour state's runs extra code at each draw;
+  what the form gives up is what a whole compile learns across the vertex and fragment stages
+  (Known gaps of render pipeline states). A failed make of a library or a link answers the draw
+  or the `finish_pipeline` call as a failed whole make does, and keeps the libraries made before
+  it. Words twins (Textures) and the no inputs form (Render encoders) take the same form with
+  libraries of their own. Elsewhere each `VkPipeline` is made whole, with its own compile of every
+  stage.
 - A point is as wide as the `PointSize` the vertex module writes: the function's `[[point_size]]`,
   stored as Metal's largest point, 511 pixels, where it is past it, which the device draws through
   `largePoints` (Floor) and clamps to its `pointSizeRange` (`PrecisionNote::DevicePointSize` where
@@ -6455,8 +6479,8 @@ cache is answered compile-required on both.
   them, avoids it but costs GPU time: on that 780M (RADV, Mesa 26.2.6), the first 551 frames of a
   recorded guest graphics benchmark drawn so wait 86 ms in all at first uses instead of 389 ms,
   and take 4.25% more GPU time on that stream. Every device makes whole pipelines.
-- Each render content is one whole `VkPipeline`, compiled with no shared library parts, so a cold
-  make pays the content's whole compile. A recorded session's heaviest content, a fragment
+- A render content's first make, whole or as libraries, compiles every stage of the content, so a
+  cold make pays the content's whole compile. A recorded session's heaviest content, a fragment
   function of about 30,800 SPIR-V instructions, takes 1,408 ms of driver time cold on an RTX 3090
   (NVIDIA 620.70.06), and 1,335 ms on a second RTX 3090. Made without depth bias's enable and the
   feedback loop's enable as dynamic state, its time changes by under 1%. It is paid once per cold
@@ -8490,7 +8514,9 @@ has them, else in its use's layout, with the moves between; Image layouts, below
 device without the attachment feedback loop reads attachments through a copy, the one form left
 there, which is a known gap (Known gaps of render encoders), and a kernel reaches its buffers through storage
 buffers of set 0 where the device answers that form's query and at their addresses elsewhere
-(Bound kernel buffers below). `floor::Capabilities` holds each answer the floor
+(Bound kernel buffers below), and a render content's `VkPipeline`s are fast links of a front and
+a back library where the device answers that form's query and whole elsewhere (Pipeline
+libraries below). `floor::Capabilities` holds each answer the floor
 reads, and the features and extensions to enable: the floor's, and each optional one the device
 has.
 
