@@ -1674,6 +1674,123 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A copy-in goes just ahead of its taker, behind every command buffer committed before its
+    /// capture, wherever the upload of the capturing commit goes: in a submission of its own ahead
+    /// of them, or ahead of an earlier command buffer in the taker's (`crate::capture`). No command
+    /// buffer committed before the capture reads its bytes. A Managed buffer's 0x11s are taken at a
+    /// first commit; R, committed on the queue, reads the buffer; the consumer writes 0x22s and
+    /// names them; a second Managed buffer's device copy puts its zeroing in the upload of the next
+    /// commit; and C, committed after on the same queue, reads the buffer and takes the capture.
+    /// With `flushed`, R waits on an event, and every upload not yet submitted goes at once and
+    /// completes while R and C are held: the upload goes alone, and C's submission, once the event
+    /// is signalled, has none. Else R and C join one group behind the busy gate ([`behind_busy`]),
+    /// the upload ahead of R in its submission. With two copies R reads the 0x11s; in either form C
+    /// reads the 0x22s.
+    fn copy_in_after_earlier(test: Label, flushed: bool) {
+        each_device_in_both_forms(test, |name, _, device| {
+            let two = !device.has_unified_memory();
+            let mut arena = Arena::new(&device);
+            let (zero, r_out, c_out) = (arena.buffer(), arena.buffer(), arena.buffer());
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let managed = (new_managed(&device, cpu.id, 0, 256, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = add(&device);
+            let queue = device.new_command_queue(16).expect("a queue");
+            let event = device.new_shared_event().expect("an event");
+            let (old, new) = (vec![0x11; 256], vec![0x22; 256]);
+            write(&managed, 0, &old);
+            (managed.did_modify_range(0, 256)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let first = queue.command_buffer().expect("a command buffer");
+            kernel(&first, &state, [&managed, &zero, &r_out]);
+            first.commit().expect("a commit");
+            finished("the first", &first);
+            // The consumer's 0x22s named, and a second Managed buffer whose device copy's zeroing
+            // goes in the upload of the next commit.
+            let name_and_make = || {
+                write(&managed, 0, &new);
+                (managed.did_modify_range(0, 256))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (new_managed(&device, cpu.id, 4096, 256, 0))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let commit = |out: &Buffer, wait: bool| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                if wait {
+                    (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+                }
+                kernel(&command_buffer, &state, [&managed, &zero, out]);
+                command_buffer.commit().expect("a commit");
+                command_buffer
+            };
+            let (mut taken, mut grouped) = (None, false);
+            if flushed {
+                let reader = commit(&r_out, true);
+                let other = name_and_make();
+                let capturer = commit(&c_out, false);
+                let core = device.core();
+                let value = core.work.flush();
+                (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: {error}"));
+                assert_eq!(
+                    (reader.status(), capturer.status()),
+                    (
+                        CommandBufferStatus::Committed,
+                        CommandBufferStatus::Committed
+                    ),
+                    "{name}: R and C held as the upload completes"
+                );
+                event.set_signaled_value(1);
+                taken = Some((reader, capturer, other));
+            } else {
+                behind_busy(name, &device, &queue, |_, _, _| {
+                    let reader = commit(&r_out, false);
+                    within(name, || reader.status() == CommandBufferStatus::Scheduled);
+                    let other = name_and_make();
+                    let capturer = commit(&c_out, false);
+                    within(name, || capturer.status() == CommandBufferStatus::Scheduled);
+                    grouped = device.core().work.in_flight(capturer.queue()).1;
+                    taken = Some((reader, capturer, other));
+                });
+            }
+            let (reader, capturer, other) = taken.expect("R and C");
+            finished("R", &reader);
+            finished("C", &capturer);
+            assert_eq!((reader.error(), capturer.error()), (None, None), "{name}");
+            let (r_bytes, c_bytes) = (read(&r_out, 256), read(&c_out, 256));
+            println!(
+                "{test}: {name}: device copy {two}; flushed {flushed}; R and C in the group held \
+                 {grouped}; R read the bytes named before {} (its first bytes {:?}), C the new \
+                 bytes {}",
+                r_bytes == old,
+                &r_bytes[..4],
+                c_bytes == new
+            );
+            assert!(flushed || grouped, "{name}: R and C in the group held");
+            if two {
+                assert!(
+                    r_bytes == old,
+                    "{name}: R reads the bytes named before the capture"
+                );
+            }
+            assert!(c_bytes == new, "{name}: C reads the new bytes");
+            drop((reader, capturer, other, first, event, queue, state, managed));
+            drop((zero, r_out, c_out, arena));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// [`copy_in_after_earlier`] with the upload flushed alone while R and C are held.
+    #[test]
+    fn every_device_runs_a_copy_in_behind_an_earlier_reader_after_its_upload_went_ahead() {
+        copy_in_after_earlier(Label::ManagedCopyInFlushed, true);
+    }
+
+    /// [`copy_in_after_earlier`] with R ahead of C in C's submission, behind its upload.
+    #[test]
+    fn every_device_runs_a_copy_in_behind_an_earlier_reader_in_its_submission() {
+        copy_in_after_earlier(Label::ManagedCopyInBehindAReader, false);
+    }
+
     /// A commit with nothing for the GPU takes the ranges named of the buffers its encoders name,
     /// and nothing of any other (`crate::capture`): a Managed buffer written and named, then a
     /// command buffer that `encode` leaves with nothing for the GPU, naming the buffer where

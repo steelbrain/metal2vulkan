@@ -659,6 +659,8 @@ labels! {
     ManagedCaptureInstructions = "managed_capture_instructions",
     ManagedCaptureOrder = "managed_capture_order",
     ManagedCopyBackPastAFailedBegin = "managed_copy_back_past_a_failed_begin",
+    ManagedCopyInBehindAReader = "managed_copy_in_behind_a_reader",
+    ManagedCopyInFlushed = "managed_copy_in_flushed",
     ManagedCopyInPerRange = "managed_copy_in_per_range",
     ManagedDeclaredCommit = "managed_declared_commit",
     ManagedEmptyCommit = "managed_empty_commit",
