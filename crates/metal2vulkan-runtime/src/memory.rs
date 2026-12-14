@@ -3182,7 +3182,7 @@ fn idle_step<'a>(
         wake = wake.min(due);
     }
     let Some((allocation, cause)) = gone else {
-        // Without the pool's lock, which the work lock is never taken under. A further region's
+        // Without the pool's lock, which the staging lock is never taken under. A further region's
         // spans retire in a retirement round, which wakes the thread where `held` is set: stored
         // before the region's look at the completed work, as `ripe` stores it.
         drop(state);

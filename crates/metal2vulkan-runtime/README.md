@@ -2598,7 +2598,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   oldest span, submitting the uploads first where none is submitted (`Metrics::upload_waits`);
   where other calls still write the bytes of every region's oldest span, or hold them for a
   `get_bytes` to read, it sleeps until a call releases one (`Metrics::staging_sleeps`). A copy
-  longer than 4 MiB goes through the regions in bands of whole rows of at most 4 MiB, each a span
+  takes its span under the staging regions' own lock, and the work lock once a band, to record
+  the band's copy into the upload; a call that finds no room takes the work lock too, to submit
+  the uploads it waits for. A copy longer than 4 MiB goes through the regions in bands of whole rows of at most 4 MiB, each a span
   of its own and a copy command of its own between two layout moves of the subresource of its
   own, so no copy of any length allocates memory past the regions: a `replace_region`'s bands are
   recorded as they are written, the GPU copying earlier ones while the host writes later ones, and

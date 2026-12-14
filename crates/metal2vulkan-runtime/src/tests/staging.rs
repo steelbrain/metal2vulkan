@@ -753,4 +753,81 @@ mod on_device {
             }
         });
     }
+
+    /// A copy takes its spans under the staging lock alone and the work lock once a band, to
+    /// record the band's copy (`Work::staging`): a `replace_region` of the whole of a 4096 x 768
+    /// `RGBA8Unorm` texture already home, 12 MiB, three bands of 256 rows, with the first staging
+    /// region made and room in it, takes the work lock three times on the calling thread
+    /// (`waits::takes`).
+    #[test]
+    fn every_device_s_copy_takes_the_work_lock_once_a_band() {
+        each_device(Label::StagingBandTakes, |name, _, device| {
+            // Held, so the device does not go quiet and give the first region back meanwhile.
+            let clock = device.core().pool.hold_idle_clock();
+            // The staging region made, and the texture moved home, before the call counted.
+            replace(name, &texture(name, &device));
+            let size = [4096, 768, 1];
+            let large = shared(name, &device, PixelFormat::RGBA8Unorm, size);
+            settle_seen(name, &device);
+            let row: u64 = 4096 * 4;
+            let bytes = pattern(row * 768);
+            let bands = (bytes.len() as u64).div_ceil(BAND);
+            assert_eq!(bands, 3, "three bands");
+            let whole = Region {
+                origin: [0; 3],
+                size,
+            };
+            let before = crate::submit::waits::takes();
+            (large.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), row, 0))
+                .unwrap_or_else(|error| panic!("{name}: a replace: {error}"));
+            let takes = crate::submit::waits::takes() - before;
+            println!("staging band takes: {name}: {bands} bands, {takes} work-lock takes");
+            assert_eq!(
+                takes, bands,
+                "{name}: the work-lock takes of a copy of {bands} bands"
+            );
+            settle(name, &device);
+            drop(clock);
+        });
+    }
+
+    /// The staging lock and the work lock taken from two threads at once, each in the lock order
+    /// (`Work::staging`): one thread writes and reads back the whole of a 4096 x 768 `RGBA8Unorm`
+    /// texture, 12 MiB, three bands each way, sixteen times (the copy path: a span under the
+    /// staging lock, its copy recorded under the work lock, its read given back under the
+    /// staging lock), while the other takes each staging region with no span live out of the
+    /// work's hands, as a quiet pass does (`Work::idle_region`), and frees it, so the copies make
+    /// regions again. Both end, the bytes read are the bytes written, and the second thread took a
+    /// region at least once.
+    #[test]
+    fn every_device_takes_the_staging_lock_from_copies_and_idle_passes_at_once() {
+        use crate::memory::Pass;
+        each_device(Label::StagingLockOrder, |name, _, device| {
+            let core = device.core();
+            let size = [4096, 768, 1];
+            let row: u64 = 4096 * 4;
+            let large = shared(name, &device, PixelFormat::RGBA8Unorm, size);
+            let mut taken = 0_u32;
+            thread::scope(|scope| {
+                let copies = scope.spawn(|| {
+                    for _ in 0..16 {
+                        round_trip(name, &device, &large, size, 4, [row, 0]);
+                    }
+                });
+                let mut held = false;
+                while !copies.is_finished() {
+                    if let Some(Ok(region)) = core.work.idle_region(core, Pass::Quiet, &mut held) {
+                        // SAFETY: no span of it is live, so no copy uses it, and none can reach
+                        // it: it is out of the work's hands.
+                        unsafe { region.free(core) };
+                        taken += 1;
+                    }
+                    thread::yield_now();
+                }
+                copies.join().expect("the copies");
+            });
+            println!("staging lock order: {name}: {taken} region(s) taken by the idle passes");
+            assert!(taken > 0, "{name}: the regions the idle passes took");
+        });
+    }
 }
