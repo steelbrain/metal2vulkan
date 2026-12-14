@@ -561,6 +561,7 @@ labels! {
     ImportDmaBuf = "import_dma_buf",
     ImportDmaBufs = "import_dma_bufs",
     ImportDmaBufsBindPending = "import_dma_bufs_bind_pending",
+    ImportDmaBufsBindReadsEnd = "import_dma_bufs_bind_reads_end",
     ImportDmaBufsTime = "import_dma_bufs_time",
     ImportHostMemory = "import_host_memory",
     ImportHostMemoryTime = "import_host_memory_time",

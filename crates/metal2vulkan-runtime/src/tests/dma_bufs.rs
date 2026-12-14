@@ -5,8 +5,9 @@
 //! counted and its release run once the last is freed; that a length off the granule is refused
 //! with nothing imported; that a device without the granule refuses the call typed; that a block
 //! given back before its bind completed is freed once it did, while the block-maker thread hands
-//! on a texture's release meanwhile; and the time a submission takes beside live imports, of a
-//! block over several dma-bufs and of one dma-buf each.
+//! on a texture's release meanwhile, and once the device is lost, though its bind never
+//! completes; and the time a submission takes beside live imports, of a block over several
+//! dma-bufs and of one dma-buf each.
 
 #[cfg(unix)]
 use crate::import::granule;
@@ -427,6 +428,71 @@ mod on_device {
             println!(
                 "dma_bufs: {name}: a block freed after its bind, a release and an ask answered \
                  while it waited"
+            );
+        });
+    }
+
+    /// The block-maker thread's reads of a pending bind end with the bind, and with the device:
+    /// a block over two dma-bufs given back while every bind reads as not yet complete
+    /// (`Sparse::hold_binds`) is freed once the binds read complete; a second, given back under a
+    /// second hold, is freed once the device is lost (a loss the consumer reports,
+    /// `Device::report_loss`), though its bind still reads as not yet complete: after a loss no
+    /// bind is pending.
+    #[test]
+    fn every_device_ends_its_reads_of_a_pending_bind_at_the_bind_and_at_a_loss() {
+        each_device(Label::ImportDmaBufsBindReadsEnd, |name, _, device| {
+            let Some(granule) = device.dma_buf_granule() else {
+                println!("dma_bufs: {name}: no granule; not run");
+                return;
+            };
+            let memfd = memfd(4 * granule);
+            let Some(mut parts) = chunks(&memfd, &[granule, granule, granule, granule]) else {
+                println!("dma_bufs: {name}: no /dev/udmabuf here; not run");
+                return;
+            };
+            let core = device.core();
+            let sparse = (core.imports.sparse.as_ref()).expect("the sparse binding of the granule");
+            settle(&device);
+            let second = parts.split_off(2);
+
+            // The bind completes.
+            let held = sparse.hold_binds();
+            let (release, released) = releasing();
+            let (block, _) = (device.import_dma_bufs(parts, release))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            drop(block);
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(
+                !released.load(Ordering::SeqCst),
+                "{name}: the first block unfreed while its bind reads as pending"
+            );
+            drop(held);
+            wait_until(&device, "the first block's release", || {
+                released.load(Ordering::SeqCst)
+            });
+
+            // The device is lost; the bind never reads complete.
+            let held = sparse.hold_binds();
+            let (release, released) = releasing();
+            let (block, _) = (device.import_dma_bufs(second, release))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            drop(block);
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(
+                !released.load(Ordering::SeqCst),
+                "{name}: the second block unfreed while its bind reads as pending"
+            );
+            device.report_loss(crate::DeviceLoss {
+                call: "vkQueuePresentKHR",
+                result: vk::Result::ERROR_DEVICE_LOST,
+                fault: None,
+            });
+            wait_until(&device, "the second block's release after the loss", || {
+                released.load(Ordering::SeqCst)
+            });
+            drop(held);
+            println!(
+                "dma_bufs: {name}: a pending bind's reads ended at its completion and at a loss"
             );
         });
     }
