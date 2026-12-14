@@ -2194,7 +2194,14 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   usage that its format's features hold (`VkImageViewUsageCreateInfo`), and a pass's attachment
   view of it the attachment usages of those, with, where the image has the feedback usage, the
   feedback and sampled usages, which Vulkan asks of an attachment in the feedback layout
-  (`VUID-VkRenderingAttachmentInfo-imageView-10780`). A texture made for shader
+  (`VUID-VkRenderingAttachmentInfo-imageView-10780`). On a device with the attachment feedback
+  loop no pass's attachment view takes the input attachment usage, whatever its image's (a
+  drawable's image takes the usage its swapchain gives it): no read goes through an input
+  attachment there, and under `dynamicRenderingLocalRead` a rendering takes an attachment whose
+  layout and view usage hold input attachment reads as one a read and a write of the rendering
+  share (Vulkan's `VK_RENDERING_ATTACHMENT_INPUT_ATTACHMENT_FEEDBACK_BIT_KHR`, implied where the
+  rendering does not state it), which a driver may prepare as each rendering begins: RADV
+  (Mesa 26.2.6) decompresses such an image. A texture made for shader
   writes whose own format the device does not store, where a format it lists does (an 8-bit sRGB
   texture and its unorm sibling), takes the storage usage for those views
   (`VK_IMAGE_CREATE_EXTENDED_USAGE_BIT`), where the device's image format query makes that image

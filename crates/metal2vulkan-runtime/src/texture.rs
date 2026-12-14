@@ -537,7 +537,8 @@ pub(crate) struct Attachment {
     pub(crate) linear: bool,
     /// The image is 3D: a barrier names its one layer ([`barrier_layers`]).
     pub(crate) volume: bool,
-    /// The usage the view takes: its image's as made, or its own where it is of another format.
+    /// The usage the view takes: its image's as made, or its own where it is of another format,
+    /// less the input attachment usage on a device with the attachment feedback loop.
     pub(crate) view_usage: vk::ImageUsageFlags,
 }
 
@@ -7667,6 +7668,21 @@ pub(crate) trait TextureObject {
                     cause: TextureFormatCause::ViewNotRendered,
                 }))
             }
+        };
+        // On a device with the attachment feedback loop no read goes through an input attachment
+        // (a device without it takes the render pass objects' own inputs form), so the view takes
+        // no input attachment usage, whatever its image's, as a drawable's takes the usage its
+        // consumer's swapchain gives it: under `dynamicRenderingLocalRead`, a rendering that does
+        // not state its attachments' concurrent accesses takes every attachment whose layout and
+        // view usage hold input attachment reads as both read and written in the rendering
+        // (Vulkan's `VK_RENDERING_ATTACHMENT_INPUT_ATTACHMENT_FEEDBACK_BIT_KHR`, implied there),
+        // for which a driver may prepare the image as each rendering begins.
+        let input = vk::ImageUsageFlags::INPUT_ATTACHMENT;
+        let usage = match usage.unwrap_or(image.made_usage) {
+            viewed if self.object().core.feedback_loop && viewed.contains(input) => {
+                Some(viewed & !input)
+            }
+            _ => usage,
         };
         let format = word.map_or(self.object().format, |word| word.word_format().into());
         let mut kept = lock(&self.object().attachments);
