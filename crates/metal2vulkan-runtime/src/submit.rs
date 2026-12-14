@@ -3,7 +3,9 @@
 //! the submissions it passes to `vkQueueSubmit2`.
 //!
 //! Each queue groups on its own. While the queue has room ([`room`]), each of its command buffers
-//! goes at once, alone. Without room, the ones committed meanwhile are held in one group of at
+//! goes at once, with the command buffers of its queue already committed and ready behind it that
+//! its group takes, each the next staged in commit order ([`WorkState::takes_next`]); none waits
+//! for a commit that has not come. Without room, the ones committed meanwhile are held in one group of at
 //! most [`GROUP`], each scheduled as it joins; one the group does not take waits in the queue's
 //! list, not staged, with the queue's later commits behind it, each scheduled there as it would
 //! be in the group, in commit order with every queue's, once its waits are met
@@ -2537,10 +2539,39 @@ impl WorkState {
         // A command buffer held for room behind it joins it or, not taken, sends it first: with
         // room the two would have been staged together.
         let held_behind = (fifo.entries.front()).is_some_and(|entry| entry.held.is_some());
-        match signals || (fifo.goes(stop) && !held_behind) {
-            true => Step::Goes(index),
-            false => Step::Staged,
+        if signals {
+            return Step::Goes(index);
         }
+        if held_behind || !fifo.goes(stop) {
+            return Step::Staged;
+        }
+        // One that goes for room, no host wait to come for it, takes first the command buffers of
+        // its queue already committed and ready behind it, each the next staged.
+        let for_room = !stop && (fifo.group.as_ref()).is_some_and(|g| fifo.send_through < g.first);
+        match for_room && self.takes_next(index) {
+            true => Step::Staged,
+            false => Step::Goes(index),
+        }
+    }
+
+    /// Whether the group of the FIFO at `index`, which would go for room, takes its queue's next
+    /// command buffer before it goes: one committed and not ended, not yet staged, with every
+    /// segment's waits met ([`ready`]), the next to be staged in commit order over every queue
+    /// ([`next_ready`](Self::next_ready)), and one the group takes ([`Batch::takes`]). Its
+    /// staging, the next step, then decides as any join does, and the group goes once it holds
+    /// no such command buffer behind it: it never waits for a commit that has not come.
+    fn takes_next(&self, index: usize) -> bool {
+        let fifo = &self.fifos[index];
+        let (Some(group), Some(head)) = (&fifo.group, fifo.entries.front()) else {
+            return false;
+        };
+        let (Some(pending), None) = (&head.pending, head.error) else {
+            return false;
+        };
+        pending.next == 0
+            && pending.gpu.segments.iter().all(ready)
+            && group.takes(fifo.queue.expected_run(), fifo.queue.retired())
+            && self.next_ready() == Some((index, false))
     }
 
     /// The FIFO at `index`'s group, given the next progress value and the uploads of the commits

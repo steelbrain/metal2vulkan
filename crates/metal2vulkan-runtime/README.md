@@ -3426,7 +3426,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   each upload that holds a released object. `Metrics::held_releases` and `held_release_bytes` count
   every release they held, and `held_release_starts` those that were the first since they came to
   hold the object, each a submission it started. While a queue has room on the device's `VkQueue`,
-  each of its command buffers goes at once, alone. It has room while fewer than two of its
+  each of its command buffers goes at once, in one submission with the command buffers of its
+  queue already committed behind it whose waits are all met, each the next in commit order over
+  every queue, as many as a group takes (below; no more than four while none of the queue's
+  command buffers retires); none waits for a commit that has not come. It has room while fewer than two of its
   submissions are not yet seen complete, and while fewer than three are whose expected GPU runs
   (below) behind the oldest, with the next's, sum to 16 ms or less; a run not yet known counts as
   past 16 ms. So a queue whose run is not yet known (none of its command buffers has retired with
@@ -3543,10 +3546,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `CommandQueue::command_buffer` on a queue whose maximum count are made and not yet completed,
   which a scheduled handler answers the same way. No wait of the runtime's hangs by construction.
   A command buffer of a group is seen complete with the group's last: up to the GPU time of the
-  fifteen after it late. Only a queue without room holds a group; one whose
-  submissions have completed sends its next command buffer alone. Without a wait or a hint, the lateness is bounded only while the queue has no room,
-  and the completion that leaves room sends the group (the measured lateness is under
-  "Known gaps"). A command buffer ended while its queue holds a group joins it, and retires in its
+  fifteen after it late. Only a queue without room holds a group; one with room sends its next
+  command buffer with those already committed and ready behind it, at most four while none of
+  its command buffers retires. Without a wait or a hint, the lateness grows only while the queue
+  has no room, and the completion that leaves room sends the group (the measured lateness is
+  under "Known gaps"). A command buffer ended while its queue holds a group joins it, and retires in its
   place; the group goes at once.
 - A command buffer's times, its GPU times included, are nanoseconds of one host clock,
   `host_time()`: `CLOCK_MONOTONIC` on Linux and other Unix systems, `CLOCK_MONOTONIC_RAW` on
@@ -3763,8 +3767,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   they serve; and a call recording the moves a segment's checks find owed as the submit thread
   stages it, since it runs under the work lock, which the block-maker thread's free of idle
   allocations takes, so the free cannot run before a retry.
-- Command buffers committed while an earlier one of their queue runs are reported complete
-  together, at the last one's end, where Metal reports each at its own. Measured with the harness
+- Command buffers of one queue that go in one submission, those committed while an earlier one of
+  their queue runs and those committed and ready together as the submit thread stages the first,
+  are reported complete together, at the last one's end, where Metal reports each at its own. Measured with the harness
   row `long_4cb` (four command buffers committed together, two runs in flight): on an RTX 2080,
   at about 12 ms of GPU time each, the third was reported with the fourth, about 12 ms after its
   own end, and the second 0.8 ms after its own at the median (25 ms at the 90th percentile); on an
@@ -3846,10 +3851,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   ms after the signalling command buffer started, and 0.13 to 0.15 ms after the host's set
   (`crates/metal2vulkan-conformance/probes/cross_queue_event_stall.m`).
 - On NVIDIA each submission pays the driver's latency per submission. The runtime submits each
-  command buffer as soon as it can, so short command buffers committed back to back reach the GPU
-  in several submissions: on an RTX 2080 (harness row `frame_5cb`: five short command buffers a
-  run, two runs in flight) a run takes about 2.5 submissions, and each submission boundary leaves
-  the GPU idle for about 20-25 µs.
+  command buffer as soon as it can, with those of its queue already committed and ready behind
+  it, so short command buffers committed back to back reach the GPU in several submissions where
+  the submit thread stages one before the next is committed, and each submission boundary leaves
+  the GPU idle for about 20-25 µs on an RTX 2080 (harness row `frame_5cb`: five short command
+  buffers a run, two runs in flight).
 - One command buffer whose own GPU run passes the driver's job timeout still ends there: the
   runtime does not cut a command buffer's work into shorter jobs, and joins none to it (the
   grouping bound above). Linux's amdgpu ends a job past its timeout, 2 s by default (Linux 7.3.3),
