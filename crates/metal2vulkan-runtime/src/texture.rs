@@ -374,7 +374,9 @@ struct Answered {
 
 /// A texture's run of set 1's level elements ([`TextureInner`]'s `levels`): its first element,
 /// and the single-level storage views of the texture's levels its elements hold, from its first
-/// level; none where the texture has no storage element, whose run stays null.
+/// level; none where the texture has no storage element, whose run stays null, and none for a
+/// converted texture's store run, whose elements hold its planes' own storage views
+/// ([`Texture::ycbcr_store_run`]), which go with their images.
 struct LevelRun {
     first: u32,
     views: Vec<vk::ImageView>,
@@ -1533,8 +1535,8 @@ impl Drop for TextureInner {
         let levels = (self.levels.get_mut())
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
-        // A converted texture's store run, its planes' storage views, likewise: the chroma
-        // plane's image, which the planes keep, outlives them too.
+        // A converted texture's store run likewise, whose elements hold its planes' own storage
+        // views: those go with the images, the chroma plane's, which the planes keep, after them.
         let store = (self.planes.as_mut()).and_then(|planes| {
             (planes.store_run.get_mut())
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -6275,50 +6277,44 @@ impl Texture {
     }
 
     /// The first of the run of set 1's level elements a converted texture's store writes its
-    /// planes through (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`): the luma plane's
-    /// single-level storage view at it, the chroma plane's at the next, out of every resource ID's
-    /// reach (`Arrays::place_levels`). Taken at the first pass that stores the texture and kept
-    /// for its life: its drop gives the run back before its views go.
+    /// planes through (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`): the luma plane's storage
+    /// view at it, the chroma plane's at the next, each its image's own, out of every resource
+    /// ID's reach (`Arrays::place_levels`). Taken at the first pass that stores the texture and
+    /// kept for its life: its drop gives the run back before its images' views go.
     ///
     /// Err: [`Gap::YCbCrPlanes`] of [`YCbCrPlanesGap::RenderTarget`] for a texture without a
-    /// converted store; [`Limit::LevelElements`] where every run is held; [`Error::Vulkan`] where
-    /// a view cannot be made.
+    /// converted store; [`Limit::LevelElements`] where every run is held.
     pub(crate) fn ycbcr_store_run(&self) -> Result<u32, Error> {
         let inner = &self.inner;
+        let gap = || {
+            Error::Unsupported(Gap::YCbCrPlanes {
+                pixel_format: inner.descriptor.pixel_format,
+                cause: YCbCrPlanesGap::RenderTarget,
+            })
+        };
         let planes = (inner.planes.as_ref()).filter(|planes| planes.converted.is_some());
-        let planes = planes.ok_or(Error::Unsupported(Gap::YCbCrPlanes {
-            pixel_format: inner.descriptor.pixel_format,
-            cause: YCbCrPlanesGap::RenderTarget,
-        }))?;
+        let planes = planes.ok_or_else(gap)?;
         let mut run = lock(&planes.store_run);
         if let Some(run) = run.as_ref() {
             return Ok(run.first);
         }
+        // A converted texture's planes are made for shader writes (`Buffer::new_ycbcr_texture`),
+        // so each image has its storage view.
+        let views = [inner.imaged().storage, planes.plane.inner.imaged().storage];
+        let [Some(luma), Some(chroma)] = views else {
+            return Err(gap());
+        };
         let core = &inner.core;
-        let mut views = inner.level_views(1)?;
-        match planes.plane.inner.level_views(1) {
-            Ok(chroma) => views.extend(chroma),
-            Err(error) => {
-                // SAFETY: nothing used the views.
-                unsafe { destroy_views(&core.device, views) };
-                return Err(error);
-            }
-        }
-        // SAFETY: each view is live, of the device and of a plane's image, which the store moves
-        // to the general layout whenever it writes through them, until the texture's drop gives
-        // back the run before its views.
-        let placed = unsafe { (core.arrays).place_levels(&core.device, &core.counters, &views) };
-        match placed {
-            Ok(first) => {
-                *run = Some(LevelRun { first, views });
-                Ok(first)
-            }
-            Err(error) => {
-                // SAFETY: nothing used the views.
-                unsafe { destroy_views(&core.device, views) };
-                Err(error)
-            }
-        }
+        // SAFETY: each view is live, of the device and of a plane's image, at home in the general
+        // layout, until the texture's drop gives back the run before its images go.
+        let first = unsafe {
+            (core.arrays).place_levels(&core.device, &core.counters, &[luma, chroma])?
+        };
+        *run = Some(LevelRun {
+            first,
+            views: Vec::new(),
+        });
+        Ok(first)
     }
 
     /// The image of floats a pass renders a two-plane RGB texture through, made on `device` at
