@@ -4,17 +4,18 @@
 //!
 //! - textures made and released are freed at once: their moves to a home layout wait for a
 //!   submission, and hold nothing until one;
-//! - `replace_region` calls of twice the staging region's bytes into four textures stage every
-//!   copy in the region: no call allocates, the ring wraps, the upload goes each time its copies
-//!   take half the region, and each texture reads its last call's bytes; once the reads have
-//!   waited for every copy, the next copy's span starts at the region's start;
+//! - `replace_region` calls of twice a staging region's bytes into four textures stage every
+//!   copy in the staging regions: no call takes from the pool, the upload goes each time its
+//!   copies take half a region, and each texture reads its last call's bytes; once the reads have
+//!   waited for every copy, the next copy's span starts at the first region's start;
 //! - textures released while the upload holds them for a copy, and a block released while it
 //!   holds it for a zero fill, each send it: each is freed with no later call;
 //! - zero fills past [`UPLOAD_ENTRIES`] submit it;
-//! - the staging gauge counts the region once a copy made it, and nothing more for a copy larger
-//!   than the region, which goes through it in bands;
-//! - a copy that finds the region full behind a `get_bytes`'s span sleeps until the read ends:
-//!   once, with no spin, waking at the read's end, and a quiesce ends the sleep;
+//! - the staging gauge counts the first region once a copy made it, a further region for a copy
+//!   larger than the first's room, written with the submit thread paused, and nothing more for
+//!   that copy's read;
+//! - a copy that finds all four regions full, each behind a `get_bytes`'s span, sleeps until a
+//!   read ends: once, with no spin, waking at a read's end, and a quiesce ends the sleep;
 //! - a quiesce past its deadline, a `get_bytes`'s copy in flight behind busy work, leaves the
 //!   completion thread to end alone once the copy completes, and the device then frees itself;
 //! - a `replace_region` and a new texture made after a commit held at an event wait go in the
@@ -29,10 +30,11 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::staging::{BAND_LEN, REGION_LEN};
+    use crate::staging::{At, BAND_LEN, REGIONS, REGION_LEN};
     use crate::submit::{HOMES_PRUNE, UPLOAD_BYTES, UPLOAD_ENTRIES};
     use crate::tests::command::on_device::{
-        behind_busy, each_device, each_device_in_both_forms, finished, within, Busy, PATIENCE,
+        behind_busy, each_device, each_device_in_both_forms, finished, within, Busy, Resume,
+        PATIENCE,
     };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
@@ -320,62 +322,93 @@ mod on_device {
         }
     }
 
-    /// A `get_bytes` of one band, 4 MiB, holds the ring's first span, read, while its copy waits
-    /// behind busy work the host holds ([`Busy`]); a `replace_region` of the region's whole 16 MiB
-    /// on another thread, four bands, takes the rest of the ring with its first three and then
-    /// finds no room behind the read for its last. The write sleeps once (`staging_sleeps` rises
-    /// by one and no more, so the loop turned once to sleep and once on waking) and returns only
-    /// after the read ends.
+    /// Four `get_bytes` calls of one band each, 4 MiB, on threads of their own, each hold the first
+    /// span of a staging region of its own, read, while their copies wait behind busy work the host
+    /// holds ([`Busy`]): the first takes the first region, three `replace_region` calls of one band
+    /// fill the rest of it, and each next read finds no room and makes a further region, which
+    /// three more calls fill. A `replace_region` of one band on another thread then finds no room
+    /// in any region, every region's oldest span a read's, and no region more to make: it sleeps
+    /// once (`staging_sleeps` rises by one and no more, so the loop turned once to sleep and once
+    /// on waking) and returns only after a read ends, which frees its region's first span.
     /// In the second round a quiesce on a third thread ends the sleep instead: the write is
     /// refused, and the quiesce goes idle once the busy work opens.
     #[test]
-    fn every_device_sleeps_a_staging_call_behind_a_read_until_it_ends() {
+    fn every_device_sleeps_a_staging_call_behind_reads_until_one_ends() {
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
-        let (side, large) = (1024, 2048);
+        let side = 1024;
         let len = u64::from(side) * u64::from(side) * 4;
-        let large_len = u64::from(large) * u64::from(large) * 4;
-        assert_eq!(len, BAND_LEN, "the read is one band");
-        assert_eq!(large_len, REGION_LEN, "the write's bands take the region");
+        assert_eq!(len, BAND_LEN, "each call is one band");
+        let fills = (REGION_LEN / BAND_LEN - 1) as usize;
         for (name, physical) in &devices {
             for quiesce in [false, true] {
                 let device = Device::new(physical, DeviceOptions::default())
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let counters = device.counters();
                 device
-                    .grant_indices(IndexClass::Texture, 4096, 2)
+                    .grant_indices(IndexClass::Texture, 4096, REGIONS as u32 + 2)
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let read = (device.new_texture(&square(side), Some(4096)))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let write = (device.new_texture(&square(large), Some(4097)))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let made = |index: usize| {
+                    (device.new_texture(&square(side), Some(4096 + index as u32)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                };
+                let reads: Vec<Texture> = (0..REGIONS).map(made).collect();
+                let fill = made(REGIONS);
+                let write = made(REGIONS + 1);
                 // What the device and the textures' making left pending goes and completes, so
-                // the next submission is the read's.
+                // the regions start empty.
                 let core = device.core();
                 let value = core.work.flush();
                 (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: {error}"));
-                let submitted = counters.metrics().submissions;
                 let busy = Busy::new(&device);
-                let reader = thread::spawn(move || {
-                    let mut bytes = vec![0; len as usize];
-                    read.get_bytes(&mut bytes, u64::from(side * 4), len, whole(side), 0, 0)
+                let bytes = vec![7; len as usize];
+                let replace = |texture: &Texture| {
+                    let host = crate::HostBytes::from(&bytes[..]);
+                    (texture.replace_region(whole(side), 0, 0, host, u64::from(side * 4), len))
+                        .unwrap_or_else(|error| panic!("{name}: replace_region: {error}"))
+                };
+                let mut readers = Vec::new();
+                for (index, read) in reads.into_iter().enumerate() {
+                    readers.push(thread::spawn(move || {
+                        let mut bytes = vec![0; len as usize];
+                        read.get_bytes(&mut bytes, u64::from(side * 4), len, whole(side), 0, 0)
+                    }));
+                    // The read's span taken, the first of a region of its own, its copy behind
+                    // the busy work; then the rest of the region filled.
+                    let spans = index * (fills + 1);
+                    wait_until("the read's span", || {
+                        core.work.staging_spans(core).len() > spans
+                    });
+                    for _ in 0..fills {
+                        replace(&fill);
+                    }
+                }
+                // Each region's first span a read's, sent: a call that finds no room finds every
+                // region's oldest span held by its read, not an upload to send.
+                let per = fills + 1;
+                wait_until("the reads' copies sent", || {
+                    let spans = core.work.staging_spans(core);
+                    spans.len() == REGIONS * per
+                        && (spans.iter().step_by(per))
+                            .all(|&(_, _, at)| matches!(at, At::Submitted(_)))
                 });
-                // Submitted behind the busy work: the read's span stays the ring's front, read,
-                // until the read ends.
-                wait_until("the read's submission", || {
-                    counters.metrics().submissions > submitted
-                });
+                let staged = counters.gauges().staging_bytes;
+                assert_eq!(
+                    staged,
+                    REGIONS as u64 * REGION_LEN,
+                    "{name}: every region made, behind a read"
+                );
                 let sleeps = counters.metrics().staging_sleeps;
                 let writer = thread::spawn(move || {
-                    let bytes = vec![7; large_len as usize];
+                    let bytes = vec![7; len as usize];
                     write.replace_region(
-                        whole(large),
+                        whole(side),
                         0,
                         0,
                         crate::HostBytes::from(&bytes[..]),
-                        u64::from(large * 4),
-                        large_len,
+                        u64::from(side * 4),
+                        len,
                     )
                 });
                 wait_until("the write's sleep", || {
@@ -384,7 +417,7 @@ mod on_device {
                 thread::sleep(Duration::from_millis(50));
                 assert!(
                     !writer.is_finished(),
-                    "{name}: the write returned while the read held its span"
+                    "{name}: the write returned while the reads held every region's first span"
                 );
                 assert_eq!(
                     counters.metrics().staging_sleeps - sleeps,
@@ -408,23 +441,27 @@ mod on_device {
                         quiescing.join().expect("the quiesce"),
                         "{name}: the device went idle once the busy work opened"
                     );
-                    let _ = reader.join().expect("the reader");
+                    for reader in readers {
+                        let _ = reader.join().expect("a reader");
+                    }
                     drop(busy);
-                    drop(device);
+                    drop((fill, device));
                     continue;
                 }
                 busy.open();
-                (reader.join().expect("the reader"))
-                    .unwrap_or_else(|error| panic!("{name}: get_bytes: {error}"));
+                for reader in readers {
+                    (reader.join().expect("a reader"))
+                        .unwrap_or_else(|error| panic!("{name}: get_bytes: {error}"));
+                }
                 (writer.join().expect("the writer"))
                     .unwrap_or_else(|error| panic!("{name}: replace_region: {error}"));
                 assert_eq!(
                     counters.metrics().staging_sleeps - sleeps,
                     1,
-                    "{name}: the write woke at the read's end and slept no more"
+                    "{name}: the write woke at a read's end and slept no more"
                 );
                 drop(busy);
-                drop(device);
+                drop((fill, device));
                 wait_until("the teardown", || counters.gauges() == Gauges::default());
             }
         }
@@ -490,6 +527,8 @@ mod on_device {
                 .grant_indices(IndexClass::Texture, 4096, 8)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let staged = || counters.gauges().staging_bytes;
+            // Held, so the device does not go quiet and give the regions back meanwhile.
+            let clock = device.core().pool.hold_idle_clock();
             // No region before the first copy, which makes it.
             device.core().pool.await_internals();
             assert_eq!(staged(), 0, "{name}: before any copy");
@@ -508,37 +547,61 @@ mod on_device {
                     bytes.len() as u64,
                 )
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert_eq!(staged(), REGION_LEN, "{name}: the region");
-            // A copy of 2304 texels square, 21,233,664 bytes, larger than the region: through it,
-            // in bands, with no staging of its own.
+            assert_eq!(staged(), REGION_LEN, "{name}: the first region");
+            // A copy of 2304 texels square, 21,233,664 bytes, six bands, larger than the first
+            // region's room, with the submit thread paused, so no span of the first region frees:
+            // four bands in it and two in a further region, with no staging of its own.
             let large = 2304;
             let big = (device.new_texture(&square(large), Some(4097)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            let value = core.work.flush();
+            (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            wait_until("the completion thread's mark at the wait", || {
+                core.done.completed() >= value
+            });
             let bytes: Vec<u8> = (0..large * large * 4).map(|i| (i % 251) as u8).collect();
             let len = bytes.len() as u64;
-            big.replace_region(
-                whole(large),
-                0,
-                0,
-                crate::HostBytes::from(&bytes[..]),
-                u64::from(large * 4),
-                len,
-            )
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            core.work.pause();
+            thread::scope(|scope| {
+                let _resume = Resume(&core.work);
+                let call = scope.spawn(|| {
+                    big.replace_region(
+                        whole(large),
+                        0,
+                        0,
+                        crate::HostBytes::from(&bytes[..]),
+                        u64::from(large * 4),
+                        len,
+                    )
+                });
+                within("the call's return, the submit thread paused", || {
+                    call.is_finished()
+                });
+                (call.join().expect("the call")).unwrap_or_else(|error| panic!("{name}: {error}"));
+            });
             assert_eq!(
                 staged(),
-                REGION_LEN,
-                "{name}: the region alone, past a large write"
+                2 * REGION_LEN,
+                "{name}: the first region and a further one, past a large write"
             );
+            // The write's spans free on the completion thread's mark before the read looks for
+            // room, so the read's bands find it in the two regions.
+            let value = core.work.flush();
+            (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            wait_until("the completion thread's mark at the write", || {
+                core.done.completed() >= value
+            });
             let mut read = vec![0; len as usize];
             big.get_bytes(&mut read, u64::from(large * 4), len, whole(large), 0, 0)
                 .unwrap_or_else(|error| panic!("{name}: get_bytes: {error}"));
             assert!(read == bytes, "{name}: the large copy's bytes");
             assert_eq!(
                 staged(),
-                REGION_LEN,
-                "{name}: the region alone, past a large read"
+                2 * REGION_LEN,
+                "{name}: the two regions alone, past a large read"
             );
+            drop(clock);
             drop((texture, big));
             drop(device);
             wait_until("the teardown", || counters.gauges() == Gauges::default());
