@@ -348,7 +348,7 @@ pub(crate) fn renders_planes(pf: PixelFormat) -> bool {
 fn linear_stores(core: &Core, planes: [PixelFormat; 2]) -> bool {
     let storage = vk::ImageUsageFlags::STORAGE;
     planes.into_iter().all(|pf| {
-        let Some(format) = formats::direct_format(pf) else {
+        let Some(format) = formats::direct_format(pf).map(vk::Format::from) else {
             return false;
         };
         let (linear, optimal) = core.format_features(format);
@@ -6341,9 +6341,8 @@ impl Texture {
         let core = &inner.core;
         // SAFETY: each view is live, of the device and of a plane's image, at home in the general
         // layout, until the texture's drop gives back the run before its images go.
-        let first = unsafe {
-            (core.arrays).place_levels(&core.device, &core.counters, &[luma, chroma])?
-        };
+        let first =
+            unsafe { (core.arrays).place_levels(&core.device, &core.counters, &[luma, chroma])? };
         *run = Some(LevelRun {
             first,
             views: Vec::new(),
