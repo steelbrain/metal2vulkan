@@ -424,6 +424,7 @@ const	metal2vulkan-runtime::floor::MAINTENANCE8	pub const MAINTENANCE8: &CStr
 const	metal2vulkan-runtime::floor::MESH_EXTENSIONS	pub const MESH_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::OPTIONAL_EXTENSIONS	pub const OPTIONAL_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::OPTIONAL_INSTANCE_EXTENSIONS	pub const OPTIONAL_INSTANCE_EXTENSIONS: &[&CStr]
+const	metal2vulkan-runtime::floor::PIPELINE_LIBRARY_EXTENSIONS	pub const PIPELINE_LIBRARY_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::TILE_IMAGE_EXTENSIONS	pub const TILE_IMAGE_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::TIME_DOMAINS	pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2]
 const	metal2vulkan-runtime::floor::UNIFIED_LAYOUT_EXTENSIONS	pub const UNIFIED_LAYOUT_EXTENSIONS: &[&CStr]
@@ -499,6 +500,7 @@ const-value	metal2vulkan-runtime::floor::MAINTENANCE8	c"VK_KHR_maintenance8"
 const-value	metal2vulkan-runtime::floor::MESH_EXTENSIONS	&[ash::ext::mesh_shader::NAME]
 const-value	metal2vulkan-runtime::floor::OPTIONAL_EXTENSIONS	&[ash::khr::shader_maximal_reconvergence::NAME, ash::khr::shader_subgroup_uniform_control_flow::NAME, ash::khr::shader_quad_control::NAME, ash::ext::fragment_shader_interlock::NAME, ash::ext::shader_stencil_export::NAME, ash::khr::portability_subset::NAME, ash::khr::vertex_attribute_divisor::NAME, ash::ext::vertex_attribute_divisor::NAME, ash::ext::external_memory_host::NAME, ash::khr::external_memory_fd::NAME, ash::ext::external_memory_dma_buf::NAME, ash::khr::external_memory_win32::NAME, ash::ext::queue_family_foreign::NAME, ash::khr::external_semaphore_fd::NAME, ash::ext::image_drm_format_modifier::NAME, ash::nv::linear_color_attachment::NAME, ash::ext::device_fault::NAME, ash::ext::pipeline_robustness::NAME, MAINTENANCE8, ash::ext::extended_dynamic_state::NAME, ash::ext::sample_locations::NAME]
 const-value	metal2vulkan-runtime::floor::OPTIONAL_INSTANCE_EXTENSIONS	&[ash::khr::portability_enumeration::NAME]
+const-value	metal2vulkan-runtime::floor::PIPELINE_LIBRARY_EXTENSIONS	&[ash::khr::pipeline_library::NAME, ash::ext::graphics_pipeline_library::NAME]
 const-value	metal2vulkan-runtime::floor::TILE_IMAGE_EXTENSIONS	&[ash::ext::shader_tile_image::NAME]
 const-value	metal2vulkan-runtime::floor::TIME_DOMAINS	[vk::TimeDomainKHR::DEVICE, crate::times::HOST_DOMAIN]
 const-value	metal2vulkan-runtime::floor::UNIFIED_LAYOUT_EXTENSIONS	&[c"VK_KHR_unified_image_layouts"]
@@ -1446,6 +1448,7 @@ field	metal2vulkan-runtime::Gauges.kernel_entries	pub kernel_entries: u64
 field	metal2vulkan-runtime::Gauges.kernel_variants	pub kernel_variants: u64
 field	metal2vulkan-runtime::Gauges.kernels	pub kernels: u64
 field	metal2vulkan-runtime::Gauges.level_elements	pub level_elements: u64
+field	metal2vulkan-runtime::Gauges.libraries	pub libraries: u64
 field	metal2vulkan-runtime::Gauges.lod_clamp_variants	pub lod_clamp_variants: u64
 field	metal2vulkan-runtime::Gauges.managed_overs_released	pub managed_overs_released: u64
 field	metal2vulkan-runtime::Gauges.managed_spilled_bytes	pub managed_spilled_bytes: u64
@@ -1679,6 +1682,7 @@ field	metal2vulkan-runtime::Metrics.indirect_execution_commands	pub indirect_exe
 field	metal2vulkan-runtime::Metrics.indirect_executions	pub indirect_executions: u64
 field	metal2vulkan-runtime::Metrics.kernel_makes_dropped	pub kernel_makes_dropped: u64
 field	metal2vulkan-runtime::Metrics.level_field_commands	pub level_field_commands: u64
+field	metal2vulkan-runtime::Metrics.libraries_made	pub libraries_made: u64
 field	metal2vulkan-runtime::Metrics.long_take_zero_writes	pub long_take_zero_writes: Timed
 field	metal2vulkan-runtime::Metrics.longest_unsubmitted_nanos	pub longest_unsubmitted_nanos: u64
 field	metal2vulkan-runtime::Metrics.made_ahead_variant_nanos	pub made_ahead_variant_nanos: u64
@@ -1771,6 +1775,7 @@ field	metal2vulkan-runtime::Metrics.pipeline_caches_replaced	pub pipeline_caches
 field	metal2vulkan-runtime::Metrics.pipeline_creation_nanos	pub pipeline_creation_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipelines_created	pub pipelines_created: u64
 field	metal2vulkan-runtime::Metrics.pipelines_from_stage_fills	pub pipelines_from_stage_fills: u64
+field	metal2vulkan-runtime::Metrics.pipelines_linked	pub pipelines_linked: u64
 field	metal2vulkan-runtime::Metrics.plane_copies_in	pub plane_copies_in: u64
 field	metal2vulkan-runtime::Metrics.plane_copies_out	pub plane_copies_out: u64
 field	metal2vulkan-runtime::Metrics.plane_copy_in_bytes	pub plane_copy_in_bytes: u64
@@ -2124,6 +2129,7 @@ field	metal2vulkan-runtime::floor::Capabilities.float64	pub float64: bool
 field	metal2vulkan-runtime::floor::Capabilities.indirect_commands	pub indirect_commands: Option<IndirectCommandLimits>
 field	metal2vulkan-runtime::floor::Capabilities.maximal_reconvergence	pub maximal_reconvergence: bool
 field	metal2vulkan-runtime::floor::Capabilities.memory	pub memory: vk::PhysicalDeviceMemoryProperties
+field	metal2vulkan-runtime::floor::Capabilities.pipeline_libraries	pub pipeline_libraries: bool
 field	metal2vulkan-runtime::floor::Capabilities.queue_family	pub queue_family: u32
 field	metal2vulkan-runtime::floor::Capabilities.shared_int64_atomics	pub shared_int64_atomics: bool
 field	metal2vulkan-runtime::floor::Capabilities.storage_read_without_format	pub storage_read_without_format: bool
@@ -2142,6 +2148,7 @@ field	metal2vulkan-runtime::floor::Features.fault	pub fault: vk::PhysicalDeviceF
 field	metal2vulkan-runtime::floor::Features.feedback_loop	pub feedback_loop: vk::PhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.feedback_loop_dynamic	pub feedback_loop_dynamic: vk::PhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.generated_commands	pub generated_commands: DgcFeatures
+field	metal2vulkan-runtime::floor::Features.graphics_pipeline_library	pub graphics_pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.interlock	pub interlock: vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.line_rasterization	pub line_rasterization: vk::PhysicalDeviceLineRasterizationFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.linear_attachment	pub linear_attachment: vk::PhysicalDeviceLinearColorAttachmentFeaturesNV<'static>
