@@ -1159,7 +1159,7 @@ impl Pass {
             };
             mine(texture)?;
             let pf = texture.descriptor().pixel_format;
-            if formats::is_depth_stencil(pf) {
+            if formats::is_depth_stencil(pf) || formats::block_extent(pf).is_some() {
                 return Err(Error::Refused(Refusal::AttachmentFormat {
                     pixel_format: pf,
                 }));

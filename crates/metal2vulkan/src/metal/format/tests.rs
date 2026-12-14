@@ -1932,6 +1932,21 @@ fn queries_cover_candidates_and_neutrals() {
 }
 
 #[test]
+fn a_block_compressed_texture_never_asks_for_an_attachment_format() {
+    let render = TextureUsage::RENDER_TARGET;
+    for &pf in PixelFormat::ALL {
+        if block_extent(pf).is_some() {
+            assert!(texture_usages(pf, render).is_empty(), "{pf:?}");
+            assert_eq!(
+                texture_usages(pf, TextureUsage::SHADER_READ | render),
+                usages(&[FormatUsage::SampledImage]),
+                "{pf:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn texture_usages_and_view_types() {
     let rw = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE | TextureUsage::RENDER_TARGET;
     assert_eq!(
