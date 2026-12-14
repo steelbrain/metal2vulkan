@@ -256,6 +256,8 @@ labels! {
     ComputeBothFlags = "compute_both_flags",
     ComputeBound = "compute_bound",
     ComputeBytesTail = "compute_bytes_tail",
+    ComputeBytesTailAddresses = "compute_bytes_tail_addresses",
+    ComputeBytesTailUniform = "compute_bytes_tail_uniform",
     ComputeCounts = "compute_counts",
     ComputeDeclaredBound = "compute_declared_bound",
     ComputeDispatchVariant = "compute_dispatch_variant",
