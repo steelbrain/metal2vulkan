@@ -4041,6 +4041,11 @@ fn submit(
         }
         drop(queue);
     }
+    // A command buffer withdrawn from the submission sent none of its commands, so its pair of
+    // timestamps wrote no query (`Pending::stamps_written`), at a loss too.
+    for (_, pending, _) in &mut finished {
+        pending.withdrawn = withdrawn.contains(&pending.seq);
+    }
     match ok {
         Ok(()) => {
             // A command buffer that presents a drawable is scheduled now that the submission that

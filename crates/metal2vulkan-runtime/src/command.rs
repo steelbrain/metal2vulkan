@@ -594,6 +594,9 @@ pub(crate) struct Pending {
     pub(crate) handlers: Handlers,
     /// It took a pair of timestamp queries.
     pub(crate) timed: bool,
+    /// Its submission withdrew it (`submit::withdraw`): its segments were staged, but none of
+    /// their commands went to the GPU.
+    pub(crate) withdrawn: bool,
     /// The host time at its commit ([`host_time`](crate::host_time)).
     pub(crate) committed: u64,
 }
@@ -603,13 +606,15 @@ impl Pending {
     /// first, none where it runs untimed: the start in the first segment with commands, the end
     /// in the last segment, which its commit gave commands unless the command buffer has nothing
     /// for the GPU. A segment is passed once the submit thread stages it into its queue's group,
-    /// which is always submitted: it goes before any later one, and at a loss or a failed
-    /// submission the command buffer ends `DeviceLost`, or `OutOfMemory` where the submission
-    /// withdrew it, whose timestamps are never read. So the
-    /// completion thread reads, with no wait, only queries of a submission it saw complete
-    /// (`readback::timestamps`), which wrote both unless the device cancelled it.
+    /// which goes before any later one. That group's submission sends every segment staged in it
+    /// but where it withdraws a command buffer (`submit::withdraw`), which ends `OutOfMemory`
+    /// with none of its commands sent, its timestamps' writes among them: it wrote none, so its
+    /// retirement resets neither query, as no query a submission did not write is reset
+    /// (`times::reset`). At a loss the command buffer ends `DeviceLost`, its timestamps never
+    /// read. So the completion thread reads, with no wait, only queries of a submission it saw
+    /// complete (`readback::timestamps`), which wrote both unless the device cancelled it.
     pub(crate) fn stamps_written(&self) -> u32 {
-        if !self.timed {
+        if !self.timed || self.withdrawn {
             return 0;
         }
         let segments = &self.gpu.segments;
@@ -1062,6 +1067,7 @@ impl CommandBuffer {
             gpu,
             handlers,
             timed: stamps.is_some(),
+            withdrawn: false,
             committed: state.times.kernel_start,
         };
         state.status = CommandBufferStatus::Committed;

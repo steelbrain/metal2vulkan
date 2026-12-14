@@ -518,9 +518,10 @@ impl StampPools {
 /// wrote, so a free pair's queries are always reset. A reset happens before any later
 /// submission that names them ("anything that happened-before" `vkQueueSubmit2` is in its first
 /// synchronization scope), so no command buffer the GPU runs resets a query. A query no
-/// submission wrote (its command buffer ended or was dropped before its commands went) is still
-/// reset, so it is not reset again: the validation layer (Vulkan SDK 1.4.363) reports a reset of
-/// a query not available while other work naming the pool is pending.
+/// submission wrote (its command buffer ended or was dropped before its commands went, or its
+/// submission withdrew it, `Pending::stamps_written`) is still reset, so it is not reset again:
+/// the validation layer (Vulkan SDK 1.4.363) reports a reset of a query not available while other
+/// work naming the pool is pending.
 pub(crate) fn reset(device: &ash::Device, pool: vk::QueryPool, first: u32, count: u32) {
     if count == 0 {
         return;
