@@ -24,7 +24,10 @@
 //! `B5G6R5Unorm` texture buffer of 2^24 texels, one a thread (`texel_buffer_r8_write`,
 //! `texel_buffer_b5g6r5_write`), or read one of `R8Unorm`, `R16Unorm`, `RGBA16Unorm`,
 //! `BGRA8Unorm` or `B5G6R5Unorm`, 16 texels a thread (`texel_buffer_r8_read` and its kin), each a
-//! view of a `Private` buffer of the plan (`plan::TextureSource::Buffer`).
+//! view of a `Private` buffer of the plan (`plan::TextureSource::Buffer`). `long2_stream` and
+//! `long_stream` read 64 MiB of 16- and 8-byte leaves of 64-bit integer lanes, add a constant to
+//! each lane and write the sums; `long2_float_stream` writes each 16-byte sum's words as four
+//! floats.
 //! Every command buffer of a workload's runs carries a scheduled handler and a completed handler,
 //! as the consumer's command buffers do, so the times hold what the runtime does to run them.
 //! A [`run::Session`] makes its objects, checks the first run, then times the rest. The authored

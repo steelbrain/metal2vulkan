@@ -5,7 +5,8 @@
 // more than one deep, products by a constant zero of either sign, many buffers bound for each of
 // many dispatches, many one-wave threadgroups that each do almost nothing, reads of a table of
 // constants, rows of floats written four at a time into a Shared buffer with their tail guarded,
-// and a grid's cells indexed by row, with the control the harness's tests hold beside it; and one
+// and a grid's cells indexed by row, with the control the harness's tests hold beside it, 64-bit
+// integer leaves read, added to and written, as integers and as their words' floats; and one
 // kernel the new runtime's device tests run against Metal's reading of it (row_barrier). Written
 // from scratch for it; `scripts/regen-air-fixtures/regen-air-fixtures.sh --dir harness` compiles
 // it. The harness holds a CPU reference of every workload's result. No translator sweep reads this
@@ -504,4 +505,31 @@ kernel void texel_buffer_sum16(texture_buffer<float, access::read> source [[text
         total += source.read(index * 16 + i);
     }
     sums[index] = total.x + total.y + total.z + total.w;
+}
+
+// Bandwidth-bound over 64-bit integer leaves: one 16-byte (`ulong2`) or 8-byte (`ulong`) read and
+// write a thread, and a 64-bit add between, so each stored lane is a 64-bit value moved as its two
+// words.
+kernel void long2_offset(device const ulong2 *source [[buffer(0)]],
+                         device ulong2 *destination [[buffer(1)]],
+                         constant ulong2 &offset [[buffer(2)]],
+                         uint index [[thread_position_in_grid]]) {
+    destination[index] = source[index] + offset;
+}
+
+kernel void long_offset(device const ulong *source [[buffer(0)]],
+                        device ulong *destination [[buffer(1)]],
+                        constant ulong &offset [[buffer(2)]],
+                        uint index [[thread_position_in_grid]]) {
+    destination[index] = source[index] + offset;
+}
+
+// The same 16 bytes taken as four floats: the 64-bit sum's words reinterpreted (`as_type`) and
+// scaled by a factor the dispatch binds, so the reinterpretation is not folded into the store.
+kernel void long2_as_float4(device const ulong2 *source [[buffer(0)]],
+                            device float4 *destination [[buffer(1)]],
+                            constant ulong2 &offset [[buffer(2)]],
+                            constant float &scale [[buffer(3)]],
+                            uint index [[thread_position_in_grid]]) {
+    destination[index] = as_type<float4>(source[index] + offset) * scale;
 }

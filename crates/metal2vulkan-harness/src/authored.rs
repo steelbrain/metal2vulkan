@@ -21,10 +21,22 @@ pub struct Workload {
 }
 
 /// The authored workloads.
-pub const WORKLOADS: [Workload; 57] = [
+pub const WORKLOADS: [Workload; 60] = [
     Workload {
         name: "bandwidth",
         plan: bandwidth,
+    },
+    Workload {
+        name: "long2_stream",
+        plan: long2_stream,
+    },
+    Workload {
+        name: "long_stream",
+        plan: long_stream,
+    },
+    Workload {
+        name: "long2_float_stream",
+        plan: long2_float_stream,
     },
     Workload {
         name: "alu",
@@ -696,6 +708,114 @@ fn bandwidth() -> Plan {
                 bytes(2, float_bytes(&[2.0, 1.0])),
             ],
             grid: Grid::groups_of_256(VECTORS / 256),
+        }],
+        expect: vec![Expect {
+            buffer: 1,
+            values: Values::Words(output),
+        }],
+        textures: Vec::new(),
+        expect_textures: Vec::new(),
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
+/// Bandwidth-bound over 16-byte leaves of 64-bit integer lanes: 2^22 threads, each reading a
+/// `ulong2`, adding a `ulong2` the dispatch sets (its low lane carries out of its low word), and
+/// writing the sum (`long2_offset`), so each stored lane is a 64-bit value moved as its two words.
+fn long2_stream() -> Plan {
+    long_stream_of("long2_stream", "long2_offset", &LONG_OFFSETS)
+}
+
+/// [`long2_stream`] over 8-byte leaves: 2^23 threads of one `ulong` each (`long_offset`).
+fn long_stream() -> Plan {
+    long_stream_of("long_stream", "long_offset", &LONG_OFFSETS[..1])
+}
+
+/// The 64-bit lanes the 64-bit leaf workloads add: a carry out of the low word, and one into the
+/// top bit with a low word of one.
+const LONG_OFFSETS: [u64; 2] = [0x0000_0001_ffff_ffff, 0x8000_0000_0000_0001];
+
+/// A `ulong` or `ulong2` stream of 64 MiB through `function`, which adds `offsets` (one lane or
+/// two) to each leaf: the reference is each lane's wrapping sum.
+fn long_stream_of(name: &str, function: &str, offsets: &[u64]) -> Plan {
+    const BYTES: u64 = 64 << 20;
+    let lanes = offsets.len();
+    let input = words(12, (BYTES / 4) as usize);
+    let lane = |pair: &[u32]| u64::from(pair[0]) | u64::from(pair[1]) << 32;
+    let output: Vec<u32> = (input.chunks_exact(2).enumerate())
+        .flat_map(|(i, pair)| {
+            let sum = lane(pair).wrapping_add(offsets[i % lanes]);
+            [sum as u32, (sum >> 32) as u32]
+        })
+        .collect();
+    let threads = BYTES / (8 * lanes as u64);
+    Plan {
+        name: name.to_owned(),
+        library: Source::Authored,
+        buffers: vec![private(word_bytes(&input)), unset(BYTES)],
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: function.to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![
+                buffer(0, 0),
+                buffer(1, 1),
+                bytes(2, offsets.iter().flat_map(|o| o.to_le_bytes()).collect()),
+            ],
+            grid: Grid::groups_of_256(threads / 256),
+        }],
+        expect: vec![Expect {
+            buffer: 1,
+            values: Values::Words(output),
+        }],
+        textures: Vec::new(),
+        expect_textures: Vec::new(),
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
+/// [`long2_stream`] with each sum's words taken as four floats and scaled by a `float` the
+/// dispatch sets to one (`long2_as_float4`): 16-byte leaves whose 64-bit integer lanes become
+/// 32-bit float lanes. Each input word is a float in `[1, 2)` whose lowest bit is clear and each
+/// lane adds one to both of its words, so every sum's word is such a float and the product by one
+/// is that float, exactly.
+fn long2_float_stream() -> Plan {
+    const BYTES: u64 = 64 << 20;
+    const ONES: u64 = 0x0000_0001_0000_0001;
+    let input: Vec<u32> = (words(13, (BYTES / 4) as usize).into_iter())
+        .map(|word| 0x3f80_0000 | (word & 0x007f_fffe))
+        .collect();
+    let output: Vec<u32> = input.iter().map(|word| word + 1).collect();
+    Plan {
+        name: "long2_float_stream".to_owned(),
+        library: Source::Authored,
+        buffers: vec![private(word_bytes(&input)), unset(BYTES)],
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: "long2_as_float4".to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![
+                buffer(0, 0),
+                buffer(1, 1),
+                bytes(
+                    2,
+                    [ONES, ONES].iter().flat_map(|o| o.to_le_bytes()).collect(),
+                ),
+                bytes(3, float_bytes(&[1.0])),
+            ],
+            grid: Grid::groups_of_256(BYTES / 16 / 256),
         }],
         expect: vec![Expect {
             buffer: 1,
