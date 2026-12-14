@@ -2606,34 +2606,33 @@ category, and says what makes an operation carry the note and what may differ. E
   Metal filters its own texels: a 4:2:0 texel's chroma is the `9 / 3 / 3 / 1` filter of the four
   nearest chroma texels, and a converted texel lies on the grid of `1 / 2048`, clamped to `[0, 1]`,
   before the filter. The addressing is each format's own, as Metal's (`RGB8_420_2P` clamps to its
-  edge under every mode, `RGB8_444_2P` under a border mode, `YCBCR8_444_2P`
-  takes every mode, its border texel the border colour with alpha 1, and `YCBCR8_420_2P` and
-  `YCBCR10_420_2P` take both border modes so and clamp to the edge under every other mode), and a
-  nearest sample, a read and a pixel fetch are Metal's texel exactly and record nothing. The bound
-  is the largest
-  difference from Metal's sample, recorded on an Apple M3 Max, over 12 x 6 texels of noise codes
-  (the conformance suite's `ycbcr-plane-samples-*`) under edge, border and repeat addressing, on
-  lavapipe, the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080, and
-  KosmicKrisp on the M3: `RGB8_420_2P` 0.158 on each, where the device filters the half-size chroma
-  plane on its own grid; `RGB8_444_2P` 0.0037 on lavapipe, 0.0015 on the NVIDIA cards, 0.00012 on
-  the AMD cards and the Iris Xe, and none on KosmicKrisp; `YCBCR8_444_2P` 0.332 on each, where a
-  neighbouring texel converts outside `[0, 1]`. Over a smooth gradient
-  (`ycbcr-plane-samples-gradient`, a few codes a texel) the largest difference on the cards and
-  KosmicKrisp is 0.0074 for `RGB8_420_2P`, 0.00013 for `RGB8_444_2P` and 0.021 for `YCBCR8_444_2P`
-  (on lavapipe 0.0083, 0.0027 and 0.0225). At a texel's centre a linear sample is within one code,
-  or `1.022 / 2048`, of Metal's for those three formats. No linear sample bound is recorded
-  for `YCBCR8_420_2P`. `YCBCR10_420_2P`'s bound depends on the surface's range and
-  matrix, which decide the texels whose conversion clamps. Two are recorded, each over 12 x 6
-  texels of 10-bit noise codes under edge, border and repeat addressing and over a smooth gradient
-  (a few codes a texel), where the device filters the half-size chroma plane on its own grid. Full
-  range and BT.601 (an `xf20` surface with no matrix attached, `ycbcr-plane-samples-xf20-*`): up
-  to 0.2735 on the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and
-  KosmicKrisp on the M3, and 0.2732 on lavapipe; over the gradient up to 0.0211 on each. Video range and BT.2020 (an
-  `x420` surface whose `IOSurfaceYCbCrMatrix` is `ITU_R_2020`, `ycbcr-plane-samples-x420-*`): up
-  to 0.3320 on lavapipe, the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and
-  KosmicKrisp on the M3; over the gradient up to 0.0248 on each. No other range and matrix is
-  recorded (video range with BT.601 or BT.709, full range with BT.709 or BT.2020): the cause is the
-  same, and the size is not known. The conformance ledger holds each venue's differences.
+  edge under every mode, `RGB8_444_2P` under a border mode, `YCBCR8_444_2P` takes every mode, its
+  border texel the border colour with alpha 1, and `YCBCR8_420_2P` and `YCBCR10_420_2P` take both
+  border modes so and clamp to the edge under every other mode), and a nearest sample, a read and a
+  pixel fetch are Metal's texel exactly and record nothing. The bound is the largest difference from
+  Metal's sample, recorded on an Apple M3 Max, over 12 x 6 texels of noise codes (the conformance
+  suite's `ycbcr-plane-samples-*`) under edge, border and repeat addressing, on lavapipe, the
+  RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080, and KosmicKrisp on the M3:
+  `RGB8_420_2P` 0.158 on each, where the device filters the half-size chroma plane on its own grid;
+  `RGB8_444_2P` 0.0037 on lavapipe, 0.0015 on the NVIDIA cards, 0.00012 on the AMD cards and the
+  Iris Xe, and none on KosmicKrisp; `YCBCR8_444_2P` 0.332 on each, where a neighbouring texel
+  converts outside `[0, 1]`. Over a smooth gradient (`ycbcr-plane-samples-gradient`, a few codes a
+  texel) the largest difference on the cards and KosmicKrisp is 0.0074 for `RGB8_420_2P`, 0.00013
+  for `RGB8_444_2P` and 0.021 for `YCBCR8_444_2P` (on lavapipe 0.0083, 0.0027 and 0.0225). At a
+  texel's centre a linear sample is within one code, or `1.022 / 2048`, of Metal's for those three
+  formats. No linear sample bound is recorded for `YCBCR8_420_2P`. `YCBCR10_420_2P`'s bound depends
+  on the surface's range and matrix, which decide the texels whose conversion clamps. Two are
+  recorded, each over 12 x 6 texels of 10-bit noise codes under edge, border and repeat addressing
+  and over a smooth gradient (a few codes a texel), where the device filters the half-size chroma
+  plane on its own grid. Full range and BT.601 (an `xf20` surface with no matrix attached,
+  `ycbcr-plane-samples-xf20-*`): up to 0.2735 on the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the
+  RTX 3090, 2080 and 5080 and KosmicKrisp on the M3, and 0.2732 on lavapipe; over the gradient up to
+  0.0211 on each. Video range and BT.2020 (an `x420` surface whose `IOSurfaceYCbCrMatrix` is
+  `ITU_R_2020`, `ycbcr-plane-samples-x420-*`): up to 0.3320 on lavapipe, the RX 7900 XTX, RX 550 and
+  780M, the Iris Xe, the RTX 3090, 2080 and 5080 and KosmicKrisp on the M3; over the gradient up to
+  0.0248 on each. No other range and matrix is recorded (video range with BT.601 or BT.709, full
+  range with BT.709 or BT.2020): the cause is the same, and the size is not known. The conformance
+  ledger holds each venue's differences.
 - `metal2vulkan-degrade-linked-sampler-numbering` (precision).
   `PrecisionNote::LinkedSamplerNumbering`: The sampler resource IDs a pipeline state takes for the
   constexpr samplers of the visible functions its stage links may be other than Metal's: two or more

@@ -3294,21 +3294,20 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   of `CloseRows`: one Vulkan copy region takes no row stride below its width, and one region a
   row, each at its row's own buffer offset, would build it with no extra copy.
 - A texture of a two-plane YCbCr format held as its planes (`Buffer::new_ycbcr_texture`:
-  `YCBCR10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P` and `YCBCR8_444_2P`) is two
-  images over its surface's bytes, its luma plane at its index's element of set 1 and its chroma
-  plane at the same element of set 2, each the image `Buffer::new_texture` makes of the plane's
-  own format
-  (`R16Unorm` and `RG16Unorm`, or `R8Unorm` and `RG8Unorm`) at the plane's start and pitch: in
-  place where the device's linear image lies there, and otherwise that plane's counted copy
+  `YCBCR10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P` and `YCBCR8_444_2P`) is two images
+  over its surface's bytes, its luma plane at its index's element of set 1 and its chroma plane at
+  the same element of set 2, each the image `Buffer::new_texture` makes of the plane's own format
+  (`R16Unorm` and `RG16Unorm`, or `R8Unorm` and `RG8Unorm`) at the plane's start and pitch: in place
+  where the device's linear image lies there, and otherwise that plane's counted copy
   (`Metrics::over_copies`, of its cause). Only a function lowered for the texture reads its texels
   as Metal's (`LoweringInputs::two_plane_slots`, `two_plane_handles`, made as the set 2 paragraph
   above says): a read, a pixel fetch and a nearest sample are Metal's texel exactly, under each
   format's own addressing; a linear sample is the device's sample of each plane converted or taken
   as it is, under `PrecisionNote::PlaneSampleConversion`; a gather is Metal's texel at each of its
   footprint's four texels, exactly; a bicubic sample is refused (`Feature::TwoPlaneBicubic`), as is,
-  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, shader-write usage, a render pass
-  into a texture of a format other than `RGB8_444_2P` (render-target usage at its making, and a
-  pass into one of Metal's unknown usage at its start), a swizzle, a view and a copy of its bytes.
+  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, shader-write usage, a render pass into
+  a texture of a format other than `RGB8_444_2P` (render-target usage at its making, and a pass into
+  one of Metal's unknown usage at its start), a swizzle, a view and a copy of its bytes.
 - A texture of `RGB8_444_2P` held as its planes, of render-target usage or Metal's unknown usage,
   renders through an image of floats of the runtime's: an `R16G16B16A16_SFLOAT` image of its size,
   8 bytes a texel, whose `half`s hold the pass's values as Metal's tile holds them, each the
@@ -6339,13 +6338,12 @@ cache is answered compile-required on both.
   before the command buffer's end, the end's barrier is it. A command buffer of one pass whose
   attachments render at home has one barrier, its end's, one pass in `Metrics::passes`, and
   copies nothing.
-- Refused, as Metal's validation stops them: an attachment's texture made without
-  `RenderTarget` usage (`Refusal::AttachmentUsage`), a level or slice past its texture's
-  (`Refusal::AttachmentPlace`), a color attachment of a depth or stencil format, a depth
-  attachment of a format without depth or a stencil attachment of a format without stencil
-  (`Refusal::AttachmentFormat`). A refused descriptor
-  leaves the command buffer open for another encoder. A pass may use all eight color attachments:
-  the floor's `maxColorAttachments` is 8.
+- Refused, as Metal's validation stops them: an attachment's texture made without `RenderTarget`
+  usage (`Refusal::AttachmentUsage`), a level or slice past its texture's
+  (`Refusal::AttachmentPlace`), a color attachment of a block-compressed, depth or stencil format, a
+  depth attachment of a format without depth or a stencil attachment of a format without stencil
+  (`Refusal::AttachmentFormat`). A refused descriptor leaves the command buffer open for another
+  encoder. A pass may use all eight color attachments: the floor's `maxColorAttachments` is 8.
 - An encoder holds Metal's render state: a pipeline state, the vertex and fragment functions'
   buffers (`set_vertex_buffer`, `set_vertex_bytes` and their offsets, the fragment's alike),
   textures (a draw whose function uses a texture slot whose texture lacks the usage its access
