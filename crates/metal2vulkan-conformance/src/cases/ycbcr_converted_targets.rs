@@ -7,8 +7,8 @@
 //!
 //! | case | what it asks |
 //! |---|---|
-//! | `ycbcr-converted-targets-<surface>-<matrix>` | the sweep: a 128 x 196 texture cleared, then every texel drawn from the sweep's colours ([`sweep_colours`]), over `420v` and `420f` under BT.601, BT.709 and BT.2020, `444v` under BT.601, `444f` under BT.709, `x420` under BT.601 and `xf20` under BT.2020 |
-//! | `ycbcr-converted-targets-<surface>-601-float` | a 128 x 64 texture over `420f` or `444f` cleared, then every texel drawn as a `float4` from ramps finer than a `half` holds ([`float_colours`]) |
+//! | `ycbcr-converted-targets-<surface>-<matrix>` | the sweep: a 128 x 196 texture cleared, then every texel drawn from the sweep's colours (`sweep_colours`), over `420v` and `420f` under BT.601, BT.709 and BT.2020, `444v` under BT.601, `444f` under BT.709, `x420` under BT.601 and `xf20` under BT.2020 |
+//! | `ycbcr-converted-targets-<surface>-601-float` | a 128 x 64 texture over `420f` or `444f` cleared, then every texel drawn as a `float4` from ramps finer than a `half` holds (`float_colours`) |
 //! | `ycbcr-converted-targets-420v-601-load` | a 64 x 64 texture over random codes loaded and stored, with no draw |
 //! | `ycbcr-converted-targets-<surface>-<matrix>-load-draw` | the same loaded, then its first 33 columns drawn with random colours, so the 2 x 2 groups at columns 32 and 33 mix drawn and loaded texels: over `420f` under BT.709, `444f` under BT.601 and `x420` under BT.601 |
 //! | `ycbcr-converted-targets-420v-709-clear` | a 64 x 16 texture cleared to `(0.3, 0.6, 0.9, 1.0)`, which no `half` holds, with no draw |
@@ -16,28 +16,28 @@
 //! | `ycbcr-converted-targets-420v-709-read-back` | a 64 x 32 texture cleared and drawn with random colours, then read by a second pass of the same command buffer into an `RGBA32Float` target, read back whole |
 //! | `ycbcr-converted-targets-x420-709`, `ycbcr-converted-targets-xf20-601`, `ycbcr-converted-targets-x420-2020`, `ycbcr-converted-targets-xf20-709` | the sweep over `x420` under BT.709 and BT.2020 and `xf20` under BT.601 and BT.709 |
 //! | `ycbcr-converted-targets-444v-709`, `ycbcr-converted-targets-444v-2020`, `ycbcr-converted-targets-444f-2020`, `ycbcr-converted-targets-444f-601` | the sweep over `444v` under BT.709 and BT.2020 and `444f` under BT.2020 and BT.601 |
-//! | `ycbcr-converted-targets-<surface>-<matrix>-pin` | a 64 x 32 texture cleared, then every 2 x 2 group drawn whole with a colour at which the open tables of one conversion row store different codes ([`pin_colours`]): `420f` under BT.601 and BT.2020 (luma), `420v` under BT.2020 (Cr) and BT.709 (Cb) |
+//! | `ycbcr-converted-targets-<surface>-<matrix>-pin` | a 64 x 32 texture cleared, then every 2 x 2 group drawn whole with a colour at which the open tables of one conversion row store different codes (`pin_colours`): `420f` under BT.601 and BT.2020 (luma), `420v` under BT.2020 (Cr) and BT.709 (Cb) |
 //! | `ycbcr-converted-targets-<surface>-601-partial` | a 128 x 128 texture over random codes loaded, then drawn with random colours through the 4 x 4 scissor at `(40, 40)` alone, so the planes say which texels outside the draw the store rewrites: over `x420`, whose rewritten words lose their low bits, and `420v` |
 //!
 //! Each draw but the blend's is `rt6_samples`' full-screen fill, which writes each texel's own
-//! value from a buffer: a `half4` ([`FILL_HALF`]), or a `float4` in the float cases
-//! ([`FILL_FLOAT`]). The blend's triangle and the read-back's pass are `psb_reads`' rectangle,
+//! value from a buffer: a `half4` (`FILL_HALF`), or a `float4` in the float cases
+//! (`FILL_FLOAT`). The blend's triangle and the read-back's pass are `psb_reads`' rectangle,
 //! through its solid colour and its read of texture 0 (`(b, r, g, 1)` of the texel).
 //!
 //! The case reads every byte of the surface after the work (`Side::read_plane`), the luma plane
 //! and the chroma plane each a site of its own (`target-planes/luma`, `target-planes/chroma`), a
 //! byte a code for the 8-bit formats and a little-endian 16-bit word a code for `YCBCR10_420_2P`.
 //! The rows are exactly as long as their codes, so no byte lies between them. A surface the work
-//! does not load holds [`PAD`] in every byte before it; a loaded one holds random codes
-//! ([`Surface::bytes`]), a 10-bit code's low six bits `100101`. A loaded case that draws part of
+//! does not load holds `PAD` in every byte before it; a loaded one holds random codes
+//! (`Surface::bytes`), a 10-bit code's low six bits `100101`. A loaded case that draws part of
 //! the target leaves unchecked the codes of the 32 x 32 tiles its draw touches outside the box its
 //! scissor covers, which Metal rewrites and the runtime keeps (`docs/API.md`'s accepted
-//! difference [`LOADED_BOX`]); every other code compares exactly.
+//! difference `LOADED_BOX`); every other code compares exactly.
 //!
 //! **The sweep's colours.** A sweep texture is 64 x 98 groups of 2 x 2 texels, filled in order:
 //! four ramps, each value `k / 1024` for `k` from 0 to 1024, of red alone, green alone, blue alone
 //! and gray, each value over a whole group; 52 groups of special values over whole groups (each of
-//! [`SPECIALS`] as gray, seven values past `[0, 1]` in one channel with the others 0.5, and the
+//! `SPECIALS` as gray, seven values past `[0, 1]` in one channel with the others 0.5, and the
 //! primaries and secondaries at 0.5 and 1); and random groups, each texel's channels random
 //! multiples of `1 / 2048` in `[0, 1]`, the last 64 groups' multiples of `1 / 1024` in
 //! `[-0.5, 1.5]`. Alpha is 1. Every value is a `half`'s exactly. A whole group's chroma is its one
@@ -50,7 +50,7 @@
 //!
 //! **The pin cases' colours.** A conversion row is one output's code, `((offset << shift) + N_r
 //! n_r + N_g n_g + N_b n_b + (1 << (shift - 1))) >> shift` clamped to the codes, of each channel's
-//! `n`, its value times 2048. An open row ([`Open`]) lists every table `(N_r, N_g, N_b)` at its
+//! `n`, its value times 2048. An open row (`Open`) lists every table `(N_r, N_g, N_b)` at its
 //! shift that stores the code Metal stored at every site of the cases above: the sites leave it
 //! open among them. A pin case's groups each take the first random colour of multiples of `1 /
 //! 2048` in `[0, 1]` at which two of its row's tables store different codes, whole, so the code
