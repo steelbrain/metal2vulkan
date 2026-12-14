@@ -670,6 +670,21 @@ fn finish(device: &ash::Device, block: &Made) -> Result<(u64, Mapping), Error> {
     Ok((address, Mapping::new(host)))
 }
 
+/// What a `set_bytes` copy's bound, its length rounded up to a multiple of it, is a multiple of on
+/// `core`'s device: the larger of the device's `robustStorageBufferAccessSizeAlignment` (1 or 4)
+/// and 4. A compute copy's views take that bound as their range, a kernel that reaches the copy
+/// at its address checks it against that bound (`crate::encoder`), and the ring zeroes the
+/// copy's tail up to it ([`Writes::write_constant`]): every 32-bit word that holds a byte of the
+/// copy lies within the range, so it reads as the copy's bytes and zeros on every device, whatever
+/// the device rounds a range up to and however it reads a word partly past one. A wider access
+/// that straddles the bound reads as the device checks it: a view's as one access or as 32-bit
+/// accesses, as robust buffer access 2 allows, and a kernel's at the copy's address as one, which
+/// reads zero.
+pub(crate) fn copy_unit(core: &Core) -> u64 {
+    let limits = core.translator.profile().limits();
+    limits.robust_storage_buffer_access_size_alignment.max(4)
+}
+
 /// A command buffer's part of the ring: the chunks it took, the last one being written, and the
 /// blocks of its own its writes longer than a chunk took.
 #[derive(Default)]
@@ -692,37 +707,36 @@ impl Writes {
     }
 
     /// Copies `bytes`, a `set_bytes` copy of a compute encoder, into the ring as [`write`]
-    /// does, with its tail zeroed up to the next multiple of the device's
-    /// `robustStorageBufferAccessSizeAlignment`, within its chunk or its block of its own: a
-    /// storage view of it (`crate::bound`), whose range robust buffer access 2 checks rounded up
-    /// to that alignment, reads zeros there, never an earlier write's bytes. On a device whose
-    /// kernels read constant-space arguments through uniform buffers ([`Core::constant_views`])
-    /// it lies at a multiple of `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`, with its tail
-    /// zeroed up to the next multiple of the larger of the device's
-    /// `robustUniformBufferAccessSizeAlignment` and `robustStorageBufferAccessSizeAlignment`,
-    /// within its chunk: a uniform view of it, whose range robust buffer access 2 checks rounded
-    /// up to the former, reads zeros there too. A copy longer than a chunk, which a uniform view
-    /// never reads (`crate::encoder`'s copies past 64 KiB take the storage view), takes the
-    /// storage view's tail alone.
+    /// does, with its tail zeroed up to its bound ([`copy_unit`]), within its chunk or its block
+    /// of its own: a view of it, whose range is that bound (`crate::bound`), and a kernel that
+    /// checks it at its address against that bound, read the copy's bytes and then zeros, never
+    /// an earlier write's bytes. On a device whose kernels read constant-space arguments through
+    /// uniform buffers ([`Core::constant_views`]) it lies at a multiple of
+    /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`, with its tail zeroed up to the next
+    /// multiple of the device's `robustUniformBufferAccessSizeAlignment` past its bound, within
+    /// its chunk: a uniform view of it, whose range robust buffer access 2 may check rounded up
+    /// to that granule, reads zeros there too. A copy longer than a chunk, which a uniform view
+    /// never reads (`crate::encoder`'s copies past 64 KiB take the storage view), takes the tail
+    /// up to its bound alone.
     ///
     /// Err: as [`write_at`](Self::write_at).
     ///
     /// [`write`]: Self::write
     pub(crate) fn write_constant(&mut self, core: &Core, bytes: &[u8]) -> Result<Placed, Error> {
-        let limits = core.translator.profile().limits();
         let len = bytes.len() as u64;
-        let storage = limits.robust_storage_buffer_access_size_alignment.max(1);
-        let (align, granule) = match core.constant_views {
-            true => (
-                metal2vulkan::device::CONSTANT_COPY_ALIGNMENT.max(core.ring.align),
-                limits
-                    .robust_uniform_buffer_access_size_alignment
-                    .max(storage),
-            ),
-            false => (core.ring.align, storage),
+        let bound = len.next_multiple_of(copy_unit(core));
+        let (align, end) = match core.constant_views {
+            true => {
+                let limits = core.translator.profile().limits();
+                let granule = limits.robust_uniform_buffer_access_size_alignment.max(1);
+                (
+                    metal2vulkan::device::CONSTANT_COPY_ALIGNMENT.max(core.ring.align),
+                    bound.next_multiple_of(granule),
+                )
+            }
+            false => (core.ring.align, bound),
         };
-        let tail = |granule: u64| len.next_multiple_of(granule) - len;
-        self.write_at(core, bytes, align, (tail(granule), tail(storage)))
+        self.write_at(core, bytes, align, (end - len, bound - len))
     }
 
     /// Copies `bytes` into the ring at a device address that is a multiple of `align` (a power of
@@ -790,8 +804,8 @@ impl Writes {
         align: u64,
         tail: u64,
     ) -> Result<Placed, Error> {
-        // A slice is at most `isize::MAX` bytes, `align` at most 256 and `tail` less than a
-        // robustness alignment, at most 256: no overflow.
+        // A slice is at most `isize::MAX` bytes, `align` at most 256 and `tail` less than a copy's
+        // unit ([`copy_unit`]), 4: no overflow.
         let len = bytes.len() as u64 + (align - 1) + tail;
         if len > core.max_block_len {
             return Err(Error::Limit(Limit::BlockLen {

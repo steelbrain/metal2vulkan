@@ -441,19 +441,26 @@ entry:
         }
         encoder.end_encoding();
         run(name, &command_buffer);
+        let hex = |words: &[u32]| {
+            let words: Vec<String> = words.iter().map(|word| format!("{word:#010x}")).collect();
+            words.join(" ")
+        };
         let mut wrong = Vec::new();
         for (((read, reach), state), out) in reads.iter().zip(&states).zip(&outs) {
             let got = &words(out)[..read.words.len()];
             let reached = slot_zero(state);
             println!(
-                "{name}: {} over {} bytes, through {reached}, reads {got:#010x?}",
+                "{name}: {} over {} bytes, through {reached}, reads {}",
                 read.function,
-                read.copy.len()
+                read.copy.len(),
+                hex(got)
             );
             if got != read.words || reached != *reach {
                 wrong.push(format!(
-                    "{}: through {reached} read {got:#010x?}, not through {reach} {:#010x?}",
-                    read.function, read.words
+                    "{}: through {reached} read {}, not through {reach} {}",
+                    read.function,
+                    hex(got),
+                    hex(read.words)
                 ));
             }
         }

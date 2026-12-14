@@ -1015,9 +1015,10 @@ pub(crate) enum FieldValue {
     /// it checks that field's.
     BindOffset { slot: u32, mask: u64 },
     /// Two `u32`s: the bytes of the buffer bound at the slot before its bind offset, then its
-    /// length (a `set_bytes` copy: 0 and its length; nothing bound: 0 and 0), which the module
-    /// checks each access of the slot at an offset that is not a constant against (the
-    /// translator's `PushField::SlotBounds`).
+    /// length (a compute `set_bytes` copy: 0 and its bound, `encoder::Bases::copy_bound`; a
+    /// render one: 0 and its length; nothing bound: 0 and 0), which the module checks each access
+    /// of the slot at an offset that is not a constant against (the translator's
+    /// `PushField::SlotBounds`).
     BufferBounds(u32),
     /// A `u64`: the address of the ring's zero range (`Ring::zero`), where a checked load outside
     /// its buffer reads (the translator's `PushField::ZeroAddress`).

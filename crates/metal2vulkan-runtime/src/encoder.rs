@@ -941,7 +941,8 @@ impl ComputeCommandEncoder {
         let length = bytes_length(bytes)?;
         // At the ring's alignment, which a storage buffer of set 0 over the copy starts at
         // (`crate::bound`), or at the constant copies', which a uniform buffer of set 0 starts
-        // at; with its tail zeroed up to the robustness alignment of each view it may take.
+        // at; with its tail zeroed up to its bound (`Bases::copy_bound`), and past it up to the
+        // uniform view's robustness alignment where it may take one.
         let placed = self.building().write_ring_constant(bytes)?;
         // Bytes are aligned, of no Managed or Shared buffer: a dispatch's facts change where the
         // slot held a buffer, or as the copy's views change.
@@ -2194,7 +2195,9 @@ impl Parameters {
                         Some(Slot::Buffer { buffer, offset, .. }) => {
                             bounds(buffer.length(), *offset)
                         }
-                        Some(Slot::Bytes(_, length, _)) => bounds(u64::from(*length), 0),
+                        Some(Slot::Bytes(_, length, _)) => {
+                            bounds(align.copy_bound(u64::from(*length)), 0)
+                        }
                         Some(Slot::Empty) | None => [0; 8],
                     };
                     bytes[at..at + 8].copy_from_slice(&bounds);
@@ -2340,18 +2343,19 @@ struct Parameters {
 ///   earlier bytes (a device's blocks are ranges of its own allocations), never another device's;
 /// - a `set_bytes` copy: its bytes, from its own first byte, whose device address is a multiple
 ///   of `align` and whose offset in the ring's buffer is a multiple of the device's
-///   `minStorageBufferOffsetAlignment` (`crate::ring`), with 0. Past its end the device's
-///   `robustStorageBufferAccessSizeAlignment` rounds the range up over the copy's tail, which the
-///   ring zeroes up to that alignment ([`crate::ring::Writes::write_constant`]): those bytes are
-///   the copy's own, zero until a kernel writes them, never an earlier command buffer's;
+///   `minStorageBufferOffsetAlignment` (`crate::ring`), through its bound ([`Bases::copy_bound`]),
+///   with 0. The bytes past its end up to the bound are the copy's tail, which the ring zeroes
+///   ([`crate::ring::Writes::write_constant`]): the copy's own, zero until a kernel writes them,
+///   never an earlier command buffer's;
 /// - nothing bound, or a buffer or a copy of no bytes: a null descriptor, with 0.
 ///
 /// A uniform view (`uniform`, `DeviceProfile::binds_constant_buffers`) starts at the slot's
 /// address, with no word: a buffer's descriptor runs from its bind address through its last byte
 /// (a null descriptor where the bind offset is at or past its end), and a `set_bytes` copy's is as
-/// above at the uniform base alignment (`DeviceProfile::uniform_base_alignment`, at most
-/// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`), its tail zeroed up to the larger of the
-/// device's `robustUniformBufferAccessSizeAlignment` and `robustStorageBufferAccessSizeAlignment`
+/// above, through its bound, at the uniform base alignment
+/// (`DeviceProfile::uniform_base_alignment`, at most
+/// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`), its tail zeroed past its bound up to the next
+/// multiple of the device's `robustUniformBufferAccessSizeAlignment`
 /// ([`crate::ring::Writes::write_constant`]). A buffer bound at an address off that alignment,
 /// whose range from there would pass `maxUniformBufferRange`, or that lies in memory of a length
 /// off that alignment runs the variant that reaches it through a storage view
@@ -2386,10 +2390,8 @@ fn view(slots: &[Slot], slot: u32, bases: Bases, uniform: bool) -> (Descriptor, 
         }
         Some(Slot::Bytes(placed, length, _)) if *length > 0 => {
             debug_assert!(placed.address % align == 0);
-            (
-                (placed.buffer, placed.offset, u64::from(*length), uniform),
-                0,
-            )
+            let bound = bases.copy_bound(u64::from(*length));
+            ((placed.buffer, placed.offset, bound, uniform), 0)
         }
         _ => (null(uniform), 0),
     }
@@ -2406,6 +2408,8 @@ pub(crate) struct Bases {
     pub(crate) range: u64,
     /// `robustUniformBufferAccessSizeAlignment`, at least 1.
     pub(crate) granule: u64,
+    /// What a `set_bytes` copy's bound is a multiple of (`crate::ring::copy_unit`).
+    pub(crate) unit: u64,
 }
 
 impl Bases {
@@ -2417,15 +2421,24 @@ impl Bases {
             uniform: profile.uniform_base_alignment(),
             range: u64::from(limits.max_uniform_buffer_range),
             granule: limits.robust_uniform_buffer_access_size_alignment.max(1),
+            unit: crate::ring::copy_unit(core),
         }
     }
 
-    /// A uniform view holds a `set_bytes` copy of `length` bytes: its length rounded up to the
+    /// The bound of a `set_bytes` copy of `length` bytes: its length rounded up to a multiple of
+    /// the copy unit (`crate::ring::copy_unit`), the range of each view of it ([`view`]) and what
+    /// a kernel at its address checks it against (`FieldValue::BufferBounds`). The ring zeroes the
+    /// copy's tail up to it ([`crate::ring::Writes::write_constant`]).
+    pub(crate) fn copy_bound(self, length: u64) -> u64 {
+        length.next_multiple_of(self.unit)
+    }
+
+    /// A uniform view holds a `set_bytes` copy of `length` bytes: its bound rounded up to the
     /// device's `robustUniformBufferAccessSizeAlignment`, to which the ring zeroes its tail, is
     /// within `maxUniformBufferRange` and a ring chunk. A dispatch reaches a copy no uniform view
     /// holds through a storage view ([`storage_constants`]).
     fn holds_copy(self, length: u64) -> bool {
-        length.next_multiple_of(self.granule) <= self.range.min(CHUNK)
+        self.copy_bound(length).next_multiple_of(self.granule) <= self.range.min(CHUNK)
     }
 
     /// A `set_bytes` copy of `length` bytes into a slot that held a copy of `held` bytes changes
@@ -2441,9 +2454,9 @@ impl Bases {
 /// address that is not a multiple of the uniform base alignment, at which no uniform descriptor
 /// starts, whose range from its bind address passes `maxUniformBufferRange`, or that lies in
 /// memory whose length is not a multiple of `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`
-/// ([`BufferObject::unpadded`]); a `set_bytes` copy whose length rounded up to the device's
-/// `robustUniformBufferAccessSizeAlignment` passes that range or a ring chunk. Their dispatch runs
-/// the variant that reaches them through storage views
+/// ([`BufferObject::unpadded`]); a `set_bytes` copy whose bound ([`Bases::copy_bound`]) rounded up
+/// to the device's `robustUniformBufferAccessSizeAlignment` passes that range or a ring chunk.
+/// Their dispatch runs the variant that reaches them through storage views
 /// (`LoweringInputs::storage_constant_buffers`).
 fn storage_constants(slots: &[Slot], interface: &Interface, bases: Bases) -> u32 {
     let mut mask = 0;

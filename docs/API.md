@@ -414,8 +414,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   `maxDescriptorSetUniformBuffers` and their update-after-bind twins) each at least 31;
   `maxPerStageResources` at least 62; and `minUniformBufferOffsetAlignment` and
   `robustUniformBufferAccessSizeAlignment` each at most `CONSTANT_COPY_ALIGNMENT` (64), where a
-  runtime places each `setBytes` copy with its tail zeroed to the latter (and to
-  `robustStorageBufferAccessSizeAlignment`, which its storage view's range is checked at).
+  runtime places each `setBytes` copy with its tail zeroed to the latter past the copy's bound,
+  its length rounded up to a multiple of the larger of `robustStorageBufferAccessSizeAlignment`
+  and 4, which is each of its views' range (section 10).
 
 Loops run as written: no execution bound is translated in.
 
@@ -1409,8 +1410,9 @@ for dependency in &pipeline.dependencies {
   or `memset`, a pulled fetch), or that a load reaches where the program did not run it (section
   1, "The forms"), also reads `PushField::SlotBounds`: a `uvec2`, the bound buffer's bytes before
   the bind offset (the bind offset), then the buffer's length; 0 and the length of its `setBytes`
-  copy; 0 and 0 where nothing is bound. Each such access whose offset the module does not hold as
-  a constant, and each such load, is checked against the buffer: for an `n`-byte access at its
+  copy (the runtime pushes a kernel's copy's bound, section 10); 0 and 0 where nothing is bound.
+  Each such access whose offset the module does not hold as a constant, and each such load, is
+  checked against the buffer: for an `n`-byte access at its
   32-bit byte offset `m` from the bind offset, read as signed, the normative check `(len >= n) &&
   (m + before <= len - n)` in `u32`. The domain is the bound buffer, as Metal's is and as a storage view of a whole
   window's is (from the buffer's start): an offset before the bind offset is inside where the buffer
@@ -3459,8 +3461,14 @@ named states the rule in full.
   - past the buffer: its length rounded up to the device's `robustStorageBufferAccessSizeAlignment`,
     up to 3 bytes past a length that is not a multiple of 4 where that alignment is 4 (RADV, ANV,
     KosmicKrisp), and none where it is 1 (NVIDIA's driver). Apple's page asks a no-copy buffer
-    for a length that ends on a page. A `setBytes` copy has no such bytes: the runtime zeroes its
-    tail up to that alignment, so they are the copy's own, zero until a kernel writes them.
+    for a length that ends on a page. A kernel's `setBytes` copy has no such bytes: its bound, its
+    length rounded up to a multiple of the larger of that alignment and 4, is each of its views'
+    range and its pushed length at its address, and the runtime zeroes its tail up to that bound,
+    so each 32-bit word that holds a byte of the copy reads as the copy's bytes and zeros on every
+    device, never an earlier command buffer's bytes. A 64-bit load that straddles the bound reads
+    as the device checks it: robust buffer access 2 may check it as two 32-bit accesses, its low
+    word the copy's and its high word zero, or as one; a kernel at the copy's address checks it as
+    one and reads zero.
   A read of those bytes reads them and a write there lands in them. They are the same process's
   memory, its own or shared with it by name: memory the consumer brought lies on the pages it
   maps or was given; past a buffer the consumer placed in one of its blocks they are that block's,

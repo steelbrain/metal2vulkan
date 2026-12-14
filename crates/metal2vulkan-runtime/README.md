@@ -4042,10 +4042,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - A buffer argument's access at a byte offset that is not a translation-time constant is checked
   against its buffer, from the buffer's start to its end, as Metal's domain is the buffer: a
   dispatch or draw pushes, beside the argument's address, the bind offset and the buffer's length
-  (a `set_bytes` copy: 0 and its length; nil: 0 and 0). An offset before the bind offset reads and
-  writes the buffer's bytes there. Outside the buffer, a load reads zero, from 16 bytes of zeros
-  the device keeps in a ring chunk of their own, taken at the first dispatch or draw that checks a
-  load, which nothing is bound to and nothing writes; a store or an atomic does nothing, and an
+  (a draw's `set_bytes` copy: 0 and its length; a kernel's: 0 and its bound, Bound kernel buffers;
+  nil: 0 and 0). An offset before the bind offset reads and writes the buffer's bytes there.
+  Outside the buffer, a load reads zero, from 16 bytes of zeros the device keeps in a ring chunk
+  of their own, taken at the first dispatch or draw that checks a load, which nothing is bound to
+  and nothing writes; a store or an atomic does nothing, and an
   atomic answers 0. This holds on every device. So is a load the translator makes where the
   program did not run it, at any offset: a kernel's load of a `constant T&` argument's object
   made in its entry block, ahead of the branch it stood behind, and a load of a branch's arm that
@@ -8153,13 +8154,19 @@ where `robustStorageBufferAccessSizeAlignment` is 4 (RADV, ANV, AMDVLK, KosmicKr
 is 1 (NVIDIA). A read there reads those bytes and a write lands in them: the same process's memory,
 its own or shared with it by name; past a buffer the consumer placed in a block as
 `Device::heap_buffer_size_and_align` answers, the block's padding before the next buffer, zero or
-the same device's earlier bytes, never another device's (docs/API.md section 10). A `set_bytes` copy
-has no such bytes past it: the ring zeroes its tail up to `robustStorageBufferAccessSizeAlignment`,
-so those bytes are the copy's own, zero until a kernel writes them, never the bytes an earlier
-command buffer left in its ring chunk. The test `pool_reach` reads and writes before and past a
-buffer between two neighbours of one block, past those bytes, and finds zero and no write on the
-Iris Xe (ANV), the Radeon 780M and RX 7900 XTX (RADV), the RTX 3090 (NVIDIA 620.70.06) and the M3
-Max (KosmicKrisp 26.3.1) in this form, and on the 780M under AMDVLK in the address form.
+the same device's earlier bytes, never another device's (docs/API.md section 10). A kernel's
+`set_bytes` copy has no such bytes past it: its bound, its length rounded up to a multiple of the
+larger of `robustStorageBufferAccessSizeAlignment` and 4, is its descriptor's range in this form
+and its pushed length in the address form, and the ring zeroes its tail up to that bound, so each
+32-bit word that holds a byte of the copy reads as the copy's bytes and zeros on every device, and
+nothing past them reads the bytes an earlier command buffer left in its ring chunk. That costs up
+to 3 bytes zeroed a copy and a range up to 3 bytes longer. A 64-bit load that straddles the bound
+reads as the device checks it: robust buffer access 2 may check it as two 32-bit accesses, its
+low word the copy's, or as one, and the address form checks it as one, which reads zero. The test
+`pool_reach` reads and writes before and past a buffer between two neighbours of one block, past
+those bytes, and finds zero and no write on the Iris Xe (ANV), the Radeon 780M and RX 7900 XTX
+(RADV), the RTX 3090 (NVIDIA 620.70.06) and the M3 Max (KosmicKrisp 26.3.1) in this form, and on
+the 780M under AMDVLK in the address form.
 
 The Radeon 780M under AMDVLK 2025.Q2.1 reports Vulkan 1.4, where the feature is core, and lists no
 `VK_EXT_pipeline_robustness`; the runtime's instance asks Vulkan 1.3, so the device keeps addresses
@@ -8189,8 +8196,8 @@ buffers and 31 uniform buffers past them (`Capabilities::constant_views`). There
   for uniform buffers too;
 - a uniform descriptor starts at the argument's address and runs to its buffer's last byte, and
   the slot pushes no bind offset, so a changed bind offset is a new descriptor; a `set_bytes` copy
-  lies in the ring at a multiple of 64 bytes, its tail zeroed up to the next multiple of the
-  larger of `robustUniformBufferAccessSizeAlignment` and `robustStorageBufferAccessSizeAlignment`;
+  lies in the ring at a multiple of 64 bytes, its descriptor's range its bound (above), its tail
+  zeroed past its bound up to the next multiple of `robustUniformBufferAccessSizeAlignment`;
 - a dispatch that binds such an argument at an address that is not a multiple of the larger of
   `minUniformBufferOffsetAlignment`, `robustUniformBufferAccessSizeAlignment` and 16, to a buffer
   whose range from that address passes `maxUniformBufferRange`, to a copy whose rounded length

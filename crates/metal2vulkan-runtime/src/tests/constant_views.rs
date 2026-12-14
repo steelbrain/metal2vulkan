@@ -66,6 +66,7 @@ const LEAST: Bases = Bases {
     uniform: 64,
     range: 16_384,
     granule: 64,
+    unit: 4,
 };
 
 /// A copy changes the facts where a uniform view holds it and not the slot's old copy, or the
