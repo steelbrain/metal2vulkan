@@ -292,14 +292,17 @@ There is no calibration. Where no single form wins on every device, take the for
 the slowest GPU and record the loss on the others as a known gap.
 
 **Fixed bounds.** A bound fixed in the source, the same on every device, is allowed where a
-measurement shows the same crossover on every card measured. That is not calibration: no device
-gets a value of its own.
+measurement shows the same crossover on every card measured. That is not calibration: no device gets
+a value of its own. The runtime's README names the measurement and its cards beside the bound's
+known gap.
 
-**Driver-bug rows.** The one identity key allowed is a row of the driver-bug table, which works
-around a driver bug. Each row names the driver ID and the range of driver versions that have the
-bug. Each has a minimal repro, which the owner files upstream. Each names a test that fails once a
-driver at the fixed version still falls in the row, so the row dies at that version. Vendor-keyed
-tuning stays banned, as does every other identity key.
+**Driver-bug rows.** The one identity key allowed is a row of the driver-bug table. A row works
+around a driver bug: a wrong result, a crash, a hang or a lost device, never slowness. Each row
+names the driver ID and the range of driver versions that have the bug, and has a minimal repro,
+which the owner files upstream. While no fixed driver exists the range is open and the row says so;
+when one ships, the range ends below it, and a test holds that the row applies inside its range and
+not at the fixed version, so the row dies there. Vendor-keyed tuning stays banned, as does every
+other identity key.
 
 **Never:**
 - an identity-keyed branch, a driver-bug row excepted;
