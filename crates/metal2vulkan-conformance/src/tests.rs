@@ -232,6 +232,8 @@ struct WordsCase {
     input: Vec<u8>,
     /// Whether the output site holds its digest alone, as a case whose probe kept one does.
     digest_only: bool,
+    /// The notices the case asserts its work announces ([`Case::asserted_notices`]).
+    asserted: Vec<Degradation>,
 }
 
 impl WordsCase {
@@ -243,6 +245,7 @@ impl WordsCase {
             allowances: Vec::new(),
             input: vec![0u8; 4],
             digest_only: false,
+            asserted: Vec::new(),
         }
     }
 
@@ -304,6 +307,10 @@ impl Case for WordsCase {
 
     fn allowances(&self) -> Vec<Allowance> {
         self.allowances.clone()
+    }
+
+    fn asserted_notices(&self) -> Vec<Degradation> {
+        self.asserted.clone()
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
@@ -1273,6 +1280,47 @@ fn a_native_note_is_declared_for_every_case() {
     );
     assert_eq!(replayed.allowances.named, 0);
     assert_eq!(replayed.allowances.unfired, Vec::new());
+}
+
+/// A notice the case asserts its work announces holds a known-gaps row to the note it rests on: a
+/// run that announces it, every value Metal's, is announced; the same run without it diverges at
+/// the notices site, naming the code, so a row resting on the note cannot cover that run.
+#[test]
+fn a_run_without_an_asserted_notice_diverges_at_the_notices_site() {
+    let asserted = Degradation::DeviceColorConversion;
+    let bytes = words(&[1, 2]);
+    let case = WordsCase {
+        asserted: vec![asserted],
+        ..WordsCase::new("words", 2)
+    };
+    let recording = recording_of(&case, case.transcript(bytes.clone(), "Completed", &[]), 3);
+    let mut side = StubSide::new(bytes.clone()).announcing(&[asserted]);
+    let replayed = replay_against(&case, &mut side, &recording).unwrap();
+    assert!(
+        matches!(replayed.verdict, Verdict::Announced { .. }),
+        "{}",
+        replayed.verdict
+    );
+
+    let mut side = StubSide::new(bytes);
+    let replayed = replay_against(&case, &mut side, &recording).unwrap();
+    let Verdict::Divergent { found, .. } = &replayed.verdict else {
+        panic!("not divergent: {}", replayed.verdict);
+    };
+    let missing: Vec<(&str, &str)> = found
+        .iter()
+        .filter_map(|divergence| match &divergence.kind {
+            DivergenceKind::AssertedNoticeMissing { code } => {
+                Some((divergence.path.as_str(), code.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        missing,
+        vec![("case/notices", asserted.code())],
+        "{found:?}"
+    );
 }
 
 /// The standing declaration is of the notice and of nothing else. A value the device's answer

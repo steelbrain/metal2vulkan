@@ -181,6 +181,14 @@ pub enum DivergenceKind {
     /// definition of a bug — and it is **not** loosenable, because a declaration of one code must
     /// not excuse another's.
     UndeclaredNotice { code: String },
+    /// Our side did not announce a notice the case asserts its work announces
+    /// ([`crate::case::Case::asserted_notices`]).
+    ///
+    /// A known-gaps row of the case rests on the note: it says a difference is the device's own
+    /// answer under it. A run without the note holds the difference with nothing announced, so
+    /// the row must not cover it, and the notices site diverges instead. **Not** loosenable: no
+    /// allowance stands for a note that was not announced.
+    AssertedNoticeMissing { code: String },
     /// Metal did not return from the call, and we answered it.
     ///
     /// The case's recording says Metal never came back from this call: the probe that found that
@@ -369,6 +377,11 @@ impl std::fmt::Display for DivergenceKind {
             DivergenceKind::UndeclaredNotice { code } => write!(
                 out,
                 "we announced the degrade notice {code}, which the case declares nowhere"
+            ),
+            DivergenceKind::AssertedNoticeMissing { code } => write!(
+                out,
+                "we did not announce the degrade notice {code}, which the case asserts its work \
+                 announces"
             ),
             DivergenceKind::AnsweredWhereMetalDidNotReturn { ours } => write!(
                 out,

@@ -3615,6 +3615,18 @@ pub trait Case {
         Vec::new()
     }
 
+    /// The notices the case's own work announces on the runtime's side on every venue, which a
+    /// known-gaps row of the case rests on: a row that says a difference is the device's own
+    /// answer under a note holds only while the note is announced. A replay whose run announces
+    /// none of one diverges at the notices site
+    /// ([`DivergenceKind::AssertedNoticeMissing`](crate::diff::DivergenceKind::AssertedNoticeMissing)),
+    /// so the row cannot outlive the note. It loosens nothing: each code is still declared as
+    /// any other is, by the case or by the suite ([`crate::replay::NATIVE_NOTES`]). Empty is the
+    /// default.
+    fn asserted_notices(&self) -> Vec<crate::degradation::Degradation> {
+        Vec::new()
+    }
+
     /// How many runs record mode takes the case's Metal answer over.
     ///
     /// The default ([`crate::run::RECORD_RUNS`]) is enough for a case whose behaviour is settled:
