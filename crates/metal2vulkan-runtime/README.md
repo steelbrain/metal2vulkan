@@ -8171,7 +8171,11 @@ blit, a copy and a staging write use an image in it, with no move out and back (
 without either enables neither, and each image's home is its use's own layout, with those moves
 (`Metrics::home_moves` counts them). On both, a read through the attachment feedback loop moves the
 image to the feedback layout, a drawable moves to the present layout, and an image's first use
-moves it from the undefined layout.
+moves it from the undefined layout. The barriers that order an image's uses stay where nothing
+moves, of the general layout alone: among them the barrier at a pass's end that orders what the
+pass rendered before the pass's own copies and draws after its rendering (a resolve image's copy
+into its bytes, a stand-in's copy into its plane, the store of an `RGB8_444_2P` attachment into
+its planes).
 
 | Unified-layout feature | Structure | Used for |
 |---|---|---|

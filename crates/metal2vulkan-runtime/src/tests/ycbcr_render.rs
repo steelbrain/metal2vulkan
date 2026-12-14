@@ -129,6 +129,9 @@ mod on_device {
 
     /// The pass `pass` on `device`, through `queue`'s command buffer, its encoder given to `draw`
     /// before it ends, run to its completion; the runtime's own draws it made, loads and stores.
+    /// A pass that stores records its end barrier (`Metrics::pass_home_barriers`), which orders
+    /// what the pass rendered into its image of floats before the store draw reads it, on a
+    /// device with unified image layouts too, where nothing moves home.
     fn run(
         name: &str,
         device: &Device,
@@ -137,6 +140,8 @@ mod on_device {
         draw: impl FnOnce(&mut RenderCommandEncoder),
     ) -> [u64; 2] {
         let before = own_draws(device);
+        let ended = || device.counters().metrics().pass_home_barriers;
+        let ended_before = ended();
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let mut encoder = (command_buffer.render_command_encoder(pass))
             .unwrap_or_else(|error| panic!("{name}: the pass: {error}"));
@@ -146,7 +151,12 @@ mod on_device {
         finished(name, &command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}");
         let after = own_draws(device);
-        [after[0] - before[0], after[1] - before[1]]
+        let stores = after[1] - before[1];
+        assert!(
+            stores == 0 || ended() > ended_before,
+            "{name}: a pass that stores {stores} times records no end barrier before its store"
+        );
+        [after[0] - before[0], stores]
     }
 
     /// Draws `state` from `vertices`' vertex `first`, three of them.
