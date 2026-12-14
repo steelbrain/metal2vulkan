@@ -1311,15 +1311,17 @@ mod on_device {
             wait_until("the ring's ask of the block-maker thread", || {
                 core.ring.asked()
             });
-            // The hook panics, the ring's ask outstanding.
-            word.send(()).expect("the hook waits for the word");
+            // The takes, with the hook still holding the thread: a take that finds no chunk free
+            // claims the ask the thread has not taken up and makes the block itself.
             let written = answer.recv_timeout(PATIENCE).unwrap_or_else(|_| {
                 panic!(
-                    "{name}: the ring's takes still wait {PATIENCE:?} after the block-maker \
-                     thread ended in the {hooked:?} hook"
+                    "{name}: the ring's takes still wait {PATIENCE:?} with the block-maker \
+                     thread held in the {hooked:?} hook"
                 )
             });
             written.unwrap_or_else(|error| panic!("{name}: a ring write: {error}"));
+            // The hook panics, and the pool is read at once, as before.
+            word.send(()).expect("the hook waits for the word");
             assert!(
                 core.pool.stopped(),
                 "{name}: the pool stopped as the thread ended"
