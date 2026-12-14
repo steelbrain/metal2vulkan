@@ -285,8 +285,8 @@ pub(crate) struct Core {
     pub(crate) calibrated: Option<crate::times::CalibratedTimestamps>,
     /// Device creation enabled the attachment feedback loop (`floor::Capabilities::feedback_loop`):
     /// a draw reads an attachment of its pass with the image in the feedback layout, through a
-    /// pipeline of a state whose functions can read a texture, which takes the loop's colour flag
-    /// at the state's make (`crate::render::Draws::reads_textures`).
+    /// pipeline of a state whose functions can read a texture through a slot, which takes the
+    /// loop's colour flag at the state's make (`crate::render::Draws::reads_textures`).
     pub(crate) feedback_loop: bool,
     /// Device creation enabled the tile image's colour read (`floor::Capabilities::
     /// tile_image_color_read`): every render content is lowered under

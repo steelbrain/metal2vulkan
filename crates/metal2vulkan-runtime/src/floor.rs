@@ -1216,7 +1216,8 @@ pub struct Capabilities {
     /// The attachment-read feature holds, with
     /// [`ATTACHMENT_READ_EXTENSIONS`]: a draw reads an attachment through the attachment feedback
     /// loop, the feedback layout its image moves to and the colour flag the pipelines of a state
-    /// whose functions can read a texture take. Where it does not hold, a draw reads through a
+    /// whose functions can read a texture through a slot take. Where it does not hold, a draw
+    /// reads through a
     /// copy of the image, and every pass renders through a render pass object.
     pub feedback_loop: bool,
     /// [`feedback_loop`](Self::feedback_loop) holds and the device lists

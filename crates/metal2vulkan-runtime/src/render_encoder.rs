@@ -43,13 +43,14 @@
 //! attachment layout, the rest from home), and the rendering begins again with the attachment in
 //! that layout; the pass's second barrier moves the whole image home. While it is there, every
 //! draw of the pass reads the image's textures through their elements in that layout
-//! (`crate::arrays`). Every render pipeline of a state whose functions can read a texture is made
-//! with the feedback loop's colour flag
+//! (`crate::arrays`). Every render pipeline of a state whose functions can read a texture through
+//! a slot is made with the feedback loop's colour flag
 //! (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`) at the state's make
 //! (`crate::render::Draws::reads_textures`), so any draw that may read an attachment in the
 //! feedback layout can, and no draw makes a pipeline for the loop; a state whose functions read
-//! none reads no attachment other than as one, and its pipelines take no flag. A draw that reads
-//! none needs nothing set.
+//! none through a slot reads no attachment through the loop, and its pipelines take no flag: a
+//! read beyond its slots names a texture's own element, in its home layout
+//! (`Metrics::unslotted_attachment_reads`). A draw that reads none needs nothing set.
 //!
 //! An `RGB10A8_2P_XR10` render target's alpha plane is at home in the feedback layout on such a
 //! device (`crate::texture`'s `Plan::plane_loop`), and its pass renders it there, so a draw whose

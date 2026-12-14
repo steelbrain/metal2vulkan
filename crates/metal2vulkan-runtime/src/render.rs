@@ -444,15 +444,16 @@ pub(crate) struct Draws {
 }
 
 impl Draws {
-    /// Whether a function of the content can read a texture, so that a draw may hand it an
-    /// attachment of its pass to read other than as one: a texture slot a function reads, at any
-    /// stage, a colour attachment the fragment function fetches (`fetched`), or a read beyond its
-    /// slots (`reads_unbound`: an argument buffer's texture, a resource ID), which the structure
-    /// cannot settle.
+    /// Whether a function of the content can read a texture through a slot, so that a draw may
+    /// hand it an attachment of its pass to read through the feedback loop: a texture slot a
+    /// function reads, at any stage, or a colour attachment the fragment function fetches
+    /// (`fetched`). A read beyond its slots (`reads_unbound`: an argument buffer's texture, a
+    /// resource ID) names a texture's own element, whose layout is its home one, never the
+    /// feedback layout: such a read of an attachment its pass holds out of its home layout is
+    /// undefined in Vulkan with or without the loop's flag, and counts in
+    /// `Metrics::unslotted_attachment_reads`.
     pub(crate) fn reads_textures(&self) -> bool {
-        (self.textures.iter()).any(|&(_, _, access)| access.reads())
-            || !self.fetched.is_empty()
-            || self.reads_unbound
+        (self.textures.iter()).any(|&(_, _, access)| access.reads()) || !self.fetched.is_empty()
     }
 }
 
@@ -493,11 +494,11 @@ pub(crate) struct RenderCompiled {
     /// The create flags every `VkPipeline` of the content takes: the attachment feedback loop's
     /// colour flag (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`) where device
     /// creation enabled the loop (`Core::feedback_loop`) and a function of the content can read a
-    /// texture ([`Draws::reads_textures`]), none otherwise. A state is made before any draw binds
-    /// its textures, and which texture a draw binds decides whether it reads an attachment of its
-    /// pass, so every pipeline of a content that can read one takes it from its make, and no draw
-    /// makes a pipeline for the loop; a draw that reads none is valid with it. A content that can
-    /// read no texture never reads an attachment other than as one.
+    /// texture through a slot ([`Draws::reads_textures`]), none otherwise. A state is made before
+    /// any draw binds its textures, and which texture a draw binds decides whether it reads an
+    /// attachment of its pass, so every pipeline of a content that can read one takes it from its
+    /// make, and no draw makes a pipeline for the loop; a draw that reads none is valid with it. A
+    /// content that reads no texture through a slot never reads an attachment through the loop.
     pub(crate) flags: vk::PipelineCreateFlags,
     /// The content's `VkPipeline`s of [`stages`](Self::stages).
     cells: Cells,
