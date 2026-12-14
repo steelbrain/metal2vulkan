@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1441 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9255 |
+| ledger rows (a case whose gap is recorded) | 9249 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -4826,17 +4826,16 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `read-write-srgb-unorm-views` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
-| `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel writes a texture with no storage element on this device through the argument buffer, with no use_resou… |
+| `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel writes a texture with no storage element on this device through the argument buffer, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads, through the argument buffer, a texture whose storage element this device cannot read without a … |
-| `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel writes a texture with no storage element on this device through the argument buffer, with no use_resou… |
+| `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel writes a texture with no storage element on this device through the argument buffer, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads, through the argument buffer, a texture whose storage element this device cannot read without a … |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 lists VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT for B8G8R8A8_UNOR… |
-| `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
@@ -4846,7 +4845,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
-| `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
@@ -8789,7 +8787,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `indirect-render-commands-under-the-pass-state` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
 | `indirect-render-commands-vertex-stride` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
 | `library-from-data` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle: the device's archive holds only each a… |
-| `norm-storage-fields-bgr10a2unorm` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatBGR10A2Unorm, so rt binds no such texture to a read_write… |
+| `norm-storage-fields-bgr10a2unorm` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
 | `norm-storage-fields-bgr10a2unorm` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
 | `padded-blend-r10x6-add-float` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `padded-blend-r10x6-dual-half` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -8935,10 +8933,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `rate-map-zero-width-with-screen-size-and-layer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
-| `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
-| `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatBGR10A2Unorm, so rt binds no such texture to a read_write… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatBGR10A2Unorm, so rt binds no such texture to a read_write… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 1): the read-write slot reads and writes the texture through its storage alias, `A2B10G10R10_UNORM_PACK32` with red and blue excha… |
+| `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
+| `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
 | `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
 | `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
 | `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
@@ -9196,14 +9194,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `shared-event-handle-round-trip` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no shared event handle). The rt side of the suit… |
 | `shared-exponent-reads` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
-| `shared-exponent-reads` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
-| `shared-exponent-update-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
 | `shared-exponent-update-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
 | `shared-exponent-update-half` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
-| `shared-exponent-update-half` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
 | `shared-exponent-write-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
-| `shared-exponent-write-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
-| `shared-exponent-write-half` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
 | `shared-exponent-write-half` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
 | `sparse-heap-facts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
 | `sparse-mapping-a-level-past-the-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
@@ -10289,6 +10282,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gradient-bgra10xr-srgb-unblended-x1` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `xr-gradient-bgra10xr-srgb-unblended-x4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `xr-planes-bgr10xr-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
+| `xr-planes-bgr10xr-bgra10xr` | The device's own answer (rule 1), noted `native-half-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha as `half` and writes it to every… |
 | `storage-alias-writes` | The device-pack-conversion note (`PrecisionNote::DevicePackConversion`), every venue's, as the shader converts on every device: at a value a half code past a co… |
 | `storage-alias-writes` | The device-pack-conversion note (`PrecisionNote::DevicePackConversion`), every venue's, as the shader converts on every device: at a value a half code past a co… |
 | `storage-alias-writes` | The device-pack-conversion note (`PrecisionNote::DevicePackConversion`), every venue's, as the shader converts on every device: at a value a half code past a co… |
