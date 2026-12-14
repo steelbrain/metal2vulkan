@@ -554,6 +554,10 @@ pub(crate) struct RenderCompiled {
     /// ([`RenderCompiled::make_formed`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) meeting: Meeting,
+    /// For the device tests: the shader stages each `vkCreateGraphicsPipelines` call of the
+    /// content handed the driver, in the calls' order.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) handed: Mutex<Vec<vk::ShaderStageFlags>>,
     /// What the content was made for beside its descriptor: the colours its fragment function
     /// fetches through 2D array views, the buffer slots it holds to 4, and the texture slots it
     /// declares as their bound textures' storage aliases, as
@@ -2491,6 +2495,8 @@ impl RenderCompiled {
             twin: OnceLock::new(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             meeting: Meeting::default(),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            handed: Mutex::default(),
         })
     }
 
@@ -3089,6 +3095,10 @@ impl RenderCompiled {
         if topology == vk::PrimitiveTopology::PATCH_LIST {
             info = info.tessellation_state(&tessellation);
         }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        lock(&self.handed).push(
+            (stages.iter()).fold(vk::ShaderStageFlags::empty(), |all, info| all | info.stage),
+        );
         made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
             // SAFETY: the modules, the layout and the cache are the device's; each module holds
             // its constants fixed; the formats are the attachments' the translator maps for the
