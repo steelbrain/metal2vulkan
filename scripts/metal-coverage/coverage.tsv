@@ -891,7 +891,7 @@ MTLCommandEncoder.h	MTLCommandEncoder	protocol	MTLCommandEncoder		I	runtime	Comp
 MTLCommandEncoder.h	MTLCommandEncoder	property	device		M			every encoder's device	S	labels
 MTLCommandEncoder.h	MTLCommandEncoder	property	label		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
 MTLCommandEncoder.h	MTLCommandEncoder	method	endEncoding		I	runtime	ComputeCommandEncoder::end_encoding	each encoder's `end_encoding(self)`		
-MTLCommandEncoder.h	MTLCommandEncoder	method	barrierAfterQueueStages:beforeStages:		M			a barrier between this encoder's stages and earlier work of the queue (macOS 26)	M	barriers
+MTLCommandEncoder.h	MTLCommandEncoder	method	barrierAfterQueueStages:beforeStages:		I	runtime	ComputeCommandEncoder::barrier_after_queue_stages	each encoder's `barrier_after_queue_stages`, taking no stages: it records nothing, as every encoder is ordered after the queue's earlier work already		
 MTLCommandEncoder.h	MTLCommandEncoder	method	insertDebugSignpost:		M			debug signposts: no effect on results	S	labels
 MTLCommandEncoder.h	MTLCommandEncoder	method	pushDebugGroup:		M			debug groups: no effect on results	S	labels
 MTLCommandEncoder.h	MTLCommandEncoder	method	popDebugGroup		M			debug groups	S	labels

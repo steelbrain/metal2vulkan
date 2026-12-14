@@ -170,6 +170,7 @@ mod private_sinks;
 mod push_window;
 mod quad_control;
 mod query_only_textures;
+mod queue_stage_barriers;
 mod raster;
 mod read_write_tier;
 mod readback;

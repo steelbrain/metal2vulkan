@@ -6145,6 +6145,7 @@ method	metal2vulkan-air::tensor_ops::OperandIndex::from_raw	pub fn from_raw(raw:
 method	metal2vulkan-air::tensor_ops::RunForm::arity	pub fn arity(&self) -> usize
 method	metal2vulkan-air::tensor_ops::RunForm::operand_args	pub fn operand_args(&self) -> [usize; 3]
 method	metal2vulkan-runtime::AllocationId::get	pub fn get(self) -> u64
+method	metal2vulkan-runtime::BlitCommandEncoder::barrier_after_queue_stages	pub fn barrier_after_queue_stages(&mut self)
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_buffer	pub fn copy_from_buffer(&mut self, source: &Buffer, layout: BufferLayout, size: [u32; 3], destination: &Texture, to: TexturePlace) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_buffer_to_buffer	pub fn copy_from_buffer_to_buffer(&mut self, source: &Buffer, source_offset: u64, destination: &Buffer, destination_offset: u64, size: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_buffer_with_options	pub fn copy_from_buffer_with_options(&mut self, source: &Buffer, layout: BufferLayout, size: [u32; 3], destination: &Texture, to: TexturePlace, option: BlitOption) -> Result<(), Error>
@@ -6205,6 +6206,7 @@ method	metal2vulkan-runtime::CommandQueue::abandon	pub fn abandon(&self)
 method	metal2vulkan-runtime::CommandQueue::command_buffer	pub fn command_buffer(&self) -> Result<CommandBuffer, Error>
 method	metal2vulkan-runtime::CommandQueue::device	pub fn device(&self) -> &Device
 method	metal2vulkan-runtime::CommandQueue::send_now	pub fn send_now(&self, command_buffer: &CommandBuffer)
+method	metal2vulkan-runtime::ComputeCommandEncoder::barrier_after_queue_stages	pub fn barrier_after_queue_stages(&mut self)
 method	metal2vulkan-runtime::ComputeCommandEncoder::dispatch_threadgroups	pub fn dispatch_threadgroups(&mut self, threadgroups_per_grid: [u32; 3], threads_per_threadgroup: [u32; 3]) -> Result<(), Error>
 method	metal2vulkan-runtime::ComputeCommandEncoder::dispatch_threadgroups_with_indirect_buffer	pub fn dispatch_threadgroups_with_indirect_buffer(&mut self, buffer: &Buffer, offset: u64, threads_per_threadgroup: [u32; 3]) -> Result<(), Error>
 method	metal2vulkan-runtime::ComputeCommandEncoder::dispatch_threads	pub fn dispatch_threads(&mut self, threads_per_grid: [u32; 3], threads_per_threadgroup: [u32; 3]) -> Result<(), Error>
@@ -6378,6 +6380,7 @@ method	metal2vulkan-runtime::PrecisionNote::code	pub const fn code(self) -> &'st
 method	metal2vulkan-runtime::PrecisionNote::of_float_operator	pub fn of_float_operator(op: AirBin, width: FloatWidth, fmf: FastMath, p: &DeviceProfile) -> Option<BTreeSet<PrecisionNote>>
 method	metal2vulkan-runtime::PrecisionNote::of_math_call	pub fn of_math_call(call: Math, fmf: FastMath, p: &DeviceProfile) -> Option<BTreeSet<PrecisionNote>>
 method	metal2vulkan-runtime::Refusal::basis	pub fn basis(self) -> RefusalBasis
+method	metal2vulkan-runtime::RenderCommandEncoder::barrier_after_queue_stages	pub fn barrier_after_queue_stages(&mut self)
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_patches	pub fn draw_indexed_patches(&mut self, number_of_patch_control_points: u32, patch_start: u32, patch_count: u32, indices: PatchIndexBuffers<'_>, instance_count: u32, base_instance: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_patches_indirect	pub fn draw_indexed_patches_indirect(&mut self, number_of_patch_control_points: u32, indices: PatchIndexBuffers<'_>, indirect_buffer: &Buffer, indirect_buffer_offset: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_primitives	pub fn draw_indexed_primitives(&mut self, primitive_type: PrimitiveType, index_count: u32, indices: IndexBuffer<'_>, instance_count: u32, base_vertex: i32, base_instance: u32) -> Result<(), Error>

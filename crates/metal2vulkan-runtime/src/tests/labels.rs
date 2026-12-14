@@ -791,6 +791,7 @@ labels! {
     QuadTargetCut = "quad_target_cut",
     QuadVotes = "quad_votes",
     QueryOnlyTextures = "query_only_textures",
+    QueueStageBarriers = "queue_stage_barriers",
     Raster = "raster",
     RawFillMode2 = "raw_fill_mode_2",
     ReadWriteBeyond = "read_write_beyond",

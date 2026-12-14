@@ -54,7 +54,7 @@ GROUP_NAMES = {
     "passdesc": "compute, blit and resource-state pass descriptors",
     "library": "libraries from a file path or URL",
     "queries": "device, state and resource queries",
-    "barriers": "`textureBarrier` and queue-stage barriers",
+    "barriers": "`textureBarrier`",
     "reflection": "a pipeline state's reflection after creation",
     "function-handles": "function handles by name, and a handle's type and ID",
     "functions": "a specialized function's name",

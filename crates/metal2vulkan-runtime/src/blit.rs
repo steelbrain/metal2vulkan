@@ -1392,6 +1392,15 @@ impl BlitCommandEncoder {
         Ok(())
     }
 
+    /// `barrierAfterQueueStages:beforeStages:`, which takes no stages here: the encoder's later
+    /// commands run after the queue's work encoded before the encoder, whatever its stages. It
+    /// records nothing, as each command that reads or writes memory begins with a global barrier
+    /// after every earlier command (the module's documentation), and each of the command buffer's
+    /// Vulkan command buffers ends with one, so the work of earlier command buffers, of this
+    /// queue or another (each goes to the device's one `VkQueue`), runs before it. Metal's stage
+    /// masks narrow the wait; this one never waits for less.
+    pub fn barrier_after_queue_stages(&mut self) {}
+
     /// `endEncoding`. Each copy ordered itself, so the encoder owes no barrier but a release's.
     pub fn end_encoding(mut self) {
         self.end();

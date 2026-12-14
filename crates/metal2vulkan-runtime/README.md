@@ -3640,6 +3640,14 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   fence, as Metal's does; its GPU times are one time, as for any command buffer with nothing for the
   GPU, where Metal reports a span over the update's run. Work with no fence between it is ordered as
   well, where Metal may run it at once.
+- `barrier_after_queue_stages` on compute, render and blit encoders is
+  `barrierAfterQueueStages:beforeStages:`, taking no stages: it records nothing, since every
+  encoder already runs after all the queue's earlier work, all stages after all stages. An encoder
+  that wrote owes a barrier at its end, a `Serial` dispatch takes one at a hazard and a
+  `Concurrent` encoder begins with one; a render pass and each blit command that reads or writes
+  memory run after every earlier command and before every later one, through barriers of their
+  own or a command buffer's end barrier; and each Vulkan command buffer ends with a barrier, which
+  orders it before the later ones on the device's one `VkQueue`.
 - `CommandQueue::abandon` ends every command buffer of the queue held at an event wait or not yet
   scheduled with `NotRun` and runs its handlers, as a Mac drops a dead process's held work, each
   retiring in the queue's order. Segments already submitted still complete, and so does a group

@@ -1156,6 +1156,21 @@ impl ComputeCommandEncoder {
         Ok(())
     }
 
+    /// `barrierAfterQueueStages:beforeStages:`, which takes no stages here: the encoder's later
+    /// dispatches run after the queue's work encoded before the encoder, whatever its stages. It
+    /// records nothing, as the runtime orders every encoder after that work already, all stages
+    /// after all stages. An encoder that wrote owes one global barrier at its end, which the next
+    /// command records ([`end_encoding`](Self::end_encoding)); a `Serial` encoder's dispatch takes
+    /// one where it reads or writes what was written since the last, or writes what was read (the
+    /// sets carry across the command buffer's encoders), and a `Concurrent` encoder begins with
+    /// one where anything was read or written since the last; a render pass ends with one,
+    /// recorded or owed to the next command, and so does each blit command that reads or writes
+    /// memory; and each of the command buffer's Vulkan command buffers ends with one, so the work
+    /// of earlier command buffers, of this queue or another (each goes to the device's one
+    /// `VkQueue`), runs before it. Metal's stage masks narrow the wait; this one never waits for
+    /// less.
+    pub fn barrier_after_queue_stages(&mut self) {}
+
     /// `dispatchThreadgroups:threadsPerThreadgroup:`.
     ///
     /// A count above the device's `maxComputeWorkGroupCount` is split into dispatches within it,

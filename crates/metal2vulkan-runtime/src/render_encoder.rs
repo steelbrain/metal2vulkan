@@ -3465,6 +3465,18 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
+    /// `barrierAfterQueueStages:beforeStages:`, which takes no stages here: the pass's later draws
+    /// run after the queue's work encoded before the encoder, whatever its stages. It records
+    /// nothing, as the pass's first barrier runs it after every earlier command, and where the pass
+    /// opens a Vulkan command buffer with no attachment to move and records none, every earlier
+    /// command is in a command buffer whose end barrier orders it before every later command, of
+    /// this queue or another (each goes to the device's one `VkQueue`); the module's documentation
+    /// has both. Metal's stage masks narrow the wait; this one never waits for less. A parallel
+    /// render encoder (`parallelRenderCommandEncoderWithDescriptor:`, not built) must keep the
+    /// pass's two barriers, its first before the first sub-encoder and its second after the last,
+    /// for the same to hold of its sub-encoders.
+    pub fn barrier_after_queue_stages(&mut self) {}
+
     /// `drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:` (the shorter forms are
     /// this call with one instance and a base instance of 0): one `vkCmdDraw`. A draw of no
     /// vertices or no instances records nothing.
