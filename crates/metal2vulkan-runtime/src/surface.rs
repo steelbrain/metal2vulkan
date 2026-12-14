@@ -2031,10 +2031,8 @@ impl Surface {
     /// where the buffer, its import or its binding cannot be made. A refused call makes nothing,
     /// and a later call tries again. [`Gap::TiledSurfaceBuffer`] for a dma-buf whose plane is an
     /// image of a modifier other than `DRM_FORMAT_MOD_LINEAR` ([`SurfaceSpec::modifiers`]): its
-    /// bytes are not rows, and its allocation is dedicated to the image
-    /// (`VUID-vkBindBufferMemory-memory-10925`); a texture over its plane reads and writes
-    /// through the plane's image, and [`Texture::get_bytes`] and [`Texture::replace_region`]
-    /// through their staging copies.
+    /// bytes are not rows; a texture over its plane reads and writes through the plane's image,
+    /// and [`Texture::get_bytes`] and [`Texture::replace_region`] through their staging copies.
     pub fn buffer(&self) -> Result<Buffer, Error> {
         let view = match &self.kind {
             Kind::Copy(_, buffer) => return Ok(buffer.clone()),

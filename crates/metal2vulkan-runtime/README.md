@@ -1325,9 +1325,10 @@ memory type holds the image, the surface takes the form it takes with no modifie
 `modifier` is `DRM_FORMAT_MOD_LINEAR`, as every dma-buf surface made without modifiers answers,
 in place or copied: a modifier outside the consumer's list says none was taken. An opaque handle
 answers no modifier. A plane of a modifier other than `DRM_FORMAT_MOD_LINEAR` has no buffer:
-`Surface::buffer` is `Gap::TiledSurfaceBuffer`, as its bytes are not rows and its allocation is
-dedicated to the image (`VUID-vkBindBufferMemory-memory-10925`); `Texture::get_bytes` and
-`Texture::replace_region` reach it through their staging copies, as they reach an optimal image.
+`Surface::buffer` is `Gap::TiledSurfaceBuffer`, as its bytes are not rows; `Texture::get_bytes`
+and `Texture::replace_region` reach it through their staging copies, as they reach an optimal
+image. A plane of `DRM_FORMAT_MOD_LINEAR` from the consumer's list lies in an allocation dedicated
+to its image too, and its buffer is an import of the surface's dma-buf, as with no modifiers.
 The Radeon 780M (Phoenix and Hawk Point) and the RX 7900 XTX (RADV, Mesa 26.3.2) list, for
 `B8G8R8A8`, `R8G8B8A8`, `A2R10G10B10` and `A2B10G10R10`, DCC modifiers of two and three memory
 planes beside single-plane ones; the RTX 3090, the RTX 2080 (NVIDIA 620.85.02) and the RTX 5080

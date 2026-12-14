@@ -1687,9 +1687,8 @@ pub enum Gap {
     /// ([`SurfaceSpec::modifiers`](crate::SurfaceSpec::modifiers)). Metal's counterpart is a
     /// buffer backed by the IOSurface.
     ///
-    /// Basis: ours (the modifier lays the plane's bytes as the driver tiles them, not in rows, and
-    /// the allocation is dedicated to the image, which no buffer may then be bound to:
-    /// `VUID-vkBindBufferMemory-memory-10925`).
+    /// Basis: ours (the modifier lays the plane's bytes as the driver tiles them, not in rows, so
+    /// no buffer over them holds the plane's rows at a pitch).
     TiledSurfaceBuffer {
         /// The plane's modifier.
         modifier: u64,
