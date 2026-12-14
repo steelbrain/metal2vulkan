@@ -3435,23 +3435,23 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   each of its command buffers goes at once, in one submission with the command buffers of its
   queue already committed behind it whose waits are all met, each the next in commit order over
   every queue, as many as a group takes (below; no more than four while none of the queue's
-  command buffers retires); none waits for a commit that has not come. It has room while fewer than two of its
-  submissions are not yet seen complete, and while fewer than three are whose expected GPU runs
-  (below) behind the oldest, with the next's, sum to 16 ms or less; a run not yet known counts as
-  past 16 ms. So a queue whose run is not yet known (none of its command buffers has retired with
-  its GPU times) has room for two submissions, and its third command buffer waits for one seen
-  complete. A queue keeps on the `VkQueue` no more than about 16 ms of work behind what runs, and
-  one behind it always, and a command buffer of another queue committed later waits behind no more
-  of it: for work within the 16 ms bound, about 16 ms of it; behind longer command buffers, up to
-  two whole command buffers of it (Known gaps, below). Without room, the ones committed meanwhile
-  are held in one group of at most sixteen, each scheduled as it joins; one the group does not take
-  is held too, not yet in a group, scheduled as it would be in one (its waits met, in its queue's
-  order, its scheduled handlers run: `Metrics::held_for_room`), and so are its queue's later command
-  buffers. The held work goes when a completion leaves room (the completion thread wakes the submit
-  thread as it retires; no commit or wait is needed), when the host is to wait for one of them
-  (`wait_until_completed`, or `CommandQueue::send_now`, the hint for a wait the runtime does not
-  see), or at teardown. Waiting for a place in the queue sends nothing. A segment that signals an
-  event ends its group, which goes at once as it is staged, and so does a presenting command
+  command buffers retires); none waits for a commit that has not come. It has room while fewer than
+  two of its submissions are not yet seen complete, and while fewer than three are whose expected
+  GPU runs (below) behind the oldest, with the next's, sum to 16 ms or less; a run not yet known
+  counts as past 16 ms. So a queue whose run is not yet known (none of its command buffers has
+  retired with its GPU times) has room for two submissions, and its third command buffer waits for
+  one seen complete. A queue keeps on the `VkQueue` no more than about 16 ms of work behind what
+  runs, and one behind it always, and a command buffer of another queue committed later waits behind
+  no more of it: for work within the 16 ms bound, about 16 ms of it; behind longer command buffers,
+  up to two whole command buffers of it (Known gaps, below). Without room, the ones committed
+  meanwhile are held in one group of at most sixteen, each scheduled as it joins; one the group does
+  not take is held too, not yet in a group, scheduled as it would be in one (its waits met, in its
+  queue's order, its scheduled handlers run: `Metrics::held_for_room`), and so are its queue's later
+  command buffers. The held work goes when a completion leaves room (the completion thread wakes the
+  submit thread as it retires; no commit or wait is needed), when the host is to wait for one of
+  them (`wait_until_completed`, or `CommandQueue::send_now`, the hint for a wait the runtime does
+  not see), or at teardown. Waiting for a place in the queue sends nothing. A segment that signals
+  an event ends its group, which goes at once as it is staged, and so does a presenting command
   buffer's last (see "Presenting"); so a command buffer that signals an event, in any segment, is
   staged only once its queue has room for it, as one held for room behind it is, and a wait for its
   signal waits with it, while a presenting one has its queue go at once, through to it. The driver
@@ -3556,8 +3556,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   command buffer with those already committed and ready behind it, at most four while none of
   its command buffers retires. Without a wait or a hint, the lateness grows only while the queue
   has no room, and the completion that leaves room sends the group (the measured lateness is
-  under "Known gaps"). A command buffer ended while its queue holds a group joins it, and retires in its
-  place; the group goes at once.
+  under "Known gaps"). A command buffer ended while its queue holds a group joins it, and retires in
+  its place; the group goes at once.
 - A command buffer's times, its GPU times included, are nanoseconds of one host clock,
   `host_time()`: `CLOCK_MONOTONIC` on Linux and other Unix systems, `CLOCK_MONOTONIC_RAW` on
   macOS and the performance counter on Windows, each the host time domain a device with clock
@@ -3783,14 +3783,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   allocations takes, so the free cannot run before a retry.
 - Command buffers of one queue that go in one submission, those committed while an earlier one of
   their queue runs and those committed and ready together as the submit thread stages the first,
-  are reported complete together, at the last one's end, where Metal reports each at its own. Measured with the harness
-  row `long_4cb` (four command buffers committed together, two runs in flight): on an RTX 2080,
-  at about 12 ms of GPU time each, the third was reported with the fourth, about 12 ms after its
-  own end, and the second 0.8 ms after its own at the median (25 ms at the 90th percentile); on an
-  RX 550, at about 7 ms each, the third about 7.7 ms late and the second 0.9-1.4 ms at the median
-  (15 ms at the 90th). The last command buffer's own report is not late: on the 2080 it came
-  97.2-97.5 ms after its commit. The harness prints each command buffer's lateness, from its
-  `gpu_end_time` to its completed handler (`late_us`).
+  are reported complete together, at the last one's end, where Metal reports each at its own.
+  Measured with the harness row `long_4cb` (four command buffers committed together, two runs in
+  flight): on an RTX 2080, at about 12 ms of GPU time each, the third was reported with the fourth,
+  about 12 ms after its own end, and the second 0.8 ms after its own at the median (25 ms at the
+  90th percentile); on an RX 550, at about 7 ms each, the third about 7.7 ms late and the second
+  0.9-1.4 ms at the median (15 ms at the 90th). The last command buffer's own report is not late: on
+  the 2080 it came 97.2-97.5 ms after its commit. The harness prints each command buffer's lateness,
+  from its `gpu_end_time` to its completed handler (`late_us`).
 - Every queue's command buffers go to the device's one `VkQueue`, which takes one
   `vkQueueSubmit2` call at a time (Vulkan requires a queue's host access to be externally
   synchronized), all of them made by the device's one submit thread. A command buffer is
