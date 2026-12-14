@@ -47,10 +47,10 @@ mod on_device {
     use crate::texture::{linear_losses, TextureObject};
     use crate::{
         Buffer, ClearColor, ColorAttachmentDescriptor, CommandQueue, Device, Error,
-        FunctionDescriptor, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
-        RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
-        ScissorRect, StageSource, StoreAction, Texture, TextureDescriptor, TextureType,
-        TextureUsage, YCbCrMatrix, YCbCrRange,
+        FunctionDescriptor, IndexClass, LoadAction, MemoryClass, PixelFormat, PrecisionNote,
+        PrimitiveType, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, ScissorRect, StageSource, StoreAction, Texture, TextureDescriptor,
+        TextureType, TextureUsage, YCbCrMatrix, YCbCrRange,
     };
     use ash::vk;
     use metal2vulkan_devtools::engine_dir;
@@ -562,12 +562,14 @@ mod on_device {
                     at += 1;
                     let before = planes(&rule, &bytes(&surface));
                     let cleared = pass(&texture, LoadAction::Clear);
-                    // The store is Metal's rule, worked exactly, and the clear's colour the
-                    // runtime's `half`s: the pass carries no note.
+                    // The store works Metal's code in integers, and the device rounds the
+                    // plane's value, the code over its maximum, to the plane's code, which Vulkan
+                    // lets be either code nearest it: the pass carries that note alone.
                     let notes: Vec<_> = cleared.precision_notes().into_iter().collect();
-                    assert!(
-                        notes.is_empty(),
-                        "{name}: {what}: the pass's notes {notes:?}"
+                    assert_eq!(
+                        notes,
+                        [PrecisionNote::DeviceColorConversion],
+                        "{name}: {what}: the pass's notes"
                     );
                     run(name, &queue, &cleared, |encoder| {
                         drawn(name, encoder, &state, (&fills.0, &fills.1), None)
