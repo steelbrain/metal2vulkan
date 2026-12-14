@@ -335,6 +335,10 @@ mod on_device {
         }
     }
 
+    /// The pitch of the plane layout test's texture whose plane ends past the dma-buf: a
+    /// multiple of 256 bytes, as RADV takes a plane's pitch, past the 96 bytes of its row.
+    const PAST_PITCH: u64 = 512;
+
     /// The import's length for textures of every shape at `pitch_of(shape)`, each at two places:
     /// a buffer at the import's first byte with the texture at its first byte, and a buffer
     /// `BUFFER_AT` in with the texture two rows into it.
@@ -516,10 +520,14 @@ mod on_device {
     /// Where the device's queries give a texture over a dma-buf its explicit modifier image
     /// ([`Route::Explicit`]), in either arm ([`ARMS`]), a texture whose plane the driver refuses
     /// at its place or pitch (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`, asked here
-    /// of the device) is the counted copy under `OverCause::PlaneLayout`, its copies counted in
-    /// `Metrics::over_copies_plane_layout`; one the driver takes is in place. Asked: an `A8Unorm`
-    /// 96x24 at its tight row of 96 bytes, and at its row rounded up to the linear alignment
-    /// answer, 64 bytes into the dma-buf. Its texels read exact either way.
+    /// of the device), or whose plane ends past the dma-buf (its place plus its height of rows at
+    /// its pitch) though its last row ends within it, is the counted copy under
+    /// `OverCause::PlaneLayout`, its copies counted in `Metrics::over_copies_plane_layout`; one
+    /// the driver takes within the dma-buf is in place. Asked: an `A8Unorm` 96x24 at its tight
+    /// row of 96 bytes, at its row rounded up to the linear alignment answer 64 bytes into the
+    /// dma-buf, and at a pitch of 512 bytes whose plane ends 256 bytes past the dma-buf, its
+    /// place and pitch multiples of 256 bytes, as RADV takes a plane. Its texels read exact
+    /// either way.
     #[test]
     fn a_texture_over_a_dma_buf_off_its_drivers_plane_layout_is_copied_under_its_cause() {
         each_device(Label::DmaBufModifierPlaneLayout, |name, _, device| {
@@ -528,9 +536,15 @@ mod on_device {
             let answer = (device.minimum_linear_texture_alignment(shape.pixel_format))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let rounded = shape.row().next_multiple_of(answer);
-            let len = (64 + rounded * u64::from(shape.height)).next_multiple_of(4096);
+            let rows = u64::from(shape.height);
+            let len = (64 + rounded * rows)
+                .max(PAST_PITCH * rows)
+                .next_multiple_of(4096);
+            // There its last row ends 160 bytes short of the dma-buf's end, its plane 256 bytes
+            // past it.
+            let past = len - PAST_PITCH * rows + 256;
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
+            (device.grant_indices(IndexClass::Texture, first, 6)).expect("a grant");
             let mut index = first;
             for (refused, arm) in ARMS {
                 let routed = route(&device, shape, refused);
@@ -550,8 +564,9 @@ mod on_device {
                 let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
                 let queue = device.new_command_queue(4).expect("a queue");
                 let counters = device.counters();
-                for (offset, pitch) in [(0, shape.row()), (64, rounded)] {
+                for (offset, pitch) in [(0, shape.row()), (64, rounded), (past, PAST_PITCH)] {
                     let taken_by_driver = takes_layout(name, &device, shape, offset, pitch);
+                    let ends_past = offset + rows * pitch > len;
                     let before = counters.metrics();
                     let texture =
                         (buffer.new_texture(&shape.descriptor(), Some(index), offset, pitch))
@@ -561,13 +576,14 @@ mod on_device {
                     index += 1;
                     let taken = form(&texture);
                     let what = format!("{name}: {arm}: A8Unorm 96x24 at {offset}, pitch {pitch}");
-                    let want = match taken_by_driver {
+                    let want = match taken_by_driver && !ends_past {
                         true => "in place",
                         false => "copied, PlaneLayout",
                     };
                     assert_eq!(
                         taken, want,
-                        "{what}: the driver takes the plane: {taken_by_driver}"
+                        "{what}: the driver takes the plane: {taken_by_driver}; it ends past the \
+                         dma-buf: {ends_past}"
                     );
                     let got = read(name, &device, &queue, &texture, shape);
                     assert!(
@@ -576,7 +592,7 @@ mod on_device {
                     );
                     let after = counters.metrics();
                     let counted = after.over_copies_plane_layout - before.over_copies_plane_layout;
-                    match taken_by_driver {
+                    match taken_by_driver && !ends_past {
                         true => assert_eq!(counted, 0, "{what}"),
                         false => {
                             assert!(counted >= 1, "{what}: {counted} copies under PlaneLayout")
@@ -584,7 +600,8 @@ mod on_device {
                     }
                     println!(
                         "{test}: {what}: route {routed:?}, the driver takes the plane: \
-                         {taken_by_driver}; {taken}, {counted} copies under PlaneLayout"
+                         {taken_by_driver}, it ends past the dma-buf: {ends_past}; {taken}, \
+                         {counted} copies under PlaneLayout"
                     );
                 }
                 refusing(&device, false);
