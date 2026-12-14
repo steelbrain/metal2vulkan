@@ -270,9 +270,37 @@ pub fn compile_kept_with(
     p: &DeviceProfile,
     inputs: &LowerInputs,
 ) -> Result<(Arc<FunctionArtifact>, Plan, TypedModule), Error> {
+    compile_kept_of(
+        bitcode,
+        entry,
+        p,
+        inputs,
+        &FunctionConstantValues::defaults(),
+    )
+}
+
+/// [`compile_kept`] with the function constants `consts` supplied: the artifact, plan and module a
+/// pipeline built with those values compiles, from one compile.
+pub fn compile_kept_specialized(
+    bitcode: &[u8],
+    entry: &str,
+    p: &DeviceProfile,
+    consts: &FunctionConstantValues,
+) -> Result<(Arc<FunctionArtifact>, Plan, TypedModule), Error> {
+    compile_kept_of(bitcode, entry, p, &LowerInputs::new(), consts)
+}
+
+fn compile_kept_of(
+    bitcode: &[u8],
+    entry: &str,
+    p: &DeviceProfile,
+    inputs: &LowerInputs,
+    consts: &FunctionConstantValues,
+) -> Result<(Arc<FunctionArtifact>, Plan, TypedModule), Error> {
     compile_bitcode_kept(
         bitcode,
         EntryRef::Name(entry),
+        consts,
         p,
         inputs,
         &mut meter(),

@@ -265,7 +265,9 @@ fn from_queries_clears_a_narrow_value_by_an_and_on_ga10x() {
     let counts = |p: &DeviceProfile| {
         let entry = EntryRef::Name("narrow_clamp");
         let inputs = LowerInputs::new();
-        let compiled = compile_bitcode_kept(&bc, entry, p, &inputs, &mut meter(), SPIRV_WORDS);
+        let consts = crate::library::FunctionConstantValues::defaults();
+        let compiled =
+            compile_bitcode_kept(&bc, entry, &consts, p, &inputs, &mut meter(), SPIRV_WORDS);
         let (_, _, module) = compiled.expect("compiled");
         let insts = || module.blocks().iter().flat_map(|b| b.insts.iter());
         let ands = insts()

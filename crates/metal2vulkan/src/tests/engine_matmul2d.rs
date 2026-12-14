@@ -51,7 +51,7 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_specialized,
+    compile_kept_specialized, engine_dir, link_and_validate, llvm_assemble, meter, profile,
     AssembleError, Scratch,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
@@ -223,24 +223,14 @@ impl Rng {
 }
 
 /// Kernel `entry` of `bc` specialized to variant `v` for profile `stem`, checked through L3: its
-/// plan and typed module.
+/// plan and the typed module whose serialization the artifact L3 validated holds, from one
+/// compile.
 fn kernel(bc: &[u8], entry: &str, v: u32, stem: &str) -> Kernel {
     let p = profile(stem).expect("profile");
-    let consts = variant(v);
     let what = format!("{entry} variant {v} on {stem}");
-    let a = compile_bitcode(
-        bc,
-        EntryRef::Name(entry),
-        &consts,
-        &p,
-        &LoweringInputs::new(),
-        &mut meter(),
-        SPIRV_WORDS,
-    )
-    .unwrap_or_else(|e| panic!("{what}: {e}"));
+    let (a, plan, module) = compile_kept_specialized(bc, entry, &p, &variant(v))
+        .unwrap_or_else(|e| panic!("{what}: {e}"));
     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-    let (plan, module) =
-        typed_module_specialized(bc, entry, &p, &consts).unwrap_or_else(|e| panic!("{what}: {e}"));
     Kernel {
         what,
         plan,

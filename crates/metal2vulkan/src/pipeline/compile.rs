@@ -1838,9 +1838,9 @@ pub(crate) fn compile_bitcode_linked(
     })
 }
 
-/// `compile_bitcode` (no function constants, no linked functions), also returning the plan and
-/// the finished typed module the artifact's words were serialized from: the module after P9 and
-/// the verifier, whose serialization the artifact holds. For the CPU
+/// `compile_bitcode` (no linked functions), also returning the plan and the finished typed module
+/// the artifact's words were serialized from: the module after P9 and the verifier, whose
+/// serialization the artifact holds. For the CPU
 /// interpreter, which then runs the module of the very compile whose words were linked and
 /// validated rather than a second compile of the same source. The kept module and plan are not
 /// charged to `m`; never on a product path. The crate's fuzz executor (`tests::fuzz_interp`) runs
@@ -1849,14 +1849,14 @@ pub(crate) fn compile_bitcode_linked(
 pub(crate) fn compile_bitcode_kept(
     bitcode: &[u8],
     entry: EntryRef<'_>,
+    consts: &FunctionConstantValues,
     p: &DeviceProfile,
     inputs: &LowerInputs,
     m: &mut Meter,
     word_cap: u64,
 ) -> Result<(CompiledFunction, Plan, TypedModule), Error> {
     guarded(|| {
-        let consts = FunctionConstantValues::defaults();
-        let r = Request::bitcode(bitcode, entry, &consts, &[], inputs);
+        let r = Request::bitcode(bitcode, entry, consts, &[], inputs);
         compile_kept(&r, p, m, word_cap, TypedModule::clone)
             .map(|(artifact, plan, module)| (CompiledFunction::new(artifact), plan, module))
     })
