@@ -1180,7 +1180,7 @@ impl crate::Device {
         let stages = std::iter::once(&descriptor.vertex).chain(&descriptor.fragment);
         (self.render_pipeline_state(
             descriptor,
-            (0, 0, [0; 2], Chroma::default(), false),
+            (0, 0, &Aliases::default(), Chroma::default(), false),
             sampler_ids,
         ))
         .map_err(|error| error.of_stages(stages))
@@ -2113,6 +2113,7 @@ fn lowered_content(
         (core.translator).render_variant_key(descriptor, &variant, budget, entries)
     })
     .map_err(Error::translation)?;
+    let (arrays, words, chroma) = (*arrays, *words, *chroma);
     let word_bound = |stage, first: u32| {
         (0..BUFFER_SLOTS)
             .filter(|&index| words >> (first + index) & 1 == 1)
@@ -2123,7 +2124,6 @@ fn lowered_content(
             })
             .collect()
     };
-    let (arrays, words, chroma) = (*arrays, *words, *chroma);
     if let Some(inputs) = keys.vertex_inputs.as_mut() {
         inputs.word_bound_buffers = word_bound(Stage::Vertex, 0);
         inputs
@@ -3222,7 +3222,7 @@ impl RenderPipelineState {
         let numbered = (&self.inner.compiled.numbered, &self.inner.numbered.ids);
         let state = device.render_pipeline_state(
             &descriptor,
-            (arrays, 0, [0; 2], Chroma::default(), true),
+            (arrays, 0, &Aliases::default(), Chroma::default(), true),
             |samplers| match samplers == numbered.0.as_slice() {
                 true => Ok(numbered.1.clone()),
                 false => Err(refused()),

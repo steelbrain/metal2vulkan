@@ -4003,7 +4003,7 @@ fn stores(profile: &metal2vulkan::device::DeviceProfile, mapping: &formats::Form
 /// storage view ([`stores`]) is written ([`Plan`]'s `alias`): through a view of its format's
 /// storage alias, in the run of level elements a slot reads ([`TextureObject::hold_levels`]),
 /// never at an element its resource ID names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct StorageAlias {
     /// The format of the alias's views: the choice's, or, for a choice declared without a format,
     /// the image's own.
