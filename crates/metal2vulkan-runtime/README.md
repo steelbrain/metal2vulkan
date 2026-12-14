@@ -5536,31 +5536,32 @@ cache is answered compile-required on both.
   explicit imageblock argument that constant gates, and whose body still reaches the imageblock,
   carries the translator's `Unsupported{Imageblocks}` with `ImageblockCause::Missing`. What Metal
   computes from such a constant is undefined (docs/API.md, "Function constants").
-- A simdgroup sum, product, prefix sum or prefix product is a tree of shuffles with ordinary
-  arithmetic on every device, never the device's subgroup arithmetic: a kernel with a subgroup
-  addition inside a loop nest never finished on an RTX 5080 Laptop (NVIDIA 615.71.09), where the
-  same kernel with the tree did, and no Vulkan query tells such a device apart. In each of five
-  rounds a lane reads the partial of the other block of its aligned lanes and combines it with its
-  own, each `float` round an operation of its own. Where every lane of the SIMD group takes part it
-  reads the lane across the block: in rounds one and two by a quad swap where the stage takes quad
-  instructions (a shuffle-xor elsewhere), in the others by a shuffle-xor. Where part of the SIMD
-  group may take part it reads that block's first lane found by a ballot, by an indexed shuffle. A
-  `half` sum or product is Metal's tree of rounded `half` operations: held at 16 bits where the
-  module computes `half` under the 16-bit float controls (the 16-bit floats query), and in `float`
-  rounded to `half` each round elsewhere; the emulated tier keeps its workgroup tree. Where the
-  device's reduction was faster the tree costs GPU time, most where part of the SIMD group takes
-  part: the device's reduction fills the lanes that do not with the identity, and a shader cannot
-  read them. GPU time at the 50th percentile over three rounds, the tree's and the reduction's it
-  replaced each from one job on the same card, for the harness's `simd_fsum` (16 `float` sums a
-  thread, half of them with part of the SIMD group taking part) and `simd_fscan` (16 inclusive and
-  exclusive prefix sums a thread, the same way): an Iris Xe (ANV, Mesa 26.2.6) 2559.2-2559.9 us
-  against 2512.5-2512.8 us (+1.9% between the medians) and 3286.1-3286.7 us against
-  2512.0-2513.5 us (+30.8%), a Radeon 780M (RADV, Mesa 26.2.6) 892.7-893.4 us against
-  857.7-859.9 us (+4.1%) and 1040.5-1043.2 us against 858.2-859.0 us (+21.3%), an RX 7900 XTX
-  (RADV, Mesa 26.2.6) 164.9-165.7 us against 153.8-154.4 us (+7.3%) and 174.0-175.0 us against
-  154.0-155.0 us (+12.8%), and an RTX 3090 (NVIDIA 620.70.06) 131.7-132.7 us against
-  164.2-165.6 us (-20.1%) and 151.2-153.6 us against 170.9-172.1 us (-12.0%). The harness's
-  integer `simd_reduce` is within 1.7% on the four.
+- A simdgroup sum, product, prefix sum or prefix product is the device's subgroup arithmetic on
+  every device: a sum or product the device's reduction (over the 32-lane cluster where the
+  subgroup is wider), a prefix form the device's scan where the SIMD group is the subgroup. That is
+  the form fastest on the slowest GPU measured, and it costs GPU time where a tree of shuffles
+  with ordinary arithmetic is faster. GPU time at the 50th percentile over three rounds, each form
+  from one job on the same card, for the harness's `simd_fsum` (16 `float` sums a thread, half of
+  them with part of the SIMD group taking part) and `simd_fscan` (16 inclusive and exclusive
+  prefix sums a thread, the same way), the device's form against the tree: an RTX 3090 (NVIDIA
+  620.70.06) 164.2-165.6 us against 131.7-132.7 us (+25.2% between the medians) and
+  170.9-172.1 us against 151.2-153.6 us (+13.6%). The device's form is the faster on an Iris Xe
+  (ANV, Mesa 26.2.6) 2512.5-2512.8 us against 2559.2-2559.9 us and 2512.0-2513.5 us against
+  3286.1-3286.7 us, a Radeon 780M (RADV, Mesa 26.2.6) 857.7-859.9 us against 892.7-893.4 us and
+  858.2-859.0 us against 1040.5-1043.2 us, and an RX 7900 XTX (RADV, Mesa 26.2.6) 153.8-154.4 us
+  against 164.9-165.7 us and 154.0-155.0 us against 174.0-175.0 us. The harness's integer
+  `simd_reduce` is within 1.7% on the four. Vulkan has no clustered scan, so where the subgroup is
+  wider than 32 lanes a prefix form is a tree of shuffles: in each of five rounds a lane reads the
+  total of the other block of its aligned lanes, by a quad swap in rounds one and two where the
+  stage takes quad instructions and a shuffle-xor elsewhere, or, where part of the SIMD group may
+  take part, from that block's first lane found by a ballot. A `half` sum or product is Metal's
+  tree of rounded `half` operations, five clustered reductions in which each block's first lane
+  brings its partial and every other lane the identity: held at 16 bits where the module computes
+  `half` under the 16-bit float controls (the 16-bit floats query), and in `float` rounded to
+  `half` each round elsewhere; the emulated tier keeps its workgroup tree. A guest kernel with a
+  subgroup addition inside a loop nest that never finished on an RTX 5080 Laptop (NVIDIA
+  615.71.09) wrote past its threadgroup memory, which the translator now keeps in range; that
+  dispatch has not been rerun in this form.
 - A `float` or `half` `simd_min` or `simd_max` whose call does not carry `nnan` hands the device's
   subgroup minimum or maximum the reduction's identity (`+inf` for the minimum, `-inf` for the
   maximum) in place of each NaN lane's operand, on every device: SPIR-V picks the number of a NaN

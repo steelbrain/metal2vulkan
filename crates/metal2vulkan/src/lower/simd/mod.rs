@@ -33,12 +33,15 @@
 //!   instead: a thread reads only from an active thread (MSL 4.1 section 6.10.2), so the value is
 //!   not promised.
 //!
-//! On every subgroup tier a sum, product, prefix sum or prefix product is a tree of lane reads
-//! with ordinary arithmetic, never the device's subgroup arithmetic (`group::shuffle_tree`): five
-//! rounds, each reading the other block's partial, of lane `m ^ d` where every lane of the
-//! simdgroup takes part (rounds 1 and 2 by quad swaps where the stage takes quad instructions,
-//! the others by shuffle-xors) and of the block's first live lane by the ballot where some lane
-//! may not.
+//! On every subgroup tier a simdgroup sum, product, prefix sum or prefix product is the device's
+//! subgroup arithmetic: a sum or product is the device's reduction (over the 32-lane cluster on
+//! `Cluster32`), and a prefix form the device's scan where the simdgroup is the subgroup. On
+//! `Cluster32`, for which Vulkan has no clustered scan, a prefix form is five rounds of shuffles,
+//! each reading the other block's total, of lane `m ^ d` where every lane of the simdgroup takes
+//! part (rounds 1 and 2 by quad swaps where the stage takes quad instructions, the others by
+//! shuffle-xors) and of the block's first live lane by the ballot where some lane may not
+//! (`group::simdgroup_scan`). A `half` or `bfloat` sum or product is five clustered reductions,
+//! each round rounded to its format (`group::narrow_tree`).
 //!
 //! **The widest mode.** Where the device's compiler chooses a kernel's SIMD width itself
 //! (`subgroupSizeControl` with `minSubgroupSize` below 32 and `maxSubgroupSize` 32, as ANV's
@@ -109,8 +112,9 @@
 //! simdgroup or quad shuffle, shuffle-xor, relative shuffle, rotation, broadcast by lane, or fill,
 //! [`group::reads_lanes`]) where some lane of its group may not take part ([`partly_live`]) takes
 //! the ballot of the lanes executing it and reads a lane whose bit is clear through the calling
-//! lane (a simdgroup sum's or product's rounds read each block's first lane found by the ballot,
-//! `group::shuffle_tree`), so no shuffle names an invocation outside the
+//! lane (a `Cluster32` prefix sum's rounds read each block's first lane found by the ballot,
+//! `group::simdgroup_scan`, and a narrow float sum's rounds find it so, `group::narrow_tree`), so
+//! no shuffle names an invocation outside the
 //! shuffle's tangle: SPIR-V makes such a shuffle's result poison, and a branch or an index that
 //! consumes poison is undefined behavior. What a lane reads in place of one that takes no part is
 //! unspecified: a thread reads only from an active thread (MSL 4.1 section 6.10.2), so the value is
@@ -273,10 +277,9 @@ pub struct GroupPlan {
     pub quad_instructions: bool,
     /// The function is a kernel or fragment function whose stage takes Vulkan's quad
     /// instructions, which Vulkan gives those two stages without
-    /// `subgroupQuadOperationsInAllStages`: where every lane takes part, a simdgroup sum's,
-    /// product's or prefix form's rounds 1 and 2 read the other block by
-    /// `OpGroupNonUniformQuadSwap` there, and by shuffle-xors by 1 and 2 elsewhere, the same lanes
-    /// (`group::other_block`).
+    /// `subgroupQuadOperationsInAllStages`: where every lane takes part, a `Cluster32` simdgroup
+    /// prefix form's rounds 1 and 2 read the other block by `OpGroupNonUniformQuadSwap` there,
+    /// and by shuffle-xors by 1 and 2 elsewhere, the same lanes (`group::other_block`).
     pub quad_swaps: bool,
     /// The function is a fragment function, whose quads hold helpers ([`full_quads`]): a quad
     /// operation that reads only its quad reads it through quad instructions, which Vulkan runs
@@ -1272,11 +1275,11 @@ fn select_group(
     if matches!(arith, Some(GroupArith::FMin | GroupArith::FMax)) {
         cx.precision.insert(PrecisionNote::NativeMinMax);
     }
-    // A float sum's or product's association order can differ from Metal's: every tier takes the
-    // pairwise tree over the lanes for a simdgroup reduction (`group::shuffle_tree`), Metal's
-    // measured order for a `half` one (`group::half_tree`), and its own order for a prefix sum. A
-    // quad's reads its lanes on every tier in Metal's order (measured): a prefix sum or product one
-    // by one in lane order, a reduction as `(x0 op x1) op (x2 op x3)`.
+    // A float sum's or product's association order can differ from Metal's: a simdgroup
+    // reduction or prefix form takes the device's order, but a `half` sum or product takes
+    // Metal's measured tree on every tier (`group::half_tree`). A quad's reads its lanes on every
+    // tier in Metal's order (measured): a prefix sum or product one by one in lane order, a
+    // reduction as `(x0 op x1) op (x2 op x3)`.
     if matches!(arith, Some(GroupArith::FAdd | GroupArith::FMul))
         && g.scope != GroupScope::Quad
         && !group::half_tree(&plan)

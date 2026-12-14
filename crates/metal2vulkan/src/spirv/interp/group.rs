@@ -133,6 +133,8 @@ pub(super) fn exec(p: &Prog<'_>, op: &GroupInst, size: u32, lanes: &[&Lane]) -> 
                 // The lanes whose values lane `id` uses: the tangle, or its part in `id`'s cluster.
                 let used = |k: u32| match group {
                     GroupOperation::Reduce => true,
+                    GroupOperation::InclusiveScan => k <= id,
+                    GroupOperation::ExclusiveScan => k < id,
                     GroupOperation::ClusteredReduce { size: c, .. } => {
                         let c = (*c).max(1);
                         k / c == id / c

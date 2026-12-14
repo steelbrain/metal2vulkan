@@ -67,7 +67,7 @@ pub(super) fn exclusive(op: GroupOp) -> bool {
 /// results combined and rounded to `half`, a lane that takes no part counting as the identity
 /// (measured on an M3 Max over all 32 lanes and over three masks of them,
 /// `metal2vulkan_devtools::half_simd_reductions`). Every tier computes that tree: the subgroup
-/// tiers by shuffles ([`tree_fold`]), the emulated tier by its exchange rounds
+/// tiers by clustered reductions ([`narrow_fold`]), the emulated tier by its exchange rounds
 /// (`workgroup::tree_fold`), rather than the device's reduction of the `f32` values rounded once.
 pub(super) fn half_tree(g: &GroupPlan) -> bool {
     g.scope == GroupScope::Simdgroup
@@ -76,17 +76,24 @@ pub(super) fn half_tree(g: &GroupPlan) -> bool {
         && g.form.float_fmt() == Some(FloatFmt::Half)
 }
 
-/// Whether `g` is a simdgroup sum, product, prefix sum or prefix product, which the subgroup tiers
-/// compute as a tree of shuffles over the lanes that take part ([`tree_fold`], [`tree_scan`]), with
-/// ordinary arithmetic, and never by the device's subgroup arithmetic. A subgroup addition in a
-/// loop nest can keep a device from ever finishing the dispatch: on the RTX 5080 Laptop (NVIDIA
-/// 615.71.09) an `f32` `Reduce`, an `f32` `InclusiveScan` and an integer `Reduce` of the same
-/// operand, each the only change to one kernel, never finished (jobs m3-max-91197, m3-max-91207,
-/// m3-max-91210), where its `FMax` `Reduce` (m3-max-91206) and the shuffles (m3-max-91203,
-/// m3-max-91208) completed. A product and a prefix form take the same form as a sum.
-pub(super) fn shuffle_tree(g: &GroupPlan) -> bool {
+/// Whether `g` is a simdgroup sum or product of a narrow float (`half` or `bfloat`), which the
+/// subgroup tiers compute as a tree of the device's clustered reductions, each round's partial
+/// rounded to its format ([`narrow_fold`]), as the emulated tier rounds each of its additions
+/// (`workgroup::tree_fold`); for `half` that is Metal's tree ([`half_tree`]). Every other
+/// simdgroup sum or product is the device's reduction of the held values, and a prefix sum or
+/// product the device's scan where the simdgroup is the subgroup ([`simd_op`]).
+pub(super) fn narrow_tree(g: &GroupPlan) -> bool {
     g.scope == GroupScope::Simdgroup
-        && (matches!(g.op, GroupOp::Sum | GroupOp::Product) || scan(g.op))
+        && matches!(g.op, GroupOp::Sum | GroupOp::Product)
+        && matches!(g.arith, Some(GroupArith::FAdd | GroupArith::FMul))
+        && matches!(g.form.float_fmt(), Some(FloatFmt::Half | FloatFmt::BFloat))
+}
+
+/// Whether `g` is a simdgroup prefix sum or prefix product, which the `Cluster32` tier computes as
+/// a tree of shuffles ([`tree_scan`]): Vulkan has no clustered scan. The other subgroup tiers take
+/// the device's scan.
+pub(super) fn simdgroup_scan(g: &GroupPlan) -> bool {
+    g.scope == GroupScope::Simdgroup && scan(g.op)
 }
 
 /// Whether the module computes a `half` operation of form `f` on the device's 16-bit instructions,
@@ -134,8 +141,7 @@ pub fn direct_ops(g: &GroupPlan) -> OpBits {
         (_, G::BroadcastFirst | G::Ballot | G::ActiveThreadsMask) => OpBits::BALLOT,
         (_, G::All | G::Any) => OpBits::VOTE,
         (_, G::IsFirst) => OpBits::BASIC,
-        _ if shuffle_tree(g) => tree_ops(g),
-        (_, op) if scan(op) => OpBits::BALLOT.union(OpBits::SHUFFLE),
+        _ if narrow_tree(g) => OpBits::CLUSTERED,
         (_, op) if combines(op) => OpBits::ARITHMETIC,
         _ => OpBits::SHUFFLE,
     }
@@ -149,15 +155,14 @@ pub fn cluster_ops(g: &GroupPlan) -> OpBits {
         (GroupScope::Quad, _) => quad_ops(g),
         (_, G::BroadcastFirst) => OpBits::BALLOT.union(OpBits::SHUFFLE),
         (_, G::All | G::Any | G::Ballot | G::IsFirst | G::ActiveThreadsMask) => OpBits::BALLOT,
-        _ if shuffle_tree(g) => tree_ops(g),
-        (_, op) if scan(op) => OpBits::BALLOT.union(OpBits::SHUFFLE),
+        _ if simdgroup_scan(g) => tree_ops(g),
         (_, op) if combines(op) => OpBits::CLUSTERED,
         _ => OpBits::SHUFFLE,
     }
 }
 
-/// The operation classes of a simdgroup sum, product or prefix form ([`shuffle_tree`]) in every
-/// subgroup tier: shuffles, and the quad class where the stage takes quad instructions
+/// The operation classes of a simdgroup prefix sum or product in the `Cluster32` tier
+/// ([`simdgroup_scan`]): shuffles, and the quad class where the stage takes quad instructions
 /// (`GroupPlan::quad_swaps`), whose quad swaps read the other block of rounds one and two where
 /// every lane takes part ([`other_block`]). The quad class picks only that instruction: a stage
 /// without it reads those blocks by shuffle-xors, the same lanes.
@@ -193,17 +198,19 @@ fn quad_ops(g: &GroupPlan) -> OpBits {
 /// constant 0, which is the value itself, nor a fragment's read within its quad, which reads a
 /// lane only where that lane's quad vote says it takes part, [`fragment_quad`]). Such a read names
 /// a lane that may not take part, so where its group may be partly live it reads through the
-/// ballot of the live lanes ([`Lane::read_from`], `super::partly_live`). So does a simdgroup sum,
-/// product, prefix sum or prefix product ([`shuffle_tree`]), whose rounds read other lanes'
-/// partials by their index ([`tree_fold`], [`tree_scan`]). The other operations read only active
-/// lanes: the first active lane's broadcast, the other reductions, a quad's prefix sums, votes and
-/// ballots.
+/// ballot of the live lanes ([`Lane::read_from`], `super::partly_live`). So does a simdgroup
+/// prefix sum or product ([`simdgroup_scan`]), whose rounds on the `Cluster32` tier read other
+/// lanes' partials by their index ([`tree_scan`]; the other tiers' device scan takes no ballot,
+/// [`takes_live`]), and a narrow float simdgroup sum or product ([`narrow_tree`]), whose rounds
+/// find each block's first lane that takes part by the ballot ([`narrow_fold`]). The other
+/// operations read only active lanes: the first active lane's broadcast, the other reductions, a
+/// quad's prefix sums, votes and ballots.
 pub fn reads_lanes(g: &GroupPlan) -> bool {
     use GroupOp as G;
     match (g.op, g.scope, g.konst) {
         (G::ShuffleXor, GroupScope::Quad, Some(0)) => false,
         _ if fragment_quad(g) => false,
-        _ if shuffle_tree(g) => true,
+        _ if simdgroup_scan(g) || narrow_tree(g) => true,
         (
             G::Broadcast
             | G::Shuffle
@@ -219,6 +226,13 @@ pub fn reads_lanes(g: &GroupPlan) -> bool {
         ) => true,
         _ => false,
     }
+}
+
+/// Whether `g`, where its group may be partly live, takes the ballot of the lanes executing it on
+/// lane `ln`'s tier: every operation [`reads_lanes`] names but a simdgroup prefix sum or product
+/// where the simdgroup is the subgroup, which is the device's scan there ([`simd_op`]).
+fn takes_live(g: &GroupPlan, ln: &Lane) -> bool {
+    !(simdgroup_scan(g) && !ln.cluster)
 }
 
 /// Whether `g` is a fragment's quad operation that reads only its own quad, as every one does but
@@ -301,7 +315,7 @@ pub(super) fn name(g: &GroupPlan) -> &'static str {
 }
 
 /// An upper bound on the words one use of `g` emits in any tier: instructions at 8 words each with
-/// their share of new constants and types, the narrow roundings of a float sum, and the 32 steps of
+/// their share of new constants and types, the narrow roundings of a float sum, and the rounds of
 /// the `Cluster32` prefix sum.
 pub(super) fn words(g: &GroupPlan) -> u32 {
     use GroupOp as G;
@@ -319,9 +333,10 @@ pub(super) fn words(g: &GroupPlan) -> u32 {
             // fragment's quad votes), three combinations and the result's rounding
             // ([`quad_tree`]).
             op if combines(op) && g.scope == GroupScope::Quad => 512 + 4 * round,
-            // Five rounds, each a read of the other block's partial (through the active lanes'
-            // ballot where the group may be partly live) and its rounded step ([`tree_fold`]).
-            _ if shuffle_tree(g) => 5 * (192 + ops::f16_binary_words(g.form).max(16 + round)),
+            // Five rounds, each the block's first lane found (through the active lanes' ballot
+            // where the group may be partly live), its clustered reduction and its rounding
+            // ([`narrow_fold`]).
+            _ if narrow_tree(g) => 5 * (192 + ops::f16_binary_words(g.form).max(16 + round)),
             // A float minimum's or maximum's NaN test with its `bool` types, the identity's
             // constant and its select, the vote, and the vote's select ([`reduce`]).
             op if combines(op) && nan_vote(g) => 136 + 16 * lanes + round,
@@ -695,7 +710,8 @@ pub(super) fn emit(
             };
             // A lane read where the group may be partly live reads through its live lanes; the
             // emulated tier's exchange carries its own active flags.
-            let live = if lane.emu.is_none() && super::partly_live_at(cx, at) {
+            let partly = super::partly_live_at(cx, at) && takes_live(g, &lane);
+            let live = if lane.emu.is_none() && partly {
                 Some(lane.live_lanes(fb)?)
             } else {
                 None
@@ -795,46 +811,59 @@ fn nan_vote(g: &GroupPlan) -> bool {
     g.nans && matches!(g.arith, Some(GroupArith::FMin | GroupArith::FMax))
 }
 
-/// A simdgroup sum or product on a subgroup tier ([`shuffle_tree`]), as Metal's tree: in round `d`
-/// (1, 2, 4, 8, 16) each lane reads the partial of the other `d`-lane block of its aligned `2d`
-/// lanes by one shuffle ([`other_block`]) and combines it with its own block's partial, which
-/// every lane of its block holds. A block with no lane that takes part leaves the lane's partial
-/// as it is, as Metal's tree counts such a lane as the identity. Addition and multiplication are
-/// exactly commutative, so every lane of the `2d` lanes holds the same partial whichever block it
-/// is in. Where every lane of the simdgroup executes the block (no `live`) the read is of lane
-/// `m ^ d`, by a quad swap in rounds 1 and 2 where the stage takes quad instructions and a
-/// shuffle-xor by `d` otherwise; where the group may be partly live (`super::partly_live`) it
-/// reads the block's first lane that takes part by `live`'s ballot. So no read names a lane that
-/// does not take part, and the tree emits no subgroup arithmetic. A narrow float partial is
-/// rounded to its format each round (for `half`, Metal's tree, [`half_tree`]), and a narrow
-/// integer masked to its width at the end ([`post`]).
-fn tree_fold(
+/// A narrow float simdgroup sum or product on a subgroup tier ([`narrow_tree`]), as Metal's tree
+/// for `half` ([`half_tree`]): round `d` (1, 2, 4, 8, 16) is one reduction over clusters of `2d`
+/// lanes (`ClusteredReduce`) in which the first lane of each `d`-lane block that takes part brings
+/// its block's partial and every other lane the operation's identity (`-0` for a sum, 1 for a
+/// product), so each cluster combines exactly its two blocks' partials in one operation, whatever
+/// order the device's reduction takes, and every lane of the cluster holds the result, rounded to
+/// the format ([`Tree::settle`]). A lane that takes no part adds nothing to a reduction, so a block
+/// with none leaves the other block's partial, as Metal's tree counts such a lane as the identity.
+/// Where every lane of the simdgroup executes the block (no `live`), a block's first lane is the
+/// one whose index is a multiple of `d`; where the group may be partly live
+/// (`super::partly_live`), it is the lowest set bit of `live`'s ballot of the active lanes in the
+/// block. A cluster of at most 32 lanes keeps every round inside a `Cluster32` cluster.
+fn narrow_fold(
     fb: &mut FunctionBuilder<'_>,
     ln: &Lane,
     live: Option<Live>,
     g: &GroupPlan,
     v: SValue,
 ) -> BResult<SValue> {
+    let group = g.arith.ok_or_else(dangling)?;
     let tree = Tree::new(fb, g)?;
     let m = ln.metal(fb)?;
     let active = match live {
         Some(live) => Some(ln.live_word(fb, live)?),
         None => None,
     };
-    let x = pre(fb, g, v)?;
-    let mut acc = tree.enter(fb, x)?;
+    let identity = tree.identity(fb)?;
+    let mut acc = tree.enter(fb, v)?;
     for d in (0..SIMD_WIDTH.trailing_zeros()).map(|r| 1u32 << r) {
-        let (theirs, some) = other_block(fb, ln, g, m, active, d, acc)?;
-        let r = tree.combine(fb, acc, theirs)?;
-        acc = match some {
-            Some(some) => fb.select(some, r, acc)?,
-            None => r,
+        // A one-lane block's first lane is the lane itself.
+        let x = if d == 1 {
+            acc
+        } else {
+            let start = bin_k(fb, BinOp::BitwiseAnd, m, !(d - 1))?;
+            let first = match active {
+                None => start,
+                Some(active) => {
+                    let bits = fb.binary(BinOp::ShiftRightLogical, active, start)?;
+                    let bits = bin_k(fb, BinOp::BitwiseAnd, bits, (1 << d) - 1)?;
+                    let low = fb.glsl(GlslOp::FindILsb, &[bits])?;
+                    fb.binary(BinOp::IAdd, start, low)?
+                }
+            };
+            let is_first = fb.binary(BinOp::IEqual, m, first)?;
+            fb.select(is_first, acc, identity)?
         };
+        let r = fb.group_arith(group, GroupMode::Clustered(2 * d), x)?;
+        acc = tree.settle(fb, r)?;
     }
     tree.leave(fb, g, acc)
 }
 
-/// How [`tree_fold`]'s and [`tree_scan`]'s rounds hold and combine the partials. A `half` held
+/// How [`narrow_fold`]'s and [`tree_scan`]'s rounds hold and combine the partials. A `half` held
 /// where the module computes `half` on the device's 16-bit instructions ([`sixteen_bit_half`]) is
 /// held at 16 bits: the operand narrowed once on the way in and the result widened once on the way
 /// out, both exact since they are `half` values, and each round the device's 16-bit operation,
@@ -881,13 +910,17 @@ impl Tree {
         fb.convert(ConvOp::FConvert, v, h)
     }
 
-    /// One round: the two blocks' partials combined, rounded on its own, and a narrow float held
-    /// in `f32` rounded to its format.
+    /// One round: the two blocks' partials combined, rounded on its own, and settled.
     fn combine(&self, fb: &mut FunctionBuilder<'_>, a: SValue, b: SValue) -> BResult<SValue> {
         let r = match self.op {
             op @ (BinOp::FAdd | BinOp::FMul) => fb.binary_with(op, a, b, Contraction::Forbidden)?,
             op => fb.binary(op, a, b)?,
         };
+        self.settle(fb, r)
+    }
+
+    /// A round's result as the tree keeps it: a narrow float held in `f32` rounded to its format.
+    fn settle(&self, fb: &mut FunctionBuilder<'_>, r: SValue) -> BResult<SValue> {
         if self.narrow && !self.sixteen {
             narrow::round(fb, self.form, r)
         } else {
@@ -997,9 +1030,17 @@ fn simd_op(
         G::PrefixInclusiveSum
         | G::PrefixExclusiveSum
         | G::PrefixInclusiveProduct
-        | G::PrefixExclusiveProduct => tree_scan(fb, ln, live, g, v()?),
-        G::Sum | G::Product => tree_fold(fb, ln, live, g, v()?),
-        G::Min | G::Max | G::And | G::Or | G::Xor => {
+        | G::PrefixExclusiveProduct => {
+            if ln.cluster {
+                tree_scan(fb, ln, live, g, v()?)
+            } else if exclusive(g.op) {
+                reduce(fb, g, v()?, GroupMode::ExclusiveScan)
+            } else {
+                reduce(fb, g, v()?, GroupMode::InclusiveScan)
+            }
+        }
+        G::Sum | G::Product if narrow_tree(g) => narrow_fold(fb, ln, live, g, v()?),
+        G::Sum | G::Product | G::Min | G::Max | G::And | G::Or | G::Xor => {
             let mode = if ln.cluster {
                 GroupMode::Clustered(SIMD_WIDTH)
             } else {
@@ -1362,11 +1403,11 @@ enum LaneReads {
     Quad(Vec<SValue>),
 }
 
-/// A simdgroup prefix sum or product on a subgroup tier ([`shuffle_tree`]), as [`tree_fold`]'s
-/// rounds with a prefix beside the total: in round `d` each lane reads the total of the other
-/// `d`-lane block of its aligned `2d` lanes by one shuffle ([`other_block`]), adds it to its own
-/// block's total, and where the other block is the lower one adds it to its prefix too, so after
-/// five rounds each lane holds the combination of the lanes that take part at or below it. An
+/// A simdgroup prefix sum or product on the `Cluster32` tier ([`simdgroup_scan`]), as a pairwise
+/// tree's rounds with a prefix beside the total: in round `d` each lane reads the total of the
+/// other `d`-lane block of its aligned `2d` lanes by one shuffle ([`other_block`]), adds it to its
+/// own block's total, and where the other block is the lower one adds it to its prefix too, so
+/// after five rounds each lane holds the combination of the lanes that take part at or below it. An
 /// exclusive form first takes the value of the next lane below that takes part (the identity where
 /// there is none), so the same rounds give the lanes below it. Where every lane of the simdgroup
 /// executes the block (no `live`), the lanes are the simdgroup's; where it may be partly live
@@ -1441,7 +1482,7 @@ fn tree_scan(
 }
 
 /// The partial `value` of the other `d`-lane block of Metal lane `m`'s aligned `2d` lanes, as
-/// [`tree_fold`] and [`tree_scan`] read it in round `d`, and where the group may be partly live
+/// [`tree_scan`] reads it in round `d`, and where the group may be partly live
 /// whether that block has a lane that takes part. Every lane of a block that takes part holds the
 /// block's partial, so where every lane of the simdgroup executes the block (no `active`) it is
 /// read from lane `m ^ d`, which keeps inside the 32-lane cluster: in rounds 1 and 2 by
