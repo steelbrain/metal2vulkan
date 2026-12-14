@@ -3362,7 +3362,7 @@ fn check_over(
     // crate's README, known gaps of memory blocks). Over several dma-bufs, the copy: the block's
     // buffer is sparse, bound to many imports. Over an exported block, the copy too: its memory is
     // dedicated to its buffer, and no image is bound in it (VUID-vkBindImageMemory-memory-10926).
-    let mut laid = match (copy, block.memory.own) {
+    let base = match (copy, block.memory.own) {
         (Some(_), _) | (None, None) => Laid::Own,
         (
             None,
@@ -3398,35 +3398,44 @@ fn check_over(
             linear_keeps(plan, |format| tiling_features(core, laid, format)),
         )
     };
-    let (mut extent, mut features) = held(plan, laid);
+    // The in-place image `plan` takes over the buffer's memory `base`, and its answers (`held`).
     // Over a dma-buf's one import whose linear image the device does not make for the texture's
     // format, usage and size, or does not make binding in the import, or whose linear tiling
     // lacks a feature: the explicit `DRM_FORMAT_MOD_LINEAR` image, on the texture's own import of
     // the dma-buf, where the device lists that modifier for each format with one plane and the
     // features, and its external image query offers that modifier's image for the dma-buf, and
     // the block holds the dma-buf's fd (`memory::Block::dma_buf`). The same question the linear
-    // image's, asked of the one other in-place image a dma-buf takes before the copy.
-    if let Laid::DmaBuf {
-        memory_type,
-        explicit: false,
-    } = laid
-    {
-        let explicit = Laid::DmaBuf {
+    // image's, asked of the one other in-place image a dma-buf takes before the copy, for the
+    // plan and for its plain form alike.
+    let route = |plan: &Plan| {
+        let (extent, features) = held(plan, base);
+        if let Laid::DmaBuf {
             memory_type,
-            explicit: true,
-        };
-        if !(extent && features) && core.exports.modifiers && holds_dma_buf(block) {
-            let (explicit_extent, explicit_features) = held(plan, explicit);
-            if explicit_extent && explicit_features {
-                (laid, extent, features) = (explicit, true, true);
+            explicit: false,
+        } = base
+        {
+            let explicit = Laid::DmaBuf {
+                memory_type,
+                explicit: true,
+            };
+            let modifiers = core.exports.modifiers && holds_dma_buf(block);
+            if !(extent && features) && modifiers && held(plan, explicit) == (true, true) {
+                return (explicit, true, true);
             }
         }
-    }
+        (base, extent, features)
+    };
+    let (laid, extent, features) = route(plan);
     let (linear, _) = tiling_features(core, laid, plan.format);
-    // An extended plan's linear image the device makes plain but not extended is the counted
-    // copy, whose optimal image the plan's query made extended (`plan`), so that a write through
-    // the view it is extended for lands; plain, in place, that view would have no storage element.
-    if plan.extended && !(extent && features) && held(&plan.unextended(), laid) == (true, true) {
+    // An extended plan whose in-place image the device makes plain but not extended (its linear
+    // image, or over a dma-buf the explicit one) is the counted copy, whose optimal image the
+    // plan's query made extended (`plan`), so that a write through the view it is extended for
+    // lands; plain, in place, that view would have no storage element.
+    let plain = |plan: &Plan| {
+        let (_, extent, features) = route(plan);
+        extent && features
+    };
+    if plan.extended && !(extent && features) && plain(&plan.unextended()) {
         return Ok(Err(match spilled {
             true => OverCause::Spilled,
             false => OverCause::ViewStorage,
