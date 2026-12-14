@@ -86,8 +86,12 @@
 //! occlusion queries, the first begun before its first draw and the last ended in the rendering as
 //! the next mode set or the encoder's end ends it. Vulkan's query begins and ends inside one
 //! rendering, so a command that ends the rendering while a query counts ends the query first, and
-//! the mode's next draw begins the next; after the rendering ends, the pass writes each mode's
-//! result, its queries' counts added, into the visibility result buffer (`crate::visibility`).
+//! the mode's next draw begins the next. A draw whose fragment function's `[[stencil]]` output is
+//! drawn by bits is counted by one of its draws alone (`BitDraws::counted`), the draw that writes
+//! the depth where there is one, else the first: a query ends after the first, or, before a depth
+//! draw, the query that counts ends before the first and the depth draw begins the next, all in
+//! the one rendering. After the rendering ends, the pass writes each mode's result, its queries'
+//! counts added, into the visibility result buffer (`crate::visibility`).
 //!
 //! A draw sets Metal's state as dynamic state: every state at the encoder's first draw, Metal's
 //! defaults where the encoder set none, and after that what changed. A viewport is Vulkan's with
@@ -2642,7 +2646,13 @@ impl RenderCommandEncoder {
     /// end ends it, and where a command ends the rendering while it counts (a memory barrier after
     /// draws that wrote memory, a draw that moves an attachment to the feedback layout or copies
     /// first), that query ended before it and the next begun at the mode's next draw
-    /// ([`Metrics::visibility_queries_split`](crate::Metrics::visibility_queries_split)). Its
+    /// ([`Metrics::visibility_queries_split`](crate::Metrics::visibility_queries_split)). On a
+    /// device without `VK_EXT_shader_stencil_export`, a draw whose fragment function writes
+    /// `[[stencil]]` takes several draws
+    /// ([`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws)), and the mode counts one
+    /// of them alone: the one that writes the depth, where the depth-stencil state writes it under
+    /// a compare other than `Always` and `Never`, else the first, the queries ended and begun
+    /// around it inside the rendering and counted in `visibility_queries_split` too. Its
     /// result, 64 bits, is the sum of its queries' counts, written at the offset after the
     /// rendering ends; a mode with no draw counts 0. `Boolean` writes the count too, nonzero
     /// exactly where a sample passed ([`VisibilityResultMode::Boolean`]). Which samples a device
@@ -4247,10 +4257,11 @@ impl RenderCommandEncoder {
             Some(at) => match BitDraws::of(self.tests, self.stencil_reference) {
                 None => return gap(DrawKind::StencilOutput),
                 Some(each) if each.draws().len() == 1 => None,
-                Some(_) if self.results.counts_samples() => return gap(DrawKind::StencilOutput),
                 Some(each) => Some((at as usize, each)),
             },
         };
+        // Of a draw by bits, the draw a mode's query counts alone; else the draw itself.
+        let counted = bits.as_ref().map_or(0, |(_, each)| each.counted());
         // Points Metal does not rasterize: the vertex function runs, behind an empty scissor.
         let hidden = topology == vk::PrimitiveTopology::POINT_LIST && !compiled.rasterizes_points();
         let tables = &self.tables;
@@ -4525,6 +4536,18 @@ impl RenderCommandEncoder {
             let query = building.take_query()?;
             self.results.resume(building, &self.core, query)?;
         }
+        // A draw by bits that a mode counts: the mode's query counts one of its draws alone
+        // (`BitDraws::counted`), ended after the first where that is the one, so the mode's result
+        // is summed from here; where its depth draw is the one while a query counts, that query
+        // ends before its first, and the depth draw begins one taken now.
+        if bits.is_some() && self.results.open() {
+            if counted == 0 {
+                self.results.split(building, &self.core)?;
+            } else if self.results.counting() {
+                let next = building.take_query()?;
+                self.results.hand_over(building, &self.core, next)?;
+            }
+        }
         // A draw by bits records each of its draws' tests and reference before that draw.
         if bits.is_some() {
             self.dirty &= !(DEPTH | STENCIL | REFERENCE);
@@ -4575,8 +4598,11 @@ impl RenderCommandEncoder {
             self.record_state((!mesh).then_some((topology, restart)), hidden);
             // A mode's query begins at its first draw, after what that draw ended the rendering
             // to record first: the command buffer is inside the pass's rendering, and keeps the
-            // query's pool until it retires.
-            self.results.draw(&self.core.device, command);
+            // query's pool until it retires. A draw by bits whose depth draw the query counts
+            // begins it before that draw (below).
+            if counted == 0 {
+                self.results.draw(&self.core.device, command);
+            }
         }
         let core = &*self.core;
         let device = &core.device;
@@ -4628,6 +4654,15 @@ impl RenderCommandEncoder {
                         self.push[offset..offset + 4].copy_from_slice(&bit);
                         building.push_draw(core, command, &self.push);
                     }
+                }
+                // Where a mode's query counts the depth draw alone, the query that counts ends
+                // before the first draw, and the depth draw begins the one handed over, or the
+                // mode's first.
+                if at == 0 && counted > 0 {
+                    self.results.pause(building, device, command);
+                }
+                if at > 0 && at == counted {
+                    self.results.draw(device, command);
                 }
                 match (call, index) {
                     (
@@ -4781,6 +4816,11 @@ impl RenderCommandEncoder {
                         }
                     }
                     (Call::Indexed { .. }, None) => {}
+                }
+                // Where a mode's query counts the first draw by bits alone, it ends after it, and
+                // the mode's next draw begins the next.
+                if at == 0 && counted == 0 && bits.is_some() {
+                    self.results.pause(building, device, command);
                 }
             }
         }

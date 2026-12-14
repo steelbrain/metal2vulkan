@@ -4313,12 +4313,18 @@ pub struct Metrics {
     /// No Metal counterpart: occlusion queries of a `Boolean` or `Counting` visibility result
     /// that a command ending the pass's rendering ended while they counted the draws (a memory
     /// barrier after draws that wrote memory, a move to the feedback layout, a copy recorded
-    /// between two draws), the mode's next draw beginning the next query; the result is their
-    /// counts' sum ([`RenderCommandEncoder::set_visibility_result_mode`](crate::RenderCommandEncoder::set_visibility_result_mode)).
+    /// between two draws), the mode's next draw beginning the next query; and, on a device
+    /// without `VK_EXT_shader_stencil_export`, those a draw whose fragment function writes
+    /// `[[stencil]]` ended inside the rendering so that they count one of its draws by bits
+    /// alone ([`stencil_bit_draws`](Self::stencil_bit_draws)): after its first, or, where it
+    /// counts the draw that writes the depth, before its first while a query counts, that draw
+    /// beginning the next. The result is their counts' sum
+    /// ([`RenderCommandEncoder::set_visibility_result_mode`](crate::RenderCommandEncoder::set_visibility_result_mode)).
     pub visibility_queries_split: u64,
     /// No Metal counterpart: visibility results the runtime's sum kernel wrote, a record each:
-    /// those of a mode whose queries a command split, and every mode's of a pass whose
-    /// `visibilityResultType` is `Accumulate`, its result added or ORed into its word
+    /// those of a mode whose queries a command or a draw by bits split
+    /// ([`visibility_queries_split`](Self::visibility_queries_split)), and every mode's of a pass
+    /// whose `visibilityResultType` is `Accumulate`, its result added or ORed into its word
     /// ([`RenderCommandEncoder::set_visibility_result_mode`](crate::RenderCommandEncoder::set_visibility_result_mode)).
     pub visibility_results_summed: u64,
     /// Blit copies refused because their source and destination share memory that no copy
@@ -4342,8 +4348,10 @@ pub struct Metrics {
     /// own for a pipeline state whose fragment function writes `[[stencil]]`: one for each
     /// stencil bit the draw's depth-stencil state can replace, and one that writes the depth last
     /// where the state writes it under a compare other than `Always` and `Never`
-    /// ([`DrawKind::StencilOutput`](crate::DrawKind::StencilOutput) says where they are refused).
-    /// 0 on a device with the extension. Metal draws once. A copy of bytes into a multisample
+    /// ([`DrawKind::StencilOutput`](crate::DrawKind::StencilOutput) says where they are refused);
+    /// a visibility result counts one of them alone
+    /// ([`visibility_queries_split`](Self::visibility_queries_split)). 0 on a device with the
+    /// extension. Metal draws once. A copy of bytes into a multisample
     /// texture's stencil records them too ([`sample_copies`](Self::sample_copies)): the 8 beyond
     /// its first, which clears the region's samples, one for each bit.
     pub stencil_bit_draws: u64,

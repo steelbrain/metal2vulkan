@@ -5999,10 +5999,15 @@ cache is answered compile-required on both.
   creation there, an `Error::Translation` naming `StencilExport`: a function that also writes a
   colour or memory, one whose returns cannot discard, a mesh pipeline, and a state made for indirect
   command buffers. Refused at a draw, `Gap::Draw` of `DrawKind::StencilOutput`: a stencil compare
-  other than `Always` and `Never` on a face, whose answer the output decides, and, where the state
-  replaces a bit, a draw inside a `Counting` visibility result's segment, whose count every one of
-  the draws would add to. A colour beside the output can be built under this form when a guest needs
-  it: every draw through the one pipeline, the colour written the same each time, with blending off
+  other than `Always` and `Never` on a face, whose answer the output decides. A `Boolean` or
+  `Counting` visibility result counts one of the draws alone, which passes the samples Metal's one
+  draw passes: the last, which writes the depth, where there is one, else the first. Its query ends
+  after the first draw, or, where the last is counted while a query counts, before the first, the
+  last beginning a new one, inside the one rendering; each such end and begin is counted in
+  `Metrics::visibility_queries_split`, and costs a query, 8 bytes of the ring and, for its mode, a
+  summed result (a record, and its pass's sum dispatch and barrier after the rendering), where
+  Metal counts in one draw. A draw whose counted last draw is its mode's first ends nothing. A
+  colour beside the output can be built under this form when a guest needs it: every draw through the one pipeline, the colour written the same each time, with blending off
   on every attachment, the logic operation off and no colour input. Metal's feature set tables give
   stencil feedback to the Apple5 family and later and to Metal 3 and Metal 4. NVIDIA's 615 and 620
   drivers on the RTX 2080, RTX 3090 and RTX 5080 Laptop list none (`vulkaninfo`); RADV on the RX
