@@ -46,22 +46,26 @@
 //!
 //! - `counted`, `Counting`, over a `Stencil8` attachment alone: the front triangle through the
 //!   output, then through the pipeline without a fragment function under Metal's default state,
-//!   which keeps the stencil. Each passes 64 samples, so the word is expected to be 128.
+//!   which keeps the stencil. Each passes 64 samples, so the word is 128.
 //! - `overlap`, `Counting`, over one `Depth32Float_Stencil8` attachment, its depth cleared to 1:
 //!   **one** draw of both triangles, the back one second, under depth `Less` with depth writes
 //!   on. Each fragment is tested against the depth the draw's earlier fragments wrote, so the back
-//!   triangle passes nothing and the word is expected to be 64; 128 would say the two triangles
-//!   were tested apart. Both triangles write the same output at a pixel, so the stencil the
-//!   overlap leaves is defined either way.
+//!   triangle passes nothing and the word is 64; 128 would say the two triangles were tested
+//!   apart. Both triangles write the same output at a pixel, so the stencil the overlap leaves is
+//!   defined either way.
 //! - `boolean`, `Boolean`, over a `Stencil8` attachment alone: the front triangle through the
 //!   output. The word compares as zero or nonzero (`docs/API.md`'s accepted difference that a
 //!   `Boolean` result is the count).
 //!
-//! The two `Stencil8` shapes read their stencil back too, which is expected to be the output. The
-//! overlap shape's stencil is not read: a combined texture's stencil reaches a buffer only through
+//! The two `Stencil8` shapes read their stencil back too, which is the output. The overlap shape's
+//! stencil is not read: a combined texture's stencil reaches a buffer only through
 //! `MTLBlitOptionStencilFromDepthStencil`, which the runtime's side does not answer. Its attachment
 //! is combined because separate depth and stencil textures need a pipeline of two formats, which
 //! the runtime refuses on every device before any draw.
+//!
+//! Metal on an Apple M3 Max under macOS 27.0.1 answered exactly that, record job m3-max-99288: 128,
+//! 64 and 1 in the three words, three runs of one outcome, its API validation layer silent, and
+//! the two stencils read back the 64 outputs.
 //!
 //! Nothing here can fault a GPU: two render passes of three triangles each over a 4 by 1 target
 //! and one blit of four bytes for the first two rows, three passes of at most two triangles over an

@@ -92,42 +92,32 @@
                       }
                     },
                     {
-                      "name": "target:stencil",
+                      "name": "pipeline:output/stencil",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "e767e8bb8e327a92ee5dcde7a3bacc5edb0b3563494207392d61b0cd4067c7b7"
+                          "hex": "74ab6c6b6a1ea009ab1aa5645f55c3f4a1adbdeb2a9dca67e899b431a1fc2c2f"
                         }
                       }
                     },
                     {
-                      "name": "target:depth",
+                      "name": "pipeline:plain/stencil",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "33f7a52b1b7de5461505081087c512c4758f0762a164ae64dc642da9f116138c"
+                          "hex": "adfcc3fceaaaadf3f53d17e8df2ac3f74e80e5ce0177923007fe40141a4da504"
                         }
                       }
                     },
                     {
-                      "name": "pipeline:output",
+                      "name": "pipeline:output/depth-stencil",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "b1c8d5e329b9115fe92091e0da709eb3423bde166693133ef7ec29350f738b14"
-                        }
-                      }
-                    },
-                    {
-                      "name": "pipeline:plain",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "5dad26ae0b9cebf9363cc5d68566c2cb1fbba027189c01c1ecc3cf99dca8b254"
+                          "hex": "ad1783020fee38a45a6cc673fb9192dd08d73172861825c6306b8d055aabf832"
                         }
                       }
                     },
@@ -207,7 +197,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "d9dba478c203395f7cce75fb8ac1e1579461ed3d730d814726830d2b70f982c5"
+                          "hex": "855d3c5edfbc21d4fde99c7daa170f83abcec91ca5caeb4f7dd5becb4167a7f6"
                         }
                       }
                     },
@@ -217,7 +207,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "4ec613936e6a416f85ed4922df46ed0ec0c5c2c89f2820a7f8ed98342c0d2aec"
+                          "hex": "975ed03979fc572492df14427da01e3b07ff4d1f3711d3345d9fd174a4fa73e0"
                         }
                       }
                     },
@@ -227,7 +217,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "ba26cc46ccfe998478fea444a2468ce345f0a73f5239e389cca4f0fbb924c15f"
+                          "hex": "e6673bef7ce1cdb80fb4a7d538264ab02a315416a9ca26b81843343fac832d6d"
                         }
                       }
                     },
@@ -247,7 +237,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "165d6a96da53adbe20925a1371c21ed218b992b3d3af626816e7a286eaa5b1be"
+                          "hex": "d31e96d606cafe3f3458a320932a14f06f9882c335c0a744689c891c97241d1b"
                         }
                       }
                     },
@@ -257,7 +247,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "676505189b315d65e931660b0eb3fb5be387a7fd2eeea6aa94c69ea733431f9f"
+                          "hex": "2ac61aa9518849250e7e088a825b9cf1e6a04ba865b8b0f13e294b1945a68a69"
                         }
                       }
                     }
@@ -286,7 +276,7 @@
                   }
                 },
                 {
-                  "name": "pipeline/output",
+                  "name": "pipeline/output/stencil",
                   "observed": {
                     "value": {
                       "variant": {
@@ -297,7 +287,18 @@
                   }
                 },
                 {
-                  "name": "pipeline/plain",
+                  "name": "pipeline/plain/stencil",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/output/depth-stencil",
                   "observed": {
                     "value": {
                       "variant": {
@@ -375,17 +376,6 @@
                 },
                 {
                   "name": "counted/stencil-target",
-                  "observed": {
-                    "value": {
-                      "variant": {
-                        "name": "Ok",
-                        "payload": "absent"
-                      }
-                    }
-                  }
-                },
-                {
-                  "name": "counted/depth-target",
                   "observed": {
                     "value": {
                       "variant": {
@@ -547,18 +537,7 @@
                   ]
                 },
                 {
-                  "name": "overlap/stencil-target",
-                  "observed": {
-                    "value": {
-                      "variant": {
-                        "name": "Ok",
-                        "payload": "absent"
-                      }
-                    }
-                  }
-                },
-                {
-                  "name": "overlap/depth-target",
+                  "name": "overlap/depth-stencil-target",
                   "observed": {
                     "value": {
                       "variant": {
@@ -570,17 +549,6 @@
                 },
                 {
                   "name": "overlap/visibility",
-                  "observed": {
-                    "value": {
-                      "variant": {
-                        "name": "Ok",
-                        "payload": "absent"
-                      }
-                    }
-                  }
-                },
-                {
-                  "name": "overlap/read-back",
                   "observed": {
                     "value": {
                       "variant": {
@@ -604,17 +572,6 @@
                       "children": [
                         {
                           "name": "0-render",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "1-render",
                           "observed": {
                             "value": {
                               "variant": {
@@ -678,60 +635,11 @@
                           }
                         }
                       }
-                    },
-                    {
-                      "name": "stencil",
-                      "observed": {
-                        "value": {
-                          "bytes": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5/gA=="
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "texture": {
-                                "level": 0,
-                                "slice": 0,
-                                "aspect": "stencil",
-                                "sample": 0,
-                                "origin": [
-                                  0,
-                                  0,
-                                  0
-                                ],
-                                "size": [
-                                  8,
-                                  8,
-                                  1
-                                ]
-                              }
-                            },
-                            "element": "u8",
-                            "row_offset": 0,
-                            "row_elements": 8,
-                            "row_pitch": 8,
-                            "rows": 8,
-                            "image_pitch": 64,
-                            "images": 1,
-                            "gaps": "compared"
-                          }
-                        }
-                      }
                     }
                   ]
                 },
                 {
                   "name": "boolean/stencil-target",
-                  "observed": {
-                    "value": {
-                      "variant": {
-                        "name": "Ok",
-                        "payload": "absent"
-                      }
-                    }
-                  }
-                },
-                {
-                  "name": "boolean/depth-target",
                   "observed": {
                     "value": {
                       "variant": {
@@ -930,121 +838,121 @@
       "chip": "apple-m3-max",
       "os_build": "26A434",
       "rounds": 8,
-      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 5.87",
-      "instrument": 288,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 4.03",
+      "instrument": 275,
       "times": {
         "case": "stencil-output-counted",
-        "calls": 31,
-        "in_calls": 62768081,
-        "on_cpu": 2592960,
-        "blocked": 60122875,
-        "elsewhere": 8323042,
-        "spend": 71091123,
-        "spend_least": 69938832,
-        "spend_most": 82490626,
+        "calls": 27,
+        "in_calls": 58973041,
+        "on_cpu": 2313707,
+        "blocked": 56663125,
+        "elsewhere": 8034208,
+        "spend": 67164666,
+        "spend_least": 65321672,
+        "spend_most": 69069917,
         "per_call": [
           {
             "call": "buffer",
             "least_calls": 6,
             "most_calls": 6,
-            "wall": 7083,
-            "on_cpu": 7250,
+            "wall": 6416,
+            "on_cpu": 6583,
             "blocked": 0,
-            "wall_least": 6709,
-            "wall_most": 9625,
-            "wall_total": 72669,
-            "on_cpu_total": 73583,
+            "wall_least": 6250,
+            "wall_most": 7375,
+            "wall_total": 65625,
+            "on_cpu_total": 66834,
             "blocked_total": 0
           },
           {
             "call": "depth_stencil_state",
             "least_calls": 3,
             "most_calls": 3,
-            "wall": 31334,
-            "on_cpu": 31458,
+            "wall": 29458,
+            "on_cpu": 29542,
             "blocked": 0,
-            "wall_least": 30375,
-            "wall_most": 37375,
-            "wall_total": 104250,
-            "on_cpu_total": 104626,
+            "wall_least": 29125,
+            "wall_most": 32000,
+            "wall_total": 95958,
+            "on_cpu_total": 96417,
             "blocked_total": 0
           },
           {
             "call": "library",
             "least_calls": 2,
             "most_calls": 2,
-            "wall": 26047333,
-            "on_cpu": 658334,
-            "blocked": 25381166,
-            "wall_least": 25376417,
-            "wall_most": 28083834,
-            "wall_total": 52479542,
-            "on_cpu_total": 1324501,
-            "blocked_total": 51123876
+            "wall": 24328916,
+            "on_cpu": 602042,
+            "blocked": 23699125,
+            "wall_least": 23849459,
+            "wall_most": 24874834,
+            "wall_total": 48965709,
+            "on_cpu_total": 1280458,
+            "blocked_total": 47749751
           },
           {
             "call": "read_buffer",
-            "least_calls": 6,
-            "most_calls": 6,
-            "wall": 2916,
-            "on_cpu": 3083,
+            "least_calls": 5,
+            "most_calls": 5,
+            "wall": 4125,
+            "on_cpu": 4334,
             "blocked": 0,
-            "wall_least": 2750,
-            "wall_most": 3250,
-            "wall_total": 22167,
-            "on_cpu_total": 23083,
+            "wall_least": 3125,
+            "wall_most": 4833,
+            "wall_total": 20460,
+            "on_cpu_total": 21293,
             "blocked_total": 0
           },
           {
             "call": "render",
             "least_calls": 3,
             "most_calls": 3,
-            "wall": 540291,
-            "on_cpu": 154541,
-            "blocked": 387833,
-            "wall_least": 503917,
-            "wall_most": 577500,
-            "wall_total": 9674290,
-            "on_cpu_total": 625918,
-            "blocked_total": 8998999
+            "wall": 503000,
+            "on_cpu": 111500,
+            "blocked": 391833,
+            "wall_least": 479375,
+            "wall_most": 623958,
+            "wall_total": 9335707,
+            "on_cpu_total": 533084,
+            "blocked_total": 8786500
           },
           {
             "call": "render_pipeline",
-            "least_calls": 2,
-            "most_calls": 2,
-            "wall": 33458,
-            "on_cpu": 33750,
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 36667,
+            "on_cpu": 36916,
             "blocked": 0,
-            "wall_least": 32750,
-            "wall_most": 46833,
-            "wall_total": 238875,
-            "on_cpu_total": 239458,
+            "wall_least": 35750,
+            "wall_most": 40917,
+            "wall_total": 260668,
+            "on_cpu_total": 261375,
             "blocked_total": 0
           },
           {
             "call": "target",
-            "least_calls": 6,
-            "most_calls": 6,
-            "wall": 14333,
-            "on_cpu": 14541,
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 25459,
+            "on_cpu": 25625,
             "blocked": 0,
-            "wall_least": 13167,
-            "wall_most": 17750,
-            "wall_total": 120542,
-            "on_cpu_total": 121790,
+            "wall_least": 24083,
+            "wall_most": 31875,
+            "wall_total": 75626,
+            "on_cpu_total": 76166,
             "blocked_total": 0
           },
           {
             "call": "zeroed_buffer",
-            "least_calls": 3,
-            "most_calls": 3,
-            "wall": 4208,
-            "on_cpu": 4334,
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 4125,
+            "on_cpu": 4250,
             "blocked": 0,
-            "wall_least": 4083,
-            "wall_most": 5125,
-            "wall_total": 13166,
-            "on_cpu_total": 13542,
+            "wall_least": 3667,
+            "wall_most": 4875,
+            "wall_total": 8749,
+            "on_cpu_total": 9083,
             "blocked_total": 0
           }
         ]
