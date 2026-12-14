@@ -168,6 +168,66 @@
                           "hex": "a29b1c1e52e554a8f6503765526612d938fcd37275e1ffba1a0276caf8491a62"
                         }
                       }
+                    },
+                    {
+                      "name": "make/420-7x5-unknown",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0762f1eb84d4813572a4957adcd8c1f860efc1c9de6e702890db9b4afbce1c97"
+                        }
+                      }
+                    },
+                    {
+                      "name": "make/420-7x5-unknown:surface",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a3855f4d055d4b140a18b736392f5a9d9d879002f755f37a569e006b749ccf05"
+                        }
+                      }
+                    },
+                    {
+                      "name": "make/420-7x4-unknown",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "21fa3b43bc8ff9a199c4b94e8cd2d14bdf18050100040841a0fab8e6798ab5f8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "make/420-7x4-unknown:surface",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2cc24e0f97a6013bbb2ccb785966c88455f76c47093355defaaa23d371caf975"
+                        }
+                      }
+                    },
+                    {
+                      "name": "make/420-8x5-unknown",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "405490e85ba49380f95812776249530281ca992d2dfe38beb72f6234d2aeb348"
+                        }
+                      }
+                    },
+                    {
+                      "name": "make/420-8x5-unknown:surface",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7323d1c72012658eb3414666d1ff72fc81eda6ed776fc49665579321051c7443"
+                        }
+                      }
                     }
                   ]
                 },
@@ -353,6 +413,99 @@
                   }
                 },
                 {
+                  "name": "buffer/make/420-7x5-unknown",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "make/420-7x5-unknown",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Err",
+                        "payload": {
+                          "variant": {
+                            "name": "NewTextureWithIOSurfacePlane",
+                            "payload": {
+                              "lines": [
+                                "format 540 over plane 0 of a 7x5 '420f' surface returned nil"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/make/420-7x4-unknown",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "make/420-7x4-unknown",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Err",
+                        "payload": {
+                          "variant": {
+                            "name": "NewTextureWithIOSurfacePlane",
+                            "payload": {
+                              "lines": [
+                                "format 540 over plane 0 of a 7x4 '420f' surface returned nil"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/make/420-8x5-unknown",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "make/420-8x5-unknown",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Err",
+                        "payload": {
+                          "variant": {
+                            "name": "NewTextureWithIOSurfacePlane",
+                            "payload": {
+                              "lines": [
+                                "format 540 over plane 0 of a 8x5 '420f' surface returned nil"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
                   "name": "notices",
                   "observed": {
                     "value": "absent"
@@ -390,56 +543,56 @@
       "chip": "apple-m3-max",
       "os_build": "26A434",
       "rounds": 8,
-      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 7.48",
-      "instrument": 285,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 7.53",
+      "instrument": 287,
       "times": {
         "case": "ycbcr-plane-targets-odd-makes",
-        "calls": 14,
-        "in_calls": 730415,
-        "on_cpu": 733127,
+        "calls": 20,
+        "in_calls": 781456,
+        "on_cpu": 784666,
         "blocked": 0,
-        "elsewhere": 1708,
-        "spend": 732289,
-        "spend_least": 678040,
-        "spend_most": 749790,
+        "elsewhere": 709,
+        "spend": 782248,
+        "spend_least": 775206,
+        "spend_most": 1115208,
         "per_call": [
           {
             "call": "buffer",
-            "least_calls": 7,
-            "most_calls": 7,
-            "wall": 7000,
-            "on_cpu": 7166,
+            "least_calls": 10,
+            "most_calls": 10,
+            "wall": 6042,
+            "on_cpu": 6208,
             "blocked": 0,
-            "wall_least": 6833,
-            "wall_most": 7875,
-            "wall_total": 54124,
-            "on_cpu_total": 55292,
+            "wall_least": 5959,
+            "wall_most": 6750,
+            "wall_total": 60917,
+            "on_cpu_total": 62418,
             "blocked_total": 0
           },
           {
             "call": "plane_target",
-            "least_calls": 4,
-            "most_calls": 4,
-            "wall": 83000,
-            "on_cpu": 83208,
+            "least_calls": 7,
+            "most_calls": 7,
+            "wall": 72500,
+            "on_cpu": 72708,
             "blocked": 0,
-            "wall_least": 80708,
-            "wall_most": 85834,
-            "wall_total": 344541,
-            "on_cpu_total": 345501,
+            "wall_least": 70625,
+            "wall_most": 84542,
+            "wall_total": 505207,
+            "on_cpu_total": 506417,
             "blocked_total": 0
           },
           {
             "call": "plane_texture",
             "least_calls": 3,
             "most_calls": 3,
-            "wall": 84958,
-            "on_cpu": 85125,
+            "wall": 72209,
+            "on_cpu": 72375,
             "blocked": 0,
-            "wall_least": 80750,
-            "wall_most": 88000,
-            "wall_total": 321957,
-            "on_cpu_total": 322749,
+            "wall_least": 69208,
+            "wall_most": 93167,
+            "wall_total": 215458,
+            "on_cpu_total": 215957,
             "blocked_total": 0
           }
         ]
