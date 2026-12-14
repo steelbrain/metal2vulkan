@@ -4674,8 +4674,10 @@ pub struct Metrics {
     /// or store leaves them undefined. Its barriers, and the copies its attachments owe, are
     /// recorded as any other pass's. No Metal counterpart: a Metal render encoder is one pass.
     pub renderings_not_begun: u64,
-    /// The runtime's draws that load an `RGB8_444_2P` or `RGB8_420_2P` attachment's planes into
-    /// its image of floats ([`Gauges::ycbcr_float_images`]) before its pass renders: one for
+    /// The runtime's draws that load an `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`,
+    /// `YCBCR8_444_2P` or `YCBCR10_420_2P` attachment's planes into its image of floats
+    /// ([`Gauges::ycbcr_float_images`]), a converted one's converted as a read of it gives each
+    /// texel, before its pass renders: one for
     /// each such attachment of a pass whose load action is `Load`, recorded as the pass begins.
     /// The clear of the image's band past a smaller attachment of the pass is a rendering with
     /// no draw, not counted here. Metal renders the planes' texels themselves.
@@ -5152,11 +5154,12 @@ pub struct Gauges {
     /// The bytes of the plane stand-ins' memory.
     pub plane_stand_in_bytes: u64,
     /// Images of floats: one `RGBA16Float` image, 8 bytes a texel, for each texture of
-    /// `RGB8_444_2P` or `RGB8_420_2P` over a surface's two planes
-    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) a pass rendered, made at
-    /// the first such pass and freed with the texture: the pass renders it in the texture's place
-    /// ([`Metrics::ycbcr_load_draws`], [`Metrics::ycbcr_store_draws`]). Metal renders into the
-    /// planes and holds no such image.
+    /// `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` over a
+    /// surface's two planes ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) a
+    /// pass rendered, made at the first such pass and freed with the texture: the pass renders it
+    /// in the texture's place ([`Metrics::ycbcr_load_draws`], [`Metrics::ycbcr_store_draws`],
+    /// [`Metrics::ycbcr_store_dispatches`]). Metal renders into the planes and holds no such
+    /// image.
     pub ycbcr_float_images: u64,
     /// The bytes of the images of floats' memory.
     pub ycbcr_float_image_bytes: u64,

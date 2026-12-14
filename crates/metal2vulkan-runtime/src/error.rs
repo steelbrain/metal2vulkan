@@ -1539,12 +1539,13 @@ pub enum Gap {
     /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) asked
     /// for a use the runtime does not build, `cause` naming it. Its planes are two images of their
     /// codes, which only the functions the runtime lowers for the texture read and convert as
-    /// Metal's texels, and which a render pass into an `RGB8_444_2P` or `RGB8_420_2P` texture
-    /// stores from its image of floats.
+    /// Metal's texels, and which a render pass into an `RGB8_444_2P`, `RGB8_420_2P`,
+    /// `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` texture stores from its image of
+    /// floats.
     ///
     /// Basis: ours (the runtime builds the texture's reads and samples through its slots and
-    /// handles, and an `RGB8_444_2P` or `RGB8_420_2P` texture's render passes, and nothing else
-    /// of it).
+    /// handles, and the render passes of those five formats, a 4:2:0 converted texture's of an
+    /// even width and height, and nothing else of it).
     YCbCrPlanes {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
