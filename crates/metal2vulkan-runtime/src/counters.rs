@@ -895,10 +895,14 @@ pub enum OverCause {
     Alignment,
     /// The linear image's other memory requirements ([`Metrics::over_copies_image_memory`]).
     ImageMemory,
+    /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose one plane, at the texture's place in the
+    /// dma-buf and at its `bytes_per_row`, the driver refuses
+    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) ([`Metrics::over_copies_plane_layout`]).
+    PlaneLayout,
 }
 
 /// The number of [`OverCause`]s.
-const OVER_CAUSES: usize = OverCause::ImageMemory as usize + 1;
+const OVER_CAUSES: usize = OverCause::PlaneLayout as usize + 1;
 
 /// The kinds of counted copy [`Counters::over_copy_kinds`] keeps: the first this many copied.
 pub(crate) const OVER_COPY_KINDS: usize = 256;
@@ -2761,6 +2765,8 @@ impl Counters {
             over_copy_bytes_alignment: over(OverCause::Alignment)[1],
             over_copies_image_memory: over(OverCause::ImageMemory)[0],
             over_copy_bytes_image_memory: over(OverCause::ImageMemory)[1],
+            over_copies_plane_layout: over(OverCause::PlaneLayout)[0],
+            over_copy_bytes_plane_layout: over(OverCause::PlaneLayout)[1],
             over_copies_unkept_kind: unkept_kinds,
             over_copies_unkept_kind_host_memory: unkept(OverCause::HostMemory),
             over_copies_unkept_kind_host_memory_restore: unkept(OverCause::HostMemoryRestore),
@@ -2776,6 +2782,7 @@ impl Counters {
             over_copies_unkept_kind_render_reach: unkept(OverCause::RenderReach),
             over_copies_unkept_kind_alignment: unkept(OverCause::Alignment),
             over_copies_unkept_kind_image_memory: unkept(OverCause::ImageMemory),
+            over_copies_unkept_kind_plane_layout: unkept(OverCause::PlaneLayout),
             attachment_read_copies: a.attachment_read_copies.load(Relaxed),
             attachment_read_copy_bytes: a.attachment_read_copy_bytes.load(Relaxed),
             attachment_read_copy_bytes_own_pixel: a
@@ -4140,6 +4147,12 @@ pub struct Metrics {
     pub over_copies_image_memory: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_image_memory: u64,
+    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a dma-buf's one import
+    /// whose explicit `DRM_FORMAT_MOD_LINEAR` image the driver refuses at the texture's place in the
+    /// dma-buf or its `bytes_per_row` (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`).
+    pub over_copies_plane_layout: u64,
+    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
+    pub over_copy_bytes_plane_layout: u64,
     /// Of [`over_copies`](Self::over_copies), those of a kind
     /// [`Counters::over_copy_kinds`] does not name: first copied once it held its 256 kinds. Not
     /// 0 says the kinds are full and the copies are not all named; the
@@ -4187,6 +4200,9 @@ pub struct Metrics {
     /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
     /// [`OverCause::ImageMemory`]: they count in [`over_copies_image_memory`](Self::over_copies_image_memory) too.
     pub over_copies_unkept_kind_image_memory: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::PlaneLayout`]: they count in [`over_copies_plane_layout`](Self::over_copies_plane_layout) too.
+    pub over_copies_unkept_kind_plane_layout: u64,
     /// Idle allocations freed: by the block-maker thread one at a time, each once it had been idle,
     /// holding no live block, for 250 ms and for 1,024 of the device's events (its takes of blocks,
     /// its copies' spans of the staging regions and its command buffers committed), or once the

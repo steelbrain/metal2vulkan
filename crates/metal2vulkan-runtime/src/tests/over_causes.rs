@@ -21,7 +21,7 @@ use crate::counters::{Counters, OverCause, OverCopyKind, OVER_COPY_KINDS};
 use crate::{MemoryClass, Metrics, PixelFormat, TextureUsage};
 
 /// Every cause.
-const CAUSES: [OverCause; 14] = [
+const CAUSES: [OverCause; 15] = [
     OverCause::HostMemory,
     OverCause::HostMemoryRestore,
     OverCause::DmaBuf,
@@ -36,6 +36,7 @@ const CAUSES: [OverCause; 14] = [
     OverCause::RenderReach,
     OverCause::Alignment,
     OverCause::ImageMemory,
+    OverCause::PlaneLayout,
 ];
 
 /// `cause`'s pair of `metrics`: its copies and their bytes.
@@ -62,6 +63,7 @@ fn pair(metrics: &Metrics, cause: OverCause) -> (u64, u64) {
         OverCause::RenderReach => (m.over_copies_render_reach, m.over_copy_bytes_render_reach),
         OverCause::Alignment => (m.over_copies_alignment, m.over_copy_bytes_alignment),
         OverCause::ImageMemory => (m.over_copies_image_memory, m.over_copy_bytes_image_memory),
+        OverCause::PlaneLayout => (m.over_copies_plane_layout, m.over_copy_bytes_plane_layout),
     }
 }
 
@@ -83,6 +85,7 @@ fn unkept(metrics: &Metrics, cause: OverCause) -> u64 {
         OverCause::RenderReach => m.over_copies_unkept_kind_render_reach,
         OverCause::Alignment => m.over_copies_unkept_kind_alignment,
         OverCause::ImageMemory => m.over_copies_unkept_kind_image_memory,
+        OverCause::PlaneLayout => m.over_copies_unkept_kind_plane_layout,
     }
 }
 

@@ -423,4 +423,122 @@ mod on_device {
             drop(file);
         });
     }
+
+    /// Whether the device makes an explicit `DRM_FORMAT_MOD_LINEAR` image of `shape` for the
+    /// dma-buf's handle, its one plane at `offset` with rows `pitch` apart, as a sampled
+    /// texture's: `false` where it answers `VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`.
+    fn takes_layout(name: &str, device: &Device, shape: Shape, offset: u64, pitch: u64) -> bool {
+        let core = device.core();
+        let planes = [vk::SubresourceLayout {
+            offset,
+            size: 0,
+            row_pitch: pitch,
+            array_pitch: 0,
+            depth_pitch: 0,
+        }];
+        let mut layout = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default()
+            .drm_format_modifier(0)
+            .plane_layouts(&planes);
+        let mut external = vk::ExternalMemoryImageCreateInfo::default()
+            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let info = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(shape.format)
+            .extent(vk::Extent3D {
+                width: shape.width,
+                height: shape.height,
+                depth: 1,
+            })
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+            .usage(usage())
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .initial_layout(vk::ImageLayout::UNDEFINED)
+            .push_next(&mut external)
+            .push_next(&mut layout);
+        // SAFETY: the device's queries offer the modifier's image for the handle ([`route`]).
+        match unsafe { core.device.create_image(&info, None) } {
+            Ok(image) => {
+                // SAFETY: nothing holds the image, bound to nothing.
+                unsafe { core.device.destroy_image(image, None) };
+                true
+            }
+            Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT) => false,
+            Err(result) => panic!("{name}: vkCreateImage: {result:?}"),
+        }
+    }
+
+    /// Where the device's queries give a texture over a dma-buf its explicit modifier image
+    /// ([`Route::Explicit`]), a texture whose plane the driver refuses at its place or pitch
+    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`, asked here of the device) is the
+    /// counted copy under `OverCause::PlaneLayout`, its copies counted in
+    /// `Metrics::over_copies_plane_layout`; one the driver takes is in place. Asked: an `A8Unorm`
+    /// 96x24 at its tight row of 96 bytes, and at its row rounded up to the linear alignment
+    /// answer, 64 bytes into the dma-buf. Its texels read exact either way.
+    #[test]
+    fn a_texture_over_a_dma_buf_off_its_drivers_plane_layout_is_copied_under_its_cause() {
+        each_device(Label::DmaBufModifierPlaneLayout, |name, _, device| {
+            let shape = SHAPES[0];
+            let routed = route(&device, shape);
+            let test = "dma_buf_modifier plane layout";
+            if routed != Route::Explicit {
+                println!("{test}: {name}: route {routed:?}, not the explicit image; not run");
+                return;
+            }
+            let answer = (device.minimum_linear_texture_alignment(shape.pixel_format))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let rounded = shape.row().next_multiple_of(answer);
+            let len = (64 + rounded * u64::from(shape.height)).next_multiple_of(4096);
+            let Some((block, file, released)) = imported(test, name, &device, &round_bytes(len, 0))
+            else {
+                return;
+            };
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 2)).expect("a grant");
+            let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            for (at, (offset, pitch)) in [(0, shape.row()), (64, rounded)].into_iter().enumerate() {
+                let taken_by_driver = takes_layout(name, &device, shape, offset, pitch);
+                let before = counters.metrics();
+                let texture = (buffer.new_texture(
+                    &shape.descriptor(),
+                    Some(first + at as u32),
+                    offset,
+                    pitch,
+                ))
+                .unwrap_or_else(|error| panic!("{name}: a texture over the dma-buf: {error}"));
+                let taken = form(&texture);
+                let what = format!("{name}: A8Unorm 96x24 at {offset}, pitch {pitch}");
+                let want = match taken_by_driver {
+                    true => "in place",
+                    false => "copied, PlaneLayout",
+                };
+                assert_eq!(
+                    taken, want,
+                    "{what}: the driver takes the plane: {taken_by_driver}"
+                );
+                let got = read(name, &device, &queue, &texture, shape);
+                assert!(
+                    got == texels(shape, offset, pitch, 0),
+                    "{what}: the blit read the CPU's texels"
+                );
+                let after = counters.metrics();
+                let counted = after.over_copies_plane_layout - before.over_copies_plane_layout;
+                match taken_by_driver {
+                    true => assert_eq!(counted, 0, "{what}"),
+                    false => assert!(counted >= 1, "{what}: {counted} copies under PlaneLayout"),
+                }
+                println!(
+                    "{test}: {what}: the driver takes the plane: {taken_by_driver}; {taken}, \
+                     {counted} copies under PlaneLayout"
+                );
+            }
+            drop((queue, buffer, block));
+            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+            drop(file);
+        });
+    }
 }

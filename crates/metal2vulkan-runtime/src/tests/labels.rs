@@ -364,6 +364,7 @@ labels! {
     DispatchTilesVariant = "dispatch_tiles_variant",
     DivergentInterpolation = "divergent_interpolation",
     DmaBufModifierForms = "dma_buf_modifier_forms",
+    DmaBufModifierPlaneLayout = "dma_buf_modifier_plane_layout",
     DmaBufRule = "dma_buf_rule",
     DmaBufsSubmitCost = "dma_bufs_submit_cost",
     DrawAbsentRead = "draw_absent_read",
