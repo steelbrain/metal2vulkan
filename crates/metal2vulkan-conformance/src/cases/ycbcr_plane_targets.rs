@@ -784,11 +784,42 @@ const ODD_MAKES: [(Surface, Usage); 10] = {
 };
 
 /// `ycbcr-plane-targets-odd-makes`: whether a texture over each surface of [`ODD_MAKES`] is made,
-/// each answer at a site of its own, `make/<format>-<width>x<height>-<usage>`, and nothing past it.
-/// Each surface holds [`Codes::Wide`]' codes.
+/// each answer at a site of its own, `make/<format>-<width>x<height>-<usage>`, and nothing past it:
+/// true where the side made it, false where it answered as Metal does a make it does not take
+/// ([`OddMakes::not_made`]), and any other failure as itself. Each surface holds [`Codes::Wide`]'
+/// codes.
 pub struct OddMakes;
 
+/// The variant the Metal side records `newTextureWithDescriptor:iosurface:plane:`'s nil under.
+const METAL_NIL: &str = "NewTextureWithIOSurfacePlane";
+
 impl OddMakes {
+    /// Whether `failure` is a side's answer of a make Metal does not take: the Metal side's nil,
+    /// or the runtime's refusal of this make for Metal's reason (`Refusal::YCbCrTargetExtent` of
+    /// its format and size, as [`Failure::of_rt`] records it), the one fact each side words its
+    /// own way. Any other failure is a refusal of ours, and stays one; so does a venue's gap.
+    fn not_made((surface, _): &(Surface, Usage), failure: &Failure) -> bool {
+        if failure.lacks.is_some() {
+            return false;
+        }
+        let [width, height] = surface.size;
+        let ours = Failure::of_rt(&metal2vulkan_runtime::Error::Refused(
+            metal2vulkan_runtime::Refusal::YCbCrTargetExtent {
+                pixel_format: surface.format,
+                width,
+                height,
+            },
+        ));
+        let recorded = failure.recorded();
+        let metal = match &recorded {
+            Value::Variant { payload, .. } => {
+                matches!(&**payload, Value::Variant { name, .. } if name == METAL_NIL)
+            }
+            _ => false,
+        };
+        metal || recorded == ours.recorded()
+    }
+
     /// The site of one make.
     fn site((surface, usage): &(Surface, Usage)) -> String {
         let [width, height] = surface.size;
@@ -847,7 +878,12 @@ impl Case for OddMakes {
                 Usage::Render => side.plane_target(buffer, &texture, TargetUsage::RenderTarget),
                 Usage::Unknown => side.plane_target(buffer, &texture, TargetUsage::Unknown),
             };
-            crate::case::probe(sites, &at, answer, |_| crate::transcript::Value::Absent);
+            let made = match answer {
+                Ok(_) => Ok(true),
+                Err(failure) if Self::not_made(make, &failure) => Ok(false),
+                Err(failure) => Err(failure),
+            };
+            crate::case::probe(sites, &at, made, |made| Value::Bool(*made));
         }
         Ok(())
     }
@@ -879,5 +915,31 @@ mod tests {
             assert!(2 * u64::from(columns) <= surface.row, "{surface:?}");
             assert_eq!(surface.bytes().len() as u64, surface.len(), "{surface:?}");
         }
+    }
+
+    /// A make reads as not made where Metal's side answered its nil, or the runtime refused that
+    /// very make for Metal's reason; the runtime's refusal of another size, and a gap of ours,
+    /// stay failures.
+    #[test]
+    fn only_metal_s_nil_and_the_same_refusal_read_as_not_made() {
+        use metal2vulkan_runtime as rt;
+        let make = ODD_MAKES[1];
+        let [width, height] = make.0.size;
+        let refusal = |width, height| {
+            Failure::of_rt(&rt::Error::Refused(rt::Refusal::YCbCrTargetExtent {
+                pixel_format: PixelFormat::RGB84202P,
+                width,
+                height,
+            }))
+        };
+        let nil = Failure::named(METAL_NIL, "returned nil".to_owned());
+        assert!(OddMakes::not_made(&make, &nil));
+        assert!(OddMakes::not_made(&make, &refusal(width, height)));
+        assert!(!OddMakes::not_made(&make, &refusal(width + 1, height)));
+        let gap = Failure::of_rt(&rt::Error::Unsupported(rt::Gap::YCbCrPlanes {
+            pixel_format: PixelFormat::RGB84202P,
+            cause: rt::YCbCrPlanesGap::RenderTarget,
+        }));
+        assert!(!OddMakes::not_made(&make, &gap));
     }
 }
