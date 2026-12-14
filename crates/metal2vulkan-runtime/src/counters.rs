@@ -4403,12 +4403,14 @@ pub struct Metrics {
     /// submit.
     pub surface_wait_submissions: u64,
     /// Waits on the GPU for the other API's release point of an exported surface
-    /// (`Surface::wait_for_release`, on Linux): one for each part of a `vkQueueSubmit2` that
-    /// hands the surface's memory over while a release point is pending, the first of its
-    /// submission to do so, whose acquire starts a submit info that waits for the sync file at
-    /// every stage. The acquire's barrier orders every later command on the device's queue after
-    /// the wait, so the wait holds the queue, not only the work that uses the surface. No Metal
-    /// counterpart: an IOSurface's consumer waits on its own side.
+    /// (`Surface::wait_for_release`, on Linux): one for each semaphore a part of a
+    /// `vkQueueSubmit2` waits for, that is for each surface whose pending release point the part
+    /// takes, as the first part of its submission to hand that surface's memory over. A part that
+    /// hands over two surfaces with points pending counts two; a part that hands over none counts
+    /// none. The submit info the part's acquire starts waits for each semaphore at every stage.
+    /// The acquire's barrier orders every later command on the device's queue after the wait, so
+    /// the wait holds the queue, not only the work that uses the surface. No Metal counterpart: an
+    /// IOSurface's consumer waits on its own side.
     pub surface_release_waits: u64,
     /// Release points given while another was pending on the same surface, merged with it into
     /// one sync file that signals once both have (the kernel's `SYNC_IOC_MERGE`), so a part waits
