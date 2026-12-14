@@ -224,7 +224,9 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
             StorageClass::UniformConstant,
             images,
         )?),
-        _ => None,
+        YCbCrDraw::StoreRgb84442p
+        | YCbCrDraw::StoreRgb84202pLuma
+        | YCbCrDraw::StoreRgb84202pChroma => None,
     };
     let field = mb.push_member(PushField::ArgumentTableAddress, t.u64_, 0)?;
     let push = mb.push_global()?;
@@ -232,7 +234,10 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
     let out0 = mb.fixed_io(0, IoDir::Output, vec4, false)?;
     let out1 = match draw {
         YCbCrDraw::StoreRgb84442p => Some(mb.fixed_io(1, IoDir::Output, vec4, false)?),
-        _ => None,
+        YCbCrDraw::LoadRgb84442p
+        | YCbCrDraw::StoreRgb84202pLuma
+        | YCbCrDraw::StoreRgb84202pChroma
+        | YCbCrDraw::LoadRgb84202p => None,
     };
     let mut fb = mb.function(void)?;
     let push = fb.module().global_value(push)?;
