@@ -130,8 +130,10 @@ mod on_device {
     /// The pass `pass` on `device`, through `queue`'s command buffer, its encoder given to `draw`
     /// before it ends, run to its completion; the runtime's own draws it made, loads and stores.
     /// A pass that stores records its end barrier (`Metrics::pass_home_barriers`), which orders
-    /// what the pass rendered into its image of floats before the store draw reads it, on a
-    /// device with unified image layouts too, where nothing moves home.
+    /// what the pass rendered into its image of floats before the store's draws read it (one for
+    /// `RGB8_444_2P`, two for `RGB8_420_2P`: luma, then chroma), on a device with unified image
+    /// layouts too, where nothing moves home. A pass that loads records a barrier after each load
+    /// draw, which orders the draw's writes before the rendering (`Metrics::other_barriers`).
     fn run(
         name: &str,
         device: &Device,
@@ -142,6 +144,7 @@ mod on_device {
         let before = own_draws(device);
         let ended = || device.counters().metrics().pass_home_barriers;
         let ended_before = ended();
+        let others_before = others(device);
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let mut encoder = (command_buffer.render_command_encoder(pass))
             .unwrap_or_else(|error| panic!("{name}: the pass: {error}"));
@@ -151,12 +154,23 @@ mod on_device {
         finished(name, &command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}");
         let after = own_draws(device);
-        let stores = after[1] - before[1];
+        let (loads, stores) = (after[0] - before[0], after[1] - before[1]);
         assert!(
             stores == 0 || ended() > ended_before,
             "{name}: a pass that stores {stores} times records no end barrier before its store"
         );
-        [after[0] - before[0], stores]
+        assert!(
+            others(device) - others_before >= loads,
+            "{name}: a pass that loads {loads} times records fewer barriers after its loads"
+        );
+        [loads, stores]
+    }
+
+    /// The barriers `device` recorded of `Metrics::other_barriers`'s cause so far, among them the
+    /// one after each of a pass's own renderings into an image of floats before its rendering (a
+    /// load's draw, and a stored clear's of its band past the rendering).
+    fn others(device: &Device) -> u64 {
+        device.counters().metrics().other_barriers
     }
 
     /// Draws `state` from `vertices`' vertex `first`, three of them.
@@ -719,7 +733,14 @@ mod on_device {
             sibling.load_action = LoadAction::Clear;
             sibling.clear_color = color([90, 100, 110]);
             sibling.store_action = StoreAction::Store;
+            let before = others(&device);
             assert_eq!(run(name, &device, &queue, &pass, |_| {}), [1, 3]);
+            // The load's draw and the 4:4:4 clear of its band past the 8 x 4 rendering, each
+            // before the rendering, each with its barrier, under unified image layouts too.
+            assert!(
+                others(&device) - before >= 2,
+                "{name}: a load and a wider clear record fewer than two barriers"
+            );
             let loaded = [
                 [28, 214],
                 [56, 172],
@@ -756,7 +777,13 @@ mod on_device {
                 Some(device.new_texture_for_views(&small).expect("sibling"));
             reset();
             pass.color_attachments[0].load_action = LoadAction::Clear;
+            let before = others(&device);
             assert_eq!(run(name, &device, &queue, &pass, |_| {}), [0, 2]);
+            // The 4:2:0 clear of its 8 x 4 band past the 3 x 3 rendering, with its barrier.
+            assert!(
+                others(&device) > before,
+                "{name}: a wider clear records no barrier before the rendering"
+            );
             check("clipped clear", &|_, _| 102, [[51, 204]; 8]);
             reset();
             pass.color_attachments[0].load_action = LoadAction::Load;
