@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1436 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9395 |
+| ledger rows (a case whose gap is recorded) | 9274 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -5281,10 +5281,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `argb8-targets-additive-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-additive-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-additive-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-additive-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-additive-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-blend-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-blend-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-blend-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-blend-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-blend-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
@@ -5300,9 +5296,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `argb8-targets-destination-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-destination-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-destination-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-destination-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-max` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-max` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-max` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-max` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-max` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
@@ -5323,10 +5316,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `argb8-targets-multiply` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-multiply` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-multiply` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-multiply` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-multiply` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-premultiplied` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-premultiplied` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-premultiplied` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-premultiplied` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-premultiplied` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
@@ -5347,10 +5336,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `argb8-targets-reverse-subtract-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-reverse-subtract-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-reverse-subtract-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-reverse-subtract-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-reverse-subtract-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-source-color` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-source-color` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-source-color` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-source-color` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-source-color` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
@@ -5371,10 +5356,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `argb8-targets-straight` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-straight` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-straight` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-straight-alpha-one` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-straight-alpha-one` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight-alpha-one` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight-alpha-one` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight-alpha-one` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
@@ -5395,10 +5376,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `argb8-targets-straight-red-green-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight-red-green-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight-red-green-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-straight-red-green-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-straight-red-green-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-subtract-one-minus-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
-| `argb8-targets-subtract-one-minus-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-subtract-one-minus-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-subtract-one-minus-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-subtract-one-minus-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
@@ -5419,10 +5396,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `argb8-targets-unblended` | An unblended colour write into an 8-bit unorm attachment (`RGBA8Unorm`, and `ARGB8Unorm` through its byte rotation, which moves by the same count on every venue… |
 | `argb8-targets-unblended` | An unblended colour write into an 8-bit unorm attachment (`RGBA8Unorm`, and `ARGB8Unorm` through its byte rotation, which moves by the same count on every venue… |
 | `argb8-targets-unblended` | An unblended colour write into an 8-bit unorm attachment (`RGBA8Unorm`, and `ARGB8Unorm` through its byte rotation, which moves by the same count on every venue… |
-| `argb8-targets-unblended` | An unblended colour write into an 8-bit unorm attachment (`RGBA8Unorm`, and `ARGB8Unorm` through its byte rotation, which moves by the same count on every venue… |
-| `argb8-targets-unblended` | An unblended colour write into an 8-bit unorm attachment (`RGBA8Unorm`, and `ARGB8Unorm` through its byte rotation, which moves by the same count on every venue… |
-| `argb8-targets-unblended-red-alpha` | An unblended colour write into an 8-bit unorm attachment (`RGBA8Unorm`, and `ARGB8Unorm` through its byte rotation, which moves by the same count on every venue… |
-| `argb8-targets-unblended-red-alpha` | An unblended colour write into an 8-bit unorm attachment (`RGBA8Unorm`, and `ARGB8Unorm` through its byte rotation, which moves by the same count on every venue… |
 | `argb8-targets-unblended-red-alpha` | An unblended colour write into an 8-bit unorm attachment (`RGBA8Unorm`, and `ARGB8Unorm` through its byte rotation, which moves by the same count on every venue… |
 | `argb8-targets-unblended-red-alpha` | An unblended colour write into an 8-bit unorm attachment (`RGBA8Unorm`, and `ARGB8Unorm` through its byte rotation, which moves by the same count on every venue… |
 | `argb8-targets-unblended-red-alpha` | An unblended colour write into an 8-bit unorm attachment (`RGBA8Unorm`, and `ARGB8Unorm` through its byte rotation, which moves by the same count on every venue… |
@@ -5438,9 +5411,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
-| `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
-| `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
-| `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours are a code apart at this site, which writes the colour unblended (`off`) or blends it by one and zero (`one-zero-add`): the de… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours are a code apart at this site, which writes the colour unblended (`off`) or blends it by one and zero (`one-zero-add`): the de… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours are a code apart at this site, which writes the colour unblended (`off`) or blends it by one and zero (`one-zero-add`): the de… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
@@ -5462,11 +5432,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
-| `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
-| `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
-| `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
-| `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
-| `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours are a code apart at this site, which writes the colour unblended (`off`) or blends it by one and zero (`one-zero-add`): the de… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours are a code apart at this site, which writes the colour unblended (`off`) or blends it by one and zero (`one-zero-add`): the de… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours are a code apart at this site, which writes the colour unblended (`off`) or blends it by one and zero (`one-zero-add`): the de… |
 | `blend-interaction-format-unorm8` | Metal's stored 8-bit blend code and ours are a code apart at this site, the first differing element Metal 0x17 against our 0x16: the blend is `BlendColor` again… |
@@ -5475,24 +5440,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `blend-sweep-operations` | Metal stores a negative zero where we store a positive one: the first differing element is Metal 0x80000000 against our 0x0, and all four of the site's elements… |
 | `blend-sweep-operations` | Metal stores a negative zero where we store a positive one: the first differing element is Metal 0x80000000 against our 0x0, and all four of the site's elements… |
 | `blend-sweep-operations` | Metal stores a negative zero where we store a positive one: the first differing element is Metal 0x80000000 against our 0x0, and all four of the site's elements… |
-| `blend-sweep-operations` | Metal stores a negative zero where we store a positive one: the first differing element is Metal 0x80000000 against our 0x0, and all four of the site's elements… |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
@@ -5597,11 +5544,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
@@ -5683,33 +5625,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
@@ -5826,36 +5741,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
-| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
@@ -11087,12 +10972,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-pairs-usage-crossings` | rt has no usage getter; the site reads descriptor().usage, the descriptor as given; rt takes no bits as every usage wherever it acts. |
 | `texture-pairs-usage-crossings` | rt has no usage getter; the site reads descriptor().usage, the descriptor as given; rt takes no bits as every usage wherever it acts. |
 | `bicubic-texel-classes` | Known gap (the rt README, Known gaps of textures): a function's bicubic constexpr sample of a texture of 8-bit sRGB codes is `Gap::BicubicTexels`, naming the sl… |
-| `bicubic-texel-classes` | The device's arithmetic under the static note `bicubic-filter-arithmetic` (rule 1), within its stated bound. Metal's results lie on the format's grid: a sixteen… |
-| `bicubic-texel-classes` | The device's arithmetic under the static note `bicubic-filter-arithmetic` (rule 1), within its stated bound. Metal's results lie on the format's grid: a sixteen… |
-| `bicubic-texel-classes` | The device's arithmetic under the static note `bicubic-filter-arithmetic` (rule 1), within its stated bound. Metal's results lie on the format's grid: a sixteen… |
-| `bicubic-texel-classes` | The device's arithmetic under the static note `bicubic-filter-arithmetic` (rule 1), within its stated bound. Metal's results lie on the format's grid: a sixteen… |
-| `bicubic-texel-classes` | The device's arithmetic under the static note `bicubic-filter-arithmetic` (rule 1), within its stated bound. Metal's results lie on the format's grid: a sixteen… |
-| `bicubic-texel-classes` | The device's arithmetic under the static note `bicubic-filter-arithmetic` (rule 1), within its stated bound. Metal's results lie on the format's grid: a sixteen… |
 | `bicubic-texel-classes` | The device's arithmetic under the static note `bicubic-filter-arithmetic` (rule 1), within its stated bound. Metal's results lie on the format's grid: a sixteen… |
 | `bicubic-texel-classes` | The device's arithmetic under the static note `bicubic-filter-arithmetic` (rule 1), within its stated bound. Metal's results lie on the format's grid: a sixteen… |
 | `bicubic-texel-classes` | The device's arithmetic under the static note `bicubic-filter-arithmetic` (rule 1), within its stated bound. Metal's results lie on the format's grid: a sixteen… |
