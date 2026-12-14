@@ -565,7 +565,10 @@ mod on_device {
                     // The store is Metal's rule, worked exactly, and the clear's colour the
                     // runtime's `half`s: the pass carries no note.
                     let notes: Vec<_> = cleared.precision_notes().into_iter().collect();
-                    assert!(notes.is_empty(), "{name}: {what}: the pass's notes {notes:?}");
+                    assert!(
+                        notes.is_empty(),
+                        "{name}: {what}: the pass's notes {notes:?}"
+                    );
                     run(name, &queue, &cleared, |encoder| {
                         drawn(name, encoder, &state, (&fills.0, &fills.1), None)
                     });

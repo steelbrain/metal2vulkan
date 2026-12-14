@@ -898,7 +898,10 @@ impl YCbCrConvertedTarget {
         let drawn = [[x, x + width], [y, y + height]];
         let tiles: [[u64; 2]; 2] = std::array::from_fn(|axis| {
             let [first, end] = drawn[axis];
-            [first / TILE * TILE, end.next_multiple_of(TILE).min(size[axis])]
+            [
+                first / TILE * TILE,
+                end.next_multiple_of(TILE).min(size[axis]),
+            ]
         });
         let halved = ycbcr_format(self.surface.format)
             .map(|f| f.subsampling.halved())
