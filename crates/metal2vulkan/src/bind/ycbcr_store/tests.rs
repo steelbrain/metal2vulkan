@@ -195,9 +195,10 @@ fn a_tie_rounds_up() {
     }
 }
 
-/// Black and white store the range's ends, and a gray's chroma the middle code: each full-range
-/// luma row's weights sum to `(2^b - 1) 2^15`, each video-range one's to `219 2^(b - 8) 2^20`,
-/// each chroma row's to 0; a 10-bit row is four times the 8-bit row.
+/// Black and white store the range's ends, and a gray's chroma the middle code, though four of
+/// the fitted chroma rows' weights sum to -4, not 0 (BT.2020's video Cb, BT.709's full Cb and Cr,
+/// BT.2020's full Cr): a gray's chroma lies below the middle code by under `2^-6` of one; a 10-bit
+/// row is four times the 8-bit row.
 #[test]
 fn the_rows_keep_black_white_and_gray() {
     let matrices = [YCbCrMatrix::Bt601, YCbCrMatrix::Bt709, YCbCrMatrix::Bt2020];
@@ -213,7 +214,8 @@ fn the_rows_keep_black_white_and_gray() {
                 assert_eq!(code(&rows[0], bits, [0; 3]), black, "{range:?} {matrix:?}");
                 assert_eq!(code(&rows[0], bits, [2048; 3]), white, "{range:?} {matrix:?}");
                 for row in &rows[1..] {
-                    assert_eq!(row.weights.iter().sum::<i64>(), 0, "{range:?} {matrix:?}");
+                    let sum = row.weights.iter().sum::<i64>();
+                    assert!(sum == 0 || sum == -4 * up, "{range:?} {matrix:?}: {sum}");
                     for gray in [0, 1024, 2048] {
                         assert_eq!(code(row, bits, [gray; 3]), 128 * up);
                     }
