@@ -1881,6 +1881,17 @@ pub(crate) mod on_device {
                 let plane = &surface.planes()[0];
                 let image = in_place.then(|| plane.image());
                 let block = (plane.over_buffer()).map(|buffer| buffer.held().0.memory.range(0).0);
+                // A command buffer through the queue first. The surface's making holds its plane's
+                // image or block until its upload retires (`Upload::handing`), which the
+                // completion thread does in the round after the making's value is reached, which
+                // may follow the surface's ready wait (that wait returns at the value). That
+                // upload retires before this command buffer does, as the completion thread
+                // retires in progress order (`Done::submitted`), so its count is gone before the
+                // read below.
+                let settle = queue.command_buffer().expect("a command buffer");
+                bind_only(label, &settle, &target, &ordinary);
+                settle.commit().expect("a commit");
+                finished(label, &settle);
                 // Three segments, each binding the plane and drawing nothing.
                 let before = bind_counts(plane);
                 let at = transfers(vk_device).len();
