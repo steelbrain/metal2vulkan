@@ -357,9 +357,10 @@ in its memory.
   texture's make is timed by step: `texture_plans` (its plan: its formats and usage from the
   device's profile and its `vkGetPhysicalDeviceImageFormatProperties2` queries, up to seven, twice
   that for a texture extended for its views' storage, each answered from what the device keeps
-  where it was asked before (below); a heap's size and alignment answer plans too), `image_creates` (`vkCreateImage`, a surface plane's too), `image_binds`
-  (`vkBindImageMemory`), `image_view_creates` (every `vkCreateImageView`), `texture_elements`
-  (its placement at an index: the wait for the arrays' lock and its elements' writes),
+  where it was asked before (below); a heap's size and alignment answer plans too),
+  `image_creates` (`vkCreateImage`, a surface plane's too), `image_binds` (`vkBindImageMemory`),
+  `image_view_creates` (every `vkCreateImageView`), `texture_elements` (its placement at an index:
+  the wait for the arrays' lock and its elements' writes),
   `texture_place_lock_waits` (that wait alone) and `home_lock_waits` (its entry's wait for the
   work lock in the next commit's upload, which moves it to its home layout). A texture block it takes is among the `takes`; its place in a block,
   found under the texture blocks' lock, is not timed. What a plan asks the device is kept for the

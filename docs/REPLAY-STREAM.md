@@ -864,9 +864,9 @@ contract (below) where the surface is made, and each check matches where the sta
 
   Its own work is not counted: its readbacks, and the sizes and alignments it asks of the runtime
   as it reads ahead the placement heaps (the plans they make on the runtime among them), which
-  would otherwise fall in the first frame's counts. The backend reads a Private buffer, which has no CPU
-  mapping, through a blit copy of it into a Shared buffer of the play's own, on a queue of the
-  play's own, and waits for the copy.
+  would otherwise fall in the first frame's counts. The backend reads a Private buffer, which has
+  no CPU mapping, through a blit copy of it into a Shared buffer of the play's own, on a queue of
+  the play's own, and waits for the copy.
 - A selector, argument or descriptor key the backend does not implement is a typed refusal naming
   it; the run stops there and the report keeps what ran. Indirect command buffers are among them:
   the backend makes none and executes none, so a recording that makes one stops at that call.
