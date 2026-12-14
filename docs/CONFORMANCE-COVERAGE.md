@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1479 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9311 |
+| ledger rows (a case whose gap is recorded) | 9397 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -5004,33 +5004,21 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `sampler-axis-mode-triples` | A linear sample of a 3D texture whose texels hold small whole numbers, under the three axes' address modes, through the device's own sampler: the filter's weigh… |
 | `sampler-axis-mode-triples` | A linear sample of a 3D texture whose texels hold small whole numbers, under the three axes' address modes, through the device's own sampler: the filter's weigh… |
 | `sampler-axis-mode-triples` | A sample of a 3D texture whose texels hold small whole numbers (`1 + x + 4y + 16z`), under the three axes' address modes, through the device's own sampler. 25 e… |
-| `sampler-border-colours` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
-| `sampler-border-colours` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
-| `sampler-border-colours` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
-| `sampler-border-colours` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
-| `sampler-border-colours` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
-| `sampler-border-colours` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
-| `sampler-border-colours` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
-| `sampler-border-colours` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
-| `sampler-border-colours` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
-| `sampler-border-colours` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
-| `sampler-border-colours` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
-| `sampler-border-colours` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
 | `sampler-border-colours` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` = -2.3, where the… |
@@ -5069,17 +5057,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `sampler-mip-nearest` | Under a nearest mip filter and `lodMinClamp` 1.5 Metal reads level 1 (`ceil(clamp + 0.5) - 1`, the case's table); the device's own sampler takes the descriptor'… |
 | `sampler-mip-nearest` | Under a nearest mip filter and `lodMinClamp` 1.5 Metal reads level 1 (`ceil(clamp + 0.5) - 1`, the case's table); the device's own sampler takes the descriptor'… |
 | `sampler-mip-nearest` | Under a nearest mip filter and `lodMinClamp` 1.5 Metal reads level 1 (`ceil(clamp + 0.5) - 1`, the case's table); the device's own sampler takes the descriptor'… |
-| `sampler-r-address-modes` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
-| `sampler-r-address-modes` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
-| `sampler-r-address-modes` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` one unit in the l… |
-| `sampler-r-address-modes` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` one unit in the l… |
-| `sampler-r-address-modes` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
-| `sampler-r-address-modes` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
 | `sampler-r-address-modes` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` one unit in the l… |
 | `sampler-r-address-modes` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` one unit in the l… |
 | `sampler-r-address-modes` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` one unit in the l… |
-| `sampler-r-address-modes` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
-| `sampler-r-address-modes` | The device's own answer (rule 1): the runtime sampler's nearest sample at `r` = -2^-149, the negative denormal nearest zero, in the lane whose `s` and `t` are t… |
+| `sampler-r-address-modes` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` one unit in the l… |
+| `sampler-r-address-modes` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` one unit in the l… |
 | `sampler-r-address-modes` | The device's own answer (rule 1): the first differing element is the case's constexpr control, a linear sample repeating on every axis, at `r` one unit in the l… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of a `half` NaN. Metal keeps the payload (0x7e01); the device answers the quiet NaN (0x7e00). Note `native-… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of a `half` NaN. Metal keeps the payload (0x7e01); the device answers the quiet NaN (0x7e00). Note `native-… |
@@ -10533,52 +10515,156 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-x420-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-420f-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
 | `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
 | `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
 | `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
 | `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
 | `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
 | `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
 | `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
 | `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
 | `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
 | `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
 | `ycbcr-plane-samples-x420-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-x420-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-x420-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-x420-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-x420-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-x420-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-x420-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-x420-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-x420-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-x420-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-x420-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-x420-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-texel-reads-420v` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 26… |
