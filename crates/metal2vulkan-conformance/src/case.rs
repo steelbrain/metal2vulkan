@@ -3609,6 +3609,36 @@ pub trait Case {
     fn carried_transcript(&self) -> Result<Option<(u32, Transcript)>, String> {
         Ok(None)
     }
+
+    /// What the case holds of its last run beyond its transcript, which a replay prints on every
+    /// run beside the runtime's whole metrics delta across the case ([`crate::diagnosis`]); `None`
+    /// for a case that asks for no such print, which is every case but the one a diagnosis names.
+    /// `opened` is when the replay opened the device.
+    ///
+    /// A diagnostic, never a site: nothing compares it, against Metal or another run.
+    fn diagnostic(&self, _opened: std::time::Instant) -> Option<Vec<String>> {
+        None
+    }
+
+    /// The colour targets of the case's last run that a replay reads back after the case and
+    /// prints a hash of on every run ([`crate::diagnosis::colours`]): each as its pass's site, its
+    /// handle and its size, a single-sample `RGBA8Unorm` texture the host reads. Empty for every
+    /// case but the one a diagnosis names.
+    ///
+    /// The replay reads them, never the case's own run, so the case's calls on Metal stay as they
+    /// were, and the read is never a site and never compared.
+    fn diagnostic_targets(&self) -> Vec<(String, Handle, [u32; 2])> {
+        Vec::new()
+    }
+
+    /// What the case holds of its last run that bears on a divergence, given `ours`, the
+    /// transcript that diverged, and `opened`, when the replay opened the device: a line each,
+    /// printed only where the known-gaps ledger does not expect the divergence
+    /// ([`crate::report::Report::divergences`]). Empty for a case that holds nothing beyond its
+    /// transcript.
+    fn diverged(&self, _ours: &Transcript, _opened: std::time::Instant) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// The reserved site the suite emits a case's input fingerprint at.

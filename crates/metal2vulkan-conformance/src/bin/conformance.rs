@@ -186,6 +186,9 @@ fn command() -> Result<bool, String> {
                     println!("not what {file} expects: {why}");
                 }
             }
+            // What the replay holds of each case whose divergence the ledger does not expect,
+            // beyond its transcript: a diagnostic, printed here alone.
+            print!("{}", report.divergences(&unexpected));
             // The rows to add, in the ledger's own format, each on one line and all of them under
             // one unambiguous heading. The report above is prose for a person; this is for
             // whoever has to edit the file, and it removes the step where a site or an answer is

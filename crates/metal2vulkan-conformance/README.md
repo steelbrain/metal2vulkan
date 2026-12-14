@@ -156,6 +156,18 @@ numbers-only.
 reconstructs a site or an answer by hand or with a parser — the step where one stream in this round
 nearly committed a row for a site that does not exist.
 
+Under the gaps the ledger does not expect, `replay` prints what it holds of each such divergent case
+beyond its transcript (`diagnosis::divergent`): when the case ran after the device opened, the
+device's submissions and command buffers since then, the visibility counters, idle frees and
+occlusion pools across the case, every other counter and gauge that moved across it, and the case's
+own lines (`Case::diverged`; the visibility family's lines name each word's modes and draws, and
+when and after what status the case read the words). A case that asks for it (`Case::diagnostic`:
+`visibility-counting-offsets` alone) prints its own lines and every counter and gauge that moved
+across it on every run, each line under `diagnosis`: when it read its words, and a hash of each colour
+target it names (`Case::diagnostic_targets`), which the replay reads back after the case, so the
+case's own calls are those its Metal leg makes. None of it is compared, and none of it changes the
+exit status.
+
 Where the difference **is** a notice — our side announces a degrade code the case does not declare
 and the suite's native set does not hold, Metal announces nothing, every other field bit-exact — the
 row's answer names what each side announced, because that is the whole difference and a row that

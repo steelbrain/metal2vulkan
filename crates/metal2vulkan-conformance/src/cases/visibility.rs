@@ -70,10 +70,12 @@ use crate::render::{
     ColorState, PassColor, PassDepth, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
 };
-use crate::transcript::{ByteLayout, Digest, Element, Node, Observed, Sites, Value};
+use crate::transcript::{ByteLayout, Digest, Element, Node, Observed, Sites, Transcript, Value};
 use crate::values::{StoreAction, VisibilityResultMode, VisibilityResultType};
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{CompareFunction, PixelFormat, PrimitiveType};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 /// The owned fixture the case draws with: `rt6_full` takes a depth and a slope as one `float2` at
 /// vertex buffer 0, and `rt6_white` returns white.
@@ -157,6 +159,11 @@ struct Shape {
     /// Whether the passes run in **one** command buffer, whose words are read once after it,
     /// rather than one command buffer a pass, read after each.
     joined: bool,
+    /// Whether a replay prints, on every run, when the case read its words, a hash of each pass's
+    /// colour target as the replay reads it back after the case, and the runtime's whole metrics
+    /// delta across the case ([`Case::diagnostic`], [`Case::diagnostic_targets`]). A diagnostic,
+    /// never a site: nothing compares it, and the case's own run reads no target for it.
+    diagnosed: bool,
 }
 
 /// `Boolean`, `Counting` and `Disabled`, short.
@@ -205,6 +212,7 @@ const SHAPES: &[Shape] = &[
         kind: RESET,
         start: None,
         joined: false,
+        diagnosed: false,
     },
     // Probe 5's vis_revisit_boolean_then_none: offset 0 taken again after offset 8, whose first
     // draw covered and whose second did not.
@@ -224,6 +232,7 @@ const SHAPES: &[Shape] = &[
         kind: RESET,
         start: None,
         joined: false,
+        diagnosed: false,
     },
     // Probe 5's vis_revisit_none_then_boolean: the same three draws the other way round.
     Shape {
@@ -242,6 +251,7 @@ const SHAPES: &[Shape] = &[
         kind: RESET,
         start: None,
         joined: false,
+        diagnosed: false,
     },
     // Probe 1's visibility_occluded: a draw at 0.5 behind the cleared depth 0.25 under `Less`
     // passes no sample, and one at 0.125 in front of it passes every one.
@@ -267,6 +277,7 @@ const SHAPES: &[Shape] = &[
         kind: RESET,
         start: None,
         joined: false,
+        diagnosed: false,
     },
     // Probe 5's vis_indirect_no_instances, as Boolean: an indirect draw of three vertices and no
     // instances.
@@ -279,6 +290,7 @@ const SHAPES: &[Shape] = &[
         kind: RESET,
         start: None,
         joined: false,
+        diagnosed: false,
     },
     // Probe 1's counts at their offsets: drawn, a draw covering nothing, two draws, three
     // instances, set with no draw; beside a `Boolean` offset, and a draw after `Disabled`.
@@ -310,6 +322,7 @@ const SHAPES: &[Shape] = &[
         kind: RESET,
         start: None,
         joined: false,
+        diagnosed: true,
     },
     // Probe 1's visibility_occluded, counted.
     Shape {
@@ -334,6 +347,7 @@ const SHAPES: &[Shape] = &[
         kind: RESET,
         start: None,
         joined: false,
+        diagnosed: false,
     },
     // Probe 5's vis_revisit_counting: offset 0 taken again after offset 8 sums its draws.
     Shape {
@@ -352,6 +366,7 @@ const SHAPES: &[Shape] = &[
         kind: RESET,
         start: None,
         joined: false,
+        diagnosed: false,
     },
     // Probe 5's vis_revisit_after_disabled: the same, with `Disabled` between.
     Shape {
@@ -370,6 +385,7 @@ const SHAPES: &[Shape] = &[
         kind: RESET,
         start: None,
         joined: false,
+        diagnosed: false,
     },
     // Probe 1's 4x pass: the fullscreen triangle passes every sample of the 4 by 4 target, which
     // is 64 at 4x. The attachment is multisampled and private, and the pass does not store it.
@@ -382,6 +398,7 @@ const SHAPES: &[Shape] = &[
         kind: RESET,
         start: None,
         joined: false,
+        diagnosed: false,
     },
     // `Accumulate`, counted, one command buffer a pass: a covering draw adds its 16 samples to
     // the word, a draw covering nothing adds none, an offset set with no draw keeps its word, and
@@ -408,6 +425,7 @@ const SHAPES: &[Shape] = &[
         kind: ACCUMULATE,
         start: Some(&[100, 5, 7, CARRY, WRAP]),
         joined: false,
+        diagnosed: false,
     },
     // The same two passes' first words in **one** command buffer.
     Shape {
@@ -422,6 +440,7 @@ const SHAPES: &[Shape] = &[
         kind: ACCUMULATE,
         start: Some(&[100, 7]),
         joined: true,
+        diagnosed: false,
     },
     // `Accumulate` of an offset taken again after another offset: both of its draws add to the
     // word.
@@ -441,6 +460,7 @@ const SHAPES: &[Shape] = &[
         kind: ACCUMULATE,
         start: Some(&[100, 5]),
         joined: false,
+        diagnosed: false,
     },
     // `Accumulate`, `Boolean`: words 0, 2 and 3 under a covering draw, the same under a draw
     // covering nothing, and an offset set with no draw; then a second command buffer's covering
@@ -471,6 +491,7 @@ const SHAPES: &[Shape] = &[
         kind: ACCUMULATE,
         start: Some(&[0, 2, 3, 0, 2, 3, 9]),
         joined: false,
+        diagnosed: false,
     },
     // No mode: a pass that sets none, then one that sets `Disabled` at both words, each drawing.
     Shape {
@@ -490,6 +511,7 @@ const SHAPES: &[Shape] = &[
         kind: RESET,
         start: None,
         joined: false,
+        diagnosed: false,
     },
     // The same under `Accumulate`, over words a mode would add to.
     Shape {
@@ -509,6 +531,7 @@ const SHAPES: &[Shape] = &[
         kind: ACCUMULATE,
         start: Some(&[100, 7]),
         joined: false,
+        diagnosed: false,
     },
 ];
 
@@ -519,11 +542,24 @@ const NO_INSTANCES: [u32; 4] = [3, 0, 0, 0];
 /// One case of the family.
 pub struct Visibility {
     shape: &'static Shape,
+    /// What the case's last run saw beyond its transcript, for a replay's diagnostics
+    /// ([`Case::diagnostic`], [`Case::diverged`]).
+    seen: Mutex<Seen>,
+}
+
+/// What one run of a case saw beyond its transcript.
+#[derive(Default)]
+struct Seen {
+    /// When each command buffer's words were read, by the site they were read at.
+    reads: Vec<(String, Instant)>,
+    /// A [`Shape::diagnosed`] shape's colour targets, by their passes' sites, for the replay to
+    /// read back after the case.
+    targets: Vec<(String, Handle)>,
 }
 
 /// Every case of the family, in the order the report lists them.
 pub fn all() -> Vec<Visibility> {
-    SHAPES.iter().map(|shape| Visibility { shape }).collect()
+    SHAPES.iter().map(Visibility::new).collect()
 }
 
 /// The shape's passes by command buffer, as indices: all in one where it is `joined`, else one
@@ -701,7 +737,64 @@ fn draws_indirect(shape: &Shape) -> bool {
         .any(|act| matches!(act, Act::DrawIndirect))
 }
 
+/// What each word of the shape's buffer was given by its passes up to `last`, in order: the word
+/// it starts as under `Accumulate`, each mode set at its offset, and each draw that mode counted.
+fn attributed(shape: &Shape, last: usize) -> Vec<(u64, Vec<String>)> {
+    let mut words: Vec<(u64, Vec<String>)> = (0..shape.words)
+        .map(|index| {
+            let starts = shape.start.and_then(|start| start.get(index));
+            let said = starts.map(|word| format!("starts {word}"));
+            (8 * index as u64, said.into_iter().collect())
+        })
+        .collect();
+    for (index, acts) in shape.passes.iter().enumerate().take(last + 1) {
+        // A pass begins `Disabled`, Metal's default.
+        let mut counting: Option<u64> = None;
+        for act in *acts {
+            let draw = match act {
+                Act::Mode(mode, offset) => {
+                    counting = (*mode != OFF).then_some(*offset);
+                    if let Some((_, said)) = words.iter_mut().find(|(at, _)| at == offset) {
+                        said.push(format!("pass-{index} {mode:?}"));
+                    }
+                    continue;
+                }
+                Act::Draw {
+                    z: _,
+                    covering,
+                    instances,
+                } => match (*covering, *instances) {
+                    (true, 1) => "a covering draw".to_owned(),
+                    (false, 1) => "a draw covering nothing".to_owned(),
+                    (true, _) => format!("a covering draw of {instances} instances"),
+                    (false, _) => format!("a draw covering nothing of {instances} instances"),
+                },
+                Act::DrawIndirect => "an indirect draw of no instances".to_owned(),
+            };
+            if let Some(offset) = counting {
+                if let Some((_, said)) = words.iter_mut().find(|(at, _)| *at == offset) {
+                    said.push(draw);
+                }
+            }
+        }
+    }
+    words
+}
+
 impl Visibility {
+    /// The case of `shape`, which has not run.
+    fn new(shape: &'static Shape) -> Self {
+        Self {
+            shape,
+            seen: Mutex::default(),
+        }
+    }
+
+    /// What the case's last run saw beyond its transcript.
+    fn seen(&self) -> MutexGuard<'_, Seen> {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The fixture the case runs.
     fn fixture(&self) -> Fixture {
         Fixture::new(FIXTURE)
@@ -880,6 +973,7 @@ impl Case for Visibility {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        *self.seen() = Seen::default();
         let loaded = self.fixture().loaded().map_err(|why| Abort {
             at: "library".to_owned(),
             failure: Failure::named("FixtureNotRead", why),
@@ -930,7 +1024,15 @@ impl Case for Visibility {
         for group in groups(self.shape) {
             let mut work = Vec::with_capacity(group.len());
             for &index in &group {
-                work.push(RenderWork::Pass(self.pass(side, sites, index, &held)?));
+                let pass = self.pass(side, sites, index, &held)?;
+                // A diagnosed shape's targets are held for the replay to read back after the
+                // case; at 4x the target is private and the pass discards it.
+                if self.shape.diagnosed && self.shape.samples == 1 {
+                    if let Some(target) = pass.colors.first().and_then(|color| color.texture) {
+                        self.seen().targets.push((format!("pass-{index}"), target));
+                    }
+                }
+                work.push(RenderWork::Pass(pass));
             }
             // The words are read after the command buffer, at its last pass's site.
             let last = group.last().copied().unwrap_or_default();
@@ -977,17 +1079,95 @@ impl Case for Visibility {
                     None => Value::unit_variant("None"),
                 }),
             ));
+            let words = (side.read_buffer(visibility, 0, length))
+                .map_err(|failure| stop(format!("{at}/words"), failure))?;
+            self.seen().reads.push((at.clone(), Instant::now()));
             node = node.with(Node::leaf(
                 "words",
-                Observed::bytes(
-                    side.read_buffer(visibility, 0, length)
-                        .map_err(|failure| stop(format!("{at}/words"), failure))?,
-                    ByteLayout::buffer(0, length as u64, Element::U64),
-                ),
+                Observed::bytes(words, ByteLayout::buffer(0, length as u64, Element::U64)),
             ));
             sites.push(node);
         }
         Ok(())
+    }
+
+    /// When a diagnosed shape's command buffers' words were read.
+    fn diagnostic(&self, opened: Instant) -> Option<Vec<String>> {
+        if !self.shape.diagnosed {
+            return None;
+        }
+        let seen = self.seen();
+        let lines = (seen.reads.iter())
+            .map(|(at, when)| {
+                let after = when.saturating_duration_since(opened).as_secs_f64();
+                format!("{at} words read {after:.3} s after the device opened")
+            })
+            .collect();
+        Some(lines)
+    }
+
+    /// A diagnosed shape's colour targets: 4 by 4 `RGBA8Unorm`, shared.
+    fn diagnostic_targets(&self) -> Vec<(String, Handle, [u32; 2])> {
+        let seen = self.seen();
+        (seen.targets.iter())
+            .map(|(at, target)| (at.clone(), *target, [SIDE, SIDE]))
+            .collect()
+    }
+
+    /// For each command buffer: when its words were read and the status the case read them
+    /// after, then each word with what set and drew at its offset and the word we read.
+    fn diverged(&self, ours: &Transcript, opened: Instant) -> Vec<String> {
+        let seen = self.seen();
+        let mut lines = Vec::new();
+        for group in groups(self.shape) {
+            let last = group.last().copied().unwrap_or_default();
+            let at = format!("pass-{last}");
+            let node = ours.root.child(&at);
+            let status = (node.and_then(|node| node.child("status")))
+                .map(|status| crate::diff::print(&status.observed.value));
+            let read = seen.reads.iter().find(|(site, _)| *site == at);
+            lines.push(match (read, status) {
+                (Some((_, when)), Some(status)) => format!(
+                    "{at}: words read {:.3} s after the device opened, after waitUntilCompleted \
+                     answered {status}",
+                    when.saturating_duration_since(opened).as_secs_f64()
+                ),
+                (Some((_, when)), None) => format!(
+                    "{at}: words read {:.3} s after the device opened",
+                    when.saturating_duration_since(opened).as_secs_f64()
+                ),
+                (None, _) => format!("{at}: words not read on this run"),
+            });
+            let words: &[u8] = match node.and_then(|node| node.child("words")) {
+                Some(Node {
+                    observed:
+                        Observed {
+                            value: Value::Bytes(bytes),
+                            ..
+                        },
+                    ..
+                }) => bytes,
+                _ => &[],
+            };
+            for (offset, said) in attributed(self.shape, last) {
+                let start = offset as usize;
+                let ours = match words.get(start..start + 8) {
+                    Some(word) => {
+                        let mut bytes = [0u8; 8];
+                        bytes.copy_from_slice(word);
+                        let word = u64::from_le_bytes(bytes);
+                        format!("{word} ({word:#x})")
+                    }
+                    None => "absent".to_owned(),
+                };
+                let said = match said.is_empty() {
+                    true => "never set".to_owned(),
+                    false => said.join(", "),
+                };
+                lines.push(format!("offset {offset}: {said}; ours {ours}"));
+            }
+        }
+        lines
     }
 }
 
@@ -1339,6 +1519,7 @@ mod tests {
                 kind: RESET,
                 start: None,
                 joined: false,
+                diagnosed: false,
             })
         };
         let base = one(BASE);
@@ -1384,7 +1565,7 @@ mod tests {
         assert!(depth_state_words(&back).is_err(), "a back stencil compare");
         // Every state this family in fact builds is one the key states.
         for shape in SHAPES {
-            let case = Visibility { shape };
+            let case = Visibility::new(shape);
             if let Some(held) = case.depth_state() {
                 depth_state_words(&held).unwrap_or_else(|why| panic!("{}: {why}", shape.name));
             }
@@ -1400,7 +1581,7 @@ mod tests {
             clear: 0.25,
             compare: CompareFunction::Less,
         };
-        let case = Visibility { shape: &SHAPES[0] };
+        let case = Visibility::new(&SHAPES[0]);
         let words = case.depth_attachment_words(&depth);
         let other = Depth {
             format: PixelFormat::Depth16Unorm,

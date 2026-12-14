@@ -58,6 +58,7 @@ pub mod degradation;
 mod descriptor_reads;
 pub mod device;
 pub mod device_queries;
+pub mod diagnosis;
 pub mod diff;
 pub mod empty_command_buffers;
 pub mod event_orders;

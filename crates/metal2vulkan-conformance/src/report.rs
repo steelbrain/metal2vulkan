@@ -4,7 +4,7 @@
 //! one would let it read as coverage.
 
 use crate::compare::Unfired;
-use crate::known_gaps::{against, Expectation, KnownGap};
+use crate::known_gaps::{against, Expectation, Expects, KnownGap};
 use crate::replay::{ReplayError, Replayed};
 use crate::verdict::Verdict;
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,6 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Report {
     rows: Vec<Replayed>,
     errors: Vec<ReplayError>,
+    /// What the replay holds of each divergent case beyond its transcript, by the case's name
+    /// ([`crate::diagnosis::divergent`]), for [`Report::divergences`].
+    held: Vec<(String, Vec<String>)>,
 }
 
 impl Report {
@@ -38,6 +41,39 @@ impl Report {
             Ok(row) => self.add(row),
             Err(error) => self.add_error(error),
         }
+    }
+
+    /// Hold `lines`, what the replay holds of the divergent case `case` beyond its transcript
+    /// ([`crate::diagnosis::divergent`]), for [`Report::divergences`].
+    pub fn hold(&mut self, case: &str, lines: Vec<String>) {
+        self.held.push((case.to_owned(), lines));
+    }
+
+    /// What the replay held of each case whose divergence the ledger does not expect (an
+    /// [`Expectation::Unlisted`] of [`Expects::Divergent`] in `unexpected`), a block a case in the
+    /// order the cases ran; empty where there is none, so a run whose divergences the ledger
+    /// expects prints nothing more. A diagnostic: nothing in it is compared or decides the exit.
+    pub fn divergences(&self, unexpected: &[Expectation]) -> String {
+        let diverged = |case: &str| {
+            unexpected.iter().any(|why| {
+                matches!(why, Expectation::Unlisted {
+                    case: at,
+                    expects: Expects::Divergent,
+                    ..
+                } if at == case)
+            })
+        };
+        let mut out = String::new();
+        for (case, lines) in self.held.iter().filter(|(case, _)| diverged(case)) {
+            out.push_str(&format!(
+                "\n{case} diverged where the ledger expects otherwise; what the replay holds of \
+                 it beyond its transcript:\n"
+            ));
+            for line in lines {
+                out.push_str(&format!("  {line}\n"));
+            }
+        }
+        out
     }
 
     /// The rows.
