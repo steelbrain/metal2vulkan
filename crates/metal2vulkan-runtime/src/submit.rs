@@ -428,6 +428,10 @@ pub(crate) struct Upload {
     homes: Vec<Weak<Image>>,
     /// The length of `homes` at which the dead are dropped from it.
     prune_at: usize,
+    /// The moves home of the textures of `homes` that lived as the submission that takes it took
+    /// it ([`WorkState::take_uploads`]), which that submission records off the work lock
+    /// ([`submit`]).
+    homing: Vec<Homing>,
     /// The flags of the restores it recorded ([`restore`](Self::restore)), each set where it goes
     /// ahead of a group's command buffers with uploads that signal no value of their own
     /// (`submit`): the restoring make then waits for the group's first part too.
@@ -533,6 +537,7 @@ impl Upload {
                 created: Vec::new(),
                 created_prune_at: HOMES_PRUNE,
                 homes: Vec::new(),
+                homing: Vec::new(),
                 prune_at: HOMES_PRUNE,
                 restores: Vec::new(),
                 filled: Vec::new(),
@@ -592,8 +597,9 @@ impl Upload {
             let dependency = vk::DependencyInfo::default()
                 .image_memory_barriers(moves)
                 .buffer_memory_barriers(buffers);
-            // SAFETY: the upload's command buffer is recording, under the work lock; each image
-            // is the device's and held by the upload, and holds the import whose buffer an
+            // SAFETY: the upload's command buffer is recording, and only this thread records into
+            // it (a call under the work lock, or the submit thread once it took the upload); each
+            // image is the device's and held by the upload, and holds the import whose buffer an
             // acquire names, a dma-buf's, whose foreign family is enabled (`check_over`).
             unsafe { device.cmd_pipeline_barrier2(self.command, &dependency) };
             core.counters.count(Metric::UploadBarriers);
@@ -659,8 +665,9 @@ impl Upload {
             let dependency = vk::DependencyInfo::default()
                 .memory_barriers(&memory)
                 .image_memory_barriers(moves);
-            // SAFETY: the upload's command buffer is recording, under the work lock, outside any
-            // render pass; each image is the device's and held by the upload.
+            // SAFETY: the upload's command buffer is recording, and only this thread records into
+            // it (as in `home`), outside any render pass; each image is the device's and held by
+            // the upload.
             unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
             core.counters.count(Metric::UploadBarriers);
             core.counters.count_by(Metric::HomeMoves, home_moves(moves));
@@ -2167,8 +2174,9 @@ impl WorkState {
     /// calls came before the commit numbered `through`, the last of its command buffers' (0 for
     /// none), and those a flush sends ([`flush`](Self::flush)). Their spans of the staging regions
     /// are free once `value` completes. The moves to their home layouts of the textures they keep
-    /// that still live are recorded in the last, in one barrier, which holds each texture from
-    /// then. `released` starts again once no upload is left unsent.
+    /// that still live go to the last, which holds each texture from then, and [`submit`] records
+    /// them there, in one barrier, off the work lock. `released` starts again once no upload is
+    /// left unsent.
     fn take_uploads(
         &mut self,
         core: &Core,
@@ -2216,8 +2224,7 @@ impl WorkState {
         }
         drop(staging);
         if let (false, Some(last)) = (homes.is_empty(), taken.last_mut()) {
-            let recorded = last.home(core, &homes);
-            core.counters.count_by(Metric::SubmitBarriers, recorded);
+            last.homing = homes;
             last.entries += 1;
             last.held.extend(held);
         }
@@ -3589,6 +3596,11 @@ fn submit(
     // What the uploads wrote is visible to every command after them, and to the host once the
     // submission completes: one barrier, at the end of the last.
     if let Some((last, earlier)) = uploads.split_last_mut() {
+        // The moves home its taking left it (`WorkState::take_uploads`), recorded here, off the
+        // work lock, after its calls' commands.
+        let homes: Vec<Homing> = last.homing.drain(..).collect();
+        let recorded = last.home(core, &homes);
+        core.counters.count_by(Metric::SubmitBarriers, recorded);
         for upload in earlier {
             // The upload's command buffer was recording under the work lock, which `close` took
             // it out under.

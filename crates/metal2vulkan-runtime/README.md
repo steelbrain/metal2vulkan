@@ -3452,7 +3452,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the host out. No segment starts with a barrier of its own; a blit copy records its own two
   (see "Blit encoders").
   `enqueue` takes the command buffer's place in its queue; `commit` hands it to the submit
-  thread and returns. A committed command buffer holds no device handle.
+  thread and returns. A commit ends its command buffer's commands before it takes the device's
+  work lock, which it holds only to take its number in the commit order and to capture the
+  ranges named of the Managed buffers its encoders name; a commit refused after that end (the
+  device quiesced, or its copy-in not made) leaves the command buffer refusing encoders as a
+  committed one does, and a commit again submits it as it is. A committed command buffer holds no
+  device handle.
 - The submit thread passes what is ready to `vkQueueSubmit2` in the device's commit order, each
   queue's command buffers in groups: a submission holds at most sixteen command buffers of one
   queue, ahead of them the uploads of their commits (zero fills, texture copies and new textures'
@@ -3463,7 +3468,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   before it, whenever the submit thread runs. A commit only takes its number; the first call after
   it begins the next upload, and the submission ends the last upload it carries with the one barrier
   that makes their writes visible and records the moves home of every texture they keep in one
-  barrier. Consecutive command buffers that no event signal separates share one submit info, the
+  barrier, off the work lock. Consecutive command buffers that no event signal separates share one submit info, the
   uploads with the first: the GPU runs them in order either way, and a driver may pay for each info
   (the UHD 630's paid about 160 us apiece). `Metrics::submit_infos` counts them. The uploads not yet
   submitted record at most 4,096 calls and keep at most 64 MiB on their own account: the textures

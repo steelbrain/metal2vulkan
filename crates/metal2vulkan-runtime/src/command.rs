@@ -229,6 +229,10 @@ pub(crate) struct CbState {
     times: Times,
     /// An encoder holds `building`.
     encoding: bool,
+    /// Its commands are ended ([`Building::finish`]) by a commit that failed after their end, at
+    /// a quiesce or at its copy-in's making: no encoder call records into `building`, and a
+    /// commit again submits it as it is.
+    sealed: bool,
     /// From its commit until it retires: its pair of timestamp queries, where it took one.
     stamps: Option<Pair>,
     /// The threads waiting on `changed` ([`CommandBuffer::wait`]): its enqueue and commit wake
@@ -244,6 +248,9 @@ impl CbState {
     fn open(&mut self) -> Result<&mut Building, Error> {
         if self.encoding {
             return Err(Error::Refused(Refusal::EncoderOpen));
+        }
+        if self.sealed {
+            return Err(Error::Refused(Refusal::Committed));
         }
         self.building
             .as_deref_mut()
@@ -679,6 +686,7 @@ impl CommandBuffer {
                     ended: None,
                     times: Times::default(),
                     encoding: false,
+                    sealed: false,
                     stamps: None,
                     waiters: 0,
                     recent: 0,
@@ -959,35 +967,37 @@ impl CommandBuffer {
     /// `vkQueueSubmit2`. A commit after a loss ends at once with
     /// [`CommandBufferError::DeviceLost`].
     ///
+    /// Its commands end before it takes the device's work lock. A commit refused after their end
+    /// ([`Error::Quiesced`], or what making its copy-in returns) leaves it refusing encoder calls
+    /// as a committed command buffer does, and a commit again submits it as it is.
+    ///
     /// Err: [`Refusal::Committed`]; [`Refusal::InScheduledHandler`] in a scheduled handler;
     /// [`Error::Quiesced`]; [`Error::Vulkan`] where ending the last segment's commands fails.
     pub fn commit(&self) -> Result<(), Error> {
         not_in_scheduled_handler()?;
+        // Out of its state until it is committed or sealed: an encoder call or a second commit
+        // meanwhile is refused as one after the commit is.
+        let (mut building, sealed) = {
+            let mut state = self.state();
+            if state.encoding {
+                return Err(Error::Refused(Refusal::EncoderOpen));
+            }
+            let building = (state.building.take()).ok_or(Error::Refused(Refusal::Committed))?;
+            (building, state.sealed)
+        };
+        // Its commands end here, off the work lock, whose number in the commit order their end
+        // does not take; a sealed one's ended already.
+        if !sealed {
+            building.reach();
+            if let Err(error) = building.finish() {
+                self.state().building = Some(building);
+                return Err(error);
+            }
+        }
         // The core, not a handle: the command buffer gives its handle up before another thread
         // can complete it, so a handler that drops the consumer's last handle ends the device on
         // the reaper, never in this call.
-        // What it reaches of Shared memory, found here, off the work lock, where the Shared type
-        // is not host-coherent: no command is recorded after it (`crate::coherence`).
-        let core = self.building(|building| {
-            let core = Arc::clone(building.device.core());
-            let writes_unbound = building.writes_unbound;
-            let gpu = &mut building.gpu;
-            if let Some(held) = &mut gpu.coherence {
-                let reach = Ranges::of(
-                    &gpu.kept,
-                    &gpu.blocks,
-                    &gpu.read_blocks,
-                    &held.writes,
-                    writes_unbound,
-                    held.atom,
-                );
-                held.reach = reach.map(Arc::new);
-                if let (Some(reach), Some(coherence)) = (&held.reach, &core.coherence) {
-                    coherence.committed(reach);
-                }
-            }
-            Ok(core)
-        })?;
+        let core = Arc::clone(building.device.core());
         let began = crate::host_time();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (core.work.counting).store(true, std::sync::atomic::Ordering::SeqCst);
@@ -995,29 +1005,28 @@ impl CommandBuffer {
         core.counters
             .commit_lock_wait(crate::host_time().saturating_sub(began));
         if work.closed() {
+            drop(work);
+            self.seal(building);
             return Err(Error::Quiesced);
         }
         // With commands or none, it captures the ranges named and not yet taken of the Managed
         // buffers its encoders name, at its number in the commit order (`crate::capture`). A
         // commit that fails after its capture leaves the copy-in at that number.
-        let mut work = {
-            let mut state = self.state();
-            let kept = &state.open()?.gpu.kept;
-            match work.lost() {
-                true => work,
-                false => core.work.capture(&core, work, &capture::Names::of(kept))?,
+        let mut work = match work.lost() {
+            true => work,
+            false => {
+                let names = capture::Names::of(&building.gpu.kept);
+                match core.work.capture(&core, work, &names) {
+                    Ok(work) => work,
+                    Err(error) => {
+                        self.seal(building);
+                        return Err(error);
+                    }
+                }
             }
         };
         let mut state = self.state();
-        state.open()?;
-        let mut building = state
-            .building
-            .take()
-            .expect("an open command buffer is recording");
-        if let Err(error) = building.finish() {
-            state.building = Some(building);
-            return Err(error);
-        }
+        state.sealed = false;
         (building.device.core().counters).add(&mut building.tally);
         let Building {
             device,
@@ -1076,6 +1085,14 @@ impl CommandBuffer {
         drop(core);
         drop(last);
         Ok(())
+    }
+
+    /// A commit that failed after its commands ended: `building` goes back to its state, sealed
+    /// ([`CbState::sealed`]), for its drop to give back or a commit again to submit.
+    fn seal(&self, building: Box<Building>) {
+        let mut state = self.state();
+        state.building = Some(building);
+        state.sealed = true;
     }
 
     /// `waitUntilScheduled`: returns once the command buffer is scheduled and its scheduled
@@ -1374,6 +1391,28 @@ impl Building {
         &mut segments[last]
     }
 
+    /// At commit, before its commands end: what it reaches of Shared memory, where the Shared type
+    /// is not host-coherent; no command is recorded after it but its end's (`crate::coherence`).
+    fn reach(&mut self) {
+        let core = self.device.core();
+        let writes_unbound = self.writes_unbound;
+        let gpu = &mut self.gpu;
+        if let Some(held) = &mut gpu.coherence {
+            let reach = Ranges::of(
+                &gpu.kept,
+                &gpu.blocks,
+                &gpu.read_blocks,
+                &held.writes,
+                writes_unbound,
+                held.atom,
+            );
+            held.reach = reach.map(Arc::new);
+            if let (Some(reach), Some(coherence)) = (&held.reach, &core.coherence) {
+                coherence.committed(reach);
+            }
+        }
+    }
+
     /// At commit: ends the last segment with the end timestamp as its last command, after the
     /// copies back of the images its commands wrote and its end barrier (`close`), so the
     /// command buffer's two timestamps span all the GPU work done for it; a command buffer begun
@@ -1493,7 +1532,10 @@ impl Building {
                 // completes, and may read after an event the segment signals.
                 let host = self.host_written || !self.last().signals.is_empty();
                 self.host_written = false;
-                record::end(&core.device, command, host, moves, end, &core.counters)
+                let ended = record::end(&core.device, command, host, moves, end, &core.counters);
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                core.segment_ends.fetch_add(1, Ordering::SeqCst);
+                ended
             }
             None => Ok(()),
         }

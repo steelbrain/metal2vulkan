@@ -2857,6 +2857,44 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A commit ends its command buffer's commands before it waits for the work lock, which it
+    /// takes for its number in the commit order and its capture: with the lock held by the test,
+    /// a commit of a command buffer with one fill, on another thread, has ended its one segment's
+    /// commands (`Core::segment_ends`) once it begins its count of the wait (`Work::counting`),
+    /// and returns once the lock is let go.
+    #[test]
+    fn every_device_ends_a_commit_s_commands_before_it_waits_for_the_work_lock() {
+        each_device(Label::CommandEndsBeforeLock, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let queue = queue(&device);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &buffer, 3);
+            let core = device.core();
+            let ends = || (core.segment_ends).load(Ordering::SeqCst);
+            let before = ends();
+            let held = core.work.lock();
+            (core.work.counting).store(false, Ordering::SeqCst);
+            let committing = {
+                let command_buffer = command_buffer.clone();
+                thread::spawn(move || command_buffer.commit().expect("a commit"))
+            };
+            within("the commit's count", || {
+                (core.work.counting).load(Ordering::SeqCst)
+            });
+            let ended = ends() - before;
+            drop(held);
+            committing.join().expect("the committing thread");
+            finished(name, &command_buffer);
+            println!("command ends before lock: {name}: {ended} segment(s) ended at the wait");
+            assert_eq!(
+                ended, 1,
+                "{name}: the segments a commit ended before its wait for the work lock"
+            );
+            drop((command_buffer, buffer, arena, queue, device));
+        });
+    }
+
     /// A submission's wait for the runtime's queue lock and its `vkQueueSubmit2` calls are timed:
     /// one made while the test holds the lock counts at least the time from the start of its
     /// count to the lock's release, here 20 ms or more, and the calls count a time of their own,

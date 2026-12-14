@@ -753,8 +753,6 @@ mod on_device {
             .expect("a scheduled handler");
             carrier.commit().expect("a commit");
             (carried.recv_timeout(PATIENCE)).expect("the carrier's scheduled handler");
-            let zeroed = counters.metrics().texture_clear_bytes - cleared;
-            assert!(zeroed > 0, "{name}: the carrier's upload zeroes the image");
             drop(texture);
             // The later one's scheduled handler holds the submit thread past its close until `go`
             // drops.
@@ -768,6 +766,10 @@ mod on_device {
             .expect("a scheduled handler");
             later.commit().expect("a commit");
             (inside.recv_timeout(PATIENCE)).expect("the later's scheduled handler");
+            // The carrier's submission, which records its upload's moves home off the work lock,
+            // went before the later one's close.
+            let zeroed = counters.metrics().texture_clear_bytes - cleared;
+            assert!(zeroed > 0, "{name}: the carrier's upload zeroes the image");
             drop(resume);
             finished(name, &first);
             finished(name, &carrier);

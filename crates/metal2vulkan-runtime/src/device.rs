@@ -357,6 +357,10 @@ pub(crate) struct Core {
     /// driver is called.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_begins: std::sync::atomic::AtomicU32,
+    /// For the device tests: the segments' command buffers whose commands ended
+    /// (`command::Building::close`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) segment_ends: std::sync::atomic::AtomicU64,
     /// For the device tests: how many more of the completion thread's wakes
     /// (`complete::Done::wake`) fail as `vkSignalSemaphore` out of host memory, before the driver
     /// is called.
@@ -1142,6 +1146,8 @@ impl Device {
             allocation_cap: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_begins: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            segment_ends: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_wakes: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
