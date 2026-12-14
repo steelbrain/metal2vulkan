@@ -1593,8 +1593,9 @@ impl<'b, B: Backend> Player<'b, B> {
                 if stream.flags() & super::FLAG_ANNOUNCED_BYTES_RECORDED != 0 {
                     self.backend.announced_bytes_recorded();
                 }
-                let result = self.read_ahead(stream);
-                let result = result.and_then(|()| self.all(stream, &mut left_out));
+                // The read-ahead's asks of placement-heap sizes are the player's own work.
+                let ahead = self.uncounted(&mut left_out, |player| player.read_ahead(stream));
+                let result = ahead.and_then(|()| self.all(stream, &mut left_out));
                 let ended = result.and_then(|stopped| self.finish(stopped));
                 let ended = ended.and_then(|()| self.dump_completed(&mut left_out));
                 let total = self.total(&start, &left_out);
