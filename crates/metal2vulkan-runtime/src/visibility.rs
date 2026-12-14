@@ -186,8 +186,9 @@ pub(crate) struct Results {
     /// The segments ended that the pass copies in place, each its offset and its one query, in
     /// order.
     copied: Vec<(u64, Query)>,
-    /// The summed segments' records and counts.
-    sums: Sums,
+    /// The summed segments' records and counts, from the first: none in an encoder that sums
+    /// nothing, which keeps the encoder small.
+    sums: Option<Box<Sums>>,
     /// The offsets the encoder's modes took.
     taken: HashSet<u64>,
 }
@@ -280,7 +281,7 @@ impl Results {
     ) -> Result<(), Error> {
         if self.accumulate {
             let how = Results::how(true, counted, false);
-            self.sums.open(building, core, (offset, how), query)?;
+            (self.sums.get_or_insert_default()).open(building, core, (offset, how), query)?;
         }
         // SAFETY: by the caller.
         unsafe { self.end(&core.device, command) };
@@ -313,8 +314,7 @@ impl Results {
             return Ok(());
         };
         let how = Results::how(self.accumulate, segment.counted, false);
-        self.sums
-            .open(building, core, (segment.offset, how), query)?;
+        (self.sums.get_or_insert_default()).open(building, core, (segment.offset, how), query)?;
         segment.summed = true;
         Ok(())
     }
@@ -363,8 +363,12 @@ impl Results {
             return Ok(());
         };
         let continued = Results::how(self.accumulate, segment.counted, true);
-        self.sums
-            .count(building, core, (segment.offset, continued), query)?;
+        (self.sums.get_or_insert_default()).count(
+            building,
+            core,
+            (segment.offset, continued),
+            query,
+        )?;
         segment.query = Some((query, false));
         Ok(())
     }
@@ -448,8 +452,10 @@ impl Results {
                 )
             };
         }
-        // SAFETY: by the caller.
-        unsafe { self.sums.write(building, core, command, address) };
+        if let Some(sums) = &self.sums {
+            // SAFETY: by the caller.
+            unsafe { sums.write(building, core, command, address) };
+        }
     }
 }
 
