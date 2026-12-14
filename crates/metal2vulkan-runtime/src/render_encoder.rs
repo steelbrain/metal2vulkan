@@ -901,7 +901,7 @@ struct Depths {
 /// indexed patches, each direct or indirect, executions of an
 /// indirect command buffer's indexed triangle draws, `useResource:`, `useHeap:`, and every
 /// visibility result mode, of a `Reset` pass and of an `Accumulate` one
-/// ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)). Not built,
+/// ([`VisibilityResultType::Accumulate`]). Not built,
 /// and so not methods: the store action options setters, tile functions, and
 /// `setTessellationFactorScale:` (read by a pipeline that enables the scale, which is
 /// refused). A draw of what the runtime does not build is [`Gap::Draw`], naming its
@@ -2645,7 +2645,7 @@ impl RenderCommandEncoder {
     /// `visibilityResultType` is `Reset` the result replaces the word; in an `Accumulate` pass a
     /// `Counting` result is added to the word's low 32 bits, which wrap, its high 32 bits kept, and
     /// a `Boolean` one is ORed into the word
-    /// ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)). The first
+    /// ([`VisibilityResultType::Accumulate`]). The first
     /// such mode of the encoder records the copies a texture over the buffer in an image of its
     /// own owes before the buffer is written (`crate::over`), ending the rendering to record them.
     ///
