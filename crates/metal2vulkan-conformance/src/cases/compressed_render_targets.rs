@@ -252,7 +252,7 @@ impl Case for RenderTargetTexels {
             ));
             inputs.push(Input::bytes(
                 format!("usage-query:{round}"),
-                &usage.bits().to_le_bytes(),
+                &usage.as_raw().to_le_bytes(),
             ));
         }
         inputs.push(Input::bytes("sampler", &nearest().words()));
