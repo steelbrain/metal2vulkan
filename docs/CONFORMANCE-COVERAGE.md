@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1441 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9266 |
+| ledger rows (a case whose gap is recorded) | 9263 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -4840,7 +4840,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
-| `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads, through the argument buffer, a texture whose storage element this device cannot read without a … |
@@ -4852,7 +4851,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
-| `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
@@ -8943,7 +8941,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `rate-map-zero-width-layers-subscript` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
 | `rate-map-zero-width-with-layer-count-and-layers` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
 | `rate-map-zero-width-with-screen-size-and-layer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
