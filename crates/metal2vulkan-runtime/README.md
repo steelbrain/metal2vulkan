@@ -1010,7 +1010,8 @@ those imports, and reads 2.36 and 2.25 GiB against 3.66 and 3.69 GiB, about 1.4 
 A texture over a buffer in a dma-buf's one import (`import_dma_buf`) is in place, as over a
 Shared block of the runtime's own (Textures), on a device that offers a linear image for a
 dma-buf import without asking a dedicated allocation. Of the devices run, that is lavapipe alone;
-the others' are in Known gaps of memory blocks. Its image is the device's linear image made for
+the Radeon 780M (RADV) takes the explicit image below, and the others are in Known gaps of memory
+blocks. Its image is the device's linear image made for
 the dma-buf (`VkExternalMemoryImageCreateInfo`), bound in the import's memory at the texture's
 place, in the import's memory type. It needs three things. First, the external image query
 (`vkGetPhysicalDeviceImageFormatProperties2` with `VkPhysicalDeviceExternalImageFormatInfo` for the
@@ -1042,6 +1043,38 @@ the barrier because an acquire of the image alone would leave undefined "the con
 of another resource which aliases memory that is bound to" it. From then on, the image stays in the
 general layout, a host-accessible alias of the buffer, as in place over a Shared block. A second
 texture over the same bytes acquires them again at its own move home.
+
+Where the device makes no such linear image for the texture (the external image query refuses the
+dma-buf handle with linear tiling, answers it dedicated-only, or falls short of the texture's
+extent, or the linear tiling lacks a feature the texture's uses need), the texture is in place as
+an explicit `DRM_FORMAT_MOD_LINEAR` image on an import of its own of the same dma-buf. That takes
+four things more. First, the device enables `VK_EXT_image_drm_format_modifier`. Second, its
+modifier list for each format the image takes (`VkDrmFormatModifierPropertiesList2EXT`) holds
+`DRM_FORMAT_MOD_LINEAR` with one memory plane, whose tiling features keep each use the texture's
+optimal tiling holds. Third, the external image query for the dma-buf with that modifier
+(`VkPhysicalDeviceImageDrmFormatModifierInfoEXT`) answers the handle importable and compatible at
+the texture's extent; an answer of dedicated-only is no bar, since the image always has an import
+of its own. Fourth, the block holds a duplicate of the dma-buf's fd: `import_dma_buf` keeps one
+while the block lives on a device that enables both that extension and
+`VK_EXT_queue_family_foreign`, so each such block holds one more open fd of the process, closed
+when its import is freed after its last texture. The image's one plane is the texture's place in
+the dma-buf, its rows `bytes_per_row` apart (`VkImageDrmFormatModifierExplicitCreateInfoEXT`). The
+driver judges that layout when the image is made, and one it refuses
+(`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) is the counted copy
+(`over_copies_plane_layout`). The texture's import takes a duplicate of the block's fd, of the
+dma-buf's whole length, dedicated to the image (`VkMemoryDedicatedAllocateInfo`), into the block's
+memory type where the fd's query (`vkGetMemoryFdPropertiesKHR`) and the image's memory
+requirements both take it, else the first type both take, and the image is bound at its start.
+That import is one allocation, counted in `Gauges::blocks` and `Gauges::over_imports`, and its
+pages count in no bytes gauge, since the dma-buf's one import counts them in
+`Gauges::import_bytes`. Where the device's live allocations have reached its
+`maxMemoryAllocationCount`, no such import is made, and the texture is the counted copy
+(`over_copies_allocations`). The image is made undefined and moves home as the linear one does, by
+one acquire from the foreign queue family of the image and of the buffer's range of its rows,
+counted in `Metrics::external_acquires`, and the texture counts in
+`Metrics::textures_in_place_over_imports`. A CPU write to the dma-buf's pages after a use reaches
+the next use with no copy, as through the linear image. The texture's import is freed with the
+texture. Its cost is in Known gaps of memory blocks.
 
 A texture over a buffer in host memory's import (`import_host_memory`) is in place too on an
 integrated or CPU device (`Device::has_unified_memory`, Vulkan's device type), where the external
@@ -1660,20 +1693,26 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   likewise one memory the CPU and the device both use (`MTLStorageModeShared`), on a discrete Mac
   too; a program that wants a kernel's reads at the card's own speed keeps its data Private or
   Managed, there and here.
-- On the Radeon 780M (RADV of Mesa 26.2.6) a texture over a buffer in a dma-buf's one import is
-  the counted copy (`over_copies_dma_buf`). The external image query refuses the dma-buf handle
-  with `LINEAR` tiling (`VK_ERROR_FORMAT_NOT_SUPPORTED`) for RGBA8Unorm and RGBA8Uint, for every
-  usage asked: sampled, sampled and storage, either with both copies, and mutable with the sRGB
-  view. The same linear image without the handle is offered, with the `LINEAR` features equal to
-  the optimal ones, and takes the program's own pitch: 7,680 bytes at 1920 wide, 9,984 at 2448
-  wide (rows padded to 256) and 4,096 at 1024 wide, at an alignment of 256 and with no dedicated
-  allocation. With `DRM_FORMAT_MOD_LINEAR` tiling the query offers the dma-buf image for every one
-  of those usages, importable and not dedicated-only; an image made with the program's pitch in its
-  explicit plane layout takes that pitch, and its memory requirements require a dedicated
-  allocation. An import of its own for each such texture, dedicated to its image, was not tried and
-  is not built. The copies it could remove are 3.54 GB of the 40.49 GB a guest's run of the same
-  compute benchmark copies over its imports, under 5% of each workload's time (above), so it stays a
-  known gap. The runtime asks the `LINEAR` tiling alone.
+- On the Radeon 780M (RADV of Mesa 26.3.2) a texture over a buffer in a dma-buf's one import is
+  in place as an explicit `DRM_FORMAT_MOD_LINEAR` image on an import of its own (Imported
+  blocks): the external image query refuses the dma-buf handle with `LINEAR` tiling
+  (`VK_ERROR_FORMAT_NOT_SUPPORTED`), and the modifier's image requires a dedicated allocation.
+  That form costs three things. First, each such texture's making imports the dma-buf once more,
+  dedicated to its image. On the 780M of Phoenix (1002:15bf) and of Hawk Point (1002:1900), at the
+  median of 5 rounds, an `A8Unorm` 96x24 took 28.7 and 28.6 µs to make, against 6.7 and 7.1 µs for
+  the counted copy's texture, and a `BGRA8Unorm` 1024x1024 took 50.2 and 48.9 µs, against 9.9 and
+  9.7 µs. Each use then cost what a Private texture of the runtime's own costs, within 2% in wall
+  and GPU time, where each use of the counted copy cost 1.2 to 1.5 times that; by wall time the
+  form was ahead after 2.3 and 2.8 uses of the `A8Unorm` texture and 1.6 and 1.1 of the
+  `BGRA8Unorm` one. Each such texture also holds one of the device's allocations while it lives
+  (`Gauges::over_imports`), and where the live allocations have reached `maxMemoryAllocationCount`
+  (4,294,967,295 on both) it is the counted copy (`over_copies_allocations`). Second, each block
+  over a dma-buf holds one duplicate of its fd while it lives, on every device that enables the
+  modifier and foreign queue family extensions, whether or not a texture over it takes the
+  explicit image. Third, a texture whose place the driver does not take as the image's plane stays
+  the counted copy (`over_copies_plane_layout`): on that driver an `A8Unorm` 96x24 at its tight
+  pitch of 96 bytes, and one at a pitch of 256 at an offset of 64, are refused, where a pitch of
+  256 at an offset of 0 or 4,608 is taken.
 - On the Iris Xe of RPL-P (ANV, Mesa 26.2.6, the i915 kernel driver) a udmabuf's query offers types
   0 to 6, the first device-local only, and the buffer lists 0 to 2, all of one heap: the dma-buf
   rule takes type 1, device-local, host-visible and host-coherent. There the GPU read 65,536 bytes
@@ -1918,13 +1957,16 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   blocks). Documented Metal asks for no call before a CPU write to a Shared buffer reaches a texture
   over it, so the runtime has no call to hold a copy for.
 - A texture over a buffer in a dma-buf's one import is the counted copy too on a device that
-  offers no linear image for a dma-buf import without a dedicated allocation (Imported blocks).
-  On the Radeon 780M (RADV) the external image query refuses the dma-buf handle with linear
-  tiling, and each image of a DRM format modifier it offers asks a dedicated allocation, which
-  cannot be bound in the buffer's import: "If image requires a dedicated allocation (as reported
-  by vkGetImageMemoryRequirements2 in VkMemoryDedicatedRequirements::requiresDedicatedAllocation
-  for image), memory must have been created with VkMemoryDedicatedAllocateInfo::image equal to
-  image" (`VUID-vkBindImageMemory-image-01445`). On the RTX 3090 (NVIDIA) the runtime imports no
+  offers no linear image for a dma-buf import without a dedicated allocation and no explicit
+  `DRM_FORMAT_MOD_LINEAR` image for it, where the driver refuses that image's plane, and where
+  the device's allocations are spent (Imported blocks). On the Radeon 780M (RADV) the external
+  image query refuses the dma-buf handle with linear tiling, and each image of a DRM format
+  modifier it offers requires a dedicated allocation, which cannot be bound in the buffer's import:
+  "If image requires a dedicated allocation (as reported by vkGetImageMemoryRequirements2 in
+  VkMemoryDedicatedRequirements::requiresDedicatedAllocation for image), memory must have been
+  created with VkMemoryDedicatedAllocateInfo::image equal to image"
+  (`VUID-vkBindImageMemory-image-01445`); such a texture takes the explicit image on an import of
+  its own instead (above). On the RTX 3090 (NVIDIA) the runtime imports no
   guest dma-buf: the first type the fd's query offers there is neither a coherent type nor device
   memory (Imported blocks), so its pages take the host-memory import above. On the Iris Xe (ANV)
   a dma-buf is imported into type 1, and a texture over a buffer in that import is in place, its
@@ -2585,8 +2627,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   image is extended for its views' storage (`_view_storage`), then the linear image as made: its
   row pitch or
   start (`_pitch`), a render target's reach (`_render_reach`), the place off its memory
-  alignment (`_alignment`) and its other memory requirements (`_image_memory`), each with its
-  `over_copy_bytes_` field. A texture in place over host memory's import counts its one restore
+  alignment (`_alignment`) and its other memory requirements (`_image_memory`), and of an explicit
+  `DRM_FORMAT_MOD_LINEAR` image over a dma-buf (Imported blocks) the plane its driver refuses
+  (`_plane_layout`) and its own import past the device's allocation count (`_allocations`), each
+  with its `over_copy_bytes_` field. A texture in place over host memory's import counts its one restore
   pair in `over_copies_host_memory_restore` (Imported blocks), its kind under
   `OverCause::HostMemoryRestore`. `Counters::over_copy_kinds(from)` names each kind of copied texture
   once, at its first copy (an `OverCopyKind`: its `OverCause`, pixel format, width, height and
@@ -2693,14 +2737,16 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - `Buffer::texture_copy_cause(descriptor, offset, bytes_per_row)` answers, with no texture made,
   whether `Buffer::new_texture` of the same arguments over the buffer makes the texture in place:
   `None` where it does, else the `OverCause` its copies count under. It takes `new_texture`'s own
-  checks and makes the linear image `new_texture` would bind, reads its layout and memory
-  requirements and destroys it, never bound, so the answer is the form `new_texture` makes, for the
-  life of the buffer's block. `HostMemory`, `DmaBuf`, `DmaBufs`, `Dedicated`, `Surface`, `Linear`,
+  checks and makes the image `new_texture` would bind (its linear image, or over a dma-buf the
+  explicit `DRM_FORMAT_MOD_LINEAR` one), reads its layout and memory requirements and destroys it,
+  never bound, so the answer is the form `new_texture` makes, for the life of the buffer's block,
+  `Allocations` excepted. `HostMemory`, `DmaBuf`, `DmaBufs`, `Dedicated`, `Surface`, `Linear`,
   `LinearFeatures` and `ViewStorage` come from the device's queries of the descriptor alone (pixel
   format, usage and size) and the kind of memory the buffer's bytes lie in: each holds for every
   buffer of that kind of memory at every place, so a caller may keep it per descriptor and kind of
-  memory and import no further buffer to ask. `Spilled`, `Pitch`, `Alignment`, `RenderReach` and
-  `ImageMemory` depend on the buffer and its place. A texture at offset 32 with rows 3648 bytes
+  memory and import no further buffer to ask. `Spilled`, `Pitch`, `Alignment`, `RenderReach`,
+  `ImageMemory` and `PlaneLayout` depend on the buffer and its place, and `Allocations` on the
+  device's live allocations when it is asked. A texture at offset 32 with rows 3648 bytes
   apart (`R8Unorm` 3648 wide, or `RGBA8Unorm`, `BGRA8Unorm` or `R32Uint` 912 wide) is in place on
   the Iris Xe (ANV, Mesa 26.2.6), which lays those rows at 3648 and aligns their memory to the
   texel. The RTX 3090 (NVIDIA 620.70.06) and the RX 7900 XTX (RADV, Mesa 26.2.6) lay them at 3712

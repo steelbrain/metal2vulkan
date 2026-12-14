@@ -588,7 +588,14 @@ impl Device {
     /// (`vkAllocateMemory`'s [`Error::Vulkan`]) the runtime closes it only where it still names the
     /// same file: Vulkan leaves it the caller's, but a driver may close it itself, and the number
     /// may name another file since. After a failure past the import (binding its buffer), the
-    /// import is freed, and the fd with it.
+    /// import is freed, and the fd with it. On a device that enables
+    /// `VK_EXT_image_drm_format_modifier` and `VK_EXT_queue_family_foreign`, the block also keeps
+    /// a duplicate of `fd` while it lives, from which a texture over a buffer in it that the
+    /// device's linear image does not take makes its own import
+    /// ([`Buffer::new_texture`](crate::Buffer::new_texture)): one more open fd of the process for
+    /// each such block, closed when the block's import is freed.
+    /// Where the process has no fd to spare for it, the block keeps none, and such textures are
+    /// the counted copy.
     ///
     /// The block lives until its last handle and its last buffer, command buffer or upload are
     /// gone. The block-maker thread then frees its memory, which ends the import, and runs

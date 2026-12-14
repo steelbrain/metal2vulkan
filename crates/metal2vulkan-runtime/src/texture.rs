@@ -9080,7 +9080,17 @@ impl Buffer {
     /// memory (`VUID-VkImageCreateInfo-pNext-01443`), and moved home by the acquire, from the
     /// foreign queue family, of the image (preinitialized to general) and of the buffer's range
     /// under it, in one barrier, which keeps the bytes (Vulkan's external resource sharing),
-    /// counted in [`Metrics::external_acquires`](crate::Metrics::external_acquires).
+    /// counted in [`Metrics::external_acquires`](crate::Metrics::external_acquires). Where the
+    /// device makes no such linear image for the texture, the image is an explicit
+    /// `DRM_FORMAT_MOD_LINEAR` image (`VK_EXT_image_drm_format_modifier`), its one plane at the
+    /// texture's place in the dma-buf with rows `bytes_per_row` apart, bound at the start of an
+    /// import of its own of the dma-buf, dedicated to it, where the device lists that modifier
+    /// with one memory plane and the features for the texture's formats, its external image query
+    /// takes that modifier's image for the dma-buf, and the block holds a duplicate of the
+    /// dma-buf's fd ([`Device::import_dma_buf`]); it is made undefined and moved home as the
+    /// linear one is. That import is one more of the device's allocations while the texture lives,
+    /// counted in [`Gauges::blocks`](crate::Gauges::blocks) and
+    /// [`Gauges::over_imports`](crate::Gauges::over_imports); Metal makes none.
     ///
     /// Over a buffer in host memory's import ([`Device::import_host_memory`]), the image is so on
     /// an integrated or CPU device ([`Device::has_unified_memory`]) where the device's external
@@ -9110,7 +9120,9 @@ impl Buffer {
     /// where the linear image is made plain alone ([`OverCause::ViewStorage`]: a texture shaders
     /// write whose own format the device does not store, through a view of a format it does,
     /// `PixelFormatView` with `ShaderWrite` or an 8-bit sRGB texture's unorm sibling, which a
-    /// plain image would give no storage element)),
+    /// plain image would give no storage element), an explicit `DRM_FORMAT_MOD_LINEAR` image's
+    /// plane the driver refuses ([`OverCause::PlaneLayout`]), or its import past the device's
+    /// `maxMemoryAllocationCount` ([`OverCause::Allocations`])),
     /// over a buffer in an import over several dma-bufs
     /// (`Device::import_dma_bufs` on Unix, whose buffer is sparse), and over a buffer in an
     /// exported block ([`Device::new_exported_block`], whose memory is dedicated to its buffer), the
@@ -9572,9 +9584,10 @@ impl Buffer {
     /// [`Metrics::over_copies`](crate::Metrics::over_copies)'s causes), from the device's queries
     /// and its layout. The call makes and destroys one unbound linear image to read the device's
     /// layout (two, where the first, made for a draw's reads through the attachment feedback loop,
-    /// does not lie in place), the image `new_texture` would bind; it makes no texture, binds
-    /// nothing and records nothing. The answer is a prediction that holds for the life of the
-    /// buffer's block: the same call over the same buffer answers the same, `new_texture` makes
+    /// does not lie in place), the image `new_texture` would bind, or over a dma-buf's import the
+    /// explicit `DRM_FORMAT_MOD_LINEAR` image it would bind; it makes no texture, binds nothing
+    /// and records nothing. The answer is a prediction that holds for the life of the buffer's
+    /// block, [`OverCause::Allocations`] excepted: the same call over the same buffer answers the same, `new_texture` makes
     /// the form it answers, and [`Buffer::new_texture_in_place`] makes the texture where it answers
     /// `None` and refuses for the cause it answers elsewhere. A texture buffer
     /// (`MTLTextureTypeTextureBuffer`), a view of the buffer's bytes, is never copied: `None`, its
@@ -9587,9 +9600,10 @@ impl Buffer {
     /// [`OverCause::Linear`], [`OverCause::LinearFeatures`] and [`OverCause::ViewStorage`]. Where
     /// one of them is the answer, a texture of that descriptor over any buffer of that kind of
     /// memory is copied, so a caller may keep the answer per descriptor and kind of memory and
-    /// import no further buffer to ask it again. [`OverCause::Spilled`], [`OverCause::Pitch`], [`OverCause::Alignment`],
-    /// [`OverCause::RenderReach`] and [`OverCause::ImageMemory`] depend on the buffer and its
-    /// place.
+    /// import no further buffer to ask it again. [`OverCause::Spilled`], [`OverCause::Pitch`],
+    /// [`OverCause::Alignment`], [`OverCause::RenderReach`], [`OverCause::ImageMemory`] and
+    /// [`OverCause::PlaneLayout`] depend on the buffer and its place, and
+    /// [`OverCause::Allocations`] on the device's live allocations when it is asked.
     ///
     /// Err: as [`Buffer::new_texture`], but for its index's refusals.
     pub fn texture_copy_cause(
