@@ -1024,6 +1024,9 @@ pub(crate) struct Pass {
     /// Whether any attachment resolves: a pass that resolves nothing walks no resolve as its
     /// encoder begins and ends ([`Pass::resolves`]).
     pub(crate) resolving: bool,
+    /// Whether a converted colour attachment of the pass loads, so its store writes the box its
+    /// draws cover ([`YCbCrTarget::drawn`]): a pass with none takes no box at a draw.
+    pub(crate) boxes_draws: bool,
     /// The sample locations the pass rasterizes at, where its descriptor sets positions other
     /// than the defaults (`crate::positions::check`): its draws take pipelines made for them, and
     /// the encoder records them before its first draw.
@@ -1557,6 +1560,9 @@ impl Pass {
             }
         }
         let planes = planes(&colors, d)?;
+        let boxes_draws = (colors.iter().flatten())
+            .filter_map(|t| t.ycbcr.as_deref())
+            .any(|y| y.converted.is_some() && y.load);
         let mut pass = Pass {
             colors,
             planes,
@@ -1567,6 +1573,7 @@ impl Pass {
             samples: vk::SampleCountFlags::empty(),
             layers,
             resolving: any_resolve,
+            boxes_draws,
             positions: None,
             objects: None,
         };

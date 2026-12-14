@@ -4522,8 +4522,9 @@ impl RenderCommandEncoder {
         if !discards || commands {
             self.written_again();
             // A converted attachment's loaded pass stores the box its draws cover: the bounds of
-            // the scissors this draw records (none where it hides its points).
-            if !hidden {
+            // the scissors this draw records (none where it hides its points). A pass with no
+            // such attachment takes no box.
+            if self.pass.boxes_draws && !hidden {
                 let drawn = self.drawn_over(self.viewport_count);
                 for t in self.pass.colors.iter_mut().flatten() {
                     if let Some(y) = t.ycbcr.as_deref_mut() {
