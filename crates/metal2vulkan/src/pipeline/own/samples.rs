@@ -158,8 +158,9 @@ pub enum YCbCrDraw {
     /// macOS 27.0.1: the conformance case `ycbcr-plane-targets-420-clamp`). What differs: the
     /// device converts the mean to its code (`PrecisionNote::DeviceColorConversion`), either
     /// code nearest the value, where Metal stored the higher code at both means of the case
-    /// `ycbcr-plane-targets-420-draw` that lie halfway between two codes (151.5 as 152, 183.5 as
-    /// 184; llvmpipe stores 151 and 183).
+    /// `ycbcr-plane-targets-420-draw` that lie halfway between two codes in exact codes (151.5 as
+    /// 152, 183.5 as 184); at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on
+    /// llvmpipe, Apple M3 Max (KosmicKrisp) and the RTX 2080; cause not established.
     StoreRgb84202pChroma,
     /// Loads `RGB8_420_2P`'s two planes (luma in set 1 binding 0 and chroma in set 2 binding 0,
     /// both at the block's `u32` index, then the chroma plane's width and height) into its

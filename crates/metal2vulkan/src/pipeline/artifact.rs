@@ -891,8 +891,10 @@ pub enum PrecisionNote {
     /// nearest: of the 255 `float` ties of a channel it stores the higher code at 128, each but
     /// 0.5 off its tie once rounded to `half`, and 0.5, the one tie among the `half`s, as 128; of
     /// the two chroma means of the conformance case `ycbcr-plane-targets-420-draw` that lie
-    /// halfway between two codes, 151.5 and 183.5, it stores 152 and 184 (an M3 Max, macOS
-    /// 27.0.1), where llvmpipe stores 151 and 183. A device whose rounding to `half` is not to
+    /// halfway between two codes in exact codes, 151.5 and 183.5, it stores 152 and 184 (an M3
+    /// Max, macOS 27.0.1), and the runtime reads, at the two tie sites, 151 for Metal's 152 and
+    /// 183 for Metal's 184 on llvmpipe, Apple M3 Max (KosmicKrisp) and the RTX 2080; cause not
+    /// established. A device whose rounding to `half` is not to
     /// nearest even, whose conversion to the code is not to nearest, or that stores 127 at 0.5
     /// (an RTX 3090, NVIDIA 620.70.06), may store a code one apart from Metal's.
     ///

@@ -3404,8 +3404,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   load's resample where a smaller attachment begins the rendering and no fragment runs, the
   32-pixel band of a pass that attachment cuts, for each format, and the surface untouched where no
   rendering begins. The two
-  means of the case `ycbcr-plane-targets-420-draw` that lie halfway between two codes, 151.5 and
-  183.5, Metal stores as 152 and 184, and llvmpipe as 151 and 183: the device's conversion. The
+  means of the case `ycbcr-plane-targets-420-draw` that lie halfway between two codes in exact
+  codes, 151.5 and 183.5, Metal stores as 152 and 184; the runtime reads, at the two tie sites, 151
+  for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max (KosmicKrisp) and the RTX 2080;
+  cause not established. The
   image of floats, the load's draw, the store's draws (one for `RGB8_444_2P`, two for
   `RGB8_420_2P`) and the band's clear are copies Metal does not make. A draw's read of the
   planes inside the pass is refused (`Gap::Draw` of `AttachmentRead`), and so is a pass into the

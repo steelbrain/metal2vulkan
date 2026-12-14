@@ -28,9 +28,10 @@
 //! compute them (the texel read's 9, 3, 3 and 1 filter of the four nearest chroma pairs, then the
 //! mean of each 2 x 2 group), no mean but the draw case's two falls halfway between two codes.
 //! Those two, 151.5 and 183.5, are read at sites of their own (`target-planes/ties/151.5` and
-//! `/183.5`), `0xee` in their places in `target-planes/chroma`: a device's conversion of a mean
-//! to its code may store either code at a tie (`device-color-conversion`, which the case asserts
-//! its pass announces), and a known-gaps row of such a site covers that code alone.
+//! `/183.5`), `0xee` in their places in `target-planes/chroma`, so that a known-gaps row of such
+//! a site covers that code alone: the runtime reads, at the two tie sites, 151 for Metal's 152 and
+//! 183 for Metal's 184 on llvmpipe, Apple M3 Max (KosmicKrisp) and the RTX 2080; cause not
+//! established. The case asserts its pass announces `device-color-conversion`.
 //!
 //! One pass a case, no loop: nothing here can fault a GPU.
 
@@ -325,8 +326,7 @@ impl Draw {
 /// The draw case's: blue through a 3 x 2 scissor at (1, 1).
 const BLUE: [Draw; 1] = [Draw::coded(ScissorBox::new(1, 1, 3, 2), [0, 0, 255])];
 
-/// A chroma code whose 2 x 2 group's mean, in exact codes, is a half code, which a device's
-/// conversion to the code (`device-color-conversion`) may store either way: its row and byte in
+/// A chroma code whose 2 x 2 group's mean, in exact codes, is a half code: its row and byte in
 /// the chroma plane, and that mean.
 #[derive(Clone, Copy, Debug)]
 struct Tie {

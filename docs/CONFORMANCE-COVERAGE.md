@@ -11529,10 +11529,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
 | `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
 | `layered-volume-past-depth` | Refusal::AttachmentPlace (its basis, metal-measured): a layered pass whose layers run past a 3D texture's depth, two layers from the last of four planes. Metal'… |
-| `ycbcr-plane-targets-420-draw` | The device's own answer (rule 1): the blue of the second chroma pair of the first row of an `RGB8_420_2P` target, whose 2 x 2 group holds two texels of the draw… |
-| `ycbcr-plane-targets-420-draw` | The device's own answer (rule 1): the blue of the second chroma pair of the second row of an `RGB8_420_2P` target, whose 2 x 2 group holds two texels of the dra… |
-| `ycbcr-plane-targets-420-draw` | The device's own answer (rule 1): the blue of the second chroma pair of the first row of an `RGB8_420_2P` target, whose 2 x 2 group holds two texels of the draw… |
-| `ycbcr-plane-targets-420-draw` | The device's own answer (rule 1): the blue of the second chroma pair of the second row of an `RGB8_420_2P` target, whose 2 x 2 group holds two texels of the dra… |
-| `ycbcr-plane-targets-420-draw` | The device's own answer (rule 1): the blue of the second chroma pair of the first row of an `RGB8_420_2P` target, whose 2 x 2 group holds two texels of the draw… |
-| `ycbcr-plane-targets-420-draw` | The device's own answer (rule 1): the blue of the second chroma pair of the second row of an `RGB8_420_2P` target, whose 2 x 2 group holds two texels of the dra… |
+| `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
+| `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
+| `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
+| `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
+| `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
+| `ycbcr-plane-targets-420-draw` | Read, at the two tie sites, 151 for Metal's 152 and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080; cause not established. The site is the blue … |
 

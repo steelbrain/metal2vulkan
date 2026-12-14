@@ -660,8 +660,10 @@ mod on_device {
                     want[at..at + 2].copy_from_slice(pair);
                 }
                 for (i, (&byte, &code)) in bytes.iter().zip(&want).enumerate() {
-                    // Only the blue draw's two half-code means, 151.5 and 183.5, may
-                    // round either way. Check every other byte, including padding, exactly.
+                    // Only the blue draw's two half-code means, 151.5 and 183.5, take
+                    // one below Metal's code too: at the two tie sites, 151 for Metal's 152
+                    // and 183 for Metal's 184 on llvmpipe, Apple M3 Max and the RTX 2080;
+                    // cause not established. Check every other byte, padding too, exactly.
                     let tie = (i == chroma + 2 && code == 152)
                         || (i == chroma + pitch + 2 && code == 184);
                     assert!(
