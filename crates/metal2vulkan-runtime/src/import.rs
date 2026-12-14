@@ -427,23 +427,30 @@ impl Sparse {
     /// `vkGetSemaphoreCounterValue`, which does not wait: its buffer is destroyed only once it
     /// did (`VUID-vkDestroyBuffer-buffer-00922`). True where a submission waited for it and
     /// retired, as each that used the buffer did, and on a lost device, after which nothing is
-    /// pending. A read that fails for want of memory or with `VK_ERROR_UNKNOWN` says nothing of
-    /// the bind: false on a live device, and the block-maker thread reads again
-    /// (`memory::BIND_POLL_NANOS`), so no buffer whose bind may still be pending is destroyed.
+    /// pending: one the read answers `VK_ERROR_DEVICE_LOST` for, or one the runtime met lost
+    /// elsewhere (a submission's or a wait's loss, or the consumer's report), whatever the
+    /// counter reads. A counter below `value`, or a read that fails for want of memory or with
+    /// `VK_ERROR_UNKNOWN`, which says nothing of the bind, is false on a live device, and the
+    /// block-maker thread reads again (`memory::BIND_POLL_NANOS`), so no buffer whose bind may
+    /// still be pending is destroyed.
     pub(crate) fn reached(&self, core: &Core, value: u64) -> bool {
-        // For the device tests: a bind held reads as pending.
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        if self.held.load(std::sync::atomic::Ordering::SeqCst) {
-            return false;
-        }
         let Some(&timeline) = self.timeline.get() else {
             return true;
         };
         // SAFETY: the timeline is live: it goes at the device's teardown, after every import.
-        match unsafe { core.device.get_semaphore_counter_value(timeline) } {
-            Ok(counter) => counter >= value,
+        let read = unsafe { core.device.get_semaphore_counter_value(timeline) };
+        // For the device tests: a bind held reads as one not yet complete.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let read = read.map(
+            |counter| match self.held.load(std::sync::atomic::Ordering::SeqCst) {
+                true => 0,
+                false => counter,
+            },
+        );
+        match read {
+            Ok(counter) if counter >= value => true,
             Err(vk::Result::ERROR_DEVICE_LOST) => true,
-            Err(_) => core.work.lock().lost(),
+            Ok(_) | Err(_) => core.work.lock().lost(),
         }
     }
 }

@@ -370,6 +370,8 @@ pub(crate) enum Metric {
     UnslottedAttachmentReads,
     /// [`Metrics::sparse_binds`].
     SparseBinds,
+    /// [`Metrics::sparse_bind_reads`].
+    SparseBindReads,
     /// [`Metrics::resolves`].
     Resolves,
     /// [`Metrics::preprocess_regions_remade`].
@@ -1106,6 +1108,8 @@ struct Atomics {
     restoring_makes_shared: AtomicU64,
     restoring_make_shared_wait_nanos: AtomicU64,
     sparse_binds: AtomicU64,
+    sparse_bind_reads: AtomicU64,
+    sparse_bind_pending_max_nanos: AtomicU64,
     resolves: AtomicU64,
     preprocess_regions_remade: AtomicU64,
     stage_fills: AtomicU64,
@@ -1381,6 +1385,7 @@ impl Counters {
             Metric::InPassBarriers => &a.in_pass_barriers,
             Metric::UnslottedAttachmentReads => &a.unslotted_attachment_reads,
             Metric::SparseBinds => &a.sparse_binds,
+            Metric::SparseBindReads => &a.sparse_bind_reads,
             Metric::Resolves => &a.resolves,
             Metric::PreprocessRegionsRemade => &a.preprocess_regions_remade,
             Metric::StageFills => &a.stage_fills,
@@ -1872,6 +1877,12 @@ impl Counters {
         a.translations_at_encode.fetch_add(1, Relaxed);
         a.translation_at_encode_nanos.fetch_add(nanos, Relaxed);
         a.translation_at_encode_max_nanos.fetch_max(nanos, Relaxed);
+    }
+
+    /// A block over several dma-bufs given back that waited `nanos` nanoseconds for its bind
+    /// ([`Metrics::sparse_bind_pending_max_nanos`]).
+    pub(crate) fn bind_pending(&self, nanos: u64) {
+        (self.atomics.sparse_bind_pending_max_nanos).fetch_max(nanos, Relaxed);
     }
 
     /// A call that waited `nanos` nanoseconds for the block-maker thread's make of an internal it
@@ -2726,6 +2737,8 @@ impl Counters {
             restoring_makes_shared: a.restoring_makes_shared.load(Relaxed),
             restoring_make_shared_wait_nanos: a.restoring_make_shared_wait_nanos.load(Relaxed),
             sparse_binds: a.sparse_binds.load(Relaxed),
+            sparse_bind_reads: a.sparse_bind_reads.load(Relaxed),
+            sparse_bind_pending_max_nanos: a.sparse_bind_pending_max_nanos.load(Relaxed),
             resolves: a.resolves.load(Relaxed),
             preprocess_regions_remade: a.preprocess_regions_remade.load(Relaxed),
             stage_fills: a.stage_fills.load(Relaxed),
@@ -4243,6 +4256,17 @@ pub struct Metrics {
     /// (`Device::import_dma_bufs`, on Unix), binding its imports into its buffer. Each signals a
     /// value the next `vkQueueSubmit2` waits for.
     pub sparse_binds: u64,
+    /// The block-maker thread's reads of the bind that the oldest block over several dma-bufs
+    /// given back waits for, before it frees the block, that found the bind not yet complete on a
+    /// live device: each is followed by another within a millisecond, which no retirement round
+    /// may wake it for, and none follows once the bind completed or the device is lost.
+    pub sparse_bind_reads: u64,
+    /// The longest time such a block waited for its bind, in nanoseconds of
+    /// [`host_time`](crate::host_time): from the first of those reads that found the bind not yet
+    /// complete to the read that found it complete, or the device lost; a maximum since the device
+    /// was made, so the difference of two reads does not apply to it. A record the block-maker
+    /// thread keeps as it frees the block, read by no part of the runtime.
+    pub sparse_bind_pending_max_nanos: u64,
     /// Resolves of render passes' multisample attachments, each by Vulkan's resolve in the pass's
     /// rendering as it ends (`MTLStoreActionMultisampleResolve` and
     /// `MTLStoreActionStoreAndMultisampleResolve`): one per attachment a pass resolves, counted

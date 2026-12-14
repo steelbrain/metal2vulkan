@@ -2757,6 +2757,11 @@ pub(crate) fn run(core: Arc<Core>) {
     }
     let pool = &core.pool;
     let mut state = pool.lock();
+    // Since when the oldest imported block given back has waited for its sparse bind ([`bound`]),
+    // in nanoseconds of [`host_time`](crate::host_time), where it has: recorded in
+    // [`Metrics::sparse_bind_pending_max_nanos`](crate::Metrics::sparse_bind_pending_max_nanos)
+    // as it is freed.
+    let mut bind_since = None;
     loop {
         // A free whose wait is not over holds, and a retirement round wakes it then.
         let mut held = false;
@@ -2856,8 +2861,15 @@ pub(crate) fn run(core: Arc<Core>) {
                     done
                 },
             );
+            if binding {
+                core.counters.count(Metric::SparseBindReads);
+                bind_since.get_or_insert_with(crate::host_time);
+            }
             if let Some(((memory, release), free)) = own {
                 drop(state);
+                if let Some(since) = bind_since.take() {
+                    (core.counters).bind_pending(crate::host_time().saturating_sub(since));
+                }
                 free_own(&core, &memory, release);
                 if let Some(free) = free {
                     free.ended();

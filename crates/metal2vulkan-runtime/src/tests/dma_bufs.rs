@@ -434,10 +434,12 @@ mod on_device {
 
     /// The block-maker thread's reads of a pending bind end with the bind, and with the device:
     /// a block over two dma-bufs given back while every bind reads as not yet complete
-    /// (`Sparse::hold_binds`) is freed once the binds read complete; a second, given back under a
-    /// second hold, is freed once the device is lost (a loss the consumer reports,
-    /// `Device::report_loss`), though its bind still reads as not yet complete: after a loss no
-    /// bind is pending.
+    /// (`Sparse::hold_binds`) is read again and again (`Metrics::sparse_bind_reads`), and freed
+    /// once the binds read complete; a second, given back under a second hold, is freed once the
+    /// device is lost (a loss the consumer reports, `Device::report_loss`), though its bind still
+    /// reads as not yet complete: after a loss no bind is pending. After each free the reads stop,
+    /// 50 ms on, and the longest wait recorded (`Metrics::sparse_bind_pending_max_nanos`) holds
+    /// the 20 ms each block was seen waiting.
     #[test]
     fn every_device_ends_its_reads_of_a_pending_bind_at_the_bind_and_at_a_loss() {
         each_device(Label::ImportDmaBufsBindReadsEnd, |name, _, device| {
@@ -454,13 +456,31 @@ mod on_device {
             let sparse = (core.imports.sparse.as_ref()).expect("the sparse binding of the granule");
             settle(&device);
             let second = parts.split_off(2);
+            let counters = device.counters();
+            let reads = || counters.metrics().sparse_bind_reads;
+            // No read of a bind 50 ms after the block's free; the longest wait recorded at least
+            // the 20 ms the test saw it wait.
+            let ended = |what: &str| {
+                let after = reads();
+                std::thread::sleep(Duration::from_millis(50));
+                assert_eq!(reads(), after, "{name}: no read of the bind after {what}");
+                let longest = counters.metrics().sparse_bind_pending_max_nanos;
+                assert!(
+                    longest >= 20_000_000,
+                    "{name}: the longest wait for a bind, {longest} ns, holds the 20 ms seen"
+                );
+            };
 
             // The bind completes.
             let held = sparse.hold_binds();
             let (release, released) = releasing();
             let (block, _) = (device.import_dma_bufs(parts, release))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let before = reads();
             drop(block);
+            wait_until(&device, "the first bind read as pending", || {
+                reads() > before
+            });
             std::thread::sleep(Duration::from_millis(20));
             assert!(
                 !released.load(Ordering::SeqCst),
@@ -470,13 +490,19 @@ mod on_device {
             wait_until(&device, "the first block's release", || {
                 released.load(Ordering::SeqCst)
             });
+            let first = reads() - before;
+            ended("its completion");
 
             // The device is lost; the bind never reads complete.
             let held = sparse.hold_binds();
             let (release, released) = releasing();
             let (block, _) = (device.import_dma_bufs(second, release))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let before = reads();
             drop(block);
+            wait_until(&device, "the second bind read as pending", || {
+                reads() > before
+            });
             std::thread::sleep(Duration::from_millis(20));
             assert!(
                 !released.load(Ordering::SeqCst),
@@ -490,9 +516,13 @@ mod on_device {
             wait_until(&device, "the second block's release after the loss", || {
                 released.load(Ordering::SeqCst)
             });
+            let second = reads() - before;
+            ended("the loss");
             drop(held);
             println!(
-                "dma_bufs: {name}: a pending bind's reads ended at its completion and at a loss"
+                "dma_bufs: {name}: a pending bind's reads ended at its completion ({first} reads) \
+                 and at a loss ({second} reads), the longest wait {} ns",
+                counters.metrics().sparse_bind_pending_max_nanos
             );
         });
     }

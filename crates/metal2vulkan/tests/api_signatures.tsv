@@ -1791,6 +1791,8 @@ field	metal2vulkan-runtime::Metrics.shared_remade_after_frees	pub shared_remade_
 field	metal2vulkan-runtime::Metrics.shared_retire_flushed_bytes	pub shared_retire_flushed_bytes: u64
 field	metal2vulkan-runtime::Metrics.shared_staging_flushed_bytes	pub shared_staging_flushed_bytes: u64
 field	metal2vulkan-runtime::Metrics.shared_take_allocations	pub shared_take_allocations: SiteAllocations
+field	metal2vulkan-runtime::Metrics.sparse_bind_pending_max_nanos	pub sparse_bind_pending_max_nanos: u64
+field	metal2vulkan-runtime::Metrics.sparse_bind_reads	pub sparse_bind_reads: u64
 field	metal2vulkan-runtime::Metrics.sparse_binds	pub sparse_binds: u64
 field	metal2vulkan-runtime::Metrics.stage_fills	pub stage_fills: u64
 field	metal2vulkan-runtime::Metrics.staging_buffer_allocations	pub staging_buffer_allocations: SiteAllocations

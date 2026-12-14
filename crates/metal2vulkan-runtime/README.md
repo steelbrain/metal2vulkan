@@ -841,8 +841,10 @@ consumer's.
   `vkQueueSubmit2` waits for it, once: a semaphore wait orders every later command in submission
   order. A block given back waits in the block-maker thread's queue until the bind's timeline
   reads its value (`vkGetSemaphoreCounterValue`, read again each millisecond while it waits, as no
-  retirement follows a bind that no submission waited for), and the thread frees other things
-  meanwhile; then the buffer goes, each import is freed, and `release` runs after the last. Each dma-buf's import is one allocation, counted
+  retirement follows a bind that no submission waited for; `Metrics::sparse_bind_reads` counts
+  the reads that found it waiting) or the device is lost, and the thread frees other things
+  meanwhile; then the buffer goes, each import is freed, and `release` runs after the last. The
+  longest such wait is recorded in `Metrics::sparse_bind_pending_max_nanos`. Each dma-buf's import is one allocation, counted
   in `Gauges::imports` and `Gauges::blocks`. The fds are taken as `import_dma_buf` takes its one.
   While it lives, each import adds to every submission's host time what one `import_dma_buf`
   block adds: on the Radeon 780M (RADV, Mesa 26.2.6, without the validation layer) an empty
