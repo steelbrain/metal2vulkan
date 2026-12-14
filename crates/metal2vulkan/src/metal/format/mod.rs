@@ -2945,9 +2945,10 @@ pub fn storage_image_choice(
 /// `MUTABLE_FORMAT` image (or the same bytes viewed as the alias format, for a texture buffer):
 /// bgra8 through an rgba8 view and bgr10a2 through an rgb10a2 view (`A2R10G10B10` through
 /// `A2B10G10R10`, which NVIDIA and lavapipe store where they do not store the former) with
-/// `SwizzleBgra`, the 8-bit sRGB formats through their UNORM twin with `SrgbEncode`
-/// (`BGRA8Unorm_sRGB`, where its twin is not accessed without a format, through `R8G8B8A8_UNORM`
-/// with `SrgbEncodeBgra`), `RGB9E5Float` through `R32_UINT` with `SharedExponentBits`, and
+/// `SwizzleBgra`, the 8-bit sRGB formats through their UNORM twin with `SrgbEncode` on every
+/// device, one that stores the sRGB format itself among them (`BGRA8Unorm_sRGB`, where its twin is
+/// not accessed without a format, through `R8G8B8A8_UNORM` with `SrgbEncodeBgra`), `RGB9E5Float`
+/// through `R32_UINT` with `SharedExponentBits` on every device likewise, and
 /// `A8Unorm` through `R8_UNORM` with `AlphaInRed` (no alias: such a texture's image is `R8_UNORM`
 /// itself, [`FormatEmulation::AlphaInRed`]). Anything else is `Unsupported{Format}` naming what
 /// each route lacks, a format's without-format usage included.
@@ -3036,17 +3037,14 @@ fn held_storage_choice(
         PixelFormat::BGRA8UnormSRGB => Some((F::R8G8B8A8_UNORM, StorageImageClass::SrgbEncodeBgra)),
         _ => None,
     };
-    // An RGBX format's write stores the green field's bits as X: green's sRGB code
-    // for `RGBX8Unorm_sRGB`. A device storing into the sRGB image itself encodes red, green and
-    // blue and stores the fourth lane linearly, as alpha, so that format's writes take the UNORM
-    // alias, whose encode the shader applies before it moves green into the fourth lane.
-    let srgb_x =
-        x_channel(pf) && use_.write && matches!(alias, Some((_, StorageImageClass::SrgbEncode)));
     // Vulkan's conversion to a shared-exponent texel rounds each mantissa half up, where Metal
     // truncates it: an `RGB9E5Float` write takes its word alias, whose encode is Metal's, even on a
     // device that stores the format.
     let word = matches!(alias, Some((_, StorageImageClass::SharedExponentBits)));
-    if storage(image) && declarable(image) && !rotated && !srgb_x && !word {
+    // An 8-bit sRGB format takes its UNORM twin on every device, a device that stores the sRGB
+    // format itself among them: one form, whose encode is the MSL transfer on every device.
+    let srgb = matches!(alias, Some((_, StorageImageClass::SrgbEncode)));
+    if storage(image) && declarable(image) && !rotated && !srgb && !word {
         if !formatless(image) {
             return Ok(StorageImageChoice::new(image, StorageImageClass::Identity));
         }

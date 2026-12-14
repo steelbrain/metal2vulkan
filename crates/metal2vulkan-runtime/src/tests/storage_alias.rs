@@ -455,7 +455,8 @@ mod on_device {
             }
             let more: Vec<_> = (written_list.iter())
                 .filter(|&&f| !read_list.contains(&f) && Some(f) != listed)
-                .filter(|&&f| !(read_list.is_empty() && Some(f) == own))
+                // A mutable image lists its own format first.
+                .filter(|&&f| !(read_list.is_empty() && Some(&f) == written_list.first()))
                 .collect();
             assert!(
                 more.is_empty(),

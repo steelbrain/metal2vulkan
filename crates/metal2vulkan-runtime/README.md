@@ -2025,11 +2025,15 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   run: the first dispatch or draw that binds a texture of more than one level to such a slot
   gives the texture a run and writes the run's elements, each a single-level storage view of one
   of the texture's levels, in order from its first (a cube's level as the 2D array of its faces, a
-  texture view's from its own first level). The dispatch or draw pushes the texture's level count
-  and the run's first element, and an access at level `l` reads or writes element
-  `first + min(l, count - 1)` only where `l < count`: a write past the count is dropped and a
-  read there answers zeros, and no level reaches another texture's elements. A texture of one
-  level pushes its own index, and nil pushes count 0, so its writes are dropped. A later bind of the texture makes nothing: it takes the texture's lock and
+  texture view's from its own first level). A texture written through its storage alias (Known
+  gaps of textures) takes a run whatever its level count, at the first dispatch or draw that binds
+  it to a slot a function writes or reads through `access::read_write`, each element a view of
+  the alias, as its variant reaches such a slot through the run alone. The dispatch or draw pushes
+  the texture's level count and the run's first element, and an access at level `l` reads or
+  writes element `first + min(l, count - 1)` only where `l < count`: a write past the count is
+  dropped and a read there answers zeros, and no level reaches another texture's elements. Any
+  other texture of one level pushes its own index, and nil pushes count 0, so its writes are
+  dropped. A later bind of the texture makes nothing: it takes the texture's lock and
   pushes the same two words. The run goes back once the texture is released and its work has
   retired: its views are destroyed and its elements are null again
   (`Gauges::level_elements`). A texture bound so when every run is held, or one of more than 16
@@ -2161,8 +2165,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   then the general layout, and its own format's views take the usage that format holds. So its
   view of the stored format has a storage element, and `Metrics::extended_view_dispatches` counts
   the dispatches that write such a view at a slot; where the optimal query makes no such image it
-  has none (`StorageElementCase::Unextended`), the one query that leaves a view so. An 8-bit sRGB
-  texture's own storage element is then its unorm sibling's view (Known gaps of textures).
+  has none (`StorageElementCase::Unextended`), the one query that leaves a view so. A texture
+  written through its storage alias (Known gaps of textures) is extended for the alias in the same
+  way, and its own resource ID's storage element stays null.
 - The sampled element's view is the format's, through its component mapping with the
   descriptor's swizzle composed over it; a depth or stencil format's view takes its depth, else
   its stencil. The storage element is written where the usage has shader write and the device
@@ -2906,46 +2911,53 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   region does ("Copy regions for each image must be aligned to a multiple of the texel block extent
   in each dimension, except at the edges of the image").
 - A texture made for shader writes whose format the device does not store through a storage
-  image without a format (`RGB9E5Float` or `BGR10A2Unorm` where the device lacks their storage,
-  an 8-bit sRGB format whose image is not extended for its unorm twin), or holds through a view
-  of another (an `A8Unorm` held in red, the extended-range formats), has no storage element; its
-  view of a format the device stores has one where its image is extended for it (above). A draw or dispatch whose function writes such
-  a texture bound to a slot, or reads it there through its storage image (`access::read_write`),
-  is `Gap::StorageElement`. So is, with no slot, a dispatch whose kernel, or a draw whose vertex
-  or fragment function, may reach a texture through its storage image beyond its slots (an
-  argument buffer's `access::write` or `access::read_write` texture, a resource ID) after the
-  compute or render encoder's `use_resource` declared a write of such a texture in its encoder.
-  A write through a resource ID with no such declaration is outside documented Metal
-  (`useHeap:` declares its heap's resources read only) and is dropped, and a storage read there
-  answers zeros.
-- An 8-bit sRGB texture (`RGBA8Unorm_sRGB`, `BGRA8Unorm_sRGB` and the other 8-bit sRGB formats)
-  made for shader writes, whose image is extended for its unorm twin (above), has the twin's
-  storage view for its storage element, on every device, as no device stores an sRGB format
-  through its own view here. A dispatch whose kernel writes it at a slot the kernel does not read
-  runs the kernel's sRGB variant, and a draw whose vertex or fragment function writes it at a slot
-  that function does not read runs the render state's sRGB variant, each lowered at the first
-  such dispatch or draw from the state's functions with those slots and kept in the device's map
-  of contents (1,024 entries, the least recently used forgotten past them): the variant encodes
-  each write there by the Metal Shading Language's transfer (8.7.7, alpha linear) through the
-  device's conversion, under the static note `PrecisionNote::DevicePackConversion`, which a
-  compute state whose kernel, or a render state whose vertex or fragment function, is a function
-  writing a texture slot it does not read records from its creation. A function the consumer
-  compiled has no variant, and its write there is `Gap::StorageElement`. Its other uses:
-  - a draw or dispatch that reads it at a slot through its storage image (`access::read_write`;
-    Metal's read-write tiers list no sRGB format) is `Gap::StorageElement`, and so is, with no
-    slot, a draw or dispatch after `use_resource` declared a write of it (above);
-  - a write that reaches it through an argument buffer or a resource ID with no such declaration
-    (after `use_heap` alone) is not encoded: the format of the texture such a write reaches is
-    unknown when its function is compiled, so the write stores each channel's linear code
-    (`round(255 · v)`) in the twin's bytes, where Metal stores its sRGB encode, and a storage read
-    there answers the stored codes as linear values. It is not refused: nothing the runtime is
-    told names the textures such an argument reaches, and a refusal by the declarations of reads
-    or by the bindings would refuse programs Metal runs.
+  image without a format, or holds through a view of another (`A8Unorm` held in red, an RGBX
+  format, `BGR10_XR` and `BGRA10_XR` held as the UNORM codes of their bits), has no storage
+  element at its resource ID. Where its format has a storage alias on the device, a function the
+  runtime lowers writes it at a slot, and reads it there through `access::read_write`, through a
+  view of the alias (`metal::format::storage_image_choice`, `ExtendedRange::of_codes`):
+  `BGRA8Unorm` and `BGR10A2Unorm` through `R8G8B8A8_UNORM` and `A2B10G10R10_UNORM_PACK32` with
+  red and blue exchanged; an 8-bit sRGB format through its unorm twin, encoded by the Metal
+  Shading Language's transfer (8.7.7, alpha linear) through the device's conversion under the
+  static note `PrecisionNote::DevicePackConversion`, which a compute state whose kernel, or a
+  render state whose vertex or fragment function, is a function writing a texture slot it does not
+  read records from its creation; `RGB9E5Float` through `R32_UINT` holding Metal's word, each
+  mantissa truncated, where the device does not store the format itself (one that does converts
+  the write and rounds each mantissa half up); `A8Unorm` through its red byte; an RGBX format
+  through its RGBA twin, alpha read as 1 and green stored in the X field; and `BGR10_XR` and
+  `BGRA10_XR` through `R32_UINT` and `R16G16B16A16_UINT` as their raw texels, encoded and decoded
+  as Metal's codes under the same note. Such a texture's image lists the alias among its view
+  formats and takes the storage usage for it (extended, Textures above) only where its usage has
+  shader write, and only where the device's image format query makes that image. The alias's
+  views lie in the texture's run of level elements (Set 1 and index grants), and a dispatch or a
+  draw that binds such a texture at such a slot runs a variant of its state's content that
+  declares each such slot as its texture's alias and converts there, lowered at the first such
+  dispatch or draw and kept in the device's map of contents (1,024 entries, the least recently
+  used forgotten past them).
+- A draw or dispatch whose function writes a texture with no storage element and no storage alias
+  (above) bound to a slot, or reads it there through its storage image (`access::read_write`), is
+  `Gap::StorageElement`, and so is one whose function the consumer compiled, which has no
+  variant, at a slot bound to a texture written through its alias. So is, with no slot, a
+  dispatch whose kernel, or a draw whose vertex or fragment function, may reach a texture through
+  its storage image beyond its slots (an argument buffer's `access::write` or `access::read_write`
+  texture, a resource ID) after the compute or render encoder's `use_resource` declared a write of
+  such a texture in its encoder: `StorageElementCase::SlotAlias` for one written through its
+  alias, whose views no resource ID reaches. A write through a resource ID with no such
+  declaration is outside documented Metal (`useHeap:` declares its heap's resources read only) and
+  is dropped, an 8-bit sRGB texture's among them, and a storage read there answers zeros.
+- The storage alias's costs: each variant's compile at its first dispatch or draw; the
+  conversion's, an `RGB9E5Float` write 45% slower than a store of the same words on an RTX 2080 (a
+  kernel that only writes, so the encode is all of its work); and the mutable image's, unmeasured
+  past one card where it showed none. A `BGRA8Unorm` texture's on a device that aliases it (one
+  whose `B8G8R8A8_UNORM` lacks the storage write without a format) is unmeasured, no such card in
+  the lab. A texture written through its alias holds one of the 4,096 runs of level elements while
+  it lives, so a dispatch or draw that binds one more when every run is held is
+  `Limit::LevelElements`.
 - Intel's Windows driver 101.2145 on the UHD Graphics 630 makes no such extended image for an
   8-bit sRGB texture made for shader writes. Its image format query for `R8G8B8A8_SRGB`, optimal
   tiling, `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT`, a format
   list of that format and `R8G8B8A8_UNORM`, and the plain image's usage with the storage usage
-  answers no. So such a texture has no storage element there, and a dispatch whose kernel writes
+  answers no. So such a texture has no storage alias there, and a dispatch whose kernel writes
   it at a slot is `Gap::StorageElement` (`StorageElementCase::Absent`). This was read from the
   runtime's test that asserts the image is extended exactly where that query takes it (it passed
   there) and from the conformance case `srgb-storage-writes`, not probed apart: whether that query
