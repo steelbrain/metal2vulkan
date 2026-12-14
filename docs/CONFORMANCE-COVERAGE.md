@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1537 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9445 |
+| ledger rows (a case whose gap is recorded) | 9451 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -11578,6 +11578,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `two-plane-usage-ycbcr8-420-read-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
 | `two-plane-usage-ycbcr8-420-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
 | `two-plane-usage-ycbcr8-420-write` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
+| `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
+| `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
+| `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
+| `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
+| `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
+| `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
 | `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
 | `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
 
