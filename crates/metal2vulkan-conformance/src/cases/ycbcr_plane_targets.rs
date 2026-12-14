@@ -27,6 +27,10 @@
 //! chroma codes the loads and draws give were chosen so that, read as the runtime's load and store
 //! compute them (the texel read's 9, 3, 3 and 1 filter of the four nearest chroma pairs, then the
 //! mean of each 2 x 2 group), no mean but the draw case's two falls halfway between two codes.
+//! Those two, 151.5 and 183.5, are read at sites of their own (`target-planes/ties/151.5` and
+//! `/183.5`), `0xee` in their places in `target-planes/chroma`: a device's conversion of a mean
+//! to its code may store either code at a tie (`device-color-conversion`, which the case asserts
+//! its pass announces), and a known-gaps row of such a site covers that code alone.
 //!
 //! One pass a case, no loop: nothing here can fault a GPU.
 
@@ -41,7 +45,7 @@ use crate::render::{
     ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, ScissorBox,
     TargetSpec,
 };
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites};
+use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
 use crate::values::LoadAction;
 use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType};
@@ -183,8 +187,9 @@ impl Surface {
     }
 
     /// Each plane's bytes of `surface`, as a site `at` of two: `luma` and `chroma`, every row
-    /// whole, the bytes between the rows compared too.
-    fn planes(&self, at: &str, surface: &[u8]) -> Result<Node, Abort> {
+    /// whole, the bytes between the rows compared too. Each of `ties` is read at a site of its
+    /// own, `ties/<mean>`, its code's place in `chroma` holding [`PAD`].
+    fn planes(&self, at: &str, surface: &[u8], ties: &[Tie]) -> Result<Node, Abort> {
         let row = self.row as u32;
         let [width, height] = self.size;
         let [columns, rows] = self.pairs();
@@ -217,7 +222,30 @@ impl Surface {
                 images: 1,
                 gaps: Gaps::Compared,
             };
-            node = node.with(Node::leaf(name, Observed::bytes(held.to_vec(), layout)));
+            let mut held = held.to_vec();
+            if name == "chroma" {
+                for tie in ties {
+                    let byte = tie.row as usize * self.row as usize + tie.byte as usize;
+                    held[byte] = PAD;
+                }
+            }
+            node = node.with(Node::leaf(name, Observed::bytes(held, layout)));
+        }
+        if !ties.is_empty() {
+            let mut held = Node::branch("ties", Vec::new());
+            for tie in ties {
+                let byte = self.chroma_at() + u64::from(tie.row) * self.row + u64::from(tie.byte);
+                let code = surface.get(byte as usize).copied().ok_or_else(|| Abort {
+                    at: format!("{at}/ties/{}", tie.mean),
+                    failure: Failure::named(
+                        "SurfaceTooShort",
+                        format!("{} bytes for a code at {byte}", surface.len()),
+                    ),
+                })?;
+                let value = Observed::value(Value::Uint(u64::from(code)));
+                held = held.with(Node::leaf(tie.mean, value));
+            }
+            node = node.with(held);
         }
         Ok(node)
     }
@@ -297,6 +325,32 @@ impl Draw {
 /// The draw case's: blue through a 3 x 2 scissor at (1, 1).
 const BLUE: [Draw; 1] = [Draw::coded(ScissorBox::new(1, 1, 3, 2), [0, 0, 255])];
 
+/// A chroma code whose 2 x 2 group's mean, in exact codes, is a half code, which a device's
+/// conversion to the code (`device-color-conversion`) may store either way: its row and byte in
+/// the chroma plane, and that mean.
+#[derive(Clone, Copy, Debug)]
+struct Tie {
+    row: u32,
+    byte: u32,
+    mean: &'static str,
+}
+
+/// The draw case's ties: in each row, the blue of the second pair, whose group holds two texels
+/// of the draw's blue (code 255) and two loaded ones whose blues sum to 96 in the first row and
+/// to 224 in the second, means of 151.5 and 183.5.
+const BLUE_TIES: [Tie; 2] = [
+    Tie {
+        row: 0,
+        byte: 2,
+        mean: "151.5",
+    },
+    Tie {
+        row: 1,
+        byte: 2,
+        mean: "183.5",
+    },
+];
+
 /// The clamp case's colour: red 4, green -1 and blue -4, opaque.
 const PAST: [f32; 4] = [4.0, -1.0, -4.0, 1.0];
 
@@ -331,7 +385,8 @@ const CLEAR: [u8; 3] = [204, 102, 51];
 /// The clamp case's clear: no 2 x 2 group of its draws is a tie, clamped or not.
 const CLAMP_CLEAR: [u8; 3] = [151, 102, 48];
 
-/// One case: a pass into `target`, loaded or cleared, beside `sibling`, drawing `draws`.
+/// One case: a pass into `target`, loaded or cleared, beside `sibling`, drawing `draws`, the
+/// target's chroma codes of `ties` read at sites of their own.
 pub struct YCbCrPlaneTarget {
     name: &'static str,
     target: Surface,
@@ -339,11 +394,18 @@ pub struct YCbCrPlaneTarget {
     clear: [u8; 3],
     sibling: Sibling,
     draws: &'static [Draw],
+    ties: &'static [Tie],
 }
+
+/// A case's draws, and the chroma codes of theirs that meet a tie.
+type Drawn = (&'static [Draw], &'static [Tie]);
+
+/// No draw, and so no tie.
+const NO_DRAWS: Drawn = (&[], &[]);
 
 /// Every case of the family.
 pub fn all() -> Vec<Box<dyn Case>> {
-    let case = |name, target, load, clear, sibling, draws: &'static [Draw]| {
+    let case = |name, target, load, clear, sibling, (draws, ties): Drawn| {
         Box::new(YCbCrPlaneTarget {
             name,
             target,
@@ -351,6 +413,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             clear,
             sibling,
             draws,
+            ties,
         }) as Box<dyn Case>
     };
     use LoadAction::{Clear, Load};
@@ -362,7 +425,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Clear,
             CLEAR,
             Alone,
-            &[],
+            NO_DRAWS,
         ),
         case(
             "ycbcr-plane-targets-420-load",
@@ -370,7 +433,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Load,
             CLEAR,
             Alone,
-            &[],
+            NO_DRAWS,
         ),
         case(
             "ycbcr-plane-targets-420-draw",
@@ -378,7 +441,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Load,
             CLEAR,
             Alone,
-            &BLUE,
+            (&BLUE[..], &BLUE_TIES[..]),
         ),
         case(
             "ycbcr-plane-targets-420-clamp",
@@ -386,7 +449,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Clear,
             CLAMP_CLEAR,
             Alone,
-            &CLAMPED,
+            (&CLAMPED[..], &[]),
         ),
         case(
             "ycbcr-plane-targets-420-load-beside-444",
@@ -394,7 +457,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Load,
             CLEAR,
             Planes(LARGE_444, [90, 100, 110]),
-            &[],
+            NO_DRAWS,
         ),
         case(
             "ycbcr-plane-targets-420-clear-beside-small",
@@ -402,7 +465,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Clear,
             CLEAR,
             Small,
-            &[],
+            NO_DRAWS,
         ),
         case(
             "ycbcr-plane-targets-420-load-beside-small",
@@ -410,7 +473,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Load,
             CLEAR,
             Small,
-            &[],
+            NO_DRAWS,
         ),
         case(
             "ycbcr-plane-targets-420-wide-clear-beside-small",
@@ -418,7 +481,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Clear,
             CLEAR,
             Small,
-            &[],
+            NO_DRAWS,
         ),
         case(
             "ycbcr-plane-targets-420-wide-load-beside-small",
@@ -426,7 +489,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Load,
             CLEAR,
             Small,
-            &[],
+            NO_DRAWS,
         ),
         case(
             "ycbcr-plane-targets-444-wide-clear-beside-small",
@@ -434,7 +497,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Clear,
             CLEAR,
             Small,
-            &[],
+            NO_DRAWS,
         ),
         Box::new(OddMakes),
     ]
@@ -497,6 +560,16 @@ impl Case for YCbCrPlaneTarget {
         vec![crate::replay::notice_allowance(
             Degradation::PlaneSampleConversion.code(),
         )]
+    }
+
+    fn asserted_notices(&self) -> Vec<Degradation> {
+        // The ledger's rows of the ties rest on the device's conversion of the group's mean to
+        // its code, which every pass that stores the target announces
+        // (`RenderPassDescriptor::precision_notes`).
+        match self.ties.is_empty() {
+            true => Vec::new(),
+            false => vec![Degradation::DeviceColorConversion],
+        }
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
@@ -638,12 +711,12 @@ impl Case for YCbCrPlaneTarget {
         let bytes = call(sites, "read/target", side.read_plane(target), |_| {
             crate::transcript::Value::Absent
         })?;
-        sites.push(self.target.planes("target-planes", &bytes)?);
+        sites.push(self.target.planes("target-planes", &bytes, self.ties)?);
         if let (Sibling::Planes(surface, _), Some(sibling)) = (self.sibling, sibling) {
             let bytes = call(sites, "read/sibling", side.read_plane(sibling), |_| {
                 crate::transcript::Value::Absent
             })?;
-            sites.push(surface.planes("sibling-planes", &bytes)?);
+            sites.push(surface.planes("sibling-planes", &bytes, &[])?);
         }
         Ok(())
     }
