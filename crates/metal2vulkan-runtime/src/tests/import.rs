@@ -48,7 +48,8 @@ fn table(types: &[(ash::vk::MemoryPropertyFlags, u32)]) -> crate::import::DmaBuf
 ///   It is refused on every list: never type 0 itself, whose import failed at 4 KiB on the RTX
 ///   5080 Laptop (615.71.09) though it took at 64 KiB, and never type 4, whose import failed on
 ///   the RTX 3090 (620.70.06; the same six types, the same offer) and broke that type's later
-///   allocations. The 2080 lists the same table and answers alike on 620.85.02. The RTX 5080
+///   allocations. The 2080 lists the same table and answers alike on 620.85.02, and so does the
+///   RTX 3090 there: the same six types and heaps, offered 0x11, listed 0x3b. The RTX 5080
 ///   Laptop (615.71.09) lists 0 with no flag, 1 device-local, 2 host-visible and host-coherent, 3
 ///   that and host-cached, 4 device-local, host-visible and host-coherent, with 0, 2 and 3 in heap
 ///   1 and 1 and 4 in heap 0; its query offers 0 and 3 (0x9) and the buffer lists 0x1f, as an RTX
