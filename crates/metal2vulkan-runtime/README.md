@@ -3485,13 +3485,6 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   its usage has render target or is Metal's unknown usage (`Refusal::YCbCrTargetExtent`), as Metal
   makes neither and makes it for shader read alone (the conformance case
   `ycbcr-plane-targets-odd-makes`, an Apple M3 Max, macOS 27.0.1).
-- A render pass into a texture of `YCBCR10_420_2P`, `YCBCR8_420_2P` or `YCBCR8_444_2P` held as its
-  planes is `Gap::YCbCrPlanes` of `RenderTarget` at the pass's start, whatever usage the texture was
-  made with. Metal renders into such a texture: a `YCBCR8_420_2P` texture over a `420f` surface,
-  made for render target alone or beside shader read and write, takes a pass's clear and draw, and
-  a read of it after the pass answers what the pass stored, not the surface's colours before it
-  (the conformance cases `two-plane-usage-ycbcr8-420-*` with render target, an Apple M3 Max, macOS
-  27.0.1). The pass's store of each texel's colour into those planes' codes is not built.
 - A texture of `RGB8_444_2P` or `RGB8_420_2P` held as its planes, of render-target usage or
   Metal's unknown usage, renders through an image of floats of the runtime's: an
   `R16G16B16A16_SFLOAT` image of its size, 8 bytes a texel, whose `half`s hold the pass's values
@@ -3532,6 +3525,45 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `RGB8_420_2P`) and the band's clear are copies Metal does not make. A draw's read of the
   planes inside the pass is refused (`Gap::Draw` of `AttachmentRead`), and so is a pass into the
   texture once a texture made later took its index (`YCbCrPlanesGap::Displaced`).
+- A texture of `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` held as its planes, of
+  render-target usage or Metal's unknown usage, renders through an image of floats as a two-plane
+  RGB texture does (above), its planes made for shader read and write, never as attachments. A
+  pass that loads it draws each texel's colour into the image as a read of the texture gives it:
+  the planes' codes converted by the texture's range and matrix to a step of 1/2048, which a
+  `half` holds exactly, a 4:2:0 texel's chroma by the 9, 3, 3 and 1 filter
+  (`Metrics::ycbcr_load_draws`). A pass that stores it, by an action other than `DontCare`, and
+  begins its rendering ends with one dispatch of the runtime's store kernel
+  (`Metrics::ycbcr_store_dispatches`), which reads the image and writes both planes through
+  storage views of their own, out of every resource ID's reach, each plane at home in another
+  layout moved to the general layout and back around it. Each texel's codes are Metal's: each
+  channel's `half` clamped to `[0, 1]` and taken to its step of 1/2048, each code a fixed-point
+  row of the three steps rounded half up and clamped, a 4:2:0 chroma code the mean of its 2 x 2
+  group's sums rounded half up, a 10-bit code the high ten bits of its word
+  (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`). That rule, fitted to the conformance family
+  `ycbcr-converted-targets` (33 cases over `420v`, `420f`, `444v`, `444f`, `x420` and `xf20`
+  surfaces under BT.601, BT.709 and BT.2020: every step of each channel alone and of gray, the
+  values a store clamps, random colours, and colours chosen where another table that fits the
+  sweeps stores another code; an Apple M3 Max, macOS 27.0.1), stores every code Metal stored
+  there; the device test `every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes`
+  checks each device it runs on against it, under each range and matrix, its full-range BT.601
+  planes holding every 8-bit code of `YCBCR8_444_2P` and every 10-bit word of `YCBCR10_420_2P` in
+  each channel. A pass whose load action is not
+  `Load` stores the store's reach, the pass's area rounded up to 32 pixels a side and clipped to
+  the texture's size, as the two-plane RGB formats' does. A pass that loads stores the box its
+  draws' scissors cover, clipped to its area, a 4:2:0 chroma plane over that box rounded out to
+  even and the luma past the box keeping its codes; a draw through an empty scissor or one past
+  the area adds nothing, and a pass whose draws add nothing stores nothing (the device test
+  `every_device_stores_a_loaded_converted_pass_inside_its_draws_box_alone`). Metal stores every
+  texel of each 32 x 32 tile such a pass's draws touch, so a texel of such a tile outside the box
+  holds Metal's store of its loaded colour there, which can differ from its code, and here its
+  code (`docs/API.md`'s accepted differences; the conformance cases
+  `ycbcr-converted-targets-x420-601-partial` and `-420v-601-partial`). That a loaded pass with no
+  draw stores nothing rests on one recorded case, `ycbcr-converted-targets-420v-601-load`. A
+  blend's result is the device's rounding into the `half`, which its pipeline notes
+  (`PrecisionNote::DeviceColorConversion`). The image of floats, the load's draw and the store's
+  dispatch are work Metal does not do. A pass into such a texture made for shader write alone, or
+  into a 4:2:0 one of an odd width or height, which is made, is `Gap::YCbCrPlanes` of
+  `RenderTarget` at the pass's start; Metal's answer to an odd 4:2:0 one is not recorded.
 - A texture of `RGB10A8_2P_XR10` over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`)
   is the format's own image over the first plane, its colour words, and an `R8Unorm` texture over
   the second, its alpha bytes, whose view with its byte in every lane is the texture's element of

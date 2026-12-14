@@ -2138,13 +2138,18 @@ pub fn writes_dropped(pf: PixelFormat) -> bool {
 /// runtime's load of the planes ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)) and a clear's colour
 /// ([`ycbcr_clear`]), each rounded before the device's conversion, which is then exact; but a
 /// blend's result, which the device's fixed-function blending rounds into the `half` by its own
-/// rounding. Its store into the planes is `RGB8_444_2P`'s and `RGB8_420_2P`'s alone, each
-/// channel the device's conversion of its `half`, clamped to `[0, 1]`, to its code, and an
-/// `RGB8_420_2P` chroma code the mean of the codes of its 2 x 2 group's channels, each clamped
-/// first, their sum rounded half up, as Metal stores it (an Apple M3 Max under macOS 27.0.1: the
-/// conformance cases `ycbcr-plane-targets-420-sweep` and `-clamp`)
+/// rounding. Its store into the planes is built for five formats. `RGB8_444_2P` and
+/// `RGB8_420_2P`: each channel the device's conversion of its `half`, clamped to `[0, 1]`, to
+/// its code, and an `RGB8_420_2P` chroma code the mean of the codes of its 2 x 2 group's
+/// channels, each clamped first, their sum rounded half up, as Metal stores it (an Apple M3 Max
+/// under macOS 27.0.1: the conformance cases `ycbcr-plane-targets-420-sweep` and `-clamp`)
 /// ([`PrecisionNote::DeviceColorConversion`](crate::pipeline::PrecisionNote::DeviceColorConversion),
-/// [`YCbCrDraw`](crate::pipeline::YCbCrDraw)), through any write mask and any blend but an
+/// [`YCbCrDraw`](crate::pipeline::YCbCrDraw)). `YCBCR8_420_2P`, `YCBCR8_444_2P` and
+/// `YCBCR10_420_2P` under each range and matrix: each texel's codes by Metal's own rule, worked
+/// exactly ([`OwnKernel::YCbCrStore`](crate::pipeline::OwnKernel::YCbCrStore); an Apple M3 Max
+/// under macOS 27.0.1: the conformance family `ycbcr-converted-targets`), over the box a loaded
+/// pass's draws cover where Metal stores the 32 x 32 tiles they touch (`docs/API.md`'s accepted
+/// differences). A pipeline takes any write mask and any blend into such an attachment but an
 /// `_sRGB` twin's: Metal's blend into one and its load of one are not measured (whether its
 /// tile holds the texels' linear values or their encoding), so a pipeline that blends into one is
 /// refused at the attachment and a pass that loads one at its start (`NotImplemented(Format)`).

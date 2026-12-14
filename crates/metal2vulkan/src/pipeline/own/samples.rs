@@ -156,8 +156,9 @@ pub enum YCbCrDraw {
     StoreRgb84202pLuma,
     /// Stores the backing image into `RGB8_420_2P`'s chroma plane, drawn over the half-size
     /// plane: chroma texel `(x, y)` takes the mean of the codes of the image's texels `(2x, 2y)`
-    /// to `(2x + 1, 2y + 1)`, each channel clamped to `[0, 1]` and rounded to its 8-bit code, the
-    /// four codes' sum rounded half up (`(sum + 2) / 4`), over 255: `Location(0)` (`RG8_UNORM`)
+    /// to `(2x + 1, 2y + 1)`, each channel clamped to `[0, 1]` and rounded to its 8-bit code (the
+    /// one tie a half can reach, 0.5, rounds to 128 under either rule), the four codes' sum
+    /// rounded half up (`(sum + 2) / 4`), over 255: `Location(0)` (`RG8_UNORM`)
     /// = `(blue, red)`, for an image of an even width and height, so the device converts an
     /// exact code. The block: the image's `u32` index in set 1. Metal stores the same codes (an
     /// Apple M3 Max, macOS 27.0.1: the conformance cases `ycbcr-plane-targets-420-sweep`, whose

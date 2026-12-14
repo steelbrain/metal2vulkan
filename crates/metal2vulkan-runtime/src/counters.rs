@@ -3350,13 +3350,17 @@ pub struct Metrics {
     /// plane stand-ins to the attachment layout after their copies in
     /// ([`plane_copies_in`](Self::plane_copies_in)), the in-pass barriers of in-place reads and
     /// of reads through the feedback loop at the fragments' own pixels
-    /// ([`in_pass_barriers`](Self::in_pass_barriers)), and a two-plane RGB attachment's
-    /// (`RGB8_444_2P` or `RGB8_420_2P` held as its planes): the one after its load's draw into
-    /// its image of floats ([`ycbcr_load_draws`](Self::ycbcr_load_draws)) or after the clear of
-    /// the band past a smaller attachment of the pass, each before the pass's rendering, and the
-    /// two that move its planes to the attachment layout and back around its store's draws
-    /// ([`ycbcr_store_draws`](Self::ycbcr_store_draws)), where a plane's home is
-    /// shader-read-only.
+    /// ([`in_pass_barriers`](Self::in_pass_barriers)), and a two-plane RGB or converted
+    /// attachment's (`RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`, `YCBCR8_444_2P` or
+    /// `YCBCR10_420_2P` held as its planes): the one after its load's draw into its image of
+    /// floats ([`ycbcr_load_draws`](Self::ycbcr_load_draws)) or after the clear of the band past a
+    /// smaller attachment of the pass, each before the pass's rendering, the two that move a
+    /// two-plane RGB attachment's planes to the attachment layout and back around its store's
+    /// draws ([`ycbcr_store_draws`](Self::ycbcr_store_draws)), where a plane's home is
+    /// shader-read-only, and the two that move a converted attachment's planes to the general
+    /// layout and back around its store's dispatch
+    /// ([`ycbcr_store_dispatches`](Self::ycbcr_store_dispatches)), where a plane's home is
+    /// another.
     pub other_barriers: u64,
     /// Of [`upload_barriers`](Self::upload_barriers), those the submit thread records as it
     /// sends a submission: the moves home of the textures its uploads keep (with the saves and
