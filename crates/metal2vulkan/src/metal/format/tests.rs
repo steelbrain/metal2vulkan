@@ -1707,9 +1707,9 @@ fn rgbx_formats_are_held_in_their_rgba_twins() {
     want_uint.x_channel = true;
     assert_eq!(choice(P::RGBX8Uint), Ok(want_uint));
     // Where the device stores the sRGB format itself (without a declared format: SPIR-V names
-    // none for sRGB), the twin stores into it, but the RGBX format's writes keep the UNORM alias:
-    // the device would store the fourth lane, green's X, linearly; a slot that only reads it
-    // views the sRGB image.
+    // none for sRGB), an 8-bit sRGB format still takes its UNORM twin, for every use: one form on
+    // every device, whose encode and decode are the MSL transfer (an RGBX format's writes would
+    // otherwise store the fourth lane, green's X, linearly).
     let mut desc = floor_with(&[(F::R8G8B8A8_UNORM, storage), (F::R8G8B8A8_SRGB, storage)]);
     if let Some(srgb) = desc.formats.formats.get_mut(&F::R8G8B8A8_SRGB) {
         srgb.optimal_tiling |= vk::FormatFeatureFlags2::STORAGE_READ_WITHOUT_FORMAT
@@ -1723,8 +1723,8 @@ fn rgbx_formats_are_held_in_their_rgba_twins() {
     let srgb_storage = device(desc);
     let profile = srgb_storage.profile();
     assert_eq!(
-        storage_image_choice(P::RGBA8UnormSRGB, profile).map(|c| c.class),
-        Ok(StorageImageClass::Identity)
+        storage_image_choice(P::RGBA8UnormSRGB, profile).map(|c| (c.class, c.alias.is_some())),
+        Ok((StorageImageClass::SrgbEncode, true))
     );
     assert_eq!(storage_image_choice(P::RGBX8UnormSRGB, profile), Ok(want));
     assert_eq!(
@@ -1733,7 +1733,7 @@ fn rgbx_formats_are_held_in_their_rgba_twins() {
             c.alias.is_some(),
             c.x_channel
         )),
-        Ok((StorageImageClass::Identity, false, true))
+        Ok((StorageImageClass::SrgbEncode, true, true))
     );
     // A texture buffer: its view cannot read alpha as one.
     assert_eq!(
