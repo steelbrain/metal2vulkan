@@ -3683,6 +3683,25 @@ impl Backend for NewRuntime {
                 "first_use_unfinished_waits",
                 metrics.first_use_unfinished_waits,
             ),
+            ("first_use_line_waits", metrics.first_use_line_waits),
+            (
+                "first_use_line_wait_nanos",
+                metrics.first_use_line_wait_nanos,
+            ),
+            (
+                "first_use_line_wait_max_nanos",
+                metrics.first_use_line_wait_max_nanos,
+            ),
+            ("first_use_point_waits", metrics.first_use_point_waits),
+            (
+                "first_use_point_wait_nanos",
+                metrics.first_use_point_wait_nanos,
+            ),
+            ("first_use_raster_waits", metrics.first_use_raster_waits),
+            (
+                "first_use_raster_wait_nanos",
+                metrics.first_use_raster_wait_nanos,
+            ),
             ("finished_pipelines", metrics.finished_pipelines),
             ("failed_finishes", metrics.failed_finishes),
             (
