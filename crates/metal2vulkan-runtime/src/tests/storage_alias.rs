@@ -50,8 +50,8 @@ mod on_device {
         Resource, ResourceUsage, StorageElementCase, StorageMode, Texture, TextureBacking,
         TextureDescriptor, TextureType, TextureUsage,
     };
-    use ash::vk;
     use metal2vulkan::device::{DeviceDescription, FormatUsage};
+    use metal2vulkan::vk;
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
     /// Each format written: its texel's bytes, the format its image holds where the device stores
@@ -324,7 +324,9 @@ mod on_device {
                 through.push(format);
             }
             let texels = values(format);
-            let bytes: Vec<u8> = texels.iter().flat_map(|v| v.to_le_bytes()).collect();
+            let bytes: Vec<u8> = (texels.iter().flatten())
+                .flat_map(|v| v.to_le_bytes())
+                .collect();
             let values = buffers.of(device, &bytes);
             let want: Vec<u8> = texels.iter().flat_map(|&v| stored(format, v)).collect();
             let make = |index, usage| {
@@ -431,8 +433,11 @@ mod on_device {
             };
             let written = make(1, TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE);
             let read = make(2, TextureUsage::SHADER_READ);
-            let [written_list, read_list] =
-                [&written, &read].map(|t| t.object().image_view_formats().to_vec());
+            let [written_list, read_list] = [&written, &read].map(|t| {
+                (t.object().image_view_formats().iter())
+                    .map(|f| vk::Format::from_raw(f.as_raw()))
+                    .collect::<Vec<_>>()
+            });
             let listed = alias.filter(|_| through_alias(device, own));
             if let Some(alias) = listed {
                 assert!(
