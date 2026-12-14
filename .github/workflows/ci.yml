@@ -394,6 +394,35 @@ jobs:
           scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
           scripts/lavapipe-image/lavapipe-image replay "${shim[@]}" target/debug/conformance
 
+      # The converted two-plane YCbCr textures' test of planes that take no store, on a device whose
+      # linear tiling of the plane formats (R8, RG8, R16 and RG16 unorm) lacks the storage image and
+      # its reads and writes without a format: lavapipe through a driver shim that answers its
+      # format queries so (crates/metal2vulkan-devtools/examples/no_linear_storage_icd.rs), from the
+      # archive of the steps above. A converted texture of Metal's unknown usage there makes its
+      # planes without storage, in place, and a pass into it is refused
+      # (`YCbCrPlanesGap::LinearStorage`). vulkaninfo's device name is printed first, and the step
+      # fails unless it shows llvmpipe and the test prints each of the three formats as one whose
+      # planes take no store.
+      - name: Test converted YCbCr textures without linear storage on the CPU Vulkan ICD (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          out=$RUNNER_TEMP/cpu-icd
+          cargo build -p metal2vulkan-devtools --example no_linear_storage_icd
+          manifest=$PWD/target/no-linear-storage-icd.json
+          printf '{"file_format_version": "1.0.1", "ICD": {"library_path": "%s", "api_version": "1.3.0"}}\n' \
+            "$PWD/target/debug/examples/libno_linear_storage_icd.so" > "$manifest"
+          shim=(--env VK_DRIVER_FILES="$manifest" --env M2V_SHIM_DRIVER=/usr/lib/libvulkan_lvp.so)
+          scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-linear.txt"
+          grep -E 'deviceName' "$out/vulkaninfo-linear.txt" | sort -u
+          grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-linear.txt"
+          grep 'every_device_makes_a_converted_texture_s_planes_with_no_copy_for_their_store' \
+            "$out/device-tests-runtime" > "$out/device-tests-unstored"
+          [ "$(wc -l < "$out/device-tests-unstored")" -eq 1 ]
+          scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-unstored" \
+            --no-fail-fast --no-capture 2>&1 | tee "$out/unstored.txt"
+          grep -q "lacks the storage: \[YCBCR84202P, YCBCR84442P, YCBCR104202P\]" "$out/unstored.txt"
+
       # Machine-specific semantic qualification remains explicit. On lavapipe in the image, it
       # executes the owned public cases with the engine, in both robustness legs, against their
       # exact committed Metal observations without a physical GPU. Rows written here (in the
