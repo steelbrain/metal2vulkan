@@ -6764,6 +6764,7 @@ method	metal2vulkan::metal::format::ExtendedRange::channels	pub fn channels(self
 method	metal2vulkan::metal::format::ExtendedRange::heap_read	pub fn heap_read(self) -> Option<u32>
 method	metal2vulkan::metal::format::ExtendedRange::holds_metal_bytes	pub fn holds_metal_bytes(self) -> bool
 method	metal2vulkan::metal::format::ExtendedRange::of	pub fn of(pf: PixelFormat) -> Option<ExtendedRange>
+method	metal2vulkan::metal::format::ExtendedRange::of_codes	pub fn of_codes(pf: PixelFormat) -> Option<ExtendedRange>
 method	metal2vulkan::metal::format::ExtendedRange::padded	pub fn padded(self) -> bool
 method	metal2vulkan::metal::format::ExtendedRange::padded_srgb	pub fn padded_srgb(self) -> bool
 method	metal2vulkan::metal::format::ExtendedRange::raw_components	pub fn raw_components(self) -> u32

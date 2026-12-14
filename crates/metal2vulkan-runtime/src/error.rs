@@ -1705,12 +1705,16 @@ pub enum Gap {
     /// element, or, at a slot declared without a format (`TextureSlot::declared_format`; a texture
     /// atomic's is declared with one), with one the device cannot write, or for a read cannot
     /// read, without a format. No storage element: the device does not store the texture's format
-    /// through a storage image without a format (an 8-bit sRGB format, `RGB9E5Float` or
-    /// `BGR10A2Unorm` where the device lacks its storage), or holds it through a view of another
-    /// (an `A8Unorm` held in red, an extended-range format); a view of a format the device stores,
-    /// of such a texture, has one where the device makes the texture's image extended for it
-    /// (`StorageElementCase::Unextended` where it does not). Metal writes and reads such a
-    /// texture; the runtime would drop the writes and read zeros. Not read without a format: the
+    /// through a storage image without a format, or holds it through a view of another, and its
+    /// format has no storage alias the device's image format query makes the texture's image for
+    /// (the crate's README, known gaps of textures: an 8-bit sRGB format where that query refuses
+    /// the extended image, `RGB10A8_2P_XR10`), or the function is one the consumer
+    /// compiled, which has no variant that writes a texture through its alias; a view of a format
+    /// the device stores, of such a texture, has one where the device makes the texture's image
+    /// extended for it (`StorageElementCase::Unextended` where it does not). Metal writes and
+    /// reads such a texture; the runtime would drop the writes and read zeros. A texture written
+    /// through its alias at a slot of a function the runtime lowers is written by the state's
+    /// variant, and is not refused there. Not read without a format: the
     /// storage element's format lacks `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, which
     /// a device without `shaderStorageImageReadWithoutFormat` answers per format (`BGRA8Unorm`,
     /// `BGR10A2Unorm` and `RG11B10Float` among others on ANV before Gfx12.5): such a read is
@@ -1728,7 +1732,8 @@ pub enum Gap {
     /// vertex or fragment function, may reach a texture through its storage image beyond its
     /// slots (an argument buffer's `access::write` or `access::read_write` texture, a resource
     /// ID), in an encoder where `use_resource` declared a write of a texture with no storage
-    /// element, or with one the device cannot write without a format. A texture reached by its
+    /// element (`StorageElementCase::SlotAlias` for one written through its alias, which no
+    /// resource ID reaches), or with one the device cannot write without a format. A texture reached by its
     /// resource ID with no such declaration is not found: Metal documents no write to it
     /// (`useHeap:` declares its heap's resources read only); its writes are dropped, but a texture
     /// buffer's that the device cannot write without a format, which are outside Vulkan's valid
@@ -2797,11 +2802,13 @@ pub enum Limit {
     },
     /// A dispatch or a draw that binds a texture of more than one level to a slot its function
     /// writes or reads at a level other than the constant 0 (MSL `write(color, coord, lod)` at a
-    /// level the function computes), where no run of set 1's level elements holds the texture's
-    /// levels: each such texture holds one run of 16, a single-level storage view of each of its
-    /// levels, from its first such bind until it is released and its work retired, and every run
-    /// is held; or the texture has more than 16 levels, past any texture Metal makes (16,384
-    /// texels a side, 15 levels). Nothing is recorded.
+    /// level the function computes), or a texture written through its storage alias (the crate's
+    /// README, known gaps of textures) to a slot its function writes or reads through
+    /// `access::read_write`, where no run of set 1's level elements holds the texture's levels:
+    /// each such texture holds one run of 16, a single-level storage view of each of its levels,
+    /// from its first such bind until it is released and its work retired, and every run is held;
+    /// or the texture has more than 16 levels, past any texture Metal makes (16,384 texels a side,
+    /// 15 levels). Nothing is recorded.
     ///
     /// Basis: ours (the runtime's 65,536 level elements, 4,096 runs of 16).
     LevelElements {

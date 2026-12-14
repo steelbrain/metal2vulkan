@@ -149,7 +149,22 @@ order, and a lower one never overrides a higher one.
    buffer held as words is bound at a slot its stage reaches or, for a stage that reaches one
    through a handle, while one lives on the device; the twins' second compile and memory, and the
    words' cost, 7.3 times the own view's GPU time for an `R8Unorm` texture buffer written on an
-   RTX 3090, are recorded as a known gap), word attachments (ruled 12-06; a device whose format
+   RTX 3090, are recorded as a known gap, and storage texture formats (ruled 12-13; a device that
+   holds a format directly as a storage image written without a format writes a single-sample
+   texture of it made for shader writes through that view; where it does not, and on every device
+   for a format the runtime holds through another (`A8Unorm` in red, an RGBX format, an
+   extended-range format, an 8-bit sRGB format), the texture's storage element is a view of the
+   format's storage alias (`metal::format::storage_choice`, `ExtendedRange::of_codes`: a format
+   of the same codes in other places, which the device converts, or, where no format holds its
+   codes, the unsigned integer format of its bits holding Metal's word), out of every resource
+   ID's reach, its image keeping its own format, mutable, listing the alias and extended where its
+   own format lacks the storage usage, where the device's image format query makes it so; a draw
+   or dispatch that binds such a texture at a slot its function writes, or reads through
+   `access::read_write`, runs a variant of its state that declares that slot as the alias and
+   converts there, lowered at its first such draw or dispatch; that variant's compile, the
+   conversion's cost, an `RGB9E5Float` write 45% slower than a store of the same words on an RTX
+   2080, and the mutable image's, unmeasured past one card where it showed none, are recorded as a
+   known gap)), word attachments (ruled 12-06; a device whose format
    query samples a format with a word layout, `RGB9E5Float`, a packed 16-bit format or a one- or
    two-channel 8-bit sRGB format, but offers no colour attachment of it, and renders the word's
    unsigned integer format, renders a single-sample render target of it through a view of its word:
