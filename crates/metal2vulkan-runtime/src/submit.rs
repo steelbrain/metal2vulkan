@@ -1664,12 +1664,18 @@ impl Work {
     }
 
     /// For the device tests: the staging regions' live spans, region by region in slot order,
-    /// each region's oldest first; none before a region is made.
+    /// each region's oldest first, once each ring has freed what the completion thread has seen
+    /// complete (a call frees a region's spans only as it looks for room there); none before a
+    /// region is made.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn staging_spans(&self) -> Vec<(u64, u64, crate::staging::At)> {
-        let state = self.lock();
-        (state.regions.iter().flatten())
-            .flat_map(|region| region.ring.live())
+    pub(crate) fn staging_spans(&self, core: &Core) -> Vec<(u64, u64, crate::staging::At)> {
+        let mut state = self.lock();
+        let completed = core.done.completed();
+        (state.regions.iter_mut().flatten())
+            .flat_map(|region| {
+                region.ring.reclaim(completed);
+                region.ring.live()
+            })
             .collect()
     }
 

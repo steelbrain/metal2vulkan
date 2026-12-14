@@ -4,9 +4,12 @@
 //! what frees the oldest span is named for a caller with no room. A copy's bands are boxes of
 //! whole rows of at most a band each that cover its rows once, in order. Under a device cfg, on
 //! every device of the cfg's kind: two first copies that both find no region make one; a copy
-//! past the region, written and read back, goes through it in bands with no allocation of its
-//! own; and copies at a band's edges, of rows that do not divide it, rows and images apart in the
-//! caller's bytes and 3D images, are read back as written, one submission a band.
+//! past the four regions, written and read back, goes through them in bands with no allocation
+//! but the regions'; a copy the regions hold waits for no upload, with the submit thread paused;
+//! past the four regions a copy waits, and makes no fifth; a further region goes back after the
+//! quiet time while the first is in use; and copies at a band's edges, of rows that do not divide
+//! it, rows and images apart in the caller's bytes and 3D images, are read back as written, one
+//! submission a band.
 
 use crate::staging::{bands, At, Band, Oldest, Ring, BAND_LEN, SPAN_ALIGN};
 
@@ -214,7 +217,9 @@ fn a_copy_s_bands_hold_whole_rows_of_at_most_a_band() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
-    use crate::tests::command::on_device::{each_device, within, Release};
+    use crate::memory::QUIET_NANOS;
+    use crate::staging::{REGIONS, REGION_LEN};
+    use crate::tests::command::on_device::{each_device, within, Release, Resume};
     use crate::tests::labels::Label;
     use crate::{
         Device, HostBytes, PixelFormat, Region, StorageMode, Texture, TextureDescriptor,
@@ -222,6 +227,7 @@ mod on_device {
     };
     use std::sync::{Arc, Barrier};
     use std::thread;
+    use std::time::Duration;
 
     /// The side of the textures the copies write.
     const SIDE: u32 = 64;
@@ -322,9 +328,10 @@ mod on_device {
     /// texture is written with a pattern by `replace_region` and read back by `get_bytes` into
     /// bytes of the same layout, first filled with a byte the pattern never takes. Returns the
     /// allocations made on the caller's thread by the write and by the read
-    /// (`Metrics::consumer_allocations`), and the read's submissions, once the write has
-    /// completed; panics where a byte read is not the byte written, or a byte between rows or
-    /// images was written.
+    /// (`Metrics::consumer_allocations`) but the staging regions'
+    /// (`Metrics::staging_region_allocations`), which a copy that finds no room makes, and the
+    /// read's submissions, once the write has completed; panics where a byte read is not the byte
+    /// written, or a byte between rows or images was written.
     fn round_trip(
         name: &str,
         device: &Device,
@@ -379,46 +386,234 @@ mod on_device {
             None,
             "{name}: {width} x {height} x {depth}: the first byte read that is not the byte written"
         );
+        // The allocations on the caller's thread but the staging regions'.
+        let own = |from: &crate::Metrics, to: &crate::Metrics| {
+            let regions =
+                to.staging_region_allocations.count - from.staging_region_allocations.count;
+            to.consumer_allocations - from.consumer_allocations - regions
+        };
         [
-            written.consumer_allocations - before.consumer_allocations,
-            after.consumer_allocations - ready.consumer_allocations,
+            own(&before, &written),
+            own(&ready, &after),
             after.submissions - ready.submissions,
         ]
     }
 
-    /// A copy past the staging region goes through it in bands of whole rows, each a span of at
-    /// most [`BAND`] bytes: a `replace_region` and a `get_bytes` of the whole of a 4096 x 2112
-    /// `RGBA8Unorm` texture, 33 MiB, make no allocation on the caller's thread, the bytes read
-    /// are the bytes written, and the read takes one submission a band, nine: eight of 256 rows
-    /// and one of 64.
+    /// Bytes of a pattern of each byte's place, `len` of them.
+    fn pattern(len: u64) -> Vec<u8> {
+        (0..len).map(|at| (at % 251) as u8).collect()
+    }
+
+    /// Writes the whole of `texture`, of `size` texels, rows `row` bytes apart, from `bytes` with
+    /// the submit thread paused (`Work::pause`), and returns once the call has, within the
+    /// tests' patience: no submission is sent and none can complete meanwhile, so the call waits
+    /// for none.
+    fn replace_paused(name: &str, device: &Device, texture: &Texture, size: [u32; 3], row: u64) {
+        let bytes = pattern(row * u64::from(size[1]));
+        let whole = Region {
+            origin: [0; 3],
+            size,
+        };
+        let core = device.core();
+        core.work.pause();
+        thread::scope(|scope| {
+            let _resume = Resume(&core.work);
+            let call = scope
+                .spawn(|| texture.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), row, 0));
+            within("the call's return, the submit thread paused", || {
+                call.is_finished()
+            });
+            (call.join().expect("the call"))
+                .unwrap_or_else(|error| panic!("{name}: a replace: {error}"));
+        });
+    }
+
+    /// Everything recorded into uploads so far complete, and seen complete by the completion
+    /// thread, whose mark the staging regions' spans free on (`Done::completed`).
+    fn settle_seen(name: &str, device: &Device) {
+        let core = device.core();
+        let value = core.work.flush();
+        (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: a wait: {error}"));
+        within("the completion thread's mark at the wait", || {
+            core.done.completed() >= value
+        });
+    }
+
+    /// A copy past the four staging regions goes through them in bands of whole rows, each a span
+    /// of at most [`BAND`] bytes: a `replace_region` and a `get_bytes` of the whole of a 4096 x
+    /// 4224 `RGBA8Unorm` texture, 66 MiB, make no allocation on the caller's thread but the
+    /// staging regions', at most four of them, the bytes read are the bytes written, and the read
+    /// takes one submission a band, seventeen: sixteen of 256 rows and one of 128.
     #[test]
-    fn every_device_stages_a_copy_past_the_region_in_bands() {
+    fn every_device_stages_a_copy_past_the_regions_in_bands() {
         each_device(Label::StagingBands, |name, _, device| {
             // The staging region made, and the texture moved home, before the calls counted.
             replace(name, &texture(name, &device));
-            let size = [4096, 2112, 1];
+            let size = [4096, 4224, 1];
             let large = shared(name, &device, PixelFormat::RGBA8Unorm, size);
             settle(name, &device);
             let row = 4096 * 4;
-            assert_eq!(row * 2112, 33 << 20, "33 MiB");
+            assert_eq!(row * 4224, 66 << 20, "66 MiB");
+            assert!(row * 4224 > REGIONS as u64 * REGION_LEN, "past the regions");
             let moved = round_trip(name, &device, &large, size, 4, [row, 0]);
-            println!("staging bands: {name}: 33 MiB: allocations, read submissions {moved:?}");
+            let staged = device.counters().gauges().staging_bytes;
+            println!(
+                "staging bands: {name}: 66 MiB: allocations, read submissions {moved:?}, staged \
+                 {staged}"
+            );
             assert_eq!(
                 moved,
-                [0, 0, 2112_u64.div_ceil(BAND / row)],
-                "{name}: the write's and the read's allocations, and the read's submissions"
+                [0, 0, 4224_u64.div_ceil(BAND / row)],
+                "{name}: the write's and the read's allocations but the regions', and the read's \
+                 submissions"
+            );
+            assert!(
+                staged <= REGIONS as u64 * REGION_LEN,
+                "{name}: {staged} bytes staged, past the four regions"
             );
         });
     }
 
-    /// Resumes the submit thread as it drops (`Work::resume`): a test that paused
-    /// it lets it go however the test ends, so a call that waits on a submission returns.
-    struct Resume<'a>(&'a crate::submit::Work);
+    /// A further region goes back once no span of it has been live for the quiet time, while the
+    /// first is in use: with the idle clock held, a write of the whole of a 3840 x 2160
+    /// `BGRA8Unorm` texture, eight bands, with the submit thread paused, takes the first region
+    /// with its first four and makes one further region for the rest, 32 MiB staged. Once it has
+    /// completed, a pass of the block-maker thread finds the further region with no span live,
+    /// and keeps it a millisecond short of the quiet time; a copy into the first region, an event,
+    /// keeps the device in use, and at the quiet time the pass gives the further region back
+    /// alone: 16 MiB staged, the device not quiet and the first region holding that copy's span.
+    /// The next such write makes one further region again. The device's drop then reads every
+    /// gauge zero (`each_device`), the staging bytes among them.
+    #[test]
+    fn every_device_gives_back_a_further_region_with_the_first_in_use() {
+        each_device(Label::StagingFurtherGone, |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            let clock = core.pool.hold_idle_clock();
+            let small = texture(name, &device);
+            replace(name, &small);
+            let size = [3840, 2160, 1];
+            let row = 3840 * 4;
+            let large = shared(name, &device, PixelFormat::BGRA8Unorm, size);
+            settle_seen(name, &device);
+            let staged = || counters.gauges().staging_bytes;
+            let made = || counters.metrics().staging_region_allocations.count;
+            let first = made();
+            assert_eq!(staged(), REGION_LEN, "{name}: the first region");
+            replace_paused(name, &device, &large, size, row);
+            assert_eq!(
+                (staged(), made() - first),
+                (2 * REGION_LEN, 1),
+                "{name}: the bytes staged and the regions made by the write"
+            );
+            // Its spans free: the pass finds the further region empty at the held time.
+            settle_seen(name, &device);
+            core.pool.await_pass();
+            clock.advance(QUIET_NANOS - 1_000_000);
+            assert_eq!(
+                staged(),
+                2 * REGION_LEN,
+                "{name}: a millisecond short of the quiet time"
+            );
+            // The first region in use: a copy into it, its upload not sent.
+            replace(name, &small);
+            clock.advance(1_000_000);
+            let live = core.work.staging_spans(core).len();
+            println!(
+                "staging further gone: {name}: staged {} at the quiet time, {live} span(s) live",
+                staged()
+            );
+            assert_eq!(
+                (staged(), core.pool.is_quiet(), live),
+                (REGION_LEN, false, 1),
+                "{name}: the bytes staged, the device quiet and the spans live at the quiet time"
+            );
+            settle_seen(name, &device);
+            replace_paused(name, &device, &large, size, row);
+            assert_eq!(
+                (staged(), made() - first),
+                (2 * REGION_LEN, 2),
+                "{name}: the bytes staged and the regions made by the next write"
+            );
+            drop(clock);
+        });
+    }
 
-    impl Drop for Resume<'_> {
-        fn drop(&mut self) {
-            self.0.resume();
-        }
+    /// Past the four regions a copy waits, and makes no fifth: with the submit thread paused, a
+    /// `replace_region` of the whole of a 4096 x 4352 `RGBA8Unorm` texture, 68 MiB, seventeen
+    /// bands of 4 MiB, fills the four regions with its first sixteen, 64 MiB staged, and waits for
+    /// an upload with its last (`Metrics::upload_waits`), which the paused thread never sends:
+    /// the call does not return, and no fifth region is made. Once the thread goes again, the
+    /// call returns with four regions made, and the bytes read back are the bytes written. The
+    /// device's drop then reads every gauge zero (`each_device`), the staging bytes among them.
+    #[test]
+    fn every_device_waits_past_four_regions_and_makes_no_fifth() {
+        each_device(Label::StagingFill, |name, _, device| {
+            // Held, so the device does not go quiet and give the first region back meanwhile.
+            let clock = device.core().pool.hold_idle_clock();
+            // The first region made, and the texture moved home, before the call counted.
+            replace(name, &texture(name, &device));
+            let size = [4096, 4352, 1];
+            let large = shared(name, &device, PixelFormat::RGBA8Unorm, size);
+            settle_seen(name, &device);
+            let row: u64 = 4096 * 4;
+            let bytes = pattern(row * 4352);
+            assert_eq!(bytes.len() as u64, 17 * BAND, "seventeen bands");
+            let whole = Region {
+                origin: [0; 3],
+                size,
+            };
+            let counters = device.counters();
+            let core = device.core();
+            let before = counters.metrics();
+            let made = || {
+                let after = counters.metrics();
+                after.staging_region_allocations.count - before.staging_region_allocations.count
+            };
+            let full = REGIONS as u64 * REGION_LEN;
+            core.work.pause();
+            thread::scope(|scope| {
+                let resume = Resume(&core.work);
+                let call = scope.spawn(|| {
+                    large.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), row, 0)
+                });
+                within("the call's wait for an upload", || {
+                    counters.metrics().upload_waits > before.upload_waits
+                });
+                thread::sleep(Duration::from_millis(50));
+                let staged = counters.gauges().staging_bytes;
+                println!(
+                    "staging fill: {name}: waiting, staged {staged}, regions made {}",
+                    made()
+                );
+                assert!(
+                    !call.is_finished(),
+                    "{name}: the call returned with every region full and no upload sent"
+                );
+                assert_eq!(
+                    (staged, made()),
+                    (full, REGIONS as u64 - 1),
+                    "{name}: the bytes staged and the further regions made, waiting"
+                );
+                drop(resume);
+                (call.join().expect("the call"))
+                    .unwrap_or_else(|error| panic!("{name}: a replace: {error}"));
+            });
+            assert_eq!(
+                (counters.gauges().staging_bytes, made()),
+                (full, REGIONS as u64 - 1),
+                "{name}: the bytes staged and the further regions made, once returned"
+            );
+            settle(name, &device);
+            let mut read = vec![0_u8; bytes.len()];
+            (large.get_bytes(&mut read, row, 0, whole, 0, 0))
+                .unwrap_or_else(|error| panic!("{name}: a read: {error}"));
+            assert!(
+                read == bytes,
+                "{name}: the bytes read are the bytes written"
+            );
+            drop(clock);
+        });
     }
 
     /// A copy longer than the region whose bands the staging regions hold waits for no upload: a
@@ -513,7 +708,7 @@ mod on_device {
     /// and 1); rows of 4,000 bytes 4,096 apart in the caller's bytes, two (1,048 rows and 52);
     /// a 3D texture of 256 KiB images 1 KiB apart past their rows, two of whole images (16 and 4);
     /// and one of 8 MiB images, two bands of rows each, six. None allocates on the caller's
-    /// thread, and the read takes one submission a band.
+    /// thread but a staging region, and the read takes one submission a band.
     #[test]
     fn every_device_stages_copies_at_a_band_s_edges() {
         each_device(Label::StagingBandEdges, |name, _, device| {
@@ -552,8 +747,8 @@ mod on_device {
                 assert_eq!(
                     moved,
                     [0, 0, bands],
-                    "{name}: {format:?} {size:?}: the write's and the read's allocations, and the \
-                     read's submissions"
+                    "{name}: {format:?} {size:?}: the write's and the read's allocations but the \
+                     regions', and the read's submissions"
                 );
             }
         });

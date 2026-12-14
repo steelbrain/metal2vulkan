@@ -224,7 +224,7 @@ mod on_device {
                     call,
                 )
                 .unwrap_or_else(|error| panic!("{name}: the copy after the reads: {error}"));
-            let spans = core.work.staging_spans();
+            let spans = core.work.staging_spans(core);
             assert_eq!(
                 spans
                     .iter()

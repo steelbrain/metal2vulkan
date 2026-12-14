@@ -279,6 +279,17 @@ pub(crate) mod on_device {
         }
     }
 
+    /// Resumes the submit thread as it drops (`Work::resume`): a test that paused it
+    /// (`Work::pause`) lets it go however the test ends, so a call that waits on a submission
+    /// returns, rather than leaving the test's scope or the device's teardown waiting for it.
+    pub(crate) struct Resume<'a>(pub(crate) &'a crate::submit::Work);
+
+    impl Drop for Resume<'_> {
+        fn drop(&mut self) {
+            self.0.resume();
+        }
+    }
+
     /// `n` of the device's events (`crate::memory::Pool::event`), as `n` command buffers committed
     /// count them: the idle rule's count (`crate::memory::IDLE_EVENTS`).
     pub(crate) fn pass_events(device: &Device, n: u64) {
