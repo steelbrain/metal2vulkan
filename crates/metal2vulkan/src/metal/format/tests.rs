@@ -2365,7 +2365,31 @@ fn a_pass_renders_only_the_ycbcr_formats_whose_store_is_matched() {
             assert_eq!(m.format, format, "{stem} {pf:?}");
             assert_eq!(m.emulation, emulation, "{stem} {pf:?}");
             assert_eq!(color_output_components(pf), Some(3), "{pf:?}");
-            assert_eq!(write_conversion(pf), Some(WriteConversion::Exact), "{pf:?}");
+            // A pass's image holds red, green and blue as their nearest-even `half`s, which the
+            // function rounds; a packed format's pass is refused.
+            let nearest = Some(ChannelWrite::FloatNearestEven {
+                mantissa: 10,
+                signed: true,
+            });
+            let conversion = match emulation {
+                FormatEmulation::YCbCrRendered => {
+                    WriteConversion::Rules([nearest, nearest, nearest, None])
+                }
+                _ => WriteConversion::Exact,
+            };
+            assert_eq!(write_conversion(pf), Some(conversion), "{pf:?}");
+            match emulation {
+                FormatEmulation::YCbCrRendered => {
+                    let clear = ycbcr_clear(pf, [0.5, f64::from(175.5f32 / 255.0), 1e9, -0.0]);
+                    let clear = clear.map(|c| c.map(f32::to_bits));
+                    assert_eq!(
+                        clear,
+                        Some([0x3f00_0000, 0x3f30_4000, 0x7f80_0000, 0x8000_0000]),
+                        "{pf:?}"
+                    );
+                }
+                _ => assert_eq!(ycbcr_clear(pf, [0.5; 4]), None, "{pf:?}"),
+            }
             let sampled = vk_format(pf, &usages(&[U::SampledImage]), dev.profile());
             assert_eq!(
                 sampled.map(|m| m.emulation),

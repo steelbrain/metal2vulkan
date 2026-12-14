@@ -5,7 +5,9 @@
 //! a unorm channel's too, also where the shader computes a blend over its input attachment
 //! (`PrecisionNote::DeviceColorConversion`): these rules serve the writes whose value the
 //! translation computes, Metal's `textureWriteRoundingMode` 2 (a half-float channel rounded to
-//! nearest even), and the private alpha test's 8-bit code ([`unorm8_code`]):
+//! nearest even), a two-plane YCbCr attachment's image of `half`s (rounded to nearest even at
+//! either mode, `metal::format::ycbcr_renders`), and the private alpha test's 8-bit code
+//! ([`unorm8_code`]):
 //!
 //! - a small float ([`ChannelWrite::FloatTowardZero`]: a half, or an unsigned 11- or 10-bit
 //!   float): the value rounded toward zero, by integer operations on the bits, to the `f32` that
@@ -13,7 +15,8 @@
 //!   is the quiet NaN (written as the `f32` NaN `0x7FC00000`), and where unsigned a negative
 //!   value is 0;
 //! - a small float rounded to nearest even ([`ChannelWrite::FloatNearestEven`], a render
-//!   pipeline's half-float channel under Apple's `textureWriteRoundingMode` 2): the same, but the
+//!   pipeline's half-float channel under Apple's `textureWriteRoundingMode` 2, and a two-plane
+//!   YCbCr attachment's red, green and blue): the same, but the
 //!   dropped bits rounded to nearest with ties to even, by integer operations on the bits, and a
 //!   finite value from the midpoint past the largest infinity.
 //!

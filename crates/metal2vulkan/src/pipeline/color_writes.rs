@@ -24,7 +24,10 @@
 //! rounds a render state's half-float channels to nearest even ([`HALF_NEAREST`]), the mode the
 //! pipeline asks for, which MoltenVK's conversion (toward zero, Metal's default) does not give: the
 //! function rounds each such channel itself on every profile, where the channel stores the output
-//! as written.
+//! as written. So it does at either mode for the red, green and blue of a two-plane YCbCr
+//! attachment a pass renders through its image of `half`s, which Metal's tile holds rounded to
+//! nearest even (`metal::format::write_conversion`): after a blend of other factors the device's
+//! blending rounds the blend's result into the `half` ([`ChannelWrite::Device`]).
 //!
 //! An attachment that blends with factors other than one and zero keeps the device's conversion
 //! of the blend's result ([`ChannelWrite::Device`]), and so does the alpha of attachment 0 under

@@ -28,6 +28,8 @@ use super::{k32, umin};
 use crate::budget::{Budget, Meter};
 use crate::device::DeviceProfile;
 use crate::error::Error;
+use crate::lower::arith::color_write::half_rounded;
+use crate::lower::arith::{FloatFmt, Form, Held};
 use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, PushField, ResourceKind, ResourceSlot,
     SampledType, Stage, StorageFormatClass, Symbol,
@@ -142,7 +144,9 @@ pub enum YCbCrDraw {
     StoreRgb84442p,
     /// Loads `RGB8_444_2P`'s two planes (luma in set 1 binding 0 and chroma in set 2 binding 0,
     /// both at the block's `u32` index) into its `R16G16B16A16_SFLOAT` backing target:
-    /// `Location(0)` = `(chroma.g, luma.r, chroma.r, 1.0)`.
+    /// `Location(0)` = `(chroma.g, luma.r, chroma.r, 1.0)`, each rounded to the nearest `half`,
+    /// ties to even, as Metal's tile holds it (`metal::format::ycbcr_renders`), so the device's
+    /// conversion into the image is exact.
     LoadRgb84442p,
     /// Stores the backing image's green into `RGB8_420_2P`'s luma plane, at the luma's own
     /// texel: `Location(0)` (`R8_UNORM`) = green, clamped to `[0, 1]`. The block: the image's
@@ -157,19 +161,22 @@ pub enum YCbCrDraw {
     /// = `(blue, red)`, for an image of an even width and height, so the device converts an
     /// exact code. The block: the image's `u32` index in set 1. Metal stores the same codes (an
     /// Apple M3 Max, macOS 27.0.1: the conformance cases `ycbcr-plane-targets-420-sweep`, whose
-    /// 64 means this rule alone of nine fits, `-clamp` and `-draw`). What differs: each texel is
-    /// the image's `half`, the device's rounding of the `float` written there
-    /// (`PrecisionNote::DeviceColorConversion`).
+    /// 64 means this rule alone of nine fits, `-clamp` and `-draw`). What differs: a texel a
+    /// blend wrote holds the device's rounding of the blend's result into its `half`
+    /// (`PrecisionNote::DeviceColorConversion`); every other texel holds the nearest-even `half`
+    /// Metal's tile holds (`metal::format::ycbcr_renders`).
     StoreRgb84202pChroma,
     /// Loads `RGB8_420_2P`'s two planes (luma in set 1 binding 0 and chroma in set 2 binding 0,
     /// both at the block's `u32` index, then the chroma plane's width and height) into its
     /// `R16G16B16A16_SFLOAT` backing target as Metal reads such a texture
     /// (`bind::ycbcr_convert`): `Location(0)` = `(Cr, Y, Cb, 1.0)`, each chroma code the four
     /// nearest chroma texels weighted 9, 3, 3 and 1, the last pair standing for the one past the
-    /// plane's edge, `C = (S + 8) >> 4`, over 255. What differs from Metal: the device rounds
-    /// each value to a `half` in the image, where Metal's tile holding an `RGB8_420_2P` pass's
-    /// values is not measured; on llvmpipe, a load beside a smaller attachment with no draw
-    /// stores what Metal stores (the conformance cases `ycbcr-plane-targets-420-*load-beside-*`).
+    /// plane's edge, `C = (S + 8) >> 4`, over 255, each value rounded to the nearest `half`, ties
+    /// to even, as Metal's tile holds a drawn value (`metal::format::ycbcr_renders`), so the
+    /// device's conversion into the image is exact. Metal's load of such a texture into its tile
+    /// is not measured apart from its store: on llvmpipe, a load beside a smaller attachment with
+    /// no draw stores what Metal stores (the conformance cases
+    /// `ycbcr-plane-targets-420-*load-beside-*`).
     LoadRgb84202p,
 }
 
@@ -288,6 +295,11 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
         fb.glsl(GlslOp::NMin, &[v, one_f])
     };
     let out0 = fb.module().global_value(out0)?;
+    // A load's four `f32` lanes, which it rounds to the `half`s its image holds.
+    let lanes4 = Form {
+        held: Held::Float(FloatFmt::F32),
+        lanes: 4,
+    };
     match draw {
         YCbCrDraw::StoreRgb84442p => {
             let texel = fetch(&mut fb, img0, x, y)?;
@@ -312,6 +324,7 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
             let b = fb.composite_extract(chroma, &[0])?;
             let r = fb.composite_extract(chroma, &[1])?;
             let rgba = fb.composite_construct(vec4, &[r, g, b, one_f])?;
+            let rgba = half_rounded(&mut fb, lanes4, rgba)?;
             fb.store(out0, rgba, MemAccess::default())?;
         }
         YCbCrDraw::StoreRgb84202pLuma => {
@@ -414,6 +427,7 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
             let cb = filtered(cb)?;
             let cr = filtered(cr)?;
             let rgba = fb.composite_construct(vec4, &[cr, luma, cb, one_f])?;
+            let rgba = half_rounded(&mut fb, lanes4, rgba)?;
             fb.store(out0, rgba, MemAccess::default())?;
         }
     }

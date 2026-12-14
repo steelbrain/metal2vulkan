@@ -3125,6 +3125,7 @@ fn	metal2vulkan::metal::format::word_format	pub fn word_format(code: u32) -> Opt
 fn	metal2vulkan::metal::format::writes_dropped	pub fn writes_dropped(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::x_channel	pub fn x_channel(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::ycbcr	pub fn ycbcr(pf: PixelFormat) -> bool
+fn	metal2vulkan::metal::format::ycbcr_clear	pub fn ycbcr_clear(pf: PixelFormat, rgba: [f64; 4]) -> Option<[f32; 4]>
 fn	metal2vulkan::metal::format::ycbcr_format	pub fn ycbcr_format(pf: PixelFormat) -> Option<YCbCrFormat>
 fn	metal2vulkan::metal::format::ycbcr_pass_refused	pub fn ycbcr_pass_refused(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::ycbcr_renders	pub fn ycbcr_renders(pf: PixelFormat) -> bool

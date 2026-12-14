@@ -6,8 +6,10 @@
 //! (`StageIo::color_writes`, which link checks against the pipeline's), and writes each lane as
 //! computed, the device's conversion storing it, but for a half-float channel under
 //! `TextureWriteRoundingMode::NearestEven` (`color_writes::HALF_NEAREST`), which no device's
-//! conversion of Metal's default does: the function rounds it to nearest even on every profile, and
-//! the device's conversion of the rounded half is exact. A lane the device converts otherwise than
+//! conversion of Metal's default does, and a two-plane YCbCr attachment's red, green and blue,
+//! whose image of `half`s Metal's tile rounds so at either mode (`metal::format::ycbcr_renders`):
+//! the function rounds it to nearest even on every profile, and the device's conversion of the
+//! rounded half is exact. A lane the device converts otherwise than
 //! Metal may records a note:
 //!
 //! - a channel whose conversion the device makes where it is not measured to make Metal's (a

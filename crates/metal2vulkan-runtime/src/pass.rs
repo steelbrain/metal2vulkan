@@ -494,8 +494,10 @@ impl RenderPassDescriptor {
     /// `f64`. Metal's codes for such a clear are unmeasured. Also where a color attachment's texture
     /// is `RGB8_444_2P` or `RGB8_420_2P` and its store action is not `DontCare`, whatever its
     /// load: the pass holds the texture's values in its image of floats as `half`s, as Metal's
-    /// tile holds an `RGB8_444_2P` pass's, each the device's rounding of the `float` written
-    /// there, which Vulkan leaves to the device, where Metal rounds to nearest even; and its end
+    /// tile holds them, each the nearest-even `half` of the `float` written there (the clear
+    /// colour's, the function's output and a loaded texel), but a blend's result, which the
+    /// device's fixed-function blending rounds into the `half` by its own rounding, which Vulkan
+    /// leaves to the device, where Metal rounds to nearest even; and its end
     /// stores the image into the planes, the device converting each channel's `half`, clamped to
     /// `[0, 1]`, to its 8-bit code, which Vulkan lets be either code nearest the value, where
     /// Metal rounds to nearest (`metal::format::ycbcr_renders`), 0.5, its one tie, to 128; an
@@ -1293,17 +1295,21 @@ impl Pass {
             let clear = match c.load_action {
                 LoadAction::Clear => vk::ClearValue {
                     color: match (&ycbcr, attachment.word) {
-                        // The image of floats holds the device's `half` of the clear colour's
-                        // `float`, as Metal's tile holds a `half`
-                        // (`FormatEmulation::YCbCrRendered`).
-                        (Some(_), _) => vk::ClearColorValue {
-                            float32: [
-                                c.clear_color.red as f32,
-                                c.clear_color.green as f32,
-                                c.clear_color.blue as f32,
-                                c.clear_color.alpha as f32,
-                            ],
-                        },
+                        // The image of floats holds the nearest-even `half` of the clear
+                        // colour's `float`, as Metal's tile holds it, which the device's
+                        // conversion keeps exactly (`FormatEmulation::YCbCrRendered`).
+                        (Some(_), _) => {
+                            let rgba = [
+                                c.clear_color.red,
+                                c.clear_color.green,
+                                c.clear_color.blue,
+                                c.clear_color.alpha,
+                            ];
+                            vk::ClearColorValue {
+                                float32: formats::ycbcr_clear(pf, rgba)
+                                    .ok_or_else(|| gap(RenderPassKind::ClearFormat))?,
+                            }
+                        }
                         (None, Some(word)) => word_clear(word, c.clear_color),
                         (None, None) => clear_color(pf, texture.emulation(), c.clear_color)
                             .ok_or_else(|| gap(RenderPassKind::ClearFormat))?,

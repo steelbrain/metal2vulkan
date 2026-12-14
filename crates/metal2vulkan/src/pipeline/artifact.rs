@@ -881,10 +881,12 @@ pub enum PrecisionNote {
     /// attachment, by a store action other than `DontCare`, into its two planes. The pass holds
     /// the texture's values as `half`s, as Metal's tile holds an `RGB8_444_2P` pass's (an M3 Max,
     /// macOS 27.0.1: a pass cleared to 0.5 that blends `2^-13`, a quarter of a `half`'s unit
-    /// there, 256 times stores what 0.5 stores), each the device's rounding of the `float`
-    /// written there (the clear colour, the function's output, a blend's sum, a loaded texel;
-    /// `metal::format::FormatEmulation::YCbCrRendered`), which Vulkan leaves to the device, where
-    /// Metal rounds to nearest even. The pass's end converts each channel, clamped to `[0, 1]`,
+    /// there, 256 times stores what 0.5 stores; `metal::format::FormatEmulation::YCbCrRendered`).
+    /// The clear colour, the function's output and a loaded texel are each rounded to the
+    /// nearest-even `half` before the device's conversion, which is then exact, as Metal's tile
+    /// holds them; a blend's result is the device's: its fixed-function blending rounds the result
+    /// into the `half` by its own rounding, which Vulkan leaves to the device, where Metal rounds
+    /// to nearest even. The pass's end converts each channel, clamped to `[0, 1]`,
     /// to its 8-bit code, either code nearest the value, where Metal re-encodes the texels into
     /// the planes by its own rule (`metal::format::ycbcr_renders`), the value rounded to nearest:
     /// of the 255 `float` ties of a channel it stores the higher code at 128, each but 0.5 off
@@ -893,9 +895,10 @@ pub enum PrecisionNote {
     /// each of its 2 x 2 group's four channels, clamped, rounded to its code, and the four codes'
     /// sum rounded half up (an M3 Max, macOS 27.0.1: the conformance case
     /// `ycbcr-plane-targets-420-sweep`), so the device converts an exact code; what stays the
-    /// device's there is each texel's `half`. A device whose rounding to `half` is not to nearest
-    /// even, whose conversion to the code is not to nearest, or that stores 127 at 0.5 (an RTX
-    /// 3090, NVIDIA 620.70.06), may store a code one apart from Metal's.
+    /// device's there is a blended texel's `half`. A device whose blending rounds its result into
+    /// the `half` otherwise than to nearest even, whose conversion to the code is not to nearest,
+    /// or that stores 127 at 0.5 (an RTX 3090, NVIDIA 620.70.06), may store a code one apart from
+    /// Metal's.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.

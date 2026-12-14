@@ -3487,9 +3487,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - A texture of `RGB8_444_2P` or `RGB8_420_2P` held as its planes, of render-target usage or
   Metal's unknown usage, renders through an image of floats of the runtime's: an
   `R16G16B16A16_SFLOAT` image of its size, 8 bytes a texel, whose `half`s hold the pass's values
-  as Metal's tile holds an `RGB8_444_2P` pass's (an `RGB8_420_2P` tile is not measured), each the
-  device's rounding of the `float` written there, which Vulkan leaves to the device where Metal
-  rounds to nearest even, made private at the first pass
+  as Metal's tile holds them: the clear colour, a fragment function's output and a loaded texel
+  each rounded to the nearest-even `half` before the device's conversion, which is then exact, and
+  a blend's result rounded into the `half` by the device's fixed-function blending, which Vulkan
+  leaves to the device where Metal rounds to nearest even, made private at the first pass
   that attaches the texture and kept for the texture's life (`Gauges::ycbcr_float_images` and
   `Gauges::ycbcr_float_image_bytes`), its view at the texture's second element of set 1, which no
   consumer index takes. A pass that loads the texture first draws its planes' texels into the

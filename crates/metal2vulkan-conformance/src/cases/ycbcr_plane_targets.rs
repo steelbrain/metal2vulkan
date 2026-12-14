@@ -650,7 +650,8 @@ impl Case for YCbCrPlaneTarget {
 
     fn asserted_notices(&self) -> Vec<Degradation> {
         // Every pass that stores the target announces it (`RenderPassDescriptor::precision_notes`):
-        // each texel's `half` and each luma code stay the device's, the ties' groups among them.
+        // each luma code stays the device's conversion of its `half`, and a blended texel's `half`
+        // the device's blending's.
         match self.ties.is_empty() {
             true => Vec::new(),
             false => vec![Degradation::DeviceColorConversion],

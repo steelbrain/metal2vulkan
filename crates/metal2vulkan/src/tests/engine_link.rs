@@ -691,6 +691,88 @@ fn half_attachments_round_to_nearest_even_under_mode_two() {
     }
 }
 
+/// A two-plane YCbCr attachment a pass renders through its image of `half`s takes a `float`
+/// output's red, green and blue rounded to nearest even in the function at either rounding mode,
+/// on every profile that renders it (`metal::format::write_conversion`): listed as rounded, its
+/// alpha written as computed, no device conversion noted, and the pipeline links valid; a `half`
+/// output, already a half, rounds nothing. After a blend of other factors the device's blending
+/// rounds the result into the `half`: the channels are written as computed and the function notes
+/// `PrecisionNote::DeviceColorConversion`.
+#[test]
+fn ycbcr_attachments_round_to_nearest_even_at_either_mode() {
+    use crate::metal::TextureWriteRoundingMode as Mode;
+    use crate::pipeline::artifact::PrecisionNote;
+    use crate::pipeline::color_writes::HALF_NEAREST;
+    let Some(bc) = assemble("rt6_samples.ll") else {
+        return;
+    };
+    let pf = PixelFormat::RGB84202P;
+    let usages = [FormatUsage::ColorAttachment].into();
+    let mut rendered = 0;
+    for stem in [
+        "moltenvk-m3",
+        "lavapipe",
+        "amd-780m-radv",
+        "nvidia-rtx5080-laptop",
+    ] {
+        let p = prof(stem);
+        if crate::metal::format::vk_format(pf, &usages, &p).is_err() {
+            println!("{stem}: no {pf:?} attachment");
+            continue;
+        }
+        rendered += 1;
+        let v = compile(&bc, "rt6_fill_vertex", &p).expect("vertex");
+        for mode in [Mode::TowardZero, Mode::NearestEven] {
+            let mut r = RenderLinkInputs::new();
+            r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(pf));
+            r.texture_write_rounding_mode = mode;
+            for entry in ["rt6_fill_rgba32float", "rt6_fill_rgba16float"] {
+                let what = format!("{stem} {mode:?} {entry}");
+                let f = compile_with(&bc, entry, &p, &fragment_inputs(&r, &p))
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                let nearest = Some(HALF_NEAREST);
+                assert_eq!(
+                    f.interface.io.color_writes.get(&0),
+                    Some(&[nearest, nearest, nearest, None]),
+                    "{what}"
+                );
+                let float = entry == "rt6_fill_rgba32float";
+                assert_eq!(f.interface.io.rounded_colors.contains(&0), float, "{what}");
+                assert!(
+                    !f.precision.contains(&PrecisionNote::DeviceColorConversion),
+                    "{what}: {:?}",
+                    f.precision
+                );
+                let l = link(&[&v, &f], &render(&r), &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                validate_all(&l, &[&v, &f], &p);
+            }
+            let mut blended = r.clone();
+            if let Some(a) = blended.color_attachments[0].as_mut() {
+                a.blending_enabled = true;
+                a.destination_rgb_blend_factor = BlendFactor::OneMinusSourceAlpha;
+            }
+            let what = format!("{stem} {mode:?} blended");
+            let f = compile_with(
+                &bc,
+                "rt6_fill_rgba32float",
+                &p,
+                &fragment_inputs(&blended, &p),
+            )
+            .unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert!(
+                f.precision.contains(&PrecisionNote::DeviceColorConversion),
+                "{what}: {:?}",
+                f.precision
+            );
+            assert!(!f.interface.io.rounded_colors.contains(&0), "{what}");
+            let l =
+                link(&[&v, &f], &render(&blended), &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            validate_all(&l, &[&v, &f], &p);
+        }
+    }
+    assert!(rendered > 0, "no profile renders {pf:?}");
+}
+
 /// A fragment function's `float` texture write that Apple's `textureWriteRoundingMode` 2 may store
 /// otherwise (owned fixture `tob_renders`: `tob_write` into a 2D texture, `tob_write_buffer` into a
 /// texture buffer) records the mode it compiled under in `StageIo::texture_write_rounding`: its

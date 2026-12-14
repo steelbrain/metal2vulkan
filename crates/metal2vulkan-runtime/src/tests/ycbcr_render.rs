@@ -18,24 +18,30 @@
 //! pass carries, is about the ties). A load and a store with no draw keep every code of each
 //! plane, and a pass cleared to 0.5 that blends one and one of a quarter of a `half`'s unit, and
 //! of two units, stores what 16-bit floats in the pass give, as Metal's are: Metal's codes but at
-//! 0.5, a tie the device may store as 127. The tests run under the layer, its synchronization
-//! validation where the job turns it on.
+//! 0.5, a tie the device may store as 127. A pass's image of floats holds the nearest-even `half`
+//! of each value a draw, a clear or a load writes there, read back by a blit and held bit for bit
+//! to a reference worked in `f64` over a table of the `half`'s edges. The tests run under the
+//! layer, its synchronization validation where the job turns it on.
 //!
 //! `llvm-as` assembles the pipeline's functions; without it the draws skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::draw::on_device::{descriptor, examples, floats, state, vertices, Buffers};
+    use crate::tests::draw::on_device::{
+        descriptor, examples, floats, library, state, vertices, Buffers,
+    };
     use crate::tests::labels::Label;
     use crate::{
-        Buffer, ClearColor, Device, Error, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat,
-        PrimitiveType, Refusal, RenderCommandEncoder, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TextureType, TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
+        Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, Device, Error,
+        FunctionDescriptor, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
+        Refusal, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
     };
     use metal2vulkan::metal::BlendFactor;
     use metal2vulkan::pipeline::PrecisionNote;
+    use metal2vulkan_devtools::engine_dir;
 
     /// The textures' side: past one 32-pixel step of a render area's rounding.
     const SIDE: u32 = 64;
@@ -800,7 +806,9 @@ mod on_device {
     /// nearest pairs, the last pair standing for the one past the plane's edge) answers at the
     /// texels of the pair's 2 x 2 group, and the bytes between the rows as they were. So the
     /// load's filter is the read's at every texel, the edges included. Each value is its code over
-    /// 255 in a 16-bit float, under an eighth of a step from it, and each pair is the codes' sum
+    /// 255 in a 16-bit float, under an eighth of a step from it: the `half` nearest to it, ties to
+    /// even, which the load rounds itself and the test reads back from the texture's image of
+    /// floats ([`nearest_half`]). Each pair is the codes' sum
     /// rounded half up, as Metal stores it (`ycbcr-plane-targets-420-sweep`), halfway means
     /// included. Metal makes no such render target of an odd size
     /// (`Refusal::YCbCrTargetExtent`).
@@ -867,6 +875,16 @@ mod on_device {
                 c.store_action = StoreAction::Store;
                 let own = run(&label, &device, &queue, &pass, |_| {});
                 assert_eq!(own, [1, 2], "{label}: a load and the store's two draws");
+                // The image of floats holds what the load drew: each read's code over 255 as the
+                // nearest `half` to it (red Cr, green Y, blue Cb), which the load rounds itself.
+                let halfs = image_halfs(&label, &device, &queue, &texture);
+                for (i, texel) in halfs.iter().enumerate() {
+                    let (x, y) = (i as u32 % width, i as u32 / width);
+                    let what = format!("the load at ({x}, {y})");
+                    for (lane, &got) in texel.iter().take(3).enumerate() {
+                        held(&label, &what, read_at(x, y)[lane] as f32 / 255.0, got);
+                    }
+                }
                 // The luma codes and the bytes between the rows as they were, and each pair the
                 // sum of its group's reads rounded half up.
                 let mut want = bytes.clone();
@@ -909,6 +927,267 @@ mod on_device {
                     2 * columns * rows
                 );
             }
+        });
+    }
+
+    /// The bits of the `half` nearest to `x`, ties to even, as a pass's image of floats holds a
+    /// value written there (`metal::format::ycbcr_renders`), worked in `f64` on the `half`'s grid:
+    /// a value from 65520 up is the infinity, one below 2^-25 or at it 0, each of `x`'s sign.
+    /// `None` for a NaN, whose bits are the device's.
+    fn nearest_half(x: f32) -> Option<u16> {
+        if x.is_nan() {
+            return None;
+        }
+        let sign = if x.is_sign_negative() { 0x8000 } else { 0 };
+        let a = f64::from(x.abs());
+        // The binade's exponent: a denormal `half`'s is the smallest normal's.
+        let e = match a < 2f64.powi(-14) {
+            true => -14,
+            false => ((x.abs().to_bits() >> 23) & 0xFF) as i32 - 127,
+        };
+        let unit = 2f64.powi(e - 10);
+        let r = (a / unit).round_ties_even() * unit;
+        let magnitude = if r >= 65536.0 {
+            0x7C00
+        } else if r < 2f64.powi(-14) {
+            (r / 2f64.powi(-24)) as u16
+        } else {
+            // A normal `half`, rounded up into the next binade or not: its `f64` exponent and the
+            // fraction's top ten bits.
+            let bits = r.to_bits();
+            let e = ((bits >> 52) & 0x7FF) as i32 - 1023;
+            (((e + 15) as u16) << 10) | ((bits >> 42) & 0x3FF) as u16
+        };
+        Some(sign | magnitude)
+    }
+
+    /// The `f32` `n` steps from `x` (of its magnitude).
+    fn step(x: f32, n: i32) -> f32 {
+        f32::from_bits(x.to_bits().wrapping_add_signed(n))
+    }
+
+    /// The values whose `half`s the image of floats is held to, each of either sign: each binade's
+    /// last `half`, the tie above it, which rounds up into the next binade, and an `f32` step
+    /// either side of that tie; the largest finite `half`, the tie above it (from which a value is
+    /// the infinity) and the steps beside it, and values far past it; the smallest `half` denormal,
+    /// others and the largest, the ties between denormals below an even and an odd one with the
+    /// steps beside them, and the tie above the largest, which rounds up to the smallest normal;
+    /// values below the smallest denormal (2^-25, a tie, to 0, a step above it, to the smallest),
+    /// an `f32` denormal among them; every 8-bit code's value and the value halfway between two
+    /// codes, the sweep case's 20 drawn values between codes among them
+    /// (`ycbcr-plane-targets-420-sweep`); every 37th `half`, the tie above it and the steps
+    /// beside it. Then both zeros, both infinities and three NaNs.
+    fn half_edges() -> Vec<f32> {
+        let mut out = Vec::new();
+        for e in -14..=15 {
+            let last = ((2.0 - 2f64.powi(-10)) * 2f64.powi(e)) as f32;
+            let tie = ((2.0 - 2f64.powi(-11)) * 2f64.powi(e)) as f32;
+            out.extend([last, tie, step(tie, -1), step(tie, 1)]);
+        }
+        out.extend([
+            65504.0,
+            65519.0,
+            step(65520.0, -1),
+            65520.0,
+            step(65520.0, 1),
+        ]);
+        out.extend([65536.0, 1e10, f32::MAX]);
+        let denormal = 2f32.powi(-24);
+        for k in [1u16, 2, 3, 511, 512, 1022, 1023] {
+            out.push(f32::from(k) * denormal);
+        }
+        for k in [0u16, 1, 2, 3, 100, 101, 1022, 1023] {
+            let tie = (f32::from(k) + 0.5) * denormal;
+            out.extend([tie, step(tie, -1), step(tie, 1)]);
+        }
+        let quarter = 2f32.powi(-26);
+        out.extend([2.0 * quarter, step(2.0 * quarter, 1), quarter]);
+        out.extend([
+            f32::from_bits(1),
+            f32::from_bits(0x0040_0000),
+            f32::MIN_POSITIVE,
+        ]);
+        for k in 0..=255u16 {
+            out.push(f32::from(k) / 255.0);
+            if k < 255 {
+                out.push((f32::from(k) + 0.5) / 255.0);
+            }
+        }
+        for h in (0..0x7BFF_u16).step_by(37) {
+            let [a, b] = [h, h + 1].map(|h| f64::from(half_value(h)));
+            let tie = ((a + b) / 2.0) as f32;
+            out.extend([a as f32, tie, step(tie, -1), step(tie, 1)]);
+        }
+        let mut all: Vec<f32> = out.iter().flat_map(|&x| [x, -x]).collect();
+        all.extend([0.0, -0.0, f32::INFINITY, f32::NEG_INFINITY, f32::NAN]);
+        all.extend([f32::from_bits(0xFFC0_0000), f32::from_bits(0x7F80_0001)]);
+        all
+    }
+
+    /// The value of a finite `half`'s bits `h`, of sign 0.
+    fn half_value(h: u16) -> f32 {
+        let (e, f) = (i32::from(h >> 10), f32::from(h & 0x3FF));
+        match e {
+            0 => f * 2f32.powi(-24),
+            _ => (1.0 + f / 1024.0) * 2f32.powi(e - 15),
+        }
+    }
+
+    /// `got`, the `half` the image of floats holds of `x`, against [`nearest_half`]: its bits, or
+    /// a NaN of a NaN.
+    fn held(name: &str, what: &str, x: f32, got: u16) {
+        let nan = got & 0x7C00 == 0x7C00 && got & 0x3FF != 0;
+        match nearest_half(x) {
+            None => assert!(nan, "{name}: {what}: a NaN holds {got:#06x}, no NaN"),
+            Some(want) => assert!(
+                got == want,
+                "{name}: {what}: {x:e} ({:#010x}) holds {got:#06x}, not {want:#06x}",
+                x.to_bits()
+            ),
+        }
+    }
+
+    /// The `half`s of `texture`'s image of floats (`Texture::ycbcr_floats`), red, green, blue and
+    /// alpha a texel, by row: a blit's copy of the image into a Shared buffer, run to its
+    /// completion.
+    fn image_halfs(
+        name: &str,
+        device: &Device,
+        queue: &CommandQueue,
+        texture: &Texture,
+    ) -> Vec<[u16; 4]> {
+        let image = (texture.ycbcr_floats(device))
+            .unwrap_or_else(|error| panic!("{name}: the image of floats: {error}"));
+        let (width, height) = (image.descriptor().width, image.descriptor().height);
+        let row = 8 * u64::from(width);
+        let len = row * u64::from(height);
+        let block = (device.take_block(MemoryClass::Shared, len))
+            .unwrap_or_else(|error| panic!("{name}: a block: {error}"));
+        let buffer = (device.new_buffer(block.id, 0, len, Some(0)))
+            .unwrap_or_else(|error| panic!("{name}: a buffer: {error}"));
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+        let from = TexturePlace {
+            slice: 0,
+            level: 0,
+            origin: [0; 3],
+        };
+        let layout = BufferLayout {
+            offset: 0,
+            bytes_per_row: row,
+            bytes_per_image: 0,
+        };
+        (encoder.copy_from_texture_to_buffer(&image, from, [width, height, 1], &buffer, layout))
+            .unwrap_or_else(|error| panic!("{name}: the image's copy: {error}"));
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished(name, &command_buffer);
+        assert_eq!(command_buffer.error(), None, "{name}: the image's copy");
+        let contents = buffer.contents().expect("a Shared buffer's bytes");
+        // SAFETY: the buffer is Shared, `len` bytes long, and its copy completed.
+        let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) };
+        let texels = bytes.as_chunks::<8>().0.iter();
+        let halfs = |t: &[u8; 8]| -> [u16; 4] {
+            std::array::from_fn(|c| u16::from_le_bytes([t[2 * c], t[2 * c + 1]]))
+        };
+        texels.map(halfs).collect()
+    }
+
+    /// The clear colours whose `half`s the image of floats is held to: two values halfway between
+    /// codes, whose `half` rounded toward zero stores the lower code, the tie above the largest
+    /// denormal, which rounds up to the smallest normal, the tie that rounds to the infinity, a
+    /// negative zero, the `f32` step above 2^-25, which rounds up to the smallest denormal, a NaN,
+    /// a value that rounds down to the largest finite `half`, and the tie that rounds up from the
+    /// last `half` below 2 to 2.
+    const CLEARS: [[f64; 4]; 3] = [
+        [175.5 / 255.0, 4.5 / 255.0, 1023.5 / 16_777_216.0, 1.0],
+        // 2^-25 + 2^-48.
+        [65520.0, -0.0, f64::from_bits(0x3E60_0000_2000_0000), 1.0],
+        [f64::NAN, -65519.0, 2.0 - 1.0 / 2048.0, 1.0],
+    ];
+
+    /// A pass's image of floats holds the `half` nearest to each value written there, ties to
+    /// even, as Metal's tile holds it (`metal::format::ycbcr_renders`): a draw's outputs, each
+    /// value of [`half_edges`] in a texel's red, green or blue through `rt6_fill_rgba32float`,
+    /// which the function rounds by integer operations on the `f32`'s bits
+    /// (`ChannelWrite::FloatNearestEven`), and each clear colour of [`CLEARS`], which the runtime
+    /// rounds (`metal::format::ycbcr_clear`), the device's conversion of each exact. The image is
+    /// read back by a blit and each `half` held to the reference [`nearest_half`] bit for bit, a
+    /// NaN to a NaN. A device whose conversion into a `half` rounds toward zero (lavapipe's,
+    /// Mesa's `lp_build_float_to_half`) stores many of these one unit below without the rounding.
+    #[test]
+    fn every_device_holds_the_nearest_half_of_each_value_its_image_of_floats_takes() {
+        let Some(fills) = library(&engine_dir().join("rt6_samples.ll")) else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                fills.function(name).expect("the function"),
+            ))
+        };
+        let pf = PixelFormat::RGB84202P;
+        let mut d = RenderPipelineDescriptor::new(function("rt6_fill_vertex"));
+        d.fragment = Some(function("rt6_fill_rgba32float"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(pf));
+        let edges = half_edges();
+        let texels = (SIDE * SIDE) as usize;
+        assert!(
+            edges.len() <= 3 * texels,
+            "{} values, {texels} texels",
+            edges.len()
+        );
+        // Each texel's red, green and blue three values of the table in turn, its alpha 1.
+        let mut outputs = vec![0.5f32; 4 * texels];
+        for (i, texel) in outputs.chunks_mut(4).enumerate() {
+            for (c, value) in texel.iter_mut().take(3).enumerate() {
+                *value = edges.get(3 * i + c).copied().unwrap_or(0.5);
+            }
+            texel[3] = 1.0;
+        }
+        each_device(Label::YcbcrPlanesNearestHalves, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array, no texture held as its planes");
+                return;
+            }
+            let index = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, index, 1))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let surface = surface(name, &device);
+            let texture = (planes(&surface, pf, TextureUsage::RENDER_TARGET, index))
+                .unwrap_or_else(|error| panic!("{name}: the target: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::sized(&device, 2 * 65536);
+            let values = buffers.of(&device, &floats(&outputs));
+            let shape = buffers.of(&device, &[SIDE.to_le_bytes(), 1u32.to_le_bytes()].concat());
+            run(name, &device, &queue, &cleared(&texture), |encoder| {
+                let drew = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
+                drew(encoder.set_render_pipeline_state(&state));
+                drew(encoder.set_fragment_buffer(Some(&values), 0, 0));
+                drew(encoder.set_fragment_buffer(Some(&shape), 0, 1));
+                drew(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            });
+            let halfs = image_halfs(name, &device, &queue, &texture);
+            for (i, &x) in edges.iter().enumerate() {
+                held(name, "a draw", x, halfs[i / 3][i % 3]);
+            }
+            for clear in CLEARS {
+                let mut pass = cleared(&texture);
+                let [r, g, b, a] = clear;
+                pass.color_attachments[0].clear_color = ClearColor::new(r, g, b, a);
+                run(name, &device, &queue, &pass, |_| {});
+                let what = format!("the clear of {clear:?}");
+                for texel in image_halfs(name, &device, &queue, &texture) {
+                    for (c, &value) in clear.iter().take(3).enumerate() {
+                        held(name, &what, value as f32, texel[c]);
+                    }
+                }
+            }
+            println!(
+                "{name}: {} values drawn and {} clears held as their nearest halfs",
+                edges.len(),
+                CLEARS.len()
+            );
         });
     }
 

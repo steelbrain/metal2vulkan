@@ -1039,7 +1039,9 @@ pub enum ChannelWrite {
     /// A floating-point channel as [`ChannelWrite::FloatTowardZero`]'s, rounded to nearest even:
     /// a finite value from the midpoint past the largest up to infinity, an infinity kept, a NaN
     /// to the quiet NaN; where unsigned, a negative value to 0. A render pipeline's half-float
-    /// channel under `TextureWriteRoundingMode::NearestEven`.
+    /// channel under `TextureWriteRoundingMode::NearestEven`, and the red, green and blue of a
+    /// two-plane YCbCr attachment a pass renders through its image of `half`s at either mode
+    /// (`metal::format::ycbcr_renders`).
     FloatNearestEven {
         /// The channel's fraction bits.
         mantissa: u8,

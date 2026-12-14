@@ -1053,6 +1053,7 @@ labels! {
     YcbcrPlanesLoadStoreSubsampled = "ycbcr_planes_load_store_subsampled",
     YcbcrPlanesOddTarget = "ycbcr_planes_odd_target",
     YcbcrPlanesMake = "ycbcr_planes_make",
+    YcbcrPlanesNearestHalves = "ycbcr_planes_nearest_halves",
     YcbcrPlanesProbe = "ycbcr_planes_probe",
     YcbcrPlanesRenderSubsampled = "ycbcr_planes_render_subsampled",
     YcbcrPlanesRenderTarget = "ycbcr_planes_render_target",
