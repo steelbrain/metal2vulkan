@@ -792,6 +792,121 @@ mod on_device {
         });
     }
 
+    /// A pass that loads an `RGB8_420_2P` texture and stores it with no draw, its rendering begun
+    /// by a second attachment's clear, stores what a read of the texture predicts, at an even
+    /// size and at an odd one: each luma code as it was, each chroma pair the mean of what a read
+    /// (`bind::ycbcr_convert`: the 9, 3, 3 and 1 filter of the four nearest pairs, the last pair
+    /// standing for the one past the plane's edge) answers at the texels of the pair's 2 x 2
+    /// group, and the bytes between the rows as they were. A group an odd size cuts at its last
+    /// column or row is the texels it holds, the last of them twice (the store repeats the last
+    /// texel). So the load's filter is the read's at every texel, the edges included. Each value
+    /// is its code over 255 in a 16-bit float, under an eighth of a step from it, so the mean is
+    /// the codes' mean but where that is halfway between two codes, which may store either.
+    #[test]
+    fn every_device_loads_and_stores_an_rgb8_420_2p_texture_as_a_read_of_it_predicts() {
+        use crate::tests::chroma_pairs::on_device as reads;
+        use crate::SamplerDescriptor;
+        let Some(library) = reads::library() else {
+            return;
+        };
+        each_device(Label::YcbcrPlanesLoadStoreSubsampled, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array, no texture held as its planes");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _textures = (device.grant_indices(IndexClass::Texture, first, 1))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
+                .unwrap_or_else(|error| panic!("{name}: a sampler: {error}"));
+            let read = reads::state(&device, &library, "fpv_swz_read");
+            let queue = (device.new_command_queue(4)).expect("a queue");
+            let other = beside(name, &device);
+            for [width, height] in [[8, 4], [7, 5]] {
+                let label = format!("{name}: {width}x{height}");
+                let [columns, rows] = [width, height].map(|n: u32| n.div_ceil(2));
+                let chroma = PITCH * u64::from(height);
+                let len = (chroma + PITCH * u64::from(rows)) as usize;
+                // Byte codes, each a hash of its place; the bytes between the rows 0xee.
+                let mut bytes = vec![0xee; len];
+                for y in 0..height {
+                    for x in 0..width {
+                        let at = u64::from(y) * PITCH + u64::from(x);
+                        bytes[at as usize] = reads::byte(y * width + x);
+                    }
+                }
+                for y in 0..rows {
+                    for x in 0..2 * columns {
+                        let at = chroma + u64::from(y) * PITCH + u64::from(x);
+                        bytes[at as usize] = reads::byte(0x0100_0000 + y * 2 * columns + x);
+                    }
+                }
+                let surface = reads::buffer_of(&label, &device, MemoryClass::Shared, &bytes);
+                let pf = PixelFormat::RGB84202P;
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pf, width, height);
+                d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+                let planes = [(0, PITCH), (chroma, PITCH)];
+                let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+                let texture = (surface.new_ycbcr_texture(&d, Some(first), planes, conversion))
+                    .unwrap_or_else(|error| panic!("{label}: the texture: {error}"));
+                // What a read answers at each texel, as codes: red Cr, green Y, blue Cb.
+                let at: Vec<[u8; 8]> = (0..height)
+                    .flat_map(|y| (0..width).map(move |x| reads::texel_at(x, y)))
+                    .collect();
+                let texels = reads::run(&label, &device, (&read, &texture, &nearest), &at);
+                let code = |value: f32| (f64::from(value) * 255.0).round() as u32;
+                let read_at = |x: u32, y: u32| texels[(y * width + x) as usize].map(code);
+                let mut pass = cleared(&other);
+                let c = &mut pass.color_attachments[1];
+                c.texture = Some(texture.clone());
+                c.load_action = LoadAction::Load;
+                c.store_action = StoreAction::Store;
+                let own = run(&label, &device, &queue, &pass, |_| {});
+                assert_eq!(own, [1, 2], "{label}: a load and the store's two draws");
+                // The luma codes and the bytes between the rows as they were, and each pair the
+                // mean of its group's reads; a mean halfway between two codes is either.
+                let mut want = bytes.clone();
+                let mut ties = Vec::new();
+                for y in 0..rows {
+                    for x in 0..columns {
+                        let xs = [2 * x, (2 * x + 1).min(width - 1)];
+                        let ys = [2 * y, (2 * y + 1).min(height - 1)];
+                        let group = ys.iter().flat_map(|&j| xs.iter().map(move |&i| (i, j)));
+                        // Cb, the read's blue, then Cr, its red.
+                        for (k, lane) in [(0, 2), (1, 0)] {
+                            let sum: u32 = group.clone().map(|(i, j)| read_at(i, j)[lane]).sum();
+                            let at =
+                                (chroma + u64::from(y) * PITCH + u64::from(2 * x + k)) as usize;
+                            want[at] = ((sum + 2) / 4) as u8;
+                            if sum % 4 == 2 {
+                                ties.push(at);
+                            }
+                        }
+                    }
+                }
+                let contents = (surface.contents()).expect("a Shared buffer's bytes");
+                // SAFETY: the buffer is Shared, `len` bytes long, and its pass completed.
+                let stored = unsafe { std::slice::from_raw_parts(contents.as_ptr(), len) };
+                for (at, (&got, &code)) in stored.iter().zip(&want).enumerate() {
+                    let tie = ties.contains(&at);
+                    assert!(
+                        got == code || (tie && got + 1 == code),
+                        "{label}: byte {at} holds {got}, where a read predicts {code}{}",
+                        if tie { " or one below" } else { "" }
+                    );
+                }
+                println!(
+                    "{label}: RGB8_420_2P loaded and stored as its read predicts, {} of {} chroma \
+                     codes halfway",
+                    ties.len(),
+                    2 * columns * rows
+                );
+            }
+        });
+    }
+
     /// Whether `result` is the refusal of a texture held as its planes that renders in no pass.
     fn refused<T>(result: &Result<T, Error>) -> bool {
         matches!(

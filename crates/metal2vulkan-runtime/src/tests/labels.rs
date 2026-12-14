@@ -1038,6 +1038,7 @@ labels! {
     YcbcrIntegerGreen = "ycbcr_integer_green",
     YcbcrPlanesHalves = "ycbcr_planes_halves",
     YcbcrPlanesLoadStore = "ycbcr_planes_load_store",
+    YcbcrPlanesLoadStoreSubsampled = "ycbcr_planes_load_store_subsampled",
     YcbcrPlanesMake = "ycbcr_planes_make",
     YcbcrPlanesProbe = "ycbcr_planes_probe",
     YcbcrPlanesRenderSubsampled = "ycbcr_planes_render_subsampled",
