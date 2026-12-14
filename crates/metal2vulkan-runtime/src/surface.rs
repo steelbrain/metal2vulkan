@@ -1121,7 +1121,7 @@ impl Device {
     /// **Views.** A plane's image in place lists, for views of another format, the formats of the
     /// texture's own list that its tiling samples (of a modifier's image, that every listed
     /// modifier samples), and none where the device refuses that list: a view of another format
-    /// the image does not list is [`Gap::TextureView`](crate::Gap::TextureView) of
+    /// the image does not list is [`Gap::TextureView`] of
     /// [`TextureViewKind::SurfacePixelFormat`](crate::TextureViewKind::SurfacePixelFormat).
     ///
     /// Err: [`Refusal::SurfacePlanes`] for no plane, more than four, or a multiple of 0;
