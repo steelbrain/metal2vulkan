@@ -643,6 +643,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             .into_iter()
             .map(|case| Box::new(case) as Box<dyn Case>),
     );
+    cases.push(Box::new(shader_stencil::counted()));
 
     for case in extended_swizzles::all() {
         cases.push(Box::new(case));
