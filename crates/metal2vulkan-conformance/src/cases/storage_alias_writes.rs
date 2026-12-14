@@ -90,6 +90,15 @@ const CLAMPED: [[f32; 4]; 4] = [
     [0.0, -0.25, 1e6, 0.0],
 ];
 
+/// The values that start a `half` format's row 1, a texel each: [`CLAMPED`]'s with `half`'s
+/// largest finite value in place of one past it, so every value is one `half` holds.
+const HALF_ENDS: [[f32; 4]; 4] = [
+    [-1.0, 2.0, 0.0, 1.0],
+    [-0.0, 1.0, f32::INFINITY, -0.5],
+    [f32::NEG_INFINITY, 1.5, 1.0, 2.0],
+    [0.0, -0.25, 65504.0, 0.0],
+];
+
 /// The values that start an extended-range format's row 1, a texel each: the codes' ends
 /// (`-0.752941` and `1.252941`), past them, a NaN (code 384), infinities, and values a half code
 /// past a code's own, which Metal rounds to nearest even.
@@ -147,7 +156,7 @@ pub fn texels(format: PixelFormat) -> Vec<[f32; 4]> {
                 },
                 // Values `half` holds exactly: steps of a sixteenth across `[-8, 8)`, and its
                 // largest finite magnitude.
-                Channels::Half => match CLAMPED.get(i as usize) {
+                Channels::Half => match HALF_ENDS.get(i as usize) {
                     Some(&texel) if row == 1 => texel,
                     _ => [
                         (k as f32 - 128.0) / 16.0,
