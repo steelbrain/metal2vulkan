@@ -3,6 +3,7 @@
 //! allocation of each class as it is made and the next only while a class holds no wholly free
 //! unit, that a class whose idle allocations were passed over keeps one wholly free unit and no
 //! other,
+//! that block and allocation numbers run past `u32::MAX`,
 //! that blocks are handed out and buffers view them, zeroed from their `zero_from` (a Private
 //! buffer's fill ahead of a copy into it in the next command buffer), that the consumer's hook
 //! maps each allocation before any block of it goes out and a take whose allocation it does not
@@ -1360,6 +1361,48 @@ mod on_device {
                  ring's takes went on, a take refused as quiesced; metrics {:?}",
                 counters.metrics()
             );
+        }
+    }
+
+    /// Block and allocation numbers run past `u32::MAX` and a take never runs out of them: with
+    /// both counters set two short of `u32::MAX` (`Pool::number_from`), three takes of a Shared
+    /// block of 17 MiB, each of which draws a block number and an allocation of its own, all
+    /// return, each block and each allocation numbered above the one before, so the third's
+    /// numbers are past `u32::MAX`.
+    #[test]
+    fn every_device_numbers_blocks_and_allocations_past_u32_max() {
+        const LEN: u64 = 17 << 20;
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let hook = Arc::new(Hook::default());
+            let device = device_with(&hook, physical, name);
+            device.core().pool.number_from(u32::MAX - 1);
+            let blocks: Vec<Block> = (0..3)
+                .map(|take| {
+                    (device.take_block(MemoryClass::Shared, LEN))
+                        .unwrap_or_else(|error| panic!("{name}: take {take}: {error}"))
+                })
+                .collect();
+            for (take, pair) in blocks.windows(2).enumerate() {
+                let (before, after) = (&pair[0], &pair[1]);
+                assert!(
+                    before.id < after.id && before.allocation < after.allocation,
+                    "{name}: take {}: block {:?} of allocation {:?} after block {:?} of allocation \
+                     {:?}",
+                    take + 1,
+                    after.id,
+                    after.allocation,
+                    before.id,
+                    before.allocation
+                );
+            }
+            for block in blocks {
+                device.release_block(block).expect("a release");
+            }
+            drop(device);
+            assert_each_unmapped_once(name, &hook);
         }
     }
 

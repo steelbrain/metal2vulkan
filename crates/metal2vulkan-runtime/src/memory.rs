@@ -1805,6 +1805,15 @@ impl Pool {
             .count()
     }
 
+    /// For the device tests: the next block number and the next allocation number drawn are
+    /// `start`, and each after it one more.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn number_from(&self, start: u32) {
+        let mut state = self.lock();
+        state.next_id = start;
+        state.next_allocation = start;
+    }
+
     /// For the device tests: the class's allocations, as each one's number, length, live blocks
     /// and free bytes, in the order they were made.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
