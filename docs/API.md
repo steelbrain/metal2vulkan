@@ -2320,7 +2320,7 @@ category, and says what makes an operation carry the note and what may differ. E
   decoded twin's sRGB view), so it holds where a command binds such a texture, at an argument
   buffer's texture access, and for a render pipeline that reads an sRGB color attachment as an
   input attachment, on every device. Where a storage texture holds the format through its UNORM
-  alias (at a slot, or held by an argument buffer), the module decodes the codes (or the
+  alias (at a slot), the module decodes the codes (or the
   device's filter of them) by the MSL transfer through the device's `Pow`, at every such access on
   every device. A `float` read of a texture buffer held as words decodes an 8-bit sRGB colour code
   the same way, and records the note where the profile holds an 8-bit sRGB format's texture
@@ -2967,9 +2967,10 @@ category, and says what makes an operation carry the note and what may differ. E
   definition does), answers code 0 for a NaN channel, and
   takes an sRGB colour through its twelve-bit table; a packed code is within one of Metal's, an
   unpacked value within 2.5 ulp, a decoded sRGB colour within half a twelve-bit step (`1 / 8190`)
-  of Metal's step beyond its `Pow`'s bound. Also a write of an 8-bit sRGB storage texture held
-  through its UNORM alias (at a slot, or held by an argument buffer), which encodes by
-  `unorm4x8_srgb`'s pack. Recorded on every device. The same conversions
+  of Metal's step beyond its `Pow`'s bound. Also a write of an 8-bit sRGB storage texture at a
+  slot through its UNORM alias, which encodes by `unorm4x8_srgb`'s pack (an argument buffer's
+  undeclared write of one is dropped: the runtime's README, Known gaps of textures). Recorded on
+  every device. The same conversions
   serve an implicit imageblock access of a normalized attachment (a `half` load rounding the
   unpacked `float` once more), a fragment function's read and write of an 8-bit sRGB attachment
   through its word view. So does every conversion of

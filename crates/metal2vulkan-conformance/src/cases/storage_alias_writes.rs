@@ -24,8 +24,11 @@
 //! channel's value is a code's own (`k / (2^b - 1)`), a `half` channel's a value `half` holds,
 //! each in its own order across the channels; row 1 starts with values past either end, which
 //! every side clamps. An extended-range channel's value is converted by the shader on every device
-//! (`metal::format::ExtendedRange`), so its row 1 also holds values between two codes and a NaN,
-//! which Metal stores as code 384. No device-converted channel is given a NaN.
+//! (`metal::format::ExtendedRange`), so its row 1 also holds values a half code past a code's own
+//! in `f32` and a NaN, which Metal stores as code 384. Metal stores the code nearest the exact
+//! `v * 510 + 384` of such a value, which lies just past the tie; the shader rounds the `f32`
+//! product, to the tie, then to even (`PrecisionNote::DevicePackConversion`). No
+//! device-converted channel is given a NaN.
 //!
 //! One pass a sweep, one thread or fragment a texel, no loop and no sampling: nothing here can
 //! fault a GPU.
@@ -101,7 +104,7 @@ const HALF_ENDS: [[f32; 4]; 4] = [
 
 /// The values that start an extended-range format's row 1, a texel each: the codes' ends
 /// (`-0.752941` and `1.252941`), past them, a NaN (code 384), infinities, and values a half code
-/// past a code's own, which Metal rounds to nearest even.
+/// past a code's own in `f32`, which Metal rounds by their exact product (the module's doc).
 const EXTENDED: [[f32; 4]; 6] = [
     [-0.752_941_2, 1.252_941_2, 0.0, 1.0],
     [-1.0, 2.0, f32::NAN, -0.5],

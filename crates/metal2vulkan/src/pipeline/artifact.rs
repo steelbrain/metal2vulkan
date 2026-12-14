@@ -1551,7 +1551,7 @@ pub enum PrecisionNote {
     /// through its twelve-bit table: a decode answers its step `k / 4095` nearest the transfer, an
     /// encode the byte of that table's step. Also: a write of an 8-bit sRGB storage texture held
     /// through its UNORM alias (`StorageImageClass::SrgbEncode`, Vulkan having no sRGB storage
-    /// view), at a slot or held by an argument buffer, encodes by `unorm4x8_srgb`'s pack.
+    /// view), at a slot, encodes by `unorm4x8_srgb`'s pack.
     /// Recorded on every device. **Recorded bound:**
     /// Vulkan bounds the instructions by their definition (`round(clamp(c) * scale)` and
     /// `c / scale`): a packed code within one of Metal's, apart only where `clamp(c) * scale` lies
