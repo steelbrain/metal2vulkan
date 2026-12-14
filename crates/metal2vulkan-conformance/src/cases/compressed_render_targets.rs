@@ -186,7 +186,11 @@ impl RenderTargetTexels {
             at: format!("library:{name}"),
             failure: Failure::named("FixtureNotRead", why),
         })?;
-        let library = made(sites, &format!("library:{name}"), side.library(&loaded.source()))?;
+        let library = made(
+            sites,
+            &format!("library:{name}"),
+            side.library(&loaded.source()),
+        )?;
         made(
             sites,
             &format!("pipeline:{entry}"),

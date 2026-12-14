@@ -132,7 +132,10 @@ const MIRROR_MARGIN: u64 = 3;
 /// The mirror cases' names, mirrored repeat then mirror clamp to edge, of each surface set in
 /// turn: the byte surfaces, `xf20`, `x420`, `420v` and `420f`.
 const MIRROR_NAMES: [[&str; 2]; 5] = [
-    ["ycbcr-plane-samples-mirror", "ycbcr-plane-samples-mirror-edge"],
+    [
+        "ycbcr-plane-samples-mirror",
+        "ycbcr-plane-samples-mirror-edge",
+    ],
     [
         "ycbcr-plane-samples-xf20-mirror",
         "ycbcr-plane-samples-xf20-mirror-edge",
@@ -275,9 +278,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
     // The reads and samples of a surface set read alone, under the byte surfaces' states, by names
     // of their own, in `noise`'s order and then the gradient's.
     let alone = |names: [&'static str; 8], surfaces: &'static [Surface], conversion| {
-        (noise.into_iter().chain([gradient]))
-            .zip(names)
-            .map(move |((_, sampler, content), name)| {
+        (noise.into_iter().chain([gradient])).zip(names).map(
+            move |((_, sampler, content), name)| {
                 Box::new(YCbCrPlaneSamples {
                     name,
                     sampler,
@@ -287,7 +289,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
                     conversion,
                     margin: 1,
                 }) as Box<dyn Case>
-            })
+            },
+        )
     };
     // The 10-bit surface's.
     let ten_bit = alone(
@@ -360,21 +363,22 @@ pub fn all() -> Vec<Box<dyn Case>> {
         SamplerAddressMode::MirrorRepeat,
         SamplerAddressMode::MirrorClampToEdge,
     ];
-    let mirrors = sets.into_iter().zip(MIRROR_NAMES).flat_map(
-        move |((surfaces, conversion), names)| {
-            modes.into_iter().zip(names).map(move |(mode, name)| {
-                Box::new(YCbCrPlaneSamples {
-                    name,
-                    sampler: Some(linear.addressed(mode)),
-                    content: Content::Noise,
-                    gather: None,
-                    surfaces,
-                    conversion,
-                    margin: MIRROR_MARGIN,
-                }) as Box<dyn Case>
-            })
-        },
-    );
+    let mirrors =
+        sets.into_iter()
+            .zip(MIRROR_NAMES)
+            .flat_map(move |((surfaces, conversion), names)| {
+                modes.into_iter().zip(names).map(move |(mode, name)| {
+                    Box::new(YCbCrPlaneSamples {
+                        name,
+                        sampler: Some(linear.addressed(mode)),
+                        content: Content::Noise,
+                        gather: None,
+                        surfaces,
+                        conversion,
+                        margin: MIRROR_MARGIN,
+                    }) as Box<dyn Case>
+                })
+            });
     noise
         .into_iter()
         .chain([gradient])
@@ -648,10 +652,7 @@ impl Case for YCbCrPlaneSamples {
             None => inputs.push(Input::bytes("texels", &texels())),
             Some(sampler) => {
                 inputs.push(Input::bytes("sampler", &sampler.words()));
-                inputs.push(Input::bytes(
-                    "positions",
-                    &positions_within(self.margin),
-                ));
+                inputs.push(Input::bytes("positions", &positions_within(self.margin)));
             }
         }
         if let Some(component) = self.gather {
@@ -957,7 +958,10 @@ mod tests {
             let named = cases.iter().filter(|c| c.name().contains(stem)).count();
             assert_eq!(named, count, "{stem}");
         }
-        let mirrors = cases.iter().filter(|c| c.name().contains("-mirror")).count();
+        let mirrors = cases
+            .iter()
+            .filter(|c| c.name().contains("-mirror"))
+            .count();
         assert_eq!(mirrors, 10);
         let mut samplers = std::collections::BTreeSet::new();
         let mut inputs = std::collections::BTreeSet::new();
@@ -1087,10 +1091,8 @@ mod tests {
                     .words(),
             );
             for &format in &held {
-                let format_input = Input::bytes(
-                    format!("format:{format:?}"),
-                    &format.as_raw().to_le_bytes(),
-                );
+                let format_input =
+                    Input::bytes(format!("format:{format:?}"), &format.as_raw().to_le_bytes());
                 let sampled = cases.iter().any(|case| {
                     let ins = case.inputs().expect("inputs");
                     ins.contains(&sampler) && ins.contains(&format_input)
