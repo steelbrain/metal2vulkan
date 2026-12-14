@@ -212,10 +212,13 @@ fn device_profiles() -> Vec<String> {
 }
 
 /// The rows of the class that moves, per profile (the module docs); every other profile has none.
+/// A texture written through its storage alias (`Plan`'s `alias`) takes an extended plan beside
+/// its plain one, so a word target with a storage alias (`RGB9E5Float` on these profiles) counts
+/// a row of each plan.
 const MOVED: [(&str, usize); 3] = [
-    ("nvidia-pascal-linux", 84),
-    ("nvidia-rtx50-linux", 84),
-    ("nvidia-rtx5080-laptop", 104),
+    ("nvidia-pascal-linux", 88),
+    ("nvidia-rtx50-linux", 88),
+    ("nvidia-rtx5080-laptop", 108),
 ];
 
 /// Whether a texture over a buffer of `plan` that moved from in place (`before`) to `now` is of

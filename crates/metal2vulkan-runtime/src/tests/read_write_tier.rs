@@ -16,9 +16,11 @@
 //! Beyond the tier, formats Metal does not promise a read of: each float format below of
 //! shader-read and shader-write usage, bound to the float kernel, dispatches where the texture
 //! has a storage element its device reads without a format (its view's format's
-//! `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, the device's own answer), and is
-//! `Gap::StorageElement` at the dispatch everywhere else: such a read is outside Vulkan's valid
-//! usage (`VUID-vkCmdDispatch-OpTypeImage-07028`).
+//! `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, the device's own answer) or is written
+//! through its storage alias (whose variant declares the slot as the alias, so the read takes no
+//! read without a format: `BGRA8Unorm` and `BGR10A2Unorm` where the device does not store them),
+//! and is `Gap::StorageElement` at the dispatch everywhere else: such a read is outside Vulkan's
+//! valid usage (`VUID-vkCmdDispatch-OpTypeImage-07028`).
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
@@ -442,8 +444,10 @@ declare void @air.write_texture_2d.s.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32
                     Err(error) => panic!("{name}: {format:?}: {error}"),
                 };
                 let (_, optimal) = device.core().format_features(texture.format());
-                let reads = texture.unstored().is_none()
-                    && optimal.contains(ash::vk::FormatFeatureFlags2::STORAGE_READ_WITHOUT_FORMAT);
+                let reads = texture.alias().is_some()
+                    || (texture.unstored().is_none()
+                        && optimal
+                            .contains(ash::vk::FormatFeatureFlags2::STORAGE_READ_WITHOUT_FORMAT));
                 // The case its refusal names: no storage element, or one not read without a format.
                 let unread = match texture.unstored() {
                     Some(_) => StorageElementCase::Absent,

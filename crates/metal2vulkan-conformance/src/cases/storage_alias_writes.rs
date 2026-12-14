@@ -317,7 +317,7 @@ impl Case for StorageAliasWrites {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let load = |name: &str| {
+        let load = |name: &'static str| {
             Fixture::new(name).loaded().map_err(|why| Abort {
                 at: format!("{name}/library"),
                 failure: Failure::named("FixtureNotRead", why),
