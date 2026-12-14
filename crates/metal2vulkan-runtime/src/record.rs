@@ -259,6 +259,9 @@ pub(crate) struct Recorders {
     /// For the device tests: the recorders made ([`made`](Self::made)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     made: std::sync::atomic::AtomicU64,
+    /// For the device tests: the recorders taken, idle or made ([`taken`](Self::taken)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    taken: std::sync::atomic::AtomicU64,
 }
 
 /// The idle recorders, by whether their pools kept their memory.
@@ -277,11 +280,15 @@ impl Recorders {
             resets: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             made: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            taken: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
     /// An idle recorder, one whose pool kept its memory first, or a new one.
     pub(crate) fn take(&self, device: &ash::Device) -> Result<Recorder, Error> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        (self.taken).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let popped = {
             let mut idle = lock(&self.idle);
             idle.warm.pop().or_else(|| idle.cold.pop())
@@ -356,6 +363,12 @@ impl Recorders {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn made(&self) -> u64 {
         (self.made).load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// For the device tests: how many times [`take`](Self::take) was called.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn taken(&self) -> u64 {
+        (self.taken).load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// For the device tests: the idle recorders whose pools kept their memory at the reset that

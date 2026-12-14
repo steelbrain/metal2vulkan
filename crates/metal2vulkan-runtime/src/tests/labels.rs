@@ -953,6 +953,7 @@ labels! {
     SurfaceChroma = "surface_chroma",
     SurfaceDrop = "surface_drop",
     SurfaceGeneral = "surface_general",
+    SurfaceHandRecorder = "surface_hand_recorder",
     SurfaceJoin = "surface_join",
     SurfaceLayouts = "surface_layouts",
     SurfaceLoop = "surface_loop",

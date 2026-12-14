@@ -2093,6 +2093,116 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A submission's hand-overs of memory another API shares (its making's release, each part's
+    /// acquire and release) record in one recorder of their own, each still a command buffer of
+    /// its own with its own pair of timestamps: from the commit of command buffers that bind an
+    /// exported surface's plane in place, each in a render pass that draws nothing, to their
+    /// completion (a wait returns once what its command buffer used went back), the device's
+    /// recorders' pools are reset once for each of the command buffers, once for each of the
+    /// runtime's other command buffers (its uploads) and once for all of the hand-overs; the
+    /// recorders taken in that time are printed beside them (an upload begun before the commit,
+    /// the make's, took its recorder before it). Three submissions: the first after the surface's make,
+    /// which carries the making's release; a later one of one command buffer; and one of two,
+    /// committed while the submit thread is paused so they go in one submission. The hand-overs
+    /// are counted from the device's metrics (`external_acquires`, `external_releases`) and the
+    /// uploads from `runtime_command_buffers` less them.
+    #[test]
+    fn every_device_records_a_submission_s_hand_overs_in_one_recorder() {
+        each_device(Label::SurfaceHandRecorder, |name, _, device| {
+            let core = device.core();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            d.usage = TextureUsage::RENDER_TARGET;
+            let target = (device.new_texture_for_views(&d)).expect("a render target");
+            let mut descriptor =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::R8Unorm, 256, 64);
+            descriptor.usage = TextureUsage::SHADER_READ;
+            let exports = &core.exports;
+            let offered = (ExportHandle::ALL.into_iter())
+                .find(|&handle| exports.offers(handle) && (!handle.foreign() || exports.foreign));
+            let Some(handle) = offered else {
+                println!("surface-hand-recorder: {name}: no handle exported");
+                return;
+            };
+            let planes = [PlaneSpec {
+                descriptor,
+                index: Some(first),
+                rows_below: 0,
+            }];
+            let spec = SurfaceSpec {
+                handle,
+                pitch_multiple: 1,
+                start_multiple: 1,
+                planes: &planes,
+                modifiers: &[],
+            };
+            // Not waited for: its making goes in the first submission after it.
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+            if export.form != SurfaceForm::InPlace {
+                println!("surface-hand-recorder: {name}: {handle:?}: not in place");
+                return;
+            }
+            let plane = &surface.planes()[0];
+            let counts = || {
+                let metrics = core.counters.metrics();
+                [
+                    core.recorders.taken(),
+                    core.recorders.resets(),
+                    metrics.external_acquires + metrics.external_releases,
+                    metrics.runtime_command_buffers,
+                ]
+            };
+            let submit = |what: &str, members: usize| {
+                let label = format!("{name}: {handle:?}: {what}");
+                let before = counts();
+                if members > 1 {
+                    core.work.pause();
+                }
+                let command_buffers: Vec<CommandBuffer> = (0..members)
+                    .map(|_| {
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        bind_only(&label, &command_buffer, &target, plane);
+                        command_buffer.commit().expect("a commit");
+                        command_buffer
+                    })
+                    .collect();
+                if members > 1 {
+                    core.work.resume();
+                }
+                for command_buffer in &command_buffers {
+                    finished(&label, command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{label}");
+                }
+                let now = counts();
+                let [taken, resets, hands, own] = [0, 1, 2, 3].map(|at| now[at] - before[at]);
+                let uploads = own - hands;
+                println!(
+                    "surface-hand-recorder: {label}: {members} command buffers, {hands} \
+                     hand-overs and {uploads} other command buffers of the runtime's: {taken} \
+                     recorders taken and {resets} pools reset"
+                );
+                assert!(hands >= 2, "{label}: an acquire and a release at least");
+                (label, resets, members as u64 + uploads + 1)
+            };
+            let submitted = [
+                submit("the first submission, with the making", 1),
+                submit("a later submission", 1),
+                submit("two command buffers in one submission", 2),
+            ];
+            for (label, resets, expected) in submitted {
+                assert_eq!(
+                    resets, expected,
+                    "{label}: one pool reset for each command buffer, each upload and all of the \
+                     submission's hand-overs"
+                );
+            }
+            drop((surface, target, queue));
+        });
+    }
+
     /// Every hand-over of an exported surface's plane in place names the general layout as its
     /// old and its new layout, the making's release included: a release's layouts are its
     /// acquire's (Vulkan 1.4, section 7.7.6), and every acquire names the general layout, so the
