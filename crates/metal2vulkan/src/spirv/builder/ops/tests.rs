@@ -2246,13 +2246,15 @@ mod folding {
     }
 
     /// A 64-bit integer lane stored as two words keeps all 32 bits of each, the low word first.
-    /// Check both lane counts and signednesses, and that no bitcast splits a wide lane.
+    /// Check both lane counts and signednesses, words of unsigned, signed and float lanes, and
+    /// that no bitcast splits a wide lane.
     #[test]
     fn integer_lanes_keep_both_words() {
         let input = [0x0403_0201, 0x8807_0605, 0xffff_ffff, 0x1234_fedc];
         for lanes in [1u8, 2] {
             for signed in [false, true] {
-                for signed_words in [false, true] {
+                // The words' lanes: unsigned, signed, float.
+                for words_of in 0..3 {
                     let count = 2 * lanes;
                     let m = kernel(&|fb, inp, _| {
                         let parts: Vec<_> = (0..count)
@@ -2268,13 +2270,16 @@ mod folding {
                         let lane = int(fb.module(), 64, signed);
                         let wide = fb.vec_of(lane, lanes).expect("lanes");
                         let packed = fb.convert(ConvOp::Bitcast, v, wide).expect("pack");
-                        let w = int(fb.module(), 32, signed_words);
+                        let w = match words_of {
+                            0 => u,
+                            1 => int(fb.module(), 32, true),
+                            _ => float(fb.module(), 32),
+                        };
                         let to = vec(fb.module(), w, count);
                         let split = fb.convert(ConvOp::Bitcast, packed, to).expect("split");
-                        let raw = if signed_words {
-                            fb.convert(ConvOp::Bitcast, split, words).expect("bits")
-                        } else {
-                            split
+                        let raw = match words_of {
+                            0 => split,
+                            _ => fb.convert(ConvOp::Bitcast, split, words).expect("bits"),
                         };
                         (0..count)
                             .map(|i| fb.composite_extract(raw, &[u32::from(i)]).expect("word"))

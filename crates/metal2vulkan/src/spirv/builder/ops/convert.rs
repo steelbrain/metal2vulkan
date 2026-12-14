@@ -46,8 +46,8 @@ impl FunctionBuilder<'_> {
     ///   `ConvertUToPtr`: 64-bit integer scalar to such a pointer.
     /// - `Bitcast`: numeric scalars/vectors or `PhysicalStorageBuffer` pointers of equal total
     ///   width; a pointer converts only to another such pointer, a 64-bit integer, or a vector of
-    ///   two 32-bit integers. A bitcast of 64-bit integer lanes to 32-bit integer lanes
-    ///   takes the low and high words of each lane by conversion and logical shift.
+    ///   two 32-bit integers. A bitcast of 64-bit integer lanes to 32-bit lanes, integer or
+    ///   float, takes the low and high words of each lane by conversion and logical shift.
     ///
     /// An `FConvert` to 16 bits emits nothing where its value is exact: of a 32-bit float this
     /// builder widened from a 16-bit float of type `to`, that float (unless the 16-bit float is
@@ -137,8 +137,8 @@ impl FunctionBuilder<'_> {
                         Cast::Num { bits, int: true, n },
                         Cast::Num {
                             bits: width,
-                            int: true,
                             n: words,
+                            ..
                         },
                     ) if bits == u32::from(n) * 64 && words == 2 * n && bits == width => {
                         return self.integer_words(a, n, to);
@@ -180,7 +180,8 @@ impl FunctionBuilder<'_> {
         self.emit(Inst::Convert { op, a, contract }, to)
     }
 
-    /// The words of each 64-bit integer lane of `a`, low then high, as `to`: each word a
+    /// The words of each 64-bit integer lane of `a`, low then high, as `to` (32-bit integer or
+    /// float lanes): each word a
     /// `UConvert`, the high one's after a logical shift right by 32, since a driver has been seen
     /// to drop bits of the words of one `OpBitcast` of such lanes.
     fn integer_words(&mut self, a: Value, n: u8, to: TypeId) -> BResult<Value> {

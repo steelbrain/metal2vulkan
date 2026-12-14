@@ -603,7 +603,7 @@ fn cell(fixture: &Fixture, subject: &Subject, stem: &str, dev: &Device, what: &s
                         assert_eq!(
                             n, 0,
                             "{} {what} on {stem}: translator bug: {n} bitcast(s) of 64-bit \
-                             integer lanes into 32-bit integer lanes, whose words \
+                             integer lanes into 32-bit lanes, whose words \
                              `FunctionBuilder::integer_words` takes apart",
                             fixture.name
                         );
@@ -970,7 +970,7 @@ fn golden_hashes_match_the_table() {
 /// runtime's, built as [`golden_hashes_match_the_table`] builds its table, with no hash compared:
 /// it fails only where a compile ends in a translator bug (an internal error, such as a strategy's
 /// read of a push field the plan did not place, or a module with a bitcast of 64-bit integer
-/// lanes into 32-bit integer lanes), which building a cell refuses. The golden check
+/// lanes into 32-bit lanes), which building a cell refuses. The golden check
 /// is often due for a bless; this one is not, so it runs where that one is passed over.
 #[test]
 fn every_public_fixture_compiles_on_every_profile_without_a_translator_bug() {

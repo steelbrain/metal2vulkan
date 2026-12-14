@@ -1399,8 +1399,8 @@ fn eight_byte_leaves_move_as_one_uvec2() {
 }
 
 /// The `OpBitcast`s of serialized module `words` whose operand holds 64-bit integer lanes and
-/// whose result holds 32-bit integer lanes: the bitcast `FunctionBuilder::integer_words` keeps
-/// out of every module, each word taken by a conversion and a shift instead.
+/// whose result holds 32-bit lanes, integer or float: the bitcast `FunctionBuilder::integer_words`
+/// keeps out of every module, each word taken by a conversion and a shift instead.
 pub(super) fn wide_lane_bitcasts(words: &[u32]) -> usize {
     use crate::spirv_binary::{parse_bytes, Operand};
     use crate::spv::Op;
@@ -1436,22 +1436,25 @@ pub(super) fn wide_lane_bitcasts(words: &[u32]) -> usize {
             };
             let from = types.get(a).and_then(|ty| lanes.get(ty));
             let to = i.result_type.and_then(|ty| lanes.get(&ty));
-            matches!((from, to), (Some((true, 64)), Some((true, 32))))
+            matches!((from, to), (Some((true, 64)), Some((_, 32))))
         })
         .count()
 }
 
-/// No 64-bit integer lane crosses an `OpBitcast` into 32-bit integer lanes in the module of a
-/// kernel that moves one: a `long` and a `long2` leaf through a slot's words and through its
-/// `uvec2` or `uvec4` view, and MSL's `as_type` of a `ulong` to `uint2` and of a `long2` to
-/// `int4`, on every tested profile. The public fixtures' modules are held to the same on every
-/// committed profile where their golden cells are built (`golden_hashes::cell`).
+/// No 64-bit integer lane crosses an `OpBitcast` into 32-bit lanes, integer or float, in the
+/// module of a kernel that moves one: a `long` and a `long2` leaf through a slot's words and
+/// through its `uvec2` or `uvec4` view, and MSL's `as_type` of a `ulong` to `uint2` and to
+/// `float2` and of a `long2` to `int4` and to `float4`, on every tested profile. The public
+/// fixtures' modules are held to the same on every committed profile where their golden cells
+/// are built (`golden_hashes::cell`).
 #[test]
-fn no_wide_integer_lane_crosses_a_bitcast_into_words() {
+fn no_wide_integer_lane_crosses_a_bitcast_into_32_bit_lanes() {
     let leaves = [("load_long", "i64", 8u32), ("load_long2", "<2 x i64>", 16)];
     let casts = [
         ("cast_ulong_uint2", "i64", "<2 x i32>", 8u32),
         ("cast_long2_int4", "<2 x i64>", "<4 x i32>", 16),
+        ("cast_ulong_float2", "i64", "<2 x float>", 8),
+        ("cast_long2_float4", "<2 x i64>", "<4 x float>", 16),
     ];
     let mut texts: Vec<(&str, String)> = Vec::new();
     for (name, ty, unit) in leaves {
@@ -1486,7 +1489,7 @@ fn no_wide_integer_lane_crosses_a_bitcast_into_words() {
             assert_eq!(
                 wide_lane_bitcasts(&a.module.words),
                 0,
-                "{what} {name}: a bitcast of 64-bit integer lanes into 32-bit integer lanes"
+                "{what} {name}: a bitcast of 64-bit integer lanes into 32-bit lanes"
             );
         }
     }
