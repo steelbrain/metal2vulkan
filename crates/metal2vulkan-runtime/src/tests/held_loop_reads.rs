@@ -25,9 +25,10 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, FunctionDescriptor, HostBytes, IndexClass, PixelFormat,
-        PrimitiveType, Region, RenderCommandEncoder, RenderPipelineDescriptor, Resource,
-        ResourceUsage, SamplerDescriptor, StageSource,
+        PrimitiveType, Region, RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState,
+        Resource, ResourceUsage, SamplerDescriptor, StageSource,
     };
+    use ash::vk;
     use metal2vulkan_devtools::engine_dir;
     use std::cell::Cell;
 
@@ -43,8 +44,10 @@ mod on_device {
     /// one in the first pass through the loop, none in the second. A control pass first draws the
     /// same way through an entry naming a green texture, which is no attachment: it counts none,
     /// and the target's first pixel is green, so the entry's triangle covers it and the fragment
-    /// function runs and reads its texture. The layer's messages, where it has any, fail the test
-    /// as any other does; it does not check a run-time-indexed element's layout.
+    /// function runs and reads its texture. On a device with the loop, the slot's state takes the
+    /// loop's colour flag and the argument-buffer state, which reads nothing through a slot, does
+    /// not. The layer's messages, where it has any, fail the test as any other does; it does not
+    /// check a run-time-indexed element's layout.
     #[test]
     fn every_device_reads_its_attachment_through_an_argument_buffer_in_its_own_pass() {
         let (Some(examples), Some(engine)) =
@@ -74,6 +77,19 @@ mod on_device {
             });
             let own = state(name, &device, &own);
             let held = state(name, &device, &held);
+            // The loop's colour flag, on a device with the loop: the state that reads the
+            // attachment through a slot takes it, and the one that reads only beyond its slots,
+            // whose read names the texture's own element in its home layout, does not
+            // (`Draws::reads_textures`).
+            let flag = vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT;
+            let flagged = |state: &RenderPipelineState| state.inner.compiled.flags.contains(flag);
+            let draws = &held.inner.compiled.draws;
+            assert!(
+                draws.reads_unbound && draws.textures.is_empty() && draws.fetched.is_empty(),
+                "{name}: the argument-buffer state reads beyond its slots alone"
+            );
+            assert_eq!(flagged(&own), looped, "{name}: the slot's state's flag");
+            assert!(!flagged(&held), "{name}: the argument-buffer state's flag");
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, TEXTURE);
             let green = readable(&device, PixelFormat::RGBA8Unorm, 1, TEXTURE + 1);
             let texel = [0u8, 255, 0, 255];
