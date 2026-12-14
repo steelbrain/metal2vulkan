@@ -10,8 +10,10 @@
 //! a resource ID reaches, then 4,000 variant elements), and bindings 5 and 6 the texture buffers'
 //! uniform and storage texel buffers (65,536 each, element `i` of both the texture buffer at index
 //! `i`). Every binding is partially bound and updated after bind, also while work that uses the
-//! set is pending, so writing one element needs no lock: each element has one owner, which writes
-//! it alone.
+//! set is pending, and each element has one owner, which writes it alone. Writes still take the
+//! grants' lock: Vulkan asks that the host's access to a set `vkUpdateDescriptorSets` writes be
+//! externally synchronized (`VUID-vkUpdateDescriptorSets-pDescriptorWrites-06993`), so a
+//! placement or a vacating writes all its elements, set 2's among them, in one call under it.
 //!
 //! A variant element holds a sampler state bound with LOD clamps of its own (`crate::sampler`): the
 //! runtime places it at an index from 4,000 to 7,999, which no grant reaches, and pushes that
@@ -78,7 +80,6 @@ use crate::Device;
 use ash::vk;
 use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
 use metal2vulkan::pipeline::{INPUT_ATTACHMENT_SET, IN_PLACE_COLORS, SECOND_PLANE_SET};
-use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Mutex;
 
@@ -239,7 +240,8 @@ pub(crate) struct Placed {
 /// object holds, each with its one owner: the object placed there last.
 pub(crate) struct Grants {
     granted: [Bits; 2],
-    owners: [HashMap<u32, Owner>; 2],
+    /// Each index's owner word, 0 where no object holds it (owner words start at 1).
+    owners: [Box<[u64]>; 2],
     /// The last owner word given.
     last: u64,
     /// The variant elements no variant holds, the lowest last.
@@ -253,7 +255,10 @@ impl Grants {
     pub(crate) fn new() -> Grants {
         Grants {
             granted: [Bits::new(TEXTURES), Bits::new(SAMPLERS)],
-            owners: [HashMap::new(), HashMap::new()],
+            owners: [
+                vec![0; TEXTURES as usize].into_boxed_slice(),
+                vec![0; SAMPLERS as usize].into_boxed_slice(),
+            ],
             last: 0,
             variants: (SAMPLERS..SAMPLER_ELEMENTS).rev().collect(),
             runs: (TEXTURES..TEXTURES + LEVEL_ELEMENTS)
@@ -280,13 +285,15 @@ impl Grants {
         }
         self.last += 1;
         let owner = Owner(self.last);
-        let displaced = self.owners[class.slot()].insert(index, owner).is_some();
+        let word = &mut self.owners[class.slot()][index as usize];
+        let displaced = *word != 0;
+        *word = owner.0;
         Ok(Placed { owner, displaced })
     }
 
     /// Whether `owner` owns `index` of `class`.
     pub(crate) fn owns(&self, class: IndexClass, index: u32, owner: Owner) -> bool {
-        self.owners[class.slot()].get(&index) == Some(&owner)
+        (self.owners[class.slot()].get(index as usize)).is_some_and(|&word| word == owner.0)
     }
 
     /// Gives back `index` of `class` where `owner` still owns it: whether it did. An object
@@ -294,7 +301,7 @@ impl Grants {
     pub(crate) fn vacate(&mut self, class: IndexClass, index: u32, owner: Owner) -> bool {
         let owns = self.owns(class, index, owner);
         if owns {
-            self.owners[class.slot()].remove(&index);
+            self.owners[class.slot()][index as usize] = 0;
         }
         owns
     }
@@ -333,6 +340,41 @@ impl Grants {
     }
 }
 
+/// The elements one placement or vacating writes at an index, in one call ([`Arrays::write`]):
+/// each that is `Some`.
+#[derive(Default)]
+struct Elements {
+    /// The sampled-texture array's, with its layout.
+    sampled: Option<Sampled>,
+    /// The storage-texture array's, in the general layout; a null view is a null descriptor.
+    storage: Option<vk::ImageView>,
+    /// The second element, the sampled-texture array's at the index plus [`TEXTURES`], with its
+    /// layout.
+    second: Option<Sampled>,
+    /// Set 2's element, with set 2.
+    plane: Option<(vk::DescriptorSet, Sampled)>,
+    /// The uniform and the storage texel-buffer arrays'; a null view is a null descriptor.
+    texels: Option<[vk::BufferView; 2]>,
+}
+
+impl Elements {
+    /// A texture's: the sampled-texture array's with `sampled`, a null descriptor where it is
+    /// `None`; the storage-texture array's with `storage` where it is `Some`; and the second
+    /// element with `second` where it is `Some`.
+    fn texture(
+        sampled: Option<Sampled>,
+        storage: Option<vk::ImageView>,
+        second: Option<Sampled>,
+    ) -> Elements {
+        Elements {
+            sampled: Some(sampled.unwrap_or(NULL_SAMPLED)),
+            storage,
+            second,
+            ..Elements::default()
+        }
+    }
+}
+
 /// Set 1, its layouts, its default samplers, and the grants of its indices.
 pub(crate) struct Arrays {
     /// Set 0's layout: empty, or, on a device that binds a kernel's buffer arguments
@@ -365,6 +407,9 @@ pub(crate) struct Arrays {
     /// integer texture, as last written: a default, or a sampler the index's owner holds, so a
     /// handle here is never one destroyed. Written under the grants' lock.
     samplers: Mutex<Box<[[vk::Sampler; SAMPLER_ARRAYS as usize]]>>,
+    /// For the device tests: the calls [`Arrays::write`] made ([`Arrays::updates`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    updates: std::sync::atomic::AtomicU64,
 }
 
 impl Arrays {
@@ -524,18 +569,17 @@ impl Arrays {
                     )
                 }),
             };
-            // SAFETY: the caller's contract; the texture owns the index, and the lock is held.
-            unsafe {
-                self.write_texture(device, index, sampled, storage, second);
-                match (plane, planes) {
-                    (Some(plane), Some(set)) => write_plane(device, set, index, plane),
-                    (None, _) if displaced => self.null_plane(device, index),
-                    _ => {}
-                }
-                if displaced {
-                    self.write_texels(device, index, [vk::BufferView::null(); 2]);
-                }
+            let mut elements = Elements::texture(sampled, storage, second);
+            elements.plane = match (plane, planes) {
+                (Some(plane), Some(set)) => Some((set, plane)),
+                (None, _) if displaced => self.plane_set().map(|set| (set, NULL_SAMPLED)),
+                _ => None,
+            };
+            if displaced {
+                elements.texels = Some([vk::BufferView::null(); 2]);
             }
+            // SAFETY: the caller's contract; the texture owns the index, and the lock is held.
+            unsafe { self.write(device, index, &elements) };
             Ok(owner)
         })
     }
@@ -567,16 +611,15 @@ impl Arrays {
         if !displaced {
             counters.rise(Gauge::DescriptorSlots);
         }
-        // SAFETY: the caller's contract; the texture buffer owns the index, and the lock is held.
-        unsafe {
-            self.write_texels(device, index, views);
-            if displaced {
-                let null = vk::ImageView::null();
-                let second = Some((null, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL));
-                self.write_texture(device, index, None, Some(null), second);
-                self.null_plane(device, index);
-            }
+        let mut elements = Elements::default();
+        if displaced {
+            let null = vk::ImageView::null();
+            elements = Elements::texture(None, Some(null), Some(NULL_SAMPLED));
+            elements.plane = self.plane_set().map(|set| (set, NULL_SAMPLED));
         }
+        elements.texels = Some(views);
+        // SAFETY: the caller's contract; the texture buffer owns the index, and the lock is held.
+        unsafe { self.write(device, index, &elements) };
         Ok(owner)
     }
 
@@ -595,42 +638,15 @@ impl Arrays {
     ) {
         let mut grants = lock(&self.grants);
         if grants.vacate(IndexClass::Texture, index, owner) {
+            let elements = Elements {
+                texels: Some([vk::BufferView::null(); 2]),
+                ..Elements::default()
+            };
             // SAFETY: the caller's contract; the lock is held, so no object is placed there
             // before its elements are null.
-            unsafe { self.write_texels(device, index, [vk::BufferView::null(); 2]) };
+            unsafe { self.write(device, index, &elements) };
             counters.fall(Gauge::DescriptorSlots);
         }
-    }
-
-    /// Writes a texture buffer's elements at `index`: the uniform texel-buffer array's with
-    /// `views[0]` and the storage one's with `views[1]`, a null descriptor where a view is null.
-    ///
-    /// # Safety
-    ///
-    /// The grants' lock is held by a placement or a vacating of the index, and each view is live
-    /// and of the device whenever work uses it.
-    unsafe fn write_texels(&self, device: &ash::Device, index: u32, views: [vk::BufferView; 2]) {
-        let (uniform, storage) = ([views[0]], [views[1]]);
-        let writes = [
-            texel_write(
-                self.set,
-                UNIFORM_TEXELS_BINDING,
-                vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
-                &uniform,
-            )
-            .dst_array_element(index),
-            texel_write(
-                self.set,
-                STORAGE_TEXELS_BINDING,
-                vk::DescriptorType::STORAGE_TEXEL_BUFFER,
-                &storage,
-            )
-            .dst_array_element(index),
-        ];
-        // SAFETY: the caller's contract; the bindings are update-after-bind and
-        // update-unused-while-pending, so elements of other owners may be written meanwhile, and
-        // a null buffer view is a null descriptor under `nullDescriptor`.
-        unsafe { device.update_descriptor_sets(&writes, &[]) };
     }
 
     /// Whether the texture of `owner` still owns `index`: the elements there are its own, not a
@@ -657,9 +673,12 @@ impl Arrays {
     ) {
         let grants = lock(&self.grants);
         if grants.owns(IndexClass::Texture, index, owner) {
-            let second = (view, layout);
+            let elements = Elements {
+                second: Some((view, layout)),
+                ..Elements::default()
+            };
             // SAFETY: the caller's contract; the texture owns the index, and the lock is held.
-            unsafe { self.write_second(device, index, second) };
+            unsafe { self.write(device, index, &elements) };
         }
     }
 
@@ -682,105 +701,84 @@ impl Arrays {
         let mut grants = lock(&self.grants);
         if grants.vacate(IndexClass::Texture, index, owner) {
             let null = vk::ImageView::null();
-            let second = second.then_some((null, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL));
+            let mut elements = Elements::texture(None, Some(null), second.then_some(NULL_SAMPLED));
+            elements.plane = self.plane_set().map(|set| (set, NULL_SAMPLED));
             // SAFETY: the caller's contract; the lock is held, so no object is placed there
             // before its elements are null.
-            unsafe {
-                self.write_texture(device, index, None, Some(null), second);
-                self.null_plane(device, index);
-            }
+            unsafe { self.write(device, index, &elements) };
             counters.fall(Gauge::DescriptorSlots);
         }
     }
 
-    /// Writes set 2's element at `index` null, where set 2 is made.
+    /// Writes `elements` at `index` in one `vkUpdateDescriptorSets` call, set 1's and set 2's
+    /// together; none where it names none.
     ///
     /// # Safety
     ///
-    /// The grants' lock is held by a placement or a vacating of the index.
-    unsafe fn null_plane(&self, device: &ash::Device, index: u32) {
-        if let Some(set) = self.plane_set() {
-            // SAFETY: the caller's contract; the set is the device's.
-            unsafe { write_plane(device, set, index, NULL_PLANE) };
-        }
-    }
-
-    /// Writes a texture's elements at `index`: the sampled-texture array's with `sampled` and its
-    /// layout, a null descriptor where it is `None`; the storage-texture array's with `storage`
-    /// where it is `Some`, a null descriptor where that view is null; and the second element with
-    /// `second` where it is `Some` ([`Arrays::write_second`]).
-    ///
-    /// # Safety
-    ///
-    /// The grants' lock is held by a placement or a vacating of the index, each view is live and
-    /// of the device, of an image in that layout whenever work uses it, and `second` is `Some`
-    /// only where the set was made with the second elements.
-    unsafe fn write_texture(
-        &self,
-        device: &ash::Device,
-        index: u32,
-        sampled: Option<Sampled>,
-        storage: Option<vk::ImageView>,
-        second: Option<Sampled>,
-    ) {
-        let (view, layout) = sampled.unwrap_or((
-            vk::ImageView::null(),
-            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-        ));
-        let sampled = [vk::DescriptorImageInfo::default()
-            .image_view(view)
-            .image_layout(layout)];
-        let count = 1 + usize::from(storage.is_some());
-        let storage = [vk::DescriptorImageInfo::default()
-            .image_view(storage.unwrap_or_default())
-            .image_layout(vk::ImageLayout::GENERAL)];
-        if let Some(second) = second {
-            // SAFETY: the caller's contract.
-            unsafe { self.write_second(device, index, second) };
-        }
-        let writes = [
-            write(
-                self.set,
-                SAMPLED_BINDING,
-                vk::DescriptorType::SAMPLED_IMAGE,
-                &sampled,
-            )
-            .dst_array_element(index),
-            write(
-                self.set,
-                STORAGE_BINDING,
-                vk::DescriptorType::STORAGE_IMAGE,
-                &storage,
-            )
-            .dst_array_element(index),
+    /// The grants' lock is held by a placement or a vacating of the index, which synchronizes the
+    /// call's host access to both sets; each view is live and of the device, of an image in its
+    /// layout whenever work uses it; and `elements` names the second element only where the set
+    /// was made with the second elements.
+    unsafe fn write(&self, device: &ash::Device, index: u32, elements: &Elements) {
+        let image = |(view, layout): Sampled| {
+            [vk::DescriptorImageInfo::default()
+                .image_view(view)
+                .image_layout(layout)]
+        };
+        let sampled = elements.sampled.map(image);
+        let storage = (elements.storage).map(|view| image((view, vk::ImageLayout::GENERAL)));
+        let second = elements.second.map(image);
+        let plane = (elements.plane).map(|(set, plane)| (set, image(plane)));
+        let texels = (elements.texels).map(|[uniform, storage]| ([uniform], [storage]));
+        let (sampled_type, storage_type) = (
+            vk::DescriptorType::SAMPLED_IMAGE,
+            vk::DescriptorType::STORAGE_IMAGE,
+        );
+        let named = [
+            (sampled.as_ref()).map(|info| {
+                write(self.set, SAMPLED_BINDING, sampled_type, info).dst_array_element(index)
+            }),
+            (storage.as_ref()).map(|info| {
+                write(self.set, STORAGE_BINDING, storage_type, info).dst_array_element(index)
+            }),
+            (second.as_ref()).map(|info| {
+                write(self.set, SAMPLED_BINDING, sampled_type, info)
+                    .dst_array_element(index + TEXTURES)
+            }),
+            (plane.as_ref())
+                .map(|(set, info)| write(*set, 0, sampled_type, info).dst_array_element(index)),
+            (texels.as_ref()).map(|(uniform, _)| {
+                let ty = vk::DescriptorType::UNIFORM_TEXEL_BUFFER;
+                texel_write(self.set, UNIFORM_TEXELS_BINDING, ty, uniform).dst_array_element(index)
+            }),
+            (texels.as_ref()).map(|(_, storage)| {
+                let ty = vk::DescriptorType::STORAGE_TEXEL_BUFFER;
+                texel_write(self.set, STORAGE_TEXELS_BINDING, ty, storage).dst_array_element(index)
+            }),
         ];
+        let mut writes = [vk::WriteDescriptorSet::default(); 6];
+        let mut count = 0;
+        for write in named.into_iter().flatten() {
+            writes[count] = write;
+            count += 1;
+        }
+        if count == 0 {
+            return;
+        }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        (self.updates).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         // SAFETY: the caller's contract; the bindings are update-after-bind and
-        // update-unused-while-pending, so elements of other owners may be written meanwhile, and
-        // a null image view is a null descriptor under `nullDescriptor`.
+        // update-unused-while-pending, so elements of other owners may be written meanwhile, each
+        // element written is the index's owner's alone, and a null image or buffer view is a null
+        // descriptor under `nullDescriptor`.
         unsafe { device.update_descriptor_sets(&writes[..count], &[]) };
     }
 
-    /// Writes texture `index`'s second element, the sampled-texture array's at `index` plus
-    /// [`TEXTURES`], with `(view, layout)`: a null descriptor where the view is null.
-    ///
-    /// # Safety
-    ///
-    /// As [`Arrays::write_texture`]'s, the grants' lock held for the index's owner.
-    unsafe fn write_second(&self, device: &ash::Device, index: u32, (view, layout): Sampled) {
-        let second = [vk::DescriptorImageInfo::default()
-            .image_view(view)
-            .image_layout(layout)];
-        let write = write(
-            self.set,
-            SAMPLED_BINDING,
-            vk::DescriptorType::SAMPLED_IMAGE,
-            &second,
-        )
-        .dst_array_element(index + TEXTURES);
-        // SAFETY: the caller's contract; the binding is update-after-bind and
-        // update-unused-while-pending, the element is the index's owner's alone, and a null image
-        // view is a null descriptor under `nullDescriptor`.
-        unsafe { device.update_descriptor_sets(&[write], &[]) };
+    /// For the device tests: how many `vkUpdateDescriptorSets` calls placements and vacatings of
+    /// textures and texture buffers made ([`Arrays::write`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn updates(&self) -> u64 {
+        (self.updates).load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Places a sampler state or a constexpr sampler at `index` ([`Grants::place`]) and writes its
@@ -1260,6 +1258,8 @@ impl Made {
             samplers: Mutex::new(
                 vec![[plain, compare, plain]; SAMPLER_ELEMENTS as usize].into_boxed_slice(),
             ),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            updates: std::sync::atomic::AtomicU64::new(0),
         })
     }
 
@@ -1452,8 +1452,8 @@ pub(crate) unsafe fn make_plane_set(
     };
     let nulls = vec![
         vk::DescriptorImageInfo::default()
-            .image_view(NULL_PLANE.0)
-            .image_layout(NULL_PLANE.1);
+            .image_view(NULL_SAMPLED.0)
+            .image_layout(NULL_SAMPLED.1);
         TEXTURES as usize
     ];
     let writes = [write(set, 0, vk::DescriptorType::SAMPLED_IMAGE, &nulls)];
@@ -1463,31 +1463,9 @@ pub(crate) unsafe fn make_plane_set(
     Ok((pool, set))
 }
 
-/// Writes set 2's element at `index` (`set`) with a view and its layout, the plane's image's home
-/// ([`NULL_PLANE`] for a null descriptor).
-///
-/// # Safety
-///
-/// `set` is `device`'s set 2, and the grants' lock is held for the index's owner; the view is
-/// live and of the device, of an image in that layout whenever work uses it.
-unsafe fn write_plane(
-    device: &ash::Device,
-    set: vk::DescriptorSet,
-    index: u32,
-    (view, layout): Sampled,
-) {
-    let info = [vk::DescriptorImageInfo::default()
-        .image_view(view)
-        .image_layout(layout)];
-    let write = write(set, 0, vk::DescriptorType::SAMPLED_IMAGE, &info).dst_array_element(index);
-    // SAFETY: the caller's contract; the binding is update-after-bind and
-    // update-unused-while-pending, the element is the index's owner's alone, and a null image view
-    // is a null descriptor under `nullDescriptor`.
-    unsafe { device.update_descriptor_sets(&[write], &[]) };
-}
-
-/// A null second-plane element: no view, in the layout every device takes for a sampled image.
-const NULL_PLANE: Sampled = (
+/// A null sampled-image element, of the sampled-texture array or set 2's: no view, in the layout
+/// every device takes for a sampled image.
+const NULL_SAMPLED: Sampled = (
     vk::ImageView::null(),
     vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
 );
