@@ -791,6 +791,7 @@ impl Device {
             mut portability,
             mut feedback_loop,
             mut feedback_loop_dynamic,
+            mut local_read,
             mut divisor,
             mut border_swizzle,
             mut linear_attachment,
@@ -851,7 +852,8 @@ impl Device {
         if capabilities.feedback_loop {
             features = features
                 .push_next(&mut feedback_loop)
-                .push_next(&mut feedback_loop_dynamic);
+                .push_next(&mut feedback_loop_dynamic)
+                .push_next(&mut local_read);
         }
         if capabilities.tile_image_color_read {
             features = features.push_next(&mut tile_image);

@@ -3170,8 +3170,9 @@ pub struct Metrics {
     /// feedback layout, one at a draw that reads an attachment after a memory barrier owed to it,
     /// and two around the copies a draw that reads an attachment makes into its image's shadow
     /// ([`attachment_read_copies`](Self::attachment_read_copies)), or the clear of the shadow
-    /// that stands for a copy of what its pass cleared, and one inside its subpass before a draw
-    /// that reads a colour attachment in place after draws Metal orders before it
+    /// that stands for a copy of what its pass cleared, and one inside the rendering before a
+    /// draw that reads a colour attachment in place, or through the feedback loop at its
+    /// fragments' own pixels, after draws Metal orders before it
     /// ([`in_pass_barriers`](Self::in_pass_barriers)). Any other draw takes none. The hand-overs
     /// of memory another API shares are the runtime's own command buffers' barriers
     /// ([`external_acquires`](Self::external_acquires),
@@ -3255,6 +3256,7 @@ pub struct Metrics {
     /// segment, each release of a block or a surface to another API, the move of a pass's
     /// plane stand-ins to the attachment layout after their copies in
     /// ([`plane_copies_in`](Self::plane_copies_in)), and the in-pass barriers of in-place reads
+    /// and of reads through the feedback loop at the fragments' own pixels
     /// ([`in_pass_barriers`](Self::in_pass_barriers)).
     pub other_barriers: u64,
     /// Of [`upload_barriers`](Self::upload_barriers), those the submit thread records as it
@@ -3839,7 +3841,9 @@ pub struct Metrics {
     /// Draws that read an attachment of their own pass through the attachment feedback loop, a
     /// fragment function's colour read (`[[color(n)]]`) or a texture argument over the
     /// attachment: each with the image in the feedback layout, after the barrier that moved it
-    /// there or the barrier an earlier draw owed it, counted in [`barriers`](Self::barriers). A
+    /// there or the barrier an earlier draw owed it, counted in [`barriers`](Self::barriers), by
+    /// region inside the rendering where the draw reads at its fragments' own pixels alone
+    /// ([`in_pass_barriers`](Self::in_pass_barriers)). A
     /// count, no bytes. Metal records no barrier for such a draw. On a device without the loop
     /// such a draw reads the image's shadow instead, its copies in
     /// [`attachment_read_copies`](Self::attachment_read_copies).
@@ -3852,12 +3856,16 @@ pub struct Metrics {
     /// Metal orders before it waits on an in-pass barrier
     /// ([`in_pass_barriers`](Self::in_pass_barriers)). Metal records no barrier for such a draw.
     pub attachment_in_place_reads: u64,
-    /// Of [`other_barriers`](Self::other_barriers), those recorded inside a render pass's subpass
-    /// before a draw that reads a colour attachment in place
-    /// ([`attachment_in_place_reads`](Self::attachment_in_place_reads)) after earlier draws of
-    /// the pass that Metal orders before it (a memory barrier between them, or a colour read): one
-    /// by-region barrier from the colour writes to the input attachment reads, which the subpass's
-    /// dependency on itself allows.
+    /// Of [`other_barriers`](Self::other_barriers), those recorded inside a pass's rendering
+    /// before a draw that reads a colour attachment at its fragments' own pixels after earlier
+    /// draws of the pass that Metal orders before it (a memory barrier between them, or a colour
+    /// read): one by-region barrier from the colour writes to the reads. In place
+    /// ([`attachment_in_place_reads`](Self::attachment_in_place_reads)), to the input attachment
+    /// reads, which a render pass object's subpass's dependency on itself allows; through the
+    /// attachment feedback loop ([`attachment_loop_reads`](Self::attachment_loop_reads)), in a
+    /// pass of one layer and one sample, to the fragment shader's sampled reads, a global memory
+    /// barrier, which `dynamicRenderingLocalRead` allows in a dynamic rendering. The rendering
+    /// goes on: no such read ends it.
     pub in_pass_barriers: u64,
     /// Draws whose functions may read a texture beyond their slots (an argument buffer's
     /// texture, a resource ID) while a [`use_resource`](crate::RenderCommandEncoder::use_resource)
@@ -4418,7 +4426,9 @@ pub struct Metrics {
     pub sample_interpolating_states: u64,
     /// Renderings a render encoder ended and began again inside itself, loading what it stored,
     /// to record work between its draws (`crate::render_encoder`): a barrier (a memory barrier
-    /// after a draw that wrote memory, or the one owed before a draw that reads an attachment),
+    /// after a draw that wrote memory, or the one owed before a draw that reads an attachment
+    /// through the feedback loop beyond its fragments' own pixels, or in a layered or multisampled
+    /// pass),
     /// copies a draw or a visibility result mode needs first (of textures over a buffer in images
     /// of their own or over a Managed buffer's device copy, and into attachments' shadows),
     /// moves of attachments to the feedback layout or of heap textures, and an execution's count

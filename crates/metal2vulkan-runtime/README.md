@@ -6603,7 +6603,7 @@ cache is answered compile-required on both.
   a command buffer's first draw and after that only where it changes, and set back to none before
   a rendering ends after a draw that set the colour aspect, so each rendering with a draw that
   reads through the loop records the colour aspect as a change, the rendering begun again after a
-  move or a barrier among them. A read beyond a draw's slots (an argument buffer's texture, a
+  move, or a barrier that ends it, among them. A read beyond a draw's slots (an argument buffer's texture, a
   resource ID) names the texture's own element, in its home layout, never the feedback layout, and
   sets nothing (`Metrics::unslotted_attachment_reads`, below). Each draw that reads an attachment
   through the loop, through a texture or by a fetch (below), counts in
@@ -6654,9 +6654,12 @@ cache is answered compile-required on both.
   attachment or its tile image (below), or through the image's shadow, copied at the draw's
   scissor a pixel wider each way, as above. Metal orders the read after every
   earlier fragment of the pass at the pixel, with no barrier from the program, so a fetching draw
-  after a draw of the pass pays the barrier `memory_barrier` owes (the rendering ends, one global
-  barrier, and it begins again), and through a copy copies what it reads into the shadow again: a
-  pass of N fetching draws records N - 1 such barriers, or N - 1 copies. A draw whose every fetch
+  after a draw of the pass records a barrier first: through the loop in a pass of one layer and
+  one sample, and in place through an input attachment, one by-region barrier inside the
+  rendering (`memory_barrier`, below); through the loop in a layered or multisampled pass, the
+  rendering ends, one global barrier is recorded and it begins again; and through a copy it copies
+  what it reads into the shadow again: a pass of N fetching draws records N - 1 such barriers, or
+  N - 1 copies. A draw whose every fetch
   reads through a tile image pays neither. The texture is a 2D
   texture (a 2D multisample one in a multisampled pass) whose first level and slice the pass
   renders, made with an index, of a colour render target's image, read by shaders or not, with a
@@ -6751,8 +6754,16 @@ cache is answered compile-required on both.
 - `memory_barrier` after a draw of the encoder that wrote memory ends the rendering, records one
   barrier and begins the rendering again, loading what it stored. After draws that only rendered,
   in a pass that moved an image to the feedback layout, the barrier is owed to the next draw that
-  reads an attachment: the rendering ends, one global barrier is recorded and it begins again,
-  which orders every pixel the draw reads, its own and any other. Elsewhere it records nothing:
+  reads an attachment through the loop. A draw whose every such read is at its fragments' own
+  pixels (a slot the fragment function reads only at its own pixel, or a colour read), in a pass
+  of one layer and one sample, records one global memory barrier inside the rendering, by region,
+  from the colour attachments' writes to the fragment shader's sampled reads
+  (`Metrics::in_pass_barriers`, of `Metrics::other_barriers`), which `dynamicRenderingLocalRead`
+  allows (Floor, Attachment reads); the rendering does not end. Its regions are each one pixel, so
+  it orders the pixels the draw reads and no other, and the memory barrier stays owed to a later
+  draw that reads beyond its own pixels. A draw that reads beyond them, or reads in a layered or
+  multisampled pass, pays it by ending the rendering: one global barrier is recorded and the
+  rendering begins again, which orders every pixel the draw reads. Elsewhere it records nothing:
   everything before the pass is ordered before it, and a move orders everything before it.
   On a device without the feedback loop it records nothing either, and after draws every shadow
   holds nothing from then: the next draw that reads an attachment copies what it reads again,
@@ -6876,6 +6887,19 @@ cache is answered compile-required on both.
   a call where it changes, and a rendering one more before its end after a draw that set the
   colour aspect. On the M3 Max under KosmicKrisp the enable has no effect: KosmicKrisp's
   source (Mesa 26.3.1) reads no feedback-loop state of a pipeline or a command buffer.
+- On a device with the attachment feedback loop, a draw that reads an attachment through the loop
+  after draws Metal orders before it (a memory barrier after them, or a colour read) ends the
+  rendering, records one global barrier and begins it again, storing and loading its attachments
+  (`Metrics::rendering_interrupts`), where it reads beyond its fragments' own pixels, or reads in a
+  layered or multisampled pass; only a draw whose reads are at its own pixels, in a pass of one
+  layer and one sample, takes the by-region barrier inside the rendering (`memory_barrier`, above).
+  In a layered pass a slot may read another layer than its fragment's. In a multisampled pass a
+  slot may read another sample, but a colour read (`[[color(n)]]`) reads its fragment's own sample,
+  which a by-region barrier would order: Vulkan splits a by-region dependency between operations of
+  the same sample count into regions of one sample each, and a device that lists
+  `VK_KHR_dynamic_rendering_local_read` takes its multisampled attachments' local reads whole.
+  Such a colour read still ends the rendering, as no test here orders a multisampled read through
+  the loop after a barrier inside the rendering.
 - A draw that reads its own pass's attachment through an argument buffer or a resource ID reads a
   descriptor whose layout differs from the image's, which Vulkan leaves undefined
   (`VUID-vkCmdDraw-imageLayout-00344`); such draws count in
@@ -7839,6 +7863,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_KHR_portability_subset` | device, where listed | Vulkan requires it enabled where a device lists it; the device is asked for the portability features below |
 | `VK_EXT_attachment_feedback_loop_layout` | device, with the feedback loop | a draw's read of an attachment of its own pass through a texture, in the feedback layout (Render encoders) |
 | `VK_EXT_attachment_feedback_loop_dynamic_state` | device, with the feedback loop | the loop's enable as every render pipeline's dynamic state, which each draw sets to the colour aspect where it reads an attachment through the loop and to none elsewhere (Render encoders) |
+| `VK_KHR_dynamic_rendering_local_read` | device, with the feedback loop | a by-region barrier inside a dynamic rendering, which orders a draw's read through the loop at its fragments' own pixels after the draws before it, the rendering not ended (Render encoders) |
 | `VK_EXT_shader_tile_image` | device, with the feedback loop, where listed with its colour read and coherent reads accelerated | a fragment function's colour read (`[[color(n)]]`) in place through the attachment's tile image, coherent, through the colour read feature below (Attachment reads, below) |
 | `VK_KHR_unified_image_layouts` | device, where listed with its feature | every image kept in the general layout, through the unified-layout feature below (Image layouts, below) |
 | `VK_KHR_vertex_attribute_divisor` | device, where listed | a vertex layout stepped per instance at a rate above 1, through the step-rate feature below |
@@ -8199,17 +8224,19 @@ blocks), and only that call makes a sparse buffer. Elsewhere the call refuses.
 A draw that reads, through a texture, an attachment its own pass renders (Metal's read of a render
 target) is built on every device: the floor's limits above hold the sampled-texture array's second
 elements (`floor::Capabilities::attachment_reads` is always true). The draw reads through the
-attachment feedback loop where the device also lists both extensions marked "with the feedback
-loop" above and reports both features below, which device creation then enables, and none of them
-otherwise (`floor::Capabilities::feedback_loop`). A device that reads attachments without them, one
-that lists the layout's extension alone included, reads through a copy of the image into its
+attachment feedback loop where the device also lists the three extensions marked "with the feedback
+loop" above and reports the three features below, which device creation then enables, and none of
+them otherwise (`floor::Capabilities::feedback_loop`). A device that reads attachments without
+them, one that lists the layout's extension alone, or the loop's two without
+`VK_KHR_dynamic_rendering_local_read`, included, reads through a copy of the image into its
 shadow, and renders every pass through a render pass object (Render encoders), known gaps. No
-Windows driver was read for the two extensions.
+Windows driver was read for the three extensions.
 
 | Attachment-read feature | Structure | Used for |
 |---|---|---|
 | `attachmentFeedbackLoopLayout` | `VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT` | the feedback layout and usage |
 | `attachmentFeedbackLoopDynamicState` | `VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT` | the loop's enable as dynamic state, set by each draw |
+| `dynamicRenderingLocalRead` | `VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR` | a barrier inside a dynamic rendering, by region, before a read through the loop at the fragments' own pixels |
 
 On a device with the feedback loop that lists `VK_EXT_shader_tile_image`, reports its colour read
 feature and reports `shaderTileImageCoherentReadAccelerated` (that device's preference for

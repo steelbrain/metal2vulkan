@@ -67,12 +67,17 @@ order, and a lower one never overrides a higher one.
    elsewhere; and a Shared heap's image texture in its heap on an integrated or CPU device, and
    elsewhere an optimal image of its own in device memory, its heap range left unused, whose
    device memory beside the heap's block is recorded as a known gap), the attachment feedback
-   loop (decided by the layout feature and the dynamic-state feature,
-   `attachmentFeedbackLoopLayout` and `attachmentFeedbackLoopDynamicState`, both enabled at device
-   creation; a device with them takes the loop's enable as every render pipeline's dynamic state,
-   which each draw sets to the colour aspect where it reads an attachment through the loop and to
-   none elsewhere, with no create flag of the loop's; a device without them, one with the layout
-   alone included, renders every pass through a render pass object of one subpass, of one of two
+   loop (decided by the layout feature, the dynamic-state feature and the local-read feature,
+   `attachmentFeedbackLoopLayout`, `attachmentFeedbackLoopDynamicState` and
+   `dynamicRenderingLocalRead`, all three enabled at device creation; a device with them takes the
+   loop's enable as every render pipeline's dynamic state, which each draw sets to the colour aspect
+   where it reads an attachment through the loop and to none elsewhere, with no create flag of the
+   loop's, and orders a draw's reads through the loop after the draws Metal orders before them by
+   one global memory barrier inside the rendering, by region, where every read is at its fragment's
+   own pixel in a pass of one layer and one sample, and elsewhere by the rendering ended, one global
+   barrier and the rendering begun again, that restart in a layered or multisampled pass recorded
+   as a known gap; a device without them, one with one or two of them included, renders every pass
+   through a render pass object of one subpass, of one of two
    forms: where each colour attachment the pass attaches below 4 takes the input
    attachment usage, the subpass takes each as the input attachment of its own index too, in the
    general layout, with a by-region dependency of the subpass on itself, and a draw reads such a
@@ -219,8 +224,9 @@ order, and a lower one never overrides a higher one.
    attachment's tile image (`OpColorAttachmentReadEXT`), coherent, in rasterization order, so a
    fetching draw neither ends the rendering nor records a barrier, and overlapping fragments of one
    draw read in primitive order; a device without it reads such a colour through the feedback loop,
-   the rendering ended, one barrier recorded and the rendering begun again before each fetching draw
-   after an earlier draw of the pass, and overlapping fragments of one draw unordered
+   one by-region barrier recorded inside the rendering before each fetching draw after an earlier
+   draw of the pass (in a layered or multisampled pass the rendering ended, one barrier recorded and
+   the rendering begun again), and overlapping fragments of one draw unordered
    (`PrecisionNote::UnorderedFetchWithinDraw`); that a read through the tile image is undefined in a
    helper invocation where the device's `shaderTileImageReadFromHelperInvocation` is false, so a
    derivative of a value computed from it is undefined at a primitive's edge, which every such read

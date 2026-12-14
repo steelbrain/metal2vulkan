@@ -1956,13 +1956,14 @@ fn a_run_time_texel_offset_is_the_sample_s_operand_where_maintenance8_is_reporte
 }
 
 /// Every device at the floor reads attachments, whose limits hold the sampled-texture array's
-/// second elements: through the attachment feedback loop where it lists both
-/// `VK_EXT_attachment_feedback_loop_layout` and `VK_EXT_attachment_feedback_loop_dynamic_state`
-/// and reports both their features, which device creation then enables, and through a copy of the
-/// image where it does not, enabling none of them: a device with the layout alone, or with both
-/// extensions and one feature, reads through the copy.
+/// second elements: through the attachment feedback loop where it lists the three of
+/// `VK_EXT_attachment_feedback_loop_layout`, `VK_EXT_attachment_feedback_loop_dynamic_state` and
+/// `VK_KHR_dynamic_rendering_local_read` and reports their three features, which device creation
+/// then enables, and through a copy of the image where it does not, enabling none of them: a
+/// device with the layout alone, with the loop's two alone, or with the three extensions and two
+/// features, reads through the copy.
 #[test]
-fn the_attachment_reads_take_the_feedback_loop_where_both_are_reported_and_a_copy_elsewhere() {
+fn the_attachment_reads_take_the_feedback_loop_where_all_three_are_reported_and_a_copy_elsewhere() {
     let layout = |device: &mut Queried| {
         (device.extensions).push(ash::ext::attachment_feedback_loop_layout::NAME.to_owned());
         device
@@ -1976,6 +1977,10 @@ fn the_attachment_reads_take_the_feedback_loop_where_both_are_reported_and_a_cop
             .features
             .feedback_loop_dynamic
             .attachment_feedback_loop_dynamic_state = vk::TRUE;
+    };
+    let local_read = |device: &mut Queried| {
+        (device.extensions).push(ash::khr::dynamic_rendering_local_read::NAME.to_owned());
+        device.features.local_read.dynamic_rendering_local_read = vk::TRUE;
     };
     let answer = |device: &Queried| {
         let capabilities = decide(device).unwrap_or_else(|below| panic!("{below}"));
@@ -1992,8 +1997,8 @@ fn the_attachment_reads_take_the_feedback_loop_where_both_are_reported_and_a_cop
             features,
         )
     };
-    assert_eq!(ATTACHMENT_READ_EXTENSIONS.len(), 2);
-    assert_eq!(ATTACHMENT_READS.len(), 2);
+    assert_eq!(ATTACHMENT_READ_EXTENSIONS.len(), 3);
+    assert_eq!(ATTACHMENT_READS.len(), 3);
     let mut device = at_the_floor();
     assert_eq!(answer(&device), (true, false, 0, 0), "no loop: the copy");
     device
@@ -2002,7 +2007,7 @@ fn the_attachment_reads_take_the_feedback_loop_where_both_are_reported_and_a_cop
     assert_eq!(
         answer(&device),
         (true, false, 0, 0),
-        "both extensions listed and neither feature reported: the copy"
+        "the three extensions listed and no feature reported: the copy"
     );
     let mut device = at_the_floor();
     layout(&mut device);
@@ -2019,9 +2024,22 @@ fn the_attachment_reads_take_the_feedback_loop_where_both_are_reported_and_a_cop
         "the dynamic state alone: the copy"
     );
     let mut device = at_the_floor();
+    local_read(&mut device);
+    assert_eq!(
+        answer(&device),
+        (true, false, 0, 0),
+        "local reads alone: the copy"
+    );
+    let mut device = at_the_floor();
     layout(&mut device);
     dynamic(&mut device);
-    assert_eq!(answer(&device), (true, true, 2, 2), "both: the loop");
+    assert_eq!(
+        answer(&device),
+        (true, false, 0, 0),
+        "the loop's two without local reads: the copy"
+    );
+    local_read(&mut device);
+    assert_eq!(answer(&device), (true, true, 3, 3), "the three: the loop");
     device
         .features
         .feedback_loop_dynamic
@@ -2029,7 +2047,17 @@ fn the_attachment_reads_take_the_feedback_loop_where_both_are_reported_and_a_cop
     assert_eq!(
         answer(&device),
         (true, false, 0, 0),
-        "both extensions listed, the dynamic state's feature unreported: the copy"
+        "the three extensions listed, the dynamic state's feature unreported: the copy"
+    );
+    let mut device = at_the_floor();
+    layout(&mut device);
+    dynamic(&mut device);
+    local_read(&mut device);
+    device.features.local_read.dynamic_rendering_local_read = vk::FALSE;
+    assert_eq!(
+        answer(&device),
+        (true, false, 0, 0),
+        "the three extensions listed, local reads unreported: the copy"
     );
 }
 
@@ -2479,6 +2507,7 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             mut portability,
             mut feedback_loop,
             mut feedback_loop_dynamic,
+            mut local_read,
             mut divisor,
             mut border_swizzle,
             mut linear_attachment,
@@ -2522,7 +2551,8 @@ fn every_device_the_loader_lists_is_above_the_floor() {
         if capabilities.feedback_loop {
             features = features
                 .push_next(&mut feedback_loop)
-                .push_next(&mut feedback_loop_dynamic);
+                .push_next(&mut feedback_loop_dynamic)
+                .push_next(&mut local_read);
         }
         if capabilities.tile_image_color_read {
             features = features.push_next(&mut tile_image);

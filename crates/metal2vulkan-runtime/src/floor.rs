@@ -152,16 +152,20 @@ const _: () = {
 
 /// The device extensions of the attachment feedback loop, through which a draw reads, through a
 /// texture, an attachment its own pass renders (Metal's texture read of a render target):
-/// `VK_EXT_attachment_feedback_loop_layout`, its layout and its image usage, and
+/// `VK_EXT_attachment_feedback_loop_layout`, its layout and its image usage,
 /// `VK_EXT_attachment_feedback_loop_dynamic_state`, its enable as dynamic state, which every render
 /// pipeline takes and each draw sets: the colour aspect for a draw that reads an attachment
-/// through the loop, none for any other. Device creation enables both, with their features, where
-/// the device lists both and reports both features, and neither otherwise. A device without them
-/// reads attachments through a copy of the image, and renders every pass through a render pass
-/// object (`Capabilities::feedback_loop`).
+/// through the loop, none for any other, and `VK_KHR_dynamic_rendering_local_read`, through which
+/// a by-region barrier inside the rendering orders a read through the loop at the fragment's own
+/// pixel after the draws before it. Device creation enables the three, with their features, where
+/// the device lists the three and reports the three features, and none of them otherwise. A
+/// device without them, one with the loop's two alone included, reads attachments through a copy
+/// of the image, and renders every pass through a render pass object
+/// (`Capabilities::feedback_loop`).
 pub const ATTACHMENT_READ_EXTENSIONS: &[&CStr] = &[
     ash::ext::attachment_feedback_loop_layout::NAME,
     ash::ext::attachment_feedback_loop_dynamic_state::NAME,
+    ash::khr::dynamic_rendering_local_read::NAME,
 ];
 
 /// The device extension of a colour attachment's tile image (`VK_EXT_shader_tile_image`), through
@@ -535,6 +539,11 @@ pub struct Features {
     /// ([`Capabilities::feedback_loop`]).
     pub feedback_loop_dynamic:
         vk::PhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT<'static>,
+    /// `VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR`, of
+    /// `VK_KHR_dynamic_rendering_local_read`: read where the device lists it, and enabled where
+    /// the device reads attachments through the feedback loop alone
+    /// ([`Capabilities::feedback_loop`]).
+    pub local_read: vk::PhysicalDeviceDynamicRenderingLocalReadFeaturesKHR<'static>,
     /// `VkPhysicalDeviceVertexAttributeDivisorFeaturesKHR`, of `VK_KHR_vertex_attribute_divisor`
     /// and `VK_EXT_vertex_attribute_divisor` (the same structure): read and enabled only where the
     /// device lists one of them, and then only the step-rate feature.
@@ -631,6 +640,9 @@ macro_rules! feature {
     };
     (@structure feedback_loop_dynamic) => {
         "VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT"
+    };
+    (@structure local_read) => {
+        "VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR"
     };
     (@structure divisor) => {
         "VkPhysicalDeviceVertexAttributeDivisorFeaturesKHR"
@@ -900,12 +912,15 @@ pub(crate) const OPTIONAL: &[Feature] = &[
     feature!(maintenance8.maintenance8 => Maintenance8),
 ];
 
-/// The features of the attachment feedback loop ([`ATTACHMENT_READ_EXTENSIONS`]): its layout and its
-/// enable as dynamic state, enabled where the device lists both extensions and reports both, and
-/// neither otherwise; a device without them reads attachments through a copy of the image.
+/// The features of the attachment feedback loop ([`ATTACHMENT_READ_EXTENSIONS`]): its layout, its
+/// enable as dynamic state, and local reads inside a dynamic rendering, whose by-region barrier
+/// orders a read through the loop at the fragment's own pixel, enabled where the device lists the
+/// three extensions and reports the three, and none of them otherwise; a device without them reads
+/// attachments through a copy of the image.
 pub(crate) const ATTACHMENT_READS: &[Feature] = &[
     feature!(feedback_loop.attachment_feedback_loop_layout => AttachmentFeedbackLoopLayout),
     feature!(feedback_loop_dynamic.attachment_feedback_loop_dynamic_state),
+    feature!(local_read.dynamic_rendering_local_read),
 ];
 
 /// The features device creation enables where the device reports them, for Metal's per-instance
@@ -1308,14 +1323,16 @@ pub struct Capabilities {
     /// where [`feedback_loop`](Self::feedback_loop) holds, and through a copy of the image
     /// otherwise. Kept for the consumers that report it; the runtime reads it nowhere.
     pub attachment_reads: bool,
-    /// The device lists both of [`ATTACHMENT_READ_EXTENSIONS`] and reports both their features
-    /// (`attachmentFeedbackLoopLayout` and `attachmentFeedbackLoopDynamicState`), which device
-    /// creation then enables: a draw reads an attachment through the attachment feedback loop, the
-    /// feedback layout its image moves to, and sets the loop's enable, which every render pipeline
-    /// takes as dynamic state, to the colour aspect where it reads an attachment through the loop
-    /// and to none elsewhere. Where it does not hold, a draw reads through a copy of the image,
-    /// and every pass renders through a render pass object: a device with the layout alone takes
-    /// that form too.
+    /// The device lists the three of [`ATTACHMENT_READ_EXTENSIONS`] and reports their three
+    /// features (`attachmentFeedbackLoopLayout`, `attachmentFeedbackLoopDynamicState` and
+    /// `dynamicRenderingLocalRead`), which device creation then enables: a draw reads an
+    /// attachment through the attachment feedback loop, the feedback layout its image moves to,
+    /// and sets the loop's enable, which every render pipeline takes as dynamic state, to the
+    /// colour aspect where it reads an attachment through the loop and to none elsewhere; a read
+    /// at its fragments' own pixels after draws Metal orders before it waits on one by-region
+    /// barrier inside the rendering, which local reads allow. Where it does not hold, a draw reads
+    /// through a copy of the image, and every pass renders through a render pass object: a device
+    /// with the layout alone, or with the loop's two features alone, takes that form too.
     pub feedback_loop: bool,
     /// [`feedback_loop`](Self::feedback_loop) holds and the device lists
     /// [`TILE_IMAGE_EXTENSIONS`], reports `shaderTileImageColorReadAccess` and reports
@@ -1323,8 +1340,9 @@ pub struct Capabilities {
     /// single-plane colour attachment below 4 whose image holds its format, or its alpha in red,
     /// reads it through its tile image, coherent, so a fetching draw neither ends the rendering
     /// nor records a barrier. Where it does not hold, such a read goes through the feedback loop,
-    /// the rendering ended, one barrier recorded and the rendering begun again before each
-    /// fetching draw after an earlier draw of the pass.
+    /// one by-region barrier recorded inside the rendering before each fetching draw after an
+    /// earlier draw of the pass (in a layered or multisampled pass, the rendering ended, one
+    /// barrier recorded and the rendering begun again).
     pub tile_image_color_read: bool,
     /// The device lists [`UNIFIED_LAYOUT_EXTENSIONS`] and reports `unifiedImageLayouts`, which
     /// device creation then enables: every image's home is the general layout, and a pass, blit,
@@ -1511,6 +1529,7 @@ unsafe fn query(
         let feedback_loop_listed = listed(ash::ext::attachment_feedback_loop_layout::NAME);
         let feedback_loop_dynamic_listed =
             listed(ash::ext::attachment_feedback_loop_dynamic_state::NAME);
+        let local_read_listed = listed(ash::khr::dynamic_rendering_local_read::NAME);
         let divisor_listed = listed(ash::khr::vertex_attribute_divisor::NAME)
             || listed(ash::ext::vertex_attribute_divisor::NAME);
         let border_swizzle_listed = listed(ash::ext::border_color_swizzle::NAME);
@@ -1538,6 +1557,7 @@ unsafe fn query(
             portability,
             feedback_loop,
             feedback_loop_dynamic,
+            local_read,
             divisor,
             border_swizzle,
             linear_attachment,
@@ -1582,6 +1602,9 @@ unsafe fn query(
         }
         if feedback_loop_dynamic_listed {
             features = features.push_next(&mut *feedback_loop_dynamic);
+        }
+        if local_read_listed {
+            features = features.push_next(&mut *local_read);
         }
         if divisor_listed {
             features = features.push_next(&mut *divisor);
@@ -1636,6 +1659,7 @@ unsafe fn query(
         portability.p_next = std::ptr::null_mut();
         feedback_loop.p_next = std::ptr::null_mut();
         feedback_loop_dynamic.p_next = std::ptr::null_mut();
+        local_read.p_next = std::ptr::null_mut();
         divisor.p_next = std::ptr::null_mut();
         border_swizzle.p_next = std::ptr::null_mut();
         linear_attachment.p_next = std::ptr::null_mut();

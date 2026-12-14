@@ -65,11 +65,18 @@
 //! order the plane's too.
 //!
 //! What such a draw reads that an earlier draw of the pass rendered, Metal orders by a memory
-//! barrier between the two. A memory barrier after draws that wrote no memory, where the pass
-//! moved an image, is owed to the next draw that reads an attachment: the rendering ends, one
-//! global barrier is recorded and it begins again, which orders every pixel, the draw's own and
-//! any other it reads. A move orders everything before it, so a barrier before the pass's first
-//! move records nothing.
+//! barrier between the two, and a colour read after every earlier fragment of its pixel. A memory
+//! barrier after draws that wrote no memory, where the pass moved an image, is owed to the next
+//! draw that reads an attachment, and so is a colour read's order. A draw whose reads through the
+//! loop are at its fragments' own pixels alone, in a pass of one layer and one sample, pays it by
+//! one by-region barrier inside the rendering, from the colour attachments' writes to the fragment
+//! shader's sampled reads, which `dynamicRenderingLocalRead` allows in a dynamic rendering (it is
+//! enabled with the loop): a global memory barrier, as an image barrier there names no image in
+//! the feedback layout. It orders the draw's own pixels alone, so the memory barrier stays owed to
+//! a later draw that reads beyond them. A draw that reads beyond them, or reads in a layered or
+//! multisampled pass, pays it by the rendering ended, one global barrier and the rendering begun
+//! again, which orders every pixel. A move orders everything before it, so a barrier before the
+//! pass's first move records nothing.
 //!
 //! Through a copy, on a device without the feedback loop (`crate::shadow`): a texture that reaches
 //! the attachment's level and layer reads the image's shadow through its second element, and one
@@ -550,6 +557,11 @@ struct AttachmentReads {
     shadow_slots: Vec<(usize, u32)>,
     /// What the draw reads in place: through input attachments, or through tile images.
     in_place: InPlace,
+    /// It reads, through the feedback loop, what the attachment holds other than at its
+    /// fragments' own pixels: through a texture slot the fragment function does not read only at
+    /// its own pixel (`Draws::own_pixel`), or in a pass whose by-region barriers order no read at
+    /// a fragment's own pixel alone ([`pixel_regions`](RenderCommandEncoder::pixel_regions)).
+    beyond: bool,
 }
 
 /// What a draw reads in place, with nothing copied (`metal2vulkan::pipeline::IN_PLACE`): on a
@@ -1037,8 +1049,11 @@ pub struct RenderCommandEncoder {
     /// behind their next write, which marks them written again
     /// ([`written_again`](Self::written_again)).
     took_back: bool,
-    /// A memory barrier after draws that wrote no memory, which the next draw that reads an
-    /// attachment pays.
+    /// A memory barrier after draws that wrote no memory, in a pass that moved an image to the
+    /// feedback layout, which the next draw that reads an attachment beyond its fragments' own
+    /// pixels pays: the rendering ends, one global barrier is recorded and it begins again. A
+    /// draw that reads at its fragments' own pixels alone pays its part by region instead
+    /// ([`pixel_owed`](Self::pixel_owed)), and leaves it owed.
     owed: bool,
     /// The images the pass moved to the feedback layout.
     moved: Vec<Moved>,
@@ -1049,10 +1064,11 @@ pub struct RenderCommandEncoder {
     /// What the draw being recorded reads in place, without the feedback loop
     /// ([`AttachmentReads`]'s `in_place`).
     in_place: InPlace,
-    /// Draws since the pass's last in-pass barrier that Metal orders before a later draw's read
-    /// (a memory barrier after them, or a colour read): the next draw that reads in place records
-    /// that barrier first ([`Metrics::in_pass_barriers`](crate::Metrics::in_pass_barriers)).
-    in_place_owed: bool,
+    /// Draws since the pass's last barrier that Metal orders before a later draw's read (a memory
+    /// barrier after them, or a colour read): the next draw that reads in place, or through the
+    /// feedback loop at its fragments' own pixels, records one by-region barrier inside the
+    /// rendering first ([`pixel_ordered`](Self::pixel_ordered)).
+    pixel_owed: bool,
     /// The pass's set 3, the input attachments, written at its first draw that reads in place.
     inputs: Option<vk::DescriptorSet>,
     /// Set 3 is bound in the pass's command buffer, and no bind since may have left it unbound.
@@ -1163,7 +1179,7 @@ impl CommandBuffer {
                     shadowed: Vec::new(),
                     shadow_slots: Vec::new(),
                     in_place: InPlace::default(),
-                    in_place_owed: false,
+                    pixel_owed: false,
                     inputs: None,
                     inputs_bound: false,
                     facts: Facts::default(),
@@ -2963,13 +2979,15 @@ impl RenderCommandEncoder {
     /// that wrote memory, the rendering ends, one global memory barrier is recorded, and the
     /// rendering begins again, loading what it stored. After draws that only rendered, where the
     /// pass moved an image to the feedback layout, the barrier is owed to the next draw that reads
-    /// an attachment through a texture, which records it first (the module's documentation);
-    /// otherwise nothing is recorded, as everything before the pass is ordered before it and no
-    /// draw reads an attachment before a move that orders everything before it. On a device
-    /// without the feedback loop, after draws, what each shadow holds is out of date where the
-    /// draws rendered since the last barrier, or, where one may have written the image other than
-    /// as its attachment, it holds nothing, so the next draw that reads an attachment copies what
-    /// it reads of that again (`crate::shadow`).
+    /// an attachment through the loop, which records it first: by region inside the rendering
+    /// for a read at its fragments' own pixels alone, else the rendering ended around a global
+    /// one (the module's documentation); otherwise nothing is recorded, as everything before the
+    /// pass is ordered before it and no draw reads an attachment before a move that orders
+    /// everything before it. On a device without the feedback loop, after draws, what each
+    /// shadow holds is out of date where the draws rendered since the last barrier, or, where one
+    /// may have written the image other than as its attachment, it holds nothing, so the next
+    /// draw that reads an attachment copies what it reads of that again (`crate::shadow`), and
+    /// the next that reads one in place records a by-region barrier first.
     ///
     /// Where a visibility result's query counts the draws, the rendering's end ends it, and the
     /// mode's next draw begins the next (`crate::visibility`).
@@ -2982,7 +3000,7 @@ impl RenderCommandEncoder {
             for shadowed in &mut self.shadowed {
                 shadowed.barrier();
             }
-            self.in_place_owed = true;
+            self.pixel_owed = true;
         }
         if self.wrote {
             return self.ordered();
@@ -3052,34 +3070,64 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
-    /// Before a draw that reads in place (`self.in_place`): where draws Metal orders before this
-    /// one's reads came since the last (`in_place_owed`), one barrier inside the subpass from the
-    /// colour attachments' writes to the input attachments' reads, by region, which the subpass's
-    /// dependency on itself allows (`crate::render_pass`): Vulkan orders an earlier draw's writes
-    /// before a later draw's input reads of the same pixel by it. Counted in
+    /// Before a draw that reads in place (`self.in_place`), through input attachments: the barrier
+    /// owed, by region ([`pixel_ordered`](Self::pixel_ordered)). Counted in
     /// [`Metrics::attachment_in_place_reads`](crate::Metrics::attachment_in_place_reads).
     fn in_place_ordered(&mut self) {
+        self.pixel_ordered(vk::AccessFlags2::INPUT_ATTACHMENT_READ);
+        self.building().count(Metric::AttachmentInPlaceReads);
+    }
+
+    /// Whether a by-region barrier orders a read at a fragment's own pixel after every earlier
+    /// write of the pass at that pixel: in a pass of one layer and one sample, whose framebuffer
+    /// regions are each one pixel. In a layered pass the layer a read reaches is not its
+    /// fragment's alone, and in a multisampled one the sample a read reaches is not its own
+    /// alone, so a read there orders as one beyond its pixel does.
+    fn pixel_regions(&self) -> bool {
+        self.pass.layers == 1 && self.pass.samples == vk::SampleCountFlags::TYPE_1
+    }
+
+    /// Before a draw that reads at its fragments' own pixels alone what draws Metal orders before
+    /// it rendered: where such draws came since the last barrier (`pixel_owed`), one barrier
+    /// inside the rendering from the colour attachments' writes to the fragment shader's `read`s,
+    /// by region, so Vulkan orders an earlier draw's writes of a pixel before a later draw's reads
+    /// of it, and the rendering goes on. In a render pass object's subpass, the subpass's
+    /// dependency on itself allows it (`crate::render_pass`), before a read in place through an
+    /// input attachment. In a dynamic rendering, on a device with the attachment feedback loop,
+    /// `dynamicRenderingLocalRead`, enabled with the loop, allows it, before a read through the
+    /// loop: a global memory barrier, never an image barrier, as the image the draw reads is in the
+    /// feedback layout. Counted in [`Metrics::in_pass_barriers`](crate::Metrics::in_pass_barriers).
+    fn pixel_ordered(&mut self, read: vk::AccessFlags2) {
+        if !self.pixel_owed {
+            return;
+        }
         let core = &*self.core;
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
-        if self.in_place_owed {
-            let barrier = [vk::MemoryBarrier2::default()
-                .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
-                .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)
-                .dst_access_mask(vk::AccessFlags2::INPUT_ATTACHMENT_READ)];
-            let dependency = vk::DependencyInfo::default()
-                .dependency_flags(vk::DependencyFlags::BY_REGION)
-                .memory_barriers(&barrier);
-            // SAFETY: the command buffer is inside the pass's subpass, whose render pass object
-            // has the dependency of the subpass on itself with these scopes, by region
-            // (`VUID-vkCmdPipelineBarrier2-None-07889`).
-            unsafe { core.device.cmd_pipeline_barrier2(self.command, &dependency) };
-            building.count(Metric::OtherBarriers);
-            building.count(Metric::InPassBarriers);
-            self.in_place_owed = false;
-        }
-        building.count(Metric::AttachmentInPlaceReads);
+        let barrier = [vk::MemoryBarrier2::default()
+            .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+            .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
+            .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)
+            .dst_access_mask(read)];
+        let dependency = vk::DependencyInfo::default()
+            .dependency_flags(vk::DependencyFlags::BY_REGION)
+            .memory_barriers(&barrier);
+        // SAFETY: the command buffer is inside the pass's rendering: an earlier draw, which a
+        // memory barrier or a colour read followed, began it, and nothing ended it since without
+        // beginning it again. In a render pass object's subpass, its dependency on itself has these
+        // scopes, by region (`VUID-vkCmdPipelineBarrier2-None-07889`). In a dynamic rendering the
+        // device enabled `dynamicRenderingLocalRead` (`VUID-vkCmdPipelineBarrier2-None-09553`,
+        // `-None-09586`), both stages are framebuffer-space stages (`-srcStageMask-09556`,
+        // `-None-07890`) and the dependency is by region (`-dependencyFlags-07891`). The barrier is
+        // a global memory barrier: an image barrier inside a rendering begun with
+        // `vkCmdBeginRendering` must name an attachment of it in the general or the local read
+        // layout (`VUID-vkCmdPipelineBarrier2-image-09555`), and the read attachment is in the
+        // feedback layout; Vulkan's feedback loop lets a barrier inside the rendering order its
+        // writes before a read other than as an attachment ("Synchronization Options").
+        unsafe { core.device.cmd_pipeline_barrier2(self.command, &dependency) };
+        building.count(Metric::OtherBarriers);
+        building.count(Metric::InPassBarriers);
+        self.pixel_owed = false;
     }
 
     /// The pass writes memory outside its draws, a copy of a texture over a buffer or of a
@@ -3138,7 +3186,7 @@ impl RenderCommandEncoder {
     /// Ends the rendering, records one global memory barrier and begins the rendering again: the
     /// encoder's draws so far are ordered before its later ones.
     fn ordered(&mut self) -> Result<(), Error> {
-        (self.drew, self.owed, self.in_place_owed) = (false, false, false);
+        (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         self.interrupt(false, |building, _| {
             let command = building.ordered_command()?;
             building.barrier(command, Reach::Commands, Metric::OtherBarriers);
@@ -3177,7 +3225,7 @@ impl RenderCommandEncoder {
         self.declared.held |= held;
         self.moved.extend(moves.into_iter().map(|m| m.moved));
         self.push_filled = false;
-        (self.drew, self.owed) = (false, false);
+        (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         self.interrupt(false, |building, core| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
@@ -4248,10 +4296,13 @@ impl RenderCommandEncoder {
         }
         // Metal orders a colour attachment's read (`[[color(n)]]`) after every earlier fragment of
         // the pass, with no barrier from the program: after a draw of the pass, a draw that reads
-        // one pays the barrier a memory barrier owes, through the feedback loop, and without it
-        // copies again what it reads of what the earlier draws left out of date in the shadow.
+        // one pays a barrier, by region where the pass's regions order a read at its own pixel
+        // (`pixel_regions`), in place or through the feedback loop, else, through the loop, the
+        // global one a memory barrier owes; without the loop it copies again what it reads of
+        // what the earlier draws left out of date in the shadow.
         if !draws.fetched.is_empty() && self.drew {
-            (self.owed, self.in_place_owed) = (true, true);
+            self.pixel_owed = true;
+            self.owed |= !self.pixel_regions();
             let fetched: Vec<u32> = (draws.fetched.iter())
                 .filter_map(|&color| self.pass.colors.get(color as usize)?.as_ref())
                 .map(|target| target.texture.hazard_id())
@@ -5195,7 +5246,9 @@ impl RenderCommandEncoder {
             shadow_reads: Vec::new(),
             shadow_slots: Vec::new(),
             in_place: InPlace::default(),
+            beyond: false,
         };
+        let regions = self.pixel_regions();
         for &(table, slot, access) in &draws.textures {
             let Some(texture) = tables[table].texture(slot) else {
                 continue;
@@ -5266,6 +5319,8 @@ impl RenderCommandEncoder {
             }
             found.reads |= reaches;
             found.looped = true;
+            // A fragment function's slot, as one that reaches the attachment is.
+            found.beyond |= reaches && !(regions && draws.own_pixel.binary_search(&slot).is_ok());
             if !moved {
                 found.moves.push(Move {
                     moved: Moved {
@@ -5365,6 +5420,7 @@ impl RenderCommandEncoder {
             }
             found.reads = true;
             found.looped = true;
+            found.beyond |= !regions;
             let moved = (self.moved.iter()).any(|m| m.hazard == hazard)
                 || (found.moves.iter()).any(|m| m.moved.hazard == hazard);
             if !moved {
@@ -5452,10 +5508,16 @@ impl RenderCommandEncoder {
     ) -> Result<(), Error> {
         match reads {
             Some(found) => {
+                // A move orders everything before it. Else a read beyond the fragments' own pixels
+                // pays the barrier a memory barrier owes by ending the rendering, and a read at
+                // them alone pays it by region, which orders no other pixel, so a later read beyond
+                // them still owes it.
                 if !found.moves.is_empty() {
                     self.feedback_moves(found.moves)?;
-                } else if found.reads && self.owed {
+                } else if found.reads && found.beyond && self.owed {
                     self.ordered()?;
+                } else if found.reads {
+                    self.pixel_ordered(vk::AccessFlags2::SHADER_SAMPLED_READ);
                 }
                 if !found.shadow_reads.is_empty() {
                     self.shadow_copies(&found.shadow_reads)?;
