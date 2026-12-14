@@ -10282,9 +10282,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gradient-bgra10xr-srgb-unblended-x1` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `xr-gradient-bgra10xr-srgb-unblended-x4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `xr-planes-bgr10xr-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
-| `xr-planes-bgr10xr-bgra10xr` | The device's own answer (rule 1), noted `native-half-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha as `half` and writes it to every… |
-| `xr-planes-bgr10xr-bgra10xr` | The device's own answer (rule 1), noted `native-half-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha as `half` and writes it to every… |
-| `xr-planes-bgr10xr-bgra10xr` | The device's own answer (rule 1), noted `native-half-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha as `half` and writes it to every… |
+| `xr-planes-bgr10xr-bgra10xr` | The device's own answers (rule 1), within `native-half-conversion` and `device-color-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha … |
+| `xr-planes-bgr10xr-bgra10xr` | The device's own answers (rule 1), within `native-half-conversion` and `device-color-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha … |
+| `xr-planes-bgr10xr-bgra10xr` | The device's own answers (rule 1), within `native-half-conversion` and `device-color-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha … |
 | `storage-alias-writes` | The device-pack-conversion note (`PrecisionNote::DevicePackConversion`), every venue's, as the shader converts on every device: at a value a half code past a co… |
 | `storage-alias-writes` | The device-pack-conversion note (`PrecisionNote::DevicePackConversion`), every venue's, as the shader converts on every device: at a value a half code past a co… |
 | `storage-alias-writes` | The device-pack-conversion note (`PrecisionNote::DevicePackConversion`), every venue's, as the shader converts on every device: at a value a half code past a co… |
