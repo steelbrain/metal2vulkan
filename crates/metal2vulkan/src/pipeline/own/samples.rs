@@ -153,11 +153,11 @@ pub enum YCbCrDraw {
     /// Stores the backing image into `RGB8_420_2P`'s chroma plane, drawn over the half-size
     /// plane: chroma texel `(x, y)` takes the mean of the image's texels `(2x, 2y)` to
     /// `(2x + 1, 2y + 1)`, of each channel clamped to `[0, 1]`: `Location(0)` (`RG8_UNORM`) =
-    /// `(blue, red)`. The block: the image's `u32` index, then its width and its height. Metal
-    /// stores the same mean, each channel clamped first (an Apple M3 Max, macOS 27.0.1: the
-    /// conformance case `ycbcr-plane-targets-420-clamp`). What differs: the device converts the
-    /// mean to its code (`PrecisionNote::DeviceColorConversion`), either code nearest the value,
-    /// where Metal stored the higher code at both means of the case
+    /// `(blue, red)`, for an image of an even width and height. The block: the image's `u32`
+    /// index in set 1. Metal stores the same mean, each channel clamped first (an Apple M3 Max,
+    /// macOS 27.0.1: the conformance case `ycbcr-plane-targets-420-clamp`). What differs: the
+    /// device converts the mean to its code (`PrecisionNote::DeviceColorConversion`), either
+    /// code nearest the value, where Metal stored the higher code at both means of the case
     /// `ycbcr-plane-targets-420-draw` that lie halfway between two codes (151.5 as 152, 183.5 as
     /// 184; llvmpipe stores 151 and 183).
     StoreRgb84202pChroma,
@@ -321,18 +321,12 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
             fb.store(out0, luma, MemAccess::default())?;
         }
         YCbCrDraw::StoreRgb84202pChroma => {
-            let width = word(&mut fb, &t, block, 4)?;
-            let height = word(&mut fb, &t, block, 8)?;
-            let last_x = fb.binary(BinOp::ISub, width, one_u)?;
-            let last_y = fb.binary(BinOp::ISub, height, one_u)?;
+            // The image's width and height are even (`Refusal::YCbCrTargetExtent` in the
+            // runtime), so each pair's 2 x 2 group lies in the image whole.
             let x0 = fb.binary(BinOp::ShiftLeftLogical, x, one_u)?;
             let y0 = fb.binary(BinOp::ShiftLeftLogical, y, one_u)?;
-            let x0 = umin(&mut fb, x0, last_x)?;
-            let y0 = umin(&mut fb, y0, last_y)?;
             let x1 = fb.binary(BinOp::IAdd, x0, one_u)?;
             let y1 = fb.binary(BinOp::IAdd, y0, one_u)?;
-            let x1 = umin(&mut fb, x1, last_x)?;
-            let y1 = umin(&mut fb, y1, last_y)?;
             let (mut red, mut blue) = (zero_f, zero_f);
             for (tx, ty) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
                 let texel = fetch(&mut fb, img0, tx, ty)?;

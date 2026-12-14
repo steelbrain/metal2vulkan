@@ -1227,8 +1227,8 @@ fn begin(
     let mut planes_in = false;
     let mut wider_clear = false;
     let own = |draw| core.own.ycbcr_draw(core, draw);
-    // Only 4:2:0 needs the extent, to clamp the load's neighbours to the chroma plane
-    // and the store's to the image of floats.
+    // Only a 4:2:0 load needs an extent: the chroma plane's, to which it clamps its neighbours.
+    // Each store reads its element alone.
     let mut block = |element: u32, bounds: Option<[u32; 2]>| {
         let Some([width, height]) = bounds else {
             return building.write_ring(&element.to_le_bytes());
@@ -1260,7 +1260,7 @@ fn begin(
             } else {
                 y.stored = own(YCbCrDraw::StoreRgb84442p)?;
             }
-            y.blocks[1] = block(y.element, y.halved.then_some(y.planes[0].extent))?;
+            y.blocks[1] = block(y.element, None)?;
             wider_clear |= t.load == vk::AttachmentLoadOp::CLEAR && y.reach != pass.reach;
         }
     }
