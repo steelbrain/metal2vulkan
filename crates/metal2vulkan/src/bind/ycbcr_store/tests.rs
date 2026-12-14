@@ -36,6 +36,7 @@ type Vector = (
 
 /// Three groups of each sweep case (`ycbcr-converted-targets-<surface>-<matrix>`), two of its
 /// last 64 random groups, whose values pass `[0, 1]`, and one of the random groups before them.
+#[rustfmt::skip]
 const VECTORS: &[Vector] = {
     use YCbCrMatrix::{Bt2020 as B2020, Bt601 as B601, Bt709 as B709};
     use YCbCrRange::{Full as F, Video as V};
