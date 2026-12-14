@@ -569,10 +569,10 @@ fn the_product_sources_take_one_path_for_every_device() {
     }
 }
 
-/// A complete row of the driver-bug table, in its file, is the one identity key the scan allows.
-/// The same row in another file is stray, and so is a row that lacks a field or whose field is not
-/// of its form, with the row's fault named, as is an identity name in the table's file outside a
-/// row.
+/// A complete row of the driver-bug table, in its file, is the one identity key the scan allows: a
+/// closed range with its test, or an open range with none. The same row in another file is stray,
+/// and so is a row that lacks a field or whose field is not of its form, with the row's fault
+/// named, as is an identity name in the table's file outside a row.
 #[test]
 fn a_driver_bug_row_is_the_one_identity_key() {
     let table = |fields: &[&str]| {
@@ -587,13 +587,16 @@ fn a_driver_bug_row_is_the_one_identity_key() {
         "dies: \"the_scan_finds_each_forbidden_form\",",
     ];
     assert_eq!(stray_in(DRIVER_BUGS, table(&complete)), Vec::new());
-    let open = [
-        complete[0],
-        "versions: 0x0060_0000..,",
-        complete[2],
-        complete[3],
-    ];
+    let open = [complete[0], "versions: 0x0060_0000..,", complete[2]];
     assert_eq!(stray_in(DRIVER_BUGS, table(&open)), Vec::new());
+    let open_with_test = [open[0], open[1], open[2], complete[3]];
+    let found = stray_in(DRIVER_BUGS, table(&open_with_test));
+    assert!(
+        found
+            .iter()
+            .any(|f| f.what == "driver-bug row's `dies` has no fixed version: its range is open"),
+        "an open row names no test that it dies: {found:?}"
+    );
     let elsewhere = stray_in("metal2vulkan-runtime/src/device.rs", table(&complete));
     assert!(
         elsewhere
