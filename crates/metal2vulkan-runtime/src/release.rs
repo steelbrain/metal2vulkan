@@ -48,8 +48,15 @@ const MERGED: usize = 36;
 /// [`Merge`].
 const SYNC_IOC_MERGE: libc::Ioctl = libc::_IOWR::<Merge>(b'>' as u32, 3);
 
-/// A new sync file that signals once both `first` and `second` have.
+/// For the device tests: the kernel merges asked so far, in this process ([`merge`]).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) static MERGE_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A new sync file that signals once both `first` and `second` have. Err: the kernel's, as for a
+/// `second` that is not a sync file.
 fn merge(first: &OwnedFd, second: &OwnedFd) -> io::Result<OwnedFd> {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    MERGE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut data: Merge = [0; 48];
     let name = b"metal2vulkan release";
     data[..name.len()].copy_from_slice(name);
@@ -76,11 +83,14 @@ pub(crate) struct Pending {
 
 impl Pending {
     /// Holds `file` as the release point, merged with the one pending where one is: whether it
-    /// merged. Err: the merge's, with the pending one kept.
+    /// merged. A file that is not a sync file is refused by one kernel call either way: with none
+    /// pending, by its merge with itself ([`check`]); with one pending, by the merge, which takes
+    /// only sync files. Err: the kernel's, with the pending one kept.
     pub(crate) fn hold(&self, file: OwnedFd) -> io::Result<bool> {
         let mut pending = lock(&self.file);
         match pending.take() {
             None => {
+                check(&file)?;
                 *pending = Some(file);
                 Ok(false)
             }
@@ -171,9 +181,9 @@ fn attempt(
 
 /// Whether `file` is a sync file, as the kernel answers: its merge with itself, a new sync file
 /// closed at once. A semaphore's import of an fd that is not a sync file is invalid
-/// (`VUID-VkImportSemaphoreFdInfoKHR-fd-01544`), so the call that takes one asks this first. Err:
-/// the kernel's, for a file that is not one.
-pub(crate) fn check(file: &OwnedFd) -> io::Result<()> {
+/// (`VUID-VkImportSemaphoreFdInfoKHR-fd-01544`), so a file held with none pending is asked this
+/// first ([`Pending::hold`]). Err: the kernel's, for a file that is not one.
+fn check(file: &OwnedFd) -> io::Result<()> {
     merge(file, file).map(drop)
 }
 

@@ -2150,9 +2150,9 @@ impl Surface {
     /// before such a part merges the two sync files into one that signals
     /// once both have (the kernel's `SYNC_IOC_MERGE`), counted in
     /// [`Metrics::surface_release_merges`](crate::Metrics::surface_release_merges). The call
-    /// takes the file. A file that is not a sync file is refused at the call, by the kernel's
-    /// merge of it with itself, as Vulkan imports only a sync file
-    /// (`VUID-VkImportSemaphoreFdInfoKHR-fd-01544`).
+    /// takes the file. A file that is not a sync file is refused at the call, as Vulkan imports
+    /// only a sync file (`VUID-VkImportSemaphoreFdInfoKHR-fd-01544`), by one kernel call: with
+    /// none pending, its merge with itself; with one pending, the merge with it.
     ///
     /// The acquire's barrier orders every later command on the device's queue after the wait, so
     /// the parts after it wait behind the other API's release too, whether they use the surface
@@ -2179,7 +2179,6 @@ impl Surface {
         if core.exports.sync_file.is_none() {
             return Err(Error::Limit(Limit::NoSyncFile));
         }
-        crate::release::check(&sync_file).map_err(Error::Fd)?;
         if self.release.release.hold(sync_file).map_err(Error::Fd)? {
             core.counters.count(Metric::SurfaceReleaseMerges);
         }

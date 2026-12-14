@@ -18,6 +18,9 @@
 //!   imported again after a free of the pool's idle allocations and waited for, the device alive,
 //!   one retry counted (`Metrics::record_retries`);
 //! - on a lost device, a release point is answered with the device's loss and none is held;
+//! - each call asks the kernel once (`release::MERGE_CALLS`): the first by its file's merge with
+//!   itself, a second by the merge with the pending one, which also refuses a file that is not a
+//!   sync file, the pending one kept and still waited for;
 //! - the other way, the other API may access the surface once the completed handler of rt's
 //!   command buffer that wrote it runs, with no fence of the runtime's: the stand-in, started by
 //!   the handler's word, reads rt's write exactly.
@@ -618,6 +621,76 @@ mod on_device {
                 "{name}: a lost device holds no release point"
             );
             println!("surface-release-lost: {name}: answered with the loss; no release point held");
+        });
+    }
+
+    /// Each release point given costs the kernel one call: the first, its merge with itself; a
+    /// second, its merge with the pending one, which refuses a file that is not a sync file by
+    /// itself, the pending one kept and waited for at the next use.
+    #[test]
+    fn every_device_holds_each_release_point_by_one_kernel_call() {
+        each_device(Label::SurfaceReleaseMergeCalls, |name, instance, device| {
+            if !offers(&device)
+                || !exports_sync_files(&device)
+                || device.core().exports.sync_file.is_none()
+            {
+                println!(
+                    "surface-release-merge-calls: {name}: no dma-buf of a modifier, or no sync file"
+                );
+                return;
+            }
+            let (surface, stand_in) = surface_and_stand_in(name, instance, &device);
+            let texture = &surface.planes()[0];
+            let queue = device.new_command_queue(4).expect("a queue");
+            let (_out_block, out) = shared(&device, LEN);
+            let (_source_block, source) = shared(&stand_in.device, LEN);
+            let len = LEN as usize;
+            let seventh = picture(7, SIDE);
+            fill(&source, |bytes| bytes[..len].copy_from_slice(&seventh));
+            let (submitted, files) = write(name, &stand_in, &source, 2);
+            let Some(files) = files else {
+                submitted.finish();
+                println!(
+                    "surface-release-merge-calls: {name}: the device's export answered -1, no \
+                     sync file to give"
+                );
+                return;
+            };
+            let calls = || crate::release::MERGE_CALLS.load(Relaxed);
+            let mut asked = Vec::new();
+            for file in files {
+                let before = calls();
+                (surface.wait_for_release(file))
+                    .unwrap_or_else(|error| panic!("{name}: a release point: {error}"));
+                asked.push(calls() - before);
+            }
+            let before = calls();
+            let file = std::fs::File::open("/dev/null").expect("/dev/null");
+            let answer = surface.wait_for_release(OwnedFd::from(file));
+            asked.push(calls() - before);
+            assert!(
+                matches!(answer, Err(Error::Fd(_))),
+                "{name}: a file that is not a sync file, one pending: {answer:?}"
+            );
+            assert_eq!(asked, [1, 1, 1], "{name}: one kernel call for each call");
+            assert!(surface.release_pending(), "{name}: the pending one is kept");
+            let waits = counted(&device);
+            read(name, &queue, texture, &out);
+            submitted.finish();
+            assert_eq!(
+                differ(&bytes_of(&out)[..len], &seventh, SIDE[0]),
+                None,
+                "{name}: rt reads what the other API wrote before both release points"
+            );
+            assert_eq!(
+                counted(&device)[0] - waits[0],
+                1,
+                "{name}: the merged point is waited for once"
+            );
+            println!(
+                "surface-release-merge-calls: {name}: one kernel call for each of three calls; \
+                 /dev/null refused with one pending, which was kept and waited for once"
+            );
         });
     }
 }

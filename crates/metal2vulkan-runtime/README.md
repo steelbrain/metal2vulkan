@@ -1433,8 +1433,9 @@ submission's calls is a loss. A
 second call before such a part merges the two files into one that signals once both have, by the
 kernel's `SYNC_IOC_MERGE`, counted in `Metrics::surface_release_merges`. The call takes the file.
 On a lost device it answers the loss (`Device::loss`, as `Error::Vulkan`) and holds no file; it
-refuses a file that is not a sync file (`Error::Fd`), by the kernel's merge of it with itself,
-as Vulkan imports only a sync file (`VUID-VkImportSemaphoreFdInfoKHR-fd-01544`). It needs
+refuses a file that is not a sync file (`Error::Fd`), as Vulkan imports only a sync file
+(`VUID-VkImportSemaphoreFdInfoKHR-fd-01544`), by one kernel call: with none pending, the file's
+merge with itself, and with one pending, the merge with it, which keeps the pending one. It needs
 `VK_KHR_external_semaphore_fd` and a binary semaphore that imports
 `VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT` (`vkGetPhysicalDeviceExternalSemaphoreProperties`);
 a device without them refuses with `Limit::NoSyncFile`, and the consumer waits on its own side.
