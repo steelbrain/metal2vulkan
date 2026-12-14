@@ -701,10 +701,17 @@ mod on_device {
                 // no `Debug` without its `debug` feature.
                 let homes =
                     [&own, &plane].map(|a| (a.image.as_raw(), a.home.as_raw(), a.aspects.as_raw()));
+                // The form: the loop, under which a plane may be at home in the feedback layout
+                // (`Plan::plane_loop`), or, without it, the image's input attachment usage, under
+                // which a target's image not read is at home in the general layout.
                 println!(
-                    "two_plane_heap_alias: {what}: the image at home in layout {}, its alpha \
-                     plane in layout {}",
-                    homes[0].1, homes[1].1
+                    "two_plane_heap_alias: {what}: the attachment feedback loop {}, the image's \
+                     input attachment usage {}: the image at home in layout {}, its alpha plane \
+                     in layout {}",
+                    device.core().feedback_loop,
+                    target.takes_input(),
+                    homes[0].1,
+                    homes[1].1
                 );
                 let before = moves();
                 let command_buffer = queue.command_buffer().expect("a command buffer");
