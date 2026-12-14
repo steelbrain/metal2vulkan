@@ -24,8 +24,8 @@
 //! mipmap chain ends on the same kind of barrier.
 //!
 //! A copy between buffers is one `vkCmdCopyBuffer` region between the bytes shaders reach, and a
-//! fill one `vkCmdFillBuffer`, each between two barriers: the first after every earlier command,
-//! as a copy's, the second making its writes visible to every later command.
+//! fill writes disjoint ranges (see [`crate::fill::record`]). Both run between two barriers,
+//! the first after every earlier command and the second making writes visible to later commands.
 //!
 //! A synchronize of a Managed buffer with a device copy, or of a texture over one, is one
 //! `vkCmdCopyBuffer` of the copy into the consumer's bytes between the same two barriers, which
@@ -936,8 +936,8 @@ impl BlitCommandEncoder {
     }
 
     /// `fillBuffer:range:value:`: `value` in every byte of `range` of `buffer`, at any byte
-    /// offset and length, as Metal fills: one `vkCmdFillBuffer` of the byte four times over in
-    /// each whole 4-byte word of the bytes shaders reach, and one `vkCmdCopyBuffer` of the up to 3
+    /// offset and length. Whole words take `vkCmdFillBuffer`, with a one-word `vkCmdUpdateBuffer`
+    /// for a short fill at a later 64 KiB boundary. A `vkCmdCopyBuffer` writes the up to 3
     /// bytes before those words and the up to 3 after them from the device's run of `value` (up to
     /// 6 where no whole word lies inside), which writes the bytes Metal writes and no other. The
     /// command buffer keeps the buffer until it retires.

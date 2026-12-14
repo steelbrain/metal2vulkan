@@ -79,10 +79,9 @@ pub(crate) fn zeros_for(core: &Core, offset: u64, end: u64) -> Result<Option<vk:
 }
 
 /// Records the commands that write `value` over every byte of `offset..end` of `buffer` into
-/// `command`: one `vkCmdFillBuffer` of the byte four times over in each whole word, and one
-/// `vkCmdCopyBuffer` of the up to 3 bytes before them and the up to 3 after (up to 6 where no
-/// whole word lies inside) from the source's run of `value`. The fill and the copy write apart
-/// bytes, so no barrier lies between them.
+/// `command`. Fill whole words, updating the first separately for a short fill on a later
+/// 64 KiB boundary. Copy up to 3 bytes before them and up to 3 after (up to 6 where no
+/// whole word lies inside) from the source's run of `value`. All writes are disjoint.
 ///
 /// # Safety
 ///
@@ -108,9 +107,19 @@ pub(crate) unsafe fn record(
         .collect();
     // SAFETY: the caller's contract.
     unsafe {
-        if let Some((start, end)) = plan.fill {
-            let word = u32::from_ne_bytes([value; 4]);
-            device.cmd_fill_buffer(command, buffer, start, end - start, word);
+        if let Some((mut start, end)) = plan.fill {
+            // A fill of less than 64 KiB at a nonzero multiple of 64 KiB was observed to
+            // leave the buffer untouched. Update just the first word so the remaining fill
+            // starts off the boundary. The update needs no staging buffer or extra barrier.
+            const UNIT: u64 = 64 << 10;
+            if start != 0 && start.is_multiple_of(UNIT) && end - start < UNIT {
+                device.cmd_update_buffer(command, buffer, start, &[value; 4]);
+                start += 4;
+            }
+            if start < end {
+                let word = u32::from_ne_bytes([value; 4]);
+                device.cmd_fill_buffer(command, buffer, start, end - start, word);
+            }
         }
         if let Some(source) = source.filter(|_| !copies.is_empty()) {
             device.cmd_copy_buffer(command, source, buffer, &copies);
