@@ -1244,14 +1244,18 @@ mod on_device {
     }
 
     /// The block-maker thread ended by a panic of the consumer's `hooked` hook answers what was
-    /// asked of it as a stop does, and nothing waits for it. The hook holds the thread while
-    /// takes of the parameter ring on a thread of their own use its free chunks and ask the
-    /// thread for the next block, then panics. The takes go on within the tests' patience, each
-    /// block past the free chunks made on their thread; the pool is stopped, so a take of a block
-    /// is `Error::Quiesced` and an internal asked now is the asking call's to make; the allocation
-    /// the hook panicked over is freed (at once where its map panicked, at teardown where its
-    /// unmap did, with no second unmap), so teardown leaves every gauge at zero, and every other
-    /// allocation mapped is unmapped once.
+    /// asked of it as a stop does, and nothing waits for it. The hook holds the thread while a
+    /// take of the parameter ring, on a thread of its own, asks it for the next block. Then the
+    /// hook panics, and the pool stops as the thread ends, the ask outstanding. Only then, at the
+    /// test's word, do the takes go past every chunk the ring holds free: a take that finds no
+    /// chunk free claims an ask the thread has not taken up and makes the block itself
+    /// (`Ring::take`), so takes run while the hook holds the thread could all end before the
+    /// thread does. The takes go on within the tests' patience, each block past the free chunks
+    /// made on their thread; the pool is stopped, so a take of a block is `Error::Quiesced` and an
+    /// internal asked now is the asking call's to make; the allocation the hook panicked over is
+    /// freed (at once where its map panicked, at teardown where its unmap did, with no second
+    /// unmap), so teardown leaves every gauge at zero, and every other allocation mapped is
+    /// unmapped once.
     fn ended_by_a_panic_of(hooked: Hooked) {
         const MIB: u64 = 1 << 20;
         let instance = crate::tests::validation::instance(&[]);
@@ -1294,15 +1298,24 @@ mod on_device {
             (inside.recv_timeout(PATIENCE)).unwrap_or_else(|_| {
                 panic!("{name}: the {hooked:?} hook on the block-maker thread")
             });
-            // Takes of the ring past every chunk it holds free, on a thread of their own, which
-            // the test does not join: one left waiting fails the test, not hangs it.
+            // Takes of the ring on a thread of their own, which the test does not join: one left
+            // waiting fails the test, not hangs it. They take free chunks up to the take that asks
+            // the block-maker thread for the next block, and, at the test's word, go past every
+            // chunk the ring holds free.
             let (done, answer) = mpsc::channel();
+            let (go, resume) = mpsc::channel::<()>();
             let taker = Arc::clone(core);
             thread::spawn(move || {
                 let bytes = vec![7u8; CHUNK as usize];
                 let mut writes = Writes::default();
-                let written =
-                    (0..4 * SPARE).try_for_each(|_| writes.write(&taker, &bytes).map(drop));
+                let mut written = Ok(());
+                while written.is_ok() && !taker.ring.asked() {
+                    written = writes.write(&taker, &bytes).map(drop);
+                }
+                if written.is_ok() && resume.recv_timeout(PATIENCE).is_ok() {
+                    written =
+                        (0..4 * SPARE).try_for_each(|_| writes.write(&taker, &bytes).map(drop));
+                }
                 writes.give_back(&taker);
                 // The core goes before the answer, so the device's teardown waits for no taker.
                 drop(taker);
@@ -1311,21 +1324,20 @@ mod on_device {
             wait_until("the ring's ask of the block-maker thread", || {
                 core.ring.asked()
             });
-            // The takes, with the hook still holding the thread: a take that finds no chunk free
-            // claims the ask the thread has not taken up and makes the block itself.
+            // The hook panics, the ring's ask outstanding, and the pool stops as the thread ends.
+            word.send(()).expect("the hook waits for the word");
+            wait_until("the pool stopped as the thread ended", || {
+                core.pool.stopped()
+            });
+            // Then the takes, past the free chunks, with the thread ended.
+            go.send(()).expect("the takes wait for the word");
             let written = answer.recv_timeout(PATIENCE).unwrap_or_else(|_| {
                 panic!(
-                    "{name}: the ring's takes still wait {PATIENCE:?} with the block-maker \
-                     thread held in the {hooked:?} hook"
+                    "{name}: the ring's takes still wait {PATIENCE:?} after the block-maker \
+                     thread ended in the {hooked:?} hook"
                 )
             });
             written.unwrap_or_else(|error| panic!("{name}: a ring write: {error}"));
-            // The hook panics, and the pool is read at once, as before.
-            word.send(()).expect("the hook waits for the word");
-            assert!(
-                core.pool.stopped(),
-                "{name}: the pool stopped as the thread ended"
-            );
             match device.take_block(MemoryClass::Shared, 64 << 10) {
                 Err(Error::Quiesced) => {}
                 other => panic!(
