@@ -564,7 +564,8 @@ mod on_device {
                 assert_eq!(
                     attachment.input(),
                     viewed,
-                    "{name}: over images of usage {usage:?}, the attachment view's input usage"
+                    "{name}: over images of usage {:#x}, the attachment view's input usage",
+                    usage.as_raw()
                 );
                 drop(attachment);
                 let out = arena.buffer();
@@ -585,12 +586,14 @@ mod on_device {
                 assert_eq!(
                     texels(&out),
                     cleared,
-                    "{name}: over images of usage {usage:?}, the presented texels"
+                    "{name}: over images of usage {:#x}, the presented texels",
+                    usage.as_raw()
                 );
                 println!(
-                    "{name}: a drawable over images of usage {usage:?}: its attachment view's \
+                    "{name}: a drawable over images of usage {:#x}: its attachment view's \
                      input usage {viewed}, the feedback loop {looped}; its frame presented the \
-                     clear"
+                     clear",
+                    usage.as_raw()
                 );
                 // The swapchain's end, as the guide orders it: the frame's command buffer has
                 // completed, the texture is dropped, and the image goes while its views may live
