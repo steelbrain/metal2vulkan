@@ -34,6 +34,10 @@
 //!   reaches its storage view and the store reads none ([`STORE_KEPT`]). Each plane prints
 //!   whether it lies in place, and its linear tiling's losses of the store's features and of a
 //!   shader's read without a format.
+//! - Each format's texture of Metal's unknown usage, which a pass may render, takes no plane's
+//!   counted copy for its linear tiling's features, whatever that tiling lacks of the storage
+//!   usage's: where it lacks any, the planes are made without storage and a pass into the texture
+//!   is refused at its start. It prints the formats whose planes take no store.
 //!
 //! `llvm-as` assembles the pipeline's functions; without it the tests skip visibly.
 
@@ -44,10 +48,10 @@ mod on_device {
     use crate::tests::draw::on_device::{floats, library, state, Buffers};
     use crate::tests::labels::Label;
     use crate::tests::ycbcr_render::on_device::image_halfs;
-    use crate::texture::{linear_losses, TextureObject};
+    use crate::texture::{kept_features, linear_losses, TextureObject};
     use crate::{
         Buffer, ClearColor, ColorAttachmentDescriptor, CommandQueue, Device, Error,
-        FunctionDescriptor, IndexClass, LoadAction, MemoryClass, PixelFormat, PrecisionNote,
+        FunctionDescriptor, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat, PrecisionNote,
         PrimitiveType, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
         RenderPipelineState, ScissorRect, StageSource, StoreAction, Texture, TextureDescriptor,
         TextureType, TextureUsage, YCbCrMatrix, YCbCrRange,
@@ -787,5 +791,76 @@ mod on_device {
                 held.join(", ")
             );
         });
+    }
+
+    /// Each format's texture of Metal's unknown usage over a Shared buffer, which a pass may render
+    /// and which a video surface's texture that is only ever sampled takes, makes no plane the
+    /// counted copy for its linear tiling's features (`OverCause::LinearFeatures`), the form it
+    /// would take at each use, whatever that tiling lacks of what the
+    /// storage usage asks of it ([`storage_asked`]): where it lacks any of it, its planes are made
+    /// without storage, as those of a texture that never renders are, and a pass into it is
+    /// refused at its start.
+    #[test]
+    fn every_device_makes_a_converted_texture_s_planes_with_no_copy_for_their_store() {
+        each_device(Label::YcbcrConvertedUnstored, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array, no texture held as its planes");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, FORMATS.len() as u32))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+            let mut unstored = Vec::new();
+            for (at, pf) in (first..).zip(FORMATS) {
+                let surface = surface(name, &device, &vec![0x5A; LEN as usize]);
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pf, SIDE, SIDE);
+                d.usage = TextureUsage::UNKNOWN;
+                let planes = [(0, PITCH), (CHROMA, PITCH)];
+                let texture = (surface.new_ycbcr_texture(&d, Some(at), planes, conversion))
+                    .unwrap_or_else(|error| panic!("{name}: {pf:?}: the texture: {error}"));
+                let chroma = (texture.object().plane_texture()).expect("a chroma plane");
+                let mut lacks = false;
+                for (plane, cause, formats) in [
+                    ("luma", texture.copied_over(), linear_losses(&texture)),
+                    ("chroma", chroma.copied_over(), linear_losses(chroma)),
+                ] {
+                    let cause = cause.map(|(_, copy)| copy.kind.cause);
+                    for (format, _) in formats {
+                        let (linear, optimal) = device.core().format_features(format);
+                        lacks |= !linear.contains(optimal & storage_asked(format));
+                    }
+                    assert_ne!(
+                        cause,
+                        Some(OverCause::LinearFeatures),
+                        "{name}: {pf:?} {plane}: a texture that may render takes the counted \
+                         copy for the store"
+                    );
+                }
+                if lacks {
+                    unstored.push(format!("{pf:?}"));
+                    let attempt = queue.command_buffer().expect("a command buffer");
+                    let loaded = pass(&texture, LoadAction::Load);
+                    let refused =
+                        (attempt.render_command_encoder(&loaded)).map(|e| e.end_encoding());
+                    assert!(
+                        matches!(refused, Err(Error::Unsupported(Gap::YCbCrPlanes { .. }))),
+                        "{name}: {pf:?}: a pass into planes that take no store: {refused:?}"
+                    );
+                }
+            }
+            println!(
+                "{name}: converted textures whose planes' linear tiling lacks the storage: [{}]",
+                unstored.join(", ")
+            );
+        });
+    }
+
+    /// What an image's storage usage asks of `format`'s linear tiling beside its copies
+    /// (`texture::kept_features`): the storage image, and its reads and writes without a format.
+    fn storage_asked(format: vk::Format) -> vk::FormatFeatureFlags2 {
+        let storage = kept_features(format, vk::ImageUsageFlags::STORAGE);
+        storage & !kept_features(format, vk::ImageUsageFlags::empty())
     }
 }

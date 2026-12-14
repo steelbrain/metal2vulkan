@@ -3448,7 +3448,9 @@ fn linear_keeps(
 /// tiling has that the image's usage is used by in a view of it ([`kept_features`]); none where it
 /// lacks none.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-pub(crate) fn linear_losses(texture: &Texture) -> Vec<(vk::Format, vk::FormatFeatureFlags2)> {
+pub(crate) fn linear_losses(
+    texture: &impl TextureObject,
+) -> Vec<(vk::Format, vk::FormatFeatureFlags2)> {
     let inner = texture.object();
     let image = inner.imaged();
     let own = [image.format];

@@ -23,9 +23,9 @@ libc.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 # The device tests' driver shims (`examples/no_feedback_loop_icd.rs`,
-# `examples/no_unified_layouts_icd.rs`, `examples/cached_types_incoherent_icd.rs` and the
-# `examples/icd_shim/` they share): Vulkan's types, and the real driver's library loaded through
-# dlopen.
+# `examples/no_unified_layouts_icd.rs`, `examples/cached_types_incoherent_icd.rs`,
+# `examples/no_linear_storage_icd.rs` and the `examples/icd_shim/` they share): Vulkan's types,
+# and the real driver's library loaded through dlopen.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 ash.workspace = true
 libc.workspace = true
@@ -49,4 +49,12 @@ crate-type = ["cdylib"]
 # flushes and invalidates on a device whose memory is coherent in fact.
 [[example]]
 name = "cached_types_incoherent_icd"
+crate-type = ["cdylib"]
+
+# A Vulkan driver for the loader: the driver `M2V_SHIM_DRIVER` names, the linear tiling of
+# `R8_UNORM`, `R8G8_UNORM`, `R16_UNORM` and `R16G16_UNORM` answered without storage, the venue of
+# a converted YCbCr texture whose planes the store cannot write in place (CI's lavapipe leg of the
+# converted textures without linear storage).
+[[example]]
+name = "no_linear_storage_icd"
 crate-type = ["cdylib"]
