@@ -3463,11 +3463,11 @@ pub struct Metrics {
     pub ring_block_allocations: SiteAllocations,
     /// Those of the staging regions, 16 MiB each: the first made by the device's first
     /// `replace_region` or `get_bytes` copy, and by the first copy after each time the device was
-    /// quiet (nothing in flight and no take, copy or commit for a second), which gives the regions
-    /// back; a further one by a copy that found no room in those made, while fewer than four are,
-    /// given back once no copy has used it for a second, whether or not the device is in use. A
-    /// copy of any length goes through them, past 4 MiB in bands of 4 MiB at most, so no other
-    /// copy allocates.
+    /// quiet (nothing in flight and no take, copy or commit for a second) with no block of the pool
+    /// held, which gives the regions back (with a block held, it keeps the first); a further one by
+    /// a copy that found no room in those made, while fewer than four are, given back once no copy
+    /// has used it for a second, whether or not the device is in use. A copy of any length goes
+    /// through them, past 4 MiB in bands of 4 MiB at most, so no other copy allocates.
     pub staging_region_allocations: SiteAllocations,
     /// Those of the zero source, the buffer of zeros that Private fills and new block-compressed
     /// textures copy from, which the block-maker thread makes as its first work: made by the
@@ -4046,12 +4046,12 @@ pub struct Metrics {
     /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
     /// [`OverCause::ImageMemory`]: they count in [`over_copies_image_memory`](Self::over_copies_image_memory) too.
     pub over_copies_unkept_kind_image_memory: u64,
-    /// Idle allocations freed: by the block-maker thread one at a time, each once it had been
-    /// idle, holding no live block, for 250 ms and for 1,024 of the device's events (its takes of
-    /// blocks, its copies' spans of the staging regions and its command buffers committed), or
-    /// once the device was quiet, nothing in flight and no event for a second, each class's
-    /// reserve included; and, whatever their age, by an allocation whose first call failed for
-    /// want of memory, in its own pass ([`allocation_retries`](Self::allocation_retries)). By
+    /// Idle allocations freed: by the block-maker thread one at a time, each once it had been idle,
+    /// holding no live block, for 250 ms and for 1,024 of the device's events (its takes of blocks,
+    /// its copies' spans of the staging regions and its command buffers committed), or once the
+    /// device was quiet, nothing in flight and no event for a second, the reserve of a class that
+    /// held no block included; and, whatever their age, by an allocation whose first call failed
+    /// for want of memory, in its own pass ([`allocation_retries`](Self::allocation_retries)). By
     /// cause in [`idle_frees_by_cause`](Self::idle_frees_by_cause).
     pub allocations_freed: u64,
     /// `vkQueueSubmit2` calls that met one of the block-maker thread's `vkFreeMemory` calls, or one
@@ -4691,8 +4691,8 @@ pub struct IdleFrees {
     /// Passed over: idle for 250 ms and for 1,024 of the device's events, both, with the
     /// device in use.
     pub passed_over: u64,
-    /// Freed once the device was quiet: nothing in flight and no event for a second. A class's
-    /// reserve, which the rule keeps while the device is in use, is among them.
+    /// Freed once the device was quiet: nothing in flight and no event for a second. The reserve
+    /// of a class that held no block is among them; that of a class that holds one stays.
     pub quiet: u64,
     /// Freed whatever their age by an allocation whose first call failed for want of memory, in
     /// its own pass or the block-maker thread's ([`Metrics::allocation_retries`]).
@@ -4899,7 +4899,8 @@ pub struct Gauges {
     /// Bytes of idle Shared allocations, which hold no block anyone holds: those the idle rule has
     /// not yet freed, which it frees once 250 ms and 1,024 of the device's events have passed
     /// since each went idle, and the reserve made ahead of need, the class's wholly free unit (one
-    /// allocation of 16 MiB, at most). Once the device is quiet, none.
+    /// allocation of 16 MiB, at most). Once the device is quiet, the reserve alone where the
+    /// class holds a block, and none where it holds none.
     pub shared_idle_bytes: u64,
     /// Bytes of idle Private allocations, as [`shared_idle_bytes`](Self::shared_idle_bytes) for
     /// Shared ones.
@@ -4914,8 +4915,8 @@ pub struct Gauges {
     /// As [`shared_idle_age_nanos`](Self::shared_idle_age_nanos), of Private allocations.
     pub private_idle_age_nanos: u64,
     /// Bytes of the Shared reserve: the idle allocation made ahead of need that the idle rule does
-    /// not free while the device is in use, the class's wholly free unit, the last idle one of
-    /// 16 MiB in the order made.
+    /// not free while the device is in use, nor once it is quiet while the class holds a block,
+    /// the class's wholly free unit, the last idle one of 16 MiB in the order made.
     /// Counted in [`shared_idle_bytes`](Self::shared_idle_bytes) too. Set by the block-maker
     /// thread in each of its passes, as
     /// [`shared_idle_age_nanos`](Self::shared_idle_age_nanos) is.
@@ -4930,9 +4931,9 @@ pub struct Gauges {
     pub private_long_reused_bytes: u64,
     /// Bytes of staging for copies between textures and the CPU (`replace_region`, `get_bytes`):
     /// the staging regions, 16 MiB each, at most four: the first from the first copy until the
-    /// device is quiet, and a further one from the copy that found no room and made it until no
-    /// copy has used it for a second. A copy longer than a band goes through them in bands, and
-    /// adds none.
+    /// device is quiet and holds no block of the pool, and a further one from the copy that found
+    /// no room and made it until no copy has used it for a second. A copy longer than a band goes
+    /// through them in bands, and adds none.
     pub staging_bytes: u64,
     /// The translator's specialized entries and module decodes the device keeps for its pipeline
     /// creations: at most 32 entries and 4 decodes, the least recently used going past them.

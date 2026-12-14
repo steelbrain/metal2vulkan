@@ -504,11 +504,19 @@ in its memory.
   of the staging regions and its command buffers committed (one per `commit`). Both bounds must
   pass, so the rule frees nothing sooner than 250 ms alone would, and a program that takes a
   length again within 1,024 events keeps its allocation however slowly the device runs each
-  frame. Once the device is quiet, with no command buffer in
-  flight and no event for a second, the thread frees everything idle at once: each class's
-  reserve, the staging regions, the ring's idle blocks past the first and the idle preprocess
-  regions included, and makes nothing ahead of need until the next event; the first take of each
-  class after that, and the first copy, make their memory on their own thread. Each free is made
+  frame. Once the device is quiet, with no command buffer in flight and no event for a second,
+  the thread frees everything idle at once, the staging regions past the first, the ring's idle
+  blocks past the first and the idle preprocess regions included, and makes nothing ahead of need
+  until the next event. It keeps the reserve (below) of a class that holds a block, and the first
+  staging region while the device holds a block of the pool (a block the consumer took, a texture
+  block, or one of the runtime's own): at most 16 MiB a class and 16 MiB of staging, 48 MiB a
+  device, kept through the quiet. So the take that ends a quiet second, of up to 16 MiB in a class
+  that holds a block, lands in memory made ahead, and the copy that ends it finds the first
+  region. A class that holds no block gives its reserve back, and a device that holds none its
+  first region; the first take of such a class after a quiet second, and the first copy after one
+  with no block held, make their memory on their own thread: on a Radeon 780M (RADV, Mesa
+  26.3.2), in one guest session, such a make took 30.7 ms for a 16 MiB Shared unit and 34.3 ms
+  for a staging region. Each free is made
   one at a time, after `BlockMappings::unmap` of it, once every command buffer committed before it
   went idle that may reach past what it keeps has retired. A command buffer may reach past what it keeps where it
   dispatches or draws with a pipeline state whose functions may reach a resource through something
@@ -528,7 +536,8 @@ in its memory.
   So a program that keeps committing gives back what it stopped using once 250 ms and 1,024
   events have passed, plus the frees ahead of it and the work in flight at its release that may
   reach past what it keeps, and a program that stops gives back what it held within a second of
-  its last call and its work's end. A command
+  its last call and its work's end; while it holds a block, the reserve of each class it holds
+  one of and the first staging region stay (at most 48 MiB). A command
   buffer that may reach past what it keeps and waits at an event
   (`CommandBuffer::encode_wait_for_event`) holds every such free released after its commit until it
   retires, as a free waits for those command buffers committed before it in commit order; one that
@@ -538,8 +547,9 @@ in its memory.
   every 2 ms, so the device is never quiet, each free to begin only once 1,024 events have passed,
   within 12 more; and `slow_reuse`, long lengths given back and taken again every 300 ms, then
   with a command buffer in flight for 1.2 s, to make each length once and free none. It
-  frees between the allocations it makes, never beside one. While the device is in use each
-  class keeps a reserve that the idle rule does not free: its last idle 16 MiB allocation in the
+  frees between the allocations it makes, never beside one. While the device is in use, and
+  through a quiet second while the class holds a block, each class keeps a reserve that the idle
+  rule does not free: its last idle 16 MiB allocation in the
   order the allocations were made, its wholly free unit. Takes land in the first allocation with
   room, so they reach the reserve last, and a class whose other idle allocations are due holds
   that one wholly free unit and no other. A long allocation, which a take longer than 16 MiB made
@@ -1895,8 +1905,12 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   780M and an Iris Xe a dedicated allocation with its first fill was not faster (up to 8.7% slower).
   A take longer than the pool's 16 MiB allocations allocates on the calling thread and pays it
   there: in one consumer's replay stream on the 3090, six Shared takes of 547 MiB took about 70 ms
-  each, and its Shared takes past 16 MiB took 1.46 s of the stream's 210 s. The pool keeps no memory
-  to avoid it; `Metrics::consumer_allocation_nanos` counts it. On the 3090 (driver 620.70.06), 64
+  each, and its Shared takes past 16 MiB took 1.46 s of the stream's 210 s; on an RTX 5080 Laptop
+  GPU (NVIDIA 615.71.09) one Shared take of 547.2 MiB took 92.1 ms in one guest session and 74.1 ms
+  in another, each begun with empty caches. The pool keeps no memory to avoid it, so a program
+  that gives a long allocation back and takes one again after a pause, once the idle rule has
+  freed it, pays the driver's make each time; `Metrics::consumer_allocation_nanos` counts it.
+  On the 3090 (driver 620.70.06), 64
   MiB of rt's Shared memory type costs about 12.5 ms in `vkAllocateMemory`, with or without a device
   address, and 2.75 ms more for rt to zero it through its mapping. Host pages a process maps itself
   and imports by host pointer cost about 5.8 ms for 64 MiB there, 5.4 ms of it the import, and
@@ -2597,9 +2611,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   copy that finds no room in the regions made makes a further region on its thread, while fewer
   than four are made, and goes on without a wait. A further region is given back once no span of
   it has been live for a second, whether or not the device is in use, and at once for a call short
-  of memory; once the device is quiet, every region with no span live is given back, the first
-  included, and the next copy makes one again (`Metrics::staging_region_allocations` counts each
-  make). Their bytes are never zeroed: each copy's span is written, by the host or by the copy,
+  of memory; once the device is quiet, every further region with no span live is given back, and
+  the first too where the device holds no block of the pool (a block the consumer took, a
+  texture block, or one of the runtime's own), and the next copy makes one again
+  (`Metrics::staging_region_allocations` counts each make). While the device holds such a
+  block, the first region stays through the quiet, so the copy after it allocates no memory.
+  Their bytes are never zeroed: each copy's span is written, by the host or by the copy,
   before anything reads it. Each region is a ring: each copy takes a span at a multiple of 256
   bytes in the first region with room, free again once the submission that carries the copy
   completes and no `get_bytes` reads it. The uploads not yet submitted go, without a wait, once

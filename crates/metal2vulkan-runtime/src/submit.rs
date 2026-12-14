@@ -334,8 +334,8 @@ pub(crate) struct WorkState {
 /// ([`Work::staging`]), so a copy takes its span with no work lock ([`Work::stage`]).
 struct Staging {
     /// The staging regions, by slot: the first in slot 0, from the first copy on until the device
-    /// is quiet, and the further ones a copy that found no room made, until the idle rule gives
-    /// them back ([`Work::idle_region`]).
+    /// is quiet and holds no block of the pool, and the further ones a copy that found no room
+    /// made, until the idle rule gives them back ([`Work::idle_region`]).
     regions: [Option<Region>; REGIONS],
     /// A call is making a staging region ([`Work::make_region`]), with the lock dropped: no other
     /// call makes one meanwhile.
@@ -1406,8 +1406,9 @@ impl Work {
     /// Staging for a copy, or a band of one, of `len` bytes, at most [`BAND_LEN`]: a span of one
     /// of the device's staging regions, the first in slot order with room. The first copy makes
     /// the first region ([`make_region`](Self::make_region)), and the first after the device was
-    /// quiet too ([`idle_region`](Self::idle_region)); a call that finds no room in the regions
-    /// made makes a further one, while fewer than [`REGIONS`] are made, and takes its span there.
+    /// quiet with no block of the pool held too ([`idle_region`](Self::idle_region)); a call that
+    /// finds no room in the regions made makes a further one, while fewer than [`REGIONS`] are
+    /// made, and takes its span there.
     /// The call takes the staging lock ([`Work::staging`]) and no work lock, but where it submits
     /// the uploads. The call is one of the device's events
     /// ([`Pool::event`](crate::memory::Pool::event)). Where every region is made and none has

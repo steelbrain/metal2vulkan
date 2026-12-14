@@ -86,13 +86,18 @@ pub(crate) const IDLE_EVENTS: u64 = 1024;
 
 /// The quiet time, in nanoseconds of [`host_time`](crate::host_time): a second. Once the device
 /// has had no command buffer in flight and no event ([`IDLE_EVENTS`]) for this long, it is quiet:
-/// the block-maker thread frees everything it keeps idle, each class's reserve, the staging
-/// regions and the parameter ring's blocks past the first included, and makes nothing ahead of
-/// need until the device's next event. So a program that stops gives back what it held within a
-/// second of its last call; the clock runs only while nothing is in flight, so no device's frame
-/// time starts it. The price: the first take of each class after a quiet second, and the first
-/// copy, make their memory on their own thread. A further staging region goes once no span of it
-/// has been live for this long, whether or not the device is in use
+/// the block-maker thread frees everything it keeps idle, the further staging regions and the
+/// parameter ring's blocks past the first included, and makes nothing ahead of need until the
+/// device's next event. A class that holds a block keeps its reserve, one unit of 16 MiB, and the
+/// device keeps its first staging region, 16 MiB, while it holds a block of the pool: at most
+/// 48 MiB a device kept through a quiet second, so the take that ends the quiet and the copy that
+/// ends it make nothing on their threads. A class's reserve goes once the device is quiet and
+/// the class holds no block, and the first region once the device holds none. So a program that
+/// stops and gives its blocks back gives back what it held within a second of its last call; the
+/// clock runs only while nothing is in flight, so no device's frame time starts it. The price:
+/// the first take of a class that held no block, after a quiet second, and the first copy after
+/// one with no block held, make their memory on their own thread. A further staging region goes
+/// once no span of it has been live for this long, whether or not the device is in use
 /// ([`crate::submit::Work::idle_region`]).
 pub(crate) const QUIET_NANOS: u64 = 1_000_000_000;
 
@@ -236,8 +241,9 @@ pub(crate) enum Pass {
     /// rules of their own weigh, whatever their age, for a call short of memory
     /// ([`Pool::free_idle_now`], [`free_idle_inline`]); each class's reserve stays.
     Short,
-    /// Everything idle, each class's reserve, the staging regions and every idle ring block past
-    /// the first included: the device is quiet ([`QUIET_NANOS`]).
+    /// Everything idle, the further staging regions and every idle ring block past the first
+    /// included, and the reserve of a class that holds no block and the first staging region
+    /// where the device holds no block of the pool: the device is quiet ([`QUIET_NANOS`]).
     Quiet,
 }
 
@@ -946,11 +952,11 @@ impl Share {
 /// [`IDLE_EVENTS`] past it: it frees each idle allocation that both have passed ([`idle_due`]),
 /// one at a time, once the work committed before it went idle completed ([`Wait`]); so wait the
 /// frees of imported and exported blocks, and the objects released under work in flight
-/// ([`Pool::release`]). Once the device is quiet ([`QUIET_NANOS`]) it frees every idle
-/// allocation, each class's reserve included, and makes none ahead until the next event. An
+/// ([`Pool::release`]). Once the device is quiet ([`QUIET_NANOS`]) it frees every idle allocation
+/// but the reserve of a class that holds a block, and makes none ahead until the next event. An
 /// allocation that failed for want of memory, a take's on the consumer's thread or the thread's
-/// own, frees every idle allocation it weighs at once, whatever its age, on its own thread ahead
-/// of its retry ([`allocate_spilling`]); a submission or a recording that failed so asks the
+/// own, frees every idle allocation it weighs at once, whatever its age, on its own thread ahead of
+/// its retry ([`allocate_spilling`]); a submission or a recording that failed so asks the
 /// thread to ([`Pool::free_idle_now`]).
 pub(crate) struct Pool {
     state: Mutex<State>,
@@ -2432,7 +2438,7 @@ impl Pool {
     /// class's idle long allocations hold more than [`IDLE_LONG_BYTES`] ([`State::over_bound`]),
     /// whatever its age; else the oldest idle one it weighs ([`State::aging`]), once it is due
     /// ([`idle_due`]), whatever its age for a call short of memory, and with the class's reserve
-    /// weighed too once the device is quiet.
+    /// weighed too once the device is quiet and the class holds no block.
     fn rule(&self, state: &State, class: MemoryClass, pass: Pass) -> Rule {
         let allocations = &state.allocations[class.index()];
         if let Some(retiring) = (allocations.iter()).find(|allocation| allocation.retiring) {
@@ -2686,11 +2692,13 @@ impl State {
     /// Vulkan call. The block-maker thread makes the class's next allocation while it holds none
     /// ([`run`]), and the idle rule keeps the last such unit in the order made, the reserve
     /// ([`aging`](Self::aging)): once the class's other idle allocations are due ([`idle_due`]),
-    /// it holds that one wholly free unit and no other, and once the device is quiet
-    /// ([`QUIET_NANOS`]) none, until the device's next event. The trade: a small take that breaks the class's last whole
-    /// unit sets off an allocation beside the consumer's next calls, where a rule on the class's
-    /// free bytes would wait until they ran low; in return a take of up to a unit, the 16 MiB
-    /// ones among them, lands in memory made ahead once the block-maker thread has made it.
+    /// it holds that one wholly free unit and no other, and so it does through a quiet second
+    /// ([`QUIET_NANOS`]) while it holds a block; a class that holds no block holds none once the
+    /// device is quiet, until the device's next event. The trade: a small take that breaks the
+    /// class's last whole unit sets off an allocation beside the consumer's next calls, where a
+    /// rule on the class's free bytes would wait until they ran low; in return a take of up to a
+    /// unit, the 16 MiB ones among them, lands in memory made ahead once the block-maker thread
+    /// has made it, the take that ends a quiet second among them.
     fn whole(&self, class: MemoryClass) -> bool {
         (self.allocations[class.index()].iter())
             .any(|allocation| allocation.unit() && !allocation.retiring && allocation.live == 0)
@@ -2942,16 +2950,17 @@ pub(crate) fn stock(core: &Core) {
 /// of their own give it ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]), or a
 /// further staging region that is due ([`crate::submit::Work::idle_region`]). Each
 /// pass frees at most one thing given back and then weighs the idle rule, so what is idle goes
-/// while releases keep coming, one free a pass of each. Once the device is quiet ([`QUIET_NANOS`]) it frees everything
-/// idle, the reserves, the staging regions and the ring's idle blocks past the first included, and
-/// makes nothing ahead of need until the device's next event. Each of its allocations and frees
-/// starts once the submit calls inside the driver as its previous one returned have returned
-/// ([`maker_call`]), and what it made is handed on as its call returns. It sleeps until the next
-/// change, until what is idle is due by the clock, until the device's events reach the count at
-/// which it is due ([`Pool::event`]), or until the device would be quiet. Stopped, it makes
-/// nothing more: what is asked of it and not made, the calls that need it make. It ends as a stop
-/// however it ends, a panic of what it runs (one of the consumer's [`BlockMappings`] hooks) too
-/// ([`Ends`]).
+/// while releases keep coming, one free a pass of each. Once the device is quiet ([`QUIET_NANOS`])
+/// it frees everything idle, the further staging regions and the ring's idle blocks past the first
+/// included, but the reserve of a class that holds a block, and the first staging region while the
+/// device holds a block of the pool, and makes nothing ahead of need until the device's next event.
+/// Each of its allocations and frees starts once the submit calls inside the driver as its previous
+/// one returned have returned ([`maker_call`]), and what it made is handed on as its call returns.
+/// It sleeps until the next change, until what is idle is due by the clock, until the device's
+/// events reach the count at which it is due ([`Pool::event`]), or until the device would be quiet.
+/// Stopped, it makes nothing more: what is asked of it and not made, the calls that need it make.
+/// It ends as a stop however it ends, a panic of what it runs (one of the consumer's
+/// [`BlockMappings`] hooks) too ([`Ends`]).
 pub(crate) fn run(core: Arc<Core>) {
     let _ends = Ends(&core);
     make_ahead_here(Some(Arc::clone(&core.submit_calls)));
@@ -3140,8 +3149,8 @@ pub(crate) fn run(core: Arc<Core>) {
             pool.changed.notify_all();
             continue;
         }
-        // The idle rule. Quiet, everything idle is due; asked to free them now, every idle one
-        // but the reserves.
+        // The idle rule. Quiet, everything idle is due but the reserve of a class that holds a
+        // block; asked to free them now, every idle one but the reserves.
         let pass = match (quiet, asked > state.free_answered) {
             (true, _) => Pass::Quiet,
             (false, true) => Pass::Short,
@@ -3306,13 +3315,13 @@ enum Idle {
 /// wait is over, a class whose next one waits for work moving on to the other and setting `held`;
 /// else a staging region that is due ([`crate::submit::Work::idle_region`]): a further one that
 /// has had no span live for the quiet time, or at once for a call short of memory, and, once the
-/// device is quiet, the first too. The pool's lock is dropped for each free, and to learn
-/// whether an allocation's wait is over (`Wait::over`): the allocation goes only where it is still
-/// in the idle time whose wait was checked, by its stamp, so one that a take landed in meanwhile
-/// and whose last block came back is weighed again in a later pass, by the wait that give-back
-/// noted, and the older wait is never written over it. In the
-/// block-maker thread's pass ([`run`]), and in the pass of an allocation that failed for want of
-/// memory, on its own thread ([`free_idle_inline`]).
+/// device is quiet and holds no block of the pool, the first too. The pool's lock is dropped for
+/// each free, and to learn whether an allocation's wait is over (`Wait::over`): the allocation goes
+/// only where it is still in the idle time whose wait was checked, by its stamp, so one that a take
+/// landed in meanwhile and whose last block came back is weighed again in a later pass, by the wait
+/// that give-back noted, and the older wait is never written over it. In the block-maker thread's
+/// pass ([`run`]), and in the pass of an allocation that failed for want of memory, on its own
+/// thread ([`free_idle_inline`]).
 fn idle_step<'a>(
     core: &'a Core,
     mut state: MutexGuard<'a, State>,

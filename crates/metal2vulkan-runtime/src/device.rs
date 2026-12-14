@@ -1682,7 +1682,8 @@ impl Device {
     /// free unit: the last idle 16 MiB allocation in the order the allocations were made. A long
     /// allocation, which a take longer than 16 MiB made for itself, is never the reserve. Once the
     /// device is quiet, with no command buffer in flight and no event for a second, the thread
-    /// frees every idle allocation, the reserves included.
+    /// frees every idle allocation but the reserve of a class that holds a block, which it keeps
+    /// through the quiet, so the take that ends it lands in memory made ahead.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's block, whose handle is dropped all the
     /// same.

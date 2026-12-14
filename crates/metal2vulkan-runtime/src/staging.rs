@@ -4,8 +4,9 @@
 //! type of its own, at most [`REGIONS`] of them, 64 MiB in all. The first copy makes the first
 //! region on its own thread ([`Work::make_region`](crate::submit::Work::make_region)); a copy that
 //! comes while a make runs waits for it, so one region is made at a time. The first region is kept
-//! while the device is in use, so a copy that fits it allocates no memory, and given back once the
-//! device is quiet (`crate::memory::QUIET_NANOS`) where no span of it is live. A copy that finds no
+//! while the device is in use, and through a quiet second (`crate::memory::QUIET_NANOS`) while the
+//! device holds a block of the pool, so a copy that fits it allocates no memory, and given back
+//! once the device is quiet and holds no block, where no span of it is live. A copy that finds no
 //! room in the regions made takes a further region, on its own thread, while fewer than
 //! [`REGIONS`] are made, so no copy waits for the GPU before 64 MiB of staging are live; past
 //! them it waits for the oldest span's submission ([`Work::stage`](crate::submit::Work::stage)).
