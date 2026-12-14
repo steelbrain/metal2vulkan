@@ -189,6 +189,7 @@ mod resolve;
 mod restore_batch;
 mod restore_waits;
 mod ring;
+mod rows_attend;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod sample_interpolation;
 mod sample_positions;
