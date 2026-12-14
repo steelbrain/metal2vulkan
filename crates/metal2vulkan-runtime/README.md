@@ -7966,14 +7966,14 @@ The test `tests::one_path` reads the crate's sources and fails on the first thre
 ## Encoder calls
 
 An encoder call executes no locked instruction on its success path: no atomic read-modify-write,
-no mutex and no reference count change. There are two exceptions. A fence: the first time a
+no mutex and no reference count change. There is one exception, a fence: the first time a
 command buffer's encoders update or wait on a fence, the command buffer keeps it, which is one
-reference count change. Memory another API shares: the first time a segment of a command buffer
-keeps a texture or buffer in it for the segment's hand-over (an exported surface's plane or buffer,
-an exported block, a Direct3D 11 plane), the segment holds it, and for an exported surface in
-place takes every living resource of the surface's memory under a lock, which it does again at its
-next keep of any of them after another joins them (`Surface::buffer`); each other keep takes no
-lock and changes no count. Each encoder holds the device once; a command borrows it,
+reference count change. A texture or buffer in memory another API shares (an exported surface's
+plane or buffer, an exported block, a Direct3D 11 plane) is noted for its segment's hand-over as
+one pointer that takes no count, in a list that keeps its room from one recording to the next;
+the commit lists what each segment hands over, taking each exported surface's living resources
+under a lock once for each segment that uses it, and a command buffer that used none pays one
+length test there. Each encoder holds the device once; a command borrows it,
 the pipeline state and the bound resources, and counts into the encoder's own tally, which the
 device's counters take once, at the encoder's end. What a draw or a dispatch learns from its
 bindings (the vertex buffers it binds, the alignments it checks, whether it reads an attachment,

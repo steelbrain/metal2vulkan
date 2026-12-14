@@ -2,8 +2,9 @@
 //! state and pipeline state once, as Metal's command buffer retains each object once, each
 //! kernel variant past its kernel's cells that it dispatches (`crate::pipeline::Listed`), and each
 //! attachment view its passes render through (`crate::texture::AttachmentView`), until the
-//! command buffer retires. The first use of an object in a recording takes its one
-//! reference, of the object alone ([`Handle::Kept`]): nothing a command buffer keeps counts as a
+//! command buffer retires; and what of memory another API shares each of its segments uses,
+//! noted for its commit's hand-over lists (`crate::handed::Noted`), with no count. The first use
+//! of an object in a recording takes its one reference, of the object alone ([`Handle::Kept`]): nothing a command buffer keeps counts as a
 //! handle of the device, so the consumer's last handle is the device's last whatever work is in
 //! flight.
 //! Every later use, and every binding slot an encoder fills with it, borrows the object alone
@@ -14,6 +15,7 @@
 //! buffers ([`Objects`]), so a command buffer allocates and frees none of it.
 
 use crate::buffer::Buffer;
+use crate::handed::Noted;
 use crate::memory::BlockId;
 use crate::pipeline::{Compiled, ComputePipelineState, Listed};
 use crate::render::RenderPipelineState;
@@ -143,8 +145,9 @@ impl<T> Deref for Uncounted<T> {
 ///
 /// At most, then, a queue keeps for each command buffer it holds at once ([`Objects`]) eight lists
 /// at the bound, each 128 handles (1 KiB) and an address set of 256 buckets (2.3 KiB), and the
-/// set of blocks written ([`ByKind::wrote_blocks`]) of 256 buckets of 4-byte numbers (1.3 KiB):
-/// 27.4 KiB, so 1.7 MiB for a queue of 64 command buffers.
+/// set of blocks written ([`ByKind::wrote_blocks`]) of 256 buckets of 4-byte numbers (1.3 KiB),
+/// and the notes of memory another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB):
+/// 30.4 KiB, so 1.9 MiB for a queue of 64 command buffers.
 pub(crate) const KEPT_BOUND: usize = 128;
 
 /// The objects of one kind a recording keeps, each once, in the order first used.
@@ -280,6 +283,13 @@ pub(crate) struct ByKind {
     /// write costs one lookup however many blocks the recording wrote; past [`KEPT_BOUND`] blocks
     /// it is freed at the command buffer's retirement, as a list past the bound is.
     pub(crate) wrote_blocks: HashSet<BlockId, BuildHasherDefault<AddressHasher>>,
+    /// What of memory another API shares the recording's encoder calls noted for their segments'
+    /// hand-overs (`crate::handed::Noted`), each with its segment's index, each resource once a
+    /// segment, in the order noted: pointers that take no count, to resources the recording keeps
+    /// through what holds them, which its commit lists in each segment's hand-over and clears
+    /// (`crate::command`). Past [`KEPT_BOUND`] it is freed at the command buffer's retirement, as
+    /// a list past the bound is.
+    pub(crate) handed: Vec<(Noted, usize)>,
 }
 
 impl ByKind {
@@ -304,6 +314,11 @@ impl ByKind {
             self.wrote_blocks = HashSet::default();
         } else {
             self.wrote_blocks.clear();
+        }
+        if self.handed.capacity() > KEPT_BOUND {
+            self.handed = Vec::new();
+        } else {
+            self.handed.clear();
         }
     }
 }

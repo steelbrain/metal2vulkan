@@ -1797,8 +1797,8 @@ pub(crate) mod on_device {
     /// surface) is not listed, while the plane, bound through a view dropped there too, stays held
     /// by the command buffer and is. A command buffer dropped before its commit, and one whose
     /// commit fails after its commands ended (the device quiesced), hand nothing over, the next
-    /// command buffer of the queue lists nothing of theirs, and the counts are back at their values
-    /// before the binds.
+    /// command buffer of the queue starts with no note and lists nothing of theirs, the failed
+    /// commit's notes are gone, and the counts are back at their values before the binds.
     #[test]
     fn every_device_binds_a_shared_plane_with_no_count_or_lock_until_its_commit() {
         let _recording = Recording::start();
@@ -1890,12 +1890,14 @@ pub(crate) mod on_device {
                 (command_buffer.encode_wait_for_event(&waited, 0)).expect("a wait");
                 bind_only(label, &command_buffer, &target, plane);
                 let listed = command_buffer.handed_for_test();
+                let notes = command_buffer.notes_for_test();
                 let bound = bind_counts(plane);
                 println!(
                     "surface-bind-notes: {label}: before the commit, the segments list \
-                     {listed:?}; the plane's memory, its set and the set's lock takes counted \
-                     {before:?} before the binds and {bound:?} after"
+                     {listed:?}, {notes} notes; the plane's memory, its set and the set's lock \
+                     takes counted {before:?} before the binds and {bound:?} after"
                 );
+                assert_eq!(notes, 3, "{label}: one note a segment, of its two binds");
                 assert_eq!(
                     listed,
                     [0, 0, 0],
@@ -1989,13 +1991,25 @@ pub(crate) mod on_device {
             let label = format!("{name}: {first:?}");
             let label = label.as_str();
             let plane = &surface.planes()[0];
+            // A command buffer through the queue first: the surface's making holds its plane until
+            // its upload retires, which is before this one does.
+            let settle = queue.command_buffer().expect("a command buffer");
+            bind_only(label, &settle, &target, &ordinary);
+            settle.commit().expect("a commit");
+            finished(label, &settle);
             let before = bind_counts(plane);
             let at = transfers(vk_device).len();
             let dropped = queue.command_buffer().expect("a command buffer");
             bind_only(label, &dropped, &target, plane);
+            assert_eq!(dropped.notes_for_test(), 1, "{label}: the bind's note");
             drop(dropped);
             let after_drop = bind_counts(plane);
             let next = queue.command_buffer().expect("a command buffer");
+            assert_eq!(
+                next.notes_for_test(),
+                0,
+                "{label}: the next command buffer's notes"
+            );
             bind_only(label, &next, &target, &ordinary);
             next.commit().expect("a commit");
             finished(label, &next);
@@ -2007,6 +2021,11 @@ pub(crate) mod on_device {
             assert!(
                 matches!(commit, Err(Error::Quiesced)),
                 "{label}: a commit once the device quiesced: {commit:?}"
+            );
+            assert_eq!(
+                failed.notes_for_test(),
+                0,
+                "{label}: the failed commit's notes"
             );
             drop(failed);
             let after_failed = bind_counts(plane);

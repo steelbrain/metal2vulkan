@@ -47,7 +47,7 @@ use crate::error::{
     StorageElementCase, TextureBacking, TextureBytesCause, TextureFormatCause, TextureViewKind,
     TwoPlaneGap, YCbCrPlanesGap,
 };
-use crate::handed::{Aliases, HandedList};
+use crate::handed::Aliases;
 use crate::hazard::HeapId;
 use crate::host_bytes::HostBytes;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own};
@@ -1057,16 +1057,6 @@ impl Zeroing {
 }
 
 impl Image {
-    /// Adds the image to `handed` where it is a surface's plane in memory another API shares (a
-    /// Direct3D 11 texture's, `Device::import_d3d11_surface` on Windows, or an exported
-    /// surface's in place) not yet there: each `vkQueueSubmit2` part that reaches such an image
-    /// hands it over at its start and its end ([`handed`](Self::handed)).
-    pub(crate) fn keep_handed(self: &Arc<Image>, handed: &mut HandedList) {
-        if self.surface() {
-            handed.keep_image(self);
-        }
-    }
-
     /// The resources that alias its memory, where it is an exported surface's plane in place
     /// (`crate::handed::Aliases`).
     pub(crate) fn aliases(&self) -> Option<&Arc<Aliases>> {
@@ -9848,20 +9838,20 @@ impl Texture {
         Arc::clone(self.inner.imaged())
     }
 
-    /// Adds to `handed` what of it lies in memory another API shares (`crate::handed`): its
-    /// image, where it is a surface's plane ([`Image::keep_handed`]), or the exported block of
-    /// the buffer it lies over, where it is a texture over a buffer in one, whose copies in and
-    /// back read and write that block.
-    pub(crate) fn keep_handed(&self, handed: &mut HandedList) {
-        if let Some(image) = self.inner.image_of() {
-            image.keep_handed(handed);
-        }
-        if let Some(buffer) = self.inner.over() {
-            let (block, _) = buffer.held();
-            if block.memory.handed_family().is_some() {
-                handed.keep_block(block);
-            }
-        }
+    /// Its image, where it is a surface's plane in memory another API shares (a Direct3D 11
+    /// texture's, `Device::import_d3d11_surface` on Windows, or an exported surface's in place),
+    /// which each `vkQueueSubmit2` part that reaches it hands over at its start and its end
+    /// ([`Image::handed`], `crate::handed`): read from its fields, with no count taken.
+    pub(crate) fn handed_image(&self) -> Option<&Arc<Image>> {
+        self.inner.image_of().filter(|image| image.surface())
+    }
+
+    /// The exported block of the buffer it lies over, where it is a texture over a buffer in one,
+    /// whose copies in and back read and write that block (`crate::handed`): read from its
+    /// fields, with no count taken.
+    pub(crate) fn handed_block(&self) -> Option<&Arc<Block>> {
+        let (block, _) = self.inner.over()?.held();
+        block.memory.handed_family().is_some().then_some(block)
     }
 }
 

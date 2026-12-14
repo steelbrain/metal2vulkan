@@ -12,9 +12,9 @@ use crate::error::{Error, Refusal};
 use crate::event::{Event, EventInner};
 use crate::fault::{Binds, DeviceFault};
 use crate::fence::Fences;
-use crate::handed::HandedList;
+use crate::handed::{HandedList, Noted};
 use crate::hazard::{Access, Hazards};
-use crate::kept::{Handle, Lent, Objects};
+use crate::kept::{Handle, Lent, Objects, Uncounted};
 use crate::memory::{Block, BlockId};
 use crate::over::{self, Overs, Reached};
 use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
@@ -561,7 +561,8 @@ pub(crate) struct Segment {
     /// upload that leads its submission takes the copies back owed to them by writes submitted
     /// before it (`crate::over::ManagedOvers`).
     pub(crate) managed_reached: Vec<Arc<BufferInner>>,
-    /// What its commands use of memory another API shares (`crate::handed`): the
+    /// What its commands use of memory another API shares (`crate::handed`), listed at the
+    /// commit from what its encoder calls noted (`Building::list_handed`): the
     /// `vkQueueSubmit2` part that carries it acquires each from the other API's queue family at
     /// its start and releases it to that family at its end, before its signals
     /// (`crate::submit::parts`).
@@ -993,6 +994,7 @@ impl CommandBuffer {
                 self.state().building = Some(building);
                 return Err(error);
             }
+            building.list_handed();
         }
         // The core, not a handle: the command buffer gives its handle up before another thread
         // can complete it, so a handler that drops the consumer's last handle ends the device on
@@ -1351,6 +1353,15 @@ impl CommandBuffer {
             .collect()
     }
 
+    /// For the device tests: the notes its encoder calls made so far of memory another API
+    /// shares, which its commit lists and clears ([`ByKind::handed`](crate::kept::ByKind::handed)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn notes_for_test(&self) -> usize {
+        let state = self.state();
+        let building = (state.building.as_deref()).expect("a command buffer not yet committed");
+        building.gpu.kept.handed.len()
+    }
+
     /// For the device tests: the checks of heap placements at the head of each of its segments
     /// so far (`crate::alias`), in order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1549,18 +1560,83 @@ impl Building {
         }
     }
 
-    /// Starts a new segment after the last one. A segment that signals passes what it hands over
-    /// on: one kept after the signal is kept for the command that splits
-    /// ([`keep_texture`](Self::keep_texture)).
+    /// Starts a new segment after the last one. What it hands over is listed at the commit
+    /// ([`list_handed`](Self::list_handed)).
     fn split(&mut self) -> Result<(), Error> {
         self.close(&[], None)?;
-        let last = self.last();
-        let mut next = Segment::default();
-        if !last.signals.is_empty() {
-            next.handed.clone_from(&last.handed);
-        }
-        self.gpu.segments.push(next);
+        self.gpu.segments.push(Segment::default());
         Ok(())
+    }
+
+    /// Lists what each segment hands over of memory another API shares ([`Segment::handed`])
+    /// from what its encoder calls noted ([`ByKind::handed`](crate::kept::ByKind::handed)), once
+    /// its commands end at its commit, off the work lock. In order: a segment after one that
+    /// signals takes that one's list first, as a resource kept after the signal is kept for the
+    /// command that split; then each resource noted in it, with each living resource that aliases
+    /// its memory (`crate::handed::HandedList`), so the surface's set is taken once for each
+    /// segment that uses it. The notes go; none is read past here. A command buffer that noted
+    /// none pays one length test.
+    fn list_handed(&mut self) {
+        let Gpu { segments, kept, .. } = &mut self.gpu;
+        if kept.handed.is_empty() {
+            return;
+        }
+        let mut next = 0;
+        for at in 0..segments.len() {
+            let (before, from) = segments.split_at_mut(at);
+            let segment = &mut from[0];
+            if let Some(last) = before.last().filter(|last| !last.signals.is_empty()) {
+                segment.handed.clone_from(&last.handed);
+            }
+            while let Some((noted, _)) = kept.handed.get(next).filter(|(_, of)| *of == at) {
+                segment.handed.keep_noted(noted);
+                next += 1;
+            }
+        }
+        kept.handed.clear();
+    }
+
+    /// Notes `image`, a plane's image in memory another API shares, for the current segment's
+    /// hand-over ([`Segment::handed`]), once a segment: a pointer that takes no count, among the
+    /// recording's notes ([`ByKind::handed`](crate::kept::ByKind::handed)), which the commit
+    /// lists ([`list_handed`](Self::list_handed)). No lock and no count; no allocation once the
+    /// notes' room, which they keep from one recording to the next, holds them.
+    ///
+    /// # Safety
+    ///
+    /// Hold, then note: the command buffer keeps what holds `image` (a texture it keeps) until it
+    /// retires or drops.
+    unsafe fn note_image(&mut self, image: &Arc<Image>) {
+        let segment = self.gpu.segments.len() - 1;
+        let notes = &mut self.gpu.kept.handed;
+        let noted = (notes.iter().rev())
+            .take_while(|(_, at)| *at == segment)
+            .any(|(kept, _)| kept.is_image(image));
+        if !noted {
+            // SAFETY: hold, then note: the caller's; the command buffer keeps what holds `image`
+            // past the note's last use, at its commit, and its retirement or drop clears the note.
+            notes.push((Noted::Image(unsafe { Uncounted::of(image) }), segment));
+        }
+    }
+
+    /// Notes `block`, a block another API shares, for the current segment's hand-over, once a
+    /// segment, as [`note_image`](Self::note_image) does.
+    ///
+    /// # Safety
+    ///
+    /// Hold, then note: the command buffer keeps what holds `block` (a texture or a buffer over
+    /// it, or the block itself, that it keeps) until it retires or drops.
+    unsafe fn note_block(&mut self, block: &Arc<Block>) {
+        let segment = self.gpu.segments.len() - 1;
+        let notes = &mut self.gpu.kept.handed;
+        let noted = (notes.iter().rev())
+            .take_while(|(_, at)| *at == segment)
+            .any(|(kept, _)| kept.is_block(block));
+        if !noted {
+            // SAFETY: hold, then note: the caller's; the command buffer keeps what holds `block`
+            // past the note's last use, at its commit, and its retirement or drop clears the note.
+            notes.push((Noted::Block(unsafe { Uncounted::of(block) }), segment));
+        }
     }
 
     fn wait(&mut self, event: &Arc<EventInner>, value: u64) -> Result<(), Error> {
@@ -2145,7 +2221,9 @@ impl Building {
         if self.gpu.kept.buffers.hold(buffer) {
             self.name_managed(BufferObject::object(buffer));
         }
-        self.hand_block(buffer.held().0);
+        // SAFETY: hold, then note: the list keeps `buffer` now, which holds its block, until the
+        // command buffer retires or drops.
+        unsafe { self.hand_block(buffer.held().0) };
     }
 
     /// Lists `buffer`, kept now for the first time by itself or through a texture over it, among
@@ -2157,11 +2235,16 @@ impl Building {
         }
     }
 
-    /// Adds `block` to the current segment's hand-overs where another API shares it
-    /// ([`Segment::handed`]).
-    fn hand_block(&mut self, block: &Arc<Block>) {
+    /// Notes `block` for the current segment's hand-over where another API shares it
+    /// ([`Segment::handed`], [`note_block`](Self::note_block)).
+    ///
+    /// # Safety
+    ///
+    /// As [`note_block`](Self::note_block): hold, then note.
+    unsafe fn hand_block(&mut self, block: &Arc<Block>) {
         if block.memory.handed_family().is_some() {
-            self.last().handed.keep_block(block);
+            // SAFETY: the caller's.
+            unsafe { self.note_block(block) };
         }
     }
 
@@ -2176,13 +2259,15 @@ impl Building {
         {
             self.buffer_lends += 1;
         }
-        self.hand_block(buffer.held().0);
         // SAFETY: the caller uses the borrow only before the commit, and the lists are cleared
         // only once the command buffer retired.
         let (lent, first) = unsafe { self.gpu.kept.buffers.keep_first(buffer) };
         if first {
             self.name_managed(BufferObject::object(buffer));
         }
+        // SAFETY: hold, then note: the list keeps `buffer` now, which holds its block, until the
+        // command buffer retires or drops.
+        unsafe { self.hand_block(buffer.held().0) };
         lent
     }
 
@@ -2215,21 +2300,25 @@ impl Building {
     /// Keeps `block` until the command buffer retires, handed over by the current segment's
     /// submission part where another API shares it ([`Segment::handed`]).
     pub(crate) fn keep_block(&mut self, block: &Arc<Block>) {
-        self.hand_block(block);
         let blocks = &mut self.gpu.blocks;
         if !blocks.iter().rev().any(|kept| Arc::ptr_eq(kept, block)) {
             blocks.push(Arc::clone(block));
         }
+        // SAFETY: hold, then note: the command buffer's blocks keep `block` now, until it retires
+        // or drops.
+        unsafe { self.hand_block(block) };
     }
 
     /// Keeps `block`, which the commands may read and write none of, until the command buffer
     /// retires ([`CommandBuffer::declare_read_block`]).
     pub(crate) fn keep_read_block(&mut self, block: &Arc<Block>) {
-        self.hand_block(block);
         let blocks = &mut self.gpu.read_blocks;
         if !blocks.iter().rev().any(|kept| Arc::ptr_eq(kept, block)) {
             blocks.push(Arc::clone(block));
         }
+        // SAFETY: hold, then note: the command buffer's read blocks keep `block` now, until it
+        // retires or drops.
+        unsafe { self.hand_block(block) };
     }
 
     /// A command recorded may read through something other than its bound slots.
@@ -2327,8 +2416,8 @@ impl Building {
 
     /// Keeps `texture` until the command buffer retires, as Metal's command buffer retains every
     /// object its encoders bind: each object once, a view apart from its parent. What of it lies
-    /// in memory another API shares is kept by the current segment too, whose `vkQueueSubmit2`
-    /// part hands it over ([`Segment::handed`]).
+    /// in memory another API shares is noted for the current segment too, whose `vkQueueSubmit2`
+    /// part hands it over ([`Segment::handed`]), with no count and no lock.
     pub(crate) fn keep_texture(&mut self, texture: &Texture) {
         if self.gpu.kept.textures.hold(texture) {
             self.gpu.managed |= texture.managed_over().is_some();
@@ -2336,7 +2425,16 @@ impl Building {
                 self.name_managed(buffer);
             }
         }
-        texture.keep_handed(&mut self.last().handed);
+        if let Some(image) = texture.handed_image() {
+            // SAFETY: hold, then note: the list keeps `texture` now, which holds its image, until
+            // the command buffer retires or drops.
+            unsafe { self.note_image(image) };
+        }
+        if let Some(block) = texture.handed_block() {
+            // SAFETY: hold, then note: the list keeps `texture` now, which holds the buffer it
+            // lies over and so its block, until the command buffer retires or drops.
+            unsafe { self.note_block(block) };
+        }
     }
 
     /// Keeps `texture` as [`keep_texture`](Self::keep_texture) does, and lends it for a binding

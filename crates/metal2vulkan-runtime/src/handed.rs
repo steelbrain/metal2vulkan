@@ -17,8 +17,16 @@
 //! ([`Aliases`]): a part that hands one of them over hands over each of them that lives, as
 //! Vulkan leaves "the contents of any other resource aliasing the transferred memory" undefined
 //! after a release or an acquire (section 7.7.6).
+//!
+//! An encoder call that binds or uses such a resource notes it for its segment ([`Noted`]), with
+//! no count and no lock; the command buffer's commit lists each segment's hand-over from its
+//! notes ([`HandedList`]), taking each surface's living resources then. A resource that joins the
+//! surface's memory before the commit is listed with the others, the part's acquire and release
+//! covering that memory, of which every alias is a view; one gone before it is not, and the
+//! resource noted stays held by the command buffer, which keeps what holds it.
 
 use crate::device::lock;
+use crate::kept::Uncounted;
 use crate::memory::Block;
 use crate::submit::Held;
 use crate::texture::Image;
@@ -45,6 +53,27 @@ pub(crate) enum Handed {
     Image(Arc<Image>),
     /// An exported block, or an exported surface's buffer, whose one buffer spans it.
     Block(Arc<Block>),
+}
+
+/// A resource in memory another API shares that an encoder call of a segment noted for the
+/// segment's hand-over (`crate::command`): its image or block, not held. The command buffer keeps
+/// what holds it (a texture, a buffer or a block it keeps) until it retires or drops, and its
+/// commit lists it in the segment's [`HandedList`], so a note takes no count and no lock.
+pub(crate) enum Noted {
+    Image(Uncounted<Image>),
+    Block(Uncounted<Block>),
+}
+
+impl Noted {
+    /// Whether it notes `image`.
+    pub(crate) fn is_image(&self, image: &Arc<Image>) -> bool {
+        matches!(self, Noted::Image(noted) if Arc::ptr_eq(noted, image))
+    }
+
+    /// Whether it notes `block`.
+    pub(crate) fn is_block(&self, block: &Arc<Block>) -> bool {
+        matches!(self, Noted::Block(noted) if Arc::ptr_eq(noted, block))
+    }
 }
 
 /// A [`Handed`] an upload owes its making's release to, not held: one gone before the upload's
@@ -217,6 +246,15 @@ impl HandedList {
         self.keep(block.aliases.as_ref(), is, || {
             Handed::Block(Arc::clone(block))
         });
+    }
+
+    /// Adds the resource `noted` notes as [`Handed::keep`] does, cloning it only where it is not
+    /// there yet.
+    pub(crate) fn keep_noted(&mut self, noted: &Noted) {
+        match noted {
+            Noted::Image(image) => self.keep_image(image),
+            Noted::Block(block) => self.keep_block(block),
+        }
     }
 
     /// The list less what `other` holds, taking no set whole, so a later keep takes each again.
