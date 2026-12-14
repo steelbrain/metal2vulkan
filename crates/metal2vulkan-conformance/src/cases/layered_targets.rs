@@ -51,6 +51,18 @@
 //!   texture's other slices and levels as they were.
 //! - The depth attachment's `slice` is its own: a pass whose colour attachment is at slice 2 and
 //!   whose depth attachment is at slice 0 writes both, each at its own slice.
+//! - A 3D target's layers are its **depth planes from the attachment's `depthPlane`**: at 2 or
+//!   more the shader's layer `i` reaches plane `depthPlane + i`, the load and store actions cover
+//!   every one of them, and the planes outside keep their texels; at 1 the layer output is
+//!   ignored there too. Metal's API validation passes all of it.
+//! - A 3D target's layered pass with a depth attachment beside it is stopped by Metal's API
+//!   validation ("Mixing MTLTextureType3D with other attachment types is not allowed when
+//!   renderTargetArrayLength is not zero"), and plain Metal renders both attachments layered, each
+//!   from its own plane or slice.
+//! - A layered pass whose layers run past a 3D target's last plane is stopped by Metal's API
+//!   validation ("depth plane + renderTargetArrayLength is 5, but the texture has a depth of 4 at
+//!   mip level 0."), and plain Metal renders the planes in range, dropping the layer past the
+//!   depth: no other plane changes, and the command buffer completes.
 //!
 //! # Why a cell's answer cannot be read the wrong way
 //!
