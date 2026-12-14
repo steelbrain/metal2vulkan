@@ -55,8 +55,9 @@ order, and a lower one never overrides a higher one.
    Metal's, the operation carries a static note: a `PrecisionNote` fixed per operation, never
    decided at run time.
 2. **One path for every device.** Differences come only from Vulkan feature, property, format,
-   limit and memory-type queries. Product code holds no vendor, device or driver ID, and no
-   runtime policy switch. A test enforces this for `metal2vulkan-runtime`. One form means one form per
+   limit and memory-type queries. Product code holds no vendor, device or driver ID outside the
+   driver-bug table (Driver-bug rows, below), and no runtime policy switch. A test enforces this
+   for `metal2vulkan-runtime`. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
    second form, for twenty only: 16-bit floats, storage-image reads without a format, 64-bit
    atomics, 64-bit floats, SIMD groups (the subgroup size range with its stages and operations,
@@ -290,8 +291,18 @@ operation that cannot run at all may fail or end anything.
 There is no calibration. Where no single form wins on every device, take the form that is best on
 the slowest GPU and record the loss on the others as a known gap.
 
+**Fixed bounds.** A bound fixed in the source, the same on every device, is allowed where a
+measurement shows the same crossover on every card measured. That is not calibration: no device
+gets a value of its own.
+
+**Driver-bug rows.** The one identity key allowed is a row of the driver-bug table, which works
+around a driver bug. Each row names the driver ID and the range of driver versions that have the
+bug. Each has a minimal repro, which the owner files upstream. Each names a test that fails once a
+driver at the fixed version still falls in the row, so the row dies at that version. Vendor-keyed
+tuning stays banned, as does every other identity key.
+
 **Never:**
-- an identity-keyed branch;
+- an identity-keyed branch, a driver-bug row excepted;
 - an environment gate;
 - a name key;
 - a check that runs beside the program's work, device-start self-checks included;
@@ -303,7 +314,8 @@ the slowest GPU and record the loss on the others as a known gap.
 question: it is allowed only as the last form on a device that has no other, and it is reported
 as a known gap.
 
-**No switches.** Never add a policy switch, a fact-table row, a device check or a ledger row.
+**No switches.** Never add a policy switch, a fact-table row (a driver-bug row excepted), a
+device check or a ledger row.
 
 ## Translation honesty
 
