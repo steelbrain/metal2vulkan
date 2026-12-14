@@ -12,6 +12,7 @@ mod barycentrics;
 mod bicubic;
 mod bicubic_draw;
 mod bicubic_line;
+mod bind_order;
 mod bind_without_index;
 mod blit;
 mod blit_options;

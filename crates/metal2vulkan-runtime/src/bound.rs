@@ -145,7 +145,16 @@ struct Pool {
 pub(crate) struct SetPools {
     kind: Kind,
     pools: Mutex<Pools>,
+    /// For the device tests: each call [`Held::bind`] made to write a set of these pools, each
+    /// element it writes in the call's order ([`SetPools::calls`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    calls: Mutex<Vec<Vec<Written>>>,
 }
+
+/// For the device tests: one element a call [`Held::bind`] made writes, its binding, its
+/// descriptor type, and whether it writes a null descriptor.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) type Written = (u32, vk::DescriptorType, bool);
 
 #[derive(Default)]
 struct Pools {
@@ -168,7 +177,16 @@ impl SetPools {
         SetPools {
             kind,
             pools: Mutex::new(Pools::default()),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            calls: Mutex::new(Vec::new()),
         }
+    }
+
+    /// For the device tests: each call [`Held::bind`] made to write a set of these pools, each
+    /// element it writes in the call's order.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn calls(&self) -> Vec<Vec<Written>> {
+        lock(&self.calls).clone()
     }
 
     /// A run of at most `want` sets, from the pool the device hands out from: its sets from
@@ -420,6 +438,25 @@ impl Held {
                     count += 1;
                     at += run;
                 }
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                lock(&core.buffer_sets.calls).push(
+                    (writes[..count].iter())
+                        .flat_map(|write| {
+                            // SAFETY: a write's buffer infos are its count of `infos`' elements,
+                            // alive through this call.
+                            let infos = unsafe {
+                                std::slice::from_raw_parts(
+                                    write.p_buffer_info,
+                                    write.descriptor_count as usize,
+                                )
+                            };
+                            (infos.iter().zip(write.dst_binding..)).map(move |(info, binding)| {
+                                let null = info.buffer == vk::Buffer::null();
+                                (binding, write.descriptor_type, null)
+                            })
+                        })
+                        .collect(),
+                );
                 // SAFETY: the set is the command buffer's, which no pending work names: its pool
                 // came back from a retired command buffer or is new.
                 unsafe { core.device.update_descriptor_sets(&writes[..count], &[]) };

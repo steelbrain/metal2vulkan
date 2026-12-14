@@ -140,6 +140,8 @@ labels! {
     BicubicLine = "bicubic_line",
     BicubicTexels = "bicubic_texels",
     BindLocks = "bind_locks",
+    BindOrder = "bind_order",
+    BindOrderUniform = "bind_order_uniform",
     BindWithoutIndex = "bind_without_index",
     BlitBufferAliases = "blit_buffer_aliases",
     BlitBufferAnyOffset = "blit_buffer_any_offset",

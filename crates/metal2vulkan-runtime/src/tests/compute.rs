@@ -480,7 +480,7 @@ entry:
     /// lavapipe's 128 MiB, binds them, and a `maxPerStageDescriptorUniformBuffers` of 30, one
     /// below set 0's uniform bindings, so `DeviceProfile::binds_constant_buffers` is false on every
     /// device. Every buffer the test binds is far below the device's own range.
-    fn storage_views_alone() -> crate::DeviceOptions {
+    pub(crate) fn storage_views_alone() -> crate::DeviceOptions {
         crate::DeviceOptions {
             described: Some(|mut description| {
                 description.limits.max_storage_buffer_range = u32::MAX;
@@ -495,7 +495,7 @@ entry:
     /// place of the device's own, so it binds a kernel's buffer arguments, and reads its
     /// constant-space arguments through uniform buffers, where the device's other answers allow:
     /// lavapipe's 128 MiB range alone keeps it from both.
-    fn storage_range_raised() -> crate::DeviceOptions {
+    pub(crate) fn storage_range_raised() -> crate::DeviceOptions {
         crate::DeviceOptions {
             described: Some(|mut description| {
                 description.limits.max_storage_buffer_range = u32::MAX;
