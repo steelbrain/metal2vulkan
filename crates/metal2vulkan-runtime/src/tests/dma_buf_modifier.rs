@@ -599,11 +599,12 @@ mod on_device {
     /// ([`Route::Explicit`]), in either arm ([`ARMS`]), each such texture in place holds its own
     /// import of the dma-buf, one live allocation ([`Gauges::blocks`](crate::Gauges::blocks)) and
     /// one of `Gauges::over_imports`, its pages counted once: the dma-buf's import's bytes and the
-    /// surface imports' gauges do not move. With the device tests' allocation cap two past the
-    /// live allocations, as a device at its `maxMemoryAllocationCount` would be, four such
-    /// textures take two imports, and the next two are the counted copy under
-    /// `OverCause::Allocations`, their texels read exact. Once all are dropped, the gauges fall
-    /// back.
+    /// surface imports' gauges do not move. The over imports take at most half the device's
+    /// allocation count, the rest left for everything else: with the device tests' allocation
+    /// cap at twice two past the live allocations, standing for the device's
+    /// `maxMemoryAllocationCount`, the textures take imports up to half the cap, the next two
+    /// are the counted copy under `OverCause::Allocations`, their texels read exact, and the live
+    /// allocations stay two short of the cap. Once all are dropped, the gauges fall back.
     #[test]
     fn a_texture_over_a_dma_buf_takes_its_own_import_below_the_allocation_bound_and_the_copy_past_it(
     ) {
@@ -615,7 +616,8 @@ mod on_device {
             let pitch = shape.row().next_multiple_of(answer);
             let len = (pitch * u64::from(shape.height)).next_multiple_of(4096);
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 10)).expect("a grant");
+            const GRANTED: u32 = 128;
+            (device.grant_indices(IndexClass::Texture, first, GRANTED)).expect("a grant");
             let mut index = first;
             for (refused, arm) in ARMS {
                 let routed = route(&device, shape, refused);
@@ -644,10 +646,18 @@ mod on_device {
                 read(name, &device, &queue, &warm, shape);
                 let before = counters.gauges();
                 let core = std::sync::Arc::clone(device.core());
-                let cap = u32::try_from(before.blocks + 2).expect("a cap");
+                let cap = u32::try_from(2 * (before.blocks + 2)).expect("a cap");
+                let bound = u64::from(cap / 2);
                 core.allocation_cap.store(cap, Ordering::Relaxed);
+                // The textures in place up to the bound, and two past it.
+                let in_place = bound - before.over_imports;
+                let made = u32::try_from(in_place + 2).expect("a count");
+                assert!(
+                    index - first + made <= GRANTED,
+                    "{name}: {arm}: {made} textures past the grant"
+                );
                 let metrics = counters.metrics();
-                let textures: Vec<Texture> = (0..4)
+                let textures: Vec<Texture> = (0..made)
                     .map(|at| {
                         (buffer.new_texture(&shape.descriptor(), Some(index + at), 0, pitch))
                             .unwrap_or_else(|error| {
@@ -655,7 +665,7 @@ mod on_device {
                             })
                     })
                     .collect();
-                index += 4;
+                index += made;
                 let forms: Vec<String> = textures.iter().map(form).collect();
                 let during = counters.gauges();
                 for texture in &textures {
@@ -669,8 +679,8 @@ mod on_device {
                     counters.metrics().over_copies_allocations - metrics.over_copies_allocations;
                 core.allocation_cap.store(0, Ordering::Relaxed);
                 println!(
-                    "{test}: {name}: {arm}: route {routed:?}, cap {cap}: forms {forms:?}; blocks \
-                     {} -> {}, over imports {} -> {}, import bytes {} -> {}, surface import bytes \
+                    "{test}: {name}: {arm}: route {routed:?}, cap {cap}, bound {bound}: forms \
+                     {forms:?}; blocks {} -> {}, over imports {} -> {}, import bytes {} -> {}, surface import bytes \
                      {} -> {}; {counted} copies under Allocations",
                     before.blocks,
                     during.blocks,
@@ -681,20 +691,21 @@ mod on_device {
                     before.surface_import_bytes,
                     during.surface_import_bytes,
                 );
+                let mut wanted = vec!["in place"; in_place as usize];
+                wanted.extend(["copied, Allocations"; 2]);
                 assert_eq!(
-                    forms,
-                    [
-                        "in place",
-                        "in place",
-                        "copied, Allocations",
-                        "copied, Allocations"
-                    ],
-                    "{name}: {arm}: the forms below the cap and past it"
+                    forms, wanted,
+                    "{name}: {arm}: the forms up to half the cap and past it"
                 );
                 assert_eq!(
                     (during.blocks, during.over_imports),
-                    (before.blocks + 2, before.over_imports + 2),
+                    (before.blocks + in_place, bound),
                     "{name}: {arm}: one allocation and one over import a texture in place"
+                );
+                assert!(
+                    during.blocks + 2 <= u64::from(cap),
+                    "{name}: {arm}: {} of {cap} allocations live: none left for the rest",
+                    during.blocks
                 );
                 assert_eq!(
                     (
