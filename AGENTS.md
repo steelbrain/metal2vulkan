@@ -265,10 +265,12 @@ order, and a lower one never overrides a higher one.
    must start undefined, a counted copy pair at the texture's making restores the bytes,
    with the alignment the guest reads from Metal's minimum linear texture alignment, and where a
    format query offers no linear image for the format and usage, a counted copy at commit. A
-   plane texture of an exported
-   surface: a linear image on the surface's own exported memory, at the pitch and plane starts the
-   surface's export states, and where the device offers no such image or cannot meet the layout
-   the consumer asked for, the copy form of the same call, counted and recorded as a known gap.
+   plane texture of an exported surface: a linear image on the surface's own exported memory, at
+   the pitch and plane starts the surface's export states, or, where the consumer names the DRM
+   format modifiers it can take, an image of one of them that the device lists for the plane's
+   format and usages, the driver choosing among them, on the same memory; and where the device
+   offers no such image or cannot meet the layout the consumer asked for, the copy form of the
+   same call, counted and recorded as a known gap.
    The exceptions do not grow.
 4. **Small.** Every cache is bounded, every feature has one form, and anything unused is deleted.
 

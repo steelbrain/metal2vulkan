@@ -46,7 +46,8 @@ use ash::vk;
 /// place takes its tiling from `InPlaceTiling` alone, and no value of it is
 /// `VK_IMAGE_TILING_OPTIMAL`, whose texel layout Vulkan leaves to the implementation (section
 /// 12.11 takes only linear images as host-accessible aliases). Each handle's tiling is one of
-/// them: the dma-buf's the `DRM_FORMAT_MOD_LINEAR` modifier's, every other handle's linear.
+/// them: the dma-buf's the DRM format modifier tiling (of `DRM_FORMAT_MOD_LINEAR`, or of the
+/// consumer's modifiers), every other handle's linear.
 #[test]
 fn no_plane_in_place_takes_the_optimal_tiling() {
     for tiling in InPlaceTiling::ALL {
@@ -579,6 +580,7 @@ pub(crate) mod on_device {
                         pitch_multiple: row.pitch_multiple,
                         start_multiple: row.start_multiple,
                         planes: &specs,
+                        modifiers: &[],
                     };
                     let (before, gauges) = (counters.metrics(), counters.gauges());
                     let began = Instant::now();
@@ -951,6 +953,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -1065,6 +1068,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let before = counted(&counters.metrics());
                 let (surface, export) = (device.new_exported_surface(&spec))
@@ -1223,6 +1227,7 @@ pub(crate) mod on_device {
                 pitch_multiple: row.pitch_multiple,
                 start_multiple: row.start_multiple,
                 planes: &specs,
+                modifiers: &[],
             };
             let (surface, export) = (device.new_exported_surface(&spec))
                 .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -1357,6 +1362,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -1440,6 +1446,7 @@ pub(crate) mod on_device {
                 pitch_multiple: row.pitch_multiple,
                 start_multiple: row.start_multiple,
                 planes: &specs,
+                modifiers: &[],
             };
             let counters = device.counters();
             let before = counters.metrics().surfaces_copied;
@@ -1522,6 +1529,7 @@ pub(crate) mod on_device {
                 pitch_multiple: row.pitch_multiple,
                 start_multiple: row.start_multiple,
                 planes: &specs,
+                modifiers: &[],
             };
             let at = transfers(vk_device).len();
             let (surface, export) = (device.new_exported_surface(&spec))
@@ -2150,6 +2158,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let mut form = None;
                 let mut acquired = || {
@@ -2287,6 +2296,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -2398,6 +2408,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -2550,6 +2561,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -2693,6 +2705,7 @@ pub(crate) mod on_device {
                     pitch_multiple,
                     start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let before = counters.metrics();
                 let began = Instant::now();
@@ -2788,6 +2801,7 @@ pub(crate) mod on_device {
                         pitch_multiple,
                         start_multiple,
                         planes: &specs,
+                        modifiers: &[],
                     };
                     // Behind a busy queue: the fills, and how many make 100 ms of the GPU's work.
                     let len = 256 << 20;

@@ -2555,6 +2555,7 @@ pub(crate) mod on_device {
                     pitch_multiple,
                     start_multiple: 1,
                     planes: &planes,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));

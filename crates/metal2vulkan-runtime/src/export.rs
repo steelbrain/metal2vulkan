@@ -107,6 +107,10 @@ pub(crate) struct Exports {
     /// `VK_KHR_external_memory_fd`, where it is enabled.
     #[cfg(unix)]
     fd: Option<ash::khr::external_memory_fd::Device>,
+    /// `VK_EXT_image_drm_format_modifier`, where it is enabled: the modifier the driver chose
+    /// for a dma-buf surface's image of the consumer's modifiers.
+    #[cfg(unix)]
+    drm: Option<ash::ext::image_drm_format_modifier::Device>,
     /// `VK_KHR_external_memory_win32`, where it is enabled.
     #[cfg(windows)]
     win32: Option<ash::khr::external_memory_win32::Device>,
@@ -160,6 +164,9 @@ impl Exports {
             #[cfg(unix)]
             fd: enabled(ash::khr::external_memory_fd::NAME)
                 .then(|| ash::khr::external_memory_fd::Device::new(instance, device)),
+            #[cfg(unix)]
+            drm: enabled(ash::ext::image_drm_format_modifier::NAME)
+                .then(|| ash::ext::image_drm_format_modifier::Device::new(instance, device)),
             #[cfg(windows)]
             win32: enabled(ash::khr::external_memory_win32::NAME)
                 .then(|| ash::khr::external_memory_win32::Device::new(instance, device)),
@@ -343,6 +350,12 @@ impl Exports {
     #[cfg(unix)]
     pub(crate) fn fds(&self) -> Option<&ash::khr::external_memory_fd::Device> {
         self.fd.as_ref()
+    }
+
+    /// `VK_EXT_image_drm_format_modifier`, where it is enabled.
+    #[cfg(unix)]
+    pub(crate) fn drm(&self) -> Option<&ash::ext::image_drm_format_modifier::Device> {
+        self.drm.as_ref()
     }
 
     /// A new fd of `memory`, exported as `handle`.

@@ -671,6 +671,7 @@ mod on_device {
                     pitch_multiple,
                     start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));

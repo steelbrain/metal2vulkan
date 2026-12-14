@@ -2019,8 +2019,10 @@ field	metal2vulkan-runtime::StencilDescriptor.stencil_failure_operation	pub sten
 field	metal2vulkan-runtime::StencilDescriptor.write_mask	pub write_mask: u32
 field	metal2vulkan-runtime::SurfaceExport.export	pub export: Export
 field	metal2vulkan-runtime::SurfaceExport.form	pub form: SurfaceForm
+field	metal2vulkan-runtime::SurfaceExport.modifier	pub modifier: Option<u64>
 field	metal2vulkan-runtime::SurfaceExport.planes	pub planes: Vec<PlaneLayout>
 field	metal2vulkan-runtime::SurfaceSpec.handle	pub handle: ExportHandle
+field	metal2vulkan-runtime::SurfaceSpec.modifiers	pub modifiers: &'a [u64]
 field	metal2vulkan-runtime::SurfaceSpec.pitch_multiple	pub pitch_multiple: u64
 field	metal2vulkan-runtime::SurfaceSpec.planes	pub planes: &'a [PlaneSpec]
 field	metal2vulkan-runtime::SurfaceSpec.start_multiple	pub start_multiple: u64
@@ -6508,6 +6510,7 @@ method	metal2vulkan-runtime::Surface::external_writes_done	pub fn external_write
 method	metal2vulkan-runtime::Surface::handle	pub fn handle(&self) -> Option<ExportHandle>
 method	metal2vulkan-runtime::Surface::planes	pub fn planes(&self) -> &[Texture]
 method	metal2vulkan-runtime::Surface::wait_until_ready	pub fn wait_until_ready(&self) -> Result<(), Error>
+method	metal2vulkan-runtime::SurfaceSpec::new	pub fn new(handle: ExportHandle, planes: &'a [PlaneSpec]) -> SurfaceSpec<'a>
 method	metal2vulkan-runtime::Texture::descriptor	pub fn descriptor(&self) -> &TextureDescriptor
 method	metal2vulkan-runtime::Texture::drawable_acquired	pub unsafe fn drawable_acquired(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::Texture::get_bytes	pub fn get_bytes(&self, bytes: &mut [u8], bytes_per_row: u64, bytes_per_image: u64, region: Region, level: u32, slice: u32) -> Result<(), Error>
@@ -7241,7 +7244,7 @@ struct	metal2vulkan-runtime::StageSpans	#[derive(Clone, Copy, Debug, PartialEq, 
 struct	metal2vulkan-runtime::StencilDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct StencilDescriptor
 struct	metal2vulkan-runtime::Surface	pub struct Surface
 struct	metal2vulkan-runtime::SurfaceExport	#[derive(Debug)] #[non_exhaustive] pub struct SurfaceExport
-struct	metal2vulkan-runtime::SurfaceSpec	#[derive(Clone, Copy, Debug)] pub struct SurfaceSpec<'a>
+struct	metal2vulkan-runtime::SurfaceSpec	#[derive(Clone, Copy, Debug)] #[non_exhaustive] pub struct SurfaceSpec<'a>
 struct	metal2vulkan-runtime::Texture	#[derive(Clone)] pub struct Texture
 struct	metal2vulkan-runtime::TextureDescriptor	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct TextureDescriptor
 struct	metal2vulkan-runtime::TextureLevelInfo	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct TextureLevelInfo
@@ -8804,6 +8807,7 @@ variant	metal2vulkan-runtime::Gap::TextureCopy	TextureCopy { source: PixelFormat
 variant	metal2vulkan-runtime::Gap::TextureFormat	TextureFormat { pixel_format: PixelFormat, cause: TextureFormatCause }
 variant	metal2vulkan-runtime::Gap::TextureOverBuffer	TextureOverBuffer { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::TextureView	TextureView { kind: TextureViewKind }
+variant	metal2vulkan-runtime::Gap::TiledSurfaceBuffer	TiledSurfaceBuffer { modifier: u64 }
 variant	metal2vulkan-runtime::Gap::TwoPlaneUse	TwoPlaneUse { cause: TwoPlaneGap }
 variant	metal2vulkan-runtime::Gap::YCbCrPlanes	YCbCrPlanes { pixel_format: PixelFormat, cause: YCbCrPlanesGap }
 variant	metal2vulkan-runtime::ImportHandle::D3d11Texture	D3d11Texture
@@ -9051,6 +9055,7 @@ variant	metal2vulkan-runtime::Refusal::SamplePositions	SamplePositions { kind: S
 variant	metal2vulkan-runtime::Refusal::SamplerArgumentIndex	SamplerArgumentIndex { index: u32 }
 variant	metal2vulkan-runtime::Refusal::SamplerIds	SamplerIds { numbered: usize, given: usize }
 variant	metal2vulkan-runtime::Refusal::StencilAttachment	StencilAttachment
+variant	metal2vulkan-runtime::Refusal::SurfaceModifiers	SurfaceModifiers { planes: usize, handle: ExportHandle }
 variant	metal2vulkan-runtime::Refusal::SurfacePlanes	SurfacePlanes { planes: usize, pitch_multiple: u64, start_multiple: u64 }
 variant	metal2vulkan-runtime::Refusal::TessellationFactorOffset	TessellationFactorOffset { offset: u64 }
 variant	metal2vulkan-runtime::Refusal::TextureArgumentIndex	TextureArgumentIndex { index: u32 }

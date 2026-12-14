@@ -9,8 +9,12 @@
 //!   answer says. A dma-buf's planes are images of the DRM format modifier
 //!   `DRM_FORMAT_MOD_LINEAR` (`VK_EXT_image_drm_format_modifier`), each on its own dedicated
 //!   import of the surface's memory, which is freed once the imports and the handle exist, as the
-//!   imports and the handle hold its payload. An opaque handle's planes are `LINEAR` images bound
-//!   in one exportable allocation that holds no buffer. Each image's own tiling holds what the
+//!   imports and the handle hold its payload. Where the consumer names the modifiers it can take
+//!   ([`SurfaceSpec::modifiers`]), a dma-buf's one plane is instead an image of one of them that
+//!   the device lists for the plane's format and usages, the driver choosing among them, bound at
+//!   the first byte of one exportable allocation dedicated to it, laid as the driver lays that
+//!   modifier's memory planes ([`Query::modifier_image`]). An opaque handle's planes are `LINEAR`
+//!   images bound in one exportable allocation that holds no buffer. Each image's own tiling holds what the
 //!   device's optimal image of its format has for its usage ([`held_usage`]); one that renders
 //!   through `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` alone ([`linear_alone`]) is
 //!   marked: it renders in place in a pass of such images, and through its stand-in, an optimal
@@ -29,9 +33,7 @@ use crate::buffer::Buffer;
 use crate::counters::Gauge;
 use crate::counters::{Metric, Part};
 use crate::device::{lock, Core, Device};
-#[cfg(windows)]
-use crate::error::Gap;
-use crate::error::{Error, Limit, Refusal};
+use crate::error::{Error, Gap, Limit, Refusal};
 use crate::export::{Export, ExportHandle};
 use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
@@ -107,15 +109,16 @@ const MOD_LINEAR: u64 = 0;
 
 /// The tiling of a plane's image in place, in memory another API writes in place: linear, whose
 /// texel layout the subresource layout states and which Vulkan takes as a host-accessible alias
-/// in the general layout (section 12.11). No value names `VK_IMAGE_TILING_OPTIMAL`, and
-/// [`make_image`], the one maker of such an image, takes its tiling from this type alone, so no
-/// path places an optimal image in that memory.
+/// in the general layout (section 12.11), or the DRM format modifier tiling, whose layout the
+/// modifier and the driver's memory planes state to the other API. No value names
+/// `VK_IMAGE_TILING_OPTIMAL`, and [`make_image`], the one maker of such an image, takes its
+/// tiling from this type alone, so no path places an optimal image in that memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InPlaceTiling {
     /// `VK_IMAGE_TILING_LINEAR`: an opaque handle's planes.
     Linear,
-    /// `VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT` of `DRM_FORMAT_MOD_LINEAR` alone: a dma-buf's
-    /// planes.
+    /// `VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT`: a dma-buf's planes, of `DRM_FORMAT_MOD_LINEAR`
+    /// alone, or of the consumer's modifiers ([`SurfaceSpec::modifiers`]).
     DrmLinear,
 }
 
@@ -154,18 +157,53 @@ struct PlaneImage {
     linear: bool,
 }
 
-/// No Metal counterpart: what [`Device::new_exported_surface`] makes.
+/// A dma-buf's one plane's image in one of the consumer's modifiers, as
+/// [`Query::modifier_image`] finds it.
+struct ModifierImage {
+    /// The usage every modifier of `modifiers` holds.
+    usage: vk::ImageUsageFlags,
+    /// Its view-format list, none where fewer than two formats sample in every modifier.
+    list: Vec<vk::Format>,
+    /// The modifiers the image is made with, the driver choosing, in the consumer's order, each
+    /// with its memory planes.
+    modifiers: Vec<(u64, u32)>,
+}
+
+/// No Metal counterpart: what [`Device::new_exported_surface`] makes. [`SurfaceSpec::new`]
+/// makes one, and its fields are set after.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub struct SurfaceSpec<'a> {
     /// The handle the surface's memory is shared through.
     pub handle: ExportHandle,
     /// What the planes' one pitch is a multiple of: the other API's pitch rule (256 for a VA-API
-    /// import, 4 for NVIDIA's opaque fd route, for instance). At least 1.
+    /// import, 4 for NVIDIA's opaque fd route, for instance). At least 1. An image of one of
+    /// `modifiers` takes the driver's pitch instead.
     pub pitch_multiple: u64,
     /// What each plane's start after the first is a multiple of: the other API's rule. At least 1.
     pub start_multiple: u64,
     /// The planes, in their order in memory: at least one, at most four.
     pub planes: &'a [PlaneSpec],
+    /// The DRM format modifiers the other API can take for the one plane's format, in its order
+    /// (a Wayland compositor's `zwp_linux_dmabuf_feedback_v1` tranches, for one). Where any is
+    /// listed, the plane's image is an image of one of them that the device lists for the
+    /// plane's format and usages, the driver choosing among them, and where the device offers no
+    /// such image, the surface takes the form it takes with none. Only a dma-buf of one plane
+    /// takes them; none by default.
+    pub modifiers: &'a [u64],
+}
+
+impl<'a> SurfaceSpec<'a> {
+    /// A spec of `planes` shared through `handle`, with multiples of 1 and no modifiers.
+    pub fn new(handle: ExportHandle, planes: &'a [PlaneSpec]) -> SurfaceSpec<'a> {
+        SurfaceSpec {
+            handle,
+            pitch_multiple: 1,
+            start_multiple: 1,
+            planes,
+            modifiers: &[],
+        }
+    }
 }
 
 /// No Metal counterpart: one plane of a [`SurfaceSpec`].
@@ -188,7 +226,8 @@ pub struct PlaneSpec {
 pub struct PlaneLayout {
     /// The plane's first byte's offset in the memory.
     pub offset: u64,
-    /// The bytes from a row's first byte to the next row's: the surface's one pitch.
+    /// The bytes from a row's first byte to the next row's: the surface's one pitch, or for a
+    /// memory plane of a modifier's image, the driver's row pitch of that plane.
     pub row_pitch: u64,
 }
 
@@ -254,10 +293,18 @@ pub enum SurfaceCopy {
 pub struct SurfaceExport {
     /// The memory's handle, its size and its type, as for an exported block.
     pub export: Export,
-    /// Each plane's offset and pitch, in the spec's order. Plane 0 is at offset 0.
+    /// Each plane's offset and pitch, in the spec's order. Plane 0 is at offset 0. For an image
+    /// of one of the spec's modifiers, each memory plane of the modifier the driver chose
+    /// (`VK_IMAGE_ASPECT_MEMORY_PLANE_i_BIT_EXT`), in order, its metadata planes among them, at
+    /// the offset and row pitch the driver laid it (`vkGetImageSubresourceLayout`), all in the
+    /// one handle's memory.
     pub planes: Vec<PlaneLayout>,
     /// The form the surface took.
     pub form: SurfaceForm,
+    /// A dma-buf's DRM format modifier: the one the driver chose among the spec's modifiers,
+    /// where the plane is an image of one, else `DRM_FORMAT_MOD_LINEAR` (0), in place or in the
+    /// copy form. `None` for every other handle.
+    pub modifier: Option<u64>,
 }
 
 /// No Metal counterpart: a picture's planes as textures over memory shared with another API
@@ -314,6 +361,11 @@ enum Source {
     /// The runtime's own fd of the dma-buf, and the memory type the planes' imports took.
     #[cfg(unix)]
     DmaBuf(std::os::fd::OwnedFd, u32),
+    /// A dma-buf whose plane is an image of this modifier, which is not
+    /// `DRM_FORMAT_MOD_LINEAR`: no buffer, as its bytes are not rows, and its allocation is
+    /// dedicated to the image.
+    #[cfg(unix)]
+    Tiled(u64),
 }
 
 impl std::fmt::Debug for Surface {
@@ -405,19 +457,31 @@ impl Query<'_> {
     }
 
     /// The external memory features of an image of `format`, `usage` and view-format `list`
-    /// (none where it has one entry or none), in the handle's tiling; `None` where the device makes
-    /// no such image.
+    /// (none where it has one entry or none), in the handle's tiling (a dma-buf's of
+    /// `DRM_FORMAT_MOD_LINEAR`); `None` where the device makes no such image.
     fn external(
         &self,
         format: vk::Format,
         usage: vk::ImageUsageFlags,
         list: &[vk::Format],
     ) -> Option<vk::ExternalMemoryFeatureFlags> {
+        (self.answer(format, usage, list, MOD_LINEAR)).map(|(features, _)| features)
+    }
+
+    /// [`external`](Self::external)'s answer for a dma-buf's image of `modifier`, with the
+    /// largest extent the device makes such an image of (`maxExtent`).
+    fn answer(
+        &self,
+        format: vk::Format,
+        usage: vk::ImageUsageFlags,
+        list: &[vk::Format],
+        modifier: u64,
+    ) -> Option<(vk::ExternalMemoryFeatureFlags, vk::Extent3D)> {
         let mut external =
             vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(self.handle.vk());
         let mut formats = vk::ImageFormatListCreateInfo::default().view_formats(list);
         let mut modifier = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
-            .drm_format_modifier(MOD_LINEAR)
+            .drm_format_modifier(modifier)
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
         let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
             .format(format)
@@ -444,10 +508,10 @@ impl Query<'_> {
                 &mut out,
             )
         };
+        let extent = out.image_format_properties.max_extent;
         answer.ok().map(|()| {
-            external_out
-                .external_memory_properties
-                .external_memory_features
+            let features = (external_out.external_memory_properties).external_memory_features;
+            (features, extent)
         })
     }
 
@@ -474,9 +538,19 @@ impl Query<'_> {
             )
         };
         let (linear, optimal) = (three.linear_tiling_features, three.optimal_tiling_features);
+        let modifier = (self.modifiers(format).iter())
+            .find(|entry| entry.drm_format_modifier == MOD_LINEAR)
+            .map_or(vk::FormatFeatureFlags2::empty(), |entry| {
+                entry.drm_format_modifier_tiling_features
+            });
+        (TilingFeatures { linear, modifier }, optimal)
+    }
+
+    /// The DRM format modifiers the device lists for `format`, each with its memory planes and
+    /// its tiling features (`VkDrmFormatModifierPropertiesList2EXT`); none for an opaque handle.
+    fn modifiers(&self, format: vk::Format) -> Vec<vk::DrmFormatModifierProperties2EXT> {
         if self.handle != ExportHandle::DmaBuf {
-            let modifier = vk::FormatFeatureFlags2::empty();
-            return (TilingFeatures { linear, modifier }, optimal);
+            return Vec::new();
         }
         let mut list = vk::DrmFormatModifierPropertiesList2EXT::default();
         let mut properties = vk::FormatProperties2::default().push_next(&mut list);
@@ -505,12 +579,8 @@ impl Query<'_> {
             )
         };
         let written = list.drm_format_modifier_count as usize;
-        let modifier = (entries.iter().take(written))
-            .find(|entry| entry.drm_format_modifier == MOD_LINEAR)
-            .map_or(vk::FormatFeatureFlags2::empty(), |entry| {
-                entry.drm_format_modifier_tiling_features
-            });
-        (TilingFeatures { linear, modifier }, optimal)
+        entries.truncate(written);
+        entries
     }
 
     /// The plane's image in place; `Err` with the copy form's reason.
@@ -563,6 +633,112 @@ impl Query<'_> {
             usage: offered,
             list,
             linear: alone,
+        })
+    }
+
+    /// The image of a dma-buf's one plane, of `descriptor` and `plan`, in one of the consumer's
+    /// `modifiers`: the modifiers, in the consumer's order, that the device lists for the plane's
+    /// format whose tiling features hold [`IN_PLACE_USAGE`] and the plane's usage, as an image
+    /// in place holds them ([`held_usage`]: the optimal tiling's features for each usage, the
+    /// colour attachment feature itself), and whose image of each usage bit the image format
+    /// query makes, exportable and importable. Every modifier of the list that the image is made
+    /// with must hold its usage, flags and view formats
+    /// (`VUID-VkImageDrmFormatModifierListCreateInfoEXT-pDrmFormatModifiers-02263`), so one
+    /// usage and one view list serve them all: the usage they all hold, storage among it only
+    /// where each holds it, and the plan's view formats that each modifier samples (a view's
+    /// format features are its format's of the image's modifier), none where fewer than two do.
+    /// A modifier whose image of that usage and list the query refuses, or makes no larger than
+    /// the plane, is left out; where none takes the list, the list is dropped and each is asked
+    /// again without it. The feedback loop's usage joins where the plan asks it and every
+    /// modifier left takes it, else the input attachment's, likewise. Each modifier comes with
+    /// its memory planes. `None` where no modifier holds the plane: the surface then takes the
+    /// form it takes without modifiers. Allocations dedicated to the image are no bar: the
+    /// image always takes one.
+    fn modifier_image(
+        &self,
+        descriptor: &TextureDescriptor,
+        plan: &PlanePlan,
+        modifiers: &[u64],
+    ) -> Option<ModifierImage> {
+        let listed = self.modifiers(plan.format);
+        let (_, optimal) = self.tilings(plan.format);
+        let wanted = IN_PLACE_USAGE | vk::ImageUsageFlags::STORAGE | plan.usage;
+        let needed = IN_PLACE_USAGE | plan.usage;
+        let tiling = vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT;
+        // Each modifier the device lists that holds the plane, with its planes and its usage.
+        let mut held: Vec<(u64, u32, vk::ImageUsageFlags)> = Vec::new();
+        for &modifier in modifiers {
+            if held.iter().any(|&(m, ..)| m == modifier) {
+                continue;
+            }
+            let Some(entry) = listed.iter().find(|e| e.drm_format_modifier == modifier) else {
+                continue;
+            };
+            let own = entry.drm_format_modifier_tiling_features;
+            let attachments = self.linear_attachments;
+            let usage = held_usage(plan.format, wanted, own, optimal, tiling, attachments);
+            let offered = usage_bits(usage)
+                .filter(|&bit| self.answer(plan.format, bit, &[], modifier).is_some())
+                .fold(vk::ImageUsageFlags::empty(), |all, bit| all | bit);
+            if offered.contains(needed) {
+                held.push((modifier, entry.drm_format_modifier_plane_count, offered));
+            }
+        }
+        let usage = (held.iter()).fold(wanted, |all, &(_, _, offered)| all & offered);
+        // The plan's view formats each modifier left samples.
+        let samples = |format: vk::Format| {
+            let theirs = self.modifiers(format);
+            held.iter().all(|&(modifier, ..)| {
+                theirs.iter().any(|e| {
+                    e.drm_format_modifier == modifier
+                        && (e.drm_format_modifier_tiling_features)
+                            .contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE)
+                })
+            })
+        };
+        let mut list: Vec<vk::Format> = (plan.view_formats.iter().copied())
+            .filter(|&format| samples(format))
+            .collect();
+        if list.len() < 2 {
+            list.clear();
+        }
+        let both =
+            vk::ExternalMemoryFeatureFlags::EXPORTABLE | vk::ExternalMemoryFeatureFlags::IMPORTABLE;
+        let (width, height) = (descriptor.width, descriptor.height);
+        let takes = |modifier: u64, usage: vk::ImageUsageFlags, list: &[vk::Format]| {
+            self.answer(plan.format, usage, list, modifier)
+                .is_some_and(|(features, extent)| {
+                    features.contains(both) && extent.width >= width && extent.height >= height
+                })
+        };
+        let kept = |list: &[vk::Format]| -> Vec<(u64, u32)> {
+            (held.iter())
+                .filter(|&&(modifier, ..)| takes(modifier, usage, list))
+                .map(|&(modifier, planes, _)| (modifier, planes))
+                .collect()
+        };
+        let mut chosen = kept(&list);
+        if chosen.is_empty() && !list.is_empty() {
+            list.clear();
+            chosen = kept(&list);
+        }
+        if chosen.is_empty() {
+            return None;
+        }
+        let all_take = |usage| chosen.iter().all(|&(m, _)| takes(m, usage, &list));
+        let looped = usage | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+        let inputs = usage | vk::ImageUsageFlags::INPUT_ATTACHMENT;
+        let usage = if plan.looped && all_take(looped) {
+            looped
+        } else if plan.inputs && all_take(inputs) {
+            inputs
+        } else {
+            usage
+        };
+        Some(ModifierImage {
+            usage,
+            list,
+            modifiers: chosen,
         })
     }
 }
@@ -762,28 +938,44 @@ struct Made {
     requires: bool,
 }
 
+/// The DRM format modifier a dma-buf's plane image takes ([`make_image`]).
+#[derive(Clone, Copy)]
+enum Modifier<'a> {
+    /// One of these, the driver choosing, at the layout it chooses
+    /// (`VkImageDrmFormatModifierListCreateInfoEXT`).
+    Listed(&'a [u64]),
+    /// `DRM_FORMAT_MOD_LINEAR` at this offset and row pitch
+    /// (`VkImageDrmFormatModifierExplicitCreateInfoEXT`).
+    Stated(u64, u64),
+}
+
+/// `DRM_FORMAT_MOD_LINEAR` at the driver's layout.
+const DRIVER_LINEAR: Modifier<'static> = Modifier::Listed(&[MOD_LINEAR]);
+
 /// Makes a plane's image of `format`, `usage` and view-format `list`, external as `handle`, in
-/// the handle's [`InPlaceTiling`]: for a dma-buf, `DRM_FORMAT_MOD_LINEAR` with the implicit list
-/// where `at` is `None`, else the explicit layout at `at` (offset, pitch). Its requirements and
-/// its subresource layout come with it. Timed in
+/// the handle's [`InPlaceTiling`]: for a dma-buf, of `modifier`. Its requirements and its first
+/// memory plane's subresource layout come with it. Timed in
 /// [`Metrics::image_creates`](crate::Metrics::image_creates).
 ///
 /// # Safety
 ///
-/// The device makes such an image ([`Query::plane`] accepted it), its extensions enabled.
+/// The device makes such an image ([`Query::plane`] or [`Query::modifier_image`] accepted it),
+/// its extensions enabled.
 unsafe fn make_image(
     core: &Core,
     descriptor: &TextureDescriptor,
     (format, usage, list): (vk::Format, vk::ImageUsageFlags, &[vk::Format]),
     handle: ExportHandle,
-    at: Option<(u64, u64)>,
+    modifier: Modifier<'_>,
 ) -> Result<Made, vk::Result> {
     let tiling = InPlaceTiling::of(handle);
     let dma = tiling == InPlaceTiling::DrmLinear;
-    let modifiers = [MOD_LINEAR];
+    let (modifiers, (offset, row_pitch)) = match modifier {
+        Modifier::Listed(modifiers) => (modifiers, (0, 0)),
+        Modifier::Stated(offset, row_pitch) => (&[][..], (offset, row_pitch)),
+    };
     let mut implicit =
-        vk::ImageDrmFormatModifierListCreateInfoEXT::default().drm_format_modifiers(&modifiers);
-    let (offset, row_pitch) = at.unwrap_or((0, 0));
+        vk::ImageDrmFormatModifierListCreateInfoEXT::default().drm_format_modifiers(modifiers);
     let layouts = [vk::SubresourceLayout {
         offset,
         size: 0,
@@ -823,9 +1015,9 @@ unsafe fn make_image(
             .push_next(&mut formats);
     }
     if dma {
-        info = match at {
-            Some(_) => info.push_next(&mut explicit),
-            None => info.push_next(&mut implicit),
+        info = match modifier {
+            Modifier::Stated(..) => info.push_next(&mut explicit),
+            Modifier::Listed(_) => info.push_next(&mut implicit),
         };
     }
     let device = &core.device;
@@ -849,7 +1041,7 @@ unsafe fn make_image(
         mip_level: 0,
         array_layer: 0,
     };
-    // SAFETY: the image is linear, or of the modifier with one memory plane.
+    // SAFETY: the image is linear, or of a modifier, whose memory plane 0 every modifier has.
     let layout = unsafe { device.get_image_subresource_layout(image, sub) };
     Ok(Made {
         image,
@@ -876,6 +1068,8 @@ struct InPlace {
     export: Export,
     planes: Vec<PlaneLayout>,
     source: Source,
+    /// The export's modifier ([`SurfaceExport::modifier`]).
+    modifier: Option<u64>,
 }
 
 /// Destroys images not yet bound or wrapped.
@@ -914,13 +1108,25 @@ impl Device {
     /// [`Metrics::surfaces_in_place`](crate::Metrics::surfaces_in_place) or
     /// [`Metrics::surfaces_copied`](crate::Metrics::surfaces_copied).
     ///
+    /// **Modifiers.** Where `spec.modifiers` lists any, of a dma-buf's one plane, the plane's image
+    /// is made of every listed modifier that the device lists for the plane's format and holds
+    /// the plane's usages in place, the driver choosing among them, and bound at the first byte
+    /// of one exportable allocation dedicated to it; its layout is the driver's, so the
+    /// multiples are not read. The answer names the chosen modifier and each of its memory
+    /// planes, metadata planes among them, at the offset and row pitch the driver laid it. Where
+    /// none is listed by the device or holds the plane, the surface takes the form it takes with
+    /// no modifiers, and the answer's modifier is `DRM_FORMAT_MOD_LINEAR`, which the consumer
+    /// may not take: a modifier outside its list says the call found none.
+    ///
     /// **Views.** A plane's image in place lists, for views of another format, the formats of the
-    /// texture's own list that its tiling samples, and none where the device refuses that list:
-    /// a view of another format the image does not list is
-    /// [`Gap::TextureView`](crate::Gap::TextureView) of
+    /// texture's own list that its tiling samples (of a modifier's image, that every listed
+    /// modifier samples), and none where the device refuses that list: a view of another format
+    /// the image does not list is [`Gap::TextureView`](crate::Gap::TextureView) of
     /// [`TextureViewKind::SurfacePixelFormat`](crate::TextureViewKind::SurfacePixelFormat).
     ///
     /// Err: [`Refusal::SurfacePlanes`] for no plane, more than four, or a multiple of 0;
+    /// [`Refusal::SurfaceModifiers`] for modifiers with another handle than a dma-buf or with
+    /// more than one plane;
     /// [`Limit::NoExport`] and [`Limit::ExportType`] as for [`Device::new_exported_block`];
     /// what [`Buffer::new_texture`] refuses of a plane's descriptor and layout; [`Limit::BlockLen`]
     /// past the device's longest allocation; [`Limit::MemoryAllocations`]; [`Error::Vulkan`];
@@ -945,6 +1151,12 @@ impl Device {
             }));
         }
         let handle = spec.handle;
+        if !spec.modifiers.is_empty() && (handle != ExportHandle::DmaBuf || count != 1) {
+            return Err(Error::Refused(Refusal::SurfaceModifiers {
+                planes: count,
+                handle,
+            }));
+        }
         if !core.exports.offers(handle) {
             return Err(Error::Limit(Limit::NoExport { handle }));
         }
@@ -972,7 +1184,17 @@ impl Device {
             ExportHandle::DmaBuf => self.dma_buf_in_place(spec, plans, multiple),
             _ => self.opaque_in_place(spec, plans, multiple),
         };
-        let mut in_place_made = in_place(&plans)?;
+        #[cfg(unix)]
+        let modified = match spec.modifiers.is_empty() {
+            true => None,
+            false => self.modifier_in_place(spec, &plans)?,
+        };
+        #[cfg(not(unix))]
+        let modified = None;
+        let mut in_place_made = match modified {
+            Some(made) => Ok(made),
+            None => in_place(&plans)?,
+        };
         // Where the images with the feedback usage do not hold the layout, the images without it
         // may: a draw then reads such a plane as an attachment of its own pass through its shadow.
         let laid = matches!(
@@ -1044,6 +1266,7 @@ impl Device {
             export: made.export,
             planes: made.planes,
             form: SurfaceForm::InPlace,
+            modifier: made.modifier,
         };
         Ok((surface, export))
     }
@@ -1093,6 +1316,7 @@ impl Device {
             export,
             planes: layouts,
             form: SurfaceForm::Copy(reason),
+            modifier: (spec.handle == ExportHandle::DmaBuf).then_some(MOD_LINEAR),
         };
         Ok((surface, export))
     }
@@ -1134,7 +1358,7 @@ impl Device {
                     &plane.descriptor,
                     (plan.format, usage, &list),
                     spec.handle,
-                    None,
+                    DRIVER_LINEAR,
                 )
             };
             match image {
@@ -1176,7 +1400,7 @@ impl Device {
         step!("layout");
         // SAFETY: each image's handle is the allocation's, and none requires an allocation of
         // its own.
-        let memory = match unsafe { memory::export_surface(core, len, index, spec.handle) } {
+        let memory = match unsafe { memory::export_surface(core, len, index, spec.handle, None) } {
             Ok(memory) => memory,
             Err(error) => {
                 destroy(device, made);
@@ -1244,6 +1468,7 @@ impl Device {
             export,
             planes,
             source,
+            modifier: None,
         }))
     }
 
@@ -1283,7 +1508,7 @@ impl Device {
                     &plane.descriptor,
                     (plan.format, usage, &list),
                     spec.handle,
-                    None,
+                    DRIVER_LINEAR,
                 )
             }
             .map_err(vulkan("vkCreateImage"))?;
@@ -1316,7 +1541,7 @@ impl Device {
                     &plane.descriptor,
                     parts,
                     spec.handle,
-                    Some((starts[at], pitch)),
+                    Modifier::Stated(starts[at], pitch),
                 )
             };
             let refused = vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT;
@@ -1332,7 +1557,7 @@ impl Device {
                             &plane.descriptor,
                             parts,
                             spec.handle,
-                            Some((0, pitch)),
+                            Modifier::Stated(0, pitch),
                         )
                     };
                     let reason = match at_zero {
@@ -1544,6 +1769,148 @@ impl Device {
             export,
             planes,
             source: Source::DmaBuf(spare, first_type.unwrap_or(index)),
+            modifier: Some(MOD_LINEAR),
+        }))
+    }
+
+    /// A dma-buf's one plane in place as an image of one of the consumer's modifiers that the
+    /// device lists for the plane's format and usages ([`Query::modifier_image`]), the driver
+    /// choosing among them, bound at the first byte of one exportable allocation dedicated to
+    /// it: every device takes one for such an image, NVIDIA's query answering
+    /// `VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT` and RADV requiring it of an external image
+    /// that is not `LINEAR`. The export names the modifier the driver chose
+    /// (`vkGetImageDrmFormatModifierPropertiesEXT`) and each of its memory planes at the offset
+    /// and row pitch the driver laid it. `None` where the spec has more than one plane, the
+    /// device has no modifier extension, no modifier holds the plane, no memory type holds the
+    /// image, or the driver names a modifier outside the list, which Vulkan does not allow: the
+    /// call's other forms then decide.
+    #[cfg(unix)]
+    fn modifier_in_place(
+        &self,
+        spec: &SurfaceSpec<'_>,
+        plans: &[PlanePlan],
+    ) -> Result<Option<InPlace>, Error> {
+        let core = self.core();
+        let device = &core.device;
+        let (Some(drm), [plane], [plan]) = (core.exports.drm(), spec.planes, plans) else {
+            return Ok(None);
+        };
+        let query = Query::new(core, spec.handle);
+        let Some(found) = query.modifier_image(&plane.descriptor, plan, spec.modifiers) else {
+            return Ok(None);
+        };
+        step!("queries");
+        let listed: Vec<u64> = found
+            .modifiers
+            .iter()
+            .map(|&(modifier, _)| modifier)
+            .collect();
+        let parts = (plan.format, found.usage, found.list.as_slice());
+        let listed = Modifier::Listed(&listed);
+        // SAFETY: the query accepted each modifier's image; the extensions are enabled.
+        let made = unsafe { make_image(core, &plane.descriptor, parts, spec.handle, listed) }
+            .map_err(Error::vulkan("vkCreateImage"))?;
+        step!("images");
+        let mut chosen = vk::ImageDrmFormatModifierPropertiesEXT::default();
+        // SAFETY: the image is of the modifier tiling, the extension enabled.
+        let read = unsafe { drm.get_image_drm_format_modifier_properties(made.image, &mut chosen) };
+        if let Err(result) = read {
+            destroy(device, vec![made]);
+            return Err(Error::vulkan("vkGetImageDrmFormatModifierPropertiesEXT")(
+                result,
+            ));
+        }
+        let modifier = chosen.drm_format_modifier;
+        let found_planes = (found.modifiers.iter()).find(|&&(m, _)| m == modifier);
+        let (Some(&(_, count)), Some(index)) =
+            (found_planes, common_type(core, std::slice::from_ref(&made)))
+        else {
+            destroy(device, vec![made]);
+            return Ok(None);
+        };
+        // Each memory plane as the driver laid it, from the image's first byte, which is the
+        // allocation's (`VUID-vkGetImageSubresourceLayout-tiling-09433`: plane `i` of the
+        // modifier's count).
+        let layouts: Vec<PlaneLayout> = (0..count)
+            .map(|i| {
+                let aspect = vk::ImageAspectFlags::MEMORY_PLANE_0_EXT.as_raw() << i;
+                let sub = vk::ImageSubresource {
+                    aspect_mask: vk::ImageAspectFlags::from_raw(aspect),
+                    mip_level: 0,
+                    array_layer: 0,
+                };
+                // SAFETY: the image is live, of a modifier with `count` memory planes.
+                let layout = unsafe { device.get_image_subresource_layout(made.image, sub) };
+                PlaneLayout {
+                    offset: layout.offset,
+                    row_pitch: layout.row_pitch,
+                }
+            })
+            .collect();
+        step!("layout");
+        let (image, size) = (made.image, made.needs.size);
+        // SAFETY: the image is made for the handle, and the allocation is dedicated to it.
+        let exported =
+            unsafe { memory::export_surface(core, size, index, spec.handle, Some(image)) };
+        let memory = match exported {
+            Ok(memory) => memory,
+            Err(error) => {
+                destroy(device, vec![made]);
+                return Err(error);
+            }
+        };
+        let raw = memory.device_memory();
+        let block = Arc::new(memory::Block::new(memory, Arc::clone(core)));
+        step!("allocate");
+        // SAFETY: the allocation is the image's dedicated one, of its size and a type it lists.
+        let bind = || unsafe { device.bind_image_memory(image, raw, 0) };
+        if let Err(result) = core.counters.time(Part::ImageBind, size, bind) {
+            destroy(device, vec![made]);
+            return Err(Error::vulkan("vkBindImageMemory")(result));
+        }
+        step!("bind");
+        let bytes = block.memory.len;
+        let exported = || {
+            let handle = || core.exports.handle(raw, spec.handle);
+            core.counters.time(Part::SurfaceHandle, bytes, handle)
+        };
+        // A linear plane's buffer imports the runtime's own fd ([`Surface::buffer`]).
+        let handles = exported().and_then(|handle| match modifier {
+            MOD_LINEAR => Ok((handle, Source::DmaBuf(exported()?, index))),
+            _ => Ok((handle, Source::Tiled(modifier))),
+        });
+        let (handle, source) = match handles {
+            Ok(handles) => handles,
+            Err(error) => {
+                destroy(device, vec![made]);
+                return Err(error);
+            }
+        };
+        step!("export");
+        let image = SurfaceImage {
+            image,
+            backing: Backing::InBlock,
+            bytes: size,
+            usage: made.usage,
+            format: made.format,
+            view_formats: made.list,
+            block: Some(block),
+            d3d11: false,
+            family: spec.handle.family(),
+            linear_attachment: false,
+            laid: layouts.first().copied().filter(|_| modifier == MOD_LINEAR),
+        };
+        let export = Export {
+            handle,
+            size: bytes,
+            memory_type: index,
+        };
+        Ok(Some(InPlace {
+            images: vec![image],
+            export,
+            planes: layouts,
+            source,
+            modifier: Some(modifier),
         }))
     }
 }
@@ -1644,7 +2011,12 @@ impl Surface {
     /// [`Limit::NoImport`] for a dma-buf on a device whose buffers import
     /// none; [`Error::Fd`]; [`Limit::MemoryAllocations`]; [`Error::Vulkan`]
     /// where the buffer, its import or its binding cannot be made. A refused call makes nothing,
-    /// and a later call tries again.
+    /// and a later call tries again. [`Gap::TiledSurfaceBuffer`] for a dma-buf whose plane is an
+    /// image of a modifier other than `DRM_FORMAT_MOD_LINEAR` ([`SurfaceSpec::modifiers`]): its
+    /// bytes are not rows, and its allocation is dedicated to the image
+    /// (`VUID-vkBindBufferMemory-memory-10925`); a texture over its plane reads and writes
+    /// through the plane's image, and [`Texture::get_bytes`] and [`Texture::replace_region`]
+    /// through their staging copies.
     pub fn buffer(&self) -> Result<Buffer, Error> {
         let view = match &self.kind {
             Kind::Copy(_, buffer) => return Ok(buffer.clone()),
@@ -1670,6 +2042,11 @@ impl Surface {
             }
             #[cfg(unix)]
             Source::DmaBuf(fd, index) => crate::import::surface_import(core, fd, view.len, *index)?,
+            #[cfg(unix)]
+            Source::Tiled(modifier) => {
+                let modifier = *modifier;
+                return Err(Error::Unsupported(Gap::TiledSurfaceBuffer { modifier }));
+            }
         };
         // The buffer aliases the planes' memory: a part hands them over together.
         block.aliases = Some(Arc::clone(&view.aliases));

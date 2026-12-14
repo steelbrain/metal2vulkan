@@ -301,12 +301,9 @@ impl NewRuntime {
                     rows_below: rows_below[at],
                 }
             });
-            let spec = rt::SurfaceSpec {
-                handle: handle.export(),
-                pitch_multiple,
-                start_multiple,
-                planes: &specs,
-            };
+            let mut spec = rt::SurfaceSpec::new(handle.export(), &specs);
+            spec.pitch_multiple = pitch_multiple;
+            spec.start_multiple = start_multiple;
             self.device.new_exported_surface(&spec)
         };
         let usage = rt::TextureUsage::SHADER_READ | rt::TextureUsage::SHADER_WRITE;

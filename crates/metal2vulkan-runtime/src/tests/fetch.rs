@@ -691,6 +691,7 @@ mod on_device {
                         pitch_multiple: 4,
                         start_multiple: 1,
                         planes: &planes,
+                        modifiers: &[],
                     };
                     let (surface, export) = (device.new_exported_surface(&spec))
                         .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -781,6 +782,122 @@ mod on_device {
                     );
                 }
             }
+        });
+    }
+
+    /// A dma-buf plane of the device's own DRM format modifiers (`SurfaceSpec::modifiers`) is
+    /// fetched as a plane of none is: a one-plane `RGBA16Float` shader-read render target, the
+    /// device's list for the format standing in for a compositor's (`DRM_FORMAT_MOD_LINEAR` left
+    /// out where it lists another), printed with its form, the driver's modifier and how a draw
+    /// reads it. `fetch_ordered` halves the colour under it in each of N draws over a target
+    /// cleared to `(1, 0.5, 0.25, 1)`: every texel `2^-N` of it, exact in `half`, through the loop
+    /// where the modifier's image took the feedback usage, counted as on a texture of its own
+    /// image. A device that cannot make the plane in place leaves it the form it takes with no
+    /// modifier, which the surface test above reads.
+    #[cfg(unix)]
+    #[test]
+    fn every_device_fetches_a_modifier_plane_through_the_loop_or_its_shadow() {
+        use crate::tests::surface_modifiers::on_device::{asked, listed, offers};
+        let Some(d) = fetching("fragment_fetch", "fetch_ordered", PixelFormat::RGBA16Float) else {
+            return;
+        };
+        each_device(Label::FetchModifierPlane, |name, _, device| {
+            if !offers(&device) {
+                println!("fetch-modifier-plane: {name}: no dma-buf of a modifier");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = state(name, &device, &d);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let clear = ClearColor {
+                red: 1.0,
+                green: 0.5,
+                blue: 0.25,
+                alpha: 1.0,
+            };
+            let asked = asked(&listed(&device, ash::vk::Format::R16G16B16A16_SFLOAT));
+            let mut descriptor =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA16Float, SIDE, SIDE);
+            descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            let planes = [PlaneSpec {
+                descriptor,
+                index: Some(first),
+                rows_below: 0,
+            }];
+            let mut spec = SurfaceSpec::new(ExportHandle::DmaBuf, &planes);
+            spec.modifiers = &asked;
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let plane = &surface.planes()[0];
+            let looped = plane.looped();
+            let reads = inputs(&device, plane);
+            let readable = plane.attachment_reads() || reads;
+            println!(
+                "fetch-modifier-plane: {name}: asked {} modifiers; form {:?}, modifier {:#018x}, \
+                 the feedback usage {looped}, read through {}",
+                asked.len(),
+                export.form,
+                export.modifier.expect("a dma-buf's modifier"),
+                match readable {
+                    false => "nothing (refused)",
+                    true => form(&device, looped, reads).name(),
+                },
+            );
+            let chosen = export.modifier.expect("a dma-buf's modifier");
+            if export.form != SurfaceForm::InPlace || !asked.contains(&chosen) {
+                println!(
+                    "fetch-modifier-plane: {name}: no plane of an asked modifier, so no fetch here"
+                );
+                return;
+            }
+            if readable {
+                let (drew, _) = pass_of((name, &device, &queue), &state, plane, clear, 1);
+                drew.unwrap_or_else(|error| panic!("{name}: the first pass: {error}"));
+            }
+            let mut counts = Vec::new();
+            for draws in DRAWS {
+                let (drew, counted) = pass_of((name, &device, &queue), &state, plane, clear, draws);
+                if !readable {
+                    assert!(
+                        matches!(
+                            drew,
+                            Err(Error::Unsupported(Gap::Draw {
+                                kind: DrawKind::FetchedAttachment
+                            }))
+                        ),
+                        "{name}: a plane the draw cannot read through: {drew:?}"
+                    );
+                    return;
+                }
+                drew.unwrap_or_else(|error| panic!("{name}: {draws} draws: {error}"));
+                let n = draws as i32;
+                let texel: Vec<u8> = [0, -1, -2, 0]
+                    .into_iter()
+                    .flat_map(|e| half_power(e - n).to_le_bytes())
+                    .collect();
+                let want = texel.repeat((SIDE * SIDE) as usize);
+                assert_eq!(
+                    blitted(name, &device, &queue, plane, 8),
+                    want,
+                    "{name}: {draws} draws, every texel"
+                );
+                counts.push(counted);
+            }
+            let draws = DRAWS[1];
+            let (want, loop_reads) = more(form(&device, looped, reads), draws, 8);
+            assert_eq!(
+                less(counts[1], counts[0]),
+                want,
+                "{name}: {draws} draws against 1"
+            );
+            assert_eq!(counts[1].loop_reads, loop_reads, "{name}: through the loop");
+            println!(
+                "fetch-modifier-plane: {name}: {draws} fetching draws exact: {:?} against one \
+                 draw's {:?}",
+                counts[1], counts[0],
+            );
         });
     }
 

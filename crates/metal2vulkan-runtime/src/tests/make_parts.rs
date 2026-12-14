@@ -94,6 +94,7 @@ mod on_device {
                     pitch_multiple: 1,
                     start_multiple: 1,
                     planes: &planes,
+                    modifiers: &[],
                 };
                 let counters = device.counters();
                 let before = counters.metrics();

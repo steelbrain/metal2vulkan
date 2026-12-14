@@ -2011,12 +2011,10 @@ impl Side for RtSide<'_> {
             ),
         };
         let make = |handle| {
-            on.device.new_exported_surface(&rt::SurfaceSpec {
-                handle,
-                pitch_multiple,
-                start_multiple,
-                planes: &planes,
-            })
+            let mut spec = rt::SurfaceSpec::new(handle, &planes);
+            spec.pitch_multiple = pitch_multiple;
+            spec.start_multiple = start_multiple;
+            on.device.new_exported_surface(&spec)
         };
         let unexported = |answer: &Result<(rt::Surface, rt::SurfaceExport), rt::Error>| {
             matches!(

@@ -1223,8 +1223,9 @@ block releases it at its end. The contract is below (The hand-over contract).
 
 Metal has no counterpart: this is the consumer's own path for sharing a picture's planes with
 another API, a video decoder that writes decoded pictures or an encoder that reads rendered ones.
-`Device::new_exported_surface(&SurfaceSpec { handle, pitch_multiple, start_multiple, planes })`
-makes a `Surface`, whose `planes()` are textures as each `PlaneSpec`'s descriptor makes them, and
+`Device::new_exported_surface(&spec)`, of a spec `SurfaceSpec::new(handle, planes)` makes with
+multiples of 1 and no modifiers and whose `pitch_multiple`, `start_multiple` and `modifiers` the
+consumer sets after, makes a `Surface`, whose `planes()` are textures as each `PlaneSpec`'s descriptor makes them, and
 a `SurfaceExport`: the memory's `Export` (handle, size, memory type), each plane's `PlaneLayout`
 (offset and row pitch) and the `SurfaceForm` it took. A plane is what `Buffer::new_texture`
 takes: 2D, of one level, sample and slice, of a color format of one texel an element; the call
@@ -1239,7 +1240,7 @@ the one before, at the same pitch. A VA-API import asks `pitch_multiple: 256,
 start_multiple: 256`, each plane holding the coded picture's rows: the luma's `rows_below` is its
 height rounded up to 16 less its height, the chroma's half that rounded height less its own (8 and
 4 at 1080p, none at 720p and 2160p). The layout is linear: a dma-buf's import names
-`DRM_FORMAT_MOD_LINEAR`.
+`DRM_FORMAT_MOD_LINEAR`, except where the consumer names its modifiers (Modifiers, below).
 
 **In place**, each plane's texture is a linear image in the shared memory, which the other API's
 writes reach with no copy. What a consumer passes to get it, by handle:
@@ -1297,6 +1298,42 @@ stencil attachment (not Vulkan's rule but the driver's fault: an RTX 3090 lost t
 rendering a linear colour attachment beside one), and a multisample attachment resolving into the
 plane. A plane whose tiling has the colour attachment feature itself is not marked, and renders in
 place in every pass.
+
+**Modifiers.** A consumer whose other API takes DRM format modifiers (a Wayland compositor's
+`zwp_linux_dmabuf_feedback_v1` tranches, for one) names them in `SurfaceSpec::modifiers`, in its
+order, for a dma-buf of one plane; modifiers with another handle or more planes are
+`Refusal::SurfaceModifiers`. A modifier is a candidate where the device lists it for the plane's
+format (`VkDrmFormatModifierPropertiesList2EXT`), its tiling features hold the plane's usages as
+an image in place holds them (above), and the image format query of that modifier makes its image
+of each usage, exportable and importable as a dma-buf, at least as large as the plane. One image
+is made of every candidate (`VkImageDrmFormatModifierListCreateInfoEXT`), and the driver chooses
+among them (RADV of Mesa 26.3.2 by its own order, radv_image.c:1327), so the image's usage and
+view-format list are what every candidate holds: storage, the feedback usage and the input
+attachment usage join where every candidate takes them, and the list holds the texture's formats
+every candidate samples. The image is bound at the first byte of one exportable allocation
+dedicated to it, with device addresses, counted in `Gauges::exports`: every device takes an
+allocation of its own for such an image, NVIDIA's query answering
+`VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT` for its block-linear modifiers and RADV requiring
+one of an external image that is not `LINEAR` (radv_device.c:1802-1803 of Mesa 26.3.2). The
+answer's `SurfaceExport::modifier` is the modifier the driver chose
+(`vkGetImageDrmFormatModifierPropertiesEXT`), and its `planes` each memory plane of that modifier
+in order, its metadata planes among them, at the offset and row pitch the driver laid it
+(`vkGetImageSubresourceLayout` of `VK_IMAGE_ASPECT_MEMORY_PLANE_i_BIT_EXT`), all in the one
+dma-buf; the multiples are not read. RADV of Mesa 26.3.2 states a DCC metadata plane's row pitch
+as one more than its DCC pitch (ac_surface.c:4881-4899). Where no modifier is a candidate, or no
+memory type holds the image, the surface takes the form it takes with no modifiers, and its
+`modifier` is `DRM_FORMAT_MOD_LINEAR`, as every dma-buf surface made without modifiers answers,
+in place or copied: a modifier outside the consumer's list says none was taken. An opaque handle
+answers no modifier. A plane of a modifier other than `DRM_FORMAT_MOD_LINEAR` has no buffer:
+`Surface::buffer` is `Gap::TiledSurfaceBuffer`, as its bytes are not rows and its allocation is
+dedicated to the image (`VUID-vkBindBufferMemory-memory-10925`); `Texture::get_bytes` and
+`Texture::replace_region` reach it through their staging copies, as they reach an optimal image.
+The Radeon 780M (Phoenix and Hawk Point) and the RX 7900 XTX (RADV, Mesa 26.3.2) list, for
+`B8G8R8A8`, `R8G8B8A8`, `A2R10G10B10` and `A2B10G10R10`, DCC modifiers of two and three memory
+planes beside single-plane ones; the RTX 3090, the RTX 2080 (NVIDIA 620.85.02) and the RTX 5080
+Laptop GPU (615.71.09) six single-plane block-linear modifiers; lavapipe `DRM_FORMAT_MOD_LINEAR`
+alone. No compositor has taken such an image in the tests: a second device of the same physical
+device stands in for it.
 
 Storage joins an image's usage where its tiling offers it; a plane whose texture asks a usage its
 tiling lacks takes the copy form (`SurfaceCopy::Usage`). A plane given no index whose usage reaches shaders is reached
@@ -1499,8 +1536,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 - No path places an optimal image in memory another API writes in place. A surface's planes in
   place take their tiling from one type (`InPlaceTiling`): `VK_IMAGE_TILING_LINEAR`, or the
   `DRM_FORMAT_MOD_LINEAR` modifier for a dma-buf, linear images that section 12.11 takes as
-  host-accessible aliases, which "interpret the contents of the memory in consistent ways", and an
-  exported block holds no image. The Direct3D 11 import is the documented import case: its planes
+  host-accessible aliases, which "interpret the contents of the memory in consistent ways", or for
+  a dma-buf of the consumer's modifiers one of them, whose layout the modifier and the memory
+  planes the export states give both APIs, and which no other alias of the runtime's reaches (its
+  surface has no buffer); an exported block holds no image. The Direct3D 11 import is the documented import case: its planes
   are images of the texture Direct3D 11 made, in the layout Table 17 gives the handle type
   outside Vulkan, `VK_IMAGE_LAYOUT_GENERAL` (section 12.5.2), which each acquire, the first
   included, takes as the image's true initial layout (section 12.10.1).
@@ -1636,11 +1675,11 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
     `A2R10G10B10_UNORM_PACK32`, `A2B10G10R10_UNORM_PACK32`, `R16G16B16A16_SFLOAT`, R8, RG8, R16 and
     RG16. That bit holds no modifier's image in place (Exported surfaces), and a plane's image in
     place takes the colour attachment usage whatever its texture's usage, so every dma-buf surface
-    takes the copy form there, a window-sized `BGRA8Unorm` one among them. The same drivers list six block-linear modifiers for each of those formats whose
-    features hold the colour attachment, which the runtime's dma-buf surface does not take: it lies
-    in place in `DRM_FORMAT_MOD_LINEAR` alone. The opaque fd surface of the same planes is in place
-    where its pitch multiple divides the driver's pitch (above), its planes marked, and is the
-    NVIDIA route a consumer takes.
+    takes the copy form there, a window-sized `BGRA8Unorm` one among them, unless the consumer names
+    modifiers: the same drivers list six block-linear modifiers for each of those formats whose
+    features hold the colour attachment, and a dma-buf of one plane whose spec names them lies in
+    place in one of them (Exported surfaces, Modifiers). The opaque fd surface of the same planes is
+    in place where its pitch multiple divides the driver's pitch (above), its planes marked.
   - A plane whose texture asks a usage its image in place does not hold (`SurfaceCopy::Usage`):
     storage, for a `ShaderWrite` plane, where the tiling's format features lack what the optimal
     image has for it or the external image format query does not offer it with the handle. The
@@ -7918,7 +7957,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_EXT_external_memory_dma_buf` | device, where listed | importing a dma-buf (`Device::import_dma_buf`) or several behind one buffer (`Device::import_dma_bufs`), and exporting a block as one |
 | `VK_KHR_external_memory_win32` | device, where listed | exporting a block as an NT handle (`Device::new_exported_block`) |
 | `VK_EXT_queue_family_foreign` | device, where listed | the foreign queue family that a dma-buf export's ownership transfers name |
-| `VK_EXT_image_drm_format_modifier` | device, where listed | a dma-buf surface's planes in place, as `DRM_FORMAT_MOD_LINEAR` images (`Device::new_exported_surface`) |
+| `VK_EXT_image_drm_format_modifier` | device, where listed | a dma-buf surface's planes in place, as `DRM_FORMAT_MOD_LINEAR` images, or a plane as an image of one of the consumer's modifiers (`Device::new_exported_surface`) |
 | `VK_NV_linear_color_attachment` | device, where listed | an opaque handle's surface planes in place whose `LINEAR` tiling renders as a linear colour attachment alone, through the linear-attachment feature below |
 | `VK_EXT_device_fault` | device, where listed | a lost device's fault report, read once at its first loss (`DeviceLoss::fault`), with each queue's last command buffers (`DeviceFault::recent`), through the fault-report feature below |
 | `VK_EXT_pipeline_robustness` | device, where listed | a kernel's buffers bound as storage buffers of set 0, contained by its pipeline's robust buffer access 2, through the pipeline-robustness feature below (Bound kernel buffers) |

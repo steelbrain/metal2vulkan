@@ -251,6 +251,19 @@ pub enum Refusal {
         /// The start multiple asked for.
         start_multiple: u64,
     },
+    /// A surface ([`Device::new_exported_surface`](crate::Device::new_exported_surface)) whose
+    /// spec names DRM format modifiers
+    /// ([`SurfaceSpec::modifiers`](crate::SurfaceSpec::modifiers)) with a handle other than a
+    /// dma-buf, or with more than one plane. Metal has no counterpart.
+    ///
+    /// Basis: ours (a DRM format modifier is a dma-buf's layout, and one image takes one
+    /// modifier, so a spec's planes would each be an image of its own chosen apart).
+    SurfaceModifiers {
+        /// The planes asked for.
+        planes: usize,
+        /// The handle asked for.
+        handle: ExportHandle,
+    },
     /// A changed range that leaves its buffer ([`Buffer::did_modify_range`](crate::Buffer::did_modify_range)).
     ///
     /// Basis: ours (the copy of such a range would write past the buffer's device copy).
@@ -1666,6 +1679,18 @@ pub enum Gap {
     /// Basis: ours (each plane is a Direct3D 11 texture of its own, imported into memory of its
     /// own as an optimal image, so no one memory holds the picture's bytes for a buffer).
     D3d11SurfaceBuffer,
+    /// The buffer ([`Surface::buffer`](crate::Surface::buffer)) of a dma-buf surface whose plane is
+    /// an image of a DRM format modifier other than `DRM_FORMAT_MOD_LINEAR`
+    /// ([`SurfaceSpec::modifiers`](crate::SurfaceSpec::modifiers)). Metal's counterpart is a
+    /// buffer backed by the IOSurface.
+    ///
+    /// Basis: ours (the modifier lays the plane's bytes as the driver tiles them, not in rows, and
+    /// the allocation is dedicated to the image, which no buffer may then be bound to:
+    /// `VUID-vkBindBufferMemory-memory-10925`).
+    TiledSurfaceBuffer {
+        /// The plane's modifier.
+        modifier: u64,
+    },
     /// [`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer) or
     /// [`BlitCommandEncoder::copy_from_texture_to_buffer`](crate::BlitCommandEncoder::copy_from_texture_to_buffer)
     /// whose bytes no copy command in the floor addresses, though Metal takes them: an image's
@@ -3226,6 +3251,11 @@ impl fmt::Display for Refusal {
                 "a surface of {planes} planes, pitch multiple {pitch_multiple} and start multiple \
                  {start_multiple}"
             ),
+            Refusal::SurfaceModifiers { planes, handle } => write!(
+                f,
+                "DRM format modifiers for a surface of {planes} planes shared as {handle:?}: only \
+                 a dma-buf of one plane takes them"
+            ),
             Refusal::ZeroRangeShared { block } => write!(
                 f,
                 "a zero fill of block {}, which is Shared: the host zeroes its bytes",
@@ -3736,6 +3766,11 @@ impl fmt::Display for Gap {
             Gap::D3d11SurfaceBuffer => f.write_str(
                 "a surface of Direct3D 11 textures has no buffer: its planes lie in memories of \
                  their own",
+            ),
+            Gap::TiledSurfaceBuffer { modifier } => write!(
+                f,
+                "a dma-buf surface whose plane is an image of DRM format modifier {modifier:#x} \
+                 has no buffer: its bytes are not rows"
             ),
             Gap::BufferCopyAlignment {
                 pixel_format,

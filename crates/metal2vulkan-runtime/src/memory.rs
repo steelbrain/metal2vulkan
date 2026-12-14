@@ -4230,11 +4230,13 @@ pub(crate) unsafe fn export(
     Ok((memory, needs.size))
 }
 
-/// Makes an opaque handle's surface allocation in place ([`crate::surface`]): `len` bytes rounded
-/// up to 64 KiB of memory type `index`, exportable as `handle`, dedicated to nothing and with
-/// device addresses, counted against the device's allocations ([`allocate`]), and its numbers. It
-/// holds no buffer: the surface's plane images are bound in it, and its block's buffer is null
-/// and its address 0. The surface's buffer, where the consumer asks for one, is bound in it later
+/// Makes a surface's allocation in place ([`crate::surface`]): `len` bytes rounded up to 64 KiB
+/// of memory type `index`, exportable as `handle`, with device addresses, counted against the
+/// device's allocations ([`allocate`]), and its numbers: an opaque handle's, dedicated to nothing,
+/// which the surface's plane images are bound in, or, where `dedicated` names an image, a
+/// dma-buf's of the consumer's modifiers, dedicated to that one image
+/// (`VkMemoryDedicatedAllocateInfo`). It holds no buffer: its block's buffer is null and its
+/// address 0. An opaque surface's buffer, where the consumer asks for one, is bound in it later
 /// ([`surface_view`]). Counted as an export; its `vkAllocateMemory` timed in
 /// [`Metrics::surface_allocations`](crate::Metrics::surface_allocations).
 ///
@@ -4243,25 +4245,32 @@ pub(crate) unsafe fn export(
 ///
 /// # Safety
 ///
-/// Every image bound in it is made for `handle`, and none requires an allocation of its own.
+/// Every image bound in it is made for `handle`; without `dedicated`, none requires an
+/// allocation of its own, and with it, that image alone is bound in it, at its first byte.
 pub(crate) unsafe fn export_surface(
     core: &Core,
     len: u64,
     index: u32,
     handle: crate::ExportHandle,
+    dedicated: Option<vk::Image>,
 ) -> Result<Memory, Error> {
     let device = &core.device;
     let len = round(len, GRANULE, core.max_block_len)?;
     let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(handle.vk());
+    let mut image = vk::MemoryDedicatedAllocateInfo::default();
     // A buffer bound in it later takes a device address
     // (`VUID-vkBindBufferMemory-bufferDeviceAddress-03339`).
     let mut flags =
         vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
-    let info = vk::MemoryAllocateInfo::default()
+    let mut info = vk::MemoryAllocateInfo::default()
         .allocation_size(len)
         .memory_type_index(index)
         .push_next(&mut export)
         .push_next(&mut flags);
+    if let Some(dedicated) = dedicated {
+        image = image.image(dedicated);
+        info = info.push_next(&mut image);
+    }
     let started = crate::host_time();
     // SAFETY: the caller's; the type is the images'.
     let memory = unsafe { allocate(device, &core.counters, core.max_allocations, &info, None) }?;

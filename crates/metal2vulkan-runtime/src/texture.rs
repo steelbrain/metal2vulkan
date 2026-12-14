@@ -876,7 +876,8 @@ enum Under {
         aliases: Option<Arc<Aliases>>,
         /// An exported surface's plane's place in the surface's memory, which the surface's
         /// buffer spans from its first byte ([`crate::Surface::buffer`]); `None` for a Direct3D
-        /// 11 plane.
+        /// 11 plane and for an image of a modifier other than `DRM_FORMAT_MOD_LINEAR`, which has
+        /// no buffer.
         laid: Option<PlaneLayout>,
     },
 }
@@ -9606,7 +9607,8 @@ pub(crate) struct SurfaceImage {
     /// the image is marked ([`Image`]'s `stand_ins`).
     pub(crate) linear_attachment: bool,
     /// An exported surface's plane's place in the surface's memory; `None` for a Direct3D 11
-    /// plane.
+    /// plane and for an image of a modifier other than `DRM_FORMAT_MOD_LINEAR`, whose bytes are
+    /// not rows (`crate::SurfaceSpec::modifiers`).
     pub(crate) laid: Option<PlaneLayout>,
 }
 

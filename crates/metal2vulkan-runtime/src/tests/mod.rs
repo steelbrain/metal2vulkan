@@ -216,6 +216,8 @@ mod subgroup_sizes;
 mod submit_infos;
 mod surface;
 mod surface_chroma;
+#[cfg(unix)]
+mod surface_modifiers;
 mod suspend;
 mod swizzle;
 mod take_split;

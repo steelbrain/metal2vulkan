@@ -738,12 +738,10 @@ impl Route {
                 rows_below: rows_below[at],
             }
         });
-        device.new_exported_surface(&rt::SurfaceSpec {
-            handle: self.handle,
-            pitch_multiple,
-            start_multiple,
-            planes: &specs,
-        })
+        let mut spec = rt::SurfaceSpec::new(self.handle, &specs);
+        spec.pitch_multiple = pitch_multiple;
+        spec.start_multiple = start_multiple;
+        device.new_exported_surface(&spec)
     }
 }
 
@@ -1030,12 +1028,9 @@ fn stand_in_surface(
             rows_below: 0,
         }
     });
-    device.new_exported_surface(&rt::SurfaceSpec {
-        handle: OPAQUE,
-        pitch_multiple: 4,
-        start_multiple: 1,
-        planes: &specs,
-    })
+    let mut spec = rt::SurfaceSpec::new(OPAQUE, &specs);
+    spec.pitch_multiple = 4;
+    device.new_exported_surface(&spec)
 }
 
 /// What [`rest`] makes its iterations of.

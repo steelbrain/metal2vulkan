@@ -31,9 +31,9 @@ Columns:
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 99 | 99 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 100 | 100 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 22 | 22 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Gap` | 31 | 31 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Gap` | 32 | 32 | 0 | 0 | 0 | 0 | 0 |
 
 ## Totals by basis
 
@@ -44,9 +44,9 @@ Columns:
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 35 | 26 | 0 | 0 | 38 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 35 | 26 | 0 | 0 | 39 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 16 | 6 | 0 | 0 | 0 |
-| The runtime's `Gap` | 0 | 0 | 0 | 2 | 29 | 0 | 0 | 0 |
+| The runtime's `Gap` | 0 | 0 | 0 | 2 | 30 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
 
@@ -228,6 +228,7 @@ Columns:
 | `ZeroRangeShared` | A zero fill of a Shared block (`Device::zero_block_range`) | every device (a public call's own check of its arguments) | `ours`: the host maps a Shared block, and its bytes are zeroed through the mapping, as a zeroed Shared buffer's are; the fill is for the memory the host does not map | 1: `crates/metal2vulkan-runtime/src/buffer.rs (zero_block_range)` | `-` |
 | `NotExported` | A call about another API's access of a block that is not exported | every device (a public call's own check of its arguments) | `ours`: only an exported block's memory is another API's to write or read | 2: `crates/metal2vulkan-runtime/src/export.rs (external_writes_done)`, `crates/metal2vulkan-runtime/src/export.rs (wait_until_ready)` | `-` |
 | `SurfacePlanes` | A surface (`Device::new_exported_surface`) of no plane or of more than four, or whose pitch or start multiple is 0, or whose multiples and texels... | every device (a public call's own check of its arguments) | `ours`: a DRM format has at most four memory planes, and a layout needs a nonzero multiple | 3: `crates/metal2vulkan-runtime/src/d3d11.rs (import_d3d11_surface)`, `crates/metal2vulkan-runtime/src/surface.rs (new_exported_surface, 2 sites)` | `-` |
+| `SurfaceModifiers` | A surface (`Device::new_exported_surface`) whose spec names DRM format modifiers (`SurfaceSpec::modifiers`) with a handle other than a dma-buf, or... | every device (a public call's own check of its arguments) | `ours`: a DRM format modifier is a dma-buf's layout, and one image takes one modifier, so a spec's planes would each be an image of its own chosen apart | 1: `crates/metal2vulkan-runtime/src/surface.rs (new_exported_surface)` | `-` |
 | `ModifiedRange` | A changed range that leaves its buffer (`Buffer::did_modify_range`) | every device (a public call's own check of its arguments) | `ours`: the copy of such a range would write past the buffer's device copy | 1: `crates/metal2vulkan-runtime/src/buffer.rs (did_modify_range)` | `-` |
 | `Committed` | A call on a command buffer already committed | every device (a public call's own check of its arguments) | `metal-documented`: Metal's validation asserts "commit an already committed command buffer", "Completed handler provided after commit call" and "Scheduled handler provided after commit call" | 3: `crates/metal2vulkan-runtime/src/command.rs (commit)`, `crates/metal2vulkan-runtime/src/command.rs (open, 2 sites)` | `-` |
 | `InScheduledHandler` | A call a scheduled handler may not make (`CommandBuffer::add_scheduled_handler`) | every device (a public call's own check of its arguments) | `ours`: the consumer's scheduled handlers run on the submit thread, and the one consumer's make none of these calls; a guest's scheduled handler runs in the guest | 1: `crates/metal2vulkan-runtime/src/command.rs (not_in_scheduled_handler)` | `-` |
@@ -367,6 +368,7 @@ Columns:
 | `HeapTexture` | A heap texture the runtime does not place (`Device::new_heap_texture`, `Device::new_heap_texture_for_views` and `Device::heap_texture_size_and_align`) | every device (a public call's own check of its arguments) | `ours`: heap textures are built for Private and Shared heaps of placeable images | 2: `crates/metal2vulkan-runtime/src/texture.rs (heap_fit)`, `crates/metal2vulkan-runtime/src/texture.rs (heap_source)` | `-` |
 | `SurfaceUsage` | A plane of a Direct3D 11 texture's import (`Device::import_d3d11_surface`, on Windows) whose texture's uses ask an image usage the texture's bind... | at the device's limit | `device`: the import's image format query and the texture's bind flags | 2: `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_form)`, `crates/metal2vulkan-runtime/src/texture.rs (surface_texture)` | `-` |
 | `D3d11SurfaceBuffer` | The buffer of a surface of Direct3D 11 textures (`Surface::buffer` of `Device::import_d3d11_surface`'s, a Windows host's) | every device (a public call's own check of its arguments) | `ours`: each plane is a Direct3D 11 texture of its own, imported into memory of its own as an optimal image, so no one memory holds the picture's bytes for a buffer | 1: `crates/metal2vulkan-runtime/src/surface.rs (buffer)` | `-` |
+| `TiledSurfaceBuffer` | The buffer (`Surface::buffer`) of a dma-buf surface whose plane is an image of a DRM format modifier other than `DRM_FORMAT_MOD_LINEAR`... | every device (a public call's own check of its arguments) | `ours`: the modifier lays the plane's bytes as the driver tiles them, not in rows, and the allocation is dedicated to the image, which no buffer may then be bound to: `VUID-vkBindBufferMemory-memory-10925` | 1: `crates/metal2vulkan-runtime/src/surface.rs (buffer)` | `-` |
 | `BufferCopyAlignment` | `BlitCommandEncoder::copy_from_buffer` or `BlitCommandEncoder::copy_from_texture_to_buffer` whose bytes no copy command in the floor addresses,... | every device (a public call's own check of its arguments) | `ours`: Vulkan 1.3 places a copy's rows in a buffer by a count of texels from an aligned offset; each is built when a replay stream makes one | 1: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)` | `-` |
 | `RenderPipeline` | A render pipeline state of something the runtime does not build yet | every device (a public call's own check of its arguments) | `ours`: the replay streams' render pipelines draw into colour, depth and stencil attachments of one sample, with no tessellation and no framebuffer fetch; each other kind is built when a replay stream makes one | 7: `crates/metal2vulkan-runtime/src/render.rs (compiled)`, `crates/metal2vulkan-runtime/src/render.rs (draw_input)` (+4) | `-` |
 | `SwizzledReadWrite` | A draw or dispatch whose function declares `access::read_write` at texture slot `slot` and reads it, where the texture bound there has a swizzle... | every device (a public call's own check of its arguments) | `ours`: built when a replay stream counts one | 2: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)`, `crates/metal2vulkan-runtime/src/render_encoder.rs (find)` | `-` |
@@ -533,6 +535,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Refusal::ZeroRangeShared`: `crates/metal2vulkan-runtime/src/buffer.rs (zero_block_range)`
 - `rt:Refusal::NotExported`: `crates/metal2vulkan-runtime/src/export.rs (external_writes_done)`; `crates/metal2vulkan-runtime/src/export.rs (wait_until_ready)`
 - `rt:Refusal::SurfacePlanes`: `crates/metal2vulkan-runtime/src/d3d11.rs (import_d3d11_surface)`; `crates/metal2vulkan-runtime/src/surface.rs (new_exported_surface, 2 sites)`
+- `rt:Refusal::SurfaceModifiers`: `crates/metal2vulkan-runtime/src/surface.rs (new_exported_surface)`
 - `rt:Refusal::ModifiedRange`: `crates/metal2vulkan-runtime/src/buffer.rs (did_modify_range)`
 - `rt:Refusal::Committed`: `crates/metal2vulkan-runtime/src/command.rs (commit)`; `crates/metal2vulkan-runtime/src/command.rs (open, 2 sites)`
 - `rt:Refusal::InScheduledHandler`: `crates/metal2vulkan-runtime/src/command.rs (not_in_scheduled_handler)`
@@ -662,6 +665,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Gap::HeapTexture`: `crates/metal2vulkan-runtime/src/texture.rs (heap_fit)`; `crates/metal2vulkan-runtime/src/texture.rs (heap_source)`
 - `rt:Gap::SurfaceUsage`: `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_form)`; `crates/metal2vulkan-runtime/src/texture.rs (surface_texture)`
 - `rt:Gap::D3d11SurfaceBuffer`: `crates/metal2vulkan-runtime/src/surface.rs (buffer)`
+- `rt:Gap::TiledSurfaceBuffer`: `crates/metal2vulkan-runtime/src/surface.rs (buffer)`
 - `rt:Gap::BufferCopyAlignment`: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`
 - `rt:Gap::RenderPipeline`: `crates/metal2vulkan-runtime/src/render.rs (compiled)`; `crates/metal2vulkan-runtime/src/render.rs (draw_input)`; `crates/metal2vulkan-runtime/src/render.rs (mesh_render_pipeline_state)`; `crates/metal2vulkan-runtime/src/render.rs (of)`; `crates/metal2vulkan-runtime/src/render.rs (refuse)`; `crates/metal2vulkan-runtime/src/render.rs (stage_module, 2 sites)`
 - `rt:Gap::SwizzledReadWrite`: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (find)`

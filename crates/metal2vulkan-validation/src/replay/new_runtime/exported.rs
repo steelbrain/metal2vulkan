@@ -416,12 +416,9 @@ impl NewRuntime {
             });
             planes.push((width, height));
         }
-        let spec = rt::SurfaceSpec {
-            handle: handle.export(),
-            pitch_multiple,
-            start_multiple,
-            planes: &specs,
-        };
+        let mut spec = rt::SurfaceSpec::new(handle.export(), &specs);
+        spec.pitch_multiple = pitch_multiple;
+        spec.start_multiple = start_multiple;
         let (surface, export) = match self.device.new_exported_surface(&spec) {
             Ok(made) => made,
             Err(error) => {
