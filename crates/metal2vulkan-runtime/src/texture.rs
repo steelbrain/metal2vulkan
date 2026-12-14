@@ -5375,15 +5375,14 @@ unsafe fn explicit_import(
         let max = over_import_max(core);
         // SAFETY: an import of the dma-buf, dedicated to the image, in a type the fd's query and
         // the image take, at least the image's size (`VUID-VkMemoryDedicatedAllocateInfo-image-02964`).
-        let memory =
-            match unsafe { memory::allocate(&core.device, &core.counters, max, &info, None) } {
-                Ok(memory) => memory,
-                // The duplicate is still ours, closed here.
-                Err(Error::Limit(Limit::MemoryAllocations { .. })) => {
-                    return Err(Unmade::Unfit(OverCause::Allocations));
-                }
-                Err(error) => return Err(Unmade::Failed(error)),
-            };
+        let memory = match unsafe { over_allocate(core, max, &info, duplicate.as_raw_fd()) } {
+            Ok(memory) => memory,
+            // The duplicate is still ours, closed here.
+            Err(Error::Limit(Limit::MemoryAllocations { .. })) => {
+                return Err(Unmade::Unfit(OverCause::Allocations));
+            }
+            Err(error) => return Err(Unmade::Failed(error)),
+        };
         // A successful import owns the duplicate.
         let _ = duplicate.into_raw_fd();
         core.counters.rise(Gauge::OverImports);
@@ -5394,6 +5393,45 @@ unsafe fn explicit_import(
         let _ = (core, image, fd, len, memory_type, requirements);
         Err(Unmade::Unfit(OverCause::DmaBuf))
     }
+}
+
+/// A texture's own import of a dma-buf, `info`, its fd `fd` ([`explicit_import`]): the
+/// allocation ([`memory::allocate`]), held to `max` live allocations. In the device tests, under
+/// `Core::over_import_refused`, a driver that fails it with `VK_ERROR_INVALID_EXTERNAL_HANDLE`,
+/// `fd` left open; under `Core::over_import_fd_reused`, one that fails it so after closing `fd`,
+/// whose number another file, `/dev/null`, then takes.
+///
+/// # Safety
+///
+/// As [`memory::allocate`]; `fd` is the fd `info` imports.
+#[cfg(unix)]
+unsafe fn over_allocate(
+    core: &Core,
+    max: u32,
+    info: &vk::MemoryAllocateInfo,
+    fd: i32,
+) -> Result<vk::DeviceMemory, Error> {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    {
+        use std::os::fd::AsRawFd;
+        use std::sync::atomic::Ordering::Relaxed;
+        let refused = Error::vulkan("vkAllocateMemory")(vk::Result::ERROR_INVALID_EXTERNAL_HANDLE);
+        if core.over_import_refused.load(Relaxed) {
+            return Err(refused);
+        }
+        if core.over_import_fd_reused.load(Relaxed) {
+            let null = std::fs::File::open("/dev/null").map_err(Error::Fd)?;
+            // SAFETY: `fd` is open, the import's; the stand-in's driver closes it, and `/dev/null`
+            // takes its number, as `dup2` does both at once.
+            if unsafe { libc::dup2(null.as_raw_fd(), fd) } != fd {
+                return Err(Error::Fd(std::io::Error::last_os_error()));
+            }
+            return Err(refused);
+        }
+    }
+    let _ = fd;
+    // SAFETY: the caller's contract.
+    unsafe { memory::allocate(&core.device, &core.counters, max, info, None) }
 }
 
 /// A texture over a buffer in place, as [`over_bind`] lays it.

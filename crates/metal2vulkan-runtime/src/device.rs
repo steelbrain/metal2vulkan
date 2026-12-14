@@ -454,6 +454,17 @@ pub(crate) struct Core {
     /// builds alone, and so does its read.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
     pub(crate) dma_buf_dups_refused: AtomicBool,
+    /// For the device tests: a driver that fails a texture's own import of a dma-buf with
+    /// `VK_ERROR_INVALID_EXTERNAL_HANDLE`, the fd it was given left open, while it is set. It
+    /// exists in device test builds alone, and so does its read (`texture::over_allocate`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+    pub(crate) over_import_refused: AtomicBool,
+    /// For the device tests: a driver that fails a texture's own import of a dma-buf with
+    /// `VK_ERROR_INVALID_EXTERNAL_HANDLE` after closing the fd it was given, whose number another
+    /// file (`/dev/null`) then takes, while it is set. It exists in device test builds alone, and
+    /// so does its read (`texture::over_allocate`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+    pub(crate) over_import_fd_reused: AtomicBool,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
@@ -1209,6 +1220,10 @@ impl Device {
             plane_layout_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
             dma_buf_dups_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+            over_import_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+            over_import_fd_reused: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             calibration_lateness: std::sync::atomic::AtomicU64::new(0),

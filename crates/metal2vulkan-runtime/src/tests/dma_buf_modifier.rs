@@ -965,6 +965,132 @@ mod on_device {
         }
     }
 
+    /// Where the device's queries give a texture over a dma-buf its explicit modifier image
+    /// ([`Route::Explicit`]), in either arm ([`ARMS`]), a texture whose own import of the dma-buf
+    /// fails is refused with the driver's error, holding no allocation and no over import
+    /// ([`Gauges::blocks`](crate::Gauges::blocks), `Gauges::over_imports`), and the runtime closes
+    /// its duplicate of the dma-buf's fd only where that number still names the dma-buf: a driver
+    /// that fails the import with the fd left open (the device tests' stand-in,
+    /// `Core::over_import_refused`) leaves the fds naming the dma-buf as they were before the
+    /// texture, the duplicate closed; a driver that fails it after closing the fd, whose number
+    /// another file has taken since (`Core::over_import_fd_reused`, which gives the number to
+    /// `/dev/null`), leaves that number open, naming that file. With neither, the texture is in
+    /// place. A `BGRA8Unorm` 64x16 at the dma-buf's first byte, its rows 256 bytes apart.
+    #[test]
+    fn a_texture_whose_own_dma_buf_import_fails_closes_only_its_own_fd() {
+        each_device(Label::DmaBufModifierImportFailure, |name, _, device| {
+            use std::os::fd::{FromRawFd, OwnedFd};
+            use std::os::unix::fs::MetadataExt;
+            let shape = SHAPES[2];
+            let test = "dma_buf_modifier import failure";
+            let pitch = shape.row().next_multiple_of(256);
+            let len = (pitch * u64::from(shape.height)).next_multiple_of(4096);
+            let d = shape.descriptor();
+            let null = std::fs::metadata("/dev/null").expect("/dev/null");
+            let null_of = (null.dev(), null.ino());
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
+            let mut index = first;
+            let counters = device.counters();
+            for (refused, arm) in ARMS {
+                let routed = route(&device, shape, refused);
+                if routed != Route::Explicit {
+                    println!(
+                        "{test}: {name}: {arm}: route {routed:?}, not the explicit image; not run"
+                    );
+                    continue;
+                }
+                refusing(&device, refused);
+                let Some(Counted {
+                    block,
+                    file,
+                    released,
+                    of,
+                    ..
+                }) = import_counted(test, name, &device, len)
+                else {
+                    refusing(&device, false);
+                    return;
+                };
+                let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+                let core = device.core();
+                for reused in [false, true] {
+                    let stand_in = match reused {
+                        false => &core.over_import_refused,
+                        true => &core.over_import_fd_reused,
+                    };
+                    let (_, dma_buf_before) = open_fds(of);
+                    let (_, null_before) = open_fds(null_of);
+                    let gauges = counters.gauges();
+                    stand_in.store(true, Ordering::Relaxed);
+                    let made = buffer.new_texture(&d, Some(index), 0, pitch);
+                    stand_in.store(false, Ordering::Relaxed);
+                    index += 1;
+                    let (_, dma_buf_after) = open_fds(of);
+                    let (_, null_after) = open_fds(null_of);
+                    let taken: Vec<i32> = (null_after.iter())
+                        .filter(|number| !null_before.contains(number))
+                        .copied()
+                        .collect();
+                    // The numbers `/dev/null` took are the test's to close.
+                    for &number in &taken {
+                        // SAFETY: an fd no one else owns: the stand-in opened it, and the runtime
+                        // left it open.
+                        drop(unsafe { OwnedFd::from_raw_fd(number) });
+                    }
+                    let what = format!(
+                        "{name}: {arm}: the driver closed the fd and another file took its \
+                         number: {reused}"
+                    );
+                    let error = match made {
+                        Ok(_) => panic!("{what}: the texture was made"),
+                        Err(error) => error,
+                    };
+                    assert!(
+                        matches!(
+                            error,
+                            Error::Vulkan {
+                                result: vk::Result::ERROR_INVALID_EXTERNAL_HANDLE,
+                                ..
+                            }
+                        ),
+                        "{what}: refused with the driver's error: {error}"
+                    );
+                    let after = counters.gauges();
+                    assert_eq!(
+                        (after.blocks, after.over_imports),
+                        (gauges.blocks, gauges.over_imports),
+                        "{what}: the allocations and over imports"
+                    );
+                    assert_eq!(
+                        dma_buf_after, dma_buf_before,
+                        "{what}: the fds naming the dma-buf"
+                    );
+                    assert_eq!(
+                        taken.len(),
+                        usize::from(reused),
+                        "{what}: the numbers left open naming /dev/null ({taken:?})"
+                    );
+                    println!(
+                        "{test}: {what}: route {routed:?}, refused: {error}; fds naming the \
+                         dma-buf {dma_buf_before:?} before, {dma_buf_after:?} after; numbers left \
+                         open naming /dev/null: {taken:?}"
+                    );
+                }
+                let texture = (buffer.new_texture(&d, Some(index), 0, pitch))
+                    .unwrap_or_else(|error| panic!("{name}: a texture over the dma-buf: {error}"));
+                index += 1;
+                let taken = form(&texture);
+                assert_eq!(taken, "in place", "{name}: {arm}: with neither stand-in");
+                println!("{test}: {name}: {arm}: route {routed:?}, with neither stand-in: {taken}");
+                refusing(&device, false);
+                drop((texture, buffer, block));
+                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+                drop(file);
+            }
+        });
+    }
+
     /// Where a texture over a dma-buf may take the explicit modifier image (the device has the
     /// foreign queue family and the modifier extension), each dma-buf import holds exactly one
     /// duplicate of the dma-buf's fd, its own (`memory::Block::dma_buf`): an fd that names the
