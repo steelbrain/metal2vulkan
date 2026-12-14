@@ -456,8 +456,8 @@ in its memory.
   `newBufferWithLength:options:`, and Metal owes zeros for that call's buffers alone: not for a
   heap's memory, whose bytes are undefined, as Metal is silent on them. The consumer passes
   `zero_from` for a buffer Metal zeroes, or zeroes the range at its own carve, once.
-- A texture the runtime places reads zero until written: `Device::new_texture`'s,
-  `new_texture_for_views`'s and `new_managed_texture`'s. The upload of the next commit clears every
+- A texture the runtime places reads zero until written: `Device::new_texture`'s and
+  `new_texture_for_views`'s. The upload of the next commit clears every
   subresource of its image once, ahead of every command buffer committed after the call: a colour
   clear, a depth-stencil clear, or copies from the zero source for a block-compressed format, which
   no clear writes. This is the runtime's answer, not Metal's rule: Metal does not say what a new
@@ -755,8 +755,7 @@ at these points:
   not written. The flush comes first because Vulkan leaves a range undefined when the host wrote
   it and it is invalidated without a flush.
 - Around its own host accesses: the bytes `Texture::replace_region` stages are flushed before
-  their copy, and so are the bytes `Texture::upload_region` copies from a Managed texture's
-  named buffer, at the call; the bytes a copy stages for `Texture::get_bytes` are flushed and
+  their copy; the bytes a copy stages for `Texture::get_bytes` are flushed and
   invalidated before it reads them; the zero source of fills is flushed once, when it is made.
 
 Four calls of a command buffer, none with a Metal counterpart, answer what its commands reach,
@@ -1164,8 +1163,8 @@ Everything one call uses of memory another API shares goes in those two barriers
 `VkSubmitInfo2` or semaphore wait is added, and a command buffer that uses the block is seen
 complete only once the release has run. A group rt sends member by member, one `vkQueueSubmit2` a
 member, hands over in each member's call what that member uses; the uploads' copies go with the
-first. Uploads the host waits for (a restoring make's, `Texture::get_bytes` of a texture with no
-named bytes, a ready wait's, and a call's wait for room in the uploads or the staging region) that
+first. Uploads the host waits for (a restoring make's, `Texture::get_bytes` of a texture not over
+a buffer, a ready wait's, and a call's wait for room in the uploads or the staging region) that
 go ahead of a group's command buffers and use the block hand it over in a part of their own at
 the head of the call: an acquire, the uploads, and, where the group's first part does not use the
 block, a release that takes their own signal, the progress value the host waits for; then the
@@ -2245,18 +2244,6 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   pointer past the call: the CPU copies the region's bytes once, at the call, as Metal's does.
   `get_bytes` records the copy out into the upload, submits it at once, waits for it and copies
   the bytes out; as in Metal, the program has waited for the work that writes the texture.
-- `Device::new_managed_texture(descriptor, index, bytes, places)` makes a Managed texture whose
-  bytes the consumer names, on every device: an image as `new_texture` makes, and the consumer's
-  bytes in a Shared buffer, at a `BytesPlace` (offset, bytes per row, bytes per image) for each
-  level and, within it, each slice, laid out as the consumer chooses. A place whose rows are not a
-  whole number of texel blocks apart, whose images are not a whole number of rows apart, whose
-  first byte is not a multiple of the block's bytes (4 for depth or stencil), or whose level
-  leaves the buffer is refused (`Refusal::ManagedTextureBytes`), as is a buffer the host does not
-  reach. `Texture::upload_region(region, level, slice)` copies a region of the named bytes into
-  the image by the device, with no CPU copy, ahead of every command buffer committed after the
-  call on every queue; the copy reads the bytes when the GPU reaches it. On such a texture `replace_region` writes the named bytes and uploads
-  them, and `get_bytes` reads the named bytes, with no submission, as Metal reads a Managed
-  texture's CPU copy.
 - A heap is a range of a Private or Shared block the consumer took at the heap's creation
   (`HeapRange`: block, offset, length), of the heap's storage mode. An exported block holds no
   heap texture's image (`Gap::HeapTexture`, Exported blocks).
@@ -2594,7 +2581,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   and no copy (no submission, block or copied byte). It keeps its parent, and its descriptor is
   what Metal's view reports: the extent of its first level, its levels and its slices. Copies,
   `replace_region` and `get_bytes` through it reach the parent's levels and slices under it, and a
-  view of a Managed texture names the parent's bytes of them; its hazards are its parent's. Built:
+  view of a texture over a buffer names the parent's bytes in it; its hazards are its parent's. Built:
   the parent's own pixel format, over every slice in the parent's type, a slice subrange of a 1D
   or 2D array or of a cube array's cubes, a 2D texture as a 2D array of its one slice, one slice
   of a 2D array as a 2D texture, a cube's or a cube array's faces as a 2D texture (one face) or a
@@ -2908,7 +2895,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   and that the draw or dispatch reaches through an argument buffer made resident by `use_heap` or
   by a residency set, is accessed by the plain pipeline, which takes its `R32_UINT` view as the
   format's own: the values it reads and writes are not Metal's.
-- `replace_region` and `get_bytes` of a texture without named bytes go through the staging region:
+- `replace_region` and `get_bytes` of a texture not over a buffer go through the staging region:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one
   level's last block past its edge and not inside the other's (the one 4 x 4 block of a level of
@@ -3036,7 +3023,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   of 8 rounds of 500 runs each, the two forms' builds alternating, the own views' build against
   itself within 0.1%).
 - An upload into a 32-bit float depth (`Depth32Float`, or the depth of `Depth32Float_Stencil8`)
-  by `replace_region`, `upload_region` or a blit's `copy_from_buffer` is the device's copy into
+  by `replace_region` or a blit's `copy_from_buffer` is the device's copy into
   the depth aspect, on every device, under the static note `PrecisionNote::RestrictedDepthUpload`
   (`Texture::FLOAT_DEPTH_UPLOAD_NOTE`). A value within `[0, 1]` is copied exactly, except a
   denormal or `-0.0`, which a device may store as `+0.0`. Metal keeps every `float` there bit for
@@ -3053,10 +3040,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   and compare what they stored, so a shadow map uploaded outside `[0, 1]` compares otherwise
   there.
 - Their bytes are not copied (`Gap::TextureBytes`, its `TextureBytesCause` naming why) for a
-  format of depth and stencil both in a copy of both (`replace_region`, `get_bytes`, a Managed
-  texture's places, a blit's copy without a plane option), for the depth of
-  `Depth24Unorm_Stencil8` held in a 24-bit depth, and for a multisample texture by
-  `replace_region`, `get_bytes` or a Managed texture's places; what a blit's copy of a
+  format of depth and stencil both in a copy of both (`replace_region`, `get_bytes`, a blit's
+  copy without a plane option), for the depth of `Depth24Unorm_Stencil8` held in a 24-bit depth,
+  and for a multisample texture by `replace_region` or `get_bytes`; what a blit's copy of a
   multisample texture refuses is in the known gaps of blit encoders.
 - `Device::pixel_format_info` answers as an Apple M3 Max under macOS 27.0.1, which describes
   none of the values from 630 to 645 (`BGRA10Unorm`, its packed, sRGB, PQ and HLG forms,
@@ -3530,8 +3516,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   and times, enqueue command buffers, make objects that take no upload, and do the consumer's own
   work. Each call that may wait for the submit thread is `Refusal::InScheduledHandler` in it, on
   every device: `commit`, the waits (`wait_until_scheduled`, `wait_until_completed`,
-  `wait_until_signaled_value`), the uploads and readbacks (`replace_region`, `upload_region`,
-  `get_bytes`, `zero_block_range`), and the objects that take an upload (`new_managed_buffer`, and
+  `wait_until_signaled_value`), the uploads and readbacks (`replace_region`, `get_bytes`,
+  `zero_block_range`), and the objects that take an upload (`new_managed_buffer`, and
   `new_buffer` zeroing a buffer in a Private block). Metal runs a scheduled handler on a thread of
   its own, where those calls run. The submit thread wakes no other thread for a scheduled handler.
 - The completion thread retires command buffers as the progress semaphore reaches them, a
@@ -4412,12 +4398,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `vkCmdCopyBuffer` of the copy into the consumer's bytes between the same two barriers; of a
   texture over such a buffer (`Buffer::new_texture`), whose texels are the buffer's bytes as in
   Metal, the same copy of the bytes its texels lie in, from its offset through its last texel,
-  after its image of its own, where it has one, goes back to the copy; of a Managed texture with
-  named bytes, on every device, one `vkCmdCopyImageToBuffer` of each level and slice into its
-  place in them, between one pair of barriers. Each marks the segment so its end barrier reaches
-  the host: the host reads the GPU's writes before the call once the command buffer completes or
-  it sees an event signaled after it. Of any other buffer, which the host reads where shaders
-  write it, of a texture over one, and of a texture without named bytes, which has none the host
+  after its image of its own, where it has one, goes back to the copy. Each marks the segment so
+  its end barrier reaches the host: the host reads the GPU's writes before the call once the
+  command buffer completes or it sees an event signaled after it. Of any other buffer, which the host reads where shaders
+  write it, of a texture over one, and of a texture over no buffer, which has no bytes the host
   reads apart from its image, it records nothing. Metal's validation stops it on a resource
   that is not Managed; the runtime keeps no storage mode for those and does not refuse it.
 - `generate_mipmaps` is `generateMipmapsForTexture:`: each level below the texture's first made

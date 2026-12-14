@@ -276,7 +276,6 @@ pub enum Refusal {
     /// [`CommandBuffer::wait_until_completed`](crate::CommandBuffer::wait_until_completed),
     /// [`SharedEvent::wait_until_signaled_value`](crate::SharedEvent::wait_until_signaled_value),
     /// [`Device::wait_idle`](crate::Device::wait_idle)), the uploads and readbacks ([`Texture::replace_region`](crate::Texture::replace_region),
-    /// [`Texture::upload_region`](crate::Texture::upload_region),
     /// [`Texture::get_bytes`](crate::Texture::get_bytes),
     /// [`Device::zero_block_range`](crate::Device::zero_block_range)), and the objects that take
     /// an upload ([`Device::new_managed_buffer`](crate::Device::new_managed_buffer),
@@ -912,25 +911,6 @@ pub enum Refusal {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
     },
-    /// A Managed texture's bytes the device cannot copy in place
-    /// ([`Device::new_managed_texture`](crate::Device::new_managed_texture)): a place for each
-    /// level and slice, in order, not given; a buffer the host does not reach; a place whose rows
-    /// are not a whole number of texel blocks apart, whose images are not a whole number of rows
-    /// apart, or whose first byte in the buffer's block is not a multiple of the texel block's
-    /// bytes (of 4 for a depth or stencil format, its rows too); or a place whose level's bytes
-    /// leave the buffer. Also [`Texture::upload_region`](crate::Texture::upload_region) on a
-    /// texture without named bytes, or of a depth or stencil region whose first byte is not a
-    /// multiple of 4.
-    ///
-    /// Basis: ours (a buffer-to-image copy reads a place only so laid out, and the consumer's
-    /// bytes are the place the copy reads).
-    ManagedTextureBytes {
-        /// The level of the first place refused; the texture's level count where the count of
-        /// places is wrong.
-        level: u32,
-        /// The slice of the first place refused; 0 where the count of places is wrong.
-        slice: u32,
-    },
     /// A texture over a buffer ([`Buffer::new_texture`](crate::Buffer::new_texture)) whose rows
     /// are not a whole number of texels apart or are closer than a row, whose offset is not a
     /// whole number of texels, or whose texels run past the buffer; a texture buffer
@@ -997,8 +977,7 @@ pub enum Refusal {
     },
     /// A texture buffer (`MTLTextureTypeTextureBuffer`) made other than over a buffer or in a
     /// heap: [`Device::new_texture`](crate::Device::new_texture),
-    /// [`Device::new_texture_for_views`](crate::Device::new_texture_for_views),
-    /// [`Device::new_managed_texture`](crate::Device::new_managed_texture) and
+    /// [`Device::new_texture_for_views`](crate::Device::new_texture_for_views) and
     /// [`Device::new_drawable_texture`](crate::Device::new_drawable_texture) of a texture buffer's
     /// descriptor. The consumer places a buffer of the texture buffer's bytes, as it places every
     /// buffer, and makes it over that buffer with
@@ -1545,8 +1524,8 @@ pub enum Gap {
         pixel_format: PixelFormat,
     },
     /// [`Texture::replace_region`](crate::Texture::replace_region),
-    /// [`Texture::get_bytes`](crate::Texture::get_bytes), a Managed texture's places or a blit
-    /// copy between a buffer and a texture
+    /// [`Texture::get_bytes`](crate::Texture::get_bytes) or a blit copy between a buffer and a
+    /// texture
     /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)) of
     /// bytes the runtime does not move, `cause` naming why: a format of depth and stencil both but
     /// in a copy of a plane option ([`BlitOption`](crate::BlitOption)), a plane option of a format
@@ -1873,8 +1852,8 @@ pub enum StageGap {
 pub enum TextureBytesCause {
     /// A format of depth and stencil both, in a copy of both: by
     /// [`Texture::replace_region`](crate::Texture::replace_region) or
-    /// [`Texture::get_bytes`](crate::Texture::get_bytes), as a Managed texture's places, or by a
-    /// blit copy of [`BlitOption::None`](crate::BlitOption::None). A copy of one plane option
+    /// [`Texture::get_bytes`](crate::Texture::get_bytes), or by a blit copy of
+    /// [`BlitOption::None`](crate::BlitOption::None). A copy of one plane option
     /// moves each aspect.
     BothAspects,
     /// A plane option ([`BlitOption`](crate::BlitOption)) of a format without the aspect it names.
@@ -1883,8 +1862,7 @@ pub enum TextureBytesCause {
     /// bytes no copy is built for.
     PackedDepth,
     /// A multisample texture by [`Texture::replace_region`](crate::Texture::replace_region),
-    /// [`Texture::get_bytes`](crate::Texture::get_bytes) or as a Managed texture's places, or by a
-    /// blit copy of a colour format: Vulkan's copies between bytes and an image are single-sample,
+    /// [`Texture::get_bytes`](crate::Texture::get_bytes), or by a blit copy of a colour format: Vulkan's copies between bytes and an image are single-sample,
     /// and the runtime's own copies move a multisample texture's stencil and 16-bit depth alone.
     Multisample,
     /// A blit copy of the depth of a multisample texture of a 32-bit float depth
@@ -2637,10 +2615,8 @@ pub enum StorageElementCase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TextureBacking {
     /// Memory of its own or a heap's ([`Device::new_texture`](crate::Device::new_texture),
-    /// [`Device::new_heap_texture`](crate::Device::new_heap_texture)), a Managed texture's among
-    /// them ([`Device::new_managed_texture`](crate::Device::new_managed_texture): the bytes the
-    /// consumer names are a copy beside its image, and Metal answers its `buffer` with nil), or a
-    /// view of such a texture.
+    /// [`Device::new_heap_texture`](crate::Device::new_heap_texture)), or a view of such a
+    /// texture.
     Texture,
     /// A buffer's bytes ([`Buffer::new_texture`](crate::Buffer::new_texture)): a texture buffer,
     /// or a texture over the buffer, in place or through an image the runtime copies them into.
@@ -3433,10 +3409,6 @@ impl fmt::Display for Refusal {
             Refusal::AliasingCopy { pixel_format } => write!(
                 f,
                 "a copy between a heap texture of {pixel_format:?} and a resource over its memory is not a whole level into a whole level of two heap textures, which Metal refuses"
-            ),
-            Refusal::ManagedTextureBytes { level, slice } => write!(
-                f,
-                "a Managed texture's bytes of level {level}, slice {slice} are not where a copy reads them in place"
             ),
             Refusal::BufferTextureLayout {
                 offset,

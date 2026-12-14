@@ -27,11 +27,9 @@
 //! fill one `vkCmdFillBuffer`, each between two barriers: the first after every earlier command,
 //! as a copy's, the second making its writes visible to every later command.
 //!
-//! A synchronize of a Managed buffer with a device copy is one `vkCmdCopyBuffer` of the copy into
-//! the consumer's bytes between the same two barriers, and one of a Managed texture with named
-//! bytes a `vkCmdCopyImageToBuffer` of each level and slice into its place, between one pair of
-//! them; either marks the segment so its end reaches the host. Of any other resource it records
-//! nothing.
+//! A synchronize of a Managed buffer with a device copy, or of a texture over one, is one
+//! `vkCmdCopyBuffer` of the copy into the consumer's bytes between the same two barriers, which
+//! marks the segment so its end reaches the host. Of any other resource it records nothing.
 //!
 //! A release of an exported block to another API, which Metal has no counterpart of, is one
 //! buffer barrier after every earlier command; the barrier that orders it before later commands
@@ -52,8 +50,7 @@ use crate::over::Reached;
 use crate::pixel_format_info::pixel_format_info;
 use crate::record::{memory_barrier, Reach};
 use crate::texture::{
-    copy_unit, place, BytesPlace, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor,
-    TextureObject,
+    copy_unit, place, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor, TextureObject,
 };
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation};
@@ -1266,11 +1263,7 @@ impl BlitCommandEncoder {
     /// A Managed buffer with a device copy
     /// ([`Device::new_managed_buffer`](crate::Device::new_managed_buffer) on a device whose
     /// Shared memory is not device-local) is one `vkCmdCopyBuffer` of the copy into the
-    /// consumer's bytes, between a fill's two barriers. A Managed texture with named bytes
-    /// ([`Device::new_managed_texture`](crate::Device::new_managed_texture)), on every device, is
-    /// one `vkCmdCopyImageToBuffer` of each level and slice of its image into its place in them,
-    /// between one pair of a buffer copy's barriers, as
-    /// [`copy_from_texture_to_buffer`](Self::copy_from_texture_to_buffer) records. A texture over
+    /// consumer's bytes, between a fill's two barriers. A texture over
     /// a Managed buffer with a device copy ([`Buffer::new_texture`](crate::Buffer::new_texture)),
     /// whose texels are the buffer's bytes, as Metal's texture over a buffer shares the buffer's
     /// storage, is the buffer's synchronize over the bytes its texels lie in: its image of its
@@ -1278,14 +1271,14 @@ impl BlitCommandEncoder {
     /// that range of the copy into the consumer's bytes. Each marks
     /// the segment so its end barrier reaches the host, and the command buffer keeps the resource
     /// until it retires. A buffer with no device copy, and a texture over one, are what the host
-    /// reads where shaders write them, and a texture without named bytes has none the host reads
+    /// reads where shaders write them, and a texture over no buffer has no bytes the host reads
     /// apart from its image: the call records nothing for any of them, nor for an indirect command
     /// buffer, whose records the host never reads.
     ///
     /// Metal's validation stops the call on a resource that is not Managed (probe
     /// `blit_synchronize_rules.m` in the conformance crate, an Apple M3 Max, macOS 27.0.1); the
-    /// runtime keeps no storage mode for a buffer without a device copy or for a texture without
-    /// named bytes, and records nothing there.
+    /// runtime keeps no storage mode for a buffer without a device copy or for a texture over no
+    /// such buffer, and records nothing there.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's resource; [`Error::Vulkan`] where the
     /// command buffer cannot record.
@@ -1302,50 +1295,14 @@ impl BlitCommandEncoder {
         Ok(())
     }
 
-    /// A Managed texture's synchronize: each level and slice of its image into its place in the
-    /// named bytes, where it has them.
+    /// A texture's synchronize: where it lies over a Managed buffer's device copy, that buffer's
+    /// over the bytes its texels lie in, in place or through an image of its own that goes back to
+    /// the copy first, as Metal's synchronize of a texture over a buffer is the buffer's.
     fn read_back_texture(&mut self, texture: &Texture) -> Result<(), Error> {
-        // A texture over a Managed buffer's device copy holds its texels in the buffer's bytes,
-        // in place or through an image of its own that goes back to the copy first: Metal's
-        // synchronize of it is the buffer's, over the bytes those texels lie in.
-        if let Some((buffer, start, length)) = texture.over_device_copy() {
-            return self.read_back_range(&buffer, start, length);
+        match texture.over_device_copy() {
+            Some((buffer, start, length)) => self.read_back_range(&buffer, start, length),
+            None => Ok(()),
         }
-        let Some((bytes, places)) = texture.named_bytes() else {
-            return Ok(());
-        };
-        let d = texture.descriptor();
-        let slices = places.len() as u32 / d.mipmap_level_count;
-        let side = Side::of(texture);
-        let (vk_buffer, base) = bytes.device_range();
-        let mut copies = Vec::with_capacity(places.len());
-        for (at, &place) in (0..).zip(places) {
-            let BytesPlace {
-                offset,
-                bytes_per_row,
-                bytes_per_image,
-            } = place;
-            let layout = BufferLayout {
-                offset,
-                bytes_per_row,
-                bytes_per_image,
-            };
-            let lies = Lies {
-                buffer: vk_buffer,
-                base,
-                len: bytes.length(),
-                layout,
-            };
-            let level = at / slices;
-            let at = TexturePlace {
-                slice: at % slices,
-                level,
-                origin: [0; 3],
-            };
-            let size = [d.width, d.height, d.depth].map(|extent| (extent >> level).max(1));
-            copies.extend(buffer_copy(&side, at, size, lies, false)?);
-        }
-        self.record_buffer_copies(texture, &bytes, &copies, false)
     }
 
     /// A Managed buffer's synchronize: its device copy into the consumer's bytes, where it has

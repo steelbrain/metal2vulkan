@@ -13,8 +13,8 @@
 //! another resource's bytes is the exception: its first use moves it, in the command stream
 //! (`crate::alias`).
 //!
-//! A texture the runtime places (a new texture of [`Device::new_texture`],
-//! [`Device::new_texture_for_views`] or [`Device::new_managed_texture`]) reads zero until written:
+//! A texture the runtime places (a new texture of [`Device::new_texture`] or
+//! [`Device::new_texture_for_views`]) reads zero until written:
 //! that upload clears every subresource of its image between the move from undefined and the
 //! move home ([`Zero`]), on every device, its first texture in memory no resource used included.
 //! Metal does not say what a new texture holds. The
@@ -26,11 +26,6 @@
 //! texture is made only where its view gives Metal's values: its format directly, or through the
 //! view's component mapping. A storage element is written only where the device stores the format
 //! through a storage image declared without a format.
-//!
-//! A Managed texture's bytes, where the consumer names them ([`Device::new_managed_texture`]), lie
-//! in its Shared buffer as it lays them out; [`Texture::upload_region`] copies a region of them
-//! into the image by the device, and [`Texture::replace_region`] and [`Texture::get_bytes`] write
-//! and read them there.
 //!
 //! A drawable's texture ([`Device::new_drawable_texture`]) is over an image of the consumer's
 //! swapchain, which the runtime never destroys. Its home layout is a texture's of its usage; it
@@ -80,8 +75,7 @@ use std::sync::{Arc, Mutex};
 
 /// `MTLStorageMode` of a texture. Shared, Managed, Private and Memoryless textures are all device
 /// images; Shared and Managed differ from Private only in that [`Texture::replace_region`] and
-/// [`Texture::get_bytes`] take them, and Memoryless from Private only in what Metal refuses of it. A Managed texture made by [`Device::new_managed_texture`]
-/// also has the consumer's bytes of it, which those two calls reach.
+/// [`Texture::get_bytes`] take them, and Memoryless from Private only in what Metal refuses of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StorageMode {
     /// `MTLStorageModeShared`.
@@ -167,18 +161,17 @@ impl TextureDescriptor {
     }
 }
 
-/// No Metal counterpart: where one level and slice of a Managed texture's bytes lie in the
-/// consumer's buffer ([`Device::new_managed_texture`]): the offset of its first texel, and its rows
-/// and images apart, a compressed format's rows being rows of blocks.
+/// Where a texture's texels lie in the buffer it is over ([`Buffer::new_texture`]): the offset
+/// of its first texel, and its rows and images apart.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct BytesPlace {
-    /// The level and slice's first byte in the buffer.
-    pub offset: u64,
+pub(crate) struct BytesPlace {
+    /// The first texel's byte in the buffer.
+    pub(crate) offset: u64,
     /// The bytes from one row's start to the next's.
-    pub bytes_per_row: u64,
-    /// The bytes from one image's start to the next's: a 3D level's slices. Read only where the
-    /// level has more than one image.
-    pub bytes_per_image: u64,
+    pub(crate) bytes_per_row: u64,
+    /// The bytes from one image's start to the next's. Read only where a region has more than
+    /// one image.
+    pub(crate) bytes_per_image: u64,
 }
 
 /// No Metal counterpart: a heap's memory, `len` bytes at `offset` in a block the consumer holds,
@@ -269,7 +262,7 @@ pub(crate) struct TextureInner {
     /// Its image's bytes in its heap, where it was placed in one, which the placements whose
     /// bytes meet them link (`crate::alias`); a view's is its parent's.
     place: Option<Arc<Placement>>,
-    /// The bytes the host reaches in a buffer: a Managed texture's, or a texture over a buffer's.
+    /// The bytes the host reaches in a buffer: a texture over a buffer's.
     named: Option<Named>,
     /// A view's parent and place in the image ([`Texture::new_texture_view`]); `None` for a
     /// texture with an image of its own.
@@ -554,8 +547,8 @@ impl Attachment {
 /// write and read there.
 struct Named {
     buffer: Arc<BufferInner>,
-    /// A place for each level and slice, in order.
-    places: Vec<BytesPlace>,
+    /// Where its one level and slice lies in the buffer.
+    place: BytesPlace,
     form: Form,
 }
 
@@ -568,7 +561,7 @@ impl Named {
         unit: CopyUnit,
         d: &TextureDescriptor,
     ) -> Option<(vk::Buffer, vk::BufferImageCopy)> {
-        let place = self.places[0];
+        let place = self.place;
         let (buffer, at) = self.buffer.device_range();
         let region = vk::BufferImageCopy {
             buffer_offset: at + place.offset,
@@ -594,9 +587,6 @@ impl Named {
 /// How a texture's image holds its named bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Form {
-    /// A Managed texture's ([`Device::new_managed_texture`]): [`Texture::upload_region`] copies
-    /// them into the image.
-    Managed,
     /// A texture over a buffer in place ([`Buffer::new_texture`]): the image lies in them.
     InPlace,
     /// A texture over a buffer the device's linear image does not hold: an image of its own,
@@ -715,7 +705,7 @@ pub(crate) struct Image {
     /// submit thread ([`making_move`](Self::making_move)).
     homed: AtomicBool,
     /// How the move home zeroes it, for an image the runtime places for a texture of its own
-    /// (`Source::Plain` and `Source::Managed`); `None` for every other image.
+    /// (`Source::Plain`); `None` for every other image.
     zero: Option<Zero>,
     /// The mark of the last release of a texture over it, its own or a view's ([`TextureInner`]'s
     /// drop): what the work that could reach it through their views and set 1 had committed by
@@ -1450,10 +1440,6 @@ pub(crate) struct Shape {
     pub(crate) layers: u32,
 }
 
-/// A Managed texture's named bytes of one region ([`TextureInner::named`]): the copy as they lie,
-/// the buffer, the place, and the region's first element's offset in the buffer.
-type NamedPart<'a> = (Transfer, &'a Arc<BufferInner>, BytesPlace, u64);
-
 impl Drop for TextureInner {
     fn drop(&mut self) {
         let core = &self.core;
@@ -1925,43 +1911,6 @@ impl Device {
         Ok(Source::Heap(block, heap, offset))
     }
 
-    /// `newTextureWithDescriptor:` with `MTLStorageModeManaged`, at `index`: as
-    /// [`Device::new_texture`] (the descriptor's storage mode is taken as Managed), with the
-    /// consumer's bytes of the texture named in `bytes`, a buffer the host reaches, at `places`:
-    /// one for each level and, within it, each slice in order (a cube's six faces each a slice, a
-    /// 3D level one slice of several images). The consumer writes them; [`Texture::upload_region`]
-    /// copies a region of them into the image, and a blit encoder's
-    /// [`synchronize_resource`](crate::BlitCommandEncoder::synchronize_resource) copies the image
-    /// back into them. The texture keeps the buffer.
-    ///
-    /// Metal keeps a Managed texture's bytes beside its image itself; here the consumer lays them
-    /// out, and the device copies straight from them, so each place's rows are a whole number of
-    /// texel blocks apart, its images a whole number of rows apart, and its offset a multiple of
-    /// the texel block's bytes, of 4 for a depth or stencil format.
-    ///
-    /// Err: as [`Device::new_texture`]; [`Refusal::OtherDevice`] for another device's buffer;
-    /// [`Refusal::ManagedTextureBytes`] for places that do not lie so, or a buffer the host does
-    /// not reach; [`Gap::TextureBytes`] for a format the runtime copies no bytes of.
-    pub fn new_managed_texture(
-        &self,
-        descriptor: &TextureDescriptor,
-        index: Option<u32>,
-        bytes: &Buffer,
-        places: &[BytesPlace],
-    ) -> Result<Texture, Error> {
-        if !bytes.is_of(self.core()) {
-            return Err(Error::Refused(Refusal::OtherDevice));
-        }
-        let mut d = *descriptor;
-        d.storage_mode = StorageMode::Managed;
-        self.texture(
-            &d,
-            Reach::Index(index),
-            Source::Managed(bytes, places),
-            None,
-        )
-    }
-
     /// A descriptor's checks, as Metal makes them, and what its texture is made of: the shape,
     /// the plan, and the usage taken.
     fn prepare(
@@ -2267,7 +2216,7 @@ impl Device {
                     }
                     _ => Bind::Pooled,
                 };
-                let zeroed = matches!(source, Source::Plain | Source::Managed(..));
+                let zeroed = matches!(source, Source::Plain);
                 Some(second_plane(core, &d, &shape, &second, bind, zeroed)?)
             }
             None => None,
@@ -2295,15 +2244,6 @@ impl Device {
             Source::Plain | Source::Heap(..) | Source::HeapOwn(..) => {
                 (None, vk::ImageLayout::UNDEFINED, plan.home())
             }
-            Source::Managed(bytes, places) => {
-                check_places(&d, plan.unit, bytes, places)?;
-                let named = Named {
-                    buffer: Arc::clone(bytes.object()),
-                    places: places.to_vec(),
-                    form: Form::Managed,
-                };
-                (Some(named), vk::ImageLayout::UNDEFINED, plan.home())
-            }
             Source::Over(buffer, offset, bytes_per_row, _) => {
                 let checked =
                     check_over(core, &d, &shape, &mut plan, buffer, *offset, *bytes_per_row)?;
@@ -2313,11 +2253,11 @@ impl Device {
                 laid = checked.ok();
                 let named = Named {
                     buffer: Arc::clone(buffer.object()),
-                    places: vec![BytesPlace {
+                    place: BytesPlace {
                         offset: *offset,
                         bytes_per_row: *bytes_per_row,
                         bytes_per_image: 0,
-                    }],
+                    },
                     form: match checked {
                         Ok(_) => Form::InPlace,
                         Err(cause) => Form::Copied(cause),
@@ -2329,14 +2269,14 @@ impl Device {
         let (mut named, mut first, mut home) = (named, first, home);
         // A texture the runtime places reads zero until written ([`Zero`]): not one in a heap's
         // memory or over a buffer's bytes.
-        let placed = matches!(source, Source::Plain | Source::Managed(..));
+        let placed = matches!(source, Source::Plain);
         // Over an import in place, the import's buffer and the image's offset in it.
         let mut acquired = None;
         // In place, where its linear image takes the attachment usage for resolves, the bytes
         // from its first texel a resolve into it may reach (`render_reach`).
         let mut resolve_reach = None;
         let (bind, mut block) = match source {
-            Source::Plain | Source::Managed(..) => (Bind::Pooled, None),
+            Source::Plain => (Bind::Pooled, None),
             Source::Heap(block, heap, offset) => {
                 // Its writes change the block's bytes unseen by the copies over buffers
                 // (`crate::over::PrivateOvers`).
@@ -3137,55 +3077,6 @@ fn slices(d: &TextureDescriptor) -> u32 {
         TextureType::Type3D => 1,
         _ => d.array_length,
     }
-}
-
-/// Checks a Managed texture's places: one for each level and slice, each laid out as a
-/// buffer-to-image copy reads it and holding its level's bytes in `bytes`.
-fn check_places(
-    d: &TextureDescriptor,
-    unit: Option<CopyUnit>,
-    bytes: &Buffer,
-    places: &[BytesPlace],
-) -> Result<(), Error> {
-    let unit = unit.ok_or(Error::Unsupported(Gap::TextureBytes {
-        pixel_format: d.pixel_format,
-        cause: TextureBytesCause::of_unit(d),
-    }))?;
-    let slices = slices(d);
-    let refused = |level, slice| Error::Refused(Refusal::ManagedTextureBytes { level, slice });
-    if places.len() as u64 != u64::from(d.mipmap_level_count) * u64::from(slices) {
-        return Err(refused(d.mipmap_level_count, 0));
-    }
-    if !bytes.is_shared() {
-        return Err(refused(0, 0));
-    }
-    let block_bytes = u64::from(unit.bytes);
-    let align = unit.offset_align();
-    let base = bytes.device_range().1;
-    let [bw, bh] = unit.block;
-    for (at, place) in places.iter().enumerate() {
-        let (level, slice) = (at as u32 / slices, at as u32 % slices);
-        let [width, height, depth] = [d.width, d.height, d.depth].map(|e| (e >> level).max(1));
-        let row = u64::from(width.div_ceil(bw)) * block_bytes;
-        let rows = u64::from(height.div_ceil(bh));
-        let images = u64::from(depth);
-        let bpr = place.bytes_per_row;
-        let bpi = place.bytes_per_image;
-        let span = (images - 1)
-            .checked_mul(bpi)
-            .and_then(|span| span.checked_add((rows - 1).checked_mul(bpr)?))
-            .and_then(|span| span.checked_add(row))
-            .and_then(|span| span.checked_add(place.offset));
-        let laid = bpr.is_multiple_of(align)
-            && bpr >= row
-            && (base + place.offset).is_multiple_of(align)
-            && (images == 1 || (bpr > 0 && bpi.is_multiple_of(bpr) && bpi >= rows * bpr))
-            && span.is_some_and(|end| end <= bytes.length());
-        if !laid {
-            return Err(refused(level, slice));
-        }
-    }
-    Ok(())
 }
 
 /// Checks a texture over `buffer` at `offset`, rows `bytes_per_row` apart: rows a whole number of
@@ -4815,8 +4706,6 @@ enum Reach {
 enum Source<'a> {
     /// A place in a texture block, or memory of its own.
     Plain,
-    /// As `Plain`, with a Managed texture's named bytes.
-    Managed(&'a Buffer, &'a [BytesPlace]),
     /// A block, a heap's range of it, and the texture's offset in the heap.
     Heap(Arc<Block>, HeapRange, u64),
     /// A heap's block and range, for an image of its own in device memory: a Shared heap's on a
@@ -5623,65 +5512,39 @@ impl TextureInner {
             })
     }
 
-    /// A Managed texture's named bytes of `region` of `level` and `slice`: the copy as they lie,
-    /// the buffer, the place, and the region's first element's offset in the buffer. `None` for
-    /// an empty region.
-    fn named(
+    /// The buffer a texture over a buffer lies over ([`Buffer::new_texture`]).
+    fn over(&self) -> Option<&Arc<BufferInner>> {
+        self.named.as_ref().map(|named| &named.buffer)
+    }
+
+    /// Where the host reaches `copy`'s region in the buffer a texture over a buffer lies over
+    /// ([`Buffer::new_texture`]): the region's first element, the texture's place in the buffer,
+    /// and the buffer. `None` for a texture over no buffer.
+    ///
+    /// Err: [`Refusal::TextureBytesPrivate`] for a buffer the host does not reach: the texture
+    /// takes the buffer's storage mode, so the copy's check refuses it first.
+    fn named_host(
         &self,
-        region: Region,
-        level: u32,
-        slice: u32,
-    ) -> Result<Option<NamedPart<'_>>, Error> {
-        let refused = || Error::Refused(Refusal::ManagedTextureBytes { level, slice });
-        let named = self.named.as_ref().ok_or_else(refused)?;
-        let (bytes, places) = (&named.buffer, &named.places);
-        let d = &self.descriptor;
-        let slices = slices(d);
-        let place = match level < d.mipmap_level_count && slice < slices {
-            true => places[(level * slices + slice) as usize],
-            false => BytesPlace::default(),
-        };
-        let len = bytes.length().saturating_sub(place.offset);
-        let pitches = (place.bytes_per_row, place.bytes_per_image);
-        let Some(copy) = self.copy(region, level, slice, len, pitches.0, pitches.1)? else {
+        copy: &Transfer,
+    ) -> Result<Option<(*mut u8, BytesPlace, &Arc<BufferInner>)>, Error> {
+        let Some(named) = &self.named else {
             return Ok(None);
         };
-        let [x, y, z] = region.origin.map(u64::from);
+        let (bytes, place) = (&named.buffer, named.place);
+        let host = (bytes.contents()).ok_or(Error::Refused(Refusal::TextureBytesPrivate))?;
+        let [x, y, z] = copy.placed.origin.map(u64::from);
         let [bw, bh] = copy.unit.block.map(u64::from);
         let start = place.offset
             + z * place.bytes_per_image
             + y / bh * place.bytes_per_row
             + x / bw * u64::from(copy.unit.bytes);
-        if !(bytes.device_range().1 + start).is_multiple_of(copy.unit.offset_align()) {
-            return Err(refused());
-        }
-        Ok(Some((copy, bytes, place, start)))
-    }
-
-    /// The buffer a texture over a buffer lies over ([`Buffer::new_texture`]).
-    fn over(&self) -> Option<&Arc<BufferInner>> {
-        (self.named.as_ref())
-            .filter(|named| named.form != Form::Managed)
-            .map(|named| &named.buffer)
-    }
-
-    /// Where the host reaches a Managed texture's named bytes of a non-empty `region` of `level`
-    /// and `slice`: the region's first element and its place. `None` for a texture without named
-    /// bytes.
-    fn named_host(
-        &self,
-        region: Region,
-        level: u32,
-        slice: u32,
-    ) -> Result<Option<(*mut u8, BytesPlace)>, Error> {
-        if self.named.is_none() {
-            return Ok(None);
-        }
-        let refused = || Error::Refused(Refusal::ManagedTextureBytes { level, slice });
-        let (_, bytes, place, start) = self.named(region, level, slice)?.ok_or_else(refused)?;
-        let host = bytes.contents().ok_or_else(refused)?;
-        // SAFETY: the texture's creation checked that its places lie in the buffer.
-        Ok(Some((unsafe { host.as_ptr().add(start as usize) }, place)))
+        // SAFETY: the texture's creation checked that its texels lie in the buffer at its place,
+        // and `copy` that the region lies in its level.
+        Ok(Some((
+            unsafe { host.as_ptr().add(start as usize) },
+            place,
+            bytes,
+        )))
     }
 
     /// Records `copy` between `region` of `buffer` and the image, `to_image` for a replace: the
@@ -5908,15 +5771,6 @@ impl TextureInner {
 }
 
 impl Texture {
-    /// A Managed texture's named bytes ([`Device::new_managed_texture`]), as a handle of the
-    /// buffer, and their places, one for each level and, within it, each slice. `None` for any
-    /// other texture.
-    pub(crate) fn named_bytes(&self) -> Option<(Buffer, &[BytesPlace])> {
-        let named = (self.inner.named.as_ref()).filter(|named| named.form == Form::Managed)?;
-        let bytes = Buffer::of(Arc::clone(&named.buffer), self.device.clone());
-        Some((bytes, &named.places))
-    }
-
     /// Of a texture buffer ([`Buffer::new_texture`] of a [`TextureType::TextureBuffer`]): a
     /// handle of the buffer whose bytes its texels are, and its first texel's offset there. `None`
     /// for any other texture.
@@ -5926,7 +5780,7 @@ impl Texture {
         }
         let named = self.inner.named.as_ref()?;
         let bytes = Buffer::of(Arc::clone(&named.buffer), self.device.clone());
-        Some((bytes, named.places[0].offset))
+        Some((bytes, named.place.offset))
     }
 
     /// Of a texture over a Managed buffer that keeps a device copy ([`Buffer::new_texture`], in
@@ -5935,10 +5789,10 @@ impl Texture {
     /// any other texture.
     pub(crate) fn over_device_copy(&self) -> Option<(Buffer, u64, u64)> {
         let inner = &self.inner;
-        let named = (inner.named.as_ref()).filter(|named| named.form != Form::Managed)?;
+        let named = inner.named.as_ref()?;
         named.buffer.held().1?;
         let unit = inner.unit?;
-        let place = named.places[0];
+        let place = named.place;
         let d = &inner.descriptor;
         let rows = u64::from(d.height.max(1) - 1) * place.bytes_per_row;
         let span = rows + u64::from(d.width) * u64::from(unit.bytes);
@@ -5956,8 +5810,8 @@ impl Texture {
     /// Metal: the extent of its first level, `levels.len()` levels
     /// and `slices.len()` slices (a cube's six faces each one). Copies and encoders that name the
     /// view reach the levels and slices under it; its hazards are its parent's own. A view of a
-    /// Managed texture names the texture's bytes of those levels and slices, so the CPU's reads
-    /// and writes through either reach the same bytes, as Metal's do.
+    /// texture over a buffer names the texture's bytes in the buffer, so the CPU's reads and
+    /// writes through either reach the same bytes, as Metal's do.
     ///
     /// Built: the texture's own pixel format or another its image lists, over every slice in the
     /// texture's own type, a slice subrange of a 1D or 2D array or of a cube array's cubes, a 2D
@@ -6429,17 +6283,11 @@ impl Texture {
             Some(view) => Arc::clone(&view.parent),
             None => Arc::clone(&self.inner),
         };
-        // A view names the parent's bytes of its own levels and slices: a Managed texture's, or a
-        // texture over a buffer's.
-        let per_level = self::slices(p);
-        let named = (inner.named.as_ref()).map(|named| {
-            let at = |level, slice| named.places[(level * per_level + slice) as usize];
-            let level_places = |level| slices.clone().map(move |slice| at(level, slice));
-            Named {
-                buffer: named.buffer.clone(),
-                places: levels.clone().flat_map(level_places).collect(),
-                form: named.form,
-            }
+        // A view names its parent's bytes: a texture over a buffer's, of one level and slice.
+        let named = (inner.named.as_ref()).map(|named| Named {
+            buffer: named.buffer.clone(),
+            place: named.place,
+            form: named.form,
         });
         let normalized_color = formats::normalized_color(d.pixel_format);
         let view = TextureInner {
@@ -6520,7 +6368,7 @@ impl Texture {
         let swizzle = swizzle.unwrap_or(p.swizzle);
         texel_swizzle(p.pixel_format, swizzle)?;
         let d = TextureDescriptor { swizzle, ..*p };
-        let place = named.places[0];
+        let place = named.place;
         let bytes = Buffer::of(Arc::clone(&named.buffer), self.device.clone());
         let at = (place.offset, place.bytes_per_row);
         let heaps = inner.heap.is_some();
@@ -6632,8 +6480,8 @@ impl Texture {
     }
 
     /// No Metal counterpart: the static note of an upload into a 32-bit float depth
-    /// (`Depth32Float`, or the depth of `Depth32Float_Stencil8`) by [`Texture::replace_region`],
-    /// [`Texture::upload_region`] or a blit's copy from a buffer
+    /// (`Depth32Float`, or the depth of `Depth32Float_Stencil8`) by [`Texture::replace_region`]
+    /// or a blit's copy from a buffer
     /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)):
     /// the device's copy into the depth aspect, which Vulkan defines for a value within `[0, 1]`
     /// alone (`VUID-vkCmdCopyBufferToImage-pRegions-07931`), where Metal keeps every `float`. The
@@ -6672,10 +6520,7 @@ impl Texture {
     /// resource's over them is the program's race, as Metal's makes it: the upload may run ahead
     /// of that command buffer, and the texture's next write may move it.
     ///
-    /// A Managed texture with named bytes ([`Device::new_managed_texture`]) takes them there
-    /// instead, as Metal writes a Managed texture's CPU copy, and then
-    /// [`Texture::upload_region`] copies them into the image; nothing is staged or counted. A
-    /// texture over a buffer ([`Buffer::new_texture`]) takes them in the buffer, which is its
+    /// A texture over a buffer ([`Buffer::new_texture`]) takes them in the buffer, which is its
     /// image's memory; nothing is staged, copied or counted. Into a 32-bit float depth it carries
     /// [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`].
     ///
@@ -6706,7 +6551,7 @@ impl Texture {
         else {
             return Ok(());
         };
-        if let Some((host, place)) = inner.named_host(region, level, slice)? {
+        if let Some((host, place, buffer)) = inner.named_host(&copy)? {
             // SAFETY: `copy` checked that each row lies in `bytes`, and the texture's creation
             // that each row of its place lies in the named buffer.
             unsafe {
@@ -6714,9 +6559,6 @@ impl Texture {
                     bytes.copy_to(from, host.add(to), len)
                 }
             }
-            let Some(buffer) = inner.over() else {
-                return self.upload_region(region, level, slice);
-            };
             // The image lies in the bytes shaders reach: a Managed buffer's device copy takes the
             // rows' span, as `did_modify_range` copies it; any other buffer is the bytes.
             let [x, y, _] = region.origin.map(u64::from);
@@ -6764,90 +6606,13 @@ impl Texture {
         )
     }
 
-    /// No Metal counterpart: the copy into a Managed texture's image of its named bytes
-    /// ([`Device::new_managed_texture`]) of `region` of `level` and `slice`, a 3D texture's slice
-    /// being 0, which the consumer has written: what Metal does for a Managed texture's CPU write.
-    /// The upload copies them from the named buffer straight into the image, with no CPU copy,
-    /// ahead of every command buffer committed after this call on every queue; the copy reads the
-    /// bytes when the GPU reaches it, and the upload keeps the image and the named buffer's block
-    /// until it completes, so the consumer may release the texture and the buffer once the call
-    /// returns.
-    /// [`Texture::replace_region`] on such a texture writes the named bytes, then calls this. An
-    /// empty region copies nothing. Into a 32-bit float depth it carries
-    /// [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`].
-    ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler;
-    /// [`Refusal::ManagedTextureBytes`] for a texture without named bytes, or a depth or
-    /// stencil region whose first byte is not a multiple of 4 in the buffer;
-    /// [`Refusal::TextureRegion`] for a level, slice or region outside the texture or off its
-    /// format's block grid; [`Error::Quiesced`], and [`Error::Vulkan`] where the upload's command buffer cannot be
-    /// made.
-    pub fn upload_region(&self, region: Region, level: u32, slice: u32) -> Result<(), Error> {
-        crate::command::not_in_scheduled_handler()?;
-        let inner = &self.inner;
-        if inner
-            .named
-            .as_ref()
-            .is_none_or(|named| named.form != Form::Managed)
-        {
-            return Err(Error::Refused(Refusal::ManagedTextureBytes {
-                level,
-                slice,
-            }));
-        }
-        let Some((copy, bytes, place, start)) = inner.named(region, level, slice)? else {
-            return Ok(());
-        };
-        let [bw, bh] = copy.unit.block.map(u64::from);
-        let row_length = place.bytes_per_row / u64::from(copy.unit.bytes) * bw;
-        let image_height = match copy.images > 1 {
-            true => place.bytes_per_image / place.bytes_per_row * bh,
-            false => 0,
-        };
-        let refused = || Error::Refused(Refusal::ManagedTextureBytes { level, slice });
-        let row_length = u32::try_from(row_length).map_err(|_| refused())?;
-        let image_height = u32::try_from(image_height).map_err(|_| refused())?;
-        let (buffer, at) = bytes.device_range();
-        let region = copy.buffer_image_copy(at + start, row_length, image_height);
-        let core = &inner.core;
-        // The bytes the consumer wrote are the GPU's before the copy reads them
-        // (`crate::coherence`).
-        if let Some(coherence) = &core.coherence {
-            let read = bytes.shared_span(start, copy.extent(), coherence.atom);
-            coherence.flush(core, Point::Staging, read.as_slice());
-        }
-        core.work.upload(
-            core,
-            None,
-            [
-                Held::Texture(Arc::clone(inner.imaged())),
-                Held::Block(Arc::clone(bytes.held().0)),
-            ],
-            // SAFETY: recording under the work lock, the upload holding the image and the named
-            // buffer's block, the bytes the copy reads: named bytes lie in Shared memory with no
-            // device copy (`check_places`).
-            |device, command| unsafe {
-                inner.record(
-                    device,
-                    &core.counters,
-                    command,
-                    &copy,
-                    (buffer, region),
-                    true,
-                )
-            },
-        )
-    }
-
     /// `getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:`: the image's bytes of
     /// `region` of `level` and `slice`, laid out in `bytes` as [`Texture::replace_region`] takes
     /// them. The upload copies them to the device's staging region, the call submits it at once
     /// and waits for it, and copies them out. Metal's contract holds: the program has waited for
     /// the work that writes the texture. Counted in [`Metrics::bytes_copied`].
     ///
-    /// A Managed texture with named bytes ([`Device::new_managed_texture`]) reads them there, as
-    /// Metal reads a Managed texture's CPU copy, with no submission or wait; the GPU's writes reach
-    /// them only by a synchronize. A texture over a buffer ([`Buffer::new_texture`]) reads them in
+    /// A texture over a buffer ([`Buffer::new_texture`]) reads them in
     /// the buffer, with no submission or wait: the GPU's writes are there once the work that
     /// wrote them completed.
     ///
@@ -6871,7 +6636,7 @@ impl Texture {
         else {
             return Ok(());
         };
-        if let Some((host, place)) = inner.named_host(region, level, slice)? {
+        if let Some((host, place, _)) = inner.named_host(&copy)? {
             let runs = copy.runs_to(place.bytes_per_row, place.bytes_per_image);
             // SAFETY: `copy` checked that each row lies in `bytes`, and the texture's creation
             // that each row of its place lies in the named buffer.
@@ -7940,15 +7705,14 @@ pub(crate) trait TextureObject {
 
     /// What holds its texels: a buffer's bytes for a texture buffer and a texture over a buffer
     /// (in place or through the image the runtime copies them into), else what holds its image; a
-    /// Managed texture's are its image's, the bytes the consumer names being a copy beside it, as
-    /// Metal answers a Managed texture's `buffer` with nil; a heap's own texture buffer's are its
-    /// heap's, as Metal answers its `buffer` with nil too; a view's are its parent's.
+    /// heap's own texture buffer's are its heap's, as Metal answers its `buffer` with nil; a
+    /// view's are its parent's.
     fn backing(&self) -> TextureBacking {
         let inner = match &self.object().view {
             Some(view) => &view.parent,
             None => self.object(),
         };
-        let over_buffer = (inner.named.as_ref()).is_some_and(|named| named.form != Form::Managed);
+        let over_buffer = inner.named.is_some();
         match &inner.body {
             Body::Texels(_) if inner.heap.is_some() => TextureBacking::Texture,
             _ if over_buffer => TextureBacking::Buffer,
@@ -8060,7 +7824,7 @@ pub(crate) trait TextureObject {
     /// Managed buffer's device copy, where it has one); `None` for any other texture.
     fn in_place(&self) -> Option<Rows> {
         let named = (self.object().named.as_ref()).filter(|named| named.form == Form::InPlace)?;
-        let place = named.places[0];
+        let place = named.place;
         let (buffer, at) = named.buffer.device_range();
         Some(Rows {
             buffer,
@@ -8187,7 +7951,7 @@ pub(crate) trait TextureObject {
             return None;
         };
         let unit = inner.unit?;
-        let place = named.places[0];
+        let place = named.place;
         let d = &inner.descriptor;
         let (buffer, region) = named.region(unit, d)?;
         let (block, device_copy) = named.buffer.held();
@@ -9293,11 +9057,11 @@ impl Device {
         };
         let named = Named {
             buffer: Arc::clone(object),
-            places: vec![BytesPlace {
+            place: BytesPlace {
                 offset,
                 bytes_per_row,
                 bytes_per_image: 0,
-            }],
+            },
             form: Form::InPlace,
         };
         let normalized_color = formats::normalized_color(d.pixel_format);

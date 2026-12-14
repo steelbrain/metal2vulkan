@@ -4454,10 +4454,6 @@ pub(crate) mod on_device {
                             )),
                         ),
                         (
-                            "upload_region",
-                            refused(in_texture.upload_region(region, 0, 0)),
-                        ),
-                        (
                             "get_bytes",
                             refused(in_texture.get_bytes(&mut bytes, 4, 4, region, 0, 0)),
                         ),

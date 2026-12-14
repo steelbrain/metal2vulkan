@@ -1795,7 +1795,7 @@ the translated module, the pixel format, the descriptor or the state, on every d
 - `Texture::precision_note`: `CompressedTexelDecode` where the texture's own pixel format is
   block-compressed;
 - `Texture::FLOAT_DEPTH_UPLOAD_NOTE` (`RestrictedDepthUpload`, of an upload into a 32-bit float
-  depth by `replace_region`, `upload_region` or a blit's `copy_from_buffer`);
+  depth by `replace_region` or a blit's `copy_from_buffer`);
 - `SamplerState::precision_note`: `SwizzledOpaqueBlackBorder` where an address mode reads an
   opaque-black border;
 - `DepthStencilState::precision_note`: `DepthDenormals` where the state tests or writes depth;
@@ -2250,8 +2250,8 @@ category, and says what makes an operation carry the note and what may differ. E
   `PrecisionNote::RestrictedDepthUpload`: An upload into a 32-bit float depth (`Depth32Float`, or
   the depth of `Depth32Float_Stencil8`), the device's copy into the depth aspect
   (`vkCmdCopyBufferToImage`), on every device. On `metal2vulkan-runtime` it is the static note
-  `Texture::FLOAT_DEPTH_UPLOAD_NOTE` of `replace_region`, `upload_region` and a blit's
-  `copy_from_buffer` into one, decided by the format, never by the bytes. Metal keeps every
+  `Texture::FLOAT_DEPTH_UPLOAD_NOTE` of `replace_region` and a blit's `copy_from_buffer` into
+  one, decided by the format, never by the bytes. Metal keeps every
   `float` there bit for bit, and its comparisons compare it unclamped (measured on an Apple M3 Max
   under macOS 27.0.1, and an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS
   26.7.1: negative values, values above 1, denormals, infinities and NaNs). Vulkan takes no value
@@ -3207,12 +3207,10 @@ named states the rule in full.
 - **A heap's buffer and texture over the same bytes alias them, in the device's layout**, not
   Apple's tiled or compressed one.
 - **The runtime's Managed copies read the consumer's bytes when the GPU reaches them**
-  (`metal2vulkan-runtime`'s `Buffer::did_modify_range` and `Texture::upload_region`). A Managed
-  buffer with a device copy (on a device that is neither integrated nor a CPU) takes its named
-  ranges into that copy at the next commit of a command buffer, with commands or none, on any
-  queue, by device copies ahead of that command buffer's commands; a Managed texture's uploaded region is one
-  device copy from its named bytes into its image, ahead of every command buffer committed after the
-  call on every queue. The copy reads the bytes as they are when the GPU runs it, so a write the
+  (`metal2vulkan-runtime`'s `Buffer::did_modify_range`). A Managed buffer with a device copy (on a
+  device that is neither integrated nor a CPU) takes its named ranges into that copy at the next
+  commit of a command buffer, with commands or none, on any queue, by device copies ahead of that
+  command buffer's commands. The copy reads the bytes as they are when the GPU runs it, so a write the
   consumer makes after the commit and before then may be seen. Metal leaves it undefined: an Apple
   M3 and an Intel UHD 630 take the bytes when the GPU reads them, an AMD Radeon Pro 5300M at the
   commit. That 5300M takes a named range at the first commit whose encoder binds its buffer (a

@@ -18,8 +18,8 @@
 //! view of an `R8Unorm` texture, which a draw samples as its parent's red byte in alpha), and one
 //! that needs another Vulkan format is `Refusal::TextureViewFormat`; a texture of
 //! Metal's unknown usage (0) takes every usage, `PixelFormatView`'s views among them. Every gauge
-//! comes back to zero with the device, the views' image views among them. A view of a Managed
-//! texture writes the texture's own named bytes. A command buffer keeps a view it uses after its
+//! comes back to zero with the device, the views' image views among them. A command buffer keeps
+//! a view it uses after its
 //! parent, as Metal's retains every object its encoders use: released while the command buffer
 //! is pending, the view keeps its image views and its element of set 1 until it retires. A texture
 //! or view of a block-compressed pixel format carries the static note of its decode
@@ -37,10 +37,10 @@ mod on_device {
     };
     use crate::tests::labels::Label;
     use crate::{
-        Buffer, BufferLayout, BytesPlace, CommandQueue, Device, Error, Gap, IndexClass,
-        MemoryClass, PixelFormat, PrecisionNote, PrimitiveType, Refusal, Region, StorageMode,
-        Texture, TextureDescriptor, TexturePlace, TextureSwizzle, TextureSwizzleChannels,
-        TextureType, TextureUsage, TextureViewKind,
+        Buffer, BufferLayout, CommandQueue, Device, Error, Gap, IndexClass, MemoryClass,
+        PixelFormat, PrecisionNote, PrimitiveType, Refusal, Region, StorageMode, Texture,
+        TextureDescriptor, TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType,
+        TextureUsage, TextureViewKind,
     };
     use metal2vulkan::metal::resource_word::TextureWord;
 
@@ -725,60 +725,6 @@ mod on_device {
             assert_eq!(plain.precision_note(), None, "{name}: RGBA8Unorm");
             let plain_view = view(&plain, PixelFormat::RGBA8UnormSRGB);
             assert_eq!(plain_view.precision_note(), None, "{name}: RGBA8UnormSRGB");
-        });
-    }
-
-    #[test]
-    fn every_device_views_a_managed_texture_s_named_bytes() {
-        each_device(Label::ManagedTextureViews, |name, _, device| {
-            let block = (device.take_block(MemoryClass::Shared, 1)).expect("a Shared block");
-            let named = (device.new_buffer(block.id, 0, 4096, Some(0))).expect("a buffer");
-            // A 4x4 2D array of 2 slices and 2 levels, each level and slice's rows 64 bytes
-            // apart, 512 bytes after the one before.
-            let places: Vec<BytesPlace> = (0..4)
-                .map(|at| BytesPlace {
-                    offset: at * 512,
-                    bytes_per_row: 64,
-                    bytes_per_image: 0,
-                })
-                .collect();
-            let mut d =
-                TextureDescriptor::new(TextureType::Type2DArray, PixelFormat::RGBA8Unorm, 4, 4);
-            d.array_length = 2;
-            d.mipmap_level_count = 2;
-            d.usage = TextureUsage::RENDER_TARGET;
-            // A colour render target takes an index, and so does its view.
-            (device.grant_indices(IndexClass::Texture, 4096, 2)).expect("a grant");
-            let texture = (device.new_managed_texture(&d, Some(4096), &named, &places))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let view = (texture.new_texture_view(
-                PixelFormat::RGBA8Unorm,
-                TextureType::Type2D,
-                1..2,
-                1..2,
-                Some(4097),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let region = Region {
-                origin: [0; 3],
-                size: [2, 2, 1],
-            };
-            let written: Vec<u8> = (0..16).map(|i| i * 13 + 5).collect();
-            (view.replace_region(region, 0, 0, crate::HostBytes::from(&written[..]), 8, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            // The texture's level 1 and slice 1 reads what the view wrote, from the same bytes.
-            let mut read = vec![0; 16];
-            (texture.get_bytes(&mut read, 8, 0, region, 1, 1))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert_eq!(read, written, "{name}: the texture reads the view's write");
-            let contents = named.contents().expect("a Shared buffer");
-            // SAFETY: no GPU work writes the buffer.
-            let row = unsafe { std::slice::from_raw_parts(contents.as_ptr().add(3 * 512), 8) };
-            assert_eq!(
-                row,
-                &written[..8],
-                "{name}: the write lies in the place of level 1, slice 1"
-            );
         });
     }
 

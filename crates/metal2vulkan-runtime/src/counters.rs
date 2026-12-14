@@ -2926,8 +2926,7 @@ pub struct Metrics {
     /// `vkFlushMappedMemoryRanges` calls over Shared memory: one before each submission whose
     /// command buffers or copy-ins reach Shared memory, one before each invalidate
     /// ([`shared_invalidates`](Self::shared_invalidates)), one after each `replace_region` through
-    /// a staging span, one at each `upload_region` of named bytes in Shared memory, and one at the
-    /// zero source's make. Only a device whose Shared type is not host-coherent makes them; on
+    /// a staging span, and one at the zero source's make. Only a device whose Shared type is not host-coherent makes them; on
     /// one whose type is, this and the ten after it stay 0 (the runtime README, "Shared memory's
     /// coherence").
     pub shared_flushes: u64,
@@ -2974,9 +2973,9 @@ pub struct Metrics {
     pub shared_event_flushed_bytes: u64,
     /// No Metal counterpart, the runtime's own measure: of
     /// [`shared_flushed_bytes`](Self::shared_flushed_bytes), those the runtime's own host
-    /// accesses named: the staging span `Texture::replace_region` writes, the named bytes
-    /// `Texture::upload_region` copies, the staging span `Texture::get_bytes` reads (flushed,
-    /// then invalidated) and the zero source of fills, at its make.
+    /// accesses named: the staging span `Texture::replace_region` writes, the staging span
+    /// `Texture::get_bytes` reads (flushed, then invalidated) and the zero source of fills, at its
+    /// make.
     pub shared_staging_flushed_bytes: u64,
     /// No Metal counterpart, the runtime's own measure: the nanoseconds of
     /// [`host_time`](crate::host_time) the `vkFlushMappedMemoryRanges` calls over Shared memory
@@ -3257,9 +3256,8 @@ pub struct Metrics {
     /// The bytes of those fills.
     pub block_zero_fill_bytes: u64,
     /// New textures' images zeroed in their moves home, as a texture the runtime places reads
-    /// zero until written ([`Device::new_texture`](crate::Device::new_texture),
-    /// [`Device::new_texture_for_views`](crate::Device::new_texture_for_views) and
-    /// [`Device::new_managed_texture`](crate::Device::new_managed_texture)): each image's one
+    /// zero until written ([`Device::new_texture`](crate::Device::new_texture) and
+    /// [`Device::new_texture_for_views`](crate::Device::new_texture_for_views)): each image's one
     /// clear of every subresource, or its copies from the zero source where its format takes no
     /// clear, on every device.
     pub texture_clears: u64,
@@ -3703,8 +3701,8 @@ pub struct Metrics {
     /// for a `get_bytes` to read: each a sleep, with no spin, until that call released the span.
     pub staging_sleeps: u64,
     /// `synchronizeResource:` calls: each a copy into the host's bytes of a Managed buffer with a
-    /// device copy or of a Managed texture with named bytes, and nothing for any other resource;
-    /// none a submission of its own.
+    /// device copy or of a texture over one, and nothing for any other resource; none a
+    /// submission of its own.
     pub synchronizations: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) commits waited to take the submission
     /// lock, which every queue's commits and the submit thread take, in total.

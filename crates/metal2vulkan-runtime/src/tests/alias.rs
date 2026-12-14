@@ -40,7 +40,7 @@ mod on_device {
     use crate::{
         Block, Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
         CullMode, Device, DispatchType, Error, FunctionDescriptor, HeapRange, HostBytes,
-        IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Refusal, Region,
+        IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region,
         RenderPassDescriptor, RenderPipelineDescriptor, StageSource, StorageMode, StoreAction,
         TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
@@ -529,9 +529,7 @@ mod on_device {
     /// as the submit thread stages it, then writes [`WRITTEN`] of T's first level by
     /// `replace_region`, then writes T on the GPU elsewhere ([`LATER`]). The host write moves T
     /// from undefined, one move; the GPU write moves nothing, and [`WRITTEN`] holds the host's
-    /// texels after it. Only those texels are read: Metal leaves T's others undefined. No other
-    /// host write reaches a heap texture: `upload_region` copies a Managed texture's named bytes,
-    /// and a heap texture has none.
+    /// texels after it. Only those texels are read: Metal leaves T's others undefined.
     #[test]
     fn every_device_keeps_a_host_write_into_a_stale_heap_texture_through_its_next_gpu_write() {
         each_device(Label::AliasHostWrite, |name, _, device| {
@@ -551,13 +549,6 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let b = (device.new_heap_buffer(heap, 0, fit.size.next_multiple_of(4)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert!(
-                matches!(
-                    t.upload_region(WRITTEN, 0, 0),
-                    Err(Error::Refused(Refusal::ManagedTextureBytes { .. }))
-                ),
-                "{name}: a heap texture has no named bytes to upload"
-            );
             let mut buffers = Buffers::new(name, &device, 1);
             let source = buffers.of(name, &device, &[0.5; 16 * 16]);
             let queue = device.new_command_queue(4).expect("a queue");
