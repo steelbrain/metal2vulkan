@@ -6948,14 +6948,15 @@ cache is answered compile-required on both.
 - On a device without the attachment feedback loop, every pass renders through a render pass
   object (Render encoders). Each render pipeline content's `VkPipeline`s are made against a
   render pass object in place of dynamic rendering, so a pipeline cache a device without the loop
-  wrote before holds none of them. Each pass makes a framebuffer as it begins and frees it as its
-  command buffer retires, CPU work a dynamic rendering does not do. Encoding through render pass
-  objects costs more on the encoding thread, measured on lavapipe in a release build through a
-  device without the loop against dynamic rendering, when the subpass also took each colour as its
-  input attachment: a pass of a clear and a draw took 19,541 instructions against 14,332 (+36%),
-  and a pass with an own-pixel read 33,807 against 26,035 (+30%). Most of it is
-  the driver's render pass begin and end, 1,957 and 1,132 instructions against dynamic
-  rendering's 262 and 175. Lavapipe emulates render passes on dynamic rendering, so a driver
+  wrote before holds none of them. The device keeps the last 64 framebuffers its passes began
+  through, each for its views and render pass object while they live; a pass over views it keeps
+  none for makes one, as does every pass with a plane's stand-in or a resolve image's view, CPU
+  work a dynamic rendering does not do. Encoding through render pass objects costs more on the
+  encoding thread, measured on lavapipe (LLVM 23.1.1) in a release build through a device without
+  the loop against dynamic rendering, by the runtime's stream-shaped encoder budget (each pass
+  loads its target, sets its state and draws once): a pass took 20,112 to 20,211 instructions
+  against 15,874 to 15,880 (+27%). Most of it is the driver's render pass begin and end, 1,957
+  and 1,132 instructions against dynamic rendering's 262 and 175. Lavapipe emulates render passes on dynamic rendering, so a driver
   that implements them may cost otherwise; the UHD 630's figure is unmeasured. Each render
   pipeline content makes every `VkPipeline` twice, one against each form's render pass object,
   and a content whose fragment function reads a colour in place is translated twice, the second

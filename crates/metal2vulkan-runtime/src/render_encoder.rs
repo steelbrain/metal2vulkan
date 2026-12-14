@@ -5906,20 +5906,26 @@ impl RenderCommandEncoder {
     /// visibility result's query that counts the draws ends before the rendering does
     /// ([`Results::pause`]).
     ///
-    /// Err: [`Error::Vulkan`] where the ring takes no page for the query's count, or where
-    /// `record` fails; [`Error::Translation`] or [`Error::Vulkan`] where the visibility results'
-    /// sum kernel cannot be made.
+    /// Err: [`Error::Vulkan`] where the ring takes no page for the query's count, where `record`
+    /// fails, or, on a device without the loop, where the render pass object the begin again
+    /// names cannot be made; [`Error::Translation`] or [`Error::Vulkan`] where the visibility
+    /// results' sum kernel cannot be made.
     fn interrupt(
         &mut self,
         loaded: bool,
         record: impl FnOnce(&mut Building, &Core) -> Result<(), Error>,
     ) -> Result<(), Error> {
+        if !self.begun && !loaded {
+            let building = (self.building.as_deref_mut())
+                .expect("an encoder holds its command buffer's recording until it ends");
+            return record(building, &self.core);
+        }
+        // Without the loop, the begin again names the twin that loads every attachment, made
+        // before the rendering begins or ends here, so a failed make leaves the pass as it was.
+        if let Some(objects) = &self.pass.objects {
+            objects.resume(&self.core)?;
+        }
         if !self.begun {
-            if !loaded {
-                let building = (self.building.as_deref_mut())
-                    .expect("an encoder holds its command buffer's recording until it ends");
-                return record(building, &self.core);
-            }
             self.rendering();
         }
         let building = (self.building.as_deref_mut())
