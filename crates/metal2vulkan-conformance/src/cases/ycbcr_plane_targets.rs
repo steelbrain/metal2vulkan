@@ -783,10 +783,10 @@ const ODD_MAKES: [(Surface, Usage); 10] = {
     ]
 };
 
-/// `ycbcr-plane-targets-odd-makes`: whether a texture over each surface of [`ODD_MAKES`] is made,
+/// `ycbcr-plane-targets-odd-makes`: whether a texture over each surface of `ODD_MAKES` is made,
 /// each answer at a site of its own, `make/<format>-<width>x<height>-<usage>`, and nothing past it:
 /// true where the side made it, false where it answered as Metal does a make it does not take
-/// ([`OddMakes::not_made`]), and any other failure as itself. Each surface holds [`Codes::Wide`]'
+/// (`OddMakes::not_made`), and any other failure as itself. Each surface holds `Codes::Wide`'
 /// codes.
 pub struct OddMakes;
 
