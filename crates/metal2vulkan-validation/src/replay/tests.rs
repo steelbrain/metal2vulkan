@@ -2966,7 +2966,8 @@ fn placement_heaps_take_the_runtimes_sizes_and_alignments() {
 }
 
 /// The read-ahead's asks of a placement heap's texture sizes are the player's own work: what the
-/// backend counted while it asked them is in no frame's counts and not in the total.
+/// backend counted while it asked them is in no frame's counts and not in the total. Frame 0
+/// completes one command buffer, so that it has counts.
 #[test]
 fn the_read_aheads_heap_sizes_count_in_no_frame() {
     let mut kept = Kept {
@@ -2985,6 +2986,9 @@ fn the_read_aheads_heap_sizes_count_in_no_frame() {
         w.call("m2v.textureDescriptor", 0, 3, &[map(&[])], &[])?;
         let texture = [Value::Object(3), Value::Uint(0)];
         w.call("newTextureWithDescriptor:offset:", 2, 4, &texture, &[])?;
+        w.call("newCommandQueue", 1, 5, &[], &[])?;
+        w.call("commandBuffer", 5, 6, &[], &[])?;
+        w.call("commit", 6, 0, &[], &[])?;
         w.call("m2v.present", 1, 0, &[Value::Nil], &[])
     });
     ended.unwrap();
