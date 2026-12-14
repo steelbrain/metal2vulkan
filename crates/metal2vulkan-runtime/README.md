@@ -5537,31 +5537,37 @@ cache is answered compile-required on both.
   carries the translator's `Unsupported{Imageblocks}` with `ImageblockCause::Missing`. What Metal
   computes from such a constant is undefined (docs/API.md, "Function constants").
 - A simdgroup sum, product, prefix sum or prefix product is the device's subgroup arithmetic on
-  every device: a sum or product the device's reduction (over the 32-lane cluster where the
-  subgroup is wider), a prefix form the device's scan where the SIMD group is the subgroup. That is
-  the form fastest on the slowest GPU measured, and it costs GPU time where a tree of shuffles
-  with ordinary arithmetic is faster. GPU time at the 50th percentile over three rounds, each form
-  from one job on the same card, for the harness's `simd_fsum` (16 `float` sums a thread, half of
-  them with part of the SIMD group taking part) and `simd_fscan` (16 inclusive and exclusive
-  prefix sums a thread, the same way), the device's form against the tree: an RTX 3090 (NVIDIA
-  620.70.06) 164.2-165.6 us against 131.7-132.7 us (+25.2% between the medians) and
-  170.9-172.1 us against 151.2-153.6 us (+13.6%). The device's form is the faster on an Iris Xe
-  (ANV, Mesa 26.2.6) 2512.5-2512.8 us against 2559.2-2559.9 us and 2512.0-2513.5 us against
-  3286.1-3286.7 us, a Radeon 780M (RADV, Mesa 26.2.6) 857.7-859.9 us against 892.7-893.4 us and
-  858.2-859.0 us against 1040.5-1043.2 us, and an RX 7900 XTX (RADV, Mesa 26.2.6) 153.8-154.4 us
-  against 164.9-165.7 us and 154.0-155.0 us against 174.0-175.0 us. The harness's integer
-  `simd_reduce` is within 1.7% on the four. Vulkan has no clustered scan, so where the subgroup is
-  wider than 32 lanes a prefix form is a tree of shuffles: in each of five rounds a lane reads the
-  total of the other block of its aligned lanes, by a quad swap in rounds one and two where the
-  stage takes quad instructions and a shuffle-xor elsewhere, or, where part of the SIMD group may
-  take part, from that block's first lane found by a ballot. A `half` sum or product is Metal's
-  tree of rounded `half` operations, five clustered reductions in which each block's first lane
-  brings its partial and every other lane the identity: held at 16 bits where the module computes
-  `half` under the 16-bit float controls (the 16-bit floats query), and in `float` rounded to
-  `half` each round elsewhere; the emulated tier keeps its workgroup tree. A guest kernel with a
-  subgroup addition inside a loop nest that never finished on an RTX 5080 Laptop (NVIDIA
-  615.71.09) wrote past its threadgroup memory, which the translator now keeps in range; that
-  dispatch has not been rerun in this form.
+  every device: a sum or product the device's reduction (over the 32-lane cluster where the subgroup
+  is wider), a prefix form the device's scan where the SIMD group is the subgroup. That is the form
+  fastest on the slowest GPU measured, and it costs GPU time where a tree of shuffles with ordinary
+  arithmetic is faster. GPU time at the 50th percentile in µs over three rounds of 30 runs, the
+  device's form and the tree, the baseline, alternated in one job on each card, for the harness's
+  `simd_fsum` (16 `float` sums a thread, half of them with part of the SIMD group taking part) and
+  `simd_fscan` (16 inclusive and exclusive prefix sums a thread, the same way); each cell is the
+  range over the three rounds, and each change is between the medians:
+
+  | Card | `simd_fsum`, device | `simd_fsum`, tree | Change | `simd_fscan`, device | `simd_fscan`, tree | Change |
+  |---|---|---|---|---|---|---|
+  | RTX 3090 (NVIDIA 620.85.02) | 159.4-161.1 | 119.5-126.8 | +27.5% | 164.9-170.5 | 142.9-151.2 | +12.1% |
+  | RTX 2080 (NVIDIA 620.85.02) | 408.7-420.4 | 337.9-342.6 | +22.6% | 427.8-433.4 | 360.4-361.2 | +19.9% |
+  | Radeon 780M (RADV, Mesa 26.3.2) | 874.9-876.6 | 912.3-914.5 | -4.0% | 876.4-878.6 | 1,067.6-1,070.6 | -17.9% |
+  | RX 7900 XTX (RADV, Mesa 26.3.2) | 154.5-155.1 | 163.7-165.0 | -5.9% | 153.9-154.6 | 173.9-175.2 | -11.5% |
+  | RX 550 (RADV, Mesa 26.3.2), 64-lane subgroups | 12,009.9-12,011.7 | 12,138.4-12,141.0 | -1.1% | 12,178.7-12,180.0 | 12,176.8-12,180.3 | +0.0%, a tree of shuffles in both |
+  | Iris Xe (ANV, Mesa 26.2.6), measured 12-06, not rerun | 2,512.5-2,512.8 | 2,559.2-2,559.9 | -1.8% | 2,512.0-2,513.5 | 3,286.1-3,286.7 | -23.6% to -23.5% |
+
+  The harness's integer `simd_reduce` is within 1.7% between the forms on each card. Vulkan has no
+  clustered scan, so where the subgroup is wider than 32 lanes a prefix form is a tree of shuffles:
+  in each of five rounds a lane reads the total of the other block of its aligned lanes, by a quad
+  swap in rounds one and two where the stage takes quad instructions and a shuffle-xor elsewhere,
+  or, where part of the SIMD group may take part, from that block's first lane found by a ballot. A
+  `half` sum or product is Metal's tree of rounded `half` operations, five clustered reductions in
+  which each block's first lane brings its partial and every other lane the identity: held at 16
+  bits where the module computes `half` under the 16-bit float controls (the 16-bit floats query),
+  and in `float` rounded to `half` each round elsewhere; the emulated tier keeps its workgroup tree.
+  A guest kernel with a subgroup addition inside a loop nest that never finished on an RTX 5080
+  Laptop (NVIDIA 615.71.09) wrote past its threadgroup memory, which the translator now keeps in
+  range; in this form that dispatch runs to its end on the same card and driver, with values equal
+  to lavapipe's.
 - A `float` or `half` `simd_min` or `simd_max` whose call does not carry `nnan` hands the device's
   subgroup minimum or maximum the reduction's identity (`+inf` for the minimum, `-inf` for the
   maximum) in place of each NaN lane's operand, on every device: SPIR-V picks the number of a NaN
