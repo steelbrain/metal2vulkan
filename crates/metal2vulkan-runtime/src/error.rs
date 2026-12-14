@@ -1159,10 +1159,10 @@ pub enum Refusal {
     /// resolve at depth plane 3 of one, `depth plane is 3, but the texture has a depth of 1 at mip
     /// level 0`; with the layer off, plain Metal writes slice and plane 0 instead. The conformance
     /// recording `layered-volume-past-depth`, record job m3-max-99014: a pass of two layers from
-    /// the last of a 3D texture's four planes, which Metal's validation layer stops (`depth plane
-    /// + renderTargetArrayLength is 5, but the texture has a depth of 4 at mip level 0.`), and
-    /// which plain Metal renders, layer 0 into the last plane and the layer past the depth
-    /// dropped, no other plane changed and the command buffer completed. A level past the
+    /// the last of a 3D texture's four planes, which Metal's validation layer stops
+    /// (`depth plane + renderTargetArrayLength is 5, but the texture has a depth of 4 at mip level
+    /// 0.`), and which plain Metal renders, layer 0 into the last plane and the layer past the
+    /// depth dropped, no other plane changed and the command buffer completed. A level past the
     /// texture's was not run: that part is ours, as no texel of the texture is there to render
     /// into).
     AttachmentPlace {
