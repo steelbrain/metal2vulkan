@@ -8,6 +8,8 @@
 //! nothing, so a NaN where Metal answers a power would read as a noted difference there. This test
 //! holds them word for word. `llvm-as` assembles the fixture; without it the tests skip visibly.
 
+use crate::air::intrinsics::AirIntrinsic;
+use crate::air::ir::FastMath;
 use crate::device::DeviceProfile;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::PushLoc;
@@ -441,5 +443,69 @@ fn the_chain_takes_every_constant_exponent_shape_and_leaves_the_rest() {
             chain,
             "{what}: the call's own lowering"
         );
+    }
+}
+
+/// The chain keeps the call's precision notes. On every committed profile, `pow`, `fast::pow`,
+/// `powr` and `fast::powr` on `float`, and `pow` and `powr` on `half`, raised to the constant 3,
+/// with and without fast-math flags, take the chain and record every note
+/// `PrecisionNote::of_math_call` answers for the call, the notes validation reads for it, and
+/// `NativeTranscendentals` among them: the chain's products are the device's, and Metal's precise
+/// `float` `pow` and `powr` are its own routine, which rounds otherwise (`ROUNDED`).
+#[test]
+fn the_chain_records_the_calls_notes() {
+    const CALLS: [(&str, &str, &str); 6] = [
+        ("air.pow.f32", "float", "float 3.0"),
+        ("air.fast_pow.f32", "float", "float 3.0"),
+        ("air.powr.f32", "float", "float 3.0"),
+        ("air.fast_powr.f32", "float", "float 3.0"),
+        ("air.pow.f16", "half", "half 0xH4200"),
+        ("air.powr.f16", "half", "half 0xH4200"),
+    ];
+    let calls: Vec<Call> = (CALLS.iter())
+        .flat_map(|&(call, ty, exponent)| {
+            [("", ""), ("fast ", "_fast")].map(|(flags, suffix)| Call {
+                name: format!("{}{suffix}", call.replace('.', "_")),
+                ty,
+                call,
+                flags,
+                exponent,
+            })
+        })
+        .collect();
+    let Some(bc) = assemble_calls(&calls) else {
+        return;
+    };
+    let every_flag = (FastMath::ALL.iter()).fold(FastMath::NONE, |all, (flag, _)| all.union(*flag));
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for k in &calls {
+            let what = format!("{} on {stem}", k.name);
+            let a = compile(&bc, &k.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let (_, words) =
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            assert!(took_chain(&a, k.ty, &words), "{what}: the chain");
+            let Some(AirIntrinsic::Math(call)) = AirIntrinsic::parse(k.call) else {
+                panic!("{what}: a math call");
+            };
+            let fmf = if k.flags.is_empty() {
+                FastMath::NONE
+            } else {
+                every_flag
+            };
+            let notes = PrecisionNote::of_math_call(call, fmf, &p)
+                .unwrap_or_else(|| panic!("{what}: a float function"));
+            assert!(
+                notes.contains(&PrecisionNote::NativeTranscendentals),
+                "{what}: {notes:?}"
+            );
+            let lost: Vec<_> = (notes.iter())
+                .filter(|n| !a.precision.contains(n))
+                .collect();
+            assert!(
+                lost.is_empty(),
+                "{what}: {lost:?} not recorded in {:?}",
+                a.precision
+            );
+        }
     }
 }

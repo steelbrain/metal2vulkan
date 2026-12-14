@@ -1870,6 +1870,9 @@ fn select_call(
                     refined,
                     FloatFn::Pow | FloatFn::FastPow | FloatFn::Powr | FloatFn::FastPowr
                 ) {
+                    // The chain keeps the notes `select_float_fn` recorded for the call,
+                    // `NativeTranscendentals` among them: its products are the device's, where
+                    // Metal's precise `float` `pow` and `powr` are its own routine.
                     if let Some(k) = args.get(1).and_then(|v| const_pow_exponent(cx, *v, form)) {
                         return Ok(ArithStrategy::PowConstInt {
                             k,

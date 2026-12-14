@@ -2721,7 +2721,14 @@ category, and says what makes an operation carry the note and what may differ. E
   remainder its `float` remainder's (`half` `fmod(-2, 0.5)` is `-0`, where Metal answers `+0`);
   and `pow`, `powr` and `atan2` C99's special values by the device's comparisons around its
   instruction (`pow(x, 1)` the device's `Pow`, where Metal answers `x`; an `f32` denormal operand as
-  the device reads it). `round` is not among them: it answers Metal's bits, a zero result `+0`
+  the device reads it). `pow`, `fast::pow`, `powr` and `fast::powr` of a constant integer exponent
+  from 2 to 16 keep this note though they are no device instruction: they are a chain of the
+  device's products, each correctly rounded (a `half` one's in `float`, rounded once to `half`).
+  Metal's fast `float` forms and its `half` ones answer those products at every word of the
+  validation case `pow-and-powr-of-constant-integer-exponents-at-special-and-rounded-operands` (an
+  Apple M3 Max); its precise `float` `pow` and `powr` are its own routine within MSL's 16 ulp, one
+  ulp above the chain at 6 of the case's 100 `pow` words and 5 of its 100 `powr` words. `round` is
+  not among them: it answers Metal's bits, a zero result `+0`
   (`round(-0.3)` and `round(-0.0)` are `+0`; the validation case
   `round-answers-the-sign-of-a-zero-it-rounds-to`), through a sum decorated `NoContraction` that
   no device may rearrange; where the entry does not declare `SignedZeroInfNanPreserve` at its width,

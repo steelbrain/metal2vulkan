@@ -1220,7 +1220,12 @@ pub enum PrecisionNote {
     /// (`half` `fmod(-2, 0.5)` is `-0`, where Metal answers `+0`); and `pow`, `powr` and `atan2`
     /// C99's special values around the device's instruction, decided by the device's
     /// comparisons, so `pow(x, 1)` is the device's `Pow` (Metal answers `x`) and an `f32`
-    /// denormal operand reads as the device reads it.
+    /// denormal operand reads as the device reads it. `pow`, `fast::pow`, `powr` and `fast::powr` of
+    /// a constant integer exponent from 2 to 16 are a chain of the device's products, each
+    /// correctly rounded (a `half` one's in `float`, rounded once to `half`), and keep this note:
+    /// Metal's precise `float` `pow` and `powr` are its own routine within MSL's 16 ulp, one ulp
+    /// above the chain at some operands, where its fast `float` forms and its `half` ones answer the
+    /// products.
     /// **Recorded bound:** Vulkan's precision table for the instruction, where Metal promises 4 to
     /// 6 ulp precise and its fast-math table fast (MSL Tables 8.1, 8.2): `Exp2` and `Exp` 3 + 2·|x|
     /// ulp; `Log2` and `Log` 3 ulp outside `[0.5, 2]` and `2^-21` absolute inside; `Pow` inherited
