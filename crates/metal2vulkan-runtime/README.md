@@ -3710,9 +3710,14 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   bursts, and with the view first they counted both. A test program ran a colour render target's
   placement and vacating in both orders; a displacing placement, a placement of a texture shaders
   only write and a displacing texture buffer's placement follow the same rule and were not run in
-  it. The order is a workaround, held by the test
-  `every_device_writes_an_index_s_views_before_its_nulls_in_its_call` (`tests::arrays`), until the
-  driver is fixed.
+  it. A dispatch's write of a set of set 0 ([Bound kernel buffers](#bound-kernel-buffers)), also
+  one call, writes the bindings that name a buffer, storage or uniform, before the null ones, as
+  the same precaution: the fault was measured only on set 1, an update-after-bind sampled-image
+  binding, and set 0's buffers, in a set not updated after bind, were not run in the program. The
+  order is a workaround, held by the tests
+  `every_device_writes_an_index_s_views_before_its_nulls_in_its_call` (`tests::arrays`) and
+  `every_device_writes_a_set_s_buffers_before_its_nulls` with its uniform-view twin
+  (`tests::bind_order`), until the driver is fixed.
 
 ## Sampler states
 

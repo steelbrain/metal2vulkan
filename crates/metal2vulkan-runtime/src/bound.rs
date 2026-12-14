@@ -23,6 +23,10 @@
 //! - nothing bound: a null descriptor (the floor's `nullDescriptor`), which reads zero and drops
 //!   every write.
 //!
+//! A set's one `vkUpdateDescriptorSets` call writes the bindings that name a buffer before the
+//! null ones, as set 1's placements write their views before their nulls (the runtime's README,
+//! Known gaps of textures).
+//!
 //! A storage view's descriptor of a buffer depends on the buffer alone, so a changed bind offset
 //! changes only the pushed word. A uniform view's (`DeviceProfile::binds_constant_buffers`) starts
 //! at the slot's address and pushes no word, so a changed bind offset changes its descriptor.
@@ -384,7 +388,8 @@ impl Held {
 
     /// Binds a set whose first bindings hold `descriptors` into `command` at set 0 of the
     /// device's layout: the held set where its descriptors begin with them (bound again where
-    /// `command` does not hold it), else the next of `sets`, written. Whether a set was written.
+    /// `command` does not hold it), else the next of `sets`, written in one call, the bindings
+    /// that name a buffer before the null ones. Whether a set was written.
     ///
     /// # Safety
     ///
@@ -412,31 +417,42 @@ impl Held {
                         .offset(offset)
                         .range(range);
                 }
-                // One write for each run of places of one kind: a storage run at its places, a
-                // uniform run at theirs past the storage bindings; a kernel has at most one
-                // binding a slot.
+                // One write for each run of places of one kind, each naming a buffer or each
+                // null: a storage run at its places, a uniform run at theirs past the storage
+                // bindings; a kernel has at most one binding a slot. The runs that name a buffer
+                // go first, then the null ones: one driver miscounts occlusion samples after a
+                // call that writes a null image element before one that names a view (the
+                // runtime's README, Known gaps of textures), and set 0 keeps the same order.
+                let null = |descriptor: &Descriptor| descriptor.0 == vk::Buffer::null();
                 let mut writes =
                     [vk::WriteDescriptorSet::default(); KERNEL_BUFFER_BINDINGS as usize];
-                let (mut count, mut at) = (0, 0);
-                while at < descriptors.len() {
-                    let uniform = descriptors[at].3;
-                    let run = (descriptors[at..].iter())
-                        .take_while(|descriptor| descriptor.3 == uniform)
-                        .count();
-                    let (binding, ty) = match uniform {
-                        true => (
-                            at as u32 + KERNEL_BUFFER_BINDINGS,
-                            vk::DescriptorType::UNIFORM_BUFFER,
-                        ),
-                        false => (at as u32, vk::DescriptorType::STORAGE_BUFFER),
-                    };
-                    writes[count] = vk::WriteDescriptorSet::default()
-                        .dst_set(set)
-                        .dst_binding(binding)
-                        .descriptor_type(ty)
-                        .buffer_info(&infos[at..at + run]);
-                    count += 1;
-                    at += run;
+                let mut count = 0;
+                for nulls in [false, true] {
+                    let mut at = 0;
+                    while at < descriptors.len() {
+                        let (uniform, first) = (descriptors[at].3, null(&descriptors[at]));
+                        let run = (descriptors[at..].iter())
+                            .take_while(|&descriptor| {
+                                descriptor.3 == uniform && null(descriptor) == first
+                            })
+                            .count();
+                        if first == nulls {
+                            let (binding, ty) = match uniform {
+                                true => (
+                                    at as u32 + KERNEL_BUFFER_BINDINGS,
+                                    vk::DescriptorType::UNIFORM_BUFFER,
+                                ),
+                                false => (at as u32, vk::DescriptorType::STORAGE_BUFFER),
+                            };
+                            writes[count] = vk::WriteDescriptorSet::default()
+                                .dst_set(set)
+                                .dst_binding(binding)
+                                .descriptor_type(ty)
+                                .buffer_info(&infos[at..at + run]);
+                            count += 1;
+                        }
+                        at += run;
+                    }
                 }
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 lock(&core.buffer_sets.calls).push(
