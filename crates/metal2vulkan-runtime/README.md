@@ -384,8 +384,11 @@ in its memory.
   regions (16 MiB each) are made by the copies that need them, on their threads (below). The ring's next
   block is made one ahead: when a take leaves fewer free chunks than a block holds
   (32 of 64 KiB), the block-maker thread makes the next, so the ring holds at most one block more
-  than the most chunks in use at once need. A call that needs one of these before it is made
-  waits for the make: `Metrics::maker_waits` counts those waits and `maker_wait_max_nanos` the
+  than the most chunks in use at once need. A ring take that finds no chunk free while the
+  block-maker thread has not yet taken up a take's ask for the next block (it is freeing, or
+  making something else) makes the block itself, on its own thread, counted at its site; it waits
+  only where that thread is already making the block. A call that needs the zero source or the
+  ring's first block before it is made waits for the make. `Metrics::maker_waits` counts those waits and `maker_wait_max_nanos` the
   longest. Where the block-maker thread's make failed, or the thread had stopped, the call makes
   it on its own thread with the same function, counted at its site. Every device holds the zero
   source and the ring's first block from its start, used or not, and the ring's second block of

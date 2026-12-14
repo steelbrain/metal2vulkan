@@ -18,7 +18,10 @@
 //! driver's allocation. It takes an ask up before it makes the block, so a take that asks again
 //! once the ring has that block, before the thread is done with it, asks anew, and the thread
 //! makes the next block after it: no ask goes unanswered. A take that finds no chunk free while
-//! the block-maker thread makes the next waits for it, or for a chunk given back, counted in
+//! a take's ask for the next block is not yet taken up (the thread is freeing, or making
+//! something else) claims it ([`Pool::claim`](crate::memory::Pool::claim)) and makes the block on
+//! its own thread, counted at the ring's site as below. A take that finds no chunk free while the
+//! block-maker thread makes the next waits for it, or for a chunk given back, counted in
 //! [`Metrics::maker_waits`](crate::Metrics::maker_waits). Where it made none (its make failed, or
 //! it had stopped), a take that finds no chunk free makes the block on its own thread, without
 //! the ring's lock, counted in
@@ -237,13 +240,17 @@ impl Ring {
     }
 
     /// A free chunk. A take that leaves fewer than [`SPARE`] free, with no block being made, asks
-    /// the block-maker thread for the next. Where none is free, the take waits while the
-    /// block-maker thread or another take makes a block (a wait for the block-maker thread is
+    /// the block-maker thread for the next. Where none is free, the take claims that ask where the
+    /// thread has not taken it up ([`Pool::claim`](crate::memory::Pool::claim)) and makes the
+    /// block itself, the first block excepted, which is the thread's first work; it waits while
+    /// the block-maker thread or another take makes a block (a wait for the block-maker thread is
     /// counted), and makes one itself where neither does.
     fn take(&self, core: &Core) -> Result<Chunk, Error> {
         let mut state = lock(&self.state);
         // When this take began to wait for the block-maker thread's block.
         let mut since = None;
+        // Whether it tried to claim the ask of the block-maker thread.
+        let mut tried = false;
         loop {
             if let Some(chunk) = state.take() {
                 let ask = state.next == Next::Unasked && state.free < SPARE;
@@ -259,6 +266,19 @@ impl Ring {
             }
             match state.next {
                 Next::Unasked => break,
+                // The ask of a take, for the next block: the first block, the device's own ask,
+                // is the block-maker thread's first work. Without the ring's lock, which is never
+                // held while the pool's is taken.
+                Next::Maker if !tried && !state.blocks.is_empty() => {
+                    tried = true;
+                    drop(state);
+                    let claimed = core.pool.claim(Internal::RingBlock);
+                    state = lock(&self.state);
+                    if claimed {
+                        break;
+                    }
+                    continue;
+                }
                 Next::Maker => {
                     since.get_or_insert_with(crate::host_time);
                 }

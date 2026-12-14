@@ -419,4 +419,61 @@ mod on_device {
             drop(clock);
         });
     }
+
+    /// A take that finds no chunk free while the block-maker thread has not taken up the ring's
+    /// ask, the thread held inside a free (`SubmitCalls::hold_frees`), claims the ask
+    /// (`Pool::claim`) and makes the block on its own thread. With the idle clock held, a Shared
+    /// allocation of two units is given back and freed at the test's ask (`Pool::free_idle_now`),
+    /// its free held; the ring's free chunks are taken, the take that leaves fewer than a block's
+    /// asking for the next block, and then one more: it returns within the tests' patience, its
+    /// block counted at the ring's site on a caller's thread
+    /// (`Metrics::ring_block_allocations`), with no wait for the block-maker thread
+    /// (`Metrics::maker_waits`). Without the claim it waits until the free is let go.
+    #[test]
+    fn a_ring_take_makes_the_block_the_block_maker_thread_has_not_taken_up() {
+        use crate::tests::allocation_retries::{holds, idle, settle, HeldFrees};
+        use crate::MemoryClass;
+        use std::time::Instant;
+        each_device(Label::RingClaim, |name, _, device| {
+            let core = device.core();
+            let pool = &core.pool;
+            let counters = device.counters();
+            settle(&device);
+            let clock = pool.hold_idle_clock();
+            let unit = MemoryClass::Shared.block_len();
+            let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
+            let (_, free) = chunks(core);
+            let before = counters.metrics();
+            let frees = HeldFrees::new(&core.submit_calls);
+            thread::scope(|scope| {
+                let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
+                within("the block-maker thread held inside its free", || {
+                    core.submit_calls.freeing() && !holds(&device, MemoryClass::Shared, allocation)
+                });
+                let all = taken(core, free);
+                assert!(
+                    core.ring.asked(),
+                    "{name}: the ring's next block asked of the block-maker thread"
+                );
+                let last = joined("the take past every free chunk", take_one(core));
+                let after = counters.metrics();
+                drop(frees);
+                assert!(ask.join().expect("the ask"), "{name}: the free's answer");
+                let made = after.ring_block_allocations.count - before.ring_block_allocations.count;
+                let waits = after.maker_waits - before.maker_waits;
+                println!(
+                    "ring claim: {name}: {free} chunks free, then one more: {made} block(s) made \
+                     on the take's thread, {waits} wait(s) for the block-maker thread"
+                );
+                assert_eq!(
+                    (made, waits),
+                    (1, 0),
+                    "{name}: (blocks made on a caller's thread, waits for the block-maker thread)"
+                );
+                all.give_back(core);
+                last.give_back(core);
+            });
+            drop(clock);
+        });
+    }
 }

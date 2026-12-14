@@ -2423,6 +2423,21 @@ impl Pool {
         true
     }
 
+    /// A take of `internal` that finds the block-maker thread has not taken up its ask (busy with
+    /// a free, or with another make): true where the ask is still there, which it withdraws, for
+    /// the caller to make `internal` on its own thread; false where the thread took it up, made it
+    /// or stopped, for the caller to wait as before.
+    pub(crate) fn claim(&self, internal: Internal) -> bool {
+        let mut state = self.lock();
+        let asked = state.asked[internal.index()];
+        if asked {
+            state.asked[internal.index()] = false;
+            // A wait for the internals ([`await_made`](Self::await_made)) looks again.
+            self.changed.notify_all();
+        }
+        asked
+    }
+
     /// Waits while `internal` is asked of the block-maker thread or being made there: until it has
     /// made it, its make failed, or it stopped. A wait is counted in [`Metrics::maker_waits`] and
     /// its time in [`Metrics::maker_wait_max_nanos`]; where it is neither, the call returns at

@@ -501,10 +501,10 @@ fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
 
 /// The block-maker thread's frees held (`SubmitCalls::hold_frees`) until this drops, at a test's
 /// end or in its panic, so the device's teardown never waits on a held one.
-struct HeldFrees<'a>(&'a SubmitCalls);
+pub(crate) struct HeldFrees<'a>(&'a SubmitCalls);
 
 impl<'a> HeldFrees<'a> {
-    fn new(calls: &'a SubmitCalls) -> HeldFrees<'a> {
+    pub(crate) fn new(calls: &'a SubmitCalls) -> HeldFrees<'a> {
         calls.hold_frees(true);
         HeldFrees(calls)
     }

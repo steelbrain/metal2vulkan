@@ -858,6 +858,7 @@ labels! {
     RestoreWaitsShared = "restore_waits_shared",
     RingAhead = "ring_ahead",
     RingAskInAnswer = "ring_ask_in_answer",
+    RingClaim = "ring_claim",
     RingIdleFree = "ring_idle_free",
     RingOffTheLock = "ring_off_the_lock",
     RingSteady = "ring_steady",
