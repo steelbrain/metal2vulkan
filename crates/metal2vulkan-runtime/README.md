@@ -1893,8 +1893,40 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   `BGRA8Unorm` 1024x1024 (4 MiB) on the RX 7900 XTX (RADV, Mesa 26.3.2), and 25.6 µs and 2132.2 µs
   on the RTX 3090 (NVIDIA 620.85.02): the GPU time of the runtime's own command buffers, which
   carry the copies, over 64 uses of one texture, each a command buffer of one dispatch that samples
-  every texel, divided by 64, at the median of 5 rounds. In
-  place (Imported blocks) it costs one pair of counted copies in its life, where Metal copies
+  every texel, divided by 64, at the median of 5 rounds.
+
+  No size and no usage puts such a texture in place on a discrete device. Four cards were measured
+  with textures over imports of their own: `RGBA8Unorm` at each power of two of bytes from 1 KiB to
+  4 MiB and `A8Unorm` at 16 and 64 KiB, in place (a measurement build that took them so) and as the
+  counted copy. Each was used 1 and 16 times, a use being a command buffer, committed and waited for,
+  of one dispatch that samples every texel (`r1`), of sixteen (`r16`), or of one dispatch that writes
+  every texel followed by the host's read of them (`w`). A texture's cost was the GPU time of its
+  uses' command buffers and of the runtime's own, which carry the copies and the in-place texture's
+  restore pair, at the median of 5 rounds, without the validation layer.
+  - Read alone, in place costs more at every size on the RX 7900 XTX (RADV, Mesa 26.3.2) under
+    repeated reads: with `r16`, each use from the second on took 76.7 µs in place against 68.9
+    copied at 1 KiB, and 103.3 against 64.0 at 16 KiB. Each of its sixteen dispatches reads host
+    memory across the device's link, where the copy's reads are local. The NVIDIA cards gain in
+    place up to a size, and that gain is given up for the XTX's loss. Counting every workload from
+    the second use on, the gain runs up to 64 KiB on the RTX 2080 (NVIDIA 620.85.02; at 16 KiB with
+    `r1`, 63.0 µs for two uses in place against 83.9 copied) and up to 16 KiB on the RTX 3090
+    (620.85.02; 93.9 against 105.4) and on the RTX 5080 Laptop GPU (615.71.09; 39.3 against 44.1).
+  - Written (`w`, sixteen uses), in place costs less on the XTX at every size (11411 µs against
+    20937 at 4 MiB), but more past a size on each NVIDIA card: from 512 KiB on the RTX 2080 (6868.6
+    against 6796.7), from 2 MiB on the RTX 3090 (36293 against 35843) and from 128 KiB on the RTX 5080
+    Laptop GPU (742.6 against 389.1).
+  - A make that ran the restore pair on such a device would wait for the frames in flight. Each
+    frame ran a card's dispatches over a 2048 by 2048 Private texture (their count doubled until one
+    frame took 3 ms of GPU time), made a 64 by 64 `RGBA8Unorm` texture over host memory and sampled
+    it once, with two frames in flight. Over 195 frames, the make took a median of 1740 µs against 48
+    copied on the RX 7900 XTX, 3653 against 102 on the RTX 2080 and 6773 against 47 on the RTX 5080
+    Laptop GPU. Each frame's wall time grew by 8.7, 17.6 and 14.2%. Leaving the pair to the texture's
+    first use kept the make at the copy's (47, 64 and 40 µs), but would let that submission revert
+    a host write landing between its save and its write-back.
+
+  The RX 550 was not run.
+
+  In place (Imported blocks) it costs one pair of counted copies in its life, where Metal copies
   nothing: the save and the write-back of the bytes bound under its image around its move out of
   the undefined layout, the layout Vulkan makes such an image start in
   (`VUID-vkBindImageMemory-memory-02989`, `VUID-VkImageCreateInfo-pNext-01443`) and lets that move
