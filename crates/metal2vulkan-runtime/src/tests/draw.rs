@@ -3593,14 +3593,16 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 
     /// A draw reads, through a texture, the attachment its own pass renders, as Metal reads a
     /// render target: after a memory barrier, what an earlier draw of the pass rendered, at the
-    /// fragment's own pixel and at another pixel. Through the feedback loop, the rendering is
-    /// ended and begun again around one barrier, and the pass's first such draw moves the image to
-    /// the feedback layout, a barrier of its own. Through a copy, on a device without the loop,
-    /// the pass's first such draw, the pass's first draw, clears the image's shadow to the pass's
-    /// clear colour, and the one after the memory barrier copies what it reads into the shadow,
-    /// each between two barriers of their own, and the memory barrier records nothing. The
-    /// rendering ends and begins again twice through the loop, once through a copy, whose clear
-    /// of the shadow goes before the rendering begins (`Metrics::rendering_interrupts`). In
+    /// fragment's own pixel and at another pixel. Through the feedback loop, the read at the own
+    /// pixel waits on one by-region barrier inside the rendering, and the read at another pixel on
+    /// the rendering ended and begun again around one barrier; the pass's first such draw moves
+    /// the image to the feedback layout, a barrier of its own. Through a copy, on a device without
+    /// the loop, the pass's first such draw, the pass's first draw, clears the image's shadow to
+    /// the pass's clear colour, and the one after the memory barrier copies what it reads into
+    /// the shadow, each between two barriers of their own, and the memory barrier records
+    /// nothing. The rendering ends and begins again through the loop around the move, and around
+    /// the barrier for the read at another pixel, and once through a copy, whose clear of the
+    /// shadow goes before the rendering begins (`Metrics::rendering_interrupts`). In
     /// place, on a device without the loop whose target takes the input usage, the read at the
     /// fragment's own pixel goes through the pass's input attachment: nothing ends the rendering
     /// or is copied, and the memory barrier's one barrier is inside the subpass. The copies,
@@ -3751,19 +3753,24 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                         "{name} {case}: home moves under unified layouts"
                     );
                 }
+                // The memory barrier's barrier, inside the rendering, by region, before a read at
+                // the fragment's own pixel: in place, and through the loop.
+                let own_pixel = case == "own pixel";
                 assert_eq!(
                     after.in_pass_barriers - before.in_pass_barriers,
-                    u64::from(in_place),
-                    "{name} {case}: barriers inside the subpass"
+                    u64::from(in_place || (looped && own_pixel)),
+                    "{name} {case}: barriers inside the rendering"
                 );
-                // The rendering ended and began again inside the one pass: through the loop,
-                // twice, around the move (the rendering begins before it, for the clear the read
-                // sees) and around the memory barrier's barrier; through a copy, once, around its
-                // copy, the shadow's clear going before the rendering begins. In place, never.
-                let interrupts = match (looped, in_place) {
-                    (_, true) => 0,
-                    (true, false) => 2,
-                    (false, false) => 1,
+                // The rendering ended and began again inside the one pass: through the loop, around
+                // the move (the rendering begins before it, for the clear the read sees), and
+                // around the memory barrier's barrier where the read is not at the fragment's own
+                // pixel; through a copy, once, around its copy, the shadow's clear going before
+                // the rendering begins. In place, never.
+                let interrupts = match (looped, in_place, own_pixel) {
+                    (_, true, _) => 0,
+                    (true, false, true) => 1,
+                    (true, false, false) => 2,
+                    (false, false, _) => 1,
                 };
                 assert_eq!(
                     after.rendering_interrupts - before.rendering_interrupts,

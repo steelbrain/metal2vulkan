@@ -2,10 +2,11 @@
 //! triangle over the whole target, each reading the colour under it and writing a function of
 //! it, which Metal orders draw after draw, so the target holds that function applied N times.
 //! The fetch reads the attachment's texture at the fragment's own pixel: through the attachment
-//! feedback loop, one barrier before each fetching draw after the first; on a device without it,
-//! in place through the attachment's input attachment, one in-pass barrier before each, where
-//! the image takes the input attachment usage; or through the image's shadow, one copy before
-//! each. Every form is counted.
+//! feedback loop, one by-region barrier inside the rendering before each fetching draw after the
+//! first, the rendering not ended; on a device without it, in place through the attachment's
+//! input attachment, one in-pass barrier before each, where the image takes the input attachment
+//! usage; or through the image's shadow, one copy before each, the rendering ended and begun
+//! again around it. Every form is counted.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -57,7 +58,7 @@ mod on_device {
     }
 
     /// What a pass of draws changed: barriers, draws through the loop, copies into shadows and
-    /// their bytes.
+    /// their bytes, barriers inside the rendering, and renderings ended and begun again.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     struct Counted {
         barriers: u64,
@@ -65,6 +66,8 @@ mod on_device {
         in_place_reads: u64,
         copies: u64,
         copy_bytes: u64,
+        in_pass_barriers: u64,
+        interrupts: u64,
     }
 
     /// How a fetching draw reads its attachment.
@@ -172,6 +175,8 @@ mod on_device {
             in_place_reads: after.attachment_in_place_reads - before.attachment_in_place_reads,
             copies: after.attachment_read_copies - before.attachment_read_copies,
             copy_bytes: after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
+            in_pass_barriers: after.in_pass_barriers - before.in_pass_barriers,
+            interrupts: after.rendering_interrupts - before.rendering_interrupts,
         };
         (drew, counted)
     }
@@ -187,13 +192,17 @@ mod on_device {
             in_place_reads: 0,
             copies: 0,
             copy_bytes: 0,
+            in_pass_barriers: 0,
+            interrupts: 0,
         };
         match form {
-            // One barrier before each fetching draw after the first; every draw through the loop.
+            // One by-region barrier inside the rendering before each fetching draw after the
+            // first, which it does not end; every draw through the loop.
             Form::Loop => (
                 Counted {
                     barriers: later,
                     loop_reads: later,
+                    in_pass_barriers: later,
                     ..none
                 },
                 u64::from(draws),
@@ -203,6 +212,7 @@ mod on_device {
                 Counted {
                     barriers: later,
                     in_place_reads: later,
+                    in_pass_barriers: later,
                     ..none
                 },
                 0,
@@ -215,12 +225,14 @@ mod on_device {
                 },
                 0,
             ),
-            // One copy of the whole target before each, between two barriers of its own.
+            // One copy of the whole target before each, between two barriers of its own, the
+            // rendering ended and begun again around it.
             Form::Copy => (
                 Counted {
                     barriers: 2 * later,
                     copies: later,
                     copy_bytes: later * bytes,
+                    interrupts: later,
                     ..none
                 },
                 0,
@@ -275,6 +287,8 @@ mod on_device {
             in_place_reads: a.in_place_reads - b.in_place_reads,
             copies: a.copies - b.copies,
             copy_bytes: a.copy_bytes - b.copy_bytes,
+            in_pass_barriers: a.in_pass_barriers - b.in_pass_barriers,
+            interrupts: a.interrupts - b.interrupts,
         }
     }
 
@@ -282,8 +296,9 @@ mod on_device {
     /// after N draws over a target cleared to `(0, 0, 0, 1)` every texel holds
     /// `c * 3^N + (k + 1)(3^N - 1) / 2` in channel `k`, exact only where each draw read what the
     /// one before it wrote. Through the loop, a pass of N draws records N - 1 barriers more than
-    /// a pass of one and counts N draws through the loop; through the shadow, N - 1 copies of the
-    /// target more, each between two barriers.
+    /// a pass of one, each by region inside the rendering, which none ends, and counts N draws
+    /// through the loop; through the shadow, N - 1 copies of the target more, each between two
+    /// barriers, the rendering ended and begun again around each.
     #[test]
     fn every_device_orders_each_fetching_draw_after_the_draws_before_it() {
         let Some(d) = fetching(

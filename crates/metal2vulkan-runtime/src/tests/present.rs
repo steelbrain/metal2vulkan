@@ -29,6 +29,9 @@
 //!   runtime recorded. A presenting command buffer is one submission. The swapchain goes as the
 //!   guide says: its command buffers complete, its texture dropped, then the image destroyed,
 //!   before the texture's views go.
+//! - A drawable over images with the input attachment usage, a consumer's swapchain's choice, is
+//!   viewed as an attachment with that usage only on a device without the attachment feedback
+//!   loop; one frame into it presents its clear.
 //! - Where the device presents to a headless surface: twice as many frames as a real swapchain
 //!   has images, each image's drawable acquired after a fenced acquire, cleared at the image's
 //!   first acquire and loaded at a later one, its texels copied out and held to that clear, and
@@ -55,6 +58,7 @@ mod on_device {
         each_device, fill, finished, on_each_device, within, word, Arena, PATIENCE,
     };
     use crate::tests::labels::Label;
+    use crate::texture::TextureObject;
     use crate::{
         host_time, Buffer, BufferLayout, ClearColor, CommandBuffer, CommandBufferStatus, Device,
         Error, IndexClass, Instance, LoadAction, PixelFormat, Refusal, RenderPassDescriptor,
@@ -514,6 +518,90 @@ mod on_device {
             // SAFETY: every submission that signalled or waited on it has completed.
             unsafe { device.raw().device.destroy_semaphore(ready, None) };
             println!("{name}: three frames presented from each drawable, one from a handler");
+        });
+    }
+
+    /// A drawable whose swapchain gives its images the input attachment usage, as a consumer's
+    /// may, is viewed as an attachment with that usage only on a device without the attachment
+    /// feedback loop, whose own inputs form reads it in place (`crate::render_pass`). On a device
+    /// with the loop its attachment view takes the image's usage less the input attachment usage
+    /// (`VkImageViewUsageCreateInfo`): no read goes through an input attachment there, and a
+    /// driver may take an attachment view of that usage in the general layout, under
+    /// `dynamicRenderingLocalRead`, as one a read may reach through an input attachment, and
+    /// decompress its image as each rendering begins. A drawable over images without the usage
+    /// takes it on neither. One frame into each drawable clears it, and its present shows the
+    /// clear.
+    #[test]
+    fn every_device_views_a_drawable_as_an_input_attachment_only_without_the_loop() {
+        each_device(Label::PresentInputViews, |name, _, device| {
+            device
+                .grant_indices(IndexClass::Texture, 4096, 2)
+                .expect("a grant");
+            let looped = device.core().feedback_loop;
+            let ready = semaphore(&device);
+            let mut arena = Arena::new(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let clear = ClearColor::new(0.2, 0.6, 0.0, 1.0);
+            // `BGRA8Unorm`'s bytes: blue, green, red, alpha.
+            let cleared = [0u8, 153, 51, 255].repeat(32);
+            let input = vk::ImageUsageFlags::INPUT_ATTACHMENT;
+            for (usage, index, viewed) in [(USAGE | input, 4096, !looped), (USAGE, 4097, false)] {
+                let info = swapchain(usage);
+                let stand_in = StandIn::new(&device, &info);
+                // SAFETY: the stand-in is made with `info` on the device, in the undefined
+                // layout, and is destroyed as a swapchain may be, below.
+                let drawable = unsafe {
+                    device.new_drawable_texture(
+                        &descriptor(TextureUsage::RENDER_TARGET),
+                        Some(index),
+                        stand_in.image,
+                        &info,
+                    )
+                }
+                .unwrap_or_else(|error| panic!("{name}: a drawable's texture: {error}"));
+                let attachment = (drawable.attachment(0, 0, None, 1))
+                    .unwrap_or_else(|error| panic!("{name}: the drawable's attachment: {error}"));
+                assert_eq!(
+                    attachment.input(),
+                    viewed,
+                    "{name}: over images of usage {usage:?}, the attachment view's input usage"
+                );
+                drop(attachment);
+                let out = arena.buffer();
+                let presenting = Presenting {
+                    name,
+                    device: &device,
+                    drawable: &drawable,
+                    image: stand_in.image,
+                    ready,
+                    out: &out,
+                };
+                // SAFETY: the stand-in is the test's, in the undefined layout, and nothing reads
+                // it.
+                unsafe { drawable.drawable_acquired() }
+                    .unwrap_or_else(|error| panic!("{name}: an acquire: {error}"));
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                presenting.frame(command_buffer, Some(clear), Presenter::Thread);
+                assert_eq!(
+                    texels(&out),
+                    cleared,
+                    "{name}: over images of usage {usage:?}, the presented texels"
+                );
+                println!(
+                    "{name}: a drawable over images of usage {usage:?}: its attachment view's \
+                     input usage {viewed}, the feedback loop {looped}; its frame presented the \
+                     clear"
+                );
+                // The swapchain's end, as the guide orders it: the frame's command buffer has
+                // completed, the texture is dropped, and the image goes while its views may live
+                // on.
+                drop(drawable);
+                // SAFETY: every submission that used the image has completed, and nothing uses it
+                // again.
+                unsafe { stand_in.destroy(&device) };
+            }
+            // SAFETY: every submission that signalled or waited on it has completed.
+            unsafe { device.raw().device.destroy_semaphore(ready, None) };
         });
     }
 
