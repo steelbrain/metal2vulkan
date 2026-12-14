@@ -118,19 +118,20 @@ pub(crate) enum InPlaceTiling {
     /// `VK_IMAGE_TILING_LINEAR`: an opaque handle's planes.
     Linear,
     /// `VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT`: a dma-buf's planes, of `DRM_FORMAT_MOD_LINEAR`
-    /// alone, or of the consumer's modifiers ([`SurfaceSpec::modifiers`]).
-    DrmLinear,
+    /// where the spec names no modifiers or none of them holds the plane, else of one of the
+    /// consumer's modifiers ([`SurfaceSpec::modifiers`]), tiled or linear, as the driver chooses.
+    DrmModifier,
 }
 
 impl InPlaceTiling {
     /// For the tests: every value.
     #[cfg(test)]
-    pub(crate) const ALL: [InPlaceTiling; 2] = [InPlaceTiling::Linear, InPlaceTiling::DrmLinear];
+    pub(crate) const ALL: [InPlaceTiling; 2] = [InPlaceTiling::Linear, InPlaceTiling::DrmModifier];
 
     /// The tiling `handle`'s planes take in place.
     pub(crate) fn of(handle: ExportHandle) -> InPlaceTiling {
         match handle {
-            ExportHandle::DmaBuf => InPlaceTiling::DrmLinear,
+            ExportHandle::DmaBuf => InPlaceTiling::DrmModifier,
             _ => InPlaceTiling::Linear,
         }
     }
@@ -139,7 +140,7 @@ impl InPlaceTiling {
     pub(crate) fn vk(self) -> vk::ImageTiling {
         match self {
             InPlaceTiling::Linear => vk::ImageTiling::LINEAR,
-            InPlaceTiling::DrmLinear => vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT,
+            InPlaceTiling::DrmModifier => vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT,
         }
     }
 }
@@ -763,11 +764,13 @@ pub(crate) struct TilingFeatures {
 }
 
 impl TilingFeatures {
-    /// The features of an image of `tiling`.
+    /// The features of an image of `tiling`: for the modifier tiling, `DRM_FORMAT_MOD_LINEAR`'s,
+    /// the one modifier a plane takes outside the consumer's list (a modifier of the list is
+    /// asked of its own features, `Query::modifier_image`).
     pub(crate) fn of(self, tiling: InPlaceTiling) -> vk::FormatFeatureFlags2 {
         match tiling {
             InPlaceTiling::Linear => self.linear,
-            InPlaceTiling::DrmLinear => self.modifier,
+            InPlaceTiling::DrmModifier => self.modifier,
         }
     }
 }
@@ -979,7 +982,7 @@ unsafe fn make_image(
     modifier: Modifier<'_>,
 ) -> Result<Made, vk::Result> {
     let tiling = InPlaceTiling::of(handle);
-    let dma = tiling == InPlaceTiling::DrmLinear;
+    let dma = tiling == InPlaceTiling::DrmModifier;
     let (modifiers, stated) = match modifier {
         Modifier::Listed(modifiers) => (modifiers, None),
         #[cfg(unix)]

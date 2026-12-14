@@ -2992,7 +2992,7 @@ mod verdicts {
             "an opaque handle's LINEAR image"
         );
         assert_eq!(
-            raw(&view_list(&formats, InPlaceTiling::DrmLinear, features)),
+            raw(&view_list(&formats, InPlaceTiling::DrmModifier, features)),
             Vec::<i32>::new(),
             "a dma-buf's modifier image"
         );
@@ -3002,7 +3002,7 @@ mod verdicts {
             modifier: sampled,
         };
         assert_eq!(
-            raw(&view_list(&formats, InPlaceTiling::DrmLinear, both)),
+            raw(&view_list(&formats, InPlaceTiling::DrmModifier, both)),
             raw(&formats),
             "a modifier image whose modifier samples every format"
         );
