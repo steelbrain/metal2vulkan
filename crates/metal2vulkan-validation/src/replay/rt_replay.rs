@@ -6,6 +6,9 @@
 //!   a pass's target that its setter records clear to red: a blit copies the target to a buffer,
 //!   which the stream checks green, and nothing is skipped.
 //! - A draw of points after it plays, nothing skipped.
+//! - `barrierAfterQueueStages:beforeStages:` plays on a render, a compute and a blit encoder as the
+//!   runtime's `barrier_after_queue_stages`, which takes no stages: the draw after it plays, the
+//!   target reads green, and nothing is skipped.
 //! - A draw from an indirect buffer plays as the runtime's, indexed (of 16-bit and of 32-bit
 //!   indices) or not, nothing skipped: it reads its arguments at their offset, and its indices from
 //!   the index buffer's offset and the arguments' first index, so it draws from the vertex they
@@ -461,6 +464,26 @@ enum Then {
     /// `setLineWidth:` of the width (call 19), the triangle again (call 20), and its first two
     /// vertices as a line (call 21).
     Lines(f32),
+    /// `barrierAfterQueueStages:beforeStages:` on the render encoder (call 19) and the triangle
+    /// again (call 20); after the pass, a compute encoder (#16, call 22) with the barrier (call
+    /// 23) and nothing else, and the barrier on the blit encoder (call 26) before its copy.
+    Barriers,
+}
+
+/// `barrierAfterQueueStages:beforeStages:`, whose arguments are two raw `MTLStages`.
+const QUEUE_BARRIER: &str = "barrierAfterQueueStages:beforeStages:";
+
+/// `MTLStageVertex`, `MTLStageFragment`, `MTLStageDispatch`, `MTLStageBlit` and `MTLStageAll`
+/// (`NSIntegerMax`), raw.
+const VERTEX_STAGE: u64 = 1;
+const FRAGMENT_STAGE: u64 = 1 << 1;
+const DISPATCH_STAGE: u64 = 1 << 27;
+const BLIT_STAGE: u64 = 1 << 28;
+const ALL_STAGES: u64 = i64::MAX as u64;
+
+/// A [`QUEUE_BARRIER`] call's arguments: after the queue's stages `after`, before `before`.
+fn stages(after: u64, before: u64) -> [Value; 2] {
+    [Value::Uint(after), Value::Uint(before)]
 }
 
 /// [`draw_into_a_pass`]'s stream; where `clamp` is given, a sampler state of the default
@@ -619,9 +642,24 @@ fn draw_with_clamps(dir: &ScratchDir, green: &[u8], then: Then, clamp: Option<f3
                 let line = [Value::Uint(1), Value::Uint(0), Value::Uint(2)];
                 w.call("drawPrimitives:vertexStart:vertexCount:", 13, 0, &line, &[])?;
             }
+            Then::Barriers => {
+                let after = DISPATCH_STAGE | BLIT_STAGE;
+                let before = VERTEX_STAGE | FRAGMENT_STAGE;
+                w.call(QUEUE_BARRIER, 13, 0, &stages(after, before), &[])?;
+                w.call("drawPrimitives:vertexStart:vertexCount:", 13, 0, &draw, &[])?;
+            }
         }
         w.call("endEncoding", 13, 0, &[], &[])?;
+        if let Then::Barriers = then {
+            w.call("computeCommandEncoder", 12, 16, &[], &[])?;
+            let after = FRAGMENT_STAGE;
+            w.call(QUEUE_BARRIER, 16, 0, &stages(after, DISPATCH_STAGE), &[])?;
+            w.call("endEncoding", 16, 0, &[], &[])?;
+        }
         w.call("blitCommandEncoder", 12, 14, &[], &[])?;
+        if let Then::Barriers = then {
+            w.call(QUEUE_BARRIER, 14, 0, &stages(ALL_STAGES, BLIT_STAGE), &[])?;
+        }
         let copy = [
             Value::Object(7),
             Value::Uint(0),
@@ -662,6 +700,35 @@ fn a_draw_into_a_pass_plays_on_the_new_runtime() {
         assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
     }
     assert!(executed["passes"] >= 1, "{executed:?}");
+    assert_eq!(report.first_skip, None);
+}
+
+/// `barrierAfterQueueStages:beforeStages:` plays on each encoder kind that has it, as the
+/// runtime's `barrier_after_queue_stages`, which takes no stages: on the render encoder between
+/// two draws, on a compute encoder that holds nothing else, and on the blit encoder before its
+/// copy. The play goes on past each, the target reads green and nothing is skipped.
+#[test]
+fn a_barrier_after_queue_stages_plays_on_each_encoder_kind() {
+    let dir = ScratchDir::new("rt-replay-queue-barriers").unwrap();
+    let green: Vec<u8> = [0u8, 255, 0, 255].repeat(16);
+    let path = draw_into_a_pass(&dir, &green, Then::Barriers);
+    let (report, _) = play("queue-barriers", &path);
+    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    let stream = &report.total.stream;
+    // The render, compute and blit encoders.
+    assert_eq!(stream["encoders"], 3, "{stream:?}");
+    assert_eq!(stream["draws"], 2, "{stream:?}");
+    let executed = &report.total.executed;
+    for skipped in [
+        "skipped_encoders",
+        "skipped_render_states",
+        "skipped_draws",
+        "skipped_calls",
+        "skipped_objects",
+        "skipped_render_commands",
+    ] {
+        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
+    }
     assert_eq!(report.first_skip, None);
 }
 
