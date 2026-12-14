@@ -375,9 +375,9 @@ mod on_device {
             let v = step(k);
             texels[96 * side + k as usize] = [v, v, v, 1.0];
         }
-        let specials = SPECIALS.iter().flat_map(|&v| {
-            [[v, 0.5, 0.5, 1.0], [0.5, v, 0.5, 1.0], [0.5, 0.5, v, 1.0]]
-        });
+        let specials = SPECIALS
+            .iter()
+            .flat_map(|&v| [[v, 0.5, 0.5, 1.0], [0.5, v, 0.5, 1.0], [0.5, 0.5, v, 1.0]]);
         let rest = &mut texels[96 * side + 2049..];
         let mut specials = specials.chain(std::iter::from_fn(|| {
             let mut v = || (random.below(2049) as f32) / 1024.0 - 0.5;
@@ -539,9 +539,12 @@ mod on_device {
                     let texture = target(name, &surface, pf, conversion, at);
                     at += 1;
                     let before = planes(&rule, &bytes(&surface));
-                    run(name, &queue, &pass(&texture, LoadAction::Clear), |encoder| {
-                        drawn(name, encoder, &state, (&fills.0, &fills.1), None)
-                    });
+                    run(
+                        name,
+                        &queue,
+                        &pass(&texture, LoadAction::Clear),
+                        |encoder| drawn(name, encoder, &state, (&fills.0, &fills.1), None),
+                    );
                     let halfs = image_halfs(name, &device, &queue, &texture);
                     let want = stored(&rule, &halfs, &before, [[0, SIDE], [0, SIDE]]);
                     let got = planes(&rule, &bytes(&surface));
@@ -626,8 +629,12 @@ mod on_device {
                 let mut loaded = pass(&texture, LoadAction::Load);
                 (loaded.render_target_width, loaded.render_target_height) = (96, 96);
                 run(name, &queue, &loaded, |encoder| {
-                    for scissor in [[40, 40, 4, 4], [100, 100, 8, 8], [9, 13, 5, 3], [60, 60, 0, 0]]
-                    {
+                    for scissor in [
+                        [40, 40, 4, 4],
+                        [100, 100, 8, 8],
+                        [9, 13, 5, 3],
+                        [60, 60, 0, 0],
+                    ] {
                         drawn(name, encoder, &state, fills, Some(scissor));
                     }
                 });
