@@ -1811,7 +1811,6 @@ field	metal2vulkan-runtime::Metrics.sparse_bind_pending_max_nanos	pub sparse_bin
 field	metal2vulkan-runtime::Metrics.sparse_bind_reads	pub sparse_bind_reads: u64
 field	metal2vulkan-runtime::Metrics.sparse_binds	pub sparse_binds: u64
 field	metal2vulkan-runtime::Metrics.stage_fills	pub stage_fills: u64
-field	metal2vulkan-runtime::Metrics.staging_buffer_allocations	pub staging_buffer_allocations: SiteAllocations
 field	metal2vulkan-runtime::Metrics.staging_region_allocations	pub staging_region_allocations: SiteAllocations
 field	metal2vulkan-runtime::Metrics.staging_sleeps	pub staging_sleeps: u64
 field	metal2vulkan-runtime::Metrics.stamps_not_available	pub stamps_not_available: u64
