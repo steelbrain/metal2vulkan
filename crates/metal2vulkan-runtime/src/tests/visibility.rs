@@ -23,6 +23,14 @@
 //!   draw that reads its pass's attachment through a texture, which would end the rendering, are
 //!   `DrawKind::VisibilityResultInterrupt`, counted; the same commands after a mode set and
 //!   before its first draw run.
+//! - A mode's result counts every draw of its segment across memory barriers after draws that
+//!   wrote memory, which end the rendering: `Counting` and `Boolean` across one barrier, across two,
+//!   across two barriers with no draw after the second, after a barrier before its first draw, and
+//!   in an `Accumulate` pass of the same command buffer, added into the word.
+//! - An `Accumulate` pass adds a `Counting` result into its word's low 32 bits, which wrap there,
+//!   its high 32 bits kept, and ORs a `Boolean` one into it; a mode with no draw, or of a draw that
+//!   passes no sample, keeps its word; a second `Accumulate` pass, in the same command buffer and
+//!   in the next, adds to the first's words, and a `Reset` pass after them writes in place.
 //!
 //! `llvm-as` assembles the fixtures; without it a device test skips visibly.
 
@@ -422,6 +430,205 @@ mod on_device {
                 "{name}: the Accumulate pass's words"
             );
             println!("{name}: an Accumulate pass wrote {reset:x?}, as a Reset pass");
+        });
+    }
+
+    /// The memory-writing pipeline [`every_device_counts_a_mode_s_draws_across_memory_barriers`]
+    /// draws with: `cfb_ts_full`'s triangle over the whole target, through `cfb_ts_write_bytes`,
+    /// which writes one word of its buffer at pixel (0, 0) of an 8 by 8 target.
+    fn writing(library: &crate::Library) -> RenderPipelineDescriptor {
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(name).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function("cfb_ts_full"));
+        d.fragment = Some(function("cfb_ts_write_bytes"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        d
+    }
+
+    /// A mode's result counts every draw of its segment, each a whole 8 by 8 target, across memory
+    /// barriers after draws that wrote memory, which end the pass's rendering: `Counting` across
+    /// one (128) and two (192), `Boolean` across one (the count, 128), `Counting` across two
+    /// barriers with no draw after them (64), and after a barrier that orders nothing, before its
+    /// first draw (64); then an `Accumulate` pass in the same command buffer adds a `Counting`
+    /// result across a barrier (128) to the first word. The fragment function wrote its word.
+    #[test]
+    fn every_device_counts_a_mode_s_draws_across_memory_barriers() {
+        let Some(library) = library(&engine_dir().join("cfb_tile_shadows.ll")) else {
+            return;
+        };
+        let d = writing(&library);
+        each_device(Label::VisibilitySplit, |name, _, device| {
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let out = buffers.of(&device, &[0; 64]);
+            let visibility = buffers.of(&device, &[0xaa; 48]);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let (counting, boolean) = (
+                VisibilityResultMode::Counting,
+                VisibilityResultMode::Boolean,
+            );
+            let at: Vec<u8> = [0u32, 4].iter().flat_map(|w| w.to_le_bytes()).collect();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let encoder = |kind: VisibilityResultType| {
+                let mut d = pass(&color, None);
+                d.visibility_result_buffer = Some(visibility.clone());
+                d.visibility_result_type = kind;
+                let mut e = (command_buffer.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(e.set_render_pipeline_state(&state));
+                ok(e.set_fragment_buffer(Some(&out), 0, 0));
+                ok(e.set_fragment_bytes(&at, 1));
+                e
+            };
+            let draw = |e: &mut RenderCommandEncoder| {
+                ok(e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0))
+            };
+            let mut e = encoder(VisibilityResultType::Reset);
+            ok(e.set_visibility_result_mode(counting, 0));
+            draw(&mut e);
+            ok(e.memory_barrier());
+            draw(&mut e);
+            ok(e.set_visibility_result_mode(boolean, 8));
+            draw(&mut e);
+            ok(e.memory_barrier());
+            draw(&mut e);
+            ok(e.set_visibility_result_mode(counting, 16));
+            draw(&mut e);
+            ok(e.memory_barrier());
+            ok(e.memory_barrier());
+            ok(e.set_visibility_result_mode(counting, 24));
+            ok(e.memory_barrier());
+            draw(&mut e);
+            ok(e.set_visibility_result_mode(counting, 32));
+            draw(&mut e);
+            ok(e.memory_barrier());
+            draw(&mut e);
+            ok(e.memory_barrier());
+            draw(&mut e);
+            e.end_encoding();
+            let mut e = encoder(VisibilityResultType::Accumulate);
+            ok(e.set_visibility_result_mode(counting, 0));
+            draw(&mut e);
+            ok(e.memory_barrier());
+            draw(&mut e);
+            e.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(
+                words(&visibility, 6),
+                [256, 128, 64, 64, 192, UNWRITTEN],
+                "{name}: the words"
+            );
+            assert_eq!(words(&out, 1), [0xa533_0000], "{name}: the fragment's word");
+            println!("{name}: modes counted across memory barriers that ended the rendering");
+        });
+    }
+
+    /// A word whose low half a count of 64 takes past 32 bits.
+    const CARRY: u64 = 0xffff_fff8;
+
+    /// A word that a count of 64 would take past 64 bits, were the count added to all of it.
+    const WRAP: u64 = u64::MAX - 7;
+
+    /// An `Accumulate` pass adds each `Counting` result into its word's low 32 bits, which wrap
+    /// there, its high 32 bits kept, and ORs each `Boolean` result (the count) into its word; a
+    /// mode with no draw, or whose draw passes no sample, keeps the word. A second `Accumulate`
+    /// pass in the same command buffer, and a third in the next, add to the words the first left,
+    /// and a `Reset` pass after them writes its result in place.
+    #[test]
+    fn every_device_adds_an_accumulate_pass_s_results_into_their_words() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        each_device(Label::VisibilitySums, |name, _, device| {
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = triangles(&device, &mut buffers);
+            let start: [u64; 8] = [100, 5, 7, CARRY, WRAP, 0, 2, 9];
+            let bytes: Vec<u8> = start.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let visibility = buffers.of(&device, &bytes);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let (counting, boolean) = (
+                VisibilityResultMode::Counting,
+                VisibilityResultMode::Boolean,
+            );
+            let encoder = |command_buffer: &crate::CommandBuffer, kind: VisibilityResultType| {
+                let mut d = pass(&color, None);
+                d.visibility_result_buffer = Some(visibility.clone());
+                d.visibility_result_type = kind;
+                let mut e = (command_buffer.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(e.set_render_pipeline_state(&state));
+                ok(e.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(e.set_vertex_buffer(Some(&colors), 0, 1));
+                e
+            };
+            let draw = |e: &mut RenderCommandEncoder, first: u32| {
+                ok(e.draw_primitives(PrimitiveType::Triangle, first, 3, 1, 0))
+            };
+            let accumulate = VisibilityResultType::Accumulate;
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut e = encoder(&command_buffer, accumulate);
+            ok(e.set_visibility_result_mode(counting, 0));
+            draw(&mut e, WHOLE);
+            ok(e.set_visibility_result_mode(counting, 8));
+            draw(&mut e, NONE);
+            ok(e.set_visibility_result_mode(counting, 16));
+            ok(e.set_visibility_result_mode(counting, 24));
+            draw(&mut e, WHOLE);
+            ok(e.set_visibility_result_mode(counting, 32));
+            draw(&mut e, WHOLE);
+            ok(e.set_visibility_result_mode(boolean, 40));
+            draw(&mut e, WHOLE);
+            ok(e.set_visibility_result_mode(boolean, 48));
+            draw(&mut e, NONE);
+            ok(e.set_visibility_result_mode(boolean, 56));
+            e.end_encoding();
+            let mut e = encoder(&command_buffer, accumulate);
+            ok(e.set_visibility_result_mode(counting, 0));
+            draw(&mut e, TOP);
+            ok(e.set_visibility_result_mode(boolean, 48));
+            draw(&mut e, TOP);
+            e.end_encoding();
+            run(name, &command_buffer);
+            let first = [196, 5, 7, 56, 0xffff_ffff_0000_0038, 64, 34, 9];
+            assert_eq!(
+                words(&visibility, 8),
+                first,
+                "{name}: the first command buffer's words"
+            );
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut e = encoder(&command_buffer, accumulate);
+            ok(e.set_visibility_result_mode(counting, 0));
+            draw(&mut e, WHOLE);
+            e.end_encoding();
+            let mut e = encoder(&command_buffer, VisibilityResultType::Reset);
+            ok(e.set_visibility_result_mode(counting, 8));
+            draw(&mut e, TOP);
+            e.end_encoding();
+            run(name, &command_buffer);
+            let second = [260, 32, 7, 56, 0xffff_ffff_0000_0038, 64, 34, 9];
+            assert_eq!(
+                words(&visibility, 8),
+                second,
+                "{name}: the second command buffer's words"
+            );
+            println!("{name}: Accumulate passes summed into {second:x?}");
         });
     }
 

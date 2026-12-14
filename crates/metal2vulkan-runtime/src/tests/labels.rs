@@ -967,6 +967,8 @@ labels! {
     VisibilityPools = "visibility_pools",
     VisibilityPoolsFlat = "visibility_pools_flat",
     VisibilityRefusals = "visibility_refusals",
+    VisibilitySplit = "visibility_split",
+    VisibilitySums = "visibility_sums",
     WgLattice = "wg_lattice",
     WholeCopyInLayouts = "whole_copy_in_layouts",
     WholeCopyInMoves = "whole_copy_in_moves",
