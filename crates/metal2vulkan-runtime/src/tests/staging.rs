@@ -411,6 +411,35 @@ mod on_device {
         });
     }
 
+    /// A copy at a band's edge: the texture's format, its texel's bytes and its size, the rows and
+    /// images apart in the caller's bytes, and the read's submissions, one a band.
+    struct Edge {
+        format: PixelFormat,
+        texel: u64,
+        size: [u32; 3],
+        apart: [u64; 2],
+        bands: u64,
+    }
+
+    impl Edge {
+        /// A copy of a 2D texture.
+        fn flat(
+            format: PixelFormat,
+            texel: u64,
+            [width, height]: [u32; 2],
+            row: u64,
+            bands: u64,
+        ) -> Self {
+            Self {
+                format,
+                texel,
+                size: [width, height, 1],
+                apart: [row, 0],
+                bands,
+            }
+        }
+    }
+
     /// Copies at a band's edges, each written and read back whole: exactly [`BAND`] bytes, one
     /// band; one byte past it, of rows of 397 bytes, which do not divide the band, two (10,564 rows
     /// and 1); rows of 4,000 bytes 4,096 apart in the caller's bytes, two (1,048 rows and 52);
@@ -421,27 +450,33 @@ mod on_device {
     fn every_device_stages_copies_at_a_band_s_edges() {
         each_device(Label::StagingBandEdges, |name, _, device| {
             replace(name, &texture(name, &device));
-            // (format, texel bytes, size, rows and images apart, bands)
-            let cases: [(PixelFormat, u64, [u32; 3], [u64; 2], u64); 5] = [
-                (PixelFormat::RGBA8Unorm, 4, [1024, 1024, 1], [4096, 0], 1),
-                (PixelFormat::R8Unorm, 1, [397, 10565, 1], [397, 0], 2),
-                (PixelFormat::RGBA8Unorm, 4, [1000, 1100, 1], [4096, 0], 2),
-                (
-                    PixelFormat::RGBA8Unorm,
-                    4,
-                    [256, 256, 20],
-                    [1024, 1024 * 256 + 1024],
-                    2,
-                ),
-                (
-                    PixelFormat::RGBA8Unorm,
-                    4,
-                    [1024, 2048, 3],
-                    [4096, 4096 * 2048],
-                    6,
-                ),
+            let cases = [
+                Edge::flat(PixelFormat::RGBA8Unorm, 4, [1024, 1024], 4096, 1),
+                Edge::flat(PixelFormat::R8Unorm, 1, [397, 10565], 397, 2),
+                Edge::flat(PixelFormat::RGBA8Unorm, 4, [1000, 1100], 4096, 2),
+                Edge {
+                    format: PixelFormat::RGBA8Unorm,
+                    texel: 4,
+                    size: [256, 256, 20],
+                    apart: [1024, 1024 * 256 + 1024],
+                    bands: 2,
+                },
+                Edge {
+                    format: PixelFormat::RGBA8Unorm,
+                    texel: 4,
+                    size: [1024, 2048, 3],
+                    apart: [4096, 4096 * 2048],
+                    bands: 6,
+                },
             ];
-            for (format, texel, size, apart, bands) in cases {
+            for Edge {
+                format,
+                texel,
+                size,
+                apart,
+                bands,
+            } in cases
+            {
                 let edge = shared(name, &device, format, size);
                 settle(name, &device);
                 let moved = round_trip(name, &device, &edge, size, texel, apart);
