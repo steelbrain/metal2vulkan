@@ -1,0 +1,426 @@
+//! Textures over a buffer in a dma-buf's one import, on every Linux device of the cfg's kind that
+//! imports a dma-buf, where the host has `/dev/udmabuf`: the form the device's queries give each,
+//! in order (a linear image made for the dma-buf, where the external image query offers it; else
+//! an explicit `DRM_FORMAT_MOD_LINEAR` image on its own import of the dma-buf, where the device
+//! lists that modifier for the format with the features the texture's uses use and its external
+//! image query offers it; else the counted copy), the texels it reads, before and after the CPU
+//! writes the dma-buf again, and the copies it counts.
+//!
+//! The test asks the device's queries itself, in the order the runtime asks them, and prints the
+//! form each texture takes, so lavapipe's leg says which one it takes there.
+
+#[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+mod on_device {
+    use crate::tests::command::on_device::each_device;
+    use crate::tests::draw::on_device::run;
+    use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
+    use crate::tests::labels::Label;
+    use crate::texture::TextureObject;
+    use crate::{
+        Block, Buffer, BufferLayout, CommandQueue, Device, Error, IndexClass, Limit, MemoryClass,
+        PixelFormat, StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage,
+    };
+    use ash::vk;
+    use std::fs::File;
+    use std::os::unix::fs::FileExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    /// A texture the tests lay over a dma-buf: its pixel format, the image format the runtime
+    /// holds it in, its texel's bytes, and its size.
+    #[derive(Clone, Copy)]
+    struct Shape {
+        pixel_format: PixelFormat,
+        format: vk::Format,
+        texel: u64,
+        width: u32,
+        height: u32,
+    }
+
+    /// The shapes: a glyph-sized `A8Unorm` (held in `R8_UNORM`), an `RG8Unorm` whose row is no
+    /// multiple of 64 bytes, and a `BGRA8Unorm`.
+    const SHAPES: [Shape; 3] = [
+        Shape {
+            pixel_format: PixelFormat::A8Unorm,
+            format: vk::Format::R8_UNORM,
+            texel: 1,
+            width: 96,
+            height: 24,
+        },
+        Shape {
+            pixel_format: PixelFormat::RG8Unorm,
+            format: vk::Format::R8G8_UNORM,
+            texel: 2,
+            width: 84,
+            height: 24,
+        },
+        Shape {
+            pixel_format: PixelFormat::BGRA8Unorm,
+            format: vk::Format::B8G8R8A8_UNORM,
+            texel: 4,
+            width: 64,
+            height: 16,
+        },
+    ];
+
+    impl Shape {
+        fn row(self) -> u64 {
+            u64::from(self.width) * self.texel
+        }
+
+        fn descriptor(self) -> TextureDescriptor {
+            let mut d = TextureDescriptor::new(
+                TextureType::Type2D,
+                self.pixel_format,
+                self.width,
+                self.height,
+            );
+            d.usage = TextureUsage::SHADER_READ;
+            d
+        }
+    }
+
+    /// The form the device's queries give a texture over a dma-buf, as the runtime asks them.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Route {
+        /// A linear image made for the dma-buf, bound in its import.
+        Linear,
+        /// An explicit `DRM_FORMAT_MOD_LINEAR` image on an import of its own.
+        Explicit,
+        /// The counted copy.
+        Copy,
+    }
+
+    /// The usage of a sampled texture's linear image: sampled, and both transfers, as a blit's
+    /// copies are.
+    fn usage() -> vk::ImageUsageFlags {
+        vk::ImageUsageFlags::SAMPLED
+            | vk::ImageUsageFlags::TRANSFER_SRC
+            | vk::ImageUsageFlags::TRANSFER_DST
+    }
+
+    /// The features a sampled texture's linear image keeps of its format's optimal tiling's
+    /// (`crate::texture::kept_features`).
+    fn kept(device: &Device, format: vk::Format) -> vk::FormatFeatureFlags2 {
+        let (_, optimal) = device.core().format_features(format);
+        optimal & crate::texture::kept_features(format, usage())
+    }
+
+    /// The external image query's answer for a 2D image of `format` and the sampled usage, in
+    /// `tiling`, for the dma-buf's handle, of `modifier` where the tiling is the modifier one:
+    /// importable and compatible, and its largest extent; with whether it is dedicated only.
+    fn external(
+        device: &Device,
+        format: vk::Format,
+        tiling: vk::ImageTiling,
+        modifier: Option<u64>,
+    ) -> Option<(vk::Extent3D, bool)> {
+        let core = device.core();
+        let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
+        let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(handle);
+        let mut listed = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
+            .sharing_mode(vk::SharingMode::EXCLUSIVE);
+        let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
+            .format(format)
+            .ty(vk::ImageType::TYPE_2D)
+            .tiling(tiling)
+            .usage(usage())
+            .push_next(&mut external);
+        if let Some(modifier) = modifier {
+            listed = listed.drm_format_modifier(modifier);
+            info = info.push_next(&mut listed);
+        }
+        let mut answer = vk::ExternalImageFormatProperties::default();
+        let mut properties = vk::ImageFormatProperties2::default().push_next(&mut answer);
+        // SAFETY: the physical device is the instance's, which is Vulkan 1.3, and the handle's
+        // extensions are enabled (the device imports a dma-buf); a modifier is asked where the
+        // device enabled the modifier extension.
+        unsafe {
+            (core.instance.vk()).get_physical_device_image_format_properties2(
+                core.physical,
+                &info,
+                &mut properties,
+            )
+        }
+        .ok()?;
+        let memory = answer.external_memory_properties;
+        let features = memory.external_memory_features;
+        let binds = features.contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
+            && memory.compatible_handle_types.contains(handle);
+        let dedicated = features.contains(vk::ExternalMemoryFeatureFlags::DEDICATED_ONLY);
+        binds.then_some((properties.image_format_properties.max_extent, dedicated))
+    }
+
+    /// `DRM_FORMAT_MOD_LINEAR`'s entry of the modifiers the device lists for `format`: its
+    /// memory planes and its tiling features.
+    fn mod_linear(device: &Device, format: vk::Format) -> Option<(u32, vk::FormatFeatureFlags2)> {
+        let core = device.core();
+        let count = {
+            let mut list = vk::DrmFormatModifierPropertiesList2EXT::default();
+            let mut properties = vk::FormatProperties2::default().push_next(&mut list);
+            // SAFETY: as above; the device enabled the modifier extension.
+            unsafe {
+                (core.instance.vk()).get_physical_device_format_properties2(
+                    core.physical,
+                    format,
+                    &mut properties,
+                )
+            };
+            list.drm_format_modifier_count as usize
+        };
+        let mut entries = vec![vk::DrmFormatModifierProperties2EXT::default(); count];
+        let mut list = vk::DrmFormatModifierPropertiesList2EXT::default()
+            .drm_format_modifier_properties(&mut entries);
+        let mut properties = vk::FormatProperties2::default().push_next(&mut list);
+        // SAFETY: as above; `entries` holds the count the device answered.
+        unsafe {
+            (core.instance.vk()).get_physical_device_format_properties2(
+                core.physical,
+                format,
+                &mut properties,
+            )
+        };
+        let written = list.drm_format_modifier_count as usize;
+        (entries[..written].iter())
+            .find(|entry| entry.drm_format_modifier == 0)
+            .map(|entry| {
+                (
+                    entry.drm_format_modifier_plane_count,
+                    entry.drm_format_modifier_tiling_features,
+                )
+            })
+    }
+
+    /// The route the device's queries give a sampled texture of `shape` over a dma-buf's import:
+    /// the linear image where the external query offers it, not dedicated only, and the linear
+    /// tiling keeps the features; else the explicit modifier image where the device has the
+    /// foreign queue family and the modifier extension, lists `DRM_FORMAT_MOD_LINEAR` for the
+    /// format with one plane and the features, and the external query offers its image; else the
+    /// copy. A device without the foreign queue family takes the copy.
+    fn route(device: &Device, shape: Shape) -> Route {
+        let core = device.core();
+        if !core.exports.foreign {
+            return Route::Copy;
+        }
+        let fits = |max: vk::Extent3D| shape.width <= max.width && shape.height <= max.height;
+        let needed = kept(device, shape.format);
+        let (linear, _) = core.format_features(shape.format);
+        let linear_image = external(device, shape.format, vk::ImageTiling::LINEAR, None);
+        if linear_image.is_some_and(|(max, dedicated)| fits(max) && !dedicated)
+            && linear.contains(needed)
+        {
+            return Route::Linear;
+        }
+        if !core.exports.modifiers {
+            return Route::Copy;
+        }
+        let tiling = vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT;
+        let listed = mod_linear(device, shape.format)
+            .is_some_and(|(planes, features)| planes == 1 && features.contains(needed));
+        let modifier_image = external(device, shape.format, tiling, Some(0));
+        match listed && modifier_image.is_some_and(|(max, _)| fits(max)) {
+            true => Route::Explicit,
+            false => Route::Copy,
+        }
+    }
+
+    /// A dma-buf of a memfd of `len` bytes, `bytes` written into the memfd first, imported: the
+    /// block, the memfd and the release's flag. `None`, printed, where the host has no
+    /// `/dev/udmabuf`, the device imports no dma-buf, or its rule takes no type for it.
+    fn imported(
+        test: &str,
+        name: &str,
+        device: &Device,
+        bytes: &[u8],
+    ) -> Option<(Block, File, Arc<AtomicBool>)> {
+        let len = bytes.len() as u64;
+        if device.core().imports.dma_buf.is_none() {
+            println!("{test}: {name}: imports no dma-buf; not run");
+            return None;
+        }
+        let memfd = memfd(len);
+        let Some(fd) = udmabuf(&memfd, 0, len) else {
+            println!("{test}: {name}: no /dev/udmabuf here; not run");
+            return None;
+        };
+        let file = File::from(memfd);
+        file.write_all_at(bytes, 0).expect("the CPU's bytes");
+        let (release, released) = releasing();
+        match device.import_dma_buf(fd, len, release) {
+            Ok((block, _)) => Some((block, file, released)),
+            Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
+                println!("{test}: {name}: no type taken for the dma-buf; not run");
+                None
+            }
+            Err(error) => panic!("{name}: the import: {error}"),
+        }
+    }
+
+    /// The byte at `at` of the dma-buf in `round`.
+    fn byte(at: u64, round: u32) -> u8 {
+        (at.wrapping_mul(7) + u64::from(round) * 101) as u8
+    }
+
+    /// The dma-buf's `len` bytes in `round`.
+    fn round_bytes(len: u64, round: u32) -> Vec<u8> {
+        (0..len).map(|at| byte(at, round)).collect()
+    }
+
+    /// The texels a texture of `shape` at `at` in the dma-buf, rows `pitch` apart, holds in
+    /// `round`, tightly packed.
+    fn texels(shape: Shape, at: u64, pitch: u64, round: u32) -> Vec<u8> {
+        (0..u64::from(shape.height))
+            .flat_map(|y| (0..shape.row()).map(move |x| byte(at + y * pitch + x, round)))
+            .collect()
+    }
+
+    /// `texture`'s texels, read by a blit into a Shared buffer, tightly packed.
+    fn read(
+        name: &str,
+        device: &Device,
+        queue: &CommandQueue,
+        texture: &Texture,
+        shape: Shape,
+    ) -> Vec<u8> {
+        let len = shape.row() * u64::from(shape.height);
+        let block = (device.take_block(MemoryClass::Shared, len))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let out = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+        let layout = BufferLayout {
+            offset: 0,
+            bytes_per_row: shape.row(),
+            bytes_per_image: 0,
+        };
+        (encoder.copy_from_texture_to_buffer(
+            texture,
+            TexturePlace::default(),
+            [shape.width, shape.height, 1],
+            &out,
+            layout,
+        ))
+        .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
+        encoder.end_encoding();
+        run(name, &command_buffer);
+        let contents = out.contents().expect("Shared");
+        // SAFETY: the buffer's bytes, which no command writes any more.
+        unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) }.to_vec()
+    }
+
+    /// The form a texture took: in place, or copied with its cause's name.
+    fn form(texture: &Texture) -> String {
+        match texture.copied_over() {
+            None => "in place".into(),
+            Some((_, copy)) => format!("copied, {:?}", copy.kind.cause),
+        }
+    }
+
+    /// The import's length for textures of every shape at `pitch_of(shape)`, each at two places:
+    /// a buffer at the import's first byte with the texture at its first byte, and a buffer
+    /// `BUFFER_AT` in with the texture two rows into it.
+    const BUFFER_AT: u64 = 4096;
+
+    /// A texture of each shape over a dma-buf's buffer, at a pitch of its row rounded up to the
+    /// runtime's linear alignment answer and at a place in the dma-buf that is a multiple of it
+    /// (the dma-buf's first byte, and two rows into a buffer 4,096 bytes in), takes the form the
+    /// device's queries give ([`route`]): in place over the linear image or the explicit
+    /// modifier image, with one acquire and no copy, else the counted copy. Its texels read
+    /// exact; the CPU then writes the dma-buf again after that use, and the next read sees the
+    /// new bytes, in place with no copy counted.
+    #[test]
+    fn every_device_lays_a_texture_over_a_dma_buf_in_the_form_its_queries_give() {
+        each_device(Label::DmaBufModifierForms, |name, _, device| {
+            let pitches: Vec<u64> = (SHAPES.iter())
+                .map(|shape| {
+                    let answer = (device.minimum_linear_texture_alignment(shape.pixel_format))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    shape.row().next_multiple_of(answer)
+                })
+                .collect();
+            let span = (SHAPES.iter().zip(&pitches))
+                .map(|(shape, pitch)| pitch * (u64::from(shape.height) + 2))
+                .max()
+                .unwrap_or(0);
+            let len = (BUFFER_AT + span).next_multiple_of(4096);
+            let test = "dma_buf_modifier forms";
+            let Some((block, file, released)) = imported(test, name, &device, &round_bytes(len, 0))
+            else {
+                return;
+            };
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 2 * SHAPES.len() as u32))
+                .expect("a grant");
+            let whole = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+            let inner =
+                (device.new_buffer(block.id, BUFFER_AT, len - BUFFER_AT, None)).expect("a buffer");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let mut index = first;
+            let mut round = 0;
+            for (&shape, &pitch) in SHAPES.iter().zip(&pitches) {
+                let routed = route(&device, shape);
+                for (buffer, base, offset) in [(&whole, 0, 0), (&inner, BUFFER_AT, 2 * pitch)] {
+                    let at = base + offset;
+                    let before = counters.metrics();
+                    let texture =
+                        (buffer.new_texture(&shape.descriptor(), Some(index), offset, pitch))
+                            .unwrap_or_else(|error| {
+                                panic!("{name}: a texture over the dma-buf: {error}")
+                            });
+                    index += 1;
+                    assert_eq!(
+                        texture.descriptor().storage_mode,
+                        StorageMode::Shared,
+                        "{name}"
+                    );
+                    let taken = form(&texture);
+                    let what = format!(
+                        "{name}: {:?} {}x{} at {at}, pitch {pitch}",
+                        shape.pixel_format, shape.width, shape.height
+                    );
+                    let want = match routed {
+                        Route::Linear | Route::Explicit => "in place",
+                        Route::Copy => "copied, DmaBuf",
+                    };
+                    assert_eq!(
+                        taken, want,
+                        "{what}: the form the queries give ({routed:?})"
+                    );
+                    let got = read(name, &device, &queue, &texture, shape);
+                    assert!(
+                        got == texels(shape, at, pitch, round),
+                        "{what}: the blit read the CPU's texels"
+                    );
+                    // The CPU writes the dma-buf again after that use.
+                    round += 1;
+                    (file.write_all_at(&round_bytes(len, round), 0)).expect("the CPU's bytes");
+                    let got = read(name, &device, &queue, &texture, shape);
+                    assert!(
+                        got == texels(shape, at, pitch, round),
+                        "{what}: the blit read the CPU's next write"
+                    );
+                    let after = counters.metrics();
+                    let copies = after.over_copies - before.over_copies;
+                    let acquires = after.external_acquires - before.external_acquires;
+                    match routed {
+                        Route::Linear | Route::Explicit => assert_eq!(
+                            (copies, acquires),
+                            (0, 1),
+                            "{what}: in place: copies, acquires"
+                        ),
+                        Route::Copy => assert!(copies >= 2, "{what}: copied: {copies} copies"),
+                    }
+                    println!(
+                        "dma_buf_modifier: {what}: route {routed:?}, {taken}, {copies} copies, \
+                         {acquires} acquires; two reads exact, the second after the CPU's write"
+                    );
+                }
+            }
+            drop((queue, whole, inner, block));
+            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+            drop(file);
+        });
+    }
+}
