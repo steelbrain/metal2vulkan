@@ -124,7 +124,7 @@ pub(crate) fn retried<T>(
 
 /// For the device tests: whether `left`, a count of recording calls still to fail, takes one.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-fn fails(left: &std::sync::atomic::AtomicU32) -> bool {
+pub(crate) fn fails(left: &std::sync::atomic::AtomicU32) -> bool {
     use std::sync::atomic::Ordering::Relaxed;
     (left.try_update(Relaxed, Relaxed, |left| left.checked_sub(1))).is_ok()
 }

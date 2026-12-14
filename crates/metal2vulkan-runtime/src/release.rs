@@ -15,14 +15,23 @@
 //! A second sync file before a part takes the first merges with it into one, by the kernel's
 //! `SYNC_IOC_MERGE`, whose interface the runtime states below: one sync file signals once both
 //! have.
+//!
+//! A sync file taken is never dropped on a live device. Its semaphore waits in the submit info
+//! its acquire starts, which a retry of the `vkQueueSubmit2` short of memory submits again and a
+//! withdrawal keeps (`crate::submit::withdraw` keeps every staged entry with waits); every other
+//! failure of the submission's calls, and a failed hand-over, is the device's loss, after which
+//! no part runs. The import itself, where a call answers out of memory, is made once more after a
+//! free of the pool's idle allocations, as a recording is (`crate::record::retried`), the file
+//! kept for it.
 
 use crate::command::DeviceLoss;
 use crate::counters::Metric;
 use crate::device::{lock, Core};
+use crate::error::Error;
 use crate::handed::{Aliases, Handed};
 use ash::vk;
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::sync::{Arc, Mutex};
 
 /// The argument of the kernel's `SYNC_IOC_MERGE` on a sync file, 48 bytes as the kernel's UAPI
@@ -94,36 +103,64 @@ impl Pending {
     }
 }
 
-/// A new binary semaphore with `file` imported into it, temporarily: the import owns the file
-/// once it succeeds, and the file is closed where it fails. Err: the failed call and its result.
+/// A new binary semaphore with `file` imported into it, temporarily. Where a call answers out of
+/// host or device memory, the block-maker thread frees its idle allocations and the import is made
+/// once more, from a new semaphore (`crate::record::retried`, counted in
+/// [`Metric::RecordRetries`]); the file stays the runtime's until an import succeeds, which then
+/// owns it, and is closed where none does. Err: the loss of the call that failed last.
 fn import(
     core: &Core,
     sync_files: &ash::khr::external_semaphore_fd::Device,
     file: OwnedFd,
-) -> Result<vk::Semaphore, (&'static str, vk::Result)> {
+) -> Result<vk::Semaphore, DeviceLoss> {
+    let semaphore = crate::record::retried(core, || attempt(core, sync_files, file.as_raw_fd()))?;
+    // The import owns the fd now (`vkImportSemaphoreFdKHR`).
+    let _ = file.into_raw_fd();
+    Ok(semaphore)
+}
+
+/// One import of the sync file `raw` into a new binary semaphore, temporarily: the semaphore, or
+/// the failed call, with the semaphore destroyed and the fd still the caller's. For the device
+/// tests, the import fails out of host memory in place of the driver's call while
+/// `Core::fail_sync_file_imports` takes one.
+fn attempt(
+    core: &Core,
+    sync_files: &ash::khr::external_semaphore_fd::Device,
+    raw: RawFd,
+) -> Result<vk::Semaphore, Error> {
     let device = &core.device;
     // SAFETY: the device is live.
     let semaphore = unsafe { device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None) }
-        .map_err(|result| ("vkCreateSemaphore", result))?;
-    let raw = file.into_raw_fd();
+        .map_err(|result| Error::Vulkan {
+        call: "vkCreateSemaphore",
+        result,
+    })?;
     let info = vk::ImportSemaphoreFdInfoKHR::default()
         .semaphore(semaphore)
         .flags(vk::SemaphoreImportFlags::TEMPORARY)
         .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD)
         .fd(raw);
-    // SAFETY: the semaphore is new and unused; the device imports sync files into binary
-    // semaphores (`Exports::sync_file`); a successful import owns the fd.
-    match unsafe { sync_files.import_semaphore_fd(&info) } {
-        Ok(()) => Ok(semaphore),
-        Err(result) => {
-            // SAFETY: the failed import left the fd ours; the semaphore is unused.
-            unsafe {
-                drop(OwnedFd::from_raw_fd(raw));
-                device.destroy_semaphore(semaphore, None);
-            }
-            Err(("vkImportSemaphoreFdKHR", result))
-        }
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if crate::record::fails(&core.fail_sync_file_imports) {
+        // SAFETY: the semaphore is unused.
+        unsafe { device.destroy_semaphore(semaphore, None) };
+        return Err(Error::Vulkan {
+            call: "vkImportSemaphoreFdKHR",
+            result: vk::Result::ERROR_OUT_OF_HOST_MEMORY,
+        });
     }
+    // SAFETY: the semaphore is new and unused; the device imports sync files into binary
+    // semaphores (`Exports::sync_file`); a successful import owns the fd, and a failed one leaves
+    // it the caller's.
+    let imported = unsafe { sync_files.import_semaphore_fd(&info) };
+    imported.map(|()| semaphore).map_err(|result| {
+        // SAFETY: the semaphore is unused.
+        unsafe { device.destroy_semaphore(semaphore, None) };
+        Error::Vulkan {
+            call: "vkImportSemaphoreFdKHR",
+            result,
+        }
+    })
 }
 
 /// Whether `file` is a sync file, as the kernel answers: its merge with itself, a new sync file
@@ -137,8 +174,9 @@ pub(crate) fn check(file: &OwnedFd) -> io::Result<()> {
 /// The semaphores a part's acquire of `handed` waits for: one for each surface among them whose
 /// release point is pending and that no earlier part of the submission waited for (`waited`, the
 /// surfaces waited for so far), its sync file taken and imported, each counted in
-/// [`Metric::SurfaceReleaseWaits`]. Err: a failed call, which loses the device; the semaphores
-/// made before it are destroyed.
+/// [`Metric::SurfaceReleaseWaits`]. Err: an import whose call failed other than out of memory,
+/// or failed again after its retry ([`import`]), which loses the device; the semaphores made
+/// before it are destroyed.
 pub(crate) fn waits(
     core: &Core,
     handed: &[Handed],
@@ -166,9 +204,9 @@ pub(crate) fn waits(
                 semaphores.push(semaphore);
                 core.counters.count(Metric::SurfaceReleaseWaits);
             }
-            Err((call, result)) => {
+            Err(loss) => {
                 destroy(core, &semaphores);
-                return Err(DeviceLoss::of(call)(result));
+                return Err(loss);
             }
         }
     }

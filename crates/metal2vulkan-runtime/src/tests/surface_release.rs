@@ -14,6 +14,9 @@
 //!   given: it completes while the stand-in's queue is held on a timeline the host has not yet
 //!   signalled;
 //! - a file that is not a sync file is refused, `Error::Fd`;
+//! - a release point whose import answers out of memory once (`Core::fail_sync_file_imports`) is
+//!   imported again after a free of the pool's idle allocations and waited for, the device alive,
+//!   one retry counted (`Metrics::record_retries`);
 //! - the other way, the other API may access the surface once the completed handler of rt's
 //!   command buffer that wrote it runs, with no fence of the runtime's: the stand-in, started by
 //!   the handler's word, reads rt's write exactly.
@@ -39,6 +42,7 @@ mod on_device {
     };
     use ash::vk;
     use std::os::fd::{FromRawFd, OwnedFd};
+    use std::sync::atomic::Ordering::Relaxed;
 
     /// The plane's side.
     const SIDE: [u32; 2] = [64, 64];
@@ -491,6 +495,77 @@ mod on_device {
                 println!(
                 "surface-release-at-completion: {name}: the stand-in, started from rt's completed \
                  handler, read picture 5 exactly"
+            );
+            },
+        );
+    }
+
+    /// A release point whose import into a semaphore answers out of host memory once is imported
+    /// again, into a new semaphore, after a free of the pool's idle allocations, as a recording of
+    /// the runtime's own is made again: the next use waits for it and reads what the other API
+    /// wrote before it, the device lives, and one retry counts in `Metrics::record_retries`.
+    #[test]
+    fn every_device_imports_a_release_point_again_after_its_import_failed_once() {
+        each_device(
+            Label::SurfaceReleaseImportRetry,
+            |name, instance, device| {
+                if !offers(&device)
+                    || !exports_sync_files(&device)
+                    || device.core().exports.sync_file.is_none()
+                {
+                    println!(
+                    "surface-release-import-retry: {name}: no dma-buf of a modifier, or no sync \
+                     file"
+                );
+                    return;
+                }
+                let (surface, stand_in) = surface_and_stand_in(name, instance, &device);
+                let texture = &surface.planes()[0];
+                let queue = device.new_command_queue(4).expect("a queue");
+                let (_out_block, out) = shared(&device, LEN);
+                let (_source_block, source) = shared(&stand_in.device, LEN);
+                let len = LEN as usize;
+                let sixth = picture(6, SIDE);
+                fill(&source, |bytes| bytes[..len].copy_from_slice(&sixth));
+                let (submitted, files) = write(name, &stand_in, &source, 1);
+                let Some(files) = files else {
+                    submitted.finish();
+                    println!(
+                    "surface-release-import-retry: {name}: the device's export answered -1, no \
+                     sync file to give"
+                );
+                    return;
+                };
+                for file in files {
+                    (surface.wait_for_release(file))
+                        .unwrap_or_else(|error| panic!("{name}: the release point: {error}"));
+                }
+                let before = device.counters().metrics();
+                device.core().fail_sync_file_imports.store(1, Relaxed);
+                read(name, &queue, texture, &out);
+                submitted.finish();
+                let after = device.counters().metrics();
+                assert_eq!(
+                    device.core().fail_sync_file_imports.load(Relaxed),
+                    0,
+                    "{name}: the import's failure was taken"
+                );
+                assert_eq!(
+                differ(&bytes_of(&out)[..len], &sixth, SIDE[0]),
+                None,
+                "{name}: rt reads what the other API wrote before its release point, imported again"
+            );
+                assert_eq!(
+                    [
+                        after.surface_release_waits - before.surface_release_waits,
+                        after.record_retries - before.record_retries,
+                    ],
+                    [1, 1],
+                    "{name}: one wait, one retry"
+                );
+                println!(
+                "surface-release-import-retry: {name}: the import failed once and was made again; \
+                 picture 6 read after its release point"
             );
             },
         );

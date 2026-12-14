@@ -1425,7 +1425,10 @@ imports it into a binary semaphore, temporarily (`VUID-VkImportSemaphoreFdInfoKH
 and the submit info that the acquire at the part's head starts waits for it at every stage. The
 runtime's tests check that structure, and that a use after the call reads what the other API wrote
 before its release point. Each such wait counts in `Metrics::surface_release_waits`; the semaphore
-is destroyed once that part's upload retires. A
+is destroyed once that part's upload retires. A file a part has taken is waited for unless the
+device is lost: a retry of the `vkQueueSubmit2` short of memory, and a withdrawal of the
+submission's command buffers, keep the acquire's wait, and every other failure of the
+submission's calls is a loss. A
 second call before such a part merges the two files into one that signals once both have, by the
 kernel's `SYNC_IOC_MERGE`, counted in `Metrics::surface_release_merges`. The call takes the file,
 and refuses a file that is not a sync file (`Error::Fd`), by the kernel's merge of it with itself,
@@ -3904,8 +3907,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (`Metrics::record_retries`), never ending one command buffer twice (a failed end leaves it
   invalid, Vulkan 1.4, `vkEndCommandBuffer`). Its sites: an upload begun for the copies of
   textures over a buffer in an image of their own, the hand-overs and makings of memory another
-  API shares, and the moves of heap textures a withdrawn command buffer made in place. What a
-  recording thrown away recorded counts in no metric. A second failure, or any other failed
+  API shares, and the moves of heap textures a withdrawn command buffer made in place. On Linux,
+  the import of a surface's release point (`Surface::wait_for_release`) whose `vkCreateSemaphore`
+  or `vkImportSemaphoreFdKHR` answers so is made again once the same way, into a new semaphore,
+  the sync file kept for it. What a recording thrown away recorded counts in no metric. A second failure, or any other failed
   result, is a loss. Two recordings are not made again, so their first failure is a loss (Known
   gaps): an upload's `vkEndCommandBuffer`, whose commands came from many earlier calls, which the
   submit thread does not hold; and the moves a segment's checks find owed as it is staged, which

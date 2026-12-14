@@ -959,6 +959,7 @@ labels! {
     SurfaceReadyOrder = "surface_ready_order",
     SurfaceRelease = "surface_release",
     SurfaceReleaseAtCompletion = "surface_release_at_completion",
+    SurfaceReleaseImportRetry = "surface_release_import_retry",
     SurfaceReleaseNone = "surface_release_none",
     SurfaceStorage = "surface_storage",
     SurfaceTogether = "surface_together",

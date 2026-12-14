@@ -4622,8 +4622,9 @@ pub struct Metrics {
     /// hand-over of memory another API shares, the moves of heap textures from undefined that a
     /// withdrawn submission's command buffers made) whose Vulkan call answered out of host or
     /// device memory and that the submit thread made again, once, from a new begin, after a free
-    /// of the pool's idle allocations: one each, whether the second went or failed too. Metal
-    /// counts none.
+    /// of the pool's idle allocations: one each, whether the second went or failed too. On Linux,
+    /// the imports of a surface's release point into a semaphore (`Surface::wait_for_release`)
+    /// made again so count here too. Metal counts none.
     pub record_retries: u64,
     /// Of [`rendering_interrupts`](Self::rendering_interrupts), those before the encoder's first
     /// draw: a render encoder begins its pass's rendering at its first command that needs it, and
