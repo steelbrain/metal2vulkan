@@ -4428,14 +4428,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   between the two ranges, one `vkCmdCopyBuffer` a chunk, the chunk at the end the shift points to
   first, an execution barrier between two: a shift of n bytes takes the size over n commands,
   rounded up. Two ranges on the same bytes copy nothing.
-- `fill_buffer` is `fillBuffer:range:value:`: one `vkCmdFillBuffer` of the byte in each whole
-  4-byte word of the range in the bytes shaders reach, and, where the range starts or ends off a
-  word, one `vkCmdCopyBuffer` of the up to 3 bytes before those words and the up to 3 after them
-  (up to 6 where no whole word lies inside) from the zero source's 8 bytes of that value, so it
-  writes each byte of the range and no other, as Metal fills byte by byte; between the same two
-  barriers, a fill of a Shared buffer marking the segment as a copy into one does. Refused
-  (`Refusal::FillRange`), as Metal's validation stops them: an empty range and one past the
-  buffer's end.
+- `fill_buffer` is `fillBuffer:range:value:`: one `vkCmdFillBuffer` of the byte in each whole 4-byte
+  word of the range in the bytes shaders reach (in one shape the first word by a
+  `vkCmdUpdateBuffer`, in the known gaps below), and, where the range starts or ends off a word, one
+  `vkCmdCopyBuffer` of the up to 3 bytes before those words and the up to 3 after them (up to 6
+  where no whole word lies inside) from the zero source's 8 bytes of that value, so it writes each
+  byte of the range and no other, as Metal fills byte by byte; between the same two barriers, a fill
+  of a Shared buffer marking the segment as a copy into one does. Refused (`Refusal::FillRange`), as
+  Metal's validation stops them: an empty range and one past the buffer's end.
 - `synchronize_resource` is `synchronizeResource:`, counted in `Metrics::synchronizations` and
   never a submission of its own. Of a Managed buffer with a device copy it records one
   `vkCmdCopyBuffer` of the copy into the consumer's bytes between the same two barriers; of a
@@ -4466,6 +4466,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 
 ### Known gaps of blit encoders
 
+- A fill whose whole words are fewer than 64 KiB and start at a nonzero multiple of 64 KiB of the
+  `VkBuffer` its bytes lie in, a blit's `fill_buffer` or a zero fill in the upload, writes its first
+  word by one `vkCmdUpdateBuffer` of four inline bytes and the rest by `vkCmdFillBuffer`, one
+  command and four bytes of command-buffer data more than the fill alone, on every device: such a
+  fill was observed on one device to leave the range untouched, and the cause, in that device's
+  driver, is not identified.
 - A blit's copy between a buffer and a multisample texture is refused (`Gap::TextureBytes`,
   its cause each): of a colour format (`Multisample`); of a 32-bit float depth's depth
   (`Depth32Float`, `Depth32Float_Stencil8`; `MultisampleFloatDepth`), as the draw that would write
