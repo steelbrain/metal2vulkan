@@ -3,10 +3,11 @@
 //! plane's format stands in for a compositor's, `DRM_FORMAT_MOD_LINEAR` left out where it lists
 //! another (on lavapipe, which lists `DRM_FORMAT_MOD_LINEAR` alone, that one):
 //!
-//! - a dma-buf's `BGRA8Unorm` plane of 64 by 64, rendered and read, is in place as an image of a
-//!   listed modifier, the driver's choice, which the export names with each of its memory planes,
-//!   printed (offset and row pitch as the driver laid them); its buffer is the bytes of a linear
-//!   plane, read through a blit, and `Gap::TiledSurfaceBuffer` for any other modifier; a second
+//! - a dma-buf's `BGRA8Unorm` plane of 64 by 64, rendered and read, asked once for the listed
+//!   modifiers of each count of memory planes, is in place as an image of one of them, the
+//!   driver's choice, which the export names with each of its memory planes, printed (offset and
+//!   row pitch as the driver laid them); its buffer is the bytes of a linear plane, read through
+//!   a blit, and `Gap::TiledSurfaceBuffer` for any other modifier; a second
 //!   device of the same physical device stands in for the other API and imports the dma-buf as an
 //!   image of the export's modifier and memory planes: it reads what rt wrote by
 //!   `Texture::replace_region`, and rt reads by `Texture::get_bytes` what it wrote, texel for texel
@@ -370,7 +371,11 @@ pub(crate) mod on_device {
     /// A dma-buf's rendered and read `BGRA8Unorm` plane, of the modifiers the device lists, is in
     /// place as an image of one of them, which the export names with each of its memory planes;
     /// its texels cross both ways between rt and a stand-in that imports it as an image of that
-    /// modifier, and its buffer is a linear plane's bytes or `Gap::TiledSurfaceBuffer`.
+    /// modifier, and its buffer is a linear plane's bytes or `Gap::TiledSurfaceBuffer`. The
+    /// modifiers of each count of memory planes among those asked are asked alone, so a device
+    /// that lists modifiers of two and three memory planes (a DCC modifier's metadata planes
+    /// beside its colour, on RADV) crosses texels through one of each, whatever order its driver
+    /// chooses in.
     #[test]
     fn every_device_makes_a_dma_buf_plane_of_a_modifier_it_lists_in_place() {
         each_device(Label::SurfaceModifierPlane, |name, instance, device| {
@@ -378,139 +383,162 @@ pub(crate) mod on_device {
                 println!("surface-modifier-plane: {name}: no dma-buf with the modifier extension");
                 return;
             }
-            let format = vk::Format::B8G8R8A8_UNORM;
-            let listed = listed(&device, format);
-            let asked = asked(&listed);
-            let side = [64, 64];
-            let usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-            let planes = [plane(PixelFormat::BGRA8Unorm, side, usage)];
-            let mut spec = SurfaceSpec::new(ExportHandle::DmaBuf, &planes);
-            spec.modifiers = &asked;
-            let (surface, export) = (device.new_exported_surface(&spec))
-                .unwrap_or_else(|error| panic!("{name}: the surface: {error}"));
-            assert_eq!(export.form, SurfaceForm::InPlace, "{name}: in place");
-            let modifier = export.modifier.expect("a dma-buf's modifier");
-            assert!(asked.contains(&modifier), "{name}: {modifier:#x} was asked");
-            let count = (listed.iter().find(|&&(m, ..)| m == modifier))
-                .map(|&(_, count, _)| count)
-                .expect("a modifier the device lists");
-            assert_eq!(export.planes.len(), count as usize, "{name}: memory planes");
-            let laid: Vec<String> = (export.planes.iter().enumerate())
-                .map(|(i, p)| format!("plane {i} offset {} row_pitch {}", p.offset, p.row_pitch))
-                .collect();
-            println!(
-                "surface-modifier-plane: {name}: asked {} modifiers; the driver chose \
-                 {modifier:#018x}, {count} memory planes: {}; size {}, memory type {}",
-                asked.len(),
-                laid.join(", "),
-                export.export.size,
-                export.export.memory_type,
-            );
-            (surface.wait_until_ready())
-                .unwrap_or_else(|error| panic!("{name}: the ready wait: {error}"));
-            let row = u64::from(side[0]) * 4;
-            let len = row * u64::from(side[1]);
-            let texture = &surface.planes()[0];
-            // rt writes a picture, which the upload of the next submission copies in; a command
-            // buffer that reads the plane back is that submission, and its part releases the
-            // plane to the other API at its end. A command buffer with no commands takes no
-            // submission, so its completion says nothing of the upload.
-            let first = picture(1, side);
-            (texture.replace_region(whole(side), 0, 0, HostBytes::from(&first[..]), row, 0))
-                .unwrap_or_else(|error| panic!("{name}: the replace: {error}"));
-            let queue = device.new_command_queue(4).expect("a queue");
-            let (_own_block, own) = shared(&device, len);
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
-            let packed = BufferLayout {
-                offset: 0,
-                bytes_per_row: row,
-                bytes_per_image: 0,
+            let listed = listed(&device, vk::Format::B8G8R8A8_UNORM);
+            let planes_of = |modifier: u64| {
+                (listed.iter().find(|&&(m, ..)| m == modifier)).map(|&(_, count, _)| count)
             };
-            (encoder.copy_from_texture_to_buffer(
-                texture,
-                TexturePlace::default(),
-                [side[0], side[1], 1],
-                &own,
-                packed,
-            ))
-            .unwrap_or_else(|error| panic!("{name}: rt's read of its write: {error}"));
-            encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(
-                differ(&bytes_of(&own)[..len as usize], &first, side[0]),
-                None,
-                "{name}: rt reads back what it wrote"
-            );
-            // The buffer: a linear plane's bytes, at the export's layout; no buffer otherwise.
-            let first_plane = export.planes[0];
-            match (modifier, surface.buffer()) {
-                (LINEAR, Ok(buffer)) => {
-                    let (_block, out) = shared(&device, buffer.length());
-                    let command_buffer = queue.command_buffer().expect("a command buffer");
-                    let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
-                    (encoder.copy_from_buffer_to_buffer(&buffer, 0, &out, 0, buffer.length()))
-                        .unwrap_or_else(|error| panic!("{name}: the buffer's copy: {error}"));
-                    encoder.end_encoding();
-                    command_buffer.commit().expect("a commit");
-                    finished(name, &command_buffer);
-                    let bytes = bytes_of(&out);
-                    let rows: Vec<u8> = (0..u64::from(side[1]))
-                        .flat_map(|y| {
-                            let at = (first_plane.offset + y * first_plane.row_pitch) as usize;
-                            bytes[at..at + row as usize].to_vec()
-                        })
-                        .collect();
-                    assert!(rows == first, "{name}: the buffer holds the plane's rows");
-                }
-                (LINEAR, Err(error)) => panic!("{name}: a linear plane's buffer: {error}"),
-                (_, Err(Error::Unsupported(Gap::TiledSurfaceBuffer { modifier: m }))) => {
-                    assert_eq!(m, modifier, "{name}: the gap names the modifier");
-                }
-                (_, answer) => {
-                    let answer = answer.map(|_| ());
-                    panic!("{name}: a tiled plane's buffer: {answer:?}")
-                }
+            let asked = asked(&listed);
+            let mut counts: Vec<u32> = asked.iter().filter_map(|&m| planes_of(m)).collect();
+            counts.sort_unstable();
+            counts.dedup();
+            for count in counts {
+                let alone: Vec<u64> = (asked.iter().copied())
+                    .filter(|&m| planes_of(m) == Some(count))
+                    .collect();
+                crossed(name, instance, &device, &listed, &alone);
             }
-            let planes = export.planes.clone();
-            let handle = (export.export.handle, export.export.size);
-            let stand_in = StandIn::new(
-                name,
-                instance,
-                &device,
-                (handle.0, handle.1, export.export.memory_type),
-                (format, side),
-                (modifier, &planes),
-            );
-            // The other API reads rt's picture.
-            let (_block, bytes) = shared(&stand_in.device, len);
-            stand_in.copy(name, &bytes, true);
-            let read_back = &bytes_of(&bytes)[..len as usize];
-            assert_eq!(
-                differ(read_back, &first, side[0]),
-                None,
-                "{name}: the stand-in reads rt's texels through {modifier:#018x}"
-            );
-            // rt reads the other API's picture.
-            let second = picture(2, side);
-            fill(&bytes, |b| b[..len as usize].copy_from_slice(&second));
-            stand_in.copy(name, &bytes, false);
-            let mut out = vec![0; len as usize];
-            (texture.get_bytes(&mut out, row, 0, whole(side), 0, 0))
-                .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
-            assert_eq!(
-                differ(&out, &second, side[0]),
-                None,
-                "{name}: rt reads the stand-in's texels through {modifier:#018x}"
-            );
-            println!(
-                "surface-modifier-plane: {name}: texels crossed both ways through \
-                 {modifier:#018x}"
-            );
-            drop(stand_in);
-            drop(surface);
         });
+    }
+
+    /// [`every_device_makes_a_dma_buf_plane_of_a_modifier_it_lists_in_place`] of `asked`, of the
+    /// device's `listed` modifiers.
+    fn crossed(
+        name: &str,
+        instance: &crate::Instance,
+        device: &Device,
+        listed: &[(u64, u32, vk::FormatFeatureFlags2)],
+        asked: &[u64],
+    ) {
+        let format = vk::Format::B8G8R8A8_UNORM;
+        let side = [64, 64];
+        let usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+        let planes = [plane(PixelFormat::BGRA8Unorm, side, usage)];
+        let mut spec = SurfaceSpec::new(ExportHandle::DmaBuf, &planes);
+        spec.modifiers = asked;
+        let (surface, export) = (device.new_exported_surface(&spec))
+            .unwrap_or_else(|error| panic!("{name}: the surface: {error}"));
+        assert_eq!(export.form, SurfaceForm::InPlace, "{name}: in place");
+        let modifier = export.modifier.expect("a dma-buf's modifier");
+        assert!(asked.contains(&modifier), "{name}: {modifier:#x} was asked");
+        let count = (listed.iter().find(|&&(m, ..)| m == modifier))
+            .map(|&(_, count, _)| count)
+            .expect("a modifier the device lists");
+        assert_eq!(export.planes.len(), count as usize, "{name}: memory planes");
+        let laid: Vec<String> = (export.planes.iter().enumerate())
+            .map(|(i, p)| format!("plane {i} offset {} row_pitch {}", p.offset, p.row_pitch))
+            .collect();
+        println!(
+            "surface-modifier-plane: {name}: asked {} modifiers; the driver chose \
+             {modifier:#018x}, {count} memory planes: {}; size {}, memory type {}",
+            asked.len(),
+            laid.join(", "),
+            export.export.size,
+            export.export.memory_type,
+        );
+        (surface.wait_until_ready())
+            .unwrap_or_else(|error| panic!("{name}: the ready wait: {error}"));
+        let row = u64::from(side[0]) * 4;
+        let len = row * u64::from(side[1]);
+        let texture = &surface.planes()[0];
+        // rt writes a picture, which the upload of the next submission copies in; a command
+        // buffer that reads the plane back is that submission, and its part releases the
+        // plane to the other API at its end. A command buffer with no commands takes no
+        // submission, so its completion says nothing of the upload.
+        let first = picture(1, side);
+        (texture.replace_region(whole(side), 0, 0, HostBytes::from(&first[..]), row, 0))
+            .unwrap_or_else(|error| panic!("{name}: the replace: {error}"));
+        let queue = device.new_command_queue(4).expect("a queue");
+        let (_own_block, own) = shared(device, len);
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+        let packed = BufferLayout {
+            offset: 0,
+            bytes_per_row: row,
+            bytes_per_image: 0,
+        };
+        (encoder.copy_from_texture_to_buffer(
+            texture,
+            TexturePlace::default(),
+            [side[0], side[1], 1],
+            &own,
+            packed,
+        ))
+        .unwrap_or_else(|error| panic!("{name}: rt's read of its write: {error}"));
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished(name, &command_buffer);
+        assert_eq!(
+            differ(&bytes_of(&own)[..len as usize], &first, side[0]),
+            None,
+            "{name}: rt reads back what it wrote"
+        );
+        // The buffer: a linear plane's bytes, at the export's layout; no buffer otherwise.
+        let first_plane = export.planes[0];
+        match (modifier, surface.buffer()) {
+            (LINEAR, Ok(buffer)) => {
+                let (_block, out) = shared(device, buffer.length());
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                (encoder.copy_from_buffer_to_buffer(&buffer, 0, &out, 0, buffer.length()))
+                    .unwrap_or_else(|error| panic!("{name}: the buffer's copy: {error}"));
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                let bytes = bytes_of(&out);
+                let rows: Vec<u8> = (0..u64::from(side[1]))
+                    .flat_map(|y| {
+                        let at = (first_plane.offset + y * first_plane.row_pitch) as usize;
+                        bytes[at..at + row as usize].to_vec()
+                    })
+                    .collect();
+                assert!(rows == first, "{name}: the buffer holds the plane's rows");
+            }
+            (LINEAR, Err(error)) => panic!("{name}: a linear plane's buffer: {error}"),
+            (_, Err(Error::Unsupported(Gap::TiledSurfaceBuffer { modifier: m }))) => {
+                assert_eq!(m, modifier, "{name}: the gap names the modifier");
+            }
+            (_, answer) => {
+                let answer = answer.map(|_| ());
+                panic!("{name}: a tiled plane's buffer: {answer:?}")
+            }
+        }
+        let planes = export.planes.clone();
+        let handle = (export.export.handle, export.export.size);
+        let stand_in = StandIn::new(
+            name,
+            instance,
+            device,
+            (handle.0, handle.1, export.export.memory_type),
+            (format, side),
+            (modifier, &planes),
+        );
+        // The other API reads rt's picture.
+        let (_block, bytes) = shared(&stand_in.device, len);
+        stand_in.copy(name, &bytes, true);
+        let read_back = &bytes_of(&bytes)[..len as usize];
+        assert_eq!(
+            differ(read_back, &first, side[0]),
+            None,
+            "{name}: the stand-in reads rt's texels through {modifier:#018x}"
+        );
+        // rt reads the other API's picture.
+        let second = picture(2, side);
+        fill(&bytes, |b| b[..len as usize].copy_from_slice(&second));
+        stand_in.copy(name, &bytes, false);
+        let mut out = vec![0; len as usize];
+        (texture.get_bytes(&mut out, row, 0, whole(side), 0, 0))
+            .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
+        assert_eq!(
+            differ(&out, &second, side[0]),
+            None,
+            "{name}: rt reads the stand-in's texels through {modifier:#018x}"
+        );
+        println!(
+            "surface-modifier-plane: {name}: texels crossed both ways through \
+             {modifier:#018x}"
+        );
+        drop(stand_in);
+        drop(surface);
     }
 
     /// Modifiers the device does not list leave a dma-buf's plane the form it takes with none,
