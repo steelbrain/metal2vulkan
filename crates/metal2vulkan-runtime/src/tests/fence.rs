@@ -10,10 +10,10 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::submit::IN_FLIGHT;
+    use crate::submit::{GROUP_RUN, IN_FLIGHT};
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
-        behind_busy, each_device, finished, two_queues, within, word,
+        behind_busy, each_device, finished, two_queues, within, word, BODY_RUN,
     };
     use crate::tests::draw::on_device::{pass, target};
     use crate::tests::labels::Label;
@@ -112,10 +112,19 @@ mod on_device {
                     assert_eq!(command_buffer.error(), None, "{name}");
                 }
             };
+            // The queue's expected GPU run as each pair is committed: the run its command buffers'
+            // timestamps measured, which a loaded host can raise past half `GROUP_RUN` (lavapipe
+            // at 128 bits under the suite's load), set here to a short run before the fenced pair
+            // and to just past half the bound before the other.
+            let expect = |run: u64| {
+                let probe = queue.command_buffer().expect("a command buffer");
+                probe.queue().set_run_for_test(run);
+            };
             // Once to move the texture home, outside the counts.
             pair(1, None);
             let fence = device.new_fence();
             settled(&device);
+            expect(BODY_RUN);
             let before = counters.metrics();
             pair(0x5a, Some(&fence));
             let with = delta(&before, &counters.metrics());
@@ -128,6 +137,7 @@ mod on_device {
                 "{name}: the wait sees the fill"
             );
             settled(&device);
+            expect(GROUP_RUN / 2 + 1);
             let before = counters.metrics();
             pair(0x5b, None);
             let without = delta(&before, &counters.metrics());
