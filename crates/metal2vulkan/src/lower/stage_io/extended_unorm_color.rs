@@ -8,7 +8,9 @@
 //! `RGB10A8_2P_XR10`'s color plane is written as `BGR10_XR`'s, but for its two alpha bits, zeros
 //! as Metal writes them, and its alpha lane, which holds the clamped source alpha where Vulkan
 //! blends there, read by the blend's `SRC_ALPHA` factors (`pipeline::extended_blend`) with the
-//! bits blended to zeros. For [`plane_multiply`] the lane holds the code for black instead.
+//! bits blended to zeros. Under the multiply ([`plane_multiply`]) the function writes the clamped
+//! mask's complement in red, green and blue and XR black's code over the field's maximum in that
+//! lane, which the blend's `SRC_ALPHA` reads.
 //! Its alpha plane, a color attachment of its own
 //! (`ExtendedUnormColor::plane`), takes an output of its own beside it ([`plane_value`]): the
 //! alpha's byte (the output rounded to `half`, clamped to `[0, 1]`, a NaN 0, `RoundHalfEven(a *

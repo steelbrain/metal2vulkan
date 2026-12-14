@@ -39,9 +39,10 @@
 //! alpha, the function writing the source's alpha in every lane, so Vulkan's color factors read
 //! Metal's alpha factors (the destination alpha as `DST_COLOR`, the blend color's alpha as
 //! `CONSTANT_ALPHA`). It is a blend of 8-bit UNORM codes, as any `RGBA8Unorm` attachment's, so it
-//! carries no note of its own. A source factor of destination color added to a zero destination
-//! term is covered here too ([`plane_multiply`]). The mask may leave `[0, 1]`, so this blend
-//! carries `PrecisionNote::ExtendedRangeBlendWindow`.
+//! carries no note of its own. The color plane's multiply (`DestinationColor` and `Zero`, added)
+//! is covered too, in a form of its own ([`plane_multiply`]); Vulkan clamps its mask to `[0, 1]`
+//! where Metal clamps it to the values of codes 0 and 1022, so it carries
+//! `PrecisionNote::ExtendedRangeBlendWindow`.
 //!
 //! Metal's blend (measured on an Apple M3 Max under macOS 27.0.1) clamps its source and
 //! destination, each color channel to the values of codes 0 and 1022 and alpha to `[0, 1]`, blends
@@ -77,7 +78,8 @@ use crate::vk;
 /// takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ExtendedBlend {
-    /// The blend state for the encoded color output.
+    /// The blend state: a source factor of one and Metal's destination factors, or the
+    /// multiply's (`SRC_ALPHA` and `ONE_MINUS_SRC_COLOR`, [`plane_multiply`]).
     pub(crate) state: BlendState,
     /// The second output the function writes for the blend, per channel of the image, where its
     /// factors read one that is not Metal's own (`LoweringInputs::rotated_factors`).
@@ -250,9 +252,12 @@ pub(crate) fn covered(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool {
     plane_multiply(pf, b) || reads(pf, b).is_some()
 }
 
-/// For a mask `s` in `[0, 1]` and a normalized destination code `d` the product encodes as
-/// `(1 - s) * (384 / 1023) + s * d`. The color output writes `1 - s` in RGB and XR black in
-/// its spare alpha lane. Metal's alpha equation runs independently on the alpha plane.
+/// Whether Metal's blend `b` at an attachment of `pf` is the two-plane multiply:
+/// `RGB10A8_2P_XR10`'s color under `DestinationColor` and `Zero`, added. Vulkan blends it as
+/// `SRC_ALPHA * src + ONE_MINUS_SRC_COLOR * dst` over a color output of the mask's complement
+/// `1 - s` in RGB and XR black's code over 1023 in alpha: for a mask `s` in `[0, 1]` and a
+/// destination code `d` over 1023, `(1 - s) 384/1023 + s d`, the code of Metal's product. Metal's
+/// alpha equation runs on the alpha plane ([`plane_blend`]).
 pub(crate) fn plane_multiply(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool {
     pf == PixelFormat::RGB10A82PXR10
         && b.rgb_operation == BlendOperation::Add
