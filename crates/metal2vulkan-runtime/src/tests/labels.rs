@@ -558,6 +558,7 @@ labels! {
     ImportD3d11SurfaceViews = "import_d3d11_surface_views",
     ImportDmaBuf = "import_dma_buf",
     ImportDmaBufs = "import_dma_bufs",
+    ImportDmaBufsBindPending = "import_dma_bufs_bind_pending",
     ImportDmaBufsTime = "import_dma_bufs_time",
     ImportHostMemory = "import_host_memory",
     ImportHostMemoryTime = "import_host_memory_time",

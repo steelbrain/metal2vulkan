@@ -295,6 +295,10 @@ pub(crate) struct Sparse {
     /// The value of a bind no submission has waited for yet, 0 where none. Written under the
     /// runtime queue's lock, by a bind, and taken under it by the next submission.
     owed: AtomicU64,
+    /// For the device tests: while set, every bind reads as one not yet complete
+    /// ([`hold_binds`](Self::hold_binds)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    held: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(unix)]
@@ -318,7 +322,18 @@ impl Sparse {
             timeline: OnceLock::new(),
             last: AtomicU64::new(0),
             owed: AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            held: std::sync::atomic::AtomicBool::new(false),
         })
+    }
+
+    /// For the device tests: every bind reads as one not yet complete until the hold drops, in
+    /// the test's panic too.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn hold_binds(&self) -> BindsHeld<'_> {
+        let was = self.held.swap(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(!was, "the binds are held already");
+        BindsHeld(self)
     }
 
     /// Takes `len` bytes of the sparse address space for a buffer whose memory requirements
@@ -417,6 +432,12 @@ impl Sparse {
     /// out-of-memory result on a live device so waits, and no buffer whose bind may still be
     /// pending is destroyed.
     pub(crate) fn wait(&self, core: &Core, value: u64) {
+        // For the device tests: a bind held reads as pending, and the wait lasts until it is let
+        // go.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        while self.held.load(std::sync::atomic::Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         let Some(&timeline) = self.timeline.get() else {
             return;
         };
@@ -429,6 +450,18 @@ impl Sparse {
         crate::complete::wait_through(core, || unsafe {
             core.device.wait_semaphores(&info, u64::MAX)
         });
+    }
+}
+
+/// For the device tests: the binds of a device's sparse binding held as pending
+/// ([`Sparse::hold_binds`]) until this drops.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+pub(crate) struct BindsHeld<'a>(&'a Sparse);
+
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+impl Drop for BindsHeld<'_> {
+    fn drop(&mut self) {
+        (self.0.held).store(false, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
