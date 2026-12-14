@@ -785,11 +785,9 @@ impl Block {
     /// This dma-buf import's block, holding `fd`, a duplicate of the dma-buf's fd
     /// ([`dma_buf`](Self::dma_buf)).
     #[cfg(unix)]
-    pub(crate) fn holding_dma_buf(self, fd: Option<std::os::fd::OwnedFd>) -> Block {
-        Block {
-            dma_buf: fd,
-            ..self
-        }
+    pub(crate) fn holding_dma_buf(mut self, fd: Option<std::os::fd::OwnedFd>) -> Block {
+        self.dma_buf = fd;
+        self
     }
 
     /// A surface's buffer on the allocation `under` holds ([`surface_view`]).
