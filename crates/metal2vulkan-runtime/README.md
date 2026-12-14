@@ -6466,19 +6466,23 @@ cache is answered compile-required on both.
   clamp's, clamped to the viewport's range. Metal stores a negative NaN there as 0, below a range
   above 0; the translator's `LoweringInputs::depth_clamp_range` variant, which stores it as Metal
   does, is not drawn.
-- On a driver that keeps the topology class in a pipeline (dynamicPrimitiveTopologyUnrestricted
-  false; RADV), a render pipeline state's first draw in a second topology class compiles a second
-  pipeline in full when the driver's cache is cold, and that draw waits for it. On a 780M, a guest
-  session's start made 4 such pipelines, all of the line class, in 1,171 to 1,205 ms in all: one
-  heavy state's took 1,166 to 1,198 ms and each of the other three under 10 ms. On a Hawk Point
-  Radeon 780M (1002:1900, RADV of Mesa 26.2.6) with a cold cache, a guest's first login made one
-  line-class pipeline in 1,078.7 ms while a second draw of the same state waited about 1,040 ms
-  for that make, and the guest was shown one present about 1.09 s late. None is made once the
-  driver's cache holds it. A driver without the restriction serves it from its cache (0.1 ms on
-  ANV). Making each content as graphics pipeline libraries, each `VkPipeline` a fast link of
-  them, avoids it but costs GPU time: on that 780M (RADV, Mesa 26.2.6), the first 551 frames of a
-  recorded guest graphics benchmark drawn so wait 86 ms in all at first uses instead of 389 ms,
-  and take 4.25% more GPU time on that stream. Every device makes whole pipelines.
+- On a device without graphics pipeline libraries (Pipeline libraries, under Floor), a render
+  pipeline state's first draw in a second topology class makes that class's `VkPipeline` whole.
+  Where the driver keeps the topology class in a pipeline (`dynamicPrimitiveTopologyUnrestricted`
+  false; RADV) and its cache is cold, that compiles every stage of the content again, and the draw
+  waits for it. None is made once the driver's cache holds it, and a driver without the restriction
+  serves it from its cache (0.1 ms on ANV). With the libraries, that draw makes the class's front,
+  which compiles the vertex stage alone, and a link (Render pipeline states). Over a recorded
+  stream with every cache cold, the line class's first-use waits come to 5.5 ms in all on an
+  RX 7900 XTX (RADV, Mesa 26.3.2), against 278 ms with whole pipelines on the same card, the two
+  forms alternated.
+- A content made as graphics pipeline libraries gives up what a whole compile learns across the
+  vertex and fragment stages. A whole compile can drop a vertex output the fragment function never
+  reads and compile each stage for the other; libraries compiled apart and linked without
+  link-time optimization do neither. Over the same recorded stream, alternated with whole
+  pipelines, the frames take 0.01% less GPU time on the RX 7900 XTX, inside the arms' spread of
+  0.1%, and 0.75% less on an RTX 3090 (NVIDIA 620.85.02). The pipelines take 16.6% less creation
+  time on the XTX and 1.5% less on the 3090. Not measured on an Intel device.
 - A render content's first make, whole or as libraries, compiles every stage of the content, so a
   cold make pays the content's whole compile. A recorded session's heaviest content, a fragment
   function of about 30,800 SPIR-V instructions, takes 1,408 ms of driver time cold on an RTX 3090
