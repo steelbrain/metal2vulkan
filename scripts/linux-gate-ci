@@ -176,6 +176,9 @@ device_builds() {
     # Test the runtime without unified image layouts on the CPU Vulkan ICD (Linux).
     cargo build -p metal2vulkan-devtools --example no_unified_layouts_icd -j "$jobs"
     cp "$CARGO_TARGET_DIR/debug/examples/libno_unified_layouts_icd.so" "$bin/examples/"
+    # Test converted YCbCr textures without linear storage on the CPU Vulkan ICD (Linux).
+    cargo build -p metal2vulkan-devtools --example no_linear_storage_icd -j "$jobs"
+    cp "$CARGO_TARGET_DIR/debug/examples/libno_linear_storage_icd.so" "$bin/examples/"
     # Qualify public cases on native Vulkan (Linux): every binary the build makes, as ci.yml's
     # target/debug holds them.
     cargo build -p metal2vulkan-validation --bins -j "$jobs" \

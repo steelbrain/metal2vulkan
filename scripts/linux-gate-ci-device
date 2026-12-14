@@ -109,6 +109,22 @@ no_unified_layouts() {
         --env CARGO_MANIFEST_DIR="$PWD/crates/metal2vulkan-conformance" target/debug/conformance
 }
 
+no_linear_storage() {
+    local manifest=$PWD/target/no-linear-storage-icd.json shim
+    printf '{"file_format_version": "1.0.1", "ICD": {"library_path": "%s", "api_version": "1.3.0"}}\n' \
+        "$PWD/target/debug/examples/libno_linear_storage_icd.so" > "$manifest"
+    shim=(--env VK_DRIVER_FILES="$manifest" --env M2V_SHIM_DRIVER=/usr/lib/libvulkan_lvp.so)
+    scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-linear.txt"
+    grep -E 'deviceName' "$out/vulkaninfo-linear.txt" | sort -u
+    grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-linear.txt"
+    grep 'every_device_makes_a_converted_texture_s_planes_with_no_copy_for_their_store' \
+        "$out/device-tests-runtime" > "$out/device-tests-unstored"
+    [ "$(wc -l < "$out/device-tests-unstored")" -eq 1 ]
+    scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-unstored" \
+        --no-fail-fast --no-capture 2>&1 | tee "$out/unstored.txt"
+    grep -q "lacks the storage: \[YCBCR84202P, YCBCR84442P, YCBCR104202P\]" "$out/unstored.txt"
+}
+
 qualify_public_cases() {
     scripts/lavapipe-image/lavapipe-image run --write crates/metal2vulkan-validation/corpus \
         --env CARGO_MANIFEST_DIR="$PWD/crates/metal2vulkan-validation" -- bash scripts/qualify-public-cases target/debug
@@ -120,5 +136,6 @@ step "Test the runtime on the CPU Vulkan ICD at 128-bit vectors (Linux)" device_
 step "Replay the conformance suite on the CPU Vulkan ICD (Linux)" replay
 step "Test the runtime without the attachment feedback loop on the CPU Vulkan ICD (Linux)" no_feedback_loop
 step "Test the runtime without unified image layouts on the CPU Vulkan ICD (Linux)" no_unified_layouts
+step "Test converted YCbCr textures without linear storage on the CPU Vulkan ICD (Linux)" no_linear_storage
 step "Qualify public cases on native Vulkan (Linux)" qualify_public_cases
 echo "::: linux-gate: the device steps passed ($((SECONDS - gate_start)) s)"
