@@ -759,6 +759,9 @@ pub struct Times {
     /// Calls that make or release a buffer, texture, heap or block, and the longest one.
     pub resource: u64,
     pub resource_max: u64,
+    /// Of `resource`, the calls that make a texture (a selector that starts with `newTexture`:
+    /// a device's, a heap's, a buffer's and a view's).
+    pub texture: u64,
     /// Calls that make a library, a function or a pipeline state, and the longest one.
     pub pipeline: u64,
     pub pipeline_max: u64,
@@ -876,7 +879,11 @@ fn timed<B: Backend>(
 ) -> Result<Made, PlayError> {
     let began = std::time::Instant::now();
     let made = backend.call(call);
-    times.add(cost, since(began));
+    let nanos = since(began);
+    times.add(cost, nanos);
+    if cost == Cost::Resource && call.selector.starts_with("newTexture") {
+        times.texture += nanos;
+    }
     made
 }
 
@@ -971,7 +978,8 @@ impl Report {
             let t = &end.times;
             lines.push(format!(
                 "end {at} wall_nanos={} unix_nanos={}{resident} times stream={} write={} read={} wait={} \
-                 resource={} resource_max={} pipeline={} pipeline_max={} other={} upload={} \
+                 resource={} resource_max={} texture={} pipeline={} pipeline_max={} other={} \
+                 upload={} \
                  count={} player={} untimed_waits={} untimed_wait={} gpu_busy={} gpu_longest={} \
                  gpu_longest_cb={} live{live}",
                 end.wall_nanos,
@@ -982,6 +990,7 @@ impl Report {
                 t.wait,
                 t.resource,
                 t.resource_max,
+                t.texture,
                 t.pipeline,
                 t.pipeline_max,
                 t.other,

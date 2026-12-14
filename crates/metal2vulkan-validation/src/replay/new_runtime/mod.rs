@@ -3671,6 +3671,13 @@ impl Backend for NewRuntime {
             ("maker_memory_calls", metrics.maker_memory_calls),
             ("maker_yields", metrics.maker_yields),
             ("maker_yield_nanos", metrics.maker_yield_nanos),
+            ("texture_plans", metrics.texture_plans.count),
+            ("texture_plan_nanos", metrics.texture_plans.total_nanos),
+            ("texture_elements", metrics.texture_elements.count),
+            (
+                "texture_element_nanos",
+                metrics.texture_elements.total_nanos,
+            ),
             ("allocations_freed", metrics.allocations_freed),
             ("submissions_during_frees", metrics.submissions_during_frees),
             ("idle_frees_under_250ms", metrics.idle_frees_by_age[0]),

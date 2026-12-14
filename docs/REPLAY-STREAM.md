@@ -850,7 +850,10 @@ contract (below) where the surface is made, and each check matches where the sta
     (`managed_over_releases`, `managed_over_release_copies`), and the dispatches by the form their
     kernel reaches its buffers in: through storage buffers of set 0 (`bound_dispatches`, with the
     sets written for them, `buffer_sets_written`, and those that kept the set written last,
-    `buffer_sets_held`) or at their device addresses (`address_dispatches`). They differ between commits, and
+    `buffer_sets_held`) or at their device addresses (`address_dispatches`), and the textures'
+    plans and placements, in calls and nanoseconds (`texture_plans`, `texture_plan_nanos`,
+    `texture_elements` and `texture_element_nanos`: `Metrics::texture_plans` and
+    `Metrics::texture_elements`). They differ between commits, and
     between plays of one commit where what the runtime records depends on timing. Only the
     stream's counts are compared between plays.
 
@@ -1234,7 +1237,8 @@ the process's resident memory then where the system tells it,
 `stream` reading and decoding the stream and its blobs, `write` putting bytes in the runtime's
 memory, `read` reading bytes back, `wait` waiting for command buffers, `resource` the calls that
 make or release a buffer, texture, heap or block and `resource_max` the longest of them,
-`pipeline` the calls that make a library, a function or a pipeline state and `pipeline_max` the
+`texture` those of them that make a texture (a selector that starts with `newTexture`: a
+device's, a heap's, a buffer's and a view's), `pipeline` the calls that make a library, a function or a pipeline state and `pipeline_max` the
 longest of them, `other` every other call the runtime ran, `upload` the host's copies from the
 guest's RAM, which a backend stages and copies (the recording's plumbing, the player's share),
 `count` reading the runtime's
