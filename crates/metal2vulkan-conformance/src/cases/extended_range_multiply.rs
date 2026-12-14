@@ -2,9 +2,9 @@
 //! (`DestinationColor` and `Zero`, added), the mask a draw multiplies a picture by.
 //!
 //! Each case clears a 64 by 16 target and draws one full-screen triangle of the owned fixture
-//! `rt6_samples`' `half4` fill over it, each output a mask: each colour channel one of [`MASKS`]
+//! `rt6_samples`' `half4` fill over it, each output a mask: each colour channel one of `MASKS`
 //! (zero of either sign, one, fractions, and values below zero and past one) and alpha one of
-//! [`ALPHAS`], so every mask meets the cleared colour in every channel. The target's colour words
+//! `ALPHAS`, so every mask meets the cleared colour in every channel. The target's colour words
 //! are blitted out, the two top bits of each included, and its alpha plane is recorded as the
 //! `float4` the owned `xr_two_planes`' `xr2p_read_float` reads back, which is Metal's own answer
 //! rather than a model.
