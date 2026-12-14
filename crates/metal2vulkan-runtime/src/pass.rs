@@ -685,11 +685,9 @@ pub(crate) struct StandIn {
     /// copies the stand-in into the plane.
     pub(crate) copy_out: bool,
     /// The layout the pass renders the stand-in in: the attachment layout, or the general one
-    /// under unified image layouts (`Core::home`).
+    /// under unified image layouts (`Core::home`), where its copies name it in the general layout
+    /// too ([`copy_layout`](Self::copy_layout)).
     pub(crate) layout: vk::ImageLayout,
-    /// Whether its copies name it in the general layout, under unified image layouts, in place of
-    /// the transfer layouts ([`copy_layout`](Self::copy_layout)).
-    general: bool,
 }
 
 impl StandIn {
@@ -715,14 +713,14 @@ impl StandIn {
             copy_in,
             copy_out,
             layout: core.home(vk::ImageLayout::ATTACHMENT_OPTIMAL),
-            general: core.unified_layouts,
         })
     }
 
     /// The layout a copy names the stand-in in, for its role's `transfer` layout: the general
-    /// layout under unified image layouts, `transfer` elsewhere.
+    /// layout where the pass renders it in the general layout (under unified image layouts),
+    /// `transfer` elsewhere.
     pub(crate) fn copy_layout(&self, transfer: vk::ImageLayout) -> vk::ImageLayout {
-        match self.general {
+        match self.layout == vk::ImageLayout::GENERAL {
             true => vk::ImageLayout::GENERAL,
             false => transfer,
         }
