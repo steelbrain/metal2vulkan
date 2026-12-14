@@ -167,7 +167,7 @@ pub fn texels(format: PixelFormat) -> Vec<[f32; 4]> {
                         let code = |c: u32| ((c % 1024) as f32 - 384.0) / 510.0;
                         [
                             code(k * 13 + 5),
-                            code(1023 - k * 7),
+                            code(1023 - (k * 7) % 1024),
                             code(k * 29 + 300),
                             code(384 + (k * 11) % 511),
                         ]
