@@ -318,7 +318,7 @@ impl Access {
             .targets
             .iter()
             .map(|_| {
-                // The residual or root-table reads, and the containment check (the PSB form,
+                // The residual reads, and the containment check (the PSB form,
                 // which a slot may take after selection, costs the most).
                 leaf_words(&self.leaf) + 64 + 160
             })
@@ -373,7 +373,7 @@ impl Access {
 }
 
 /// How a strategy's accesses reach buffer memory: through descriptor views, which the shader
-/// checks, by device address (a `BufferForm::Psb` slot, or a wide pointer's root entry), which is
+/// checks, by device address (a `BufferForm::Psb` slot, or a wide pointer), which is
 /// checked in the shader unless containment is off, or both. Arenas and typed
 /// objects are neither: their containment is their own ([`SideReach`]).
 ///
@@ -712,24 +712,24 @@ pub struct AccessPlan {
     /// The narrow units device-address accesses load and store directly (`psb::narrow_units` of
     /// the profile): a sub-word store there is one narrow store instead of two word atomics.
     pub psb_units: Units,
-    /// Under the identity domains with containment on ([`identity_contained`]), the buffer slots
+    /// Under the identity domains, the buffer slots
     /// an access may reach at a byte offset that is not a translation-time constant, or a
     /// speculative load reaches ([`Access::speculative`], [`note_variable`]): each reads its
     /// `PushField::SlotBounds`, and each of those accesses whose emitted offset is not a constant,
     /// and each speculative load, is checked against its buffer (`emit::prepare`).
     pub variable: BTreeSet<SlotRef>,
-    /// Under the identity domains with containment on ([`identity_contained`]), the buffer slots
+    /// Under the identity domains, the buffer slots
     /// a load, a copy's read or a pulled fetch may reach, at any offset ([`note_variable`]): a
     /// read of one of `variable` whose emitted offset is not a constant is checked, and where the
     /// slot is reached by its device address reads `PushField::ZeroAddress` outside its buffer
     /// (`emit::prepare`, `pulled`), whatever offset its own access proved.
     pub read: BTreeSet<SlotRef>,
-    /// Under the identity domains with containment on ([`identity_contained`]), the buffer slots
+    /// Under the identity domains, the buffer slots
     /// an access reaches at a translation-time constant offset before the argument's address (a
     /// negative one, [`place_targets`]): no uniform view, which starts at the bind address, holds
     /// those bytes ([`AccessPlan::uniform`]).
     pub before: BTreeSet<SlotRef>,
-    /// Under the identity domains with containment on ([`identity_contained`]), the buffer slots
+    /// Under the identity domains, the buffer slots
     /// an access reaches at an offset that lowering does not emit as a translation-time constant
     /// ([`note_indexed`]): a load, store or atomic at an index the memory plan does not prove one
     /// value, through a `select` or phi of pointers or a pointer of several roots, and a copy that
@@ -848,10 +848,6 @@ pub struct AccessPlan {
     /// index operands ([`local`]'s line-up rule), each with those operands: the access reads them
     /// where it stands, beside its pointer (`FamilyPlans::reads`).
     pub typed_indices: BTreeMap<InstId, Vec<Value>>,
-    /// The kernel is a device-replay variant (`LoweringInputs::replay_bindings`): every accessed
-    /// slot is a device-address slot, and a slot's Metal address is its root entry's `guest +
-    /// bind_offset` ([`replay_guest_base`]), never a `SlotGuestBase` push field.
-    pub replay: bool,
     /// A heap read the shader checks observes its texel's alpha (`lower::texture`): every heap
     /// handle carries its texture's out-of-bounds-alpha flag beside its element
     /// (`memory::handles::Lookup::Flagged`), from the resource ID's word
@@ -1036,18 +1032,6 @@ pub fn finish_slots(
 const SLOT_WORK_BYTES: usize =
     std::mem::size_of::<Option<SlotLowering>>() + std::mem::size_of::<Option<Window>>();
 
-/// The push field a device-address slot's address is read from: its own ([`address_field`]) where
-/// `own`, under the identity domains outside a device-replay variant, else the root table, where a
-/// replay variant's slots are its replayed command's (`replay_guest_base`). The identity domains
-/// read no root table, so they refuse a replay variant once its fields are placed
-/// (`select::identity_admits`).
-fn slot_address_field(own: bool, slot: SlotRef) -> PushField {
-    match own {
-        true => address_field(slot),
-        false => PushField::RootTableAddress,
-    }
-}
-
 /// The field a slot's device address is read from under the identity domains: its Metal address,
 /// the bound buffer's `gpuAddress` plus the bind offset, which is its Vulkan device address there,
 /// less [`SLOT_ADDRESS_BIAS`] (`SlotGuestBase`'s value, a `uvec2`, low word first).
@@ -1063,24 +1047,15 @@ fn address_field(slot: SlotRef) -> PushField {
 /// a 64-bit add of a constant.
 pub(crate) const SLOT_ADDRESS_BIAS: u64 = 1 << 31;
 
-/// Whether a function selected in `cx` bounds its slots' device-address accesses: the function is
-/// no device-replay variant, whose slots' addresses are its replayed command's.
-pub(crate) fn identity_contained(cx: &SelectCx<'_>) -> bool {
-    !cx.inputs.replay_bindings
-}
-
 /// An access of buffer slot `slot`, a read where `read`, whose byte offset is a translation-time
-/// constant only where `fixed`. Under the identity domains with containment on
-/// ([`identity_contained`]), a slot an access may reach at another offset is checked
+/// constant only where `fixed`. Under the identity domains, a slot an access may reach at another
+/// offset is checked
 /// ([`AccessPlan::variable`]) and reads its `PushField::SlotBounds`, and a read is noted at any
 /// offset ([`AccessPlan::read`]): which reads take `PushField::ZeroAddress` is known once the
 /// slots' forms are ([`place_zero_address`]). A speculative load ([`Access::speculative`]) is
 /// noted as at another offset, whatever its own. An access at a constant offset of a slot no other
 /// access reaches at another stays unchecked.
 pub(crate) fn note_variable(cx: &mut SelectCx<'_>, slot: SlotRef, fixed: bool, read: bool) {
-    if !identity_contained(cx) {
-        return;
-    }
     if read {
         cx.families.access.read.insert(slot);
     }
@@ -1092,12 +1067,9 @@ pub(crate) fn note_variable(cx: &mut SelectCx<'_>, slot: SlotRef, fixed: bool, r
 }
 
 /// An access reaches buffer slot `slot` at an offset that lowering does not emit as a
-/// translation-time constant ([`AccessPlan::indexed`]), under the identity domains with
-/// containment on ([`identity_contained`]).
+/// translation-time constant ([`AccessPlan::indexed`]), under the identity domains.
 pub(crate) fn note_indexed(cx: &mut SelectCx<'_>, slot: SlotRef) {
-    if identity_contained(cx) {
-        cx.families.access.indexed.insert(slot);
-    }
+    cx.families.access.indexed.insert(slot);
 }
 
 /// Place `PushField::ZeroAddress` where some read may be checked on a slot reached by its device
@@ -1152,16 +1124,14 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
         .iter()
         .map(|&b| crate::lower::stage_io::fetch::slot(stage, b))
         .collect();
-    let replay = cx.inputs.replay_bindings;
-    if replay || cx.inputs.flat_grid || cx.inputs.folded_groups {
-        plan_replay(cx, &sources)?;
+    if cx.inputs.flat_grid || cx.inputs.folded_groups {
+        plan_regions(cx, &sources)?;
     }
-    let own_addresses = !replay;
     // A kernel on a device that binds its buffer arguments reaches each through its storage view,
     // bound over its buffer and contained by the pipeline's robustness
     // (`DeviceProfile::binds_kernel_buffers`); a slot a wide pointer, a typed atomic or the
     // stage-in fetch reaches keeps its device address, as every slot of another stage does.
-    let bound = own_addresses && stage == Stage::Kernel && p.binds_kernel_buffers();
+    let bound = stage == Stage::Kernel && p.binds_kernel_buffers();
     let shared_slot = |s: SlotRef| {
         memory
             .slots
@@ -1195,9 +1165,7 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
         // than one the dispatch binds at a multiple of 4 below its argument's alignment
         // (`LoweringInputs::word_bound_buffers`): a view's `uvec4` and `uvec2` units take the bind
         // offset to be a multiple of that alignment (`memory::leaf`). A slot a wide pointer may
-        // reach, or a typed atomic, which needs a typed pointer, keeps its device address; a
-        // replay variant reads every slot through its root entry, which the replay's preprocess
-        // writes from the replayed command's record.
+        // reach, or a typed atomic, which needs a typed pointer, keeps its device address.
         let binds = bound && !shared && !cx.inputs.word_bound_buffers.contains(&plan.slot);
         let l = if binds
             && !cx.families.access.dynamic.slots.contains(&i)
@@ -1221,7 +1189,7 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
     let addressed_slot = |cx: &mut SelectCx<'_>, slot: SlotRef| {
         cx.facts.insert(RuntimeFact::DeviceAddresses { slot });
         cx.push.remove(&PushField::SlotBindOffset(slot));
-        cx.push.insert(slot_address_field(own_addresses, slot));
+        cx.push.insert(address_field(slot));
     };
     for (i, (plan, (l, w))) in (memory.slots.iter())
         .zip(lowering.iter().zip(&windows))
@@ -1458,50 +1426,26 @@ fn unwritten_slots(
         .collect()
 }
 
-/// The checks and push fields of a device-replay variant (`LoweringInputs::replay_bindings`), a
-/// flat variant (`LoweringInputs::flat_grid`) or a folded variant
+/// The checks and push fields of a flat variant (`LoweringInputs::flat_grid`) or a folded variant
 /// (`LoweringInputs::folded_groups`), before its slots' forms are chosen: a kernel with neither a
-/// stage-input descriptor or fetch (`sources`) nor a tile function's attachments, or for a replay
-/// variant also a vertex function whose fetch is all pulled or a fragment function, or for a folded
+/// stage-input descriptor or fetch (`sources`) nor a tile function's attachments, or for a folded
 /// variant also an object function (whose draw's pieces fold its grid, `bind::mesh_arguments`). A
-/// replay variant reads every `SlotGuestBase` the selection asked for from its slot's root entry
-/// instead ([`replay_guest_base`]), so the push block holds the root table's address in its place;
-/// and a kernel that reads a grid builtin reads its `DispatchRegion` from the region record the
-/// replay's preprocess writes per command and region ([`replay_region`]), so the push block holds
-/// that record's address in its place. A flat variant reads the record's `threads_per_grid`
-/// whatever builtins it reads, from a replay's record or, bound as any other kernel, from the
-/// record a preprocess writes for its dispatch beside the group counts; and it runs no emulated
+/// flat variant reads the record's `threads_per_grid` whatever builtins it reads, from the record
+/// a preprocess writes for its dispatch beside the group counts ([`replay_region`]), so the push
+/// block holds that record's address in place of its `DispatchRegion`; and it runs no emulated
 /// simdgroups: its threads return early past the grid, which no workgroup barrier may follow. A
 /// folded variant reads its group counts and every grid builtin's region from the record a
 /// preprocess writes for its dispatch, whatever builtins it reads, and a folded object function
 /// its draw's counts at `GroupCountsAddress` and the rest of its region from its own
 /// `DispatchRegion` ([`object_region`]); its workgroups past Metal's last threadgroup return early
 /// as wholes, so it runs emulated simdgroups too.
-fn plan_replay(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error> {
-    // A replayed command is a compute dispatch with no stage-in region and no tile pass, or a
-    // draw whose vertex function fetches no attribute in fixed function: its buffers are the
-    // record's, read through the slot table, which a pulled attribute's read reaches and
-    // fixed-function input does not (the replay pulls every fixed-function binding's layout).
+fn plan_regions(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error> {
     use crate::pipeline::sym::Stage;
-    let drawn = cx.inputs.replay_bindings && matches!(cx.stage, Stage::Vertex | Stage::Fragment);
     // A folded object function: its draw's pieces fold Metal's object grid
     // (`bind::mesh_arguments`).
     let pieces = cx.inputs.folded_groups && cx.stage == Stage::Object;
-    let fetches = (cx.inputs.vertex_fetch.as_ref()).is_some_and(|f| {
-        (f.attributes.values()).any(|a| {
-            use crate::pipeline::lower_inputs::VertexFetch;
-            matches!(
-                a,
-                VertexFetch::FixedFunction | VertexFetch::SignedFixedFunction
-            )
-        })
-    });
-    // A drawn vertex function's sources are its pulled attributes' buffers, which its slot table
-    // holds; a kernel's are its stage-in fetch's.
-    let pulled = drawn && cx.stage == Stage::Vertex;
-    if (cx.stage != Stage::Kernel && !drawn && !pieces)
-        || fetches
-        || (!sources.is_empty() && !pulled)
+    if (cx.stage != Stage::Kernel && !pieces)
+        || !sources.is_empty()
         || cx.inputs.stage_input.is_some()
         || cx.inputs.tile_attachments.is_some()
         || cx.families.access.tile.is_some()
@@ -1513,43 +1457,21 @@ fn plan_replay(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error> 
     }
     // A folded object function reads its draw's group counts at their address and the rest of
     // its region from its own field, whatever builtins it reads ([`object_region`]); a folded
-    // kernel, a flat variant and a replay variant read their region from a record.
+    // kernel and a flat variant read their region from a record.
     if pieces {
         cx.push.insert(PushField::DispatchRegion);
         cx.push.insert(PushField::GroupCountsAddress);
-    } else if cx.push.remove(&PushField::DispatchRegion)
-        || cx.inputs.flat_grid
-        || cx.inputs.folded_groups
-    {
+    } else {
+        cx.push.remove(&PushField::DispatchRegion);
         cx.push.insert(PushField::ReplayRegionAddress);
-    }
-    if !cx.inputs.replay_bindings {
-        return Ok(());
-    }
-    let guest_bases: Vec<PushField> = cx
-        .push
-        .iter()
-        .filter(|f| matches!(f, PushField::SlotGuestBase(_)))
-        .copied()
-        .collect();
-    for f in guest_bases {
-        cx.push.remove(&f);
-        cx.push.insert(PushField::RootTableAddress);
-    }
-    cx.families.access.replay = true;
-    // A replayed draw's plans state the variant.
-    if drawn {
-        cx.facts.insert(RuntimeFact::ReplayBindings);
     }
     Ok(())
 }
 
-/// The `DispatchRegion` value (`array<uvec4, 2>`, the layout) of a device-replay variant's
-/// dispatch: the 32-byte region record at `ReplayRegionAddress`, which the replay's preprocess
-/// wrote for the dispatch's command and region (its first threadgroup, the command's packed
-/// threadgroup size, and the command's grid in threads); or a flat variant's, the record a
-/// preprocess wrote for its dispatch, of which the variant reads the grid. Routed here by
-/// `EmitCx::push_field` for the `DispatchRegion` of either.
+/// The `DispatchRegion` value (`array<uvec4, 2>`, the layout) of a flat or folded kernel's
+/// dispatch: the 32-byte region record at `ReplayRegionAddress`, which a preprocess wrote for its
+/// dispatch beside its group counts. Routed here by `EmitCx::push_field` for the `DispatchRegion`
+/// of either.
 pub fn replay_region(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
     let address = cx.push_field(fb, PushField::ReplayRegionAddress)?;
     let u32_ = fb.module().ty(SType::Int {
@@ -1620,29 +1542,6 @@ pub fn object_region(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResu
         stride: Some(16),
     })?;
     fb.composite_construct(region, &[first, second])
-}
-
-/// The Metal address of `slot` in a device-replay variant, in `SlotGuestBase`'s shape (a `uvec2`,
-/// low word first): its root entry's `guest + bind_offset`, which is the bound buffer's
-/// `gpu_address + offset` the field would hold, 0 for an unbound slot (a zero entry), as the field
-/// is. Routed here by `EmitCx::push_field` for a `SlotGuestBase` of a replay variant.
-pub fn replay_guest_base(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    slot: SlotRef,
-) -> BResult<SValue> {
-    let table = cx.push_field(fb, PushField::RootTableAddress)?;
-    let root = crate::memory::roots::k64(fb, u64::from(slot_root(slot.index)))?;
-    let guest = crate::memory::roots::entry_field(fb, table, root, crate::memory::roots::GUEST)?;
-    let bind =
-        crate::memory::roots::entry_field(fb, table, root, crate::memory::roots::BIND_OFFSET)?;
-    let base = fb.binary(crate::spirv::ir::BinOp::IAdd, guest, bind)?;
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
-    let uvec2 = fb.module().ty(SType::Vector { elem: u32_, len: 2 })?;
-    fb.convert(crate::spirv::ir::ConvOp::Bitcast, base, uvec2)
 }
 
 /// The device-address lowering of a slot with `window`: the window's start fixes how the `u32`
@@ -1989,7 +1888,7 @@ fn place_targets(
         if at.is_none() {
             note_indexed(cx, slot);
         }
-        if at.is_some_and(|a| a < 0) && identity_contained(cx) {
+        if at.is_some_and(|a| a < 0) {
             cx.families.access.before.insert(slot);
         }
         note_reach(cx, t.slot, reach);

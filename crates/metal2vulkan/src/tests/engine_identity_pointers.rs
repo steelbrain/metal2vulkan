@@ -5,9 +5,8 @@
 //! - `ab_sum` reads two buffers through the two pointer members of an argument buffer,
 //!   `ab_address` one through a `gpuAddress` written into a constant buffer's bytes, and
 //!   `ab_indexed` the texture of an argument buffer a pointer member of the bound one reaches:
-//!   each loaded word is the device address of the bytes it names, used as it is. No plan pushes
-//!   `RootTableAddress` (there is no root table) or `ExecutionStatusAddress` (no access through a
-//!   loaded address is counted), the buffer kernels declare no descriptor, and each passes L3.
+//!   each loaded word is the device address of the bytes it names, used as it is. The buffer
+//!   kernels declare no descriptor, and each passes L3.
 //! - `ab_slot_address` converts a slot pointer to an integer and increments the element through
 //!   it: the slot stays a static root, reached at its pushed address and checked against its
 //!   pushed bounds (`SlotBounds`), and no parameter is a wide pointer.
@@ -86,8 +85,7 @@ fn addresses(values: &[u64]) -> Vec<u8> {
     values.iter().flat_map(|a| a.to_le_bytes()).collect()
 }
 
-/// `entry` of `bc` compiled on `stem`'s profile `p`, in the identity form: no
-/// `RootTableAddress` and no `ExecutionStatusAddress` among its push fields, no descriptor where it
+/// `entry` of `bc` compiled on `stem`'s profile `p`, in the identity form: no descriptor where it
 /// reaches memory through `buffers` alone (a texture is an element of set 1's arrays), and an
 /// artifact that passes L3.
 fn compiled(
@@ -101,11 +99,6 @@ fn compiled(
     if buffers {
         assert!(a.interface.descriptors.is_empty(), "{stem}: {entry}");
     }
-    let fields: Vec<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
-    assert!(
-        !fields.contains(&PushField::RootTableAddress),
-        "{stem}: {entry}: {fields:?}"
-    );
     link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
     (plan, module)
 }

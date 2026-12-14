@@ -70,7 +70,7 @@ pub const SEMANTICS_VERSION: u32 = 2455;
 /// re-typed in an encoded type, its `codec` body or its `envelope`. A variant removed while its tag
 /// stays unused needs no bump: an entry holding it fails to decode, which is a miss. The commit that
 /// bumps it says what changed; this comment keeps no history.
-pub const ARTIFACT_FORMAT_VERSION: u32 = 627;
+pub const ARTIFACT_FORMAT_VERSION: u32 = 628;
 
 /// The version of what this crate gives a runtime for the runs of a compiled pipeline, beside the
 /// compile: the device a run opens and what it enables, the Vulkan and Metal vocabularies a runtime
@@ -160,19 +160,6 @@ pub struct VariantKey {
     /// (`KernelFacts::partition_simdgroups`) runs flat too.
     #[cfg_attr(feature = "serde", serde(default))]
     pub call_threadgroups: bool,
-    /// The kernel, or the render pipeline's vertex and fragment functions, are a device-replay
-    /// variant (`LoweringInputs::replay_bindings`): every buffer they read is at its device
-    /// address in the slot table a replay's preprocess writes for its command. The runtime compiles a kernel's with `flat_grid` per pipeline state an execution of
-    /// commands a kernel writes may name, to run it on the GPU alone; and a render pipeline's for
-    /// the state an execution of GPU-written draws inherits, its draws' buffers the records'.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub replay_bindings: bool,
-    /// With `replay_bindings`, the render pipeline's vertex and fragment functions run a draw
-    /// replay merged into one draw (`LoweringInputs::merged_draws`): the variant the runtime
-    /// compiles where an execution of GPU-written draws of one list type or points draws as one
-    /// draw.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub merged_draws: bool,
     /// The render pipeline draws each vertex amplification as a draw of its own
     /// (`LoweringInputs::amplification_draws` for its vertex and fragment functions): the variant a
     /// shape whose amplification Vulkan multiview cannot draw as Metal renders it asks for (a `nil`
@@ -309,8 +296,6 @@ impl VariantKey {
             && !self.emulated_simdgroups
             && !self.flat_grid
             && !self.call_threadgroups
-            && !self.replay_bindings
-            && !self.merged_draws
             && self.amplification_draws.is_none()
             && !self.folded_groups
             && !self.partial_threadgroups
@@ -333,8 +318,8 @@ impl VariantKey {
 
     /// The lowering inputs of the function of `stage` under this key: its storage-image choices,
     /// device-address slots, kept storage views, raw sRGB slots,
-    /// for the kernel the emulated simdgroups, the flat grid, the folded groups, the partial
-    /// threadgroups and the replay's bindings, for the vertex and fragment functions the draws of one amplification each, for
+    /// for the kernel the emulated simdgroups, the flat grid, the folded groups and the partial
+    /// threadgroups, for the vertex and fragment functions the draws of one amplification each, for
     /// the fragment function the colors it writes zero to and those it drops, its depth's clamp
     /// range and whether its draws' tests are read-only, for a tile function the imageblock bytes
     /// its pass keeps, and for the vertex function the
@@ -362,19 +347,6 @@ impl VariantKey {
         out.folded_groups = self.folded_groups && stage == crate::pipeline::sym::Stage::Kernel;
         out.partial_threadgroups =
             self.partial_threadgroups && stage == crate::pipeline::sym::Stage::Kernel;
-        out.replay_bindings = self.replay_bindings
-            && matches!(
-                stage,
-                crate::pipeline::sym::Stage::Kernel
-                    | crate::pipeline::sym::Stage::Vertex
-                    | crate::pipeline::sym::Stage::Fragment
-            );
-        out.merged_draws = self.merged_draws
-            && self.replay_bindings
-            && matches!(
-                stage,
-                crate::pipeline::sym::Stage::Vertex | crate::pipeline::sym::Stage::Fragment
-            );
         out.amplification_draws = self
             .amplification_draws
             .filter(|_| stage != crate::pipeline::sym::Stage::Kernel);

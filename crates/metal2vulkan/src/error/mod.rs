@@ -684,7 +684,7 @@ pub enum Feature {
     /// A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) that the
     /// lowering cannot make, its cause named (`PartialThreadgroupsCause`): a tile function, one
     /// with compute derivatives, a body whose uniform barriers need a vote word that the stage's workgroup memory cannot hold beside its
-    /// static arena, or the input beside `flat_grid`, `folded_groups` or `replay_bindings`. The
+    /// static arena, or the input beside `flat_grid` or `folded_groups`. The
     /// kernel's dispatches keep the plain module's exact split.
     PartialThreadgroups,
     /// An irreducible region containing a convergent instruction.
@@ -1592,8 +1592,7 @@ pub enum PartialThreadgroupsCause {
     /// Compute derivatives: the quads of a threadgroup whose invocations past the grid return
     /// would be left partial.
     ComputeDerivatives,
-    /// The variant asked beside `LoweringInputs::flat_grid`, `folded_groups` or `replay_bindings`:
-    /// each runs a dispatch other than the direct `dispatchThreads` whose invocations past the
+    /// The variant asked beside `LoweringInputs::flat_grid` or `folded_groups`: each runs a dispatch other than the direct `dispatchThreads` whose invocations past the
     /// grid the variant walks.
     OtherForm,
     /// A tile function (`LoweringInputs::tile_attachments`): its threadgroups are its tile's.

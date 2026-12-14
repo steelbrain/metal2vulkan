@@ -514,34 +514,23 @@ fn function_keys_cover_their_inputs() {
     let multisampled = a.function_compile_key(&fd, &multisampled);
     assert_ne!(with_true, multisampled);
     assert_ne!(signed(&[0]), multisampled);
-    // So is a device-replay variant.
-    let mut replay = LoweringInputs::new();
-    replay.replay_bindings = true;
-    let replay = a.function_compile_key(&fd, &replay);
-    assert_ne!(with_true, replay);
-    assert_ne!(multisampled, replay);
     // So is OpenCL mode, which binds the hidden buffers and honors `air.convert`'s suffixes: a
     // pipeline of either mode never takes the other's translation.
     let mut cl = LoweringInputs::new();
     cl.open_cl_mode = true;
     let cl = a.function_compile_key(&fd, &cl);
     assert_ne!(with_true, cl);
-    assert_ne!(replay, cl);
+    assert_ne!(multisampled, cl);
     // So is the raw viewport index's varying.
     let mut viewport = LoweringInputs::new();
     viewport.viewport_index_varying = true;
     let viewport = a.function_compile_key(&fd, &viewport);
     assert_ne!(with_true, viewport);
     assert_ne!(multisampled, viewport);
-    assert_ne!(replay, viewport);
-    // So is a flat replay variant.
-    let mut flat = LoweringInputs::new();
-    flat.replay_bindings = true;
-    flat.flat_grid = true;
-    assert_ne!(replay, a.function_compile_key(&fd, &flat));
-    // So is a flat variant of the call's threadgroups.
+    // So is a flat variant, and a flat variant of the call's threadgroups.
     let mut plain_flat = LoweringInputs::new();
     plain_flat.flat_grid = true;
+    assert_ne!(with_true, a.function_compile_key(&fd, &plain_flat));
     let mut call_flat = plain_flat.clone();
     call_flat.call_threadgroups = true;
     assert_ne!(
@@ -637,8 +626,6 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", signed_color_attachments: {}", "")
                 .replace(", tile_attachments: None", "")
                 .replace(", multisampled: false", "")
-                .replace(", replay_bindings: false", "")
-                .replace(", merged_draws: false", "")
                 .replace(", srgb_storage: {}", "")
                 .replace(", viewport_index_varying: false", "")
                 .replace(", max_call_stack_depth: None", "")
@@ -3170,69 +3157,6 @@ fn a_fragment_reading_through_a_loaded_pointer_writes_no_memory() {
             "{stem}"
         );
     }
-}
-
-/// Under the identity domains a device-replay variant (`VariantKey::replay_bindings`), which reads
-/// every buffer slot's address from its replayed command's root entry at the stage's
-/// `RootTableAddress`, is refused, typed (`Unsupported{IdentityDomains}` naming the field the
-/// identity domains do not read), never an internal error: a vertex function's buffer arguments
-/// (`icb_render_replay_template`) and a kernel's buffers (`icb_replay_template`) alike.
-#[test]
-fn a_replay_variant_under_the_identity_domains_is_refused_typed() {
-    use crate::cache::VariantKey;
-    let dev = Device::from_queries(description("moltenvk-m3")).expect("device");
-    let refused = |what: &str, e: Error| match e {
-        Error::Unsupported(u) => {
-            assert_eq!(
-                (u.feature, u.needs),
-                (Feature::IdentityDomains, Needs::NotImplemented),
-                "{what}"
-            );
-            assert_eq!(
-                u.cause,
-                Some(crate::error::Cause::Identity(
-                    crate::error::IdentityCause::EncoderValue
-                )),
-                "{what}"
-            );
-            assert_eq!(
-                u.symbol.map(|f| f.to_string()).as_deref(),
-                Some("an encoder value the function reads as RootTableAddress"),
-                "{what}"
-            );
-        }
-        other => panic!("{what}: {other}"),
-    };
-    let stem = "icb_render_replay_template";
-    let Some(bc) = fixture(stem) else {
-        return;
-    };
-    let vertex = Library::from_air(&bc)
-        .expect("library")
-        .function(stem)
-        .expect("vertex");
-    let mut d =
-        RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(vertex)));
-    d.rasterization_enabled = false;
-    let mut key = VariantKey::new();
-    key.replay_bindings = true;
-    let e = dev
-        .compile_render_variant(&d, &key, &Budget::standard())
-        .map(|_| ())
-        .expect_err(stem);
-    refused(stem, e);
-    let Some(bc) = fixture("icb_replay_template") else {
-        return;
-    };
-    let lib = Library::from_air(&bc).expect("library");
-    let f = FunctionDescriptor::new(lib.function("icb_replay_template").expect("kernel"));
-    let mut inputs = LoweringInputs::new();
-    inputs.replay_bindings = true;
-    let e = dev
-        .compile_function(&f, &inputs, &Budget::standard())
-        .map(|_| ())
-        .expect_err("icb_replay_template");
-    refused("icb_replay_template", e);
 }
 
 /// A render pipeline made for indirect command buffers links its vertex input as its vertex stage

@@ -959,7 +959,7 @@ fn push_members_are_placed_in_order_and_sealed() {
         signed: false,
     });
     let m0 =
-        t.b.push_member(PushField::RootTableAddress, ulong, 0)
+        t.b.push_member(PushField::ArgumentTableAddress, ulong, 0)
             .expect("m0");
     let m1 =
         t.b.push_member(PushField::BaseVertexInstance, u, 8)

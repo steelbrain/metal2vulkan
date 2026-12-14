@@ -7,7 +7,6 @@
 //! - A `Compiled` kernel's fetches must be the pipeline descriptor's; keys take the descriptor
 //!   canonically.
 //! - Every committed profile validates the modules (L3).
-//! - A kernel the stage-in region reaches is never a device-replay variant.
 //! - A dynamic layout records its stride, a fixed one none; a step by thread position records
 //!   the region.
 //!
@@ -20,7 +19,7 @@ use crate::device::{Device, DeviceDescription};
 use crate::error::{DescriptorError, Error, Feature, LowerFamily, Needs, RuntimeInput};
 use crate::library::{FunctionConstantValues, Library};
 use crate::metal::{AttributeFormat, IndexType, StepFunction};
-use crate::pipeline::compile::{compile_bitcode, plan_bitcode, EntryRef};
+use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::descriptor::{
     StageInputAttributeDescriptor, StageInputDescriptor, StageInputLayoutDescriptor,
 };
@@ -448,79 +447,6 @@ fn every_committed_profile_validates_the_fetch() {
         }
     }
     assert!(compiled >= cases.len(), "compiled {compiled}");
-}
-
-/// A kernel the stage-in region reaches is never a device-replay variant, so the replay, which
-/// ignores a command's region, never runs one with its region dropped. Compiled as a replay variant
-/// (`LoweringInputs::replay_bindings`) under a stage-input descriptor, each fixture kernel (the
-/// fetch, and the `[[grid_origin]]` and `[[grid_size]]` readers) is refused as
-/// `GpuEncodedIndirectCommands` on every committed profile with device addresses; a reader of the
-/// region without a descriptor that compiles plans `PushField::StageInRegion`.
-#[test]
-fn a_kernel_the_stage_in_region_reaches_is_no_replay_variant() {
-    use crate::pipeline::sym::PushField;
-    let Some(bc) = fixture() else { return };
-    let region = descriptor(
-        &[(0, AttributeFormat::Float, 0, 1)],
-        &[(1, 4, StepFunction::ThreadPositionInGridX, 1)],
-        (IndexType::UInt16, 0),
-    );
-    let fetch = fetch_descriptor(
-        (StepFunction::ThreadPositionInGridX, 1),
-        (StepFunction::ThreadPositionInGridY, 1),
-        IndexType::UInt16,
-    );
-    let consts = FunctionConstantValues::defaults();
-    let mut checked = 0;
-    for (stem, p) in committed_profiles().expect("profiles") {
-        for (entry, d) in [
-            ("stage_in_fetch", &fetch),
-            ("stage_in_region", &region),
-            ("stage_in_region_short", &region),
-        ] {
-            let mut i = inputs(d);
-            i.replay_bindings = true;
-            let r = compile_bitcode(
-                &bc,
-                EntryRef::Name(entry),
-                &consts,
-                &p,
-                &i,
-                &mut meter(),
-                SPIRV_WORDS,
-            );
-            match r {
-                Err(Error::Unsupported(u)) => {
-                    assert_eq!(
-                        u.feature,
-                        Feature::GpuEncodedIndirectCommands,
-                        "{stem} {entry}"
-                    )
-                }
-                other => panic!("{stem} {entry}: {:?}", other.map(|_| ())),
-            }
-            checked += 1;
-        }
-        let mut i = LoweringInputs::new();
-        i.replay_bindings = true;
-        if let Ok(plan) = plan_bitcode(
-            &bc,
-            EntryRef::Name("stage_in_region_short"),
-            &consts,
-            &p,
-            &i,
-            &mut meter(),
-        ) {
-            assert!(
-                plan.push
-                    .fields
-                    .iter()
-                    .any(|f| f.field == PushField::StageInRegion),
-                "{stem}"
-            );
-        }
-    }
-    assert!(checked > 0, "no committed profile with device addresses");
 }
 
 /// A layout of a fixed stride fetches at it whatever stride the encoder binds its buffer with, so

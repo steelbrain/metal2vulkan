@@ -1388,12 +1388,8 @@ for dependency in &pipeline.dependencies {
   converted to an integer or stored, which is the slot's address plus its offset. A runtime
   writes the word so. A pointer loaded from memory (an argument buffer's pointer member, a `gpuAddress` the
   program stored) and a pointer made from an integer are the device address the word holds,
-  unbiased and used directly, unchecked but for the null floor (below): there is no root table,
-  no `PushField::RootTableAddress` and no search. A texture's or sampler's `SlotGuestBase` is its
-  `gpuResourceID`, unbiased. A
-  device-replay variant (`VariantKey::replay_bindings`, section 6) reads each buffer slot's
-  address from its replayed command's root entry, at `PushField::RootTableAddress`, which the
-  identity domains do not read: it is refused, `Unsupported{IdentityDomains}` naming that field.
+  unbiased and used directly, unchecked but for the null floor (below): there is no root table
+  and no search. A texture's or sampler's `SlotGuestBase` is its `gpuResourceID`, unbiased.
 - A kernel's bound buffer slot (section 1, `DeviceProfile::binds_kernel_buffers`) is one
   storage buffer of set 0, its binding the slot's place among the kernel's bound slots in slot
   order, and pushes `PushField::SlotBindOffset`, a `u32`: the bytes from the descriptor's first
@@ -1643,12 +1639,7 @@ An indirect command buffer's commands are records in ordinary buffer storage
 writes the render commands section 1 names, into the records `pipeline::IndirectDrawLayout`
 states, and is refused any other encoder operation,
 `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`.
-The translator replays no records. For a consumer that replays them, a render pipeline compiles
-as its replay variant (`VariantKey::replay_bindings`), whose vertex and fragment functions read
-each command's buffers from slot tables in memory, and as its merged variant
-(`VariantKey::merged_draws`), whose vertex function finds its command in one merged draw by a
-prefix of the commands' first vertices and runs the command's vertex,
-instance and buffers, in the commands' order.
+The translator replays no records.
 
 ## 7. Caching
 

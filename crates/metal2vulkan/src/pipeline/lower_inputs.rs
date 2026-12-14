@@ -5,8 +5,8 @@
 //! emulated for dispatches with a partial simdgroup, whether a vertex function's `Layer` output is
 //! dropped for a pass of one layer, a kernel's stage-input descriptor, the read-only slots Profile
 //! F's per-stage storage-buffer fallback keeps as storage views, a fragment function's
-//! signed-integer color attachments, and whether a kernel compiles as a device-replay variant, the
-//! texture slots bound in an sRGB format whose raw codes the function reads, the texture slots and
+//! signed-integer color attachments, the texture slots bound in an sRGB format whose raw codes the
+//! function reads, the texture slots and
 //! handles that may hold a 4:2:2 texture, and how a fragment
 //! function's color outputs reach attachments whose formats convert them. Local size is never one.
 //! Every field is part of the `FunctionCompileKey`.
@@ -82,34 +82,6 @@ pub struct LoweringInputs {
     /// without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub multisampled: bool,
-    /// A kernel compiles as a device-replay variant of an indirect-command template: every buffer
-    /// slot it reaches is a device-address slot (`BufferForm::Psb`), read through its entry of the
-    /// root table at `PushField::RootTableAddress`, and a slot's Metal address (a pointer compare's
-    /// or a `memmove`'s) is its entry's `guest + bind_offset`, never a `SlotGuestBase` push field.
-    /// So everything the function reads of its buffers is in the root table, which the device
-    /// replay's preprocess writes per replayed command from the command's record (`bind::replay`).
-    /// A vertex or fragment function compiles so too, for a replayed draw: its buffers are the
-    /// command's, in the slot table at its own stage's `RootTableAddress`. A tile, object or mesh
-    /// function, a kernel with a stage-input descriptor, and a vertex function that fetches an
-    /// attribute in fixed function are `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`
-    /// under it (a replayed command is a compute dispatch with no stage-in region, or a draw whose
-    /// buffers no fixed-function input reads: a pulled attribute reads its slot table).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub replay_bindings: bool,
-    /// With `replay_bindings`, the vertex function of a draw replay merged into one draw
-    /// (`bind::replay`'s `merged.rs`): it reads its header's device address
-    /// at `PushField::MergedDrawAddress` in place of `RootTableAddress`, finds the command its
-    /// corner (`InstanceIndex` and `VertexIndex`) falls in, and runs that command's vertex: its
-    /// `[[vertex_id]]`, `[[instance_id]]`, `[[base_vertex]]` and `[[base_instance]]` are the
-    /// command's draw's, its pulled attributes step by the command's vertex and instance, and its
-    /// buffers are in the command's vertex slot table. A fragment
-    /// function under it reads no buffer and no `[[primitive_id]]`, which a merged draw does not
-    /// keep per command: one that does is `Unsupported{GpuEncodedIndirectCommands,
-    /// NotImplemented}`, and so is a vertex function that writes the primitive ID's varying or
-    /// draws amplifications as draws of their own. The vertex function
-    /// states `RuntimeFact::MergedDraws`. Any other stage compiles as without it.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub merged_draws: bool,
     /// Storage texture slots bound to an 8-bit sRGB texture whose storage element is a view of
     /// the format's UNORM twin (`metal::format::srgb_raw_twin`), as Vulkan stores no sRGB format
     /// through a storage image on the devices it is built for: each such slot a `half` or `float`
@@ -162,10 +134,8 @@ pub struct LoweringInputs {
     /// `thread_position_in_grid` and `threads_per_grid`. Any other function is
     /// `Unsupported{GpuEncodedIndirectCommands, NotRepresentable}` under it, but a kernel that
     /// observes its partition through its simdgroups alone under
-    /// [`call_threadgroups`](Self::call_threadgroups). Under
-    /// `replay_bindings` the replay's preprocess writes the record per command; otherwise the
-    /// kernel binds as any other, and a preprocess writes
-    /// the record beside its dispatch's group counts. The identity domains refuse it
+    /// [`call_threadgroups`](Self::call_threadgroups). The kernel binds as any other, and a
+    /// preprocess writes the record beside its dispatch's group counts. The identity domains refuse it
     /// (`Unsupported{IdentityDomains}`). It needs device addresses, and refuses a
     /// stage-input region, a tile function and `emulated_simdgroups`
     /// (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). Its tangled instructions take
@@ -190,7 +160,7 @@ pub struct LoweringInputs {
     /// a module that would hold a workgroup barrier (a simdgroup barrier or fence emitted at
     /// workgroup scope, in a tier whose subgroup is not the simdgroup) is
     /// `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`, and so is the input without
-    /// `flat_grid` or with `replay_bindings`. The caller states the dispatch's shape: nothing in
+    /// `flat_grid`. The caller states the dispatch's shape: nothing in
     /// the module checks it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub call_threadgroups: bool,
@@ -363,8 +333,8 @@ pub struct LoweringInputs {
     /// and every grid builtin reads its region from that record (`MultiRegion` 1). A workgroup past
     /// Metal's last threadgroup returns before the body, as a whole. So a kernel that observes its
     /// threadgroup partition runs any group counts on one variant of the call's threadgroup size.
-    /// It needs device addresses, and refuses a stage-input region, a tile function, `flat_grid`
-    /// and `replay_bindings` (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). An object
+    /// It needs device addresses, and refuses a stage-input region, a tile function and
+    /// `flat_grid` (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). An object
     /// function is folded whatever this says, its one grid form: it reads its draw's group counts
     /// at its `PushField::GroupCountsAddress` and the rest of its region from its own
     /// `PushField::DispatchRegion`, and its draws run its grid in pieces within the task stage's
@@ -390,7 +360,7 @@ pub struct LoweringInputs {
     /// `imageblock_slice_past_the_grid`). It declares `MultiRegion` and reads the
     /// region whatever builtins it reads, and states `RuntimeFact::PartialThreadgroups`. A tile
     /// function, compute derivatives,
-    /// `flat_grid`, `folded_groups` and `replay_bindings` are `Unsupported{PartialThreadgroups,
+    /// `flat_grid` and `folded_groups` are `Unsupported{PartialThreadgroups,
     /// NotImplemented}`, and a body whose uniform barriers' vote word its workgroup memory cannot
     /// hold is `Unsupported{PartialThreadgroups}` needing the `Limit` of
     /// `maxComputeSharedMemorySize` the word passes, each naming its cause
@@ -695,9 +665,7 @@ pub struct LoweringInputs {
     /// index is the same at every vertex of a draw, so of a primitive. It needs the device to
     /// store `ViewportIndex` from a vertex function (`shaderOutputViewportIndex`), to read
     /// `DrawIndex` (`shaderDrawParameters`) and to take several viewports (`multiViewport`):
-    /// `Unsupported(RasterizationRateMap)` names them otherwise. A merged draw's vertex function
-    /// (`merged_draws`) takes it too, its corner from its `VertexIndex` and `InstanceIndex` as
-    /// without it, and so does a draw replay's of one draw per command (`replay_bindings`). A
+    /// `Unsupported(RasterizationRateMap)` names them otherwise. A
     /// function that writes its own `[[viewport_array_index]]` or
     /// `[[render_target_array_index]]`, one compiled under `amplification_draws`, and a
     /// post-tessellation vertex function, is

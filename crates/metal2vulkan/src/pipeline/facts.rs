@@ -191,16 +191,6 @@ pub enum RuntimeFact {
     /// always folded, reads its draw's group counts at its `PushField::GroupCountsAddress` instead,
     /// and the rest of its region from its own `PushField::DispatchRegion`.
     FoldedGroups,
-    /// The vertex or fragment function was compiled under `VariantKey::replay_bindings`
-    /// (`LoweringInputs::replay_bindings`): every buffer it reads is in the slot table at its
-    /// stage's `PushField::RootTableAddress`, which a draw replay's preprocess writes per
-    /// replayed command. Its plans state the variant.
-    ReplayBindings,
-    /// The vertex function was compiled under `VariantKey::merged_draws`
-    /// (`LoweringInputs::merged_draws`): it runs a merged draw replay's corners, reading its
-    /// command, vertex, instance and slot table from the header at its
-    /// `PushField::MergedDrawAddress` (`bind::replay`'s `merged.rs`). Its plans state the variant.
-    MergedDraws,
     /// The fragment function was compiled under `VariantKey::zeroed_colors`
     /// (`LoweringInputs::zeroed_colors`): it writes zero to color attachment `color`, of pixel
     /// format `format`, which its Metal pipeline lacks and the pass has, as plain Metal stores
@@ -386,8 +376,6 @@ impl RuntimeFact {
             RuntimeFact::TileImageblock { .. } => "TileImageblock",
             RuntimeFact::AmplificationDraws { .. } => "AmplificationDraws",
             RuntimeFact::FoldedGroups => "FoldedGroups",
-            RuntimeFact::ReplayBindings => "ReplayBindings",
-            RuntimeFact::MergedDraws => "MergedDraws",
             RuntimeFact::ZeroedColor { .. } => "ZeroedColor",
             RuntimeFact::DroppedColor { .. } => "DroppedColor",
             RuntimeFact::DepthClampRange => "DepthClampRange",

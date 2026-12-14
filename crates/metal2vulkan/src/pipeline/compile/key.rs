@@ -11,8 +11,7 @@
 //!   hash, and constant values. A stage without linked functions keeps the key it had before
 //!   linking existed, and one
 //!   compiled without `emulated_simdgroups`,
-//!   `signed_color_attachments`, `multisampled` or `replay_bindings` the key it had before those
-//!   inputs existed. A stage that links dynamic libraries records each library
+//!   `signed_color_attachments` or `multisampled` the key it had before those inputs existed. A stage that links dynamic libraries records each library
 //!   its imports are searched in, in order (install name and content hash), and the install name
 //!   not loaded; one that links none keeps its key.
 //! - [`pipeline_key`] (`PipelineKey`): the profile fingerprint, each stage's `FunctionCompileKey`
@@ -211,14 +210,6 @@ pub fn function_key(
     // Appended only when set.
     if inputs.multisampled {
         h.bytes(b"multisampled");
-    }
-    // Appended only when set.
-    if inputs.replay_bindings {
-        h.bytes(b"replay-bindings");
-    }
-    // Appended only when set.
-    if inputs.merged_draws {
-        h.bytes(b"merged-draws");
     }
     // Appended only when set, as `signed_color_attachments`.
     if !inputs.srgb_storage.is_empty() {

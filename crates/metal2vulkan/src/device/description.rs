@@ -58,10 +58,9 @@ pub struct DeviceDescription {
     /// `VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT` where the device supports the
     /// extension and its `deviceGeneratedCommands` feature, `None` otherwise.
     /// [`DeviceDescription::query`] and `from_khronos_json` fill it whenever the device (or the
-    /// profile document) supports it; clear it where you do not enable the extension, since the
-    /// device replay's generated-commands path (`bind::replay`), the only reader, then records
-    /// commands that need it. No translation reads it, so it is not a profile field: two devices
-    /// that differ only in it share every artifact.
+    /// profile document) supports it; clear it where you do not enable the extension. No
+    /// translation reads it, so it is not a profile field: two devices that differ only in it
+    /// share every artifact.
     pub generated_commands: Option<GeneratedCommandsProperties>,
     /// The device's allocation sizes ([`AllocationLimits`]): what one allocation and one buffer may
     /// hold. They follow the machine's installed memory on integrated GPUs (ANV, MoltenVK), so two

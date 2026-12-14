@@ -632,7 +632,7 @@ fn push_ranges_are_the_stage_windows() {
         Stage::Fragment,
         4,
         MOST,
-        &BTreeSet::from([PushField::RootTableAddress, sb(Stage::Fragment)]),
+        &BTreeSet::from([PushField::ArgumentTableAddress, sb(Stage::Fragment)]),
     );
     let (start, size) = fs.push.push_range.expect("fragment fields");
     assert!(start >= 4, "{start}");

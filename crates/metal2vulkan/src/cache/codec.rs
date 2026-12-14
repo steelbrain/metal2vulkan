@@ -859,7 +859,7 @@ codec_enum! {
         WorkgroupSize(f0), TexelBufferWords { stage, handles },
     }
     PushField {
-        RootTableAddress, DispatchRegion, BaseVertexInstance,
+        DispatchRegion, BaseVertexInstance,
         SlotBindOffset(f0), SlotGuestBase(f0), VertexBufferStride(f0), StageInRegion,
         TessellationFactorOffset, TessellationFactorInstanceStride, TessellationFactorScale,
         TextureLevels(f0), InstanceCount(f0), ReplayRegionAddress,
@@ -872,7 +872,6 @@ codec_enum! {
         TextureIntegerChannels(f0),
         BicubicTexels(f0),
         VerticesPerPrimitive,
-        MergedDrawAddress,
         AlphaTestReference,
         LineBand,
         ArgumentTableAddress,
@@ -1164,7 +1163,7 @@ codec_enum! {
         Attribute { index }, Varying { user, interpolation },
         Color { attachment, index },
         ViewportIndex, RenderTargetArrayIndex, PrimitiveVarying { user },
-        PrimitiveId, MergedCommand,
+        PrimitiveId,
     }
     IoInterpolation { Flat, Smooth { sampling, perspective } }
     IoSampling { Center, Centroid, Sample, Interpolant { center, centroid, sample } }
@@ -1222,7 +1221,6 @@ codec_enum! {
         TileImageblock { data_size, alignment },
         AmplificationDraws { layered, viewports },
         FoldedGroups,
-        ReplayBindings,
         ZeroedColor { color, format },
         DroppedColor { color },
         DepthClampRange,
@@ -1230,7 +1228,6 @@ codec_enum! {
         FunctionTableRange { addressed },
         TileThreadgroup { tile_sized },
         ObjectThreadgroupArena { static_bytes, payload },
-        MergedDraws,
         QuadPrimitiveIds,
         PrivateList,
         PartialObjectThreadgroups,

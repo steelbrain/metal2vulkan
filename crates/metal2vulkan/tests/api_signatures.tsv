@@ -2217,13 +2217,11 @@ field	metal2vulkan::cache::VariantKey.folded_groups	pub folded_groups: bool
 field	metal2vulkan::cache::VariantKey.input_attachments	pub input_attachments: bool
 field	metal2vulkan::cache::VariantKey.kept_imageblock_bytes	pub kept_imageblock_bytes: Option<u32>
 field	metal2vulkan::cache::VariantKey.line_band	pub line_band: Option<crate::pipeline::BandPrimitive>
-field	metal2vulkan::cache::VariantKey.merged_draws	pub merged_draws: bool
 field	metal2vulkan::cache::VariantKey.partial_threadgroups	pub partial_threadgroups: bool
 field	metal2vulkan::cache::VariantKey.primitive_id_indices	pub primitive_id_indices: Option<crate::metal::IndexType>
 field	metal2vulkan::cache::VariantKey.private_list	pub private_list: bool
 field	metal2vulkan::cache::VariantKey.quad_primitive_ids	pub quad_primitive_ids: bool
 field	metal2vulkan::cache::VariantKey.region_viewports	pub region_viewports: bool
-field	metal2vulkan::cache::VariantKey.replay_bindings	pub replay_bindings: bool
 field	metal2vulkan::cache::VariantKey.rotated_weights	pub rotated_weights: bool
 field	metal2vulkan::cache::VariantKey.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
 field	metal2vulkan::cache::VariantKey.tile_image_attachments	pub tile_image_attachments: bool
@@ -2730,7 +2728,6 @@ field	metal2vulkan::pipeline::LoweringInputs.input_attachments	pub input_attachm
 field	metal2vulkan::pipeline::LoweringInputs.instanced_attributes	pub instanced_attributes: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.kept_imageblock_bytes	pub kept_imageblock_bytes: Option<u32>
 field	metal2vulkan::pipeline::LoweringInputs.max_call_stack_depth	pub max_call_stack_depth: Option<u32>
-field	metal2vulkan::pipeline::LoweringInputs.merged_draws	pub merged_draws: bool
 field	metal2vulkan::pipeline::LoweringInputs.multisampled	pub multisampled: bool
 field	metal2vulkan::pipeline::LoweringInputs.object_payload	pub object_payload: Option<u32>
 field	metal2vulkan::pipeline::LoweringInputs.open_cl_mode	pub open_cl_mode: bool
@@ -2743,7 +2740,6 @@ field	metal2vulkan::pipeline::LoweringInputs.push_base	pub push_base: u32
 field	metal2vulkan::pipeline::LoweringInputs.quad_primitive_ids	pub quad_primitive_ids: bool
 field	metal2vulkan::pipeline::LoweringInputs.region_viewports	pub region_viewports: bool
 field	metal2vulkan::pipeline::LoweringInputs.render_target_array_index_varying	pub render_target_array_index_varying: bool
-field	metal2vulkan::pipeline::LoweringInputs.replay_bindings	pub replay_bindings: bool
 field	metal2vulkan::pipeline::LoweringInputs.rotated_blends	pub rotated_blends: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.rotated_colors	pub rotated_colors: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.rotated_factors	pub rotated_factors: BTreeMap<u32, [FactorLane; 4]>
@@ -6925,7 +6921,6 @@ method	metal2vulkan::pipeline::TileRenderPipelineDescriptor::reflection	pub fn r
 method	metal2vulkan::pipeline::TileRenderPipelineDescriptor::slot_writes	pub fn slot_writes(&self, budget: &crate::Budget) -> Result<SlotWrites, Error>
 method	metal2vulkan::pipeline::VaryingKey::attribute	pub fn attribute(index: u32) -> VaryingKey
 method	metal2vulkan::pipeline::VaryingKey::color	pub fn color(attachment: u32, index: u32) -> VaryingKey
-method	metal2vulkan::pipeline::VaryingKey::merged_command	pub fn merged_command() -> VaryingKey
 method	metal2vulkan::pipeline::VaryingKey::primitive_id	pub fn primitive_id() -> VaryingKey
 method	metal2vulkan::pipeline::VaryingKey::render_target_array_index	pub fn render_target_array_index() -> VaryingKey
 method	metal2vulkan::pipeline::VaryingKey::user	pub fn user(k: &[u8]) -> VaryingKey
@@ -10475,14 +10470,12 @@ variant	metal2vulkan::pipeline::PushField::IndirectRange	IndirectRange
 variant	metal2vulkan::pipeline::PushField::IndirectSequence	IndirectSequence
 variant	metal2vulkan::pipeline::PushField::InstanceCount	InstanceCount(SlotRef)
 variant	metal2vulkan::pipeline::PushField::LineBand	LineBand
-variant	metal2vulkan::pipeline::PushField::MergedDrawAddress	MergedDrawAddress
 variant	metal2vulkan::pipeline::PushField::PatchIndexAddress	PatchIndexAddress
 variant	metal2vulkan::pipeline::PushField::PatchIndexBound	PatchIndexBound
 variant	metal2vulkan::pipeline::PushField::PatchIndexOffset	PatchIndexOffset
 variant	metal2vulkan::pipeline::PushField::PrivateArenaAddress	PrivateArenaAddress
 variant	metal2vulkan::pipeline::PushField::RenderTargetArrayLength	RenderTargetArrayLength
 variant	metal2vulkan::pipeline::PushField::ReplayRegionAddress	ReplayRegionAddress
-variant	metal2vulkan::pipeline::PushField::RootTableAddress	RootTableAddress
 variant	metal2vulkan::pipeline::PushField::SlotBindOffset	SlotBindOffset(SlotRef)
 variant	metal2vulkan::pipeline::PushField::SlotBounds	SlotBounds(SlotRef)
 variant	metal2vulkan::pipeline::PushField::SlotGuestBase	SlotGuestBase(SlotRef)
@@ -10535,7 +10528,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::ImageblockSize	ImageblockSize { cel
 variant	metal2vulkan::pipeline::RuntimeFact::IndirectGroupCount	IndirectGroupCount
 variant	metal2vulkan::pipeline::RuntimeFact::LocalSizeConstraint	LocalSizeConstraint { multiple: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::LocalSizeLimits	LocalSizeLimits
-variant	metal2vulkan::pipeline::RuntimeFact::MergedDraws	MergedDraws
 variant	metal2vulkan::pipeline::RuntimeFact::ObjectThreadgroupArena	ObjectThreadgroupArena { static_bytes: u32, payload: Option<u32> }
 variant	metal2vulkan::pipeline::RuntimeFact::OpenClMode	OpenClMode
 variant	metal2vulkan::pipeline::RuntimeFact::PartialObjectThreadgroups	PartialObjectThreadgroups
@@ -10546,7 +10538,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::PrivateList	PrivateList
 variant	metal2vulkan::pipeline::RuntimeFact::QuadPrimitiveIds	QuadPrimitiveIds
 variant	metal2vulkan::pipeline::RuntimeFact::RegionViewports	RegionViewports
 variant	metal2vulkan::pipeline::RuntimeFact::RenderTargetArrayLength	RenderTargetArrayLength { layer_dropped: bool }
-variant	metal2vulkan::pipeline::RuntimeFact::ReplayBindings	ReplayBindings
 variant	metal2vulkan::pipeline::RuntimeFact::RobustStorageBuffers	RobustStorageBuffers
 variant	metal2vulkan::pipeline::RuntimeFact::RotatedWeights	RotatedWeights
 variant	metal2vulkan::pipeline::RuntimeFact::SampleCount	SampleCount

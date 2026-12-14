@@ -723,27 +723,10 @@ fn null_thread_source(cx: &EmitCx<'_>, v: ValueId) -> bool {
         )
 }
 
-/// Whether buffer slots' `SlotGuestBase` words are their Metal addresses less
-/// [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS), as the runtime pushes them. A replay variant
-/// reads each slot's address itself from its root entry.
-fn biased(cx: &EmitCx<'_>) -> bool {
-    !cx.plan.families.access.replay
-}
-
-/// Buffer slot `slot`'s `SlotGuestBase` word (a `uvec2`, low word first) as a `u64`.
-fn slot_word(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, slot: SlotRef) -> BResult<SValue> {
-    let v = cx.push_field(fb, PushField::SlotGuestBase(slot))?;
-    let u64_ = fb.module().ty(SType::Int {
-        width: 64,
-        signed: false,
-    })?;
-    fb.convert(ConvOp::Bitcast, v, u64_)
-}
-
 /// Buffer slot `slot`'s Metal address, the bound buffer's `gpuAddress` plus the bind offset, as a
-/// `u64`: its `SlotGuestBase` word, plus
-/// [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS) where the word is biased ([`biased`]), added to
-/// the low word with the carry into the high word (`psb::add_slot_offset`). Made once, before the
+/// `u64`: its `SlotGuestBase` word, the address less
+/// [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS) as the runtime pushes it, plus that bias, added
+/// to the low word with the carry into the high word (`psb::add_slot_offset`). Made once, before the
 /// body ([`make_ahead`]). What a pointer compare, a converted or stored pointer, and an access
 /// from the word below it read.
 pub(super) fn slot_address(
@@ -755,14 +738,9 @@ pub(super) fn slot_address(
     if let Some(address) = cx.recall_slot(fb, key) {
         return Ok(address);
     }
-    let address = match biased(cx) {
-        false => slot_word(cx, fb, slot)?,
-        true => {
-            let base = direct_base(cx, fb, slot)?;
-            let bias = k32(fb, super::SLOT_ADDRESS_BIAS as u32)?;
-            psb::add_slot_offset(fb, base, bias)?
-        }
-    };
+    let base = direct_base(cx, fb, slot)?;
+    let bias = k32(fb, super::SLOT_ADDRESS_BIAS as u32)?;
+    let address = psb::add_slot_offset(fb, base, bias)?;
     cx.remember_slot(fb, key, address);
     Ok(address)
 }
@@ -782,12 +760,10 @@ pub(crate) fn make_ahead(
 }
 
 /// Buffer slot `slot`'s Metal address less [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS), as its
-/// low and high words: its biased `SlotGuestBase` word ([`biased`]). The base an access reached
+/// low and high words: its `SlotGuestBase` word. The base an access reached
 /// from the slot's own address adds its biased offset to (`psb::prepare_direct`), made once,
 /// before the body ([`make_ahead`]), so each access adds its offset to the low word and the carry
-/// to the high word, and no more. Only the identity domains reach a slot so, and they refuse a
-/// device-replay variant, whose word is not biased (`select::identity_admits`): an unbiased word
-/// here is an invariant error.
+/// to the high word, and no more.
 pub(super) fn direct_base(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -799,9 +775,6 @@ pub(super) fn direct_base(
     );
     if let (Some(lo), Some(hi)) = (cx.recall_slot(fb, lo), cx.recall_slot(fb, hi)) {
         return Ok(psb::Pair { lo, hi });
-    }
-    if !biased(cx) {
-        return Err(cx.fail("a direct access of a slot whose SlotGuestBase word is not biased"));
     }
     let v = cx.push_field(fb, PushField::SlotGuestBase(slot))?;
     let base = psb::split(fb, v)?;

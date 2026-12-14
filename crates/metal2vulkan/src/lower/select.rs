@@ -1566,7 +1566,6 @@ fn finish(
         .into());
     }
 
-    stage_io::finish_merged(&mut cx)?;
     let placement = push::place(stage, push::base(&cx), p.push_window(), &cx.push);
     access::accept_placement(&cx, &placement)?;
     // On the floor every stage that pushes more than one short field ends with its tail, a hole
@@ -1774,9 +1773,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::IndirectRange
         | PushField::IndirectSequence
         | PushField::IndirectBase => true,
-        PushField::RootTableAddress
-        | PushField::CaptureIndexAddress
-        | PushField::MergedDrawAddress
+        PushField::CaptureIndexAddress
         | PushField::AmplificationId
         | PushField::AmplificationLayerOffset
         | PushField::AmplificationViewportOffset

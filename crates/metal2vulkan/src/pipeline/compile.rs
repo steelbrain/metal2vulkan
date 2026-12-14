@@ -2922,9 +2922,7 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
     // A partial threadgroups variant runs a direct `dispatchThreads`, whose invocations past the
     // grid it walks: none of the other forms. It is refused first, so the variant asked with
     // another form is refused as itself.
-    if inputs.partial_threadgroups
-        && (inputs.flat_grid || inputs.folded_groups || inputs.replay_bindings)
-    {
+    if inputs.partial_threadgroups && (inputs.flat_grid || inputs.folded_groups) {
         let other_form = crate::error::PartialThreadgroupsCause::OtherForm;
         return Err(Unsupported::partial_threadgroups(other_form).into());
     }
@@ -2940,12 +2938,9 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
     if inputs.flat_grid && !flat_runs {
         return Err(Unsupported::not_representable(Feature::GpuEncodedIndirectCommands).into());
     }
-    // A folded variant runs one threadgroup dispatch of its own threadgroup size: neither a flat
-    // grid nor a device replay's bindings. The call's threadgroups are a flat grid's alone, and
-    // not a device replay's, whose commands' threadgroups its preprocess reads.
-    if inputs.folded_groups && (inputs.flat_grid || inputs.replay_bindings)
-        || inputs.call_threadgroups && (!inputs.flat_grid || inputs.replay_bindings)
-    {
+    // A folded variant runs one threadgroup dispatch of its own threadgroup size, not a flat
+    // grid. The call's threadgroups are a flat grid's alone.
+    if inputs.folded_groups && inputs.flat_grid || inputs.call_threadgroups && !inputs.flat_grid {
         return Err(Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into());
     }
     let linked: Vec<LinkedKey<'_>> = r.linked.iter().map(|s| s.key).collect();
