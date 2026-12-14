@@ -1190,8 +1190,9 @@ pub(super) fn upload(call: &Call) -> Result<Option<Upload>, PlayError> {
 /// The plain Metal call a record of the host's own plumbing stands for
 /// (`docs/REPLAY-STREAM.md`, section 4): a buffer the host made exportable, or whose texture
 /// rows may keep bytes between them, is `newBufferWithLength:options:`; a queue it kept apart,
-/// `newCommandQueue`. None for an exported buffer the host did not make (result 0): the program
-/// then made its buffer by a later call.
+/// `newCommandQueue`, or `newCommandQueueWithMaxCommandBufferCount:` of the count the program
+/// asked for. None for an exported buffer the host did not make (result 0): the program then made
+/// its buffer by a later call.
 fn plain(mut call: Call) -> Option<Call> {
     match &*call.selector {
         "m2v.newBufferOfLengthPaddingUnobserved"
@@ -1204,6 +1205,9 @@ fn plain(mut call: Call) -> Option<Call> {
             call.args.truncate(2);
         }
         "m2v.newCommandQueueUnshared" => call.selector = Arc::from("newCommandQueue"),
+        "m2v.newCommandQueueUnsharedWithMaxCommandBufferCount:" => {
+            call.selector = Arc::from("newCommandQueueWithMaxCommandBufferCount:");
+        }
         _ => {}
     }
     Some(call)

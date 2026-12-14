@@ -88,7 +88,7 @@ mod videos;
 pub(super) use exported::{LANDINGS, MAKINGS, PARTS, UNJUDGED};
 pub use judged::{gauge_records, judged_records, HELD};
 
-use super::args::{arg, data, metal, option_sets, refuse, uint, variant, Fields};
+use super::args::{arg, data, metal, narrow, option_sets, refuse, uint, variant, Fields};
 use super::covers::SlotStage;
 use super::dumps::Part;
 use super::pixels::Shape;
@@ -1267,6 +1267,19 @@ impl NewRuntime {
         self
     }
 
+    /// The runtime's queue of stream object `queue`, where the play made one.
+    #[cfg(all(
+        test,
+        any(m2v_gpu, m2v_cpu_icd),
+        any(target_os = "linux", target_os = "macos")
+    ))]
+    pub(in crate::replay) fn queue(&self, queue: u64) -> Option<rt::CommandQueue> {
+        match self.objects.get(&queue) {
+            Some(Object::Queue(queue)) => Some(queue.clone()),
+            _ => None,
+        }
+    }
+
     /// The report header's line on a device that keeps a device copy of each Managed buffer (no
     /// unified memory): which copy a check or dump of one reads. None on a device with one copy,
     /// where a buffer the player keeps a second copy of says it in its own check line.
@@ -2250,8 +2263,15 @@ impl NewRuntime {
         match &*call.selector {
             "MTLCreateSystemDefaultDevice" => unaddressed(Object::Device),
             "m2v.newExportedSurface" => self.new_exported_surface(call),
+            // Metal's queue of 64 command buffers.
             "newCommandQueue" => {
                 let queue = self.device.new_command_queue(64).map_err(failed(call))?;
+                unaddressed(Object::Queue(queue))
+            }
+            // A count the runtime refuses (0) ends the play with its refusal, at this call.
+            "newCommandQueueWithMaxCommandBufferCount:" => {
+                let count = narrow(call, uint(call, 0)?, "the count")?;
+                let queue = self.device.new_command_queue(count).map_err(failed(call))?;
                 unaddressed(Object::Queue(queue))
             }
             "newBufferWithLength:options:" => {

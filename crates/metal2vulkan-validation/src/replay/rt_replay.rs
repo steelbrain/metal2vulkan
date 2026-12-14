@@ -172,6 +172,13 @@
 //!   its format's own view reads none without a format (the Iris Xe's `BGRA8Unorm` and
 //!   `B5G6R5Unorm`), so each format plays on every device.
 //!
+//! - A queue of the count the program asked for (`newCommandQueueWithMaxCommandBufferCount:`, and
+//!   the host's queue kept apart of one, `m2v.newCommandQueueUnsharedWithMaxCommandBufferCount:`)
+//!   is the runtime's queue of that count, and `newCommandQueue` its queue of 64: each gives that
+//!   many command buffers made and not completed, and the next waits until one goes, as the
+//!   runtime answers it. A count of 0, which the runtime refuses, ends the play with the runtime's
+//!   refusal at that call, and one past `u32`, which the runtime cannot take, with the player's.
+//!
 //! The runtime's device is opened behind the hang tripwire, as every device open in this crate
 //! is (`gpu.rs`), its kernels kept in a cache the test owns ([`ScratchCache`]). Every device a test
 //! opens runs under the Khronos validation layer, as the candidate runs do (`candidate::LayerOn`):
@@ -196,6 +203,9 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 /// A pipeline cache directory one test owns: a new, empty directory in the project's scratch
 /// root, removed when dropped, and by the next run of any suite where a killed test left it
@@ -5934,4 +5944,80 @@ fn a_states_only_play_writes_each_render_state_s_content_digest() {
         modules.len() == 3 && modules.iter().all(|l| !l.contains(" digest ")),
         "{plain:?}"
     );
+}
+
+/// Asserts that `queue` gives `count` command buffers made and not completed, and that the next
+/// waits until one of them goes (dropped uncommitted, it gives back its place): the runtime's own
+/// answer to the queue's count. A thread of the test's own takes `count` + 1, handing each over as
+/// it gets it.
+fn assert_holds(queue: &metal2vulkan_runtime::CommandQueue, count: usize) {
+    let (sent, received) = mpsc::channel();
+    let taker = {
+        let queue = queue.clone();
+        thread::spawn(move || {
+            for _ in 0..=count {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                if sent.send(command_buffer).is_err() {
+                    return;
+                }
+            }
+        })
+    };
+    let patience = Duration::from_secs(10);
+    let mut held: Vec<_> = (0..count)
+        .map(|at| {
+            let given = received.recv_timeout(patience);
+            given.unwrap_or_else(|_| panic!("command buffer {at} of a queue of {count}"))
+        })
+        .collect();
+    let past = received.recv_timeout(Duration::from_millis(100));
+    assert!(past.is_err(), "a command buffer past a queue's {count}");
+    held.pop();
+    let next = received.recv_timeout(patience);
+    next.unwrap_or_else(|_| panic!("no room in a queue of {count} once one went"));
+    taker.join().expect("the taker");
+}
+
+#[test]
+fn a_queue_plays_with_the_count_the_program_asked_for() {
+    let test = "a_queue_plays_with_the_count_the_program_asked_for";
+    let dir = ScratchDir::new("rt-replay-queue-counts").unwrap();
+    let counted = "newCommandQueueWithMaxCommandBufferCount:";
+    let path = written(&dir, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        w.call(counted, 1, 2, &[Value::Uint(3)], &[])?;
+        let unshared = "m2v.newCommandQueueUnsharedWithMaxCommandBufferCount:";
+        w.call(unshared, 1, 3, &[Value::Uint(5)], &[])?;
+        w.call("newCommandQueue", 1, 4, &[], &[])
+    });
+    play_then(test, &path, |backend| {
+        for (queue, count) in [(2, 3), (3, 5), (4, 64)] {
+            let queue = backend.queue(queue).expect("a queue");
+            assert_holds(&queue, count);
+        }
+    });
+
+    for count in [0, 1 << 32] {
+        let path = written(&dir, |w| {
+            w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+            w.call(counted, 1, 2, &[Value::Uint(count)], &[])
+        });
+        let cache = ScratchCache::new().unwrap();
+        let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
+        let mut reader = StreamReader::open(&[path], None).unwrap();
+        let (_, ended) = Player::new(&mut backend).play(&mut reader);
+        eprintln!("REPLAY {test} count {count}: {ended:?}");
+        let refused = metal2vulkan_runtime::Refusal::NoCommandBuffers;
+        let expected = match count {
+            0 => PlayError::Runtime {
+                selector: counted.into(),
+                error: metal2vulkan_runtime::Error::Refused(refused).to_string(),
+            },
+            _ => PlayError::Refused {
+                selector: counted.into(),
+                why: "the count 4294967296, past u32".into(),
+            },
+        };
+        assert_eq!(ended.map_err(|e| e.to_string()), Err(expected.to_string()));
+    }
 }

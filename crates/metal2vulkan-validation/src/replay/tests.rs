@@ -1347,7 +1347,8 @@ fn guest_ram_copies_play_as_recorded_and_are_counted() {
 
 /// The host's plumbing plays as the plain Metal call it stands for: a padded, exportable or
 /// dma-buf buffer as `newBufferWithLength:options:`, none where the host made none, and a queue
-/// kept apart as `newCommandQueue`. The records of the host's own scheduling reach no backend, and
+/// kept apart as `newCommandQueue`, or of its count as `newCommandQueueWithMaxCommandBufferCount:`,
+/// as the plain call of a count plays. The records of the host's own scheduling reach no backend, and
 /// a split or part the host did not cut (result 0) neither commits nor makes a part.
 #[test]
 fn host_plumbing_plays_as_the_plain_call() {
@@ -1366,6 +1367,16 @@ fn host_plumbing_plays_as_the_plain_call() {
             &[],
         )?;
         w.call("m2v.newCommandQueueUnshared", 1, 4, &[], &[])?;
+        let counted = [Value::Uint(5)];
+        let unshared = "m2v.newCommandQueueUnsharedWithMaxCommandBufferCount:";
+        w.call(unshared, 1, 6, &counted, &[])?;
+        w.call(
+            "newCommandQueueWithMaxCommandBufferCount:",
+            1,
+            7,
+            &counted,
+            &[],
+        )?;
         w.call("commandBuffer", 4, 5, &[], &[])?;
         w.call(
             "m2v.setCompletionJoinsNext",
@@ -1388,6 +1399,8 @@ fn host_plumbing_plays_as_the_plain_call() {
             "#2 = #1 newBufferWithLength:options: 64 0",
             "#3 = #1 newBufferWithLength:options: 64 0",
             "#4 = #1 newCommandQueue",
+            "#6 = #1 newCommandQueueWithMaxCommandBufferCount: 5",
+            "#7 = #1 newCommandQueueWithMaxCommandBufferCount: 5",
             "#5 = #4 commandBuffer",
             "#5 commit",
         ]

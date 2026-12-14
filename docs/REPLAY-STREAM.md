@@ -136,6 +136,10 @@ and the (name id, value) answer pairs.
   buffers, heaps, textures and views, samplers, depth and stencil states, events, shared events,
   fences, indirect command buffers, libraries, functions, pipeline states, argument encoders and
   visible function tables, and the descriptors Metal makes as objects (section 9).
+- **Queues:** `newCommandQueue` (`[]`), a queue of Metal's 64 command buffers, and
+  `newCommandQueueWithMaxCommandBufferCount:` (`[count]`), a queue of the count the program asked
+  for. The host's own queues are `newCommandQueue`, as is every queue of a stream whose recorder
+  wrote no count. A count the runtime refuses (0) ends the play with its refusal at that call.
 - **The host's own plumbing** is recorded as `m2v.` records that stand for a plain Metal call; a
   player plays each as that call:
 
@@ -145,6 +149,7 @@ and the (name id, value) answer pairs.
 | `m2v.newExportableBufferOfLength` | `[length, options, alignedByte]` | the same buffer in an allocation of its own, which another API imports; result 0 where the host made none | the same, and nothing at result 0 |
 | `m2v.newDmaBufBufferOfLengthPaddingUnobserved` | `[length, options, alignedByte]` | the same, also exported as a dma-buf for video decoding; the video's writes arrive as a later commit's writes (section 6); result 0 where the host made none | the same, and nothing at result 0; the backend makes its textures through the surface call (section 10) |
 | `m2v.newCommandQueueUnshared` | `[]` | a queue the host kept apart | `newCommandQueue` |
+| `m2v.newCommandQueueUnsharedWithMaxCommandBufferCount:` | `[count]` | a queue the host kept apart, of the count the program asked for | `newCommandQueueWithMaxCommandBufferCount:` `[count]` |
 | `m2v.externalWriteDone` | `[]`, on an exported buffer | another API's write into the buffer landed (a decoded picture) | nothing where the textures over the buffer read it in place; the backend fills the textures over it at their next use, or on a video surface's pages marks its surface's writes done (section 10) |
 
 ## 5. Memory and addresses
