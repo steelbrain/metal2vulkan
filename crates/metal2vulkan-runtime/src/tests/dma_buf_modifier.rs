@@ -663,4 +663,114 @@ mod on_device {
             drop(file);
         });
     }
+
+    /// The process's open file descriptors: how many, and how many name the file `of` names
+    /// (its device and inode).
+    fn open_fds(of: (u64, u64)) -> (usize, usize) {
+        use std::os::unix::fs::MetadataExt;
+        let entries: Vec<_> = (std::fs::read_dir("/proc/self/fd").expect("the process's fds"))
+            .filter_map(Result::ok)
+            .collect();
+        let naming = (entries.iter())
+            .filter_map(|entry| std::fs::metadata(entry.path()).ok())
+            .filter(|meta| (meta.dev(), meta.ino()) == of)
+            .count();
+        (entries.len(), naming)
+    }
+
+    /// Where a texture over a dma-buf may take the explicit modifier image (the device has the
+    /// foreign queue family and the modifier extension), each dma-buf import holds one duplicate
+    /// of the dma-buf's fd, its own: at least one fd names the dma-buf while the import lives,
+    /// and while a texture over it lives after the consumer dropped the block and the buffer;
+    /// none once the texture is gone too and the import's release ran. Over 200 iterations of
+    /// an import, a texture over it read by a blit, and their drops, the process's open fds are
+    /// as many after the 100th as after the 200th.
+    #[test]
+    fn a_dma_buf_import_holds_one_fd_of_its_own_while_it_or_a_texture_over_it_lives() {
+        each_device(Label::DmaBufModifierFds, |name, _, device| {
+            let shape = SHAPES[0];
+            let test = "dma_buf_modifier fds";
+            let core = device.core();
+            if !(core.exports.foreign && core.exports.modifiers) {
+                println!("{test}: {name}: no foreign queue family or modifier extension; not run");
+                return;
+            }
+            let answer = (device.minimum_linear_texture_alignment(shape.pixel_format))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let pitch = shape.row().next_multiple_of(answer);
+            let len = (pitch * u64::from(shape.height)).next_multiple_of(4096);
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut counts = Vec::new();
+            for iteration in 1..=200 {
+                if device.core().imports.dma_buf.is_none() {
+                    println!("{test}: {name}: imports no dma-buf; not run");
+                    return;
+                }
+                let memfd = memfd(len);
+                let Some(fd) = udmabuf(&memfd, 0, len) else {
+                    println!("{test}: {name}: no /dev/udmabuf here; not run");
+                    return;
+                };
+                let of = {
+                    use std::os::unix::fs::MetadataExt;
+                    let meta = File::from(fd.try_clone().expect("a duplicate"))
+                        .metadata()
+                        .expect("the dma-buf's metadata");
+                    (meta.dev(), meta.ino())
+                };
+                let file = File::from(memfd);
+                file.write_all_at(&round_bytes(len, 0), 0)
+                    .expect("the CPU's bytes");
+                let (release, released) = releasing();
+                let block = match device.import_dma_buf(fd, len, release) {
+                    Ok((block, _)) => block,
+                    Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
+                        println!("{test}: {name}: no type taken for the dma-buf; not run");
+                        return;
+                    }
+                    Err(error) => panic!("{name}: the import: {error}"),
+                };
+                let (_, imported) = open_fds(of);
+                let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+                let texture = (buffer.new_texture(&shape.descriptor(), Some(first), 0, pitch))
+                    .unwrap_or_else(|error| panic!("{name}: a texture over the dma-buf: {error}"));
+                let got = read(name, &device, &queue, &texture, shape);
+                assert!(
+                    got == texels(shape, 0, pitch, 0),
+                    "{name}: iteration {iteration}: the blit read the CPU's texels"
+                );
+                drop((buffer, block));
+                let (_, held) = open_fds(of);
+                let taken = form(&texture);
+                drop(texture);
+                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+                wait_until(&device, "the dma-buf's fds closed", || open_fds(of).1 == 0);
+                drop(file);
+                if iteration == 1 {
+                    println!(
+                        "{test}: {name}: {taken}: {imported} fds name the dma-buf once \
+                         imported, {held} while the texture alone holds the import, 0 after"
+                    );
+                }
+                assert!(
+                    imported >= 1,
+                    "{name}: iteration {iteration}: the import's own fd"
+                );
+                assert!(
+                    held >= 1,
+                    "{name}: iteration {iteration}: the fd while the texture lives"
+                );
+                if iteration == 100 || iteration == 200 {
+                    counts.push(open_fds(of).0);
+                }
+            }
+            println!("{test}: {name}: open fds after iterations 100 and 200: {counts:?}");
+            assert_eq!(
+                counts[0], counts[1],
+                "{name}: the open fds flat from 100 to 200"
+            );
+        });
+    }
 }
