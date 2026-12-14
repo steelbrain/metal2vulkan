@@ -520,14 +520,16 @@ mod on_device {
     /// Where the device's queries give a texture over a dma-buf its explicit modifier image
     /// ([`Route::Explicit`]), in either arm ([`ARMS`]), a texture whose plane the driver refuses
     /// at its place or pitch (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`, asked here
-    /// of the device), or whose plane ends past the dma-buf (its place plus its height of rows at
-    /// its pitch) though its last row ends within it, is the counted copy under
+    /// of the device, or answered by the device tests' stand-in for a driver that refuses it,
+    /// `Core::plane_layout_refused`), or whose plane ends past the dma-buf (its place plus its
+    /// height of rows at its pitch) though its last row ends within it, is the counted copy under
     /// `OverCause::PlaneLayout`, its copies counted in `Metrics::over_copies_plane_layout`; one
     /// the driver takes within the dma-buf is in place. Asked: an `A8Unorm` 96x24 at its tight
     /// row of 96 bytes, at its row rounded up to the linear alignment answer 64 bytes into the
-    /// dma-buf, and at a pitch of 512 bytes whose plane ends 256 bytes past the dma-buf, its
-    /// place and pitch multiples of 256 bytes, as RADV takes a plane. Its texels read exact
-    /// either way.
+    /// dma-buf, at a pitch of 512 bytes at the dma-buf's first byte, under the stand-in and then
+    /// without it, and at that pitch where its plane ends 256 bytes past the dma-buf; the last
+    /// two places and pitches are multiples of 256 bytes, as RADV takes a plane. Its texels read
+    /// exact either way.
     #[test]
     fn a_texture_over_a_dma_buf_off_its_drivers_plane_layout_is_copied_under_its_cause() {
         each_device(Label::DmaBufModifierPlaneLayout, |name, _, device| {
@@ -544,7 +546,15 @@ mod on_device {
             // past it.
             let past = len - PAST_PITCH * rows + 256;
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 6)).expect("a grant");
+            let places = [
+                (0, shape.row(), false),
+                (64, rounded, false),
+                (0, PAST_PITCH, true),
+                (0, PAST_PITCH, false),
+                (past, PAST_PITCH, false),
+            ];
+            let count = u32::try_from(2 * places.len()).expect("a count");
+            (device.grant_indices(IndexClass::Texture, first, count)).expect("a grant");
             let mut index = first;
             for (refused, arm) in ARMS {
                 let routed = route(&device, shape, refused);
@@ -564,19 +574,24 @@ mod on_device {
                 let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
                 let queue = device.new_command_queue(4).expect("a queue");
                 let counters = device.counters();
-                for (offset, pitch) in [(0, shape.row()), (64, rounded), (past, PAST_PITCH)] {
+                for (offset, pitch, forced) in places {
                     let taken_by_driver = takes_layout(name, &device, shape, offset, pitch);
                     let ends_past = offset + rows * pitch > len;
                     let before = counters.metrics();
-                    let texture =
-                        (buffer.new_texture(&shape.descriptor(), Some(index), offset, pitch))
-                            .unwrap_or_else(|error| {
-                                panic!("{name}: a texture over the dma-buf: {error}")
-                            });
+                    (device.core().plane_layout_refused).store(forced, Ordering::Relaxed);
+                    let made = buffer.new_texture(&shape.descriptor(), Some(index), offset, pitch);
+                    (device.core().plane_layout_refused).store(false, Ordering::Relaxed);
+                    let texture = made.unwrap_or_else(|error| {
+                        panic!("{name}: a texture over the dma-buf: {error}")
+                    });
                     index += 1;
+                    let in_place = taken_by_driver && !ends_past && !forced;
                     let taken = form(&texture);
-                    let what = format!("{name}: {arm}: A8Unorm 96x24 at {offset}, pitch {pitch}");
-                    let want = match taken_by_driver && !ends_past {
+                    let what = format!(
+                        "{name}: {arm}: A8Unorm 96x24 at {offset}, pitch {pitch}, the stand-in \
+                         refuses the plane: {forced}"
+                    );
+                    let want = match in_place {
                         true => "in place",
                         false => "copied, PlaneLayout",
                     };
@@ -592,7 +607,7 @@ mod on_device {
                     );
                     let after = counters.metrics();
                     let counted = after.over_copies_plane_layout - before.over_copies_plane_layout;
-                    match taken_by_driver && !ends_past {
+                    match in_place {
                         true => assert_eq!(counted, 0, "{what}"),
                         false => {
                             assert!(counted >= 1, "{what}: {counted} copies under PlaneLayout")

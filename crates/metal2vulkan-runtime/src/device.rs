@@ -440,6 +440,14 @@ pub(crate) struct Core {
     /// builds alone, and so does its read (`texture::linear_extent`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) linear_dma_buf_refused: AtomicBool,
+    /// For the device tests: the driver refuses the plane of each explicit
+    /// `DRM_FORMAT_MOD_LINEAR` image of a texture over a dma-buf
+    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), as RADV does a plane whose place
+    /// or pitch is no multiple of 256 bytes: the image the driver makes is destroyed and that
+    /// error answered in its place. It exists in device test builds alone, and so does its read
+    /// (`texture::explicit_image`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) plane_layout_refused: AtomicBool,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
@@ -1191,6 +1199,8 @@ impl Device {
             linear_attachments_dropped: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_dma_buf_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            plane_layout_refused: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             calibration_lateness: std::sync::atomic::AtomicU64::new(0),
