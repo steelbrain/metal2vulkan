@@ -805,6 +805,7 @@ impl Writes {
     /// `len` bytes, at most a chunk, of the last chunk taken from a multiple of `align` (a power
     /// of two, at most the ring's chunk alignment), or of a chunk taken now where it has no room:
     /// the chunk and their offset in it.
+    #[inline]
     fn take(&mut self, core: &Core, len: u64, align: u64) -> Result<(Chunk, u64), Error> {
         debug_assert!(len <= CHUNK);
         let start = self.used.next_multiple_of(align);
