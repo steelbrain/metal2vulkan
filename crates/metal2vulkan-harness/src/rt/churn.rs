@@ -19,12 +19,13 @@
 //! two reads [`STILL`] apart that agree. The runtime keeps idle memory until 1,024 of the device's
 //! events have passed since it went idle, which a row's hundred iterations may not reach, and frees
 //! it once the device is quiet, nothing in flight and no event for a second: all of it, the staging
-//! regions included, but the reserve of a class that holds a block. So the leak reads, after the
-//! 100th and the 200th, wait past that second, for no idle memory but what the quiet keeps
-//! ([`kept_alone`]), and for no free of the pool's in flight (`Gauges::frees_in_flight`), since an
-//! idle allocation leaves the idle bytes as its free begins and `blocks` only as it ends: the
-//! memory pool's allocations they read (`blocks`) are those its caches hold, and the reserves the
-//! quiet keeps for them. Each also prints what the device holds then, by state, as the row's
+//! regions included, but the reserve of a class that holds a block and, while the device holds a
+//! block of its memory pool, the first staging region. So the leak reads, after the 100th and the
+//! 200th, wait past that second, for no idle memory but what the quiet keeps ([`kept_alone`]), and
+//! for no free of the pool's in flight (`Gauges::frees_in_flight`), since an idle allocation leaves
+//! the idle bytes as its free begins and `blocks` only as it ends: the memory pool's allocations
+//! they read (`blocks`) are those its caches hold, and the reserves and the first staging region
+//! the quiet keeps for them. Each also prints what the device holds then, by state, as the row's
 //! diagnostics. The busy reads do not wait for idle memory to go. They hold the allocations in use
 //! and the ring's blocks, which no time moves, and leave out `blocks`: an idle allocation goes once
 //! 250 ms and the events have both passed, so whether one is still idle at a read is a matter of
@@ -87,6 +88,10 @@ const STILL: Duration = Duration::from_millis(20);
 /// How far past the quiet time from its start a leak read waits at least, so the block-maker
 /// thread's quiet pass has begun: the row's last call came before the read began.
 const QUIET_MARGIN: Duration = Duration::from_millis(250);
+
+/// The runtime's first staging region, 16 MiB, which the quiet keeps while the device holds a
+/// block of its memory pool.
+const FIRST_REGION: u64 = 16 << 20;
 
 /// The side of the rows' targets and textures, in texels.
 const SIDE: u32 = 64;
@@ -404,12 +409,14 @@ fn settled(device: &rt::Device, quiet: bool) -> (Vec<(&'static str, u64)>, bool)
 
 /// Whether the device's idle memory, read once it is quiet with no free in flight, is what the
 /// runtime's quiet keeps alone: of each class, its reserve where the class holds a block (its
-/// allocations' bytes past its idle bytes) and none where it holds none; and no staging region
-/// and no idle preprocess region.
+/// allocations' bytes past its idle bytes) and none where it holds none; the first staging region
+/// at most, [`FIRST_REGION`], where the device holds a block of its memory pool
+/// (`Gauges::allocations_in_use`), and none where it holds none; and no idle preprocess region.
 fn kept_alone(g: &rt::Gauges) -> bool {
     let class = |allocation: u64, idle: u64, reserve: u64| {
         idle == if allocation > idle { reserve } else { 0 }
     };
+    let held = g.allocations_in_use > 0;
     class(
         g.shared_allocation_bytes,
         g.shared_idle_bytes,
@@ -418,7 +425,7 @@ fn kept_alone(g: &rt::Gauges) -> bool {
         g.private_allocation_bytes,
         g.private_idle_bytes,
         g.private_reserve_bytes,
-    ) && g.staging_bytes == 0
+    ) && g.staging_bytes <= if held { FIRST_REGION } else { 0 }
         && g.preprocess_idle_bytes == 0
 }
 

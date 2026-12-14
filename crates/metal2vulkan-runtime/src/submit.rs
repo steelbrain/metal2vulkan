@@ -1614,17 +1614,21 @@ impl Work {
 
     /// On the idle rule's pass `pass`: a staging region with no span live, while no make of one
     /// runs, taken out of the work's hands for the pass to free. Once the device is quiet
-    /// (`crate::memory::QUIET_NANOS`), any such region, the first among them; for a call short of
-    /// memory, a further one; else a further one with no span live for the quiet time by the idle
-    /// rule's clock, since a pass first found it so (`Region::empty_since`), whether or not the
-    /// first region is in use. Else `Err`, the wake at which an empty further region is due where
-    /// nothing changes, or `None`. A further region with a span live sets `held`, so a retirement
-    /// round wakes the thread to look again (the caller stored `Pool::awaiting` first). The next
-    /// copy that finds no room makes a region again ([`make_region`](Self::make_region)).
+    /// (`crate::memory::QUIET_NANOS`), any such further region, and the first where `first`: the
+    /// device is quiet and holds no block of the pool, so a device that holds one keeps its first
+    /// region through a quiet second and the copy that ends the quiet makes none; for a call
+    /// short of memory, a further one; else a further one with no span live for the quiet time by
+    /// the idle rule's clock, since a pass first found it so (`Region::empty_since`), whether or
+    /// not the first region is in use. Else `Err`, the wake at which an empty further region is
+    /// due where nothing changes, or `None`. A further region with a span live sets `held`, so a
+    /// retirement round wakes the thread to look again (the caller stored `Pool::awaiting`
+    /// first). The next copy that finds no room makes a region again
+    /// ([`make_region`](Self::make_region)).
     pub(crate) fn idle_region(
         &self,
         core: &Core,
         pass: Pass,
+        first: bool,
         held: &mut bool,
     ) -> Option<Result<Region, Wake>> {
         let mut staging = self.staging();
@@ -1634,12 +1638,12 @@ impl Work {
         let completed = core.done.completed();
         let mut wake = None;
         let mut gone = None;
-        // The regions made last go first; the first only once the device is quiet.
+        // The regions made last go first; the first only where `first` lets it go.
         for (slot, region) in staging.regions.iter_mut().enumerate().rev() {
             let Some(region) = region else {
                 continue;
             };
-            if slot == 0 && pass != Pass::Quiet {
+            if slot == 0 && !first {
                 continue;
             }
             region.ring.reclaim(completed);

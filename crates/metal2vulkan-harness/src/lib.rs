@@ -213,7 +213,7 @@
 //! `churn_all_day` and `churn_rest` make and release every object kind of their group together
 //! in each iteration, 1,200 or more, and record no time: they print the device's gauges, read
 //! once it settled and went quiet, its idle memory freed but what the quiet keeps while it holds a
-//! block (a class's reserve) and no free in flight, after the 100th
+//! block (a class's reserve, the first staging region) and no free in flight, after the 100th
 //! and the 200th iterations, with what it holds then by state; once it settled with no quiet wait at two busy
 //! reads, the first after the first iteration past 1,280 of the device's events since the quiet
 //! read after the 200th (its 1,024 idle events and a margin of 256), the second as many

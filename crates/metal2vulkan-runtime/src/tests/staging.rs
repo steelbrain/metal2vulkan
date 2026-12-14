@@ -816,7 +816,9 @@ mod on_device {
                 });
                 let mut held = false;
                 while !copies.is_finished() {
-                    if let Some(Ok(region)) = core.work.idle_region(core, Pass::Quiet, &mut held) {
+                    if let Some(Ok(region)) =
+                        core.work.idle_region(core, Pass::Quiet, true, &mut held)
+                    {
                         // SAFETY: no span of it is live, so no copy uses it, and none can reach
                         // it: it is out of the work's hands.
                         unsafe { region.free(core) };

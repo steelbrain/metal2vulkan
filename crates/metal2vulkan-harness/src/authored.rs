@@ -408,7 +408,8 @@ pub enum OwnRow {
     /// view, and a shadow on a device without the attachment feedback loop) and one over a Shared
     /// buffer (a shadow where the device's linear image takes it in place, an image of no feedback
     /// usage). Its gauges ([`OwnReport::gauges`]) are read settled and quiet, the device's idle
-    /// memory freed but what the quiet keeps while it holds a block (a class's reserve), after the 100th and the 200th iterations; settled with no quiet wait at two
+    /// memory freed but what the quiet keeps while it holds a block (a class's reserve, the first
+    /// staging region), after the 100th and the 200th iterations; settled with no quiet wait at two
     /// busy reads, the first after the first iteration past 1,280 of the device's events since the
     /// quiet read after the 200th (its 1,024 idle events and a margin of 256), the second as many
     /// iterations past it or after the 1,200th, the later, the pool's allocations in use and the

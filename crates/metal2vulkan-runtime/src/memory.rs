@@ -2762,6 +2762,14 @@ impl State {
         (weighed, reserve.map_or(0, |reserve| reserve.len))
     }
 
+    /// Whether an allocation of the pool holds a block: the device holds a block of the pool (a
+    /// block the consumer took, a texture block, or one of the runtime's own), which keeps the
+    /// first staging region through a quiet second
+    /// ([`Work::idle_region`](crate::submit::Work::idle_region)).
+    fn holds_blocks(&self) -> bool {
+        self.shares.iter().any(|share| share.in_use > 0)
+    }
+
     /// Where the idle long allocations of `class`, each longer than [`ALLOCATION_LEN`], hold more
     /// than [`IDLE_LONG_BYTES`]: the oldest of them, never the newest.
     fn over_bound(&self, class: MemoryClass) -> Option<vk::DeviceMemory> {
@@ -3383,12 +3391,15 @@ fn idle_step<'a>(
         wake = wake.min(due);
     }
     let Some((allocation, cause)) = gone else {
+        // The first staging region goes only once the device is quiet and holds no block of the
+        // pool, read under the pool's lock.
+        let first = pass == Pass::Quiet && !state.holds_blocks();
         // Without the pool's lock, which the staging lock is never taken under. A further region's
         // spans retire in a retirement round, which wakes the thread where `held` is set: stored
         // before the region's look at the completed work, as `ripe` stores it.
         drop(state);
         pool.awaiting.store(true, Ordering::SeqCst);
-        let region = match core.work.idle_region(core, pass, held) {
+        let region = match core.work.idle_region(core, pass, first, held) {
             Some(Ok(region)) => region,
             Some(Err(due)) => return (pool.lock(), Idle::Wake(wake.min(due))),
             None => return (pool.lock(), Idle::Wake(wake)),
