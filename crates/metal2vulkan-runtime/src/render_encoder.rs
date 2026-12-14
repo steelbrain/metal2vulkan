@@ -5892,9 +5892,10 @@ impl RenderCommandEncoder {
         let later = [memory_barrier(Reach::Commands)];
         let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
         let moved = &self.moved;
-        // An `RGB8_444_2P` attachment whose image of floats the store below draws into its planes
+        // A two-plane RGB attachment whose image of floats the store below draws into its planes
         // takes its barrier home whether or not it moves: of the general layout alone under
-        // unified image layouts, it orders the pass's writes before the store's reads.
+        // unified image layouts, it orders the pass's writes before the store's reads, each of
+        // its renderings' for `RGB8_420_2P` (luma, then chroma).
         let begun = self.begun;
         let stored = |t: &Target| begun && t.ycbcr.as_deref().is_some_and(|y| y.store);
         let mut back: Vec<vk::ImageMemoryBarrier2> = (self.pass.targets())
