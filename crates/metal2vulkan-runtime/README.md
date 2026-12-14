@@ -6661,16 +6661,20 @@ cache is answered compile-required on both.
   boot (both kept in the device's caches, so a later boot reads them), and the second pipeline's
   memory lasts as long as the content. A make makes a state's two `VkPipeline`s at once, the no
   inputs form's on one helper thread that lives only for the make (the creating threads, Compute
-  pipeline states), so a wait for
-  it is the longer create's rather than the two creates' sum; that form of the make has run only on
-  lavapipe through a driver shim that hides the loop, and on no real device without the loop (the
-  UHD 630 has not run it). On the UHD 630 under Intel's Windows driver, with the two creates made
-  one after the other, two boots with
-  every cache empty, against the same boots through render pass objects of one form that take no
-  input attachment, made about 1.7 times the pipelines (484 and 448 against 286 and 281), took 45
-  to 75% longer in pipeline creation (46.8 and 38.1 s against 26.9 and 26.3 s, summed over the
-  creating threads), and the program's longest wait for a call grew to 0.89 and 1.23 s from about
-  0.4 s; the time to the desktop did not change. A draw that
+  pipeline states), so a wait for it is the longer create's rather than the two creates' sum. On
+  lavapipe through a driver shim that hides the loop, in states-only plays of a recorded stream
+  with every cache empty and each state made on one thread, alternated, the longest state make
+  (its creation and its `finish_pipeline`) took 445 and 454 ms against 555 and 539 ms with the
+  creates one after the other, and the states' makes 3.61 and 3.69 s against 4.00 and 4.02 s in
+  all; the creates' own time, summed, grew from 2.65 and 2.64 s to 3.31 and 3.40 s, two creates of
+  a make running at once. That form of the make has run only there, on no real device without the
+  loop (the UHD 630 has not run it). On the UHD 630 under Intel's Windows driver, with the two
+  creates made one after the other, two boots with every cache empty, against the same boots
+  through render pass objects of one form that take no input attachment, made about 1.7 times the
+  pipelines (484 and 448 against 286 and 281), took 45 to 75% longer in pipeline creation (46.8
+  and 38.1 s against 26.9 and 26.3 s, summed over the creating threads), and the program's longest
+  wait for a call grew to 0.89 and 1.23 s from about 0.4 s; the time to the desktop did not
+  change. A draw that
   reads a colour attachment in place after draws of the pass Metal orders before it records one
   by-region barrier inside the subpass (`Metrics::in_pass_barriers`), and each fragment read that
   may go in place tests the word its draw pushed; a pass whose draws read in place writes one
