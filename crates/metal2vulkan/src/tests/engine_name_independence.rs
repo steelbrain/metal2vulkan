@@ -21,8 +21,8 @@
 //! dispatch on, so a branch that matched loosely (`contains("texture_buffer")`,
 //! `starts_with("air")`, a bare `_cube_array`) is caught here rather than by a consumer. The sweep
 //! covers every committed opaque-pointer fixture (`validation/fixtures/public` and its
-//! `engine/` directory); real AIR leaves most values numbered, so each fixture perturbs a few
-//! names, but the sweep grows with the fixtures.
+//! `engine/` directory), in four tests that each take every fourth fixture; real AIR leaves most
+//! values numbered, so each fixture perturbs a few names, but the sweep grows with the fixtures.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -628,13 +628,16 @@ fn fixtures() -> Vec<PathBuf> {
     paths
 }
 
-/// The same contract over every committed fixture: each entry point compiles to the same words, or
-/// is refused the same way, on both profiles once its names are rewritten.
-#[test]
-fn every_public_fixture_compiles_the_same_under_renamed_identifiers() {
+/// The tests the sweep is split into: part `p` takes each fixture whose position is `p` modulo the
+/// parts, so the parts together take every one.
+const SWEEP_PARTS: usize = 4;
+
+/// The same contract over part `part` of the committed fixtures: each entry point compiles to the
+/// same words, or is refused the same way, on both profiles once its names are rewritten.
+fn fixtures_compile_the_same_under_renamed_identifiers(part: usize) {
     let devices = devices();
     let (mut perturbed, mut compiled, mut unassembled) = (0usize, 0usize, 0usize);
-    for path in fixtures() {
+    for path in fixtures().into_iter().skip(part).step_by(SWEEP_PARTS) {
         let source = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
         let label = path
             .strip_prefix(fixtures_dir())
@@ -655,15 +658,38 @@ fn every_public_fixture_compiles_the_same_under_renamed_identifiers() {
         }
     }
     eprintln!(
-        "{compiled} fixtures with a renamable identifier compiled an entry point ({perturbed} had \
-         a renamable identifier; this llvm-as rejected {unassembled})"
+        "part {} of {SWEEP_PARTS}: {compiled} fixtures with a renamable identifier compiled an \
+         entry point ({perturbed} had a renamable identifier; this llvm-as rejected {unassembled})",
+        part + 1
     );
-    // 401 of 432 at this guard's introduction; the floor leaves room for fixtures to come and go.
+    // 401 of 432 over the whole sweep at this guard's introduction; the floor of 300 over the
+    // whole, a quarter of it in each part, leaves room for fixtures to come and go.
     assert!(
-        compiled >= 300,
+        compiled >= 300 / SWEEP_PARTS,
         "only {compiled} fixtures (of {perturbed} with a renamable identifier) compiled an entry \
-         point, so the sweep checked far fewer than it did"
+         point in part {}, so the sweep checked far fewer than it did",
+        part + 1
     );
+}
+
+#[test]
+fn every_public_fixture_compiles_the_same_under_renamed_identifiers_part_1_of_4() {
+    fixtures_compile_the_same_under_renamed_identifiers(0);
+}
+
+#[test]
+fn every_public_fixture_compiles_the_same_under_renamed_identifiers_part_2_of_4() {
+    fixtures_compile_the_same_under_renamed_identifiers(1);
+}
+
+#[test]
+fn every_public_fixture_compiles_the_same_under_renamed_identifiers_part_3_of_4() {
+    fixtures_compile_the_same_under_renamed_identifiers(2);
+}
+
+#[test]
+fn every_public_fixture_compiles_the_same_under_renamed_identifiers_part_4_of_4() {
+    fixtures_compile_the_same_under_renamed_identifiers(3);
 }
 
 mod renamer_tests {
