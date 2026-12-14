@@ -3821,7 +3821,8 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let plain = state(name, &device, &plain);
             let reading = state(name, &device, &own);
-            let (none, colour) = (vk::ImageAspectFlags::NONE, vk::ImageAspectFlags::COLOR);
+            let none = vk::ImageAspectFlags::NONE.as_raw();
+            let colour = vk::ImageAspectFlags::COLOR.as_raw();
             let drew = |decided| LoopEvent::Draw {
                 decided,
                 named: decided,
@@ -4037,7 +4038,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     .filter(|event| *event != LoopEvent::End)
                     .collect()
             };
-            let none = LoopEvent::Set(vk::ImageAspectFlags::NONE);
+            let none = LoopEvent::Set(vk::ImageAspectFlags::NONE.as_raw());
             let unread = LoopEvent::Draw {
                 decided: false,
                 named: false,

@@ -4673,10 +4673,11 @@ impl RenderCommandEncoder {
             });
             if core.feedback_loop {
                 let held = building.loop_held();
+                let bits = held.map(vk::ImageAspectFlags::as_raw);
                 assert_eq!(
                     held == Some(vk::ImageAspectFlags::COLOR),
                     named,
-                    "the loop's enable {held:?} at a draw whose push bytes name an element in the \
+                    "the loop's enable {bits:?} at a draw whose push bytes name an element in the \
                      feedback layout: {named}"
                 );
             }

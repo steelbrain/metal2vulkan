@@ -366,8 +366,9 @@ pub(crate) struct Building {
 pub(crate) enum LoopEvent {
     /// A command buffer of the segments began: it holds no enable.
     Begin,
-    /// `vkCmdSetAttachmentFeedbackLoopEnableEXT` with these aspects.
-    Set(vk::ImageAspectFlags),
+    /// `vkCmdSetAttachmentFeedbackLoopEnableEXT` with these aspects, as their bits
+    /// (`VkImageAspectFlags`), which `Debug` formats where ash's flags have none.
+    Set(u32),
     /// A draw, with whether it reads an attachment through the loop as the encoder decided, and
     /// whether the elements its push bytes name hold an attachment in the feedback layout.
     Draw { decided: bool, named: bool },
@@ -1917,7 +1918,7 @@ impl Building {
         self.looped = Some(aspects);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if needed {
-            self.loop_log.push(LoopEvent::Set(aspects));
+            self.loop_log.push(LoopEvent::Set(aspects.as_raw()));
         }
         needed
     }

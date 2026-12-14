@@ -167,7 +167,8 @@ mod on_device {
                     named: decided,
                 };
                 let set = |aspects| looped.then_some(LoopEvent::Set(aspects));
-                let (none, colour) = (vk::ImageAspectFlags::NONE, vk::ImageAspectFlags::COLOR);
+                let none = vk::ImageAspectFlags::NONE.as_raw();
+                let colour = vk::ImageAspectFlags::COLOR.as_raw();
                 let want: Vec<LoopEvent> = match through_slot {
                     true => vec![
                         set(colour),
