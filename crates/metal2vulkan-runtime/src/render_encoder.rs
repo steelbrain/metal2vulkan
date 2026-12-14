@@ -3106,9 +3106,16 @@ impl RenderCommandEncoder {
     /// A visibility result's query that counts the draws ends before the barrier, its result
     /// summed, and the draw begins the mode's next query after it
     /// ([`Metrics::visibility_queries_split`](crate::Metrics::visibility_queries_split)), so no
-    /// query spans a barrier inside the rendering: KosmicKrisp (Mesa 26.3.1) ends its Metal render
-    /// encoder at such a barrier and begins another, and a query that spans it there counts the
-    /// last encoder's samples alone (`kk_CmdPipelineBarrier2`).
+    /// query spans a barrier inside the rendering. Vulkan's query counts across one ("When an
+    /// occlusion query begins, the count of passing samples always starts at zero. For each
+    /// drawing command, the count is incremented as described in Sample Counting.", vkspec
+    /// 1.4.366, Occlusion Queries). On the Apple M3 Max under KosmicKrisp (Mesa 26.3.1), whose
+    /// `kk_CmdPipelineBarrier2` (`kk_cmd_buffer.c`, read) ends its Metal render encoder at a
+    /// barrier inside a rendering from attachment writes to texture reads and begins another, a
+    /// query across two such barriers reported 64 samples where Metal writes 192, the last of
+    /// three draws' alone (the Metal conformance suite's `visibility-across-fetches`). The split
+    /// exists for that alone; it is deleted, not switched, once the KosmicKrisp the tests run
+    /// counts across such a barrier.
     ///
     /// Err: [`Error::Translation`] or [`Error::Vulkan`] where the visibility results' sum kernel
     /// cannot be made; [`Error::Vulkan`] where the ring takes no page for the sum.
