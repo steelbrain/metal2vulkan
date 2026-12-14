@@ -1,6 +1,7 @@
-//! One path for every device: the product sources name no vendor, device or driver identity, read
-//! no environment variable and declare no policy type. Differences between devices come only from
-//! Vulkan's feature, property, format, limit and memory-type queries.
+//! One path for every device: the product sources name no vendor, device or driver identity
+//! outside the driver-bug table's rows, read no environment variable and declare no policy type.
+//! Differences between devices come only from Vulkan's feature, property, format, limit and
+//! memory-type queries.
 //!
 //! The check reads every product source file of this crate and of the translator's two crates,
 //! `metal2vulkan` and `metal2vulkan-air`, with line comments removed, so prose may still name what
@@ -11,6 +12,11 @@
 //! the stage cache's key, the translator's `DeviceDescription` and the two readers that fill it,
 //! Vulkan's enums mirrored, the registry of the translator's environment variables, the command
 //! line's device file, and numbers of a table or a grammar that equal a vendor's ID.
+//!
+//! One file, the driver-bug table ([`DRIVER_BUGS`]; AGENTS.md, "Driver-bug rows"), may also hold
+//! what the scan finds, inside its complete rows alone. It is made with its first row. A row that
+//! lacks a field, or whose field is not of its form, is a finding, as is what the scan finds in
+//! that file outside a complete row on a line [`ALLOWED`] does not list.
 //!
 //! A scan cannot see all that rule 2 forbids, and review covers the rest: a policy switch spelled
 //! as a `bool` field, a constant or a `cfg(feature)` gate reads like any other code, and a `//`
@@ -261,14 +267,145 @@ fn scan(file: &str, text: &str) -> Vec<Finding> {
     findings
 }
 
-/// What the scan of `sources`, each a label and its text, finds that nothing allows: a finding on
-/// a line [`ALLOWED`] lists is allowed.
+/// What the scan of `sources`, each a label and its text, finds that nothing allows, and each
+/// fault of a driver-bug row: a finding on a line [`ALLOWED`] lists, or inside a complete row of
+/// [`DRIVER_BUGS`], is allowed.
 fn stray(sources: &[(String, String)]) -> Vec<Finding> {
-    sources
-        .iter()
-        .flat_map(|(label, text)| scan(label, text))
-        .filter(|f| !ALLOWED.contains(&(f.file.as_str(), f.text.as_str())))
-        .collect()
+    let mut stray = Vec::new();
+    for (label, text) in sources {
+        let rows = match label.as_str() {
+            DRIVER_BUGS => driver_bug_rows(text),
+            _ => Vec::new(),
+        };
+        for row in &rows {
+            stray.extend(row.faults.iter().map(|fault| Finding {
+                file: label.clone(),
+                line: *row.lines.start(),
+                text: "DriverBug {".to_string(),
+                what: fault.clone(),
+            }));
+        }
+        stray.extend(scan(label, text).into_iter().filter(|f| {
+            !ALLOWED.contains(&(f.file.as_str(), f.text.as_str()))
+                && !rows
+                    .iter()
+                    .any(|row| row.faults.is_empty() && row.lines.contains(&f.line))
+        }));
+    }
+    stray
+}
+
+/// One row of the driver-bug table: its 1-based lines, from `DriverBug {` to its closing brace, and
+/// its faults, none where it is complete.
+struct Row {
+    lines: std::ops::RangeInclusive<usize>,
+    faults: Vec<String>,
+}
+
+/// The rows of the driver-bug table's `text`, each checked for the fields [`DRIVER_BUGS`] names,
+/// each on a line of its own in its form.
+fn driver_bug_rows(text: &str) -> Vec<Row> {
+    // Trimmed whole: a row's `repro` holds `//`, which the scan's comment removal would cut.
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let mut rows = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        if lines[at] != "DriverBug {" {
+            at += 1;
+            continue;
+        }
+        let end = (at..lines.len())
+            .find(|&line| matches!(lines[line], "}," | "}"))
+            .unwrap_or(lines.len() - 1);
+        let field = |name: &str| {
+            lines[at..=end].iter().find_map(|line| {
+                line.strip_prefix(name)?
+                    .strip_prefix(": ")?
+                    .strip_suffix(',')
+            })
+        };
+        let quoted = |value: &str| {
+            value
+                .strip_prefix('"')?
+                .strip_suffix('"')
+                .map(str::to_string)
+        };
+        let mut faults = Vec::new();
+        let driver = field("driver").and_then(|value| value.strip_prefix("vk::DriverId::"));
+        if driver.is_none_or(str::is_empty) {
+            faults.push("driver-bug row lacks `driver`".to_string());
+        }
+        match field("versions") {
+            None => faults.push("driver-bug row lacks `versions`".to_string()),
+            Some(versions) => {
+                if !versions
+                    .split_once("..")
+                    .is_some_and(|(first, _)| !first.trim().is_empty())
+                {
+                    faults.push(
+                        "driver-bug row's `versions` is no range of driver versions".to_string(),
+                    );
+                }
+            }
+        }
+        match field("repro") {
+            None => faults.push("driver-bug row lacks `repro`".to_string()),
+            Some(repro) => {
+                let reference = quoted(repro);
+                if !reference
+                    .is_some_and(|r| r.len() > "https://".len() && r.starts_with("https://"))
+                {
+                    faults.push("driver-bug row's `repro` is no https reference".to_string());
+                }
+            }
+        }
+        match field("dies") {
+            None => faults.push("driver-bug row lacks `dies`".to_string()),
+            Some(dies) => {
+                if !quoted(dies).is_some_and(|name| is_a_test_of_this_crate(&name)) {
+                    faults.push("driver-bug row's `dies` names no test of this crate".to_string());
+                }
+            }
+        }
+        rows.push(Row {
+            lines: at + 1..=end + 1,
+            faults,
+        });
+        at = end + 1;
+    }
+    rows
+}
+
+/// Whether a file under this crate's `src/tests/` declares `fn name()` under `#[test]`.
+fn is_a_test_of_this_crate(name: &str) -> bool {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir)
+            .unwrap_or_else(|error| panic!("reading {}: {error}", dir.display()))
+        {
+            let path = entry.expect("a directory entry").path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(&crate_dir().join("src").join("tests"), &mut files);
+    let signature = format!("fn {name}()");
+    files.iter().any(|path| {
+        let text = std::fs::read_to_string(path)
+            .unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        lines.iter().enumerate().any(|(at, line)| {
+            line.starts_with(&signature)
+                && lines[..at]
+                    .iter()
+                    .rev()
+                    .take_while(|line| line.starts_with("#[") || line.starts_with("//"))
+                    .any(|line| *line == "#[test]")
+        })
+    })
 }
 
 /// Whether `rest`, after a vendor literal, is an integer type suffix (`u32`, `u64`, `i32` ...).
@@ -421,7 +558,8 @@ fn the_product_sources_take_one_path_for_every_device() {
     let stray = stray(&sources);
     assert!(
         stray.is_empty(),
-        "product code must decide by Vulkan queries alone (AGENTS.md, rule 2): {stray:#?}"
+        "product code must decide by Vulkan queries alone, a complete driver-bug row excepted \
+         (AGENTS.md, rule 2 and \"Driver-bug rows\"): {stray:#?}"
     );
     for (file, text) in ALLOWED {
         assert!(
