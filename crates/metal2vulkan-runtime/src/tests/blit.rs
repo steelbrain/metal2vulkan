@@ -3087,6 +3087,50 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A short fill starting at a nonzero multiple of 64 KiB can leave the whole range
+    /// untouched. Check the first word, any remaining words, and every byte on both sides.
+    #[test]
+    fn every_device_fills_short_ranges_on_later_64_kib_boundaries() {
+        each_device(Label::BlitFillBoundary, |name, _, device| {
+            const UNIT: u64 = 64 << 10;
+            let len = 3 * UNIT + 8;
+            let block = device
+                .take_block(MemoryClass::Shared, len)
+                .expect("a Shared block");
+            let buffer = device.new_buffer(block.id, 0, len, None).expect("a buffer");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let before = vec![0x5a; len as usize];
+            for (start, size) in [
+                (UNIT, 4),
+                (UNIT, 8),
+                (2 * UNIT, 4096),
+                (UNIT, UNIT - 4),
+                (UNIT, UNIT),
+                (UNIT + 4, 4),
+                (UNIT - 1, 10),
+            ] {
+                write(&buffer, &before);
+                let cb = queue.command_buffer().expect("a command buffer");
+                let mut blit = cb.blit_command_encoder().expect("an encoder");
+                let range = start..start + size;
+                blit.fill_buffer(&buffer, range.clone(), 0xab)
+                    .expect("a fill");
+                blit.end_encoding();
+                cb.commit().expect("a commit");
+                finished(name, &cb);
+                assert_eq!(cb.error(), None, "{name}: {range:?}");
+                for (i, byte) in read(&buffer).into_iter().enumerate() {
+                    let want = if range.contains(&(i as u64)) {
+                        0xab
+                    } else {
+                        0x5a
+                    };
+                    assert_eq!(byte, want, "{name}: {range:?} at byte {i}");
+                }
+            }
+        });
+    }
+
     /// A fill's bytes are plain Metal's, everything around the range kept, at one submission and
     /// three barriers alone, the segment's end reaching the host; so are a fill's of a range that
     /// starts or ends off a whole 4-byte word, or both, the rows of the probe `blit_fill_rules.m`

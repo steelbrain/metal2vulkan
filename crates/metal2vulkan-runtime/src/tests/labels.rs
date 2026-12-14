@@ -136,6 +136,7 @@ labels! {
     BlitBufferUnderTexture = "blit_buffer_under_texture",
     BlitBuffers = "blit_buffers",
     BlitFill = "blit_fill",
+    BlitFillBoundary = "blit_fill_boundary",
     BlitHeapAliases = "blit_heap_aliases",
     BlitHostReach = "blit_host_reach",
     BlitOptions = "blit_options",
