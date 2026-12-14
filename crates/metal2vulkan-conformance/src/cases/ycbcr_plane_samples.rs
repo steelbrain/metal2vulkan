@@ -34,9 +34,9 @@
 //!   a texel before the texture to a texel past it (the texel centres among them), under one
 //!   sampler state each: nearest and linear, clamped to the edge, and linear under clamp to zero,
 //!   each opaque border colour and repeat.
-//! - The mirror cases ([`MIRROR_NAMES`]) sample linearly, and nearest, under mirrored repeat and
+//! - The mirror cases (`MIRROR_NAMES`) sample linearly, and nearest, under mirrored repeat and
 //!   under mirror clamp to edge, over every surface set, at positions a third of a texel apart
-//!   from three texels before the texture to three texels past it ([`MIRROR_MARGIN`]): far enough
+//!   from three texels before the texture to three texels past it (`MIRROR_MARGIN`): far enough
 //!   that a 4:2:0 texture's chroma taps, on a plane of half the luma's texels, reach past its edge
 //!   too, so a mirrored tap and a clamped one read different texels on both planes, and that a
 //!   nearest sample two texels past an edge reads a texel a mirror and a clamp tell apart. Metal's
