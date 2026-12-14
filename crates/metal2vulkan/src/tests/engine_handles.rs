@@ -36,6 +36,7 @@ use crate::error::{
     Unsupported,
 };
 use crate::library::{FunctionArtifact, Library};
+use crate::lower::sync::barrier::BarrierModel;
 use crate::metal::PixelFormat;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::link::LinkTable;
@@ -777,25 +778,76 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
+/// The same image accesses with both memory model features, one or both missing, and with
+/// shader bounds checks. The last two fields say whether the array is volatile and which
+/// memory model the kernel selects.
+fn volatile_profiles() -> [(&'static str, DeviceProfile, bool, BarrierModel); 4] {
+    use crate::pipeline::testing::profile_without;
+    let scope = VkFeature::VulkanMemoryModelDeviceScope;
+    [
+        ("moltenvk-m3", m3(), true, BarrierModel::Vulkan),
+        (
+            "without device scope",
+            profile_without("moltenvk-m3", &[scope]).expect("profile"),
+            true,
+            BarrierModel::Glsl450,
+        ),
+        (
+            "without the memory model",
+            profile_without("moltenvk-m3", &[VkFeature::VulkanMemoryModel, scope])
+                .expect("profile"),
+            true,
+            BarrierModel::Glsl450,
+        ),
+        (
+            "without image robustness",
+            without_robust_images("moltenvk-m3"),
+            false,
+            BarrierModel::Glsl450,
+        ),
+    ]
+}
+
 /// Two `read_write` argument-buffer textures of one heap class are one array, so a read through one
 /// member and a write through the other may meet at one element out of bounds. Where the device is
-/// left both (`robustImageAccess2`), the class's array is `Volatile` and every group of it says so;
-/// where the shader checks reads and guards writes, none is, and the module passes L3 either way.
+/// left both (`robustImageAccess2`), the class's array is volatile and every group of it says so:
+/// on a device with the Vulkan memory model and its device scope the kernel takes that model and
+/// each of its image reads and writes carries `VolatileTexel`
+/// (`sync::memory_model::volatile_images`), and on one without, the array is decorated
+/// `Volatile`. Where the shader checks reads and guards writes, none is, and the module passes L3
+/// every way.
 #[test]
 fn a_heap_class_read_and_written_through_two_members_is_volatile() {
+    use crate::spirv::ir::Inst;
     let Some(bc) = assemble("heap_rw", HEAP_RW) else {
         return;
     };
-    for (p, volatile) in [(m3(), true), (without_robust_images("moltenvk-m3"), false)] {
-        let (plan, _) = typed_module(&bc, "heap_rw", &p).expect("heap_rw");
+    for (stem, p, volatile, model) in volatile_profiles() {
+        let (plan, m) = typed_module(&bc, "heap_rw", &p).expect("heap_rw");
+        assert_eq!(plan.families.memory_model.model, model, "{stem}");
+        assert!(!plan.families.memory_model.device_scope, "{stem}");
+        let vulkan = model == BarrierModel::Vulkan;
+        let texels: Vec<_> = (m.blocks().iter().flat_map(|b| b.insts.iter()))
+            .filter_map(|n| match &n.inst {
+                Inst::ImageRead { mem, .. } | Inst::ImageWrite { mem, .. } => Some(*mem),
+                _ => None,
+            })
+            .collect();
+        assert!(texels.len() >= 2, "{stem}");
+        assert!(
+            texels.iter().all(|t| t.volatile() == vulkan
+                && t.non_private() == vulkan
+                && t.made_scope().is_none()),
+            "{stem}: {texels:?}"
+        );
         let heap = &plan.families.texture.heap;
         assert_eq!(heap.len(), 2, "two members, two groups");
         let classes: Vec<_> = heap.values().map(|h| h.class).collect();
         assert!(classes.iter().all(|c| c.is_some() && *c == classes[0]));
         assert!(heap.values().all(|h| h.volatile == volatile), "{volatile}");
         let a = ok(&bc, "heap_rw", &p);
-        // The emitted module says so: the class's one heap array is decorated `Volatile`, and
-        // nothing else is .
+        // The emitted module says so: under `GLSL450` the class's one heap array is decorated
+        // `Volatile`, and nothing else is.
         let w = &a.module.words;
         let volatile_ids: Vec<u32> = insts(w)
             .iter()
@@ -804,8 +856,12 @@ fn a_heap_class_read_and_written_through_two_members_is_volatile() {
             .collect();
         let arrays = image_arrays(&a);
         assert_eq!(arrays.len(), 1, "one class, one array");
-        let want = if volatile { arrays } else { Vec::new() };
-        assert_eq!(volatile_ids, want, "{volatile}");
+        let want = if volatile && !vulkan {
+            arrays
+        } else {
+            Vec::new()
+        };
+        assert_eq!(volatile_ids, want, "{stem}");
     }
 }
 
@@ -919,29 +975,44 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
 /// texture there, so an atomic through one and a read through the other may meet at one element
 /// out of bounds: one heap group's read and atomic, an atomic group beside a read group, and a
 /// slot's atomic beside a heap group's read. Where the device leaves the atomic to robustness
-/// (`robustImageAccess`), every group and slot of that array is volatile and each of its variables
-/// is decorated `Volatile`; where the shader guards the atomic and checks the reads, none is. Each
-/// module passes L3.
+/// (`robustImageAccess`), every group and slot of that array is volatile. Vulkan marks each
+/// read `VolatileTexel` and GLSL450 decorates the variables `Volatile`. Guarded atomics and
+/// checked reads need neither. Each module passes L3.
 #[test]
 fn a_texture_atomic_and_a_read_of_one_storage_array_are_volatile() {
     let Some(bc) = assemble("atomic_beside_read", ATOMIC_BESIDE_READ) else {
         return;
     };
-    for (stem, p, volatile) in [
-        ("moltenvk-m3", m3(), true),
-        (
-            "moltenvk-m3 without image robustness",
-            without_robust_images("moltenvk-m3"),
-            false,
-        ),
-    ] {
+    use crate::spirv::ir::Inst;
+    for (stem, p, volatile, model) in volatile_profiles() {
+        let vulkan = model == BarrierModel::Vulkan;
         for (entry, groups, slots) in [
             ("heap_atomic_beside_read", 2, 0),
             ("heap_read_and_atomic", 1, 0),
             ("slot_atomic_beside_heap_read", 1, 1),
         ] {
             let what = format!("{stem}: {entry}");
-            let (plan, _) = typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let (plan, module) =
+                typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(plan.families.memory_model.model, model, "{what}");
+            let (mut reads, mut atomics) = (0, 0);
+            for n in module.blocks().iter().flat_map(|b| &b.insts) {
+                match &n.inst {
+                    Inst::ImageRead { mem, .. } => {
+                        reads += 1;
+                        assert_eq!(mem.volatile(), vulkan, "{what}: read");
+                    }
+                    Inst::Atomic { sem, .. } => {
+                        atomics += 1;
+                        assert_eq!(sem.sem.volatile, vulkan, "{what}: atomic");
+                    }
+                    _ => {}
+                }
+            }
+            assert!(
+                reads > 0 && atomics > 0,
+                "{what}: {reads} reads, {atomics} atomics"
+            );
             let texture = &plan.families.texture;
             assert_eq!(texture.heap.len(), groups, "{what}: groups");
             assert_eq!(texture.slots.len(), slots, "{what}: slots");
@@ -951,7 +1022,7 @@ fn a_texture_atomic_and_a_read_of_one_storage_array_are_volatile() {
             assert!(flags.iter().all(|&v| v == volatile), "{what}: {flags:?}");
             let a = ok(&bc, entry, &p);
             // The `R32ui` array and the formatless one, each decorated `Volatile` where the
-            // device leaves the atomic to robustness, and nothing else.
+            // device leaves the atomic to robustness under GLSL450, and nothing else.
             let w = &a.module.words;
             let mut decorated: Vec<u32> = insts(w)
                 .iter()
@@ -966,7 +1037,11 @@ fn a_texture_atomic_and_a_read_of_one_storage_array_are_volatile() {
                 2,
                 "{what}: the R32ui array and the formatless one"
             );
-            let want = if volatile { arrays } else { Vec::new() };
+            let want = if volatile && !vulkan {
+                arrays
+            } else {
+                Vec::new()
+            };
             assert_eq!(decorated, want, "{what}");
         }
     }
