@@ -60,7 +60,11 @@ mod on_device {
             let counters = device.counters();
             // The first command buffer fills `filled` and updates the fence from a blit and a
             // compute encoder; the second waits on it from both, then copies `filled` through the
-            // texture into `out`. Both are committed before either completes.
+            // texture into `out`. Both are committed with the submit thread paused, so it finds
+            // both committed whatever the timing: a group that goes for room takes the command
+            // buffers already committed and ready behind it (`submit::WorkState::takes_next`), so
+            // a pair committed while the thread runs would make one submission or two by timing
+            // alone.
             let pair = |value: u8, fence: Option<&Fence>| {
                 let first = queue.command_buffer().expect("a command buffer");
                 let mut blit = first.blit_command_encoder().expect("an encoder");
@@ -98,10 +102,15 @@ mod on_device {
                 ))
                 .expect("a copy");
                 blit.end_encoding();
+                let work = &device.core().work;
+                work.pause();
                 first.commit().expect("a commit");
-                run(name, &second);
-                finished(name, &first);
-                assert_eq!(first.error(), None, "{name}");
+                second.commit().expect("a commit");
+                work.resume();
+                for command_buffer in [&first, &second] {
+                    finished(name, command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{name}");
+                }
             };
             // Once to move the texture home, outside the counts.
             pair(1, None);
