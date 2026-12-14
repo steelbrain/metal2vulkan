@@ -878,9 +878,15 @@ The two rules differ because a failed dma-buf import is not harmless: on NVIDIA'
 (620.70.06, an RTX 3090) one failed dma-buf import into a later type the query offered broke every
 later allocation of that type, the Shared type among them, so the dma-buf rule makes one choice and
 one import, never trying a type after another, and takes a later type only of the first type's own
-device memory. On the RTX 2080 and the RTX 3090 (620.70.06) a udmabuf's query offers type 0, which
-has no property flag, and type 4, host-visible, host-coherent and host-cached, both of the host
-heap: the first is neither a coherent type nor device memory, so the import is refused there.
+device memory. On the RTX 2080 and the RTX 3090 (620.70.06, and the 2080 on 620.85.02) a udmabuf's
+query offers type 0, which has no property flag, and type 4, host-visible, host-coherent and
+host-cached, both of the host heap; the RTX 5080 Laptop (615.71.09) offers its type 0, with no flag,
+and its type 3, host-visible, host-coherent and host-cached, both of the host heap. The first is
+neither a coherent type nor device memory, so the import is refused there. An import into that
+first type itself was measured: on the RTX 2080 (620.85.02) it took at 4 KiB and at 64 KiB, and on
+the RTX 5080 Laptop (615.71.09) it took at 64 KiB and failed at 4 KiB with
+`VK_ERROR_OUT_OF_DEVICE_MEMORY`, the kernel logging nothing of it. No query tells the lengths the
+driver imports into that type from those it fails, so the rule does not take it either.
 
 They differ in coherence too. A type's `VK_MEMORY_PROPERTY_HOST_COHERENT_BIT` speaks only for the
 mappings Vulkan makes (`vkMapMemory`); Vulkan promises nothing for writes outside them, and the
