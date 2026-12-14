@@ -1833,7 +1833,12 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   an integrated or CPU device alone (`Device::has_unified_memory`, Vulkan's device type, the query
   that keeps one copy of a Managed buffer), and on a discrete or virtual device the counted copy at
   each use (`Metrics::over_copies_host_memory`), its bytes copied into an image of its own before
-  the submissions that use it and back after a command writes it, where Metal copies nothing. In
+  the submissions that use it and back after a command writes it, where Metal copies nothing. Each
+  such copy took 9.58 µs of GPU time for an `A8Unorm` 96x24 (2,304 bytes) and 633.5 µs for a
+  `BGRA8Unorm` 1024x1024 (4 MiB) on the RX 7900 XTX (RADV, Mesa 26.3.2), and 25.6 µs and 2132.2 µs
+  on the RTX 3090 (NVIDIA 620.85.02): the GPU time of the runtime's own command buffers, which
+  carry the copies, over 64 uses of one texture, each a command buffer of one dispatch that samples
+  every texel, divided by 64, at the median of 5 rounds. In
   place (Imported blocks) it costs one pair of counted copies in its life, where Metal copies
   nothing: the save and the write-back of the bytes bound under its image around its move out of
   the undefined layout, the layout Vulkan makes such an image start in
