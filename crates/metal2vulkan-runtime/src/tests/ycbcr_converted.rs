@@ -39,10 +39,12 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::counters::OverCause;
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::{floats, library, state, Buffers};
     use crate::tests::labels::Label;
     use crate::tests::ycbcr_render::on_device::image_halfs;
+    use crate::texture::{linear_losses, TextureObject};
     use crate::{
         Buffer, ClearColor, ColorAttachmentDescriptor, CommandQueue, Device, Error,
         FunctionDescriptor, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
@@ -50,8 +52,6 @@ mod on_device {
         ScissorRect, StageSource, StoreAction, Texture, TextureDescriptor, TextureType,
         TextureUsage, YCbCrMatrix, YCbCrRange,
     };
-    use crate::counters::OverCause;
-    use crate::texture::{linear_losses, TextureObject};
     use ash::vk;
     use metal2vulkan_devtools::engine_dir;
 
@@ -763,8 +763,10 @@ mod on_device {
                         None => "in place".to_owned(),
                     };
                     println!(
-                        "{name}: {pf:?} {plane}: {form}; its linear tiling lacks \
-                         {store_lost:?} of the store's features and {read_lost:?} of the read"
+                        "{name}: {pf:?} {plane}: {form}; its linear tiling lacks {:#x} of the \
+                         store's features and {:#x} of the read",
+                        store_lost.as_raw(),
+                        read_lost.as_raw()
                     );
                     if store_lost.is_empty() {
                         assert_ne!(
