@@ -1699,11 +1699,16 @@ pub trait Side {
     }
 
     /// [`plane_texture`](Side::plane_texture) of a texture over a surface's planes that a render
-    /// pass attaches: `MTLTextureUsageRenderTarget` beside `MTLTextureUsageShaderRead`. The
-    /// surface holds what a pass stores, which [`Side::read_plane`] reads back through the
-    /// texture's handle. A [`PlaneTexture`] over the buffer itself is not this call's.
-    fn plane_target(&mut self, buffer: Handle, over: &PlaneTexture) -> Answer<Handle> {
-        let _ = (buffer, over);
+    /// pass attaches, of `usage` ([`TargetUsage`]). The surface holds what a pass stores, which
+    /// [`Side::read_plane`] reads back through the texture's handle. A [`PlaneTexture`] over the
+    /// buffer itself is not this call's.
+    fn plane_target(
+        &mut self,
+        buffer: Handle,
+        over: &PlaneTexture,
+        usage: TargetUsage,
+    ) -> Answer<Handle> {
+        let _ = (buffer, over, usage);
         Err(Failure::unavailable("plane_target"))
     }
 
@@ -3095,6 +3100,15 @@ pub struct PlaneTexture {
         metal2vulkan::metal::format::YCbCrRange,
         metal2vulkan::metal::format::YCbCrMatrix,
     )>,
+}
+
+/// The usage of a texture [`Side::plane_target`] makes over a surface's planes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetUsage {
+    /// `MTLTextureUsageRenderTarget` beside `MTLTextureUsageShaderRead`.
+    RenderTarget,
+    /// `MTLTextureUsageUnknown`, under which Metal lets the texture be put to every use.
+    Unknown,
 }
 
 /// One fill of a texture, as the probe encoded it.

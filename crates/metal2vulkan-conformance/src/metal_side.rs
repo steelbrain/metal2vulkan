@@ -6756,17 +6756,22 @@ impl Side for MetalSide {
         buffer: Handle,
         over: &crate::case::PlaneTexture,
     ) -> Answer<Handle> {
-        self.texture_over_planes(buffer, over, false)
+        self.texture_over_planes(buffer, over, None)
     }
 
-    fn plane_target(&mut self, buffer: Handle, over: &crate::case::PlaneTexture) -> Answer<Handle> {
+    fn plane_target(
+        &mut self,
+        buffer: Handle,
+        over: &crate::case::PlaneTexture,
+        usage: crate::case::TargetUsage,
+    ) -> Answer<Handle> {
         if over.ostype.is_none() {
             return Err(Failure::named(
                 "NotOverASurface",
                 "a render target over the buffer itself is not plane_target's".to_owned(),
             ));
         }
-        self.texture_over_planes(buffer, over, true)
+        self.texture_over_planes(buffer, over, Some(usage))
     }
 
     /// An IOSurface laid as the case states, read back plane by plane before a texture lies over
@@ -7753,14 +7758,13 @@ impl MetalSide {
     /// descriptor alone answers nil for every one of the 69, which is what
     /// `ycbcr-two-plane-format-descriptors` records. So this is where the buffer the case states
     /// becomes the thing Metal takes — same plane offsets, same row pitches, same bytes from byte
-    /// 0 — and the surface is kept beside the texture so it outlives it. With `render_target` a
-    /// texture over a surface takes render-target usage beside shader-read
-    /// ([`Side::plane_target`]).
+    /// 0 — and the surface is kept beside the texture so it outlives it. A texture over a surface
+    /// takes shader-read usage, or the `target` usage of [`Side::plane_target`].
     fn texture_over_planes(
         &mut self,
         buffer: Handle,
         over: &crate::case::PlaneTexture,
-        render_target: bool,
+        target: Option<crate::case::TargetUsage>,
     ) -> Answer<Handle> {
         let bytes = {
             let held = self.held(buffer)?;
@@ -7788,9 +7792,12 @@ impl MetalSide {
                 Some(ostype) => {
                     // The usage the runtime side's plane texture takes: a surface's plane is read,
                     // and rendered where the case says so.
-                    descriptor.setUsage(match render_target {
-                        true => MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget,
-                        false => MTLTextureUsage::ShaderRead,
+                    descriptor.setUsage(match target {
+                        None => MTLTextureUsage::ShaderRead,
+                        Some(crate::case::TargetUsage::RenderTarget) => {
+                            MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget
+                        }
+                        Some(crate::case::TargetUsage::Unknown) => MTLTextureUsage::Unknown,
                     });
                     let format = PixelFormat::try_from(over.format).map_err(|problem| {
                         Failure::named("NoSuchPixelFormat", format!("{}: {problem}", over.format))

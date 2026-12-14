@@ -15,7 +15,7 @@
 //! | `ycbcr-plane-targets-420-wide-clear-beside-small` | a 40 x 36 `420f` texture cleared beside the 3 x 3 target cleared |
 //! | `ycbcr-plane-targets-420-wide-load-beside-small` | the 40 x 36 texture loaded beside the 3 x 3 target cleared, with no draw |
 //! | `ycbcr-plane-targets-444-wide-clear-beside-small` | a 40 x 36 `444f` texture cleared beside the 3 x 3 target cleared |
-//! | `ycbcr-plane-targets-odd-makes` | whether Metal makes a texture over a `420f` surface of an odd width, an odd height or both, of shader-read usage and of render-target usage too, and one over a `444f` surface of an odd size of render-target usage: each answer, no pass |
+//! | `ycbcr-plane-targets-odd-makes` | whether Metal makes a texture over a `420f` surface of an odd width, an odd height or both, of shader-read usage, of render-target usage too and of Metal's unknown usage, and one over a `444f` surface of an odd size of render-target usage: each answer, no pass |
 //!
 //! Each surface's codes are stated in its buffer, which the Metal side lays out as an IOSurface of
 //! the same plane offsets and pitches (`Side::plane_target`), the bytes between the rows `0xee`.
@@ -31,7 +31,9 @@
 //! One pass a case, no loop: nothing here can fault a GPU.
 
 use crate::allowance::Allowance;
-use crate::case::{call, made, Abort, Case, Failure, Input, MetalSource, PlaneTexture, Side};
+use crate::case::{
+    call, made, Abort, Case, Failure, Input, MetalSource, PlaneTexture, Side, TargetUsage,
+};
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
@@ -597,7 +599,7 @@ impl Case for YCbCrPlaneTarget {
         let target = made(
             sites,
             "target",
-            side.plane_target(buffer, &self.target.texture()),
+            side.plane_target(buffer, &self.target.texture(), TargetUsage::RenderTarget),
         )?;
         let sibling = match self.sibling {
             Sibling::Alone => None,
@@ -611,7 +613,7 @@ impl Case for YCbCrPlaneTarget {
                 Some(made(
                     sites,
                     "sibling",
-                    side.plane_target(buffer, &surface.texture()),
+                    side.plane_target(buffer, &surface.texture(), TargetUsage::RenderTarget),
                 )?)
             }
         };
@@ -647,10 +649,41 @@ impl Case for YCbCrPlaneTarget {
     }
 }
 
-/// The surfaces of odd sizes [`OddMakes`] asks for, each with whether it asks for render-target
-/// usage too: a `420f` surface 7 x 5, 7 x 4 and 8 x 5, of each usage, and a `444f` one 7 x 5 of
-/// render-target usage.
-const ODD_MAKES: [(Surface, bool); 7] = {
+/// The usage of one make of [`OddMakes`].
+#[derive(Clone, Copy, Debug)]
+enum Usage {
+    /// Shader read alone ([`Side::plane_texture`]).
+    Read,
+    /// Render target beside shader read ([`TargetUsage::RenderTarget`]).
+    Render,
+    /// Metal's unknown usage ([`TargetUsage::Unknown`]).
+    Unknown,
+}
+
+impl Usage {
+    /// The site's word for it.
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Render => "render",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Its byte among the make's inputs: 0 and 1 the bytes the read and render makes were first
+    /// recorded with.
+    const fn byte(self) -> u8 {
+        match self {
+            Self::Read => 0,
+            Self::Render => 1,
+            Self::Unknown => 2,
+        }
+    }
+}
+
+/// The surfaces of odd sizes [`OddMakes`] asks for, each with its usage: a `420f` surface 7 x 5,
+/// 7 x 4 and 8 x 5, of each usage, and a `444f` one 7 x 5 of render-target usage.
+const ODD_MAKES: [(Surface, Usage); 10] = {
     const fn odd(ostype: [u8; 4], format: PixelFormat, size: [u32; 2]) -> Surface {
         Surface {
             ostype,
@@ -664,13 +697,16 @@ const ODD_MAKES: [(Surface, bool); 7] = {
     const F444: [u8; 4] = *b"444f";
     let rgb420 = PixelFormat::RGB84202P;
     [
-        (odd(F420, rgb420, [7, 5]), false),
-        (odd(F420, rgb420, [7, 5]), true),
-        (odd(F420, rgb420, [7, 4]), false),
-        (odd(F420, rgb420, [7, 4]), true),
-        (odd(F420, rgb420, [8, 5]), false),
-        (odd(F420, rgb420, [8, 5]), true),
-        (odd(F444, PixelFormat::RGB84442P, [7, 5]), true),
+        (odd(F420, rgb420, [7, 5]), Usage::Read),
+        (odd(F420, rgb420, [7, 5]), Usage::Render),
+        (odd(F420, rgb420, [7, 4]), Usage::Read),
+        (odd(F420, rgb420, [7, 4]), Usage::Render),
+        (odd(F420, rgb420, [8, 5]), Usage::Read),
+        (odd(F420, rgb420, [8, 5]), Usage::Render),
+        (odd(F444, PixelFormat::RGB84442P, [7, 5]), Usage::Render),
+        (odd(F420, rgb420, [7, 5]), Usage::Unknown),
+        (odd(F420, rgb420, [7, 4]), Usage::Unknown),
+        (odd(F420, rgb420, [8, 5]), Usage::Unknown),
     ]
 };
 
@@ -681,14 +717,13 @@ pub struct OddMakes;
 
 impl OddMakes {
     /// The site of one make.
-    fn site((surface, render): &(Surface, bool)) -> String {
+    fn site((surface, usage): &(Surface, Usage)) -> String {
         let [width, height] = surface.size;
         let format = match surface.format {
             PixelFormat::RGB84202P => "420",
             _ => "444",
         };
-        let usage = if *render { "render" } else { "read" };
-        format!("make/{format}-{width}x{height}-{usage}")
+        format!("make/{format}-{width}x{height}-{}", usage.word())
     }
 }
 
@@ -712,9 +747,9 @@ impl Case for OddMakes {
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let mut inputs = Vec::new();
         for make in &ODD_MAKES {
-            let (surface, render) = make;
+            let (surface, usage) = make;
             let mut words = surface.words();
-            words.push(u8::from(*render));
+            words.push(usage.byte());
             inputs.push(Input::bytes(Self::site(make), &words));
             inputs.push(Input::bytes(
                 format!("{}:surface", Self::site(make)),
@@ -726,16 +761,18 @@ impl Case for OddMakes {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         for make in &ODD_MAKES {
-            let (surface, render) = make;
+            let (surface, usage) = make;
             let at = Self::site(make);
             let buffer = made(
                 sites,
                 &format!("buffer/{at}"),
                 side.buffer(&surface.bytes()),
             )?;
-            let answer = match render {
-                true => side.plane_target(buffer, &surface.texture()),
-                false => side.plane_texture(buffer, &surface.texture()),
+            let texture = surface.texture();
+            let answer = match usage {
+                Usage::Read => side.plane_texture(buffer, &texture),
+                Usage::Render => side.plane_target(buffer, &texture, TargetUsage::RenderTarget),
+                Usage::Unknown => side.plane_target(buffer, &texture, TargetUsage::Unknown),
             };
             crate::case::probe(sites, &at, answer, |_| crate::transcript::Value::Absent);
         }
