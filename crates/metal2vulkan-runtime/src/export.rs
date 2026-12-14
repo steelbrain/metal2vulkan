@@ -14,7 +14,7 @@ use crate::counters::Part;
 use crate::device::Device;
 use crate::error::{Error, Limit, Refusal};
 use crate::floor;
-use crate::handed::Handed;
+use crate::handed::{Aliases, Handed};
 use crate::memory::{self, Own};
 use ash::vk;
 use std::ffi::CStr;
@@ -114,6 +114,12 @@ pub(crate) struct Exports {
     /// `VK_KHR_external_memory_win32`, where it is enabled.
     #[cfg(windows)]
     win32: Option<ash::khr::external_memory_win32::Device>,
+    /// `VK_KHR_external_semaphore_fd`, where it is enabled and a binary semaphore imports a Linux
+    /// sync file (`vkGetPhysicalDeviceExternalSemaphoreProperties` of
+    /// `VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT`, importable): the waits for a surface's
+    /// release points ([`Surface::wait_for_release`](crate::Surface::wait_for_release)).
+    #[cfg(target_os = "linux")]
+    pub(crate) sync_file: Option<ash::khr::external_semaphore_fd::Device>,
 }
 
 impl Exports {
@@ -170,6 +176,24 @@ impl Exports {
             #[cfg(windows)]
             win32: enabled(ash::khr::external_memory_win32::NAME)
                 .then(|| ash::khr::external_memory_win32::Device::new(instance, device)),
+            #[cfg(target_os = "linux")]
+            sync_file: (enabled(ash::khr::external_semaphore_fd::NAME) && {
+                let info = vk::PhysicalDeviceExternalSemaphoreInfo::default()
+                    .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+                let mut properties = vk::ExternalSemaphoreProperties::default();
+                // SAFETY: the caller's; the info names a binary semaphore, as no type info
+                // chains.
+                unsafe {
+                    instance.get_physical_device_external_semaphore_properties(
+                        physical,
+                        &info,
+                        &mut properties,
+                    )
+                };
+                (properties.external_semaphore_features)
+                    .contains(vk::ExternalSemaphoreFeatureFlags::IMPORTABLE)
+            })
+            .then(|| ash::khr::external_semaphore_fd::Device::new(instance, device)),
         }
     }
 
@@ -237,6 +261,18 @@ impl Device {
         handle: ExportHandle,
         len: u64,
     ) -> Result<(Block, Export), Error> {
+        self.exported_block(handle, len, None)
+    }
+
+    /// [`Device::new_exported_block`], the block's memory joined to `aliases` where given: a
+    /// copy-form surface's, whose release points the block's hand-overs wait for
+    /// (`crate::release`).
+    pub(crate) fn exported_block(
+        &self,
+        handle: ExportHandle,
+        len: u64,
+        aliases: Option<Arc<Aliases>>,
+    ) -> Result<(Block, Export), Error> {
         let started = crate::host_time();
         let core = self.core();
         if core.closed() {
@@ -256,10 +292,15 @@ impl Device {
         let info = memory.info();
         let raw = memory.device_memory();
         let claiming = crate::host_time();
-        let block = Block::claim(core, info, memory::Block::new(memory, Arc::clone(core)));
+        let mut made = memory::Block::new(memory, Arc::clone(core));
+        made.aliases = aliases;
+        let block = Block::claim(core, info, made);
         // Its buffer goes to the other API in the next commit's submission, which the make does
         // not wait for: the consumer waits for it on its own thread (`Block::wait_until_ready`).
         let (_, made) = block.held()?;
+        if let Some(aliases) = &made.aliases {
+            aliases.join(&Handed::Block(Arc::clone(&made)));
+        }
         block.set_ready(core.work.create(core, &[Handed::Block(made)])?);
         let exporting = crate::host_time();
         (core.counters).timed(Part::ExportClaim, size, exporting - claiming, false);

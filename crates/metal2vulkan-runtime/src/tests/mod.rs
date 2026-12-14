@@ -218,6 +218,8 @@ mod surface;
 mod surface_chroma;
 #[cfg(unix)]
 mod surface_modifiers;
+#[cfg(target_os = "linux")]
+mod surface_release;
 mod suspend;
 mod swizzle;
 mod take_split;

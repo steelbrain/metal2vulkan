@@ -256,6 +256,14 @@ pub(crate) struct Work {
     /// names.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) acquired: Mutex<Vec<(usize, vk::ImageLayout)>>,
+    /// For the device tests: each acquire that waits for exported surfaces' release points
+    /// (`crate::release`), as its command buffer and the semaphores it waits for.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
+    pub(crate) release_waits: Mutex<Vec<(vk::CommandBuffer, Vec<vk::Semaphore>)>>,
+    /// For the device tests: each submit info a `vkQueueSubmit2` names that waits for anything
+    /// ([`call`]), as its first command buffer and its waits' semaphores and stages.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) waiting_infos: Mutex<WaitingInfos>,
     /// For the device tests: a semaphore and its value that the first segment of the next
     /// submission of a group's command buffers waits for on the GPU ([`Work::hold_next`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -446,10 +454,22 @@ pub(crate) struct Upload {
     /// Its pair of timestamp queries, its start written as it began and its end as it ends
     /// ([`times::begin_own`]); None where it runs untimed.
     stamps: Option<times::Pair>,
+    /// The binary semaphores the submit info it heads waits for, each an exported surface's
+    /// release point imported (`crate::release`, on Linux), destroyed once it retires
+    /// ([`answer`](Self::answer)).
+    waits: Vec<vk::Semaphore>,
 }
 
 /// A zero fill's buffer and its range of bytes.
 type Filled = (vk::Buffer, u64, u64);
+
+/// For the device tests: submit infos that wait, each as its first command buffer and its waits'
+/// semaphores and stages (`Work::waiting_infos`).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) type WaitingInfos = Vec<(
+    Option<vk::CommandBuffer>,
+    Vec<(vk::Semaphore, vk::PipelineStageFlags2)>,
+)>;
 
 /// What an upload keeps until it retires.
 pub(crate) enum Held {
@@ -543,6 +563,7 @@ impl Upload {
                 filled: Vec::new(),
                 leading: None,
                 stamps: times::begin_own(core, command),
+                waits: Vec::new(),
             }),
             Err(error) => {
                 core.recorders.give_back(core, recorder);
@@ -1010,6 +1031,10 @@ impl Work {
             pokes: AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             acquired: Mutex::new(Vec::new()),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
+            release_waits: Mutex::new(Vec::new()),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            waiting_infos: Mutex::new(Vec::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             held_back: Mutex::new(None),
         }
@@ -3768,6 +3793,12 @@ fn submit(
     let mut hands = Vec::new();
     // The acquires of a Direct3D 11 plane, counted for each call they go in.
     let mut planes = Vec::new();
+    // The acquires that wait for exported surfaces' release points, each with its semaphores'
+    // waits, and the surfaces whose pending point a part of the submission took (`crate::release`).
+    #[cfg(target_os = "linux")]
+    let mut points: Vec<(vk::CommandBuffer, Vec<vk::SemaphoreSubmitInfo<'static>>)> = Vec::new();
+    #[cfg(target_os = "linux")]
+    let mut waited = Vec::new();
     let mut parts = self::parts(
         segments,
         ahead,
@@ -3792,10 +3823,53 @@ fn submit(
             if acquire && handed.iter().any(Handed::d3d11) {
                 planes.push(command);
             }
+            // An acquire of an exported surface whose release point is pending waits for it, in
+            // the submit info it starts (`crate::release`).
+            #[cfg(target_os = "linux")]
+            let upload = match acquire {
+                false => upload,
+                true => {
+                    let mut upload = upload;
+                    match crate::release::waits(core, handed, &mut waited) {
+                        Ok(semaphores) if !semaphores.is_empty() => {
+                            let waits = (semaphores.iter())
+                                .map(|&semaphore| {
+                                    vk::SemaphoreSubmitInfo::default()
+                                        .semaphore(semaphore)
+                                        .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                                })
+                                .collect();
+                            points.push((command, waits));
+                            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                            lock(&core.work.release_waits).push((command, semaphores.clone()));
+                            upload.waits = semaphores;
+                        }
+                        Ok(_) => {}
+                        Err(loss) => {
+                            if ok.is_ok() {
+                                ok = Err(loss);
+                            }
+                        }
+                    }
+                    upload
+                }
+            };
             hands.push(upload);
             Some(command)
         },
     );
+    #[cfg(target_os = "linux")]
+    if !points.is_empty() {
+        for staged in parts.iter_mut().flat_map(|(_, part)| part) {
+            let Some(info) = staged.command else {
+                continue;
+            };
+            let waiting = (points.iter_mut()).find(|(command, _)| *command == info.command_buffer);
+            if let Some((_, waits)) = waiting {
+                staged.waits.append(waits);
+            }
+        }
+    }
     // The uploads' own part goes in the `vkQueueSubmit2` of the part after it.
     if own && parts.len() > 1 {
         let (_, next) = parts.remove(1);
@@ -4019,6 +4093,14 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), vk::Resul
         .collect();
     core.counters.count(Metric::Submissions);
     core.counters.submitted_infos(infos.len() as u64);
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    for info in merged.iter().filter(|info| !info.waits.is_empty()) {
+        let waits = (info.waits.iter())
+            .map(|wait| (wait.semaphore, wait.stage_mask))
+            .collect();
+        let first = info.commands.first().map(|command| command.command_buffer);
+        lock(&core.work.waiting_infos).push((first, waits));
+    }
     let call = core.submit_calls.enter();
     if call.entered_in_free() {
         core.counters.count(Metric::SubmissionsDuringFrees);
@@ -4036,9 +4118,10 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), vk::Resul
     let failed = false;
     let result = match failed {
         true => Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY),
-        // SAFETY: every command buffer is executable and in no other pending submission; the one
-        // wait, a sparse bind's, is on a signal submitted earlier, and every signal raises its
-        // semaphore; the queue is held.
+        // SAFETY: every command buffer is executable and in no other pending submission; each
+        // wait is a sparse bind's, on a signal submitted earlier, or an exported surface's
+        // release point, a sync file imported into its own binary semaphore for this one wait
+        // (`crate::release`), and every signal raises its semaphore; the queue is held.
         false => unsafe { core.device.queue_submit2(*queue, &infos, vk::Fence::null()) },
     };
     let nanos = times::host_time().saturating_sub(began);
@@ -4165,12 +4248,16 @@ impl Upload {
         end: times::OwnEnd,
     ) -> (Option<(u64, u64)>, crate::complete::Recycle) {
         let Upload {
-            recorder, stamps, ..
+            recorder,
+            stamps,
+            waits,
+            ..
         } = self;
         let (read, stamps) = times::read_own(core, stamps, end);
         let recycle = crate::complete::Recycle {
             recorder: Some(recorder),
             stamps,
+            semaphores: waits,
         };
         (read, recycle)
     }

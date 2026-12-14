@@ -1,0 +1,499 @@
+//! An exported surface's release points (`Surface::wait_for_release`), under a device cfg on
+//! Linux, on every device of the cfg's kind, over a dma-buf plane of the device's own modifiers
+//! (`surface_modifiers`), which a second device of the same physical device imports as the other
+//! API:
+//!
+//! - the stand-in writes a picture into the plane in a submission that signals a binary
+//!   semaphore, exported as a sync file; given to the surface, it is waited for by the acquire at
+//!   the head of rt's next read of the plane, which reads the picture exactly; the submit info
+//!   that command buffer heads waits for the imported semaphore at every stage; and
+//!   `Metrics::surface_release_waits` counts one wait;
+//! - two sync files given before a use merge into one (`Metrics::surface_release_merges`), which
+//!   the next use waits for once, and the use after it waits for nothing;
+//! - rt's use of the surface waits for nothing of the other API's unless a release point is
+//!   given: it completes while the stand-in's queue is held on a timeline the host has not yet
+//!   signalled;
+//! - a file that is not a sync file is refused, `Error::Fd`;
+//! - the other way, the other API may access the surface once the completed handler of rt's
+//!   command buffer that wrote it runs, with no fence of the runtime's: the stand-in, started by
+//!   the handler's word, reads rt's write exactly.
+//!
+//! A sync file is made only of fences that exist, so no test holds one pending on the host's
+//! word: a semaphore's export as a sync file needs every signal it depends on submitted
+//! (`VUID-VkSemaphoreGetFdInfoKHR-handleType-03254`). Where the device exports a signalled
+//! payload as `-1` (lavapipe waits for its queue and answers `-1`), it gives no sync file, and
+//! only the control and the refusal run.
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::buffer::BufferObject;
+    use crate::device::lock;
+    use crate::tests::command::on_device::{each_device, finished, PATIENCE};
+    use crate::tests::labels::Label;
+    use crate::tests::surface::on_device::{bytes_of, fill, shared};
+    use crate::tests::surface_modifiers::on_device::{
+        asked, differ, listed, offers, picture, plane, StandIn,
+    };
+    use crate::{
+        BufferLayout, CommandQueue, Device, Error, ExportHandle, Limit, PixelFormat, Surface,
+        SurfaceSpec, Texture, TexturePlace, TextureUsage,
+    };
+    use ash::vk;
+    use std::os::fd::{FromRawFd, OwnedFd};
+
+    /// The plane's side.
+    const SIDE: [u32; 2] = [64, 64];
+
+    /// The plane's bytes, packed.
+    const LEN: u64 = (SIDE[0] * SIDE[1] * 4) as u64;
+
+    /// The plane's rows in a buffer, packed from its start.
+    const PACKED: BufferLayout = BufferLayout {
+        offset: 0,
+        bytes_per_row: (SIDE[0] * 4) as u64,
+        bytes_per_image: 0,
+    };
+
+    /// Whether the device's binary semaphores export a sync file.
+    fn exports_sync_files(device: &Device) -> bool {
+        let raw = device.raw();
+        let info = vk::PhysicalDeviceExternalSemaphoreInfo::default()
+            .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+        let mut properties = vk::ExternalSemaphoreProperties::default();
+        // SAFETY: the physical device is the instance's.
+        unsafe {
+            raw.instance
+                .get_physical_device_external_semaphore_properties(
+                    raw.physical_device,
+                    &info,
+                    &mut properties,
+                )
+        };
+        (properties.external_semaphore_features)
+            .contains(vk::ExternalSemaphoreFeatureFlags::EXPORTABLE)
+    }
+
+    /// A submission of the stand-in's: what it made, destroyed once its fence has signalled.
+    struct Submitted {
+        device: Device,
+        pool: vk::CommandPool,
+        semaphores: Vec<vk::Semaphore>,
+        fence: vk::Fence,
+    }
+
+    impl Submitted {
+        /// Waits for the submission.
+        fn finish(self) {
+            let ash = self.device.raw().device;
+            // SAFETY: the fence was submitted.
+            unsafe { ash.wait_for_fences(&[self.fence], true, u64::MAX) }.expect("a fence wait");
+        }
+    }
+
+    impl Drop for Submitted {
+        fn drop(&mut self) {
+            let ash = self.device.raw().device;
+            // SAFETY: the fence was submitted; once it signals nothing uses what the submission
+            // made.
+            unsafe {
+                ash.wait_for_fences(&[self.fence], true, u64::MAX)
+                    .expect("a fence wait");
+                for &semaphore in &self.semaphores {
+                    ash.destroy_semaphore(semaphore, None);
+                }
+                ash.destroy_fence(self.fence, None);
+                ash.destroy_command_pool(self.pool, None);
+            }
+        }
+    }
+
+    /// The stand-in's write of `bytes` into the plane, between its acquire from the foreign queue
+    /// family and its release to it, in a submission of its own that signals `count` binary
+    /// semaphores, each exported as a sync file: the submission, and the sync files, `None`
+    /// where the device answers `-1`, a signalled payload, for the first.
+    fn write(
+        name: &str,
+        stand_in: &StandIn,
+        bytes: &crate::Buffer,
+        count: usize,
+    ) -> (Submitted, Option<Vec<OwnedFd>>) {
+        let device = stand_in.device.clone();
+        let raw = device.raw();
+        let ash = raw.device;
+        let pool_info = vk::CommandPoolCreateInfo::default()
+            .flags(vk::CommandPoolCreateFlags::TRANSIENT)
+            .queue_family_index(raw.queue_family_index);
+        // SAFETY: the device is live.
+        let pool = unsafe { ash.create_command_pool(&pool_info, None) }.expect("a pool");
+        let allocate = vk::CommandBufferAllocateInfo::default()
+            .command_pool(pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(1);
+        // SAFETY: the pool is live.
+        let command = unsafe { ash.allocate_command_buffers(&allocate) }.expect("a command")[0];
+        let (buffer, offset) = bytes.device_range();
+        let (acquire, release) = ([stand_in.hand(false)], [stand_in.hand(true)]);
+        // SAFETY: the command buffer is new; the image and the buffer outlive the submission.
+        unsafe {
+            ash.begin_command_buffer(command, &vk::CommandBufferBeginInfo::default())
+                .expect("a begin");
+            ash.cmd_pipeline_barrier2(
+                command,
+                &vk::DependencyInfo::default().image_memory_barriers(&acquire),
+            );
+            ash.cmd_copy_buffer_to_image(
+                command,
+                buffer,
+                stand_in.image,
+                vk::ImageLayout::GENERAL,
+                &[stand_in.region(offset)],
+            );
+            ash.cmd_pipeline_barrier2(
+                command,
+                &vk::DependencyInfo::default().image_memory_barriers(&release),
+            );
+            ash.end_command_buffer(command).expect("an end");
+        }
+        let mut export = vk::ExportSemaphoreCreateInfo::default()
+            .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+        let info = vk::SemaphoreCreateInfo::default().push_next(&mut export);
+        let semaphores: Vec<vk::Semaphore> = (0..count)
+            // SAFETY: the device is live.
+            .map(|_| unsafe { ash.create_semaphore(&info, None) }.expect("a semaphore"))
+            .collect();
+        // SAFETY: the device is live.
+        let fence =
+            unsafe { ash.create_fence(&vk::FenceCreateInfo::default(), None) }.expect("a fence");
+        let commands = [vk::CommandBufferSubmitInfo::default().command_buffer(command)];
+        let signals: Vec<vk::SemaphoreSubmitInfo<'_>> = (semaphores.iter())
+            .map(|&semaphore| {
+                vk::SemaphoreSubmitInfo::default()
+                    .semaphore(semaphore)
+                    .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+            })
+            .collect();
+        let submit = [vk::SubmitInfo2::default()
+            .command_buffer_infos(&commands)
+            .signal_semaphore_infos(&signals)];
+        device.with_present_queue(|queue| {
+            // SAFETY: the command buffer is executable; the queue is held; each semaphore is
+            // unsignalled.
+            unsafe { ash.queue_submit2(queue, &submit, fence) }.expect("a submit")
+        });
+        let fds = ash::khr::external_semaphore_fd::Device::new(raw.instance, ash);
+        let mut files = Vec::new();
+        for &semaphore in &semaphores {
+            let get = vk::SemaphoreGetFdInfoKHR::default()
+                .semaphore(semaphore)
+                .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+            // SAFETY: the semaphore's one signal is submitted, and depends on no other.
+            let fd = unsafe { fds.get_semaphore_fd(&get) }
+                .unwrap_or_else(|error| panic!("{name}: the stand-in's sync file: {error}"));
+            if fd >= 0 {
+                // SAFETY: the export made the fd, which is ours.
+                files.push(unsafe { OwnedFd::from_raw_fd(fd) });
+            }
+        }
+        let submitted = Submitted {
+            device: device.clone(),
+            pool,
+            semaphores,
+            fence,
+        };
+        let files = (files.len() == count).then_some(files);
+        (submitted, files)
+    }
+
+    /// rt's read of the whole plane into `out`, committed and waited for.
+    fn read(name: &str, queue: &CommandQueue, texture: &Texture, out: &crate::Buffer) {
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+        (encoder.copy_from_texture_to_buffer(
+            texture,
+            TexturePlace::default(),
+            [SIDE[0], SIDE[1], 1],
+            out,
+            PACKED,
+        ))
+        .unwrap_or_else(|error| panic!("{name}: rt's read: {error}"));
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished(name, &command_buffer);
+        assert_eq!(command_buffer.error(), None, "{name}: rt's read");
+    }
+
+    /// The surface's waits for release points and its merges so far.
+    fn counted(device: &Device) -> [u64; 2] {
+        let metrics = device.counters().metrics();
+        [
+            metrics.surface_release_waits,
+            metrics.surface_release_merges,
+        ]
+    }
+
+    /// A one-plane dma-buf surface of the device's own `BGRA8Unorm` modifiers, made ready, and
+    /// the stand-in that imports it.
+    fn surface_and_stand_in(
+        name: &str,
+        instance: &crate::Instance,
+        device: &Device,
+    ) -> (Surface, StandIn) {
+        let format = vk::Format::B8G8R8A8_UNORM;
+        let asked = asked(&listed(device, format));
+        let usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+        let planes = [plane(PixelFormat::BGRA8Unorm, SIDE, usage)];
+        let mut spec = SurfaceSpec::new(ExportHandle::DmaBuf, &planes);
+        spec.modifiers = &asked;
+        let (surface, export) = (device.new_exported_surface(&spec))
+            .unwrap_or_else(|error| panic!("{name}: the surface: {error}"));
+        (surface.wait_until_ready())
+            .unwrap_or_else(|error| panic!("{name}: the ready wait: {error}"));
+        let modifier = export.modifier.expect("a dma-buf's modifier");
+        let laid = export.planes.clone();
+        let handle = (export.export.handle, export.export.size);
+        let stand_in = StandIn::new(
+            name,
+            instance,
+            device,
+            (handle.0, handle.1, export.export.memory_type),
+            (format, SIDE),
+            (modifier, &laid),
+        );
+        (surface, stand_in)
+    }
+
+    /// A release point given to a surface is waited for by the acquire at the head of rt's next
+    /// use of it, at every stage, and that use reads what the other API wrote before the point;
+    /// two given before a use merge, and are waited for once.
+    #[test]
+    fn every_device_waits_for_a_release_point_at_its_next_use_of_the_surface() {
+        each_device(Label::SurfaceRelease, |name, instance, device| {
+            if !offers(&device) || !exports_sync_files(&device) {
+                println!("surface-release: {name}: no dma-buf of a modifier, or no sync file");
+                return;
+            }
+            if device.core().exports.sync_file.is_none() {
+                let (surface, _stand_in) = surface_and_stand_in(name, instance, &device);
+                let file = std::fs::File::open("/dev/null").expect("/dev/null");
+                let answer = surface.wait_for_release(OwnedFd::from(file));
+                assert!(
+                    matches!(answer, Err(Error::Limit(Limit::NoSyncFile))),
+                    "{name}: a device that imports no sync file: {answer:?}"
+                );
+                println!("surface-release: {name}: imports no sync file, Limit::NoSyncFile");
+                return;
+            }
+            let (surface, stand_in) = surface_and_stand_in(name, instance, &device);
+            let texture = &surface.planes()[0];
+            let queue = device.new_command_queue(4).expect("a queue");
+            let (_out_block, out) = shared(&device, LEN);
+            let (_source_block, source) = shared(&stand_in.device, LEN);
+            let len = LEN as usize;
+
+            // One release point: the stand-in's write of picture 3 is what rt reads.
+            let third = picture(3, SIDE);
+            fill(&source, |bytes| bytes[..len].copy_from_slice(&third));
+            let before = counted(&device);
+            let (submitted, files) = write(name, &stand_in, &source, 1);
+            let Some(files) = files else {
+                submitted.finish();
+                println!(
+                    "surface-release: {name}: the device exports a signalled payload as -1, no \
+                     sync file to give"
+                );
+                return;
+            };
+            for file in files {
+                (surface.wait_for_release(file))
+                    .unwrap_or_else(|error| panic!("{name}: the release point: {error}"));
+            }
+            let recorded = lock(&device.core().work.release_waits).len();
+            read(name, &queue, texture, &out);
+            submitted.finish();
+            assert_eq!(
+                differ(&bytes_of(&out)[..len], &third, SIDE[0]),
+                None,
+                "{name}: rt reads what the other API wrote before its release point"
+            );
+            let after = counted(&device);
+            assert_eq!(
+                [after[0] - before[0], after[1] - before[1]],
+                [1, 0],
+                "{name}: one wait, no merge"
+            );
+            // The acquire that waited heads a submit info that waits for its semaphore at every
+            // stage.
+            let waited = lock(&device.core().work.release_waits)[recorded..].to_vec();
+            assert_eq!(waited.len(), 1, "{name}: one acquire waited");
+            let (command, semaphores) = &waited[0];
+            let infos = lock(&device.core().work.waiting_infos).clone();
+            let heads = (infos.iter()).any(|(first, waits)| {
+                *first == Some(*command)
+                    && (semaphores.iter()).all(|semaphore| {
+                        waits.contains(&(*semaphore, vk::PipelineStageFlags2::ALL_COMMANDS))
+                    })
+            });
+            assert!(
+                heads,
+                "{name}: the acquire heads a submit info that waits for its release point"
+            );
+
+            // Two release points before a use: merged, waited for once; the next use waits for
+            // nothing.
+            let fourth = picture(4, SIDE);
+            fill(&source, |bytes| bytes[..len].copy_from_slice(&fourth));
+            let before = counted(&device);
+            let (submitted, files) = write(name, &stand_in, &source, 2);
+            for file in files.expect("sync files, as the first write gave") {
+                (surface.wait_for_release(file))
+                    .unwrap_or_else(|error| panic!("{name}: a release point: {error}"));
+            }
+            read(name, &queue, texture, &out);
+            submitted.finish();
+            assert_eq!(
+                differ(&bytes_of(&out)[..len], &fourth, SIDE[0]),
+                None,
+                "{name}: rt reads what the other API wrote before both release points"
+            );
+            let merged = counted(&device);
+            assert_eq!(
+                [merged[0] - before[0], merged[1] - before[1]],
+                [1, 1],
+                "{name}: two calls, one merge, one wait"
+            );
+            read(name, &queue, texture, &out);
+            assert_eq!(
+                counted(&device),
+                merged,
+                "{name}: the next use waits for nothing"
+            );
+            println!(
+                "surface-release: {name}: picture 3 read after its release point, one wait; two \
+                 points merged and waited for once; the next use waited for nothing"
+            );
+        });
+    }
+
+    /// rt's use of a surface waits for nothing of the other API's unless a release point is
+    /// given: it completes while the stand-in's queue is held on a timeline value the host has
+    /// not yet signalled, which nothing exports. A file that is not a sync file is refused.
+    #[test]
+    fn every_device_uses_a_surface_given_no_release_point_without_waiting() {
+        each_device(Label::SurfaceReleaseNone, |name, instance, device| {
+            if !offers(&device) {
+                println!("surface-release-none: {name}: no dma-buf of a modifier");
+                return;
+            }
+            let (surface, stand_in) = surface_and_stand_in(name, instance, &device);
+            let texture = &surface.planes()[0];
+            let queue = device.new_command_queue(4).expect("a queue");
+            let (_out_block, out) = shared(&device, LEN);
+            let other = &stand_in.device;
+            let ash = other.raw().device;
+            let mut timeline = vk::SemaphoreTypeCreateInfo::default()
+                .semaphore_type(vk::SemaphoreType::TIMELINE)
+                .initial_value(0);
+            let info = vk::SemaphoreCreateInfo::default().push_next(&mut timeline);
+            // SAFETY: the device is live; both are destroyed below, once the gate has passed.
+            let (gate, fence) = unsafe {
+                (
+                    ash.create_semaphore(&info, None).expect("a timeline"),
+                    (ash.create_fence(&vk::FenceCreateInfo::default(), None)).expect("a fence"),
+                )
+            };
+            let wait = [vk::SemaphoreSubmitInfo::default()
+                .semaphore(gate)
+                .value(1)
+                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
+            let batch = [vk::SubmitInfo2::default().wait_semaphore_infos(&wait)];
+            other.with_present_queue(|queue| {
+                // SAFETY: the queue is held; the batch only waits, for a value the host signals
+                // below.
+                unsafe { ash.queue_submit2(queue, &batch, fence) }.expect("the gate")
+            });
+            let before = counted(&device);
+            read(name, &queue, texture, &out);
+            assert_eq!(
+                counted(&device),
+                before,
+                "{name}: no wait without a release point"
+            );
+            let signal = vk::SemaphoreSignalInfo::default().semaphore(gate).value(1);
+            // SAFETY: the timeline is live, at 0; the fence was submitted; nothing uses either
+            // once it signals.
+            unsafe {
+                ash.signal_semaphore(&signal).expect("the gate's signal");
+                ash.wait_for_fences(&[fence], true, u64::MAX)
+                    .expect("the gate's pass");
+                ash.destroy_fence(fence, None);
+                ash.destroy_semaphore(gate, None);
+            }
+            if device.core().exports.sync_file.is_some() {
+                let file = std::fs::File::open("/dev/null").expect("/dev/null");
+                let answer = surface.wait_for_release(OwnedFd::from(file));
+                assert!(
+                    matches!(answer, Err(Error::Fd(_))),
+                    "{name}: a file that is not a sync file: {answer:?}"
+                );
+            }
+            println!(
+                "surface-release-none: {name}: rt's read completed while the other API's queue \
+                 was held; /dev/null refused"
+            );
+        });
+    }
+
+    /// The other API may access a surface once the completed handler of rt's command buffer
+    /// that wrote it runs, with no fence of the runtime's: the part releases the surface at its
+    /// end and the command buffer completes after that release, so the stand-in, started by the
+    /// handler's word alone, reads rt's write exactly.
+    #[test]
+    fn every_device_hands_a_surface_over_by_the_time_its_writers_completed_handler_runs() {
+        each_device(
+            Label::SurfaceReleaseAtCompletion,
+            |name, instance, device| {
+                if !offers(&device) {
+                    println!("surface-release-at-completion: {name}: no dma-buf of a modifier");
+                    return;
+                }
+                let (surface, stand_in) = surface_and_stand_in(name, instance, &device);
+                let texture = &surface.planes()[0];
+                let queue = device.new_command_queue(4).expect("a queue");
+                let (_source_block, source) = shared(&device, LEN);
+                let (_out_block, out) = shared(&stand_in.device, LEN);
+                let len = LEN as usize;
+                let fifth = picture(5, SIDE);
+                fill(&source, |bytes| bytes[..len].copy_from_slice(&fifth));
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                (encoder.copy_from_buffer(
+                    &source,
+                    PACKED,
+                    [SIDE[0], SIDE[1], 1],
+                    texture,
+                    TexturePlace::default(),
+                ))
+                .unwrap_or_else(|error| panic!("{name}: rt's write: {error}"));
+                encoder.end_encoding();
+                let (done, completed) = std::sync::mpsc::channel::<()>();
+                (command_buffer.add_completed_handler(move |_| {
+                    let _ = done.send(());
+                }))
+                .expect("a completed handler");
+                command_buffer.commit().expect("a commit");
+                (completed.recv_timeout(PATIENCE)).expect("rt's completed handler");
+                stand_in.copy(name, &out, true);
+                assert_eq!(command_buffer.error(), None, "{name}: rt's write");
+                assert_eq!(
+                    differ(&bytes_of(&out)[..len], &fifth, SIDE[0]),
+                    None,
+                    "{name}: the other API reads rt's write once rt's completed handler ran"
+                );
+                println!(
+                "surface-release-at-completion: {name}: the stand-in, started from rt's completed \
+                 handler, read picture 5 exactly"
+            );
+            },
+        );
+    }
+}

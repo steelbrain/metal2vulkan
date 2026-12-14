@@ -327,8 +327,9 @@ pub struct Surface {
 enum Kind {
     /// In place: the buffer's memory, and the buffer once it is made.
     InPlace(View),
-    /// The copy form's block and its buffer, the surface's buffer.
-    Copy(Block, Buffer),
+    /// The copy form's block and its buffer, the surface's buffer, and the set of the block alone
+    /// (`crate::handed::Aliases`), which holds its pending release point.
+    Copy(Block, Buffer, Arc<Aliases>),
     /// Imported planes, each in memory of its own (`Device::import_d3d11_surface`): no buffer.
     #[cfg(windows)]
     Imported,
@@ -1290,7 +1291,9 @@ impl Device {
             .checked_next_multiple_of(multiple)
             .ok_or_else(too_long)?;
         let (starts, end) = lay(spec, plans, pitch).ok_or_else(too_long)?;
-        let (block, export) = self.new_exported_block(spec.handle, end)?;
+        // The block is the surface's memory alone: its release points are its hand-overs'.
+        let aliases = Arc::new(Aliases::default());
+        let (block, export) = self.exported_block(spec.handle, end, Some(Arc::clone(&aliases)))?;
         let buffer = self.new_buffer(block.id, 0, block.len, None)?;
         let planes = (spec.planes.iter().zip(&starts))
             .map(|(plane, &start)| {
@@ -1309,7 +1312,7 @@ impl Device {
             device: self.clone(),
             handle: Some(spec.handle),
             planes,
-            kind: Kind::Copy(block, buffer),
+            kind: Kind::Copy(block, buffer, aliases),
             ready,
         };
         let export = SurfaceExport {
@@ -2019,7 +2022,7 @@ impl Surface {
     /// through their staging copies.
     pub fn buffer(&self) -> Result<Buffer, Error> {
         let view = match &self.kind {
-            Kind::Copy(_, buffer) => return Ok(buffer.clone()),
+            Kind::Copy(_, buffer, _) => return Ok(buffer.clone()),
             Kind::InPlace(view) => view,
             #[cfg(windows)]
             Kind::Imported => return Err(Error::Unsupported(Gap::D3d11SurfaceBuffer)),
@@ -2112,11 +2115,57 @@ impl Surface {
     /// Err: in the copy form, what [`Block::external_writes_done`] returns.
     pub fn external_writes_done(&self) -> Result<(), Error> {
         match &self.kind {
-            Kind::Copy(block, _) => block.external_writes_done(),
+            Kind::Copy(block, ..) => block.external_writes_done(),
             Kind::InPlace(_) => Ok(()),
             #[cfg(windows)]
             Kind::Imported => Ok(()),
         }
+    }
+
+    /// No Metal counterpart: the other API's release point of the surface's memory, a Linux sync
+    /// file (a compositor's release of a buffer it showed, for one), which the runtime's next use
+    /// of the surface waits for on the GPU, so the consumer need not wait for it on its own
+    /// thread before it commits the command buffers that use the surface.
+    ///
+    /// The call waits for nothing. The surface holds the sync file until a part of a
+    /// `vkQueueSubmit2` hands the surface's memory over (its planes, its buffer, or the copy
+    /// form's block, [`Surface::external_writes_done`]): the first such part of that submission
+    /// imports it into a binary semaphore, temporarily, and the submit info that the acquire at
+    /// the part's head starts waits for it at every stage, counted in
+    /// [`Metrics::surface_release_waits`](crate::Metrics::surface_release_waits). A second call
+    /// before such a part merges the two sync files into one that signals
+    /// once both have (the kernel's `SYNC_IOC_MERGE`), counted in
+    /// [`Metrics::surface_release_merges`](crate::Metrics::surface_release_merges). The call
+    /// takes the file. A file that is not a sync file is refused at the call, by the kernel's
+    /// merge of it with itself, as Vulkan imports only a sync file
+    /// (`VUID-VkImportSemaphoreFdInfoKHR-fd-01544`).
+    ///
+    /// The acquire's barrier orders every later command on the device's queue after the wait, so
+    /// the parts after it wait behind the other API's release too, whether they use the surface
+    /// or not: a known gap in the runtime's README. Values are unchanged. A sync file signals once
+    /// its fences have, which the kernel's fences do in a bounded time.
+    ///
+    /// Err: [`Limit::NoSyncFile`] on a device that imports no sync file; [`Error::Quiesced`];
+    /// [`Error::Fd`] for a file that is not a sync file, or where the merge with a pending one
+    /// fails, which keeps the pending one.
+    #[cfg(target_os = "linux")]
+    pub fn wait_for_release(&self, sync_file: std::os::fd::OwnedFd) -> Result<(), Error> {
+        let core = self.device.core();
+        if core.closed() {
+            return Err(Error::Quiesced);
+        }
+        if core.exports.sync_file.is_none() {
+            return Err(Error::Limit(Limit::NoSyncFile));
+        }
+        let aliases = match &self.kind {
+            Kind::InPlace(view) => &view.aliases,
+            Kind::Copy(_, _, aliases) => aliases,
+        };
+        crate::release::check(&sync_file).map_err(Error::Fd)?;
+        if aliases.release.hold(sync_file).map_err(Error::Fd)? {
+            core.counters.count(Metric::SurfaceReleaseMerges);
+        }
+        Ok(())
     }
 }
 

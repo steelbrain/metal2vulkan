@@ -55,7 +55,10 @@ pub enum Error {
     Thread(io::Error),
     /// [`Surface::buffer`](crate::Surface::buffer) of a dma-buf surface: the host gave no
     /// duplicate of the runtime's own fd of the surface's dma-buf, which the buffer's import
-    /// takes, as where the process holds as many open fds as it may. Metal has no counterpart.
+    /// takes, as where the process holds as many open fds as it may.
+    /// `Surface::wait_for_release` (on Linux): the kernel did not merge the file with itself, as
+    /// for a file that is not a sync file, or with the one pending (`SYNC_IOC_MERGE`). Metal has
+    /// no counterpart.
     Fd(io::Error),
     /// [`Device::new_compute_pipeline_state`](crate::Device::new_compute_pipeline_state) and
     /// [`Device::new_render_pipeline_state`](crate::Device::new_render_pipeline_state): the
@@ -3057,6 +3060,15 @@ pub enum Limit {
         /// foreign queue family, refused before a buffer is made.
         listed: Option<u32>,
     },
+    /// A release point given to an exported surface (`Surface::wait_for_release`, on Linux) on a
+    /// device that imports no Linux sync file into a binary semaphore: it does not list
+    /// `VK_KHR_external_semaphore_fd`, or its semaphores do not import
+    /// `VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT`
+    /// (`vkGetPhysicalDeviceExternalSemaphoreProperties`). The consumer waits for the release on
+    /// its own side. Metal has no counterpart.
+    ///
+    /// Basis: device (its extensions and its external semaphore properties).
+    NoSyncFile,
     /// A multisample texture of a sample count the device does not make for its format, type and
     /// usage.
     ///
@@ -3162,7 +3174,7 @@ impl fmt::Display for Error {
                 write!(f, "block {} is not one the consumer holds", block.get())
             }
             Error::Thread(error) => write!(f, "a runtime thread did not start: {error}"),
-            Error::Fd(error) => write!(f, "no duplicate of a dma-buf's fd: {error}"),
+            Error::Fd(error) => write!(f, "an fd's duplicate or merge failed: {error}"),
             Error::Quiesced => f.write_str("the device is quiesced"),
             Error::Translation { error, functions } if functions.is_empty() => {
                 write!(f, "the translator made no pipeline: {error}")
@@ -3958,6 +3970,7 @@ impl fmt::Display for Limit {
                  device's sparse address space of {max}"
             ),
             Limit::NoExport { handle } => write!(f, "the device exports no {handle:?}"),
+            Limit::NoSyncFile => write!(f, "the device imports no sync file into a semaphore"),
             Limit::ExportType {
                 handle,
                 listed: None,

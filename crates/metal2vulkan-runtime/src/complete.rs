@@ -630,6 +630,9 @@ pub(crate) struct Recycle {
     pub(crate) recorder: Option<Recorder>,
     /// The pair, with how many of its queries are reset ([`times::recycle`]).
     pub(crate) stamps: Option<Spent>,
+    /// An upload's semaphores of release points, whose waits completed or were never submitted
+    /// (`crate::release`), destroyed.
+    pub(crate) semaphores: Vec<vk::Semaphore>,
 }
 
 impl Recycle {
@@ -640,6 +643,11 @@ impl Recycle {
         }
         if let Some((pair, count)) = self.stamps {
             times::recycle(core, pair, count);
+        }
+        for semaphore in self.semaphores {
+            // SAFETY: the upload that waited for it retired: its wait completed, or its
+            // submission never went.
+            unsafe { core.device.destroy_semaphore(semaphore, None) };
         }
     }
 }

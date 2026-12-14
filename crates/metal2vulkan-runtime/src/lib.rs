@@ -59,6 +59,8 @@ mod queue;
 mod readback;
 mod reaper;
 mod record;
+#[cfg(target_os = "linux")]
+mod release;
 mod render;
 mod render_encoder;
 mod render_pass;

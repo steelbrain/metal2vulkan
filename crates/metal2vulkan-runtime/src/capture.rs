@@ -425,6 +425,7 @@ impl CopyIn {
         let recycle = crate::complete::Recycle {
             recorder: Some(recorder),
             stamps,
+            semaphores: Vec::new(),
         };
         (read, recycle)
     }

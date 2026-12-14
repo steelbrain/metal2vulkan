@@ -138,6 +138,7 @@ impl Limit {
             Limit::SparseAddressSpace { .. } => RefusalBasis::Device,
             Limit::NoExport { .. } => RefusalBasis::Device,
             Limit::ExportType { .. } => RefusalBasis::Device,
+            Limit::NoSyncFile => RefusalBasis::Device,
             Limit::TextureSamples { .. } => RefusalBasis::Device,
         }
     }

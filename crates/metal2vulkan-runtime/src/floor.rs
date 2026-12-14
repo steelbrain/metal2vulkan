@@ -61,7 +61,9 @@ pub(crate) const CALIBRATED_TIMESTAMP_EXTENSIONS: [&CStr; 2] = [
 /// (`Device::import_dma_buf`, on Unix) through the fd's, and the
 /// exports' ([`Device::new_exported_block`](crate::Device::new_exported_block)): the fd's and
 /// the dma-buf's again, an NT handle's, and the foreign queue family a dma-buf's ownership
-/// transfers name, and the DRM format modifier, through which a dma-buf's surface lies in place
+/// transfers name, the semaphore fd's, through which a submission waits for a surface's release
+/// point, a Linux sync file (`Surface::wait_for_release`, on Linux), and the DRM format
+/// modifier, through which a dma-buf's surface lies in place
 /// ([`Device::new_exported_surface`](crate::Device::new_exported_surface)), and
 /// `VK_NV_linear_color_attachment`, with its `linearColorAttachment` feature where the device
 /// reports it, through which an opaque handle's surface plane whose `LINEAR` tiling renders only
@@ -90,6 +92,7 @@ pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
     ash::ext::external_memory_dma_buf::NAME,
     ash::khr::external_memory_win32::NAME,
     ash::ext::queue_family_foreign::NAME,
+    ash::khr::external_semaphore_fd::NAME,
     ash::ext::image_drm_format_modifier::NAME,
     ash::nv::linear_color_attachment::NAME,
     ash::ext::device_fault::NAME,

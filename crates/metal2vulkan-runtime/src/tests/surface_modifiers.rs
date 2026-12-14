@@ -111,7 +111,7 @@ pub(crate) mod on_device {
     }
 
     /// A one-plane dma-buf spec's plane of `format`, `width` by `height` and `usage`, with no index.
-    fn plane(format: PixelFormat, side: [u32; 2], usage: TextureUsage) -> PlaneSpec {
+    pub(crate) fn plane(format: PixelFormat, side: [u32; 2], usage: TextureUsage) -> PlaneSpec {
         let mut descriptor = TextureDescriptor::new(TextureType::Type2D, format, side[0], side[1]);
         descriptor.usage = usage;
         PlaneSpec {
@@ -122,7 +122,7 @@ pub(crate) mod on_device {
     }
 
     /// Picture `seed`'s 4-byte texels, `width` by `height`, packed.
-    fn picture(seed: u8, [width, height]: [u32; 2]) -> Vec<u8> {
+    pub(crate) fn picture(seed: u8, [width, height]: [u32; 2]) -> Vec<u8> {
         (0..height)
             .flat_map(|y| (0..width).map(move |x| (x, y)))
             .flat_map(|(x, y)| {
@@ -146,7 +146,7 @@ pub(crate) mod on_device {
 
     /// Where `got` differs from `want`, both packed 4-byte texels `width` wide: how many texels
     /// differ, whether `got` is all zero, and the first that differs, at its place.
-    fn differ(got: &[u8], want: &[u8], width: u32) -> Option<String> {
+    pub(crate) fn differ(got: &[u8], want: &[u8], width: u32) -> Option<String> {
         let texels = |bytes: &[u8]| bytes.chunks(4).map(<[u8]>::to_vec).collect::<Vec<_>>();
         let (got_texels, want_texels) = (texels(got), texels(want));
         let wrong: Vec<usize> = (0..want_texels.len())
@@ -169,18 +169,18 @@ pub(crate) mod on_device {
     /// The other API: a second device of the same physical device, its queue, and its image over
     /// the surface's dma-buf, of the export's modifier at its memory planes
     /// (`VkImageDrmFormatModifierExplicitCreateInfoEXT`), on an import dedicated to it.
-    struct StandIn {
-        device: Device,
+    pub(crate) struct StandIn {
+        pub(crate) device: Device,
         queue: CommandQueue,
-        image: vk::Image,
+        pub(crate) image: vk::Image,
         memory: vk::DeviceMemory,
-        side: [u32; 2],
+        pub(crate) side: [u32; 2],
     }
 
     impl StandIn {
         /// The stand-in of `device`'s physical device, importing `fd` of `size` bytes and memory
         /// type `memory_type` as an image of `format` and `side`, of `modifier` at `planes`.
-        fn new(
+        pub(crate) fn new(
             name: &str,
             instance: &crate::Instance,
             device: &Device,
@@ -273,7 +273,7 @@ pub(crate) mod on_device {
 
         /// A barrier of the whole image between the foreign queue family and the stand-in's, in
         /// the general layout: its acquire, or where `release`, its release.
-        fn hand(&self, release: bool) -> vk::ImageMemoryBarrier2<'static> {
+        pub(crate) fn hand(&self, release: bool) -> vk::ImageMemoryBarrier2<'static> {
             let own = self.device.raw().queue_family_index;
             let foreign = vk::QUEUE_FAMILY_FOREIGN_EXT;
             let all = vk::PipelineStageFlags2::ALL_COMMANDS;
@@ -304,11 +304,9 @@ pub(crate) mod on_device {
             }
         }
 
-        /// Acquires the image, copies it into `bytes` (`into`) or `bytes` into it, packed, and
-        /// releases it.
-        fn copy(&self, name: &str, bytes: &crate::Buffer, into: bool) {
-            let (buffer, offset) = bytes.device_range();
-            let region = [vk::BufferImageCopy {
+        /// The copy of the whole image to or from bytes packed at `offset`.
+        pub(crate) fn region(&self, offset: u64) -> vk::BufferImageCopy {
+            vk::BufferImageCopy {
                 buffer_offset: offset,
                 buffer_row_length: 0,
                 buffer_image_height: 0,
@@ -324,7 +322,14 @@ pub(crate) mod on_device {
                     height: self.side[1],
                     depth: 1,
                 },
-            }];
+            }
+        }
+
+        /// Acquires the image, copies it into `bytes` (`into`) or `bytes` into it, packed, and
+        /// releases it.
+        pub(crate) fn copy(&self, name: &str, bytes: &crate::Buffer, into: bool) {
+            let (buffer, offset) = bytes.device_range();
+            let region = [self.region(offset)];
             let (acquire, release) = ([self.hand(false)], [self.hand(true)]);
             let image = self.image;
             let command_buffer = self.queue.command_buffer().expect("a command buffer");
