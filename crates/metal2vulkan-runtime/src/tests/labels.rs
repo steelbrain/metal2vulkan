@@ -978,6 +978,7 @@ labels! {
     UploadCopyAfterCopy = "upload_copy_after_copy",
     UploadCut = "upload_cut",
     UploadHeldImage = "upload_held_image",
+    UploadHeldLooks = "upload_held_looks",
     UseHeap = "use_heap",
     VariantMakes = "variant_makes",
     VertexLoopEnables = "vertex_loop_enables",

@@ -11,6 +11,7 @@
 //! - textures released while the upload holds them for a copy, and a block released while it
 //!   holds it for a zero fill, each send it: each is freed with no later call;
 //! - zero fills past [`UPLOAD_ENTRIES`] submit it;
+//! - a call finds an object the upload holds in one look, however many it holds;
 //! - the staging gauge counts the first region once a copy made it, a further region for a copy
 //!   larger than the first's room, written with the submit thread paused, and nothing more for
 //!   that copy's read;
@@ -897,6 +898,53 @@ mod on_device {
     /// copy, the copy-in of the range `didModifyRange:` named: two, or one on a device of unified
     /// memory. Then a `get_bytes` of the texture, whose upload goes alone, counts one more. On
     /// lavapipe each pair is read, none untimed or read as not available, and each adds GPU time.
+    /// An upload finds an object it holds in one look however many it holds: 1,024 textures are
+    /// each written by a `replace_region` into the one upload not yet submitted (no commit, and
+    /// their copies far short of half a staging region), and the last call looks for its texture
+    /// among what the upload holds at most twice (`submit::HELD_LOOKS`), where a walk of the
+    /// upload's list would look at each texture it holds.
+    #[test]
+    fn every_device_s_upload_finds_a_held_object_in_one_look() {
+        const TEXTURES: usize = 1024;
+        each_device(Label::UploadHeldLooks, |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            let count = TEXTURES as u32;
+            (device.grant_indices(IndexClass::Texture, 1, count))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let textures: Vec<Texture> = (1..=count)
+                .map(|index| {
+                    (device.new_texture(&square(4), Some(index)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                })
+                .collect();
+            let submissions = counters.metrics().submissions;
+            for (at, texture) in textures.iter().enumerate().take(TEXTURES - 1) {
+                replace(name, texture, 4, at as u8);
+            }
+            let looks = || crate::submit::HELD_LOOKS.load(Ordering::Relaxed);
+            let before = looks();
+            replace(name, &textures[TEXTURES - 1], 4, 0xff);
+            let last = looks() - before;
+            let (entries, _, _) = core.work.pending();
+            assert_eq!(
+                counters.metrics().submissions,
+                submissions,
+                "{name}: the submissions meanwhile"
+            );
+            assert!(
+                entries >= TEXTURES,
+                "{name}: the calls of the upload not yet submitted: {entries}"
+            );
+            assert!(
+                last <= 2,
+                "{name}: the looks of the last call among the {TEXTURES} textures the upload \
+                 holds: {last}"
+            );
+            drop((textures, device));
+        });
+    }
+
     #[test]
     fn every_device_counts_and_times_its_own_command_buffers() {
         use crate::tests::managed::on_device::new_managed;

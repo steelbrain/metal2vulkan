@@ -91,7 +91,7 @@ use crate::texture::{Homing, Image, OverCopy, Restoring, TextureInner, TextureOb
 use crate::times;
 use ash::vk;
 use std::cell::Cell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 
@@ -367,7 +367,7 @@ pub(crate) struct Upload {
     command: vk::CommandBuffer,
     /// The commit number its calls come before ([`WorkState::current`]).
     number: u64,
-    held: Vec<Held>,
+    held: HeldList,
     /// How many of `held` it held at the last release of an object it held
     /// ([`Work::release`]): a release of one held from there on is the first since.
     met: usize,
@@ -419,16 +419,59 @@ pub(crate) enum Held {
 }
 
 impl Held {
-    /// Whether `self` and `other` are the same object.
-    fn is(&self, other: &Held) -> bool {
-        match (self, other) {
-            (Held::Block(a), Held::Block(b)) => Arc::ptr_eq(a, b),
-            (Held::Texture(a), Held::Texture(b)) => Arc::ptr_eq(a, b),
-            (Held::Copy(a), Held::Copy(b)) => Arc::ptr_eq(a, b),
-            _ => false,
+    /// The object's kind and address, which no other object it could be shares while it lives.
+    fn key(&self) -> (u8, usize) {
+        match self {
+            Held::Block(block) => (0, Arc::as_ptr(block) as usize),
+            Held::Texture(image) => (1, Arc::as_ptr(image) as usize),
+            Held::Copy(copy) => (2, Arc::as_ptr(copy) as usize),
         }
     }
 }
+
+/// What an upload keeps, in the order it came to keep it, with each object's first place in that
+/// order, so a look for one is one probe however many it keeps
+/// ([`record_upload`](Work::record_upload), [`release`](Work::release)).
+#[derive(Default)]
+struct HeldList {
+    list: Vec<Held>,
+    first: HashMap<(u8, usize), usize>,
+}
+
+impl HeldList {
+    fn push(&mut self, held: Held) {
+        self.first.entry(held.key()).or_insert(self.list.len());
+        self.list.push(held);
+    }
+
+    /// Where `held` first came: None where it keeps no such object.
+    fn position(&self, held: &Held) -> Option<usize> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        HELD_LOOKS.fetch_add(1, Ordering::Relaxed);
+        self.first.get(&held.key()).copied()
+    }
+
+    fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    fn iter(&self) -> std::slice::Iter<'_, Held> {
+        self.list.iter()
+    }
+}
+
+impl Extend<Held> for HeldList {
+    fn extend<I: IntoIterator<Item = Held>>(&mut self, items: I) {
+        for held in items {
+            self.push(held);
+        }
+    }
+}
+
+/// For the device tests: the looks for an object an upload keeps, on every thread
+/// ([`HeldList::position`]).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) static HELD_LOOKS: AtomicU64 = AtomicU64::new(0);
 
 impl Upload {
     /// A new upload for the calls before the commit numbered `number`, its command buffer
@@ -443,7 +486,7 @@ impl Upload {
                 recorder,
                 command,
                 number,
-                held: Vec::new(),
+                held: HeldList::default(),
                 met: 0,
                 entries: 0,
                 spans: Vec::new(),
@@ -1279,7 +1322,7 @@ impl Work {
         record(device, upload);
         upload.entries += 1;
         for item in held {
-            if !upload.held.iter().any(|kept| kept.is(&item)) {
+            if upload.held.position(&item).is_none() {
                 upload.held.push(item);
             }
         }
@@ -1631,7 +1674,7 @@ impl Work {
         let mut holds = false;
         let mut starts = false;
         for upload in state.unsent() {
-            if let Some(at) = (upload.held.iter()).position(|kept| kept.is(held)) {
+            if let Some(at) = upload.held.position(held) {
                 holds = true;
                 starts |= at >= upload.met;
             }
@@ -3522,7 +3565,7 @@ fn submit(
         }
     }
     for upload in &uploads {
-        for held in &upload.held {
+        for held in upload.held.iter() {
             let item = match held {
                 Held::Texture(image) if image.surface() => Handed::Image(Arc::clone(image)),
                 Held::Block(block) if block.memory.handed_family().is_some() => {
