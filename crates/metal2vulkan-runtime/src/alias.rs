@@ -522,6 +522,16 @@ impl Placement {
     pub(crate) fn examined(&self) -> usize {
         lock(self.heap.places()).examined
     }
+
+    /// For the device tests: each image a texture's move from undefined names, with the layout
+    /// it moves that image to and the aspects it names; empty for a buffer.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn moves(&self) -> Vec<(vk::Image, vk::ImageLayout, vk::ImageAspectFlags)> {
+        (self.moved.into_iter())
+            .flat_map(Moved::barriers)
+            .map(|b| (b.image, b.new_layout, b.subresource_range.aspect_mask))
+            .collect()
+    }
 }
 
 impl Aliased {

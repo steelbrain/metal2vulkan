@@ -959,6 +959,7 @@ labels! {
     TextureViews = "texture_views",
     TextureViewsOfCubes = "texture_views_of_cubes",
     TwoPlaneHandleEdge = "two_plane_handle_edge",
+    TwoPlaneHeapAlias = "two_plane_heap_alias",
     TwoPlaneHeapTarget = "two_plane_heap_target",
     TwoPlaneKernels = "two_plane_kernels",
     TwoPlaneMultiply = "two_plane_multiply",
