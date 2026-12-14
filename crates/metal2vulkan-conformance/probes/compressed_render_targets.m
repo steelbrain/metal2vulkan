@@ -28,13 +28,31 @@
 //                 ShaderRead | RenderTarget, cleared to (0.25, 0.5, 0.75, 1) and stored: whether
 //                 `renderCommandEncoderWithDescriptor:` answers an encoder. The command buffer is
 //                 never committed.
-//   commit-<f>    the same pass, its encoder ended and its command buffer committed and waited
-//                 for: the status, the error, and the FNV-1a 64 of the texture's bytes before and
-//                 after (`getBytes:`, rows of blocks).
+//   commit-rgba8  the control's pass, its encoder ended and its command buffer committed and
+//                 waited for: the status, the error, and the FNV-1a 64 of the texture's bytes
+//                 before and after (`getBytes:`). There is no commit shape of a compressed format:
+//                 Metal's validation says such an attachment is not colour-renderable, so what
+//                 the GPU would do with it is not defined, and the oracle does not run it.
 //
 // Every shape prints `DEVICE <name>`, `RELEASE <os>`, then `READ <key> <value>` lines, then
 // `DONE <shape>`. A shape whose process Metal ends prints no `DONE`, and its exit status is the
 // reading.
+//
+// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (Build 26A434), job m3-max-99665, every shape the
+// same with the validation layer and without it except where said:
+//
+//   - make-bc1, make-astc, make-rgba8: every texture is made; usage ShaderRead answers 0x1,
+//     ShaderRead | RenderTarget 0x5, and Unknown 0x17. For each format the three textures'
+//     read() and sample() answer the same bytes (BC1 FNV a4659dfa3e5847c8, ASTC d23bfe4560095a25,
+//     RGBA8Unorm 1e0dd65b772223b8), so RenderTarget changes no texel a shader reads. The layer
+//     says nothing.
+//   - encoder-bc1, encoder-astc: plain Metal makes the encoder and ends it. The layer reports
+//     "RenderPass Descriptor Validation" and "PixelFormat MTLPixelFormatBC1_RGBA at color
+//     attachment 0 is not color renderable" (MTLPixelFormatASTC_4x4_LDR for the ASTC shape), and
+//     in its reporting mode lets the call make the encoder.
+//   - encoder-rgba8: the encoder is made, and the layer says nothing.
+//   - commit-rgba8: status 4 (completed), no error, the texture's bytes the clear colour
+//     (40 80 bf ff a texel).
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -256,13 +274,14 @@ int main(int argc, const char **argv) {
             return 2;
         }
         const char *shape = argv[1];
-        const char *verbs[] = {"make", "encoder", "commit"};
+        const char *verbs[] = {"make", "encoder"};
         if (strcmp(shape, "--list") == 0) {
-            for (size_t v = 0; v < 3; v++) {
+            for (size_t v = 0; v < 2; v++) {
                 for (size_t i = 0; i < sizeof kFormats / sizeof kFormats[0]; i++) {
                     printf("%s-%s\n", verbs[v], kFormats[i].name);
                 }
             }
+            printf("commit-rgba8\n");
             return 0;
         }
         gDevice = MTLCreateSystemDefaultDevice();
@@ -287,7 +306,7 @@ int main(int argc, const char **argv) {
                 return 0;
             }
             snprintf(name, sizeof name, "commit-%s", f->name);
-            if (strcmp(shape, name) == 0) {
+            if (f->blockSide == 1 && strcmp(shape, name) == 0) {
                 attach(f, YES);
                 printf("DONE %s\n", shape);
                 return 0;
