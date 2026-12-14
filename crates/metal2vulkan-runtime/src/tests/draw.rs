@@ -3858,8 +3858,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// before the pass ends; a second such pass, in a command buffer of its own, likewise. In one
     /// command buffer of two such passes, the second pass's rendering starts from none, and its
     /// reading draw sets the colour aspect again; after a further memory barrier, a reading draw
-    /// in the rendering begun again (resumed) after the barrier sets it again too. Every pixel
-    /// reads blue plus green each time, and each reading draw counts one in
+    /// at its own pixels, which a by-region barrier inside the rendering orders, draws in the same
+    /// rendering with the colour aspect still set. Every pixel reads blue plus green each time,
+    /// and each reading draw counts one in
     /// `Metrics::attachment_loop_reads`. A device without the loop sets no enable and reads
     /// through a copy. The validation layer, silent here as in every device test, checks each
     /// draw's enable against its pipeline (`VUID-vkCmdDraw-None-08877`).
@@ -4009,8 +4010,8 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             }
             // Two such passes in one command buffer, the second with a further memory barrier
             // and reading draw: its rendering starts from none, its first reading draw sets the
-            // colour aspect again, and so does the reading draw in the rendering begun again
-            // after the barrier.
+            // colour aspect again, and the reading draw after the barrier, at its own pixels,
+            // draws in the same rendering with the colour aspect still set.
             settled(&device);
             let before = counters.metrics();
             let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -4024,16 +4025,12 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 }
                 encoder.end_encoding();
             }
-            // The second pass ends its rendering after its reading draw for the barrier, none set
-            // first, and its resumed rendering's reading draw sets the colour aspect again.
+            // The second pass's reading draw after the barrier draws before none is set for its
+            // rendering's end, with no end between the two reading draws.
             let mut want = one_pass(true);
-            want.extend(one_pass(false));
-            want.extend([
-                LoopEvent::Set(colour),
-                drew(true),
-                LoopEvent::Set(none),
-                LoopEvent::End,
-            ]);
+            let mut second = one_pass(false);
+            second.insert(second.len() - 2, drew(true));
+            want.extend(second);
             assert_eq!(
                 seen(&command_buffer),
                 unlooped(want),

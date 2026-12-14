@@ -341,6 +341,8 @@ pub(crate) fn shader_extension(name: &CStr) -> Option<VkExtension> {
         Some(VkExtension::ExtLineRasterization)
     } else if name == ash::ext::attachment_feedback_loop_layout::NAME {
         Some(VkExtension::ExtAttachmentFeedbackLoopLayout)
+    } else if name == ash::khr::dynamic_rendering_local_read::NAME {
+        Some(VkExtension::KhrDynamicRenderingLocalRead)
     } else if name == ash::ext::border_color_swizzle::NAME {
         Some(VkExtension::ExtBorderColorSwizzle)
     } else if name == ash::ext::custom_border_color::NAME {
@@ -920,7 +922,7 @@ pub(crate) const OPTIONAL: &[Feature] = &[
 pub(crate) const ATTACHMENT_READS: &[Feature] = &[
     feature!(feedback_loop.attachment_feedback_loop_layout => AttachmentFeedbackLoopLayout),
     feature!(feedback_loop_dynamic.attachment_feedback_loop_dynamic_state),
-    feature!(local_read.dynamic_rendering_local_read),
+    feature!(local_read.dynamic_rendering_local_read => DynamicRenderingLocalRead),
 ];
 
 /// The features device creation enables where the device reports them, for Metal's per-instance
