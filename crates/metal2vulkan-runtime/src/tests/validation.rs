@@ -6,10 +6,11 @@
 //! layer's own variables, before the process's first Vulkan call: the layer, its report level
 //! (errors and warnings) and its action (a log), with one log file per test process. It checks
 //! that every physical device of the instance lists an active validation tool, so a leg whose
-//! loader found no layer fails rather than running without it. Once the instance is gone (its
-//! guard waits, bounded, on a weak handle of it), the guard reads the process's log, prints each
-//! line with the test's name, fails on any message and removes the file. Nothing of this is in
-//! the product.
+//! loader found no layer fails rather than running without it. Once the instance is destroyed (its
+//! guard waits, bounded, for its devices' teardowns, then for the instance's own share of them,
+//! which drops once `vkDestroyInstance` has returned), the guard reads the process's log, prints
+//! each line with the test's name, fails on any message and removes the file. Nothing of this is
+//! in the product.
 //!
 //! The variables are set once per process, before it starts a thread of its own, and the log
 //! is one file per process: a test process opens one instance at a time. nextest runs each test
@@ -28,21 +29,22 @@
 //!
 //! Also here: a deliberately invalid call, which its log holds exactly.
 
+use crate::device::Teardowns;
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::Instance;
 use std::ffi::CStr;
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Once, Weak};
+use std::sync::{Arc, Once};
 use std::thread;
 use std::time::{Duration, Instant};
 
 /// The layer every instance of the device tests runs under.
 const LAYER: &str = "VK_LAYER_KHRONOS_validation";
 
-/// How long a guard waits for the instance to go once the test lets it go: for the devices and
-/// physical devices made from it, which hold it, to go too.
+/// How long a guard waits for the instance to be destroyed once the test lets it go: for the
+/// devices and physical devices made from it, which hold it, to go too.
 const PATIENCE: Duration = Duration::from_secs(60);
 
 /// The most tools a device's tool query may list: a count past it is no device's, and fails the
@@ -111,7 +113,7 @@ pub(crate) fn instance(extensions: &[&CStr]) -> Validated {
     );
     let instance = bare(extensions);
     let watch = Watch {
-        instance: std::sync::Arc::downgrade(&instance.shared),
+        teardowns: Arc::clone(instance.teardowns()),
         test: test.clone(),
         log: log_of(std::process::id()),
         expected: Vec::new(),
@@ -289,9 +291,12 @@ impl Deref for Validated {
 }
 
 /// The check of one instance's log: when it drops, it waits, at most [`PATIENCE`], for the
-/// instance to be gone, then reads the log.
+/// instance to be destroyed, then reads the log.
 pub(crate) struct Watch {
-    instance: Weak<crate::instance::Shared>,
+    /// The instance's teardowns, a share of which each device's core and the instance itself
+    /// hold: the instance's drops once `vkDestroyInstance` has returned, a core's once its
+    /// device is torn down.
+    teardowns: Arc<Teardowns>,
     test: String,
     log: PathBuf,
     /// The message ids the log holds, where a test makes invalid calls on purpose.
@@ -301,12 +306,13 @@ pub(crate) struct Watch {
 impl Drop for Watch {
     fn drop(&mut self) {
         let deadline = Instant::now() + PATIENCE;
-        let mut leaked = false;
-        while self.instance.strong_count() > 0 {
-            if Instant::now() > deadline {
-                leaked = true;
-                break;
-            }
+        // Every device torn down and the runtime's threads that tore one down joined, then every
+        // share of the teardowns but this one dropped, the instance's among them. A count of the
+        // instance's handles reaches zero before its drop runs `vkDestroyInstance`, which a
+        // guard that returned then would let the test's process end under.
+        let mut leaked = !self.teardowns.wait(Some(deadline));
+        while !leaked && Arc::strong_count(&self.teardowns) > 1 {
+            leaked = Instant::now() > deadline;
             thread::sleep(Duration::from_millis(1));
         }
         OPEN.store(false, Ordering::Release);
@@ -321,7 +327,7 @@ impl Drop for Watch {
         }
         assert!(
             !leaked,
-            "{}: the instance was still held {PATIENCE:?} after the test let it go",
+            "{}: the instance was not destroyed {PATIENCE:?} after the test let it go",
             self.test
         );
         assert_eq!(
