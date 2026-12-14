@@ -64,7 +64,11 @@ mod on_device {
             // both committed whatever the timing: a group that goes for room takes the command
             // buffers already committed and ready behind it (`submit::WorkState::takes_next`), so
             // a pair committed while the thread runs would make one submission or two by timing
-            // alone.
+            // alone. Their queue's expected GPU run is then set to `BODY_RUN`, the test's own
+            // input: the second joins the first's group only while their runs, summed, stay
+            // within `GROUP_RUN` (`submit::joins`), and a group past it goes member by member
+            // (`submit::apart`), so the run the queue's timestamps measured, which a loaded host
+            // can raise past half the bound, would make one submission or two by load alone.
             let pair = |value: u8, fence: Option<&Fence>| {
                 let first = queue.command_buffer().expect("a command buffer");
                 let mut blit = first.blit_command_encoder().expect("an encoder");
@@ -104,6 +108,7 @@ mod on_device {
                 blit.end_encoding();
                 let work = &device.core().work;
                 work.pause();
+                first.queue().set_run_for_test(BODY_RUN);
                 first.commit().expect("a commit");
                 second.commit().expect("a commit");
                 work.resume();
@@ -112,19 +117,10 @@ mod on_device {
                     assert_eq!(command_buffer.error(), None, "{name}");
                 }
             };
-            // The queue's expected GPU run as each pair is committed: the run its command buffers'
-            // timestamps measured, which a loaded host can raise past half `GROUP_RUN` (lavapipe
-            // at 128 bits under the suite's load), set here to a short run before the fenced pair
-            // and to just past half the bound before the other.
-            let expect = |run: u64| {
-                let probe = queue.command_buffer().expect("a command buffer");
-                probe.queue().set_run_for_test(run);
-            };
             // Once to move the texture home, outside the counts.
             pair(1, None);
             let fence = device.new_fence();
             settled(&device);
-            expect(BODY_RUN);
             let before = counters.metrics();
             pair(0x5a, Some(&fence));
             let with = delta(&before, &counters.metrics());
@@ -137,7 +133,12 @@ mod on_device {
                 "{name}: the wait sees the fill"
             );
             settled(&device);
-            expect(GROUP_RUN / 2 + 1);
+            // The run a loaded host measured of the fenced pair (lavapipe at 128 bits under the
+            // suite's load): past half `GROUP_RUN`, which would part the pair without the fence.
+            // The pair sets its own run as it commits, so this one decides nothing.
+            let probe = queue.command_buffer().expect("a command buffer");
+            probe.queue().set_run_for_test(GROUP_RUN / 2 + 1);
+            drop(probe);
             let before = counters.metrics();
             pair(0x5b, None);
             let without = delta(&before, &counters.metrics());
