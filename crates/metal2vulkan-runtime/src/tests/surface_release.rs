@@ -10,6 +10,9 @@
 //!   `Metrics::surface_release_waits` counts one wait;
 //! - two sync files given before a use merge into one (`Metrics::surface_release_merges`), which
 //!   the next use waits for once, and the use after it waits for nothing;
+//! - a command buffer whose only use of the surface is a bind of its plane, in a render pass that
+//!   draws nothing, waits for the release point at its acquire, and the read after it reads the
+//!   picture and waits for nothing;
 //! - rt's use of the surface waits for nothing of the other API's unless a release point is
 //!   given: it completes while the stand-in's queue is held on a timeline the host has not yet
 //!   signalled;
@@ -45,8 +48,9 @@ mod on_device {
         asked, differ, listed, offers, picture, plane, StandIn,
     };
     use crate::{
-        BufferLayout, CommandQueue, Device, DeviceLoss, Error, ExportHandle, Limit, PixelFormat,
-        Surface, SurfaceForm, SurfaceSpec, Texture, TexturePlace, TextureUsage,
+        BufferLayout, CommandQueue, Device, DeviceLoss, Error, ExportHandle, IndexClass, Limit,
+        LoadAction, PixelFormat, RenderPassDescriptor, Surface, SurfaceForm, SurfaceSpec, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
     use std::os::fd::{FromRawFd, OwnedFd};
@@ -393,6 +397,116 @@ mod on_device {
             println!(
                 "surface-release: {name}: picture 3 read after its release point, one wait; two \
                  points merged and waited for once; the next use waited for nothing"
+            );
+        });
+    }
+
+    /// A release point given to a surface whose plane the next command buffer only binds, through
+    /// a view of it in a render pass that draws nothing, is waited for by that command buffer's acquire at every
+    /// stage: what a segment hands over is what its commands bind, drawn with or not, listed at
+    /// the commit (`crate::command`). A read after it reads what the other API wrote before the
+    /// point, and waits for nothing.
+    #[test]
+    fn every_device_waits_for_a_release_point_where_its_only_use_is_a_bind() {
+        each_device(Label::SurfaceReleaseBindOnly, |name, instance, device| {
+            if !offers(&device)
+                || !exports_sync_files(&device)
+                || device.core().exports.sync_file.is_none()
+            {
+                println!(
+                    "surface-release-bind-only: {name}: no dma-buf of a modifier, or no sync file"
+                );
+                return;
+            }
+            let (surface, stand_in) = surface_and_stand_in(name, instance, &device);
+            let texture = &surface.planes()[0];
+            // The plane, made with no index of its own, is bound through a view of it.
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+            let view = (texture.new_texture_view(
+                PixelFormat::BGRA8Unorm,
+                TextureType::Type2D,
+                0..1,
+                0..1,
+                Some(first),
+            ))
+            .unwrap_or_else(|error| panic!("{name}: a view of the plane: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let (_out_block, out) = shared(&device, LEN);
+            let (_source_block, source) = shared(&stand_in.device, LEN);
+            let len = LEN as usize;
+            let sixth = picture(6, SIDE);
+            fill(&source, |bytes| bytes[..len].copy_from_slice(&sixth));
+            let (submitted, files) = write(name, &stand_in, &source, 1);
+            let Some(files) = files else {
+                submitted.finish();
+                println!(
+                    "surface-release-bind-only: {name}: the device's export answered -1, no sync \
+                     file to give"
+                );
+                return;
+            };
+            for file in files {
+                (surface.wait_for_release(file))
+                    .unwrap_or_else(|error| panic!("{name}: the release point: {error}"));
+            }
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            d.usage = TextureUsage::RENDER_TARGET;
+            let target = (device.new_texture_for_views(&d)).expect("a render target");
+            let before = counted(&device);
+            let recorded = lock(&device.core().work.release_waits).len();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut pass = RenderPassDescriptor::default();
+            let c = &mut pass.color_attachments[0];
+            c.texture = Some(target.clone());
+            c.load_action = LoadAction::Clear;
+            let mut encoder = (command_buffer.render_command_encoder(&pass))
+                .unwrap_or_else(|error| panic!("{name}: the pass: {error}"));
+            (encoder.set_fragment_texture(Some(&view), 0))
+                .unwrap_or_else(|error| panic!("{name}: the bind: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(
+                command_buffer.error(),
+                None,
+                "{name}: the bind's command buffer"
+            );
+            let after = counted(&device);
+            assert_eq!(
+                [after[0] - before[0], after[1] - before[1]],
+                [1, 0],
+                "{name}: the bind's command buffer waits once, with no merge"
+            );
+            let waited = lock(&device.core().work.release_waits)[recorded..].to_vec();
+            assert_eq!(waited.len(), 1, "{name}: one acquire waited");
+            let (command, semaphores) = &waited[0];
+            let infos = lock(&device.core().work.waiting_infos).clone();
+            let heads = (infos.iter()).any(|(first, waits)| {
+                *first == Some(*command)
+                    && (semaphores.iter()).all(|semaphore| {
+                        waits.contains(&(*semaphore, vk::PipelineStageFlags2::ALL_COMMANDS))
+                    })
+            });
+            assert!(
+                heads,
+                "{name}: the bind's acquire heads a submit info that waits for its release point"
+            );
+            read(name, &queue, texture, &out);
+            submitted.finish();
+            assert_eq!(
+                differ(&bytes_of(&out)[..len], &sixth, SIDE[0]),
+                None,
+                "{name}: the read after reads what the other API wrote before its release point"
+            );
+            assert_eq!(
+                counted(&device),
+                after,
+                "{name}: the read after waits for nothing"
+            );
+            println!(
+                "surface-release-bind-only: {name}: a bind with no draw waited for the release \
+                 point at its acquire; the read after read picture 6 and waited for nothing"
             );
         });
     }

@@ -1340,6 +1340,17 @@ impl CommandBuffer {
         building.loop_log.clone()
     }
 
+    /// For the device tests: what each of its segments lists so far for its hand-over of memory
+    /// another API shares ([`Segment::handed`]), in order: none before its commit lists them.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn handed_for_test(&self) -> Vec<usize> {
+        let state = self.state();
+        let building = (state.building.as_deref()).expect("a command buffer not yet committed");
+        (building.gpu.segments.iter())
+            .map(|segment| segment.handed.len())
+            .collect()
+    }
+
     /// For the device tests: the checks of heap placements at the head of each of its segments
     /// so far (`crate::alias`), in order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

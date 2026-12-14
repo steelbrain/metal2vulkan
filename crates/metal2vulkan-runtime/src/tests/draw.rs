@@ -1127,6 +1127,39 @@ pub(crate) mod on_device {
         });
     }
 
+    /// An exported surface of one 64x64 `RGBA8Unorm` plane in place, of the first handle the
+    /// device exports that takes that form, made ready: `None` where none does.
+    #[cfg(m2v_gpu)]
+    fn plane_in_place(name: &str, device: &Device) -> Option<crate::Surface> {
+        use crate::{ExportHandle, PlaneSpec, SurfaceForm, SurfaceSpec};
+        let mut descriptor =
+            TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
+        descriptor.usage = TextureUsage::SHADER_READ;
+        let planes = [PlaneSpec {
+            descriptor,
+            index: None,
+            rows_below: 0,
+        }];
+        let exports = &device.core().exports;
+        let surface = (ExportHandle::ALL.into_iter())
+            .filter(|&handle| exports.offers(handle) && (!handle.foreign() || exports.foreign))
+            .find_map(|handle| {
+                let spec = SurfaceSpec {
+                    handle,
+                    pitch_multiple: 1,
+                    start_multiple: 1,
+                    planes: &planes,
+                    modifiers: &[],
+                };
+                let (surface, export) = (device.new_exported_surface(&spec))
+                    .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+                (export.form == SurfaceForm::InPlace).then_some(surface)
+            })?;
+        (surface.wait_until_ready())
+            .unwrap_or_else(|error| panic!("{name}: the ready wait: {error}"));
+        Some(surface)
+    }
+
     /// The lock budget of binds of a plane in memory another API shares (`crate::tests::locks`):
     /// a recording of 4,000 draws, each with a fragment texture set before it that alternates
     /// between two views of an exported surface's plane in place, so that every set changes its
@@ -1137,7 +1170,6 @@ pub(crate) mod on_device {
     #[cfg(m2v_gpu)]
     fn every_gpu_adds_no_locked_instruction_per_bind_of_a_plane_in_place() {
         use crate::tests::locks::Locks;
-        use crate::{ExportHandle, PlaneSpec, SurfaceForm, SurfaceSpec};
         let Some(library) = examples() else {
             return;
         };
@@ -1146,35 +1178,10 @@ pub(crate) mod on_device {
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         locks.each_device(|name, _, device| {
-            let mut descriptor =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
-            descriptor.usage = TextureUsage::SHADER_READ;
-            let planes = [PlaneSpec {
-                descriptor,
-                index: None,
-                rows_below: 0,
-            }];
-            let exports = &device.core().exports;
-            let surface = (ExportHandle::ALL.into_iter())
-                .filter(|&handle| exports.offers(handle) && (!handle.foreign() || exports.foreign))
-                .find_map(|handle| {
-                    let spec = SurfaceSpec {
-                        handle,
-                        pitch_multiple: 1,
-                        start_multiple: 1,
-                        planes: &planes,
-                        modifiers: &[],
-                    };
-                    let (surface, export) = (device.new_exported_surface(&spec))
-                        .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
-                    (export.form == SurfaceForm::InPlace).then_some(surface)
-                });
-            let Some(surface) = surface else {
+            let Some(surface) = plane_in_place(name, &device) else {
                 println!("plane-bind-locks: {name}: no surface exported in place");
                 return;
             };
-            (surface.wait_until_ready())
-                .unwrap_or_else(|error| panic!("{name}: the ready wait: {error}"));
             (device.grant_indices(IndexClass::Texture, 4096, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let plane = &surface.planes()[0];
@@ -1215,6 +1222,110 @@ pub(crate) mod on_device {
             });
             drop(views);
             drop(surface);
+        });
+    }
+
+    /// The lock budget of a segment's bind of a plane in memory another API shares
+    /// (`crate::tests::locks`): the encoding of a command buffer of 400 segments, each begun by a
+    /// wait for an event at a value it holds and holding a render pass whose fragment texture is
+    /// set to a view of an exported surface's plane in place before its draw, executes no more
+    /// locked instructions per added segment than that of one of 200, beyond a control whose
+    /// segments bind an ordinary texture: the first bind of the plane in each segment takes no
+    /// count and no lock for the segment's hand-over (`crate::handed`), which the commit lists,
+    /// outside the count. The commit's instructions on the committing thread, the least of each
+    /// kind's commits of 400 segments, are printed beside it: where the command buffer bound
+    /// nothing in memory another API shares, its hand-overs cost the commit one length test. A
+    /// device that exports no surface in place says so and measures nothing.
+    #[test]
+    #[cfg(m2v_gpu)]
+    fn every_gpu_adds_no_locked_instruction_per_segment_s_bind_of_a_plane_in_place() {
+        use crate::tests::locks::Locks;
+        let Some(library) = examples() else {
+            return;
+        };
+        let Some(locks) = Locks::open(Label::PlaneSegmentBindLocks, "plane_segment_bind") else {
+            return;
+        };
+        /// The segments of the shorter recording.
+        const SEGMENTS: u32 = 200;
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        locks.each_device(|name, _, device| {
+            let Some(surface) = plane_in_place(name, &device) else {
+                println!("plane-segment-bind-locks: {name}: no surface exported in place");
+                return;
+            };
+            (device.grant_indices(IndexClass::Texture, 4096, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let plane = (surface.planes()[0].new_texture_view(
+                PixelFormat::RGBA8Unorm,
+                TextureType::Type2D,
+                0..1,
+                0..1,
+                Some(4096),
+            ))
+            .unwrap_or_else(|error| panic!("{name}: a view: {error}"));
+            let mut ordinary =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
+            ordinary.usage = TextureUsage::SHADER_READ;
+            let ordinary = (device.new_texture(&ordinary, Some(4097)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let event = device.new_event().expect("an event");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let encode = |control: bool, count: u32| {
+                let texture = if control { &ordinary } else { &plane };
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                for _ in 0..count {
+                    draw(command_buffer.encode_wait_for_event(&event, 0));
+                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    draw(encoder.set_render_pipeline_state(&state));
+                    draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    draw(encoder.set_fragment_texture(Some(texture), 0));
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    encoder.end_encoding();
+                }
+                (command_buffer, count)
+            };
+            // The least instructions of each kind's commits of 400 segments, the plane's then the
+            // control's, where the thread's counter opens.
+            let mut counter = crate::tests::budget::open(name);
+            let mut commits = [u64::MAX; 2];
+            let finish = |control: bool, (command_buffer, count): (CommandBuffer, u32)| {
+                let committed = match &mut counter {
+                    Some(counter) => {
+                        let (committed, retired) = (counter.measure(|| command_buffer.commit()))
+                            .unwrap_or_else(|error| panic!("{name}: the counter: {error}"));
+                        if count == 2 * SEGMENTS {
+                            let least = &mut commits[usize::from(control)];
+                            *least = (*least).min(retired);
+                        }
+                        committed
+                    }
+                    None => command_buffer.commit(),
+                };
+                committed.unwrap_or_else(|error| panic!("{name}: the commit: {error}"));
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+            };
+            let what = ("plane bound segment", "plane_segment_bind");
+            let beyond = locks.per_added_over(name, what, SEGMENTS, encode, finish);
+            println!(
+                "PLANE-SEGMENT-COMMIT {name}: a commit of 400 segments retired {} instructions \
+                 where each bound a plane in place, {} where each bound an ordinary texture",
+                commits[0], commits[1]
+            );
+            locks.within(name, what.0, beyond);
+            drop((plane, surface));
         });
     }
 

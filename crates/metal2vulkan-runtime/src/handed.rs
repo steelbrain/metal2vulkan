@@ -86,6 +86,9 @@ pub(crate) struct Aliases {
     /// ([`Surface::wait_for_release`](crate::Surface::wait_for_release)).
     #[cfg(target_os = "linux")]
     pub(crate) release: crate::release::Pending,
+    /// For the device tests: the takes of the set whole under its lock ([`living`](Self::living)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) takes: AtomicU64,
 }
 
 impl Aliases {
@@ -99,6 +102,8 @@ impl Aliases {
 
     /// The members that live.
     fn living(&self) -> Vec<Handed> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.takes.fetch_add(1, Relaxed);
         (lock(&self.members).iter())
             .filter_map(Owed::upgrade)
             .collect()
