@@ -1554,7 +1554,7 @@ impl Work {
     /// allocates one it then frees. Takes the staging lock `staging`, and gives it back.
     ///
     /// Err: what [`Region::new`] returns.
-    pub(crate) fn make_region<'a>(
+    fn make_region<'a>(
         &'a self,
         core: &Core,
         mut staging: MutexGuard<'a, Staging>,
@@ -3598,7 +3598,7 @@ fn submit(
     if let Some((last, earlier)) = uploads.split_last_mut() {
         // The moves home its taking left it (`WorkState::take_uploads`), recorded here, off the
         // work lock, after its calls' commands.
-        let homes: Vec<Homing> = last.homing.drain(..).collect();
+        let homes = std::mem::take(&mut last.homing);
         let recorded = last.home(core, &homes);
         core.counters.count_by(Metric::SubmitBarriers, recorded);
         for upload in earlier {

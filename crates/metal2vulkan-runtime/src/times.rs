@@ -591,6 +591,10 @@ pub(crate) enum OwnEnd {
     Lost,
 }
 
+/// A retired command buffer's pair ([`begin_own`]), with how many of its queries its recycling
+/// resets ([`recycle`]).
+pub(crate) type Spent = (Pair, u32);
+
 /// Reads `pair` ([`begin_own`]) as its command buffer retires (`end`). Where it completed, its
 /// span is added to `Metrics::runtime_command_buffer_gpu_nanos` where both timestamps read, and one
 /// that reads as not available is counted ([`Pair::times`]). Answers the two timestamps where it
@@ -601,7 +605,7 @@ pub(crate) fn read_own(
     core: &Core,
     pair: Option<Pair>,
     end: OwnEnd,
-) -> (Option<(u64, u64)>, Option<(Pair, u32)>) {
+) -> (Option<(u64, u64)>, Option<Spent>) {
     let Some(pair) = pair else {
         return (None, None);
     };

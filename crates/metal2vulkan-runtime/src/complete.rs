@@ -35,7 +35,7 @@ use crate::queue::QueueInner;
 use crate::record::Recorder;
 use crate::ring::Writes;
 use crate::submit::{Ended, Finished, Upload};
-use crate::times::{self, Calibration, OwnEnd, Pair, Spans};
+use crate::times::{self, Calibration, OwnEnd, Spans, Spent};
 use crate::visibility::Queries;
 use ash::vk;
 use std::collections::VecDeque;
@@ -631,7 +631,7 @@ impl DoneState {
 pub(crate) struct Recycle {
     pub(crate) recorder: Option<Recorder>,
     /// The pair, with how many of its queries are reset ([`times::recycle`]).
-    pub(crate) stamps: Option<(Pair, u32)>,
+    pub(crate) stamps: Option<Spent>,
     pub(crate) ring: Option<Writes>,
     pub(crate) queries: Option<Queries>,
     /// Its buffer sets and its input attachment sets.
