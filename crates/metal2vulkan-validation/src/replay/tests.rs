@@ -544,7 +544,8 @@ fn a_range_that_meets_a_live_one_in_part_ends_it() {
 /// whose resource IDs it gave. It places blocks and buffers apart from the recorded addresses, and
 /// a buffer in a block at its offset. It holds the bytes of the buffers made by length, which
 /// writes and buffer copies change and a read gives; it runs no dispatch. It counts submissions,
-/// and for each submission the counts `per_commit` names.
+/// for each submission the counts `per_commit` names, and, where `count_heap_asks`, the heap sizes
+/// it was asked.
 #[derive(Default)]
 struct Kept {
     calls: Vec<String>,
@@ -568,6 +569,9 @@ struct Kept {
     /// Each heap size it was asked: the placing selector and how many calls made and set the
     /// texture descriptor.
     heap_asked: Vec<(String, usize)>,
+    /// Whether its counters hold `heap_asks`, the heap sizes it was asked, as a runtime's hold the
+    /// plans its answers make.
+    count_heap_asks: bool,
     /// The GPU start and end it gives each command buffer; one not here has none.
     gpu: HashMap<u64, (u64, u64)>,
     /// The recording device's `hasUnifiedMemory` the player told it.
@@ -703,6 +707,9 @@ impl Backend for Kept {
 
     fn counters(&mut self, read: &mut CounterRead) {
         read.push("submissions", self.commits);
+        if self.count_heap_asks {
+            read.push("heap_asks", self.heap_asked.len() as u64);
+        }
         for (&name, &count) in &self.per_commit {
             read.push(name, count * self.commits);
         }
@@ -2956,6 +2963,40 @@ fn placement_heaps_take_the_runtimes_sizes_and_alignments() {
     assert!(report
         .lines()
         .contains(&"relaid 1 moved 1 grown 16384".to_owned()));
+}
+
+/// The read-ahead's asks of a placement heap's texture sizes are the player's own work: what the
+/// backend counted while it asked them is in no frame's counts and not in the total.
+#[test]
+fn the_read_aheads_heap_sizes_count_in_no_frame() {
+    let mut kept = Kept {
+        count_heap_asks: true,
+        ..Kept::default()
+    };
+    kept.heap_answers.insert(3, (0x4000, 0x4000));
+    let heap = [map(&[
+        ("size", Value::Uint(0x1_0000)),
+        ("heapType", Value::Uint(1)),
+        ("options", Value::List(Vec::new())),
+    ])];
+    let (report, ended) = played(&mut kept, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        w.call("newHeapWithDescriptor:", 1, 2, &heap, &[])?;
+        w.call("m2v.textureDescriptor", 0, 3, &[map(&[])], &[])?;
+        let texture = [Value::Object(3), Value::Uint(0)];
+        w.call("newTextureWithDescriptor:offset:", 2, 4, &texture, &[])?;
+        w.call("m2v.present", 1, 0, &[Value::Nil], &[])
+    });
+    ended.unwrap();
+    assert_eq!(
+        kept.heap_asked.len(),
+        1,
+        "the read-ahead asked the texture's size"
+    );
+    let asks = |counts: &Counts| counts.executed.get("heap_asks").copied();
+    let frames: Vec<Option<u64>> = report.frames.iter().map(asks).collect();
+    assert_eq!(frames, [Some(0)], "frame 0");
+    assert_eq!(asks(&report.total), Some(0), "the total");
 }
 
 /// A released buffer's place waits for each command buffer that named it and is not yet
