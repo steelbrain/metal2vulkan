@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1469 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9254 |
+| ledger rows (a case whose gap is recorded) | 9311 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -2378,6 +2378,13 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `buffer-tails-blits` | An accepted difference: Metal documents the texture as the buffer's storage, which these rows run past, and rt refuses it typed. Apple's makeTexture(descriptor:… |
 | `buffer-tails-kernels` | An accepted difference: Metal documents the texture as the buffer's storage, which these rows run past, and rt refuses it typed. Apple's makeTexture(descriptor:… |
 | `buffer-tails-texture-buffer` | refused: the runtime's layout over a buffer (`Refusal::BufferTextureLayout`, basis ours): a texture buffer whose texels run past its buffer's length, which plai… |
+| `compressed-render-target-astc-4x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_LDR with the usage the case asks, so rt makes no such te… |
+| `compressed-render-target-astc-4x4-ldr` | rt has no usage getter; the site reads descriptor().usage, the descriptor as given; rt takes no bits as every usage wherever it acts. |
+| `compressed-render-target-astc-4x4-ldr` | rt has no usage getter; the site reads descriptor().usage, the descriptor as given; rt takes no bits as every usage wherever it acts. |
+| `compressed-render-target-astc-4x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_LDR with the usage the case asks, so rt makes no such te… |
+| `compressed-render-target-astc-4x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_LDR with the usage the case asks, so rt makes no such te… |
+| `compressed-render-target-astc-4x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_LDR with the usage the case asks, so rt makes no such te… |
+| `compressed-render-target-astc-4x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_LDR with the usage the case asks, so rt makes no such te… |
 | `compressed-views-bc4-r-snorm` | An accepted difference: Metal documents no BC4 view between the format's signed and unsigned forms, and rt refuses it typed. MTLTexture.h makes a view "with a d… |
 | `compressed-views-bc4-r-unorm` | An accepted difference: Metal documents no BC4 view between the format's signed and unsigned forms, and rt refuses it typed. MTLTexture.h makes a view "with a d… |
 | `compressed-views-bc5-rg-snorm` | An accepted difference: Metal documents no BC5 view between the format's signed and unsigned forms, and rt refuses it typed. MTLTexture.h makes a view "with a d… |
@@ -10524,6 +10531,56 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-x420-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-x420-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-x420-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-420f-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-x420-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-x420-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-x420-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-x420-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-texel-reads-420v` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 26… |
 | `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
 | `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
