@@ -355,9 +355,8 @@ fn leaf_kernels() -> Vec<LeafKernel> {
         k("load_int6_word_aligned", "<6 x i32>", 24, 4),
         k("load_half5_bytes", "<5 x half>", 10, 1),
         k("load_uchar8", "<8 x i8>", 8, 8),
-        // A 16-byte leaf aligned to 16 is one `uvec4` of the slot's `uvec4` view: one bitcast for
-        // four 32-bit or two 64-bit lanes, the vector's words for a chunked one; aligned to 4 it
-        // moves word by word.
+        // A 16-byte leaf aligned to 16 is one `uvec4` of the slot's `uvec4` view, including
+        // the two words of each 64-bit lane. Aligned to 4 it moves word by word.
         k("load_float4", "<4 x float>", 16, 16),
         k("load_long2", "<2 x i64>", 16, 16),
         k("load_half8", "<8 x half>", 16, 16),
@@ -1342,8 +1341,8 @@ fn sixteen_byte_leaves_move_as_one_uvec4() {
 
 /// An 8-byte leaf whose alignment is at least 8 at an offset proven a multiple of 8
 /// ([`leaf_kernel_in`] over `uint2` buffers) is one element of the slot's `uvec2` view (declared
-/// beside the word view, and stored with one `OpStore`): two 32-bit lanes and one 64-bit lane by
-/// one bitcast, `half4` and a chunked `uchar8` through their words. Aligned to 4, or at an offset
+/// beside the word view, and stored with one `OpStore`). This holds for two 32-bit lanes,
+/// one 64-bit lane, `half4` and a chunked `uchar8`. Aligned to 4, or at an offset
 /// nothing proves a multiple of 8, it moves word by word (two stores, no `uvec2` view of the slot
 /// it stores to). At every residual its buffer's alignment allows, the leaf's 8 bytes of a 48-byte
 /// range are read and written exactly, on every tested profile, and with the

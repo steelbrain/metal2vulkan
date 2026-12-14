@@ -8,7 +8,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   a Metal-shaped API. It compiles compute, render, tessellation, tile and mesh pipelines for a
   described Vulkan device: SPIR-V per stage, one pipeline layout, fixed-function state, and binding
   plans that turn what a draw or dispatch binds into descriptor writes and push constants. The
-  `cli` feature builds a `metal2vulkan` command that compiles one pipeline.
+  `cli` feature builds a `metal2vulkan` command that compiles one pipeline. Splitting a 64-bit
+  integer into words keeps every bit on devices that truncate the words of a bitcast.
 - **Runtime** (`metal2vulkan-runtime`): the Metal API on Vulkan. Devices, command queues and
   buffers, the encoders, buffers, textures, heaps, pipeline states, events and indirect command
   buffers run on a Vulkan device through `ash`. Two-plane `RGB8_420_2P` and `RGB8_444_2P`
