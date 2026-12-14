@@ -28,7 +28,8 @@
 //!   shadow), splits the query, and its samples count in the mode's word; a read in place ends
 //!   nothing and splits none. After a memory barrier, a read at the fragment's own pixel that a
 //!   by-region barrier inside the rendering orders (through the loop, or in place) splits the
-//!   query around that barrier, so no query spans it, and every draw's samples count.
+//!   query around that barrier, so no query spans it, and every draw's samples count: a
+//!   `Counting` mode's, and a `Boolean` mode's whose samples all pass before the barrier.
 //! - Sums past a page of the ring: an `Accumulate` pass of 2,100 modes, and a mode split by 8,200
 //!   memory barriers, each through two pages.
 //! - An `Accumulate` pass adds a `Counting` result into its word's low 32 bits, which wrap there,
@@ -742,11 +743,17 @@ mod on_device {
     /// barrier, which a by-region barrier inside the rendering orders (through the feedback loop
     /// once the image is in the feedback layout, or in place through an input attachment), ends
     /// the query before that barrier, and the read's draw begins the next: no query spans a
-    /// barrier inside the rendering. One mode counts a plain draw and two own-pixel reads of the
-    /// whole target, a memory barrier between the reads: the word holds 192, the three draws'
-    /// samples. The queries split, and the by-region barriers: through the loop, 2 (the first
-    /// read's move ends the rendering, the second's barrier splits) and 1; in place, 1 and 1 (the
-    /// first read owes no barrier); through a copy, 2 (each read's copy ends the rendering) and 0.
+    /// barrier inside the rendering. A `Counting` mode counts a plain draw and two own-pixel reads
+    /// of the whole target, a memory barrier between the reads: its word holds 192, the three
+    /// draws' samples. A `Boolean` mode after it, after a further memory barrier, counts an
+    /// own-pixel read of the whole target, then, after another, one of a triangle of no area: its
+    /// word is nonzero, as a sample passed before the barrier, and holds 64, the count the runtime
+    /// writes. The queries split, and the by-region barriers: through the loop, 3 (the first read's
+    /// move ends the rendering, the `Counting` mode's second read's barrier splits, and the
+    /// `Boolean` mode's second read's) and 3; in place, 2 and 3 (the first read owes no barrier);
+    /// through a copy, 3 (each read's copy ends the rendering while a query counts, the `Boolean`
+    /// mode's first read's before its query begins) and 0. Neither mode's first read after a mode
+    /// set splits a query, as none has begun.
     #[test]
     fn every_device_splits_a_counting_query_around_a_barrier_inside_the_rendering() {
         let Some(library) = examples() else {
@@ -761,7 +768,7 @@ mod on_device {
             let own = state(name, &device, &own);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = triangles(&device, &mut buffers);
-            let visibility = buffers.of(&device, &[0xaa; 8]);
+            let visibility = buffers.of(&device, &[0xaa; 16]);
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
             let looped = device.core().feedback_loop;
             let in_place = !looped && color.takes_input();
@@ -784,13 +791,18 @@ mod on_device {
             ok(e.draw_primitives(PrimitiveType::Triangle, WHOLE, 3, 1, 0));
             ok(e.memory_barrier());
             ok(e.draw_primitives(PrimitiveType::Triangle, WHOLE, 3, 1, 0));
+            ok(e.set_visibility_result_mode(VisibilityResultMode::Boolean, 8));
+            ok(e.memory_barrier());
+            ok(e.draw_primitives(PrimitiveType::Triangle, WHOLE, 3, 1, 0));
+            ok(e.memory_barrier());
+            ok(e.draw_primitives(PrimitiveType::Triangle, NONE, 3, 1, 0));
             e.end_encoding();
             run(name, &command_buffer);
             let after = counters.metrics();
             let want = match (looped, in_place) {
-                (true, _) => (2, 1),
-                (false, true) => (1, 1),
-                (false, false) => (2, 0),
+                (true, _) => (3, 3),
+                (false, true) => (2, 3),
+                (false, false) => (3, 0),
             };
             assert_eq!(
                 (
@@ -801,10 +813,11 @@ mod on_device {
                 "{name}: the queries split and the barriers inside the rendering, the loop \
                  {looped}, in place {in_place}"
             );
-            assert_eq!(words(&visibility, 1), [192], "{name}: the word");
+            assert_eq!(words(&visibility, 2), [192, 64], "{name}: the words");
             println!(
-                "{name}: a mode counted three draws, 192 samples, its query split {} times \
-                 around {} barriers inside the rendering, the loop {looped}, in place {in_place}",
+                "{name}: a Counting mode counted three draws, 192 samples, and a Boolean mode \
+                 64 before its last read's barrier; the queries split {} times around {} \
+                 barriers inside the rendering, the loop {looped}, in place {in_place}",
                 want.0, want.1
             );
         });
