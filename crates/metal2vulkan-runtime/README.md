@@ -6514,11 +6514,14 @@ cache is answered compile-required on both.
 - A content made as graphics pipeline libraries gives up what a whole compile learns across the
   vertex and fragment stages. A whole compile can drop a vertex output the fragment function never
   reads and compile each stage for the other; libraries compiled apart and linked without
-  link-time optimization do neither. Over the same recorded streams, alternated with whole
-  pipelines, the frames take 0.01% less GPU time on the RX 7900 XTX, inside the arms' spread of
-  0.1%, 0.08% less on the Radeon 780M, inside its spread of 0.6%, and 0.75% less on an RTX 3090
-  (NVIDIA 620.85.02). The pipelines take 16.6% less creation time on the XTX, 22.6% less on the
-  780M and 1.5% less on the 3090. Not measured on an Intel device.
+  link-time optimization do neither. Over recorded streams, alternated with whole pipelines, the
+  frames' Metal command buffers run longer on the GPU on both AMD cards, past the whole form's
+  spread between its two plays (`Metrics::gpu_run_nanos`, summed over the frames): 0.20% on the
+  RX 7900 XTX (spread 0.16%), and over the same stream 0.70% on a Radeon 780M (1002:15bf, spread
+  0.61%), 0.26% over a lighter one (spread 0.04%). On an RTX 3090 (NVIDIA 620.85.02) they run
+  1.02% shorter over the same stream as the XTX. The pipelines take 16.6% less creation time on
+  the XTX, 12.9% and 22.6% less on the 780M over the two streams, and 1.5% less on the 3090. Not
+  measured on an Intel device.
 - A render content's first make, whole or as libraries, compiles every stage of the content, so a
   cold make pays the content's whole compile. A recorded session's heaviest content, a fragment
   function of about 30,800 SPIR-V instructions, takes 1,408 ms of driver time cold on an RTX 3090
