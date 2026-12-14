@@ -307,7 +307,7 @@ fn a_read_of_other_counters_stops_the_play() {
     for (renamed, why) in differing {
         let mut backend = Counted::new(vec!["a", "b"]);
         backend.renamed = Some(renamed);
-        let mut reader = StreamReader::open(&[path.clone()], None).unwrap();
+        let mut reader = StreamReader::open(std::slice::from_ref(&path), None).unwrap();
         let (report, ended) = Player::new(&mut backend).play(&mut reader);
         let why = format!("counters: a read named {why}");
         assert_eq!(ended.map_err(|e| e.to_string()), Err(why));
