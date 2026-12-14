@@ -717,8 +717,8 @@ mod on_device {
 
     /// The first staging region stays through a quiet second while the device holds a block of
     /// the pool, so the copy that ends the quiet makes no region on its thread: with a Private
-    /// block of a MiB held, a copy into a Shared texture through the staging region, its command
-    /// buffer retired, and the device quiet, the staging bytes are still the region's, and a
+    /// block of a MiB held, a copy into a Shared texture through the staging region, its upload
+    /// seen complete, and the device quiet, the staging bytes are still the region's, and a
     /// second copy makes no region (`Metrics::staging_region_allocations`). With every block and
     /// the texture given back and the device quiet again, the region goes: the staging bytes read
     /// 0. Under a quiet rule that frees the first region whatever the device holds, the second
@@ -730,7 +730,6 @@ mod on_device {
             let core = device.core();
             let pool = &core.pool;
             let counters = device.counters();
-            let queue = device.new_command_queue(1).expect("a queue");
             let clock = pool.hold_idle_clock();
             let held = take(name, &device, MemoryClass::Private, MIB);
             let copied = texture(
@@ -744,13 +743,15 @@ mod on_device {
                 origin: [0; 3],
                 size: [64, 64, 1],
             };
+            // A copy, its upload submitted and seen complete, so its span is free: an empty
+            // command buffer submits no upload.
             let copy = || {
                 (copied.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), 64 * 4, 0))
                     .unwrap_or_else(|error| panic!("{name}: a replace: {error}"));
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                within("the copy retired", || pool.in_flight() == 0);
+                let value = core.work.flush();
+                (core.done.wait(core, value))
+                    .unwrap_or_else(|error| panic!("{name}: a wait: {error}"));
+                within("the copy seen complete", || core.done.completed() >= value);
             };
             copy();
             clock.advance(QUIET_NANOS);
