@@ -220,7 +220,6 @@ impl Case for Xr10SurfacePlanes {
                     plane: 0,
                     planes: [(0, ROW), (ALPHA_AT, ROW)],
                     conversion: Some(CONVERSION),
-                    render_target: false,
                 },
             ),
         )?;

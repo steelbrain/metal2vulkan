@@ -6751,150 +6751,22 @@ impl Side for MetalSide {
         })
     }
 
-    /// A texture over one plane of a real IOSurface laid out as the case says its stand-in buffer
-    /// is (`newTextureWithDescriptor:iosurface:plane:`), or over the buffer itself.
-    ///
-    /// A case's stated matrix other than BT.601 is attached to the surface as its
-    /// `IOSurfaceYCbCrMatrix` (`metal_surface::Surface::attach_matrix`); BT.601 is a
-    /// surface with none, as Metal reads one. The range is the surface's OSType's alone.
-    ///
-    /// The surface is the only way Metal makes a texture of a two-plane YCbCr format at all: the
-    /// descriptor alone answers nil for every one of the 69, which is what
-    /// `ycbcr-two-plane-format-descriptors` records. So this is where the buffer the case states
-    /// becomes the thing Metal takes — same plane offsets, same row pitches, same bytes from byte
-    /// 0 — and the surface is kept beside the texture so it outlives it.
     fn plane_texture(
         &mut self,
         buffer: Handle,
         over: &crate::case::PlaneTexture,
     ) -> Answer<Handle> {
-        let bytes = {
-            let held = self.held(buffer)?;
-            let length = held.length();
-            // SAFETY: the buffer's own shared storage, whole, and no command uses it yet.
-            unsafe {
-                std::slice::from_raw_parts(held.contents().as_ptr().cast::<u8>(), length).to_vec()
-            }
-        };
-        let [width, height] = over.size;
-        // The descriptor and the texture are autoreleased, and a case may make several over a 24
-        // MiB surface, so they are made inside a pool rather than left to a thread that drains
-        // none.
-        let made = objc2::rc::autoreleasepool(|_| {
-            let descriptor = MTLTextureDescriptor::new();
-            descriptor.setTextureType(MTLTextureType::Type2D);
-            descriptor.setPixelFormat(MTLPixelFormat(over.format as usize));
-            // SAFETY: the case's own extent; the setters read nothing but the value given.
-            unsafe {
-                descriptor.setWidth(width as usize);
-                descriptor.setHeight(height as usize);
-            }
-            descriptor.setStorageMode(MTLStorageMode::Shared);
-            match over.ostype {
-                Some(ostype) => {
-                    // The usage the runtime side's plane texture takes: a surface's plane is read,
-                    // and rendered where the case says so.
-                    descriptor.setUsage(match over.render_target {
-                        true => MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget,
-                        false => MTLTextureUsage::ShaderRead,
-                    });
-                    let format = PixelFormat::try_from(over.format).map_err(|problem| {
-                        Failure::named("NoSuchPixelFormat", format!("{}: {problem}", over.format))
-                    })?;
-                    let planes = crate::metal_surface::planes_of(format, over.size, over.planes)
-                        .map_err(|why| Failure::named("NoSuchPlaneLayout", why))?;
-                    crate::metal_surface::planes_hold_their_texels(&planes, bytes.len())
-                        .map_err(|why| Failure::named("PlanesPastTheBuffer", why))?;
-                    let surface = crate::metal_surface::Surface::two_plane(
-                        ostype,
-                        over.size,
-                        &planes,
-                        bytes.len(),
-                    )
-                    .map_err(|why| Failure::named("NoSurface", why))?;
-                    surface
-                        .planes_are_as_asked(&planes)
-                        .map_err(|why| Failure::named("SurfaceLaidOtherwise", why))?;
-                    surface
-                        .fill(&bytes)
-                        .map_err(|why| Failure::named("SurfaceNotFilled", why))?;
-                    // The matrix the case states, on the surface, where Metal reads it as it makes
-                    // the texture; the range is the surface's OSType's.
-                    if let Some((_, matrix)) = over.conversion {
-                        let value = crate::metal_surface::matrix_value(matrix)
-                            .map_err(|why| Failure::named("NoSuchMatrix", why))?;
-                        if let Some(value) = value {
-                            surface
-                                .attach_matrix(value)
-                                .map_err(|why| Failure::named("MatrixNotAttached", why))?;
-                        }
-                    }
-                    let device: &ProtocolObject<dyn MTLDevice> = &self.device;
-                    let descriptor: &MTLTextureDescriptor = &descriptor;
-                    let plane = over.plane as usize;
-                    require_selector(
-                        device,
-                        objc2::sel!(newTextureWithDescriptor:iosurface:plane:),
-                        "MTLDevice newTextureWithDescriptor:iosurface:plane:",
-                    )?;
-                    // SAFETY: `newTextureWithDescriptor:iosurface:plane:` of a live surface whose
-                    // planes it states, at one of them; the surface is kept below, so it outlives
-                    // the texture that reads it.
-                    let texture: Option<Retained<ProtocolObject<dyn MTLTexture>>> = unsafe {
-                        objc2::msg_send![device, newTextureWithDescriptor: descriptor, iosurface: surface.as_ptr(), plane: plane]
-                    };
-                    let texture = texture.ok_or_else(|| {
-                        Failure::named(
-                            "NewTextureWithIOSurfacePlane",
-                            format!(
-                                "format {} over plane {} of a {width}x{height} '{}' surface \
-                                 returned nil",
-                                over.format,
-                                over.plane,
-                                crate::metal_surface::four_cc(ostype)
-                            ),
-                        )
-                    })?;
-                    Ok((texture, Some(surface)))
-                }
-                None => {
-                    // The usage the runtime side's texture over a buffer takes.
-                    descriptor.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::ShaderWrite);
-                    let (offset, row) = over.planes[0];
-                    let held = self.held(buffer)?;
-                    let texture = held
-                        .newTextureWithDescriptor_offset_bytesPerRow(
-                            &descriptor,
-                            offset as usize,
-                            row as usize,
-                        )
-                        .ok_or_else(|| {
-                            Failure::named(
-                                "NewTextureWithDescriptorOffsetBytesPerRow",
-                                format!(
-                                    "format {} {width}x{height} at {offset} of {row} a row \
-                                     returned nil",
-                                    over.format
-                                ),
-                            )
-                        })?;
-                    Ok((texture, None))
-                }
-            }
-        })?;
-        let (texture, surface) = made;
-        let handle = keep(&mut self.textures, texture);
-        if let Some(surface) = surface {
-            // The surface holds what a pass stores into the texture, which `read_plane` reads back
-            // as long as the case's buffer.
-            self.planes.push(PlaneAt {
-                handle,
-                at: self.surfaces.len(),
-                length: bytes.len(),
-            });
-            self.surfaces.push(surface);
+        self.texture_over_planes(buffer, over, false)
+    }
+
+    fn plane_target(&mut self, buffer: Handle, over: &crate::case::PlaneTexture) -> Answer<Handle> {
+        if over.ostype.is_none() {
+            return Err(Failure::named(
+                "NotOverASurface",
+                "a render target over the buffer itself is not plane_target's".to_owned(),
+            ));
         }
-        Ok(handle)
+        self.texture_over_planes(buffer, over, true)
     }
 
     /// An IOSurface laid as the case states, read back plane by plane before a texture lies over
@@ -7870,6 +7742,155 @@ pub struct Made(pub Retained<ProtocolObject<dyn MTLCommandBuffer>>);
 unsafe impl Send for Made {}
 
 impl MetalSide {
+    /// A texture over one plane of a real IOSurface laid out as the case says its stand-in buffer
+    /// is (`newTextureWithDescriptor:iosurface:plane:`), or over the buffer itself.
+    ///
+    /// A case's stated matrix other than BT.601 is attached to the surface as its
+    /// `IOSurfaceYCbCrMatrix` (`metal_surface::Surface::attach_matrix`); BT.601 is a
+    /// surface with none, as Metal reads one. The range is the surface's OSType's alone.
+    ///
+    /// The surface is the only way Metal makes a texture of a two-plane YCbCr format at all: the
+    /// descriptor alone answers nil for every one of the 69, which is what
+    /// `ycbcr-two-plane-format-descriptors` records. So this is where the buffer the case states
+    /// becomes the thing Metal takes — same plane offsets, same row pitches, same bytes from byte
+    /// 0 — and the surface is kept beside the texture so it outlives it. With `render_target` a
+    /// texture over a surface takes render-target usage beside shader-read
+    /// ([`Side::plane_target`]).
+    fn texture_over_planes(
+        &mut self,
+        buffer: Handle,
+        over: &crate::case::PlaneTexture,
+        render_target: bool,
+    ) -> Answer<Handle> {
+        let bytes = {
+            let held = self.held(buffer)?;
+            let length = held.length();
+            // SAFETY: the buffer's own shared storage, whole, and no command uses it yet.
+            unsafe {
+                std::slice::from_raw_parts(held.contents().as_ptr().cast::<u8>(), length).to_vec()
+            }
+        };
+        let [width, height] = over.size;
+        // The descriptor and the texture are autoreleased, and a case may make several over a 24
+        // MiB surface, so they are made inside a pool rather than left to a thread that drains
+        // none.
+        let made = objc2::rc::autoreleasepool(|_| {
+            let descriptor = MTLTextureDescriptor::new();
+            descriptor.setTextureType(MTLTextureType::Type2D);
+            descriptor.setPixelFormat(MTLPixelFormat(over.format as usize));
+            // SAFETY: the case's own extent; the setters read nothing but the value given.
+            unsafe {
+                descriptor.setWidth(width as usize);
+                descriptor.setHeight(height as usize);
+            }
+            descriptor.setStorageMode(MTLStorageMode::Shared);
+            match over.ostype {
+                Some(ostype) => {
+                    // The usage the runtime side's plane texture takes: a surface's plane is read,
+                    // and rendered where the case says so.
+                    descriptor.setUsage(match render_target {
+                        true => MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget,
+                        false => MTLTextureUsage::ShaderRead,
+                    });
+                    let format = PixelFormat::try_from(over.format).map_err(|problem| {
+                        Failure::named("NoSuchPixelFormat", format!("{}: {problem}", over.format))
+                    })?;
+                    let planes = crate::metal_surface::planes_of(format, over.size, over.planes)
+                        .map_err(|why| Failure::named("NoSuchPlaneLayout", why))?;
+                    crate::metal_surface::planes_hold_their_texels(&planes, bytes.len())
+                        .map_err(|why| Failure::named("PlanesPastTheBuffer", why))?;
+                    let surface = crate::metal_surface::Surface::two_plane(
+                        ostype,
+                        over.size,
+                        &planes,
+                        bytes.len(),
+                    )
+                    .map_err(|why| Failure::named("NoSurface", why))?;
+                    surface
+                        .planes_are_as_asked(&planes)
+                        .map_err(|why| Failure::named("SurfaceLaidOtherwise", why))?;
+                    surface
+                        .fill(&bytes)
+                        .map_err(|why| Failure::named("SurfaceNotFilled", why))?;
+                    // The matrix the case states, on the surface, where Metal reads it as it makes
+                    // the texture; the range is the surface's OSType's.
+                    if let Some((_, matrix)) = over.conversion {
+                        let value = crate::metal_surface::matrix_value(matrix)
+                            .map_err(|why| Failure::named("NoSuchMatrix", why))?;
+                        if let Some(value) = value {
+                            surface
+                                .attach_matrix(value)
+                                .map_err(|why| Failure::named("MatrixNotAttached", why))?;
+                        }
+                    }
+                    let device: &ProtocolObject<dyn MTLDevice> = &self.device;
+                    let descriptor: &MTLTextureDescriptor = &descriptor;
+                    let plane = over.plane as usize;
+                    require_selector(
+                        device,
+                        objc2::sel!(newTextureWithDescriptor:iosurface:plane:),
+                        "MTLDevice newTextureWithDescriptor:iosurface:plane:",
+                    )?;
+                    // SAFETY: `newTextureWithDescriptor:iosurface:plane:` of a live surface whose
+                    // planes it states, at one of them; the surface is kept below, so it outlives
+                    // the texture that reads it.
+                    let texture: Option<Retained<ProtocolObject<dyn MTLTexture>>> = unsafe {
+                        objc2::msg_send![device, newTextureWithDescriptor: descriptor, iosurface: surface.as_ptr(), plane: plane]
+                    };
+                    let texture = texture.ok_or_else(|| {
+                        Failure::named(
+                            "NewTextureWithIOSurfacePlane",
+                            format!(
+                                "format {} over plane {} of a {width}x{height} '{}' surface \
+                                 returned nil",
+                                over.format,
+                                over.plane,
+                                crate::metal_surface::four_cc(ostype)
+                            ),
+                        )
+                    })?;
+                    Ok((texture, Some(surface)))
+                }
+                None => {
+                    // The usage the runtime side's texture over a buffer takes.
+                    descriptor.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::ShaderWrite);
+                    let (offset, row) = over.planes[0];
+                    let held = self.held(buffer)?;
+                    let texture = held
+                        .newTextureWithDescriptor_offset_bytesPerRow(
+                            &descriptor,
+                            offset as usize,
+                            row as usize,
+                        )
+                        .ok_or_else(|| {
+                            Failure::named(
+                                "NewTextureWithDescriptorOffsetBytesPerRow",
+                                format!(
+                                    "format {} {width}x{height} at {offset} of {row} a row \
+                                     returned nil",
+                                    over.format
+                                ),
+                            )
+                        })?;
+                    Ok((texture, None))
+                }
+            }
+        })?;
+        let (texture, surface) = made;
+        let handle = keep(&mut self.textures, texture);
+        if let Some(surface) = surface {
+            // The surface holds what a pass stores into the texture, which `read_plane` reads back
+            // as long as the case's buffer.
+            self.planes.push(PlaneAt {
+                handle,
+                at: self.surfaces.len(),
+                length: bytes.len(),
+            });
+            self.surfaces.push(surface);
+        }
+        Ok(handle)
+    }
+
     /// The plane behind the texture `target`.
     fn held_plane(&self, target: Handle) -> Answer<(&crate::metal_surface::Surface, usize)> {
         self.planes

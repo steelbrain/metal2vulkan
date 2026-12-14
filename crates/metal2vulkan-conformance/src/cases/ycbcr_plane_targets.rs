@@ -19,7 +19,7 @@
 //! | `ycbcr-plane-targets-444-wide-clear-beside-small` | a 40 x 36 `444f` texture cleared beside the 3 x 3 target cleared |
 //!
 //! Each surface's codes are stated in its buffer, which the Metal side lays out as an IOSurface of
-//! the same plane offsets and pitches (`Side::plane_texture`), the bytes between the rows `0xee`.
+//! the same plane offsets and pitches (`Side::plane_target`), the bytes between the rows `0xee`.
 //! The case reads every byte of the surface after the pass (`Side::read_plane`), the luma plane and
 //! the chroma plane each a site of its own, the bytes between the rows compared too. The draws are
 //! the owned fixture `psb_reads`' rectangle over the whole target and its solid colour, cut by a
@@ -167,7 +167,6 @@ impl Surface {
             plane: 0,
             planes: [(0, self.row), (self.chroma_at(), self.row)],
             conversion: Some(CONVERSION),
-            render_target: true,
         }
     }
 
@@ -629,7 +628,7 @@ impl Case for YCbCrPlaneTarget {
         let target = made(
             sites,
             "target",
-            side.plane_texture(buffer, &self.target.texture()),
+            side.plane_target(buffer, &self.target.texture()),
         )?;
         let sibling = match self.sibling {
             Sibling::Alone => None,
@@ -643,7 +642,7 @@ impl Case for YCbCrPlaneTarget {
                 Some(made(
                     sites,
                     "sibling",
-                    side.plane_texture(buffer, &surface.texture()),
+                    side.plane_target(buffer, &surface.texture()),
                 )?)
             }
         };

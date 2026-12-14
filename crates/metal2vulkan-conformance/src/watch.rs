@@ -654,6 +654,11 @@ impl<S: Side, W: Watcher> Side for Watching<S, W> {
         self.inner.plane_texture(buffer, over)
     }
 
+    fn plane_target(&mut self, buffer: Handle, over: &PlaneTexture) -> Answer<Handle> {
+        let _span = self.watch("plane_target");
+        self.inner.plane_target(buffer, over)
+    }
+
     fn surface_texture(&mut self, surface: &SurfaceTexture) -> Answer<Handle> {
         let _span = self.watch("surface_texture");
         self.inner.surface_texture(surface)

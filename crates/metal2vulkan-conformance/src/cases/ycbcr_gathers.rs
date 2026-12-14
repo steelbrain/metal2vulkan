@@ -273,7 +273,6 @@ impl Case for YCbCrGathers {
                         plane: 0,
                         planes: [(0, ROW), (CHROMA_AT, ROW)],
                         conversion: None,
-                        render_target: false,
                     },
                 ),
             )?;

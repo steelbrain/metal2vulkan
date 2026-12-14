@@ -977,7 +977,6 @@ impl Case for PassStartRead {
                             plane: 0,
                             planes: [(0, MASK_ROW), (0, 0)],
                             conversion: None,
-                            render_target: false,
                         },
                     ),
                 )?

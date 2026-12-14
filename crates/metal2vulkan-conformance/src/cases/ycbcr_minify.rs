@@ -320,7 +320,6 @@ impl Case for MinifyBand {
                     plane: 0,
                     planes: [LUMA, CHROMA],
                     conversion: None,
-                    render_target: false,
                 },
             ),
         )?;

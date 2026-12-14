@@ -1688,8 +1688,7 @@ pub trait Side {
     }
 
     /// A texture over `buffer`: over one plane of the surface the buffer stands for, or over the
-    /// buffer itself ([`PlaneTexture`]). A texture over a surface is the handle
-    /// [`Side::read_plane`] reads the surface's bytes through.
+    /// buffer itself ([`PlaneTexture`]).
     ///
     /// The buffer stands for the surface with its planes where the surface's lie, which is how the
     /// probe wrote these cases: a host without CoreVideo then runs them unchanged, and the bytes a
@@ -1697,6 +1696,15 @@ pub trait Side {
     fn plane_texture(&mut self, buffer: Handle, over: &PlaneTexture) -> Answer<Handle> {
         let _ = (buffer, over);
         Err(Failure::unavailable("plane_texture"))
+    }
+
+    /// [`plane_texture`](Side::plane_texture) of a texture over a surface's planes that a render
+    /// pass attaches: `MTLTextureUsageRenderTarget` beside `MTLTextureUsageShaderRead`. The
+    /// surface holds what a pass stores, which [`Side::read_plane`] reads back through the
+    /// texture's handle. A [`PlaneTexture`] over the buffer itself is not this call's.
+    fn plane_target(&mut self, buffer: Handle, over: &PlaneTexture) -> Answer<Handle> {
+        let _ = (buffer, over);
+        Err(Failure::unavailable("plane_target"))
     }
 
     /// `newTextureWithDescriptor:iosurface:plane:` of a surface the side makes as `surface` states
@@ -2264,7 +2272,7 @@ pub trait Side {
 
     /// Every byte of the plane a target lies over, read back by the host after the GPU is done
     /// with it: the whole stride of every row, so the bytes between the rows are observed too.
-    /// For a texture over a surface's planes ([`Side::plane_texture`]), every byte of the surface
+    /// For a texture over a surface's planes ([`Side::plane_target`]), every byte of the surface
     /// the case's buffer stood for, as long as that buffer: the IOSurface's own bytes on the
     /// Metal side, which hold what a pass stored, and the buffer's on the runtime's, where the
     /// texture lies.
@@ -3087,10 +3095,6 @@ pub struct PlaneTexture {
         metal2vulkan::metal::format::YCbCrRange,
         metal2vulkan::metal::format::YCbCrMatrix,
     )>,
-    /// `MTLTextureUsageRenderTarget` beside `MTLTextureUsageShaderRead`, for a texture over a
-    /// surface's planes that a render pass attaches. A case that renders one reads its bytes back
-    /// with [`Side::read_plane`], as the surface holds them.
-    pub render_target: bool,
 }
 
 /// One fill of a texture, as the probe encoded it.
