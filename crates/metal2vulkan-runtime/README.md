@@ -2152,7 +2152,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the attachment feedback loop (Render encoders). Its home layout is general where it has a storage
   element, shader-read-only where shaders only read it, and the attachment layout where only render
   passes use it; on a device with unified image layouts (Floor: Image layouts) it is general
-  whatever its usage, an alpha plane at home in the feedback layout excepted (Render encoders).
+  whatever its usage, except an alpha plane that is at home in the feedback layout on a device
+  with the attachment feedback loop (Render encoders).
   Its elements of set 1 are written before the call returns, with that layout, and
   never rewritten; a colour render target shaders neither read nor write leaves both null, so a
   slot that binds it reads Metal's nil texture, and writes only its second element (Set 1). The
@@ -8173,8 +8174,10 @@ per sample.
 
 Where the device lists `VK_KHR_unified_image_layouts` and reports `unifiedImageLayouts`, device
 creation enables the extension and that feature, never `unifiedImageLayoutsVideo`
-(`floor::Capabilities::unified_layouts`), and every image's home is the general layout: a pass, a
-blit, a copy and a staging write use an image in it, with no move out and back (Textures). A device
+(`floor::Capabilities::unified_layouts`), and every image's home is the general layout, except an
+`RGB10A8_2P_XR10` render target's alpha plane at home in the feedback layout on a device with the
+attachment feedback loop (Render encoders): a pass, a blit, a copy and a staging write use an image
+in its home, with no move out and back (Textures). A device
 without either enables neither, and each image's home is its use's own layout, with those moves
 (`Metrics::home_moves` counts them). On both, a read through the attachment feedback loop moves the
 image to the feedback layout, a drawable moves to the present layout, and an image's first use
