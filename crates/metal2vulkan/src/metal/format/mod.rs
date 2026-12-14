@@ -358,13 +358,15 @@ impl FormatEmulation {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ExtendedRange {
     /// `BGR10_XR_sRGB` where `srgb`, held as `R32_UINT`; `BGR10_XR` (not `srgb`) as a texture
-    /// buffer's words and a color attachment's raw texels alone.
+    /// buffer's words, a color attachment's raw texels and a storage slot's texels through an
+    /// `R32_UINT` view of its codes' image ([`of_codes`](Self::of_codes)) alone.
     Bgr10 {
         /// The `_sRGB` twin.
         srgb: bool,
     },
     /// `BGRA10_XR_sRGB` where `srgb`, held as `R16G16B16A16_UINT`; `BGRA10_XR` (not `srgb`) as a
-    /// texture buffer's words and a color attachment's raw texels alone.
+    /// texture buffer's words, a color attachment's raw texels and a storage slot's texels through
+    /// an `R16G16B16A16_UINT` view of its codes' image ([`of_codes`](Self::of_codes)) alone.
     Bgra10 {
         /// The `_sRGB` twin.
         srgb: bool,
@@ -447,6 +449,21 @@ impl ExtendedRange {
             PixelFormat::R16Bfloat => Some(ExtendedRange::R16Bfloat),
             PixelFormat::RG16Bfloat => Some(ExtendedRange::Rg16Bfloat),
             PixelFormat::RGBA16Bfloat => Some(ExtendedRange::Rgba16Bfloat),
+            _ => None,
+        }
+    }
+
+    /// The raw form of the texels of `pf` where its image holds the UNORM codes of its bits in one
+    /// plane ([`FormatEmulation::ExtendedRangeUnorm`]): `BGR10_XR`'s and `BGRA10_XR`'s, not
+    /// `srgb`. A storage slot bound to such a texture reads and writes it through a view of the
+    /// form's [`raw_format`](Self::raw_format), the same bytes (`LoweringInputs::extended_range`),
+    /// as Metal's shaders write it; [`storage_image_choice`] has no choice of its own for it.
+    /// `None` for every other format, `RGB10A8_2P_XR10` (whose alpha is a second plane's) among
+    /// them.
+    pub fn of_codes(pf: PixelFormat) -> Option<ExtendedRange> {
+        match pf {
+            PixelFormat::BGR10XR => Some(ExtendedRange::Bgr10 { srgb: false }),
+            PixelFormat::BGRA10XR => Some(ExtendedRange::Bgra10 { srgb: false }),
             _ => None,
         }
     }
@@ -2968,8 +2985,9 @@ fn held_storage_choice(
     // into: Metal drops a write-only slot's writes to a 4:2:0 or 4:2:2 format
     // ([`writes_dropped`]); the 4:4:4 formats' writes, which Metal stores into both planes, and a
     // slot that reads and writes any of them, are not modelled.
-    // Nor does a function write a texture held for copies alone ([`copies_only`]), nor one held as
-    // the UNORM codes of an extended-range format's bits, whose writes are not built.
+    // Nor does a function write a texture held for copies alone ([`copies_only`]), nor, through a
+    // choice, one held as the UNORM codes of an extended-range format's bits, whose slot reads and
+    // writes its raw texels instead ([`ExtendedRange::of_codes`]).
     if matches!(
         candidates[0].emulation,
         FormatEmulation::YCbCr | FormatEmulation::CopiesOnly | FormatEmulation::ExtendedRangeUnorm

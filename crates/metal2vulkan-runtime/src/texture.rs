@@ -62,7 +62,8 @@ use crate::PlaneLayout;
 use ash::vk;
 use metal2vulkan::device::FormatUsage;
 use metal2vulkan::metal::format::{
-    self as formats, bicubic_texels_word, FormatEmulation, WordAttachment, YCbCrMatrix, YCbCrRange,
+    self as formats, bicubic_texels_word, ExtendedRange, FormatEmulation, WordAttachment,
+    YCbCrMatrix, YCbCrRange,
 };
 use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan::metal::{
@@ -4013,28 +4014,44 @@ pub(crate) struct StorageAlias {
 }
 
 /// What a variant of a function lowers a slot bound to a texture written through its storage
-/// alias under (`LoweringInputs::storage_images`): the format's storage choice
-/// (`metal::format::storage_image_choice`), whose class converts the slot's texels or whose view
-/// is of another format. The key of such a variant holds it ([`crate::kernel_map::Aliases`]).
+/// alias under. The key of such a variant holds it ([`crate::kernel_map::Aliases`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct AliasForm {
-    pub(crate) choice: StorageImageChoice,
+pub(crate) enum AliasForm {
+    /// The format's storage choice (`metal::format::storage_image_choice`,
+    /// `LoweringInputs::storage_images`), whose class converts the slot's texels or whose view is
+    /// of another format.
+    Choice(StorageImageChoice),
+    /// The raw form of a format held as the UNORM codes of its bits
+    /// (`metal::format::ExtendedRange::of_codes`, `LoweringInputs::extended_range`): the slot is
+    /// declared of the form's raw format, whose texels its reads decode and its writes encode.
+    Codes(ExtendedRange),
 }
 
-/// The storage alias of a texture of `pf` whose image is of `image` ([`StorageAlias`]): the
-/// format's storage choice for a slot that reads and writes it
+/// The storage alias of a texture of `pf` whose image is of `image` ([`StorageAlias`]): for
+/// `BGR10_XR` and `BGRA10_XR`, held as the UNORM codes of their bits, their raw texels through
+/// `R32_UINT` and `R16G16B16A16_UINT` (`ExtendedRange::of_codes`), where the device stores that
+/// format; else the format's storage choice for a slot that reads and writes it
 /// (`metal::format::storage_image_choice`), where the slot holds the texture through it
 /// (`StorageImageChoice::through_alias`): `BGRA8Unorm` and `BGR10A2Unorm` through
 /// `R8G8B8A8_UNORM` and `A2B10G10R10_UNORM_PACK32` with red and blue exchanged, an 8-bit sRGB
 /// format through its UNORM twin, encoded, `RGB9E5Float` through `R32_UINT` holding Metal's
 /// word, `A8Unorm` held in red, an RGBX format through its RGBA twin. `None` for a format with no
-/// such choice on the device (a format it stores only through its declared format, whose slot
-/// the identity domains refuse).
+/// such form on the device (a format it stores only through its declared format, whose slot the
+/// identity domains refuse).
 fn storage_alias(
     profile: &metal2vulkan::device::DeviceProfile,
     pf: PixelFormat,
     image: vk::Format,
 ) -> Option<StorageAlias> {
+    if let Some(codes) = ExtendedRange::of_codes(pf) {
+        let raw = codes.raw_format();
+        return profile
+            .supports_format(raw, FormatUsage::StorageImage)
+            .then(|| StorageAlias {
+                format: raw.into(),
+                form: AliasForm::Codes(codes),
+            });
+    }
     let choice = (formats::storage_image_choice(pf, profile).ok())
         .filter(|choice| choice.through_alias())?;
     let format = match choice.vk_format {
@@ -4043,7 +4060,7 @@ fn storage_alias(
     };
     Some(StorageAlias {
         format,
-        form: AliasForm { choice },
+        form: AliasForm::Choice(choice),
     })
 }
 
@@ -7791,19 +7808,21 @@ pub(crate) trait TextureObject {
         }
     }
 
-    /// Its run of set 1's level elements, taken where it has more than one level, shaders reach
-    /// it at an index, and it holds none yet (`Arrays::place_levels`): a single-level storage
-    /// view of each of its levels at the run's elements, where it has a storage element; none
-    /// where it has not, so its run reads and writes as nil does. Made at the first dispatch or
-    /// draw that binds it to a slot written or read at a level other than the constant 0, and
-    /// given back as it goes; a later bind takes its lock and makes nothing.
+    /// Its run of set 1's level elements, taken where it has more than one level or is written
+    /// through its storage alias ([`StorageAlias`]), shaders reach it at an index, and it holds
+    /// none yet (`Arrays::place_levels`): a single-level storage view of each of its levels at the
+    /// run's elements, where it has a storage element or an alias (the alias's views); none where
+    /// it has neither, so its run reads and writes as nil does. Made at the first dispatch or draw
+    /// that binds it to a slot written or read at a level other than the constant 0, or through
+    /// its alias, and given back as it goes; a later bind takes its lock and makes nothing.
     ///
     /// Err: [`Limit::LevelElements`] where every run is held, or it has more levels than a run;
     /// [`Error::Vulkan`] where a view cannot be made.
     fn hold_levels(&self) -> Result<(), Error> {
         let inner = self.object();
         let levels = inner.descriptor.mipmap_level_count;
-        if levels < 2 || inner.index.is_none() {
+        let aliased = inner.alias.is_some();
+        if (levels < 2 && !aliased) || inner.index.is_none() {
             return Ok(());
         }
         let mut run = lock(&inner.levels);
@@ -7815,7 +7834,7 @@ pub(crate) trait TextureObject {
                 max: crate::floor::LEVEL_ELEMENTS / crate::floor::LEVEL_RUN,
             }));
         }
-        let views = match inner.stores() {
+        let views = match inner.stores() || aliased {
             true => inner.level_views(levels)?,
             false => Vec::new(),
         };

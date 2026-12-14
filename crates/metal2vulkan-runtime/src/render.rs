@@ -2129,6 +2129,9 @@ fn lowered_content(
         inputs
             .storage_images
             .extend(aliases.choices(0, Stage::Vertex));
+        inputs
+            .extended_range
+            .extend(aliases.codes(0, Stage::Vertex));
         inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Vertex, chroma.slots[0]);
         inputs.chroma_handles = chroma.handles;
         inputs.two_plane_slots = crate::pipeline::chroma_slots(Stage::Vertex, chroma.planes[0]);
@@ -2140,6 +2143,9 @@ fn lowered_content(
         inputs
             .storage_images
             .extend(aliases.choices(1, Stage::Fragment));
+        inputs
+            .extended_range
+            .extend(aliases.codes(1, Stage::Fragment));
         inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Fragment, chroma.slots[1]);
         inputs.chroma_handles = chroma.handles;
         inputs.two_plane_slots = crate::pipeline::chroma_slots(Stage::Fragment, chroma.planes[1]);

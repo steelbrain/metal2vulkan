@@ -1290,8 +1290,8 @@ pub(crate) fn chroma_slots(stage: Stage, mask: u128) -> BTreeSet<SlotRef> {
 impl Compiled {
     /// The translation of `descriptor`, every variant lowered, with the `VkPipeline`s whose key
     /// the descriptor holds; a function kernel's under its texture slots of `aliases`' first
-    /// bound to a texture written through its storage alias (`LoweringInputs::storage_images`), its
-    /// buffer slots of `words` bound at a multiple of 4 below their argument's alignment
+    /// bound to a texture written through its storage alias (`LoweringInputs::storage_images`,
+    /// `LoweringInputs::extended_range`), its buffer slots of `words` bound at a multiple of 4 below their argument's alignment
     /// (`LoweringInputs::word_bound_buffers`), and the 4:2:2 textures `chroma` reaches
     /// (`LoweringInputs::chroma_pairs` of its first slots, `LoweringInputs::chroma_handles`) and
     /// those held in two planes (`LoweringInputs::two_plane_slots`,
@@ -1319,6 +1319,9 @@ impl Compiled {
                 inputs
                     .storage_images
                     .extend(aliases.choices(0, Stage::Kernel));
+                inputs
+                    .extended_range
+                    .extend(aliases.codes(0, Stage::Kernel));
                 inputs.word_bound_buffers = (0..BUFFER_SLOTS)
                     .filter(|&index| words >> index & 1 == 1)
                     .map(|index| SlotRef {
@@ -2745,7 +2748,7 @@ impl PipelineInner {
 
     /// The content of the state's kernel under its texture slots of `aliases`' first bound to a
     /// texture written through its storage alias, each declared as the alias and converted there
-    /// (`LoweringInputs::storage_images`), and its buffer slots of `words` bound at a multiple of 4
+    /// (`LoweringInputs::storage_images`, `LoweringInputs::extended_range`), and its buffer slots of `words` bound at a multiple of 4
     /// below their argument's alignment, each held to what its accesses need
     /// (`LoweringInputs::word_bound_buffers`), and its reads of the 4:2:2 textures `chroma`
     /// reaches decoded (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`): the

@@ -12,7 +12,8 @@ use crate::pipeline::Compiled;
 use crate::render::RenderCompiled;
 use crate::texture::AliasForm;
 use metal2vulkan::cache::PipelineKey;
-use metal2vulkan::pipeline::{SlotClass, SlotRef, Stage, StorageImageChoice};
+use metal2vulkan::metal::format::ExtendedRange;
+use metal2vulkan::pipeline::{SlotClass, SlotRef, Stage, StorageImageChoice, StorageImageClass};
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -96,7 +97,8 @@ impl Aliases {
     }
 
     /// The storage choices of `table`'s slots, for `stage`'s function
-    /// (`LoweringInputs::storage_images`).
+    /// (`LoweringInputs::storage_images`): each [`AliasForm::Choice`]'s, and for each
+    /// [`AliasForm::Codes`] the raw format's own, declared with its format.
     pub(crate) fn choices(
         &self,
         table: usize,
@@ -104,14 +106,35 @@ impl Aliases {
     ) -> BTreeMap<SlotRef, StorageImageChoice> {
         (self.slots.get(table).into_iter().flatten())
             .map(|&(index, form)| {
-                let slot = SlotRef {
-                    stage,
-                    class: SlotClass::Texture,
-                    index,
+                let choice = match form {
+                    AliasForm::Choice(choice) => choice,
+                    AliasForm::Codes(codes) => {
+                        StorageImageChoice::new(codes.raw_format(), StorageImageClass::Identity)
+                    }
                 };
-                (slot, form.choice)
+                (texture_slot(stage, index), choice)
             })
             .collect()
+    }
+
+    /// The raw forms of `table`'s slots of [`AliasForm::Codes`], for `stage`'s function
+    /// (`LoweringInputs::extended_range`).
+    pub(crate) fn codes(&self, table: usize, stage: Stage) -> BTreeMap<SlotRef, ExtendedRange> {
+        (self.slots.get(table).into_iter().flatten())
+            .filter_map(|&(index, form)| match form {
+                AliasForm::Codes(codes) => Some((texture_slot(stage, index), codes)),
+                AliasForm::Choice(_) => None,
+            })
+            .collect()
+    }
+}
+
+/// `stage`'s texture slot `index`.
+fn texture_slot(stage: Stage, index: u32) -> SlotRef {
+    SlotRef {
+        stage,
+        class: SlotClass::Texture,
+        index,
     }
 }
 

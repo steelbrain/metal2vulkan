@@ -1476,9 +1476,11 @@ impl ComputeCommandEncoder {
                 }));
             }
             // The run of level elements of each texture the kernel writes or reads at a level
-            // other than the constant 0, which its push names.
+            // other than the constant 0, or through its storage alias, which the push of the
+            // content that runs names.
+            let ran = (self.facts.variant.as_deref()).map_or(interface, |v| &v.whole.interface);
             let mut levels = false;
-            for field in &interface.fields {
+            for field in &ran.fields {
                 match field.value {
                     FieldValue::TextureLevelBase(slot) => {
                         if let Some(Some(texture)) = self.textures.get(slot as usize) {
