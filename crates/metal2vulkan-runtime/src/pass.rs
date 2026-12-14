@@ -1003,6 +1003,12 @@ pub(crate) struct Pass {
     /// render pipeline of the pass's formats places it. Its load, store and clear are its
     /// attachment's, its clear the alpha's byte (`metal::format::second_plane_clear`).
     pub(crate) planes: Vec<Target>,
+    /// Each of `colors`' formats by index, `UNDEFINED` for an absent one, then each of `planes`':
+    /// the colour formats a render pipeline state's content renders into the pass with
+    /// (`RenderCompiled::renders_into`, at each set of a state), one slice made at
+    /// [`check`](Self::check) and again where [`floats`](Self::floats) puts a target's image of
+    /// floats in its place.
+    pub(crate) formats: Vec<vk::Format>,
     /// The depth attachment and the stencil attachment: one view of one image where both are set
     /// (`Pass::check`), each with its own load, store and clear.
     pub(crate) depth: Option<Target>,
@@ -1217,6 +1223,7 @@ impl Pass {
             t.layout = rendered_in(t.attachment.home);
             y.floats = Some(floats);
         }
+        self.formats = formats(&self.colors, &self.planes);
         self.input_layouts(device.core().feedback_loop);
         Ok(())
     }
@@ -1560,12 +1567,14 @@ impl Pass {
             }
         }
         let planes = planes(&colors, d)?;
+        let formats = formats(&colors, &planes);
         let boxes_draws = (colors.iter().flatten())
             .filter_map(|t| t.ycbcr.as_deref())
             .any(|y| y.converted.is_some() && y.load);
         let mut pass = Pass {
             colors,
             planes,
+            formats,
             depth,
             stencil,
             area: [u32::MAX; 2],
@@ -1807,6 +1816,16 @@ fn resolve(
         copy,
         stand_in: None,
     })
+}
+
+/// The colour formats of a pass of `colors` and `planes` ([`Pass::formats`]): each colour's by
+/// index, `UNDEFINED` for an absent one, then each plane's.
+fn formats(colors: &[Option<Target>], planes: &[Target]) -> Vec<vk::Format> {
+    let format = |t: &Target| t.attachment.format;
+    let colors = colors
+        .iter()
+        .map(|t| t.as_ref().map_or(vk::Format::UNDEFINED, format));
+    colors.chain(planes.iter().map(format)).collect()
 }
 
 /// The second planes of `colors`, the color attachments of `d` ([`Pass::planes`]): each

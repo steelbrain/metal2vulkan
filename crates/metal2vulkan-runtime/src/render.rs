@@ -2839,15 +2839,14 @@ impl RenderCompiled {
     /// the pass's colour attachments', by index, an absent one where the pass has none, and its
     /// second planes' the pass's (`Pass::planes`), its depth and stencil formats the pass's depth
     /// and stencil attachments', or none without one, and its raster sample count the
-    /// attachments'.
+    /// attachments'. Its colours and second planes are one slice of the pass's
+    /// (`Pass::formats`), compared whole, as each set of a state asks.
     pub(crate) fn renders_into(&self, pass: &Pass) -> bool {
         let fixed = &self.fixed;
         let format = |t: Option<&crate::pass::Target>| {
             t.map_or(vk::Format::UNDEFINED, |t| t.attachment.format)
         };
-        let formats = (pass.colors.iter().map(|t| format(t.as_ref())))
-            .chain(pass.planes.iter().map(|t| t.attachment.format));
-        fixed.colors.iter().copied().eq(formats)
+        fixed.colors == pass.formats
             && fixed.depth == format(pass.depth.as_ref())
             && fixed.stencil == format(pass.stencil.as_ref())
             && fixed.samples == pass.samples
