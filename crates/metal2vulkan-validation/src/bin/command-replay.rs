@@ -145,9 +145,9 @@ use metal2vulkan_validation::gpu::wait::{parse_wait_timeout, set_wait_timeout, W
 use metal2vulkan_validation::gpu::DeviceType;
 use metal2vulkan_validation::replay::{
     compare_dumps, compare_plays, display_library, gauge_records, judged_records, recording_range,
-    segments, shown_differences, Backend, CommandBufferList, ManagedCopies, NewRuntime, PlayError,
-    Player, RangeSource, RecordingRange, StreamError, StreamReader, StreamWriter, Value,
-    VideoHandle, FLAG_COMPLETION_BYTES_RECORDED, RECORDED_RANGES,
+    segments, shown_differences, Backend, CommandBufferList, CounterRead, ManagedCopies,
+    NewRuntime, PlayError, Player, RangeSource, RecordingRange, StreamError, StreamReader,
+    StreamWriter, Value, VideoHandle, FLAG_COMPLETION_BYTES_RECORDED, RECORDED_RANGES,
 };
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
@@ -1100,7 +1100,9 @@ fn run<B: Backend>(
             seconds()
         );
     }
-    let counters = backend.counters();
+    let mut read = CounterRead::default();
+    backend.counters(&mut read);
+    let counters: BTreeMap<&str, u64> = read.iter().collect();
     // The objects whose ID the program saw that the runtime gives otherwise: a word that names one
     // in the program's memory names something else in the play. The IDs nothing in the play can
     // read are aside: the compute pipeline states' (a typed gap) and the skipped objects'.

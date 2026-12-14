@@ -29,8 +29,8 @@ pub use new_runtime::{
 };
 pub use pixels::Shape;
 pub use player::{
-    Backend, Check, Counters, Counts, End, IdDiffers, Made, ManagedReads, PlayError, Player,
-    ReadClass, ReadCopy, Relaid, Report, Shown, TextureWrites,
+    Backend, Check, CounterRead, Counters, Counts, End, Gauges, IdDiffers, Made, ManagedReads,
+    PlayError, Player, ReadClass, ReadCopy, Relaid, Report, Shown, TextureWrites,
 };
 pub use player::{GAUGE_FRAMES, WAIT_COMPLETED};
 pub use prepass::{Ahead, AheadGrid};

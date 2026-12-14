@@ -1,23 +1,75 @@
 //! The player's bookkeeping of a runtime's counters (`replay::Player`, `docs/REPLAY-STREAM.md`,
-//! section 10), against a backend of the test's own.
+//! section 10), against a backend of the test's own that counts without allocating.
 //!
 //! - The report's count lines of a fixed stream are these lines: each completed group's, each
 //!   frame's and the total's counts, the runtime's counters by name in sorted order whatever order
 //!   the backend gives them in, a check's own readback left out of every group and of the
 //!   total.
+//! - A backend whose counters name others mid-play, or one counter twice, stops the play with the
+//!   player's refusal.
+//! - Playing 1,000 commits through a backend of 235 counters allocates at most
+//!   [`ALLOCATIONS_PER_GROUP`] times per completed group: no counter's name or value is put in
+//!   a map of its own, only each group's counts, as two vectors.
+//!
+//! This binary installs its own counting allocator, so it is a binary of its own (as
+//! `tests/integration/main.rs` says of such tests), and runs one test to a process, as nextest
+//! runs them, so no other test thread allocates while one measures.
 
 use metal2vulkan_validation::replay::{
-    Backend, Call, Counters, Made, PlayError, Player, StreamReader, StreamWriter, Value,
+    Backend, Call, CounterRead, Gauges, Made, PlayError, Player, StreamReader, StreamWriter, Value,
 };
 use metal2vulkan_validation::ScratchDir;
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs::File;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The allocations made so far, by every thread of the process.
+static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
+
+/// The system's allocator, each allocation and reallocation counted in [`ALLOCATIONS`].
+struct Counting;
+
+// SAFETY: every method forwards to `System` with the caller's arguments; the count decides nothing.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: the caller's layout, as `GlobalAlloc::alloc` requires.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: as above.
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: `ptr` came from this allocator, which is `System`'s, with `layout`.
+        unsafe { System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: as for `dealloc`, and `new_size` as the caller gives it.
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+/// The most allocations the player may make for one completed group of the 1,000 commits,
+/// the stream's reading and the backend's calls included.
+const ALLOCATIONS_PER_GROUP: u64 = 24;
 
 /// A backend that plays nothing and counts: its counters are `names`, given in that order, each
 /// the commits so far times its step (its position plus one), but for the last, the reads of
-/// objects.
+/// objects. It allocates nothing past its making but the bytes of a read.
 struct Counted {
     names: Vec<&'static str>,
+    /// The names its counters take once a command buffer was committed, where given.
+    renamed: Option<Vec<&'static str>>,
     commits: u64,
     reads: u64,
 }
@@ -26,6 +78,7 @@ impl Counted {
     fn new(names: Vec<&'static str>) -> Counted {
         Counted {
             names,
+            renamed: None,
             commits: 0,
             reads: 0,
         }
@@ -33,8 +86,12 @@ impl Counted {
 
     /// Each counter with its value now, in the backend's order.
     fn values(&self) -> impl Iterator<Item = (&'static str, u64)> + '_ {
-        let last = self.names.len() - 1;
-        self.names.iter().enumerate().map(move |(at, &name)| {
+        let names = match &self.renamed {
+            Some(renamed) if self.commits > 0 => renamed,
+            _ => &self.names,
+        };
+        let last = names.len() - 1;
+        names.iter().enumerate().map(move |(at, &name)| {
             let value = match at == last {
                 true => self.reads,
                 false => self.commits * (at as u64 + 1),
@@ -81,16 +138,16 @@ impl Backend for Counted {
         Ok((0, 1))
     }
 
-    fn counters(&mut self) -> Counters {
-        self.values().collect()
+    fn counters(&mut self, read: &mut CounterRead) {
+        read.extend(self.values());
     }
 
     fn lines(&self) -> Vec<String> {
         Vec::new()
     }
 
-    fn live(&mut self) -> Counters {
-        Counters::new()
+    fn live(&mut self) -> Gauges {
+        Gauges::new()
     }
 }
 
@@ -178,4 +235,88 @@ fn a_play_s_counts_are_these_lines() {
         format!("total{}{}", stream(12, 3), executed(3)),
     ];
     assert_eq!(counted(report.lines()), lines);
+}
+
+/// 1,000 commits, each its own group, with a present after every tenth, through a backend of 235
+/// counters given out of sorted order: the play allocates at most [`ALLOCATIONS_PER_GROUP`] times
+/// a group.
+#[test]
+fn a_completed_group_allocates_a_bounded_number_of_times() {
+    const COMMITS: u64 = 1_000;
+    let dir = ScratchDir::new("replay-counters-allocations").unwrap();
+    let path = written(&dir, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        for at in 0..COMMITS {
+            let command_buffer = 3 + at;
+            w.call("commandBuffer", 2, command_buffer, &[], &[])?;
+            w.call("commit", command_buffer, 0, &[], &[])?;
+            if at % 10 == 9 {
+                w.call("m2v.present", 1, 0, &[Value::Nil], &[])?;
+            }
+        }
+        Ok(())
+    });
+    let names = (0..235).map(|at| {
+        let name = format!("counter_{:03}", at * 97 % 235);
+        &*Box::leak(name.into_boxed_str())
+    });
+    let mut backend = Counted::new(names.collect());
+    let mut reader = StreamReader::open(&[path], None).unwrap();
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let (report, ended) = Player::new(&mut backend).play(&mut reader);
+    let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+    ended.unwrap();
+    let groups = report.completed.len() as u64;
+    assert_eq!((groups, report.frames.len()), (COMMITS, 100));
+    let per_group = allocations.div_ceil(groups);
+    eprintln!("allocations {allocations} groups {groups}: {per_group} a group");
+    assert!(
+        per_group <= ALLOCATIONS_PER_GROUP,
+        "{allocations} allocations for {groups} groups: {per_group} a group, past {ALLOCATIONS_PER_GROUP}"
+    );
+}
+
+/// The first read of counters `a` and `b` fixes their names: a later read in another order, of
+/// fewer or of more stops the play at the group that read it, at the first position that differs,
+/// and a first read that names a counter twice stops it before its first call.
+#[test]
+fn a_read_of_other_counters_stops_the_play() {
+    let dir = ScratchDir::new("replay-counters-renamed").unwrap();
+    let path = written(&dir, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        w.call("commandBuffer", 2, 3, &[], &[])?;
+        w.call("commit", 3, 0, &[], &[])?;
+        w.call("m2v.present", 1, 0, &[Value::Nil], &[])
+    });
+    let differing = [
+        (
+            vec!["b", "a"],
+            "b at position 0, where the play's first read named a",
+        ),
+        (
+            vec!["a"],
+            "none at position 1, where the play's first read named b",
+        ),
+        (
+            vec!["a", "b", "c"],
+            "c at position 2, where the play's first read named none",
+        ),
+    ];
+    for (renamed, why) in differing {
+        let mut backend = Counted::new(vec!["a", "b"]);
+        backend.renamed = Some(renamed);
+        let mut reader = StreamReader::open(&[path.clone()], None).unwrap();
+        let (report, ended) = Player::new(&mut backend).play(&mut reader);
+        let why = format!("counters: a read named {why}");
+        assert_eq!(ended.map_err(|e| e.to_string()), Err(why));
+        assert!(report.completed.is_empty(), "{:?}", report.completed);
+    }
+    let mut backend = Counted::new(vec!["a", "a"]);
+    let mut reader = StreamReader::open(&[path], None).unwrap();
+    let (report, ended) = Player::new(&mut backend).play(&mut reader);
+    let why = "counters: a named twice at the play's first read".to_owned();
+    assert_eq!(ended.map_err(|e| e.to_string()), Err(why));
+    assert_eq!(backend.commits, 0, "{:?}", report.completed);
 }

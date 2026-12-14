@@ -348,7 +348,9 @@ fn a_pass_uses_an_exported_surface_only_while_an_attachment_holds_one() {
         };
         exported.saw(&encoder, Some(buffer));
         exported.committed(buffer);
-        exported.counted()[PARTS]
+        let counted = exported.counted().into_iter();
+        let parts = counted.filter(|&(name, _)| name == PARTS);
+        parts.map(|(_, count)| count).sum::<u64>()
     };
     let color = |at: u64, map: Value| set("m2v.setColorAttachment", vec![Value::Uint(at), map]);
     exported.saw(&color(0, texture("texture", Value::Object(plane))), None);

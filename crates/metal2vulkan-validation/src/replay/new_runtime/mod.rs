@@ -92,7 +92,7 @@ use super::args::{arg, data, metal, narrow, option_sets, refuse, uint, variant, 
 use super::covers::SlotStage;
 use super::dumps::Part;
 use super::pixels::Shape;
-use super::player::{Backend, Counters, Made, PlayError, ReadCopy};
+use super::player::{Backend, CounterRead, Gauges, Made, PlayError, ReadCopy};
 use super::prepass::{Ahead, AheadGrid};
 use super::stream::Call;
 use super::translator;
@@ -3451,10 +3451,11 @@ impl Backend for NewRuntime {
         }
     }
 
-    fn counters(&mut self) -> Counters {
+    fn counters(&mut self, read: &mut CounterRead) {
         let metrics = self.device.counters().metrics();
-        // Every metric that sums: a frame's is the difference of two reads.
-        let mut counters = Counters::from([
+        // Every metric that sums: a frame's is the difference of two reads. Each read pushes the
+        // same names in the same order.
+        read.extend([
             ("submissions", metrics.submissions),
             ("pushes", metrics.pushes),
             ("pushes_held", metrics.pushes_held),
@@ -3775,27 +3776,26 @@ impl Backend for NewRuntime {
             metrics.gpu_end_to_handler_tail_steps_nanos,
         ];
         for (names, steps) in HANDLER_STEPS.iter().zip(steps) {
-            counters.extend(names.iter().copied().zip(steps));
+            read.extend(names.iter().copied().zip(steps));
         }
         self.surfaces.timed();
-        counters.extend(self.surfaces.counted());
-        counters.extend(self.videos.counted());
-        counters.extend(self.exported.counted());
-        counters.extend(self.guest_ram.counted());
-        counters.extend(self.tiled.counted());
-        counters
+        read.extend(self.surfaces.counted());
+        read.extend(self.videos.counted());
+        read.extend(self.exported.counted());
+        read.extend(self.guest_ram.counted());
+        read.extend(self.tiled.counted());
     }
 
     /// The runtime's gauges, and the bytes of the blocks the backend holds by class: the stream's
     /// blocks and heaps, and the blocks it places the stream's other buffers in.
-    fn live(&mut self) -> Counters {
+    fn live(&mut self) -> Gauges {
         let gauges = self.device.counters().gauges();
         let placed = self.places.bytes();
         let held = |class: rt::MemoryClass| {
             let at = class_index(class);
             self.block_bytes[at] + placed[at]
         };
-        Counters::from([
+        Gauges::from([
             ("blocks", gauges.blocks),
             ("imports", gauges.imports),
             ("exports", gauges.exports),
@@ -3870,7 +3870,7 @@ impl Backend for NewRuntime {
     /// release waits and two reads in a row agree on every gauge the matrix's records carry
     /// ([`HELD`]), for at most `SETTLE_LIMIT`, past which the last read stands. With them, the
     /// play's own objects of each of those kinds (`play_holds`).
-    fn settled_live(&mut self) -> Counters {
+    fn settled_live(&mut self) -> Gauges {
         let deadline = std::time::Instant::now() + SETTLE_LIMIT;
         let mut live = self.live();
         while std::time::Instant::now() < deadline {

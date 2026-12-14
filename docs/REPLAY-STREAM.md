@@ -853,6 +853,11 @@ contract (below) where the surface is made, and each check matches where the sta
     between plays of one commit where what the runtime records depends on timing. Only the
     stream's counts are compared between plays.
 
+  A line writes each kind's counts by name, in sorted name order. The backend gives its metrics
+  with the same names, in the same order, at every read of a play, and the player keeps a span's
+  counts by their position in that order; a read that names others, or one that names a metric
+  twice, ends the play with that refusal (`counters: ...`).
+
   Its own readbacks are not counted. The backend reads a Private buffer, which has no CPU
   mapping, through a blit copy of it into a Shared buffer of the play's own, on a queue of the
   play's own, and waits for the copy.

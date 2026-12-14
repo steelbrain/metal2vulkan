@@ -12,8 +12,8 @@ use super::new_runtime::unwritten::Unwritten;
 use super::new_runtime::{gauge_records, judged_records, Ended};
 use super::pixels::{difference, Shape};
 use super::player::{
-    Backend, Counters, Counts, End, IdDiffers, Made, PlayError, Player, ReadCopy, Relaid, Report,
-    Shown, TextureWrites, GAUGE_FRAMES, WAIT_COMPLETED,
+    Backend, CounterRead, Counters, Counts, End, Gauges, IdDiffers, Made, PlayError, Player,
+    ReadCopy, Relaid, Report, Shown, TextureWrites, GAUGE_FRAMES, WAIT_COMPLETED,
 };
 use super::stream::{segments, Call, StreamError, StreamReader, StreamWriter};
 use super::value::{hex, Value};
@@ -544,7 +544,7 @@ fn a_range_that_meets_a_live_one_in_part_ends_it() {
 /// whose resource IDs it gave. It places blocks and buffers apart from the recorded addresses, and
 /// a buffer in a block at its offset. It holds the bytes of the buffers made by length, which
 /// writes and buffer copies change and a read gives; it runs no dispatch. It counts submissions,
-/// buffer copies once there was one, and for each submission the counts `per_commit` names.
+/// and for each submission the counts `per_commit` names.
 #[derive(Default)]
 struct Kept {
     calls: Vec<String>,
@@ -561,7 +561,6 @@ struct Kept {
     words: HashMap<u64, u32>,
     asked: Vec<u64>,
     memory: HashMap<u64, Vec<u8>>,
-    copies: u64,
     /// The size and alignment it answers for a heap texture, by the id of its descriptor; a heap
     /// buffer it answers its length at `buffer_align` bytes (256 where that is 0).
     heap_answers: HashMap<u64, (u64, u64)>,
@@ -585,7 +584,7 @@ struct Kept {
     /// The texture slots each compute pipeline state's kernel writes; one not here answers none.
     kernel_writes: HashMap<u64, Vec<u64>>,
     /// The counts each submission adds to its counters.
-    per_commit: Counters,
+    per_commit: Gauges,
     /// The buffers it keeps two copies of, and which one its read takes.
     read_copies: HashMap<u64, ReadCopy>,
     /// The word it reads first in each part of a texture here, in place of the texture's id; it
@@ -620,7 +619,6 @@ impl Backend for Kept {
                 let bytes = bytes.to_vec();
                 let into = self.memory.get_mut(&to.unwrap()).unwrap();
                 into[at(3)..at(3) + at(4)].copy_from_slice(&bytes);
-                self.copies += 1;
             }
             "notPlayed" => {
                 return Err(PlayError::Refused {
@@ -703,26 +701,22 @@ impl Backend for Kept {
         })
     }
 
-    fn counters(&mut self) -> Counters {
-        let mut counters = Counters::from([("submissions", self.commits)]);
-        if self.copies > 0 {
-            counters.insert("copies", self.copies);
-        }
+    fn counters(&mut self, read: &mut CounterRead) {
+        read.push("submissions", self.commits);
         for (&name, &count) in &self.per_commit {
-            counters.insert(name, count * self.commits);
+            read.push(name, count * self.commits);
         }
-        counters
     }
 
     fn lines(&self) -> Vec<String> {
         Vec::new()
     }
 
-    fn live(&mut self) -> Counters {
-        Counters::from([("calls", self.calls.len() as u64)])
+    fn live(&mut self) -> Gauges {
+        Gauges::from([("calls", self.calls.len() as u64)])
     }
 
-    fn settled_live(&mut self) -> Counters {
+    fn settled_live(&mut self) -> Gauges {
         self.settled += 1;
         let mut live = self.live();
         live.insert("settled", self.settled);
@@ -811,8 +805,8 @@ fn two_frames(
 }
 
 /// The counts each submission adds on the backend the judged metrics' tests play on.
-fn judged_counts() -> Counters {
-    Counters::from([
+fn judged_counts() -> Gauges {
+    Gauges::from([
         ("passes", 3),
         ("barriers", 5),
         ("texture_clear_barriers", 1),
@@ -953,7 +947,7 @@ fn the_player_settles_the_gauges_at_frames_100_and_200_alone() {
 fn the_gauge_records_are_the_runtime_s_objects_past_the_play_s_at_frames_100_and_200() {
     let first = std::path::Path::new("streams/a b.0000.m2vr");
     let live = |textures: u64, held: u64| {
-        Counters::from([
+        Gauges::from([
             ("textures", textures),
             ("textures_held", held),
             ("samplers", 2),

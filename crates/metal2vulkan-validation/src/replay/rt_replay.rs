@@ -1179,7 +1179,7 @@ fn a_play_reports_the_runtime_s_command_buffer_stages() {
         "over_copy_bytes_image_memory",
     ];
     for key in sums {
-        assert!(executed.contains_key(key), "{key}: {executed:?}");
+        assert!(executed.get(key).is_some(), "{key}: {executed:?}");
     }
     // The completion thread's six steps add up to each span from a GPU end to its handlers.
     let steps = [
