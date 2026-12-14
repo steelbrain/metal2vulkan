@@ -2133,8 +2133,9 @@ pub enum PrecisionNote {
     /// few codes a texel) the largest difference on the cards and KosmicKrisp is 0.0074 for
     /// `RGB8_420_2P`, 0.00013 for `RGB8_444_2P` and 0.021 for `YCBCR8_444_2P` (on lavapipe 0.0083,
     /// 0.0027 and 0.0225). At a texel's centre a linear sample is within one code, or
-    /// `1.022 / 2048`, of Metal's (the runtime's byte-plane values test). `YCBCR10_420_2P`'s sample
-    /// is not recorded.
+    /// `1.022 / 2048`, of Metal's for those three formats (the runtime's byte-plane values
+    /// test). No linear sample bound is recorded for `YCBCR8_420_2P`. For `YCBCR10_420_2P`
+    /// the bounds by range and matrix are in `docs/API.md`.
     ///
     /// Validation derives no tolerance from it, and builds none, though one could bound the
     /// difference: a difference is noted, which the note explains.
