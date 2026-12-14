@@ -2771,8 +2771,13 @@ impl RenderCompiled {
     /// [`make_twinned`](Self::make_twinned) of the form `inputs` names, and, on a device without
     /// the feedback loop, of the other form in the same make, kept in its cells: so a draw of a
     /// pass of either form makes nothing a draw of the other would not, and a state's
-    /// `finish_pipeline` makes both forms' main `VkPipeline`s. Where the other's fails, the first
-    /// is given back and the error answered.
+    /// `finish_pipeline` makes both forms' main `VkPipeline`s. The two forms' makes share nothing
+    /// but the device's pipeline cache, which creating threads share (`crate::cache`), so the
+    /// other form's runs on one helper thread that lives only for this make, beside this form's
+    /// on the calling thread, and the make takes as long as the longer of the two. Where the
+    /// helper cannot start, the calling thread makes the other form after its own. Where the
+    /// other's fails, this form's is given back and the error answered; where this form's fails,
+    /// the other's stays in its cell.
     fn make_formed(
         &self,
         class: vk::PrimitiveTopology,
@@ -2782,15 +2787,30 @@ impl RenderCompiled {
         if self.bare.is_none() {
             return self.make_twinned(class, raster, inputs);
         }
-        let made = self.formed(|| self.make_twinned(class, raster, inputs))?;
         let (cells, _) = self.cells_of(!inputs);
-        let other = || self.formed(|| self.make_twinned(class, raster, !inputs));
-        match self.ahead(cells, (class, raster), other) {
-            Ok(()) => Ok(made),
-            Err(error) => {
+        let other = || {
+            let make = || self.formed(|| self.make_twinned(class, raster, !inputs));
+            self.ahead(cells, (class, raster), make)
+        };
+        let (made, other) = std::thread::scope(|scope| {
+            let helper =
+                (std::thread::Builder::new().name("m2v-form".into())).spawn_scoped(scope, other);
+            let made = self.formed(|| self.make_twinned(class, raster, inputs));
+            let other = match helper {
+                Ok(helper) => {
+                    (helper.join()).unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                }
+                Err(_) => other(),
+            };
+            (made, other)
+        });
+        match (made, other) {
+            (Ok(made), Ok(())) => Ok(made),
+            (Ok(made), Err(error)) => {
                 (self.core.reaper).give(Job::Free(Free::Pipeline(made)));
                 Err(error)
             }
+            (Err(error), _) => Err(error),
         }
     }
 
@@ -3361,8 +3381,11 @@ impl RenderPipelineState {
     /// create (the lowerings, every refusal and Metal's own errors, the shader modules and the
     /// samplers' numbering) and answers, and this call runs the driver's create, so a consumer
     /// can answer the program before the driver's compile ends and let that compile overlap the
-    /// program's own work. The runtime starts no thread for it: the consumer calls it on a thread
-    /// of its own after it has answered.
+    /// program's own work. The runtime starts no standing thread for it: the consumer calls it on a
+    /// thread of its own after it has answered. On a device without the attachment feedback loop,
+    /// where each main pipeline is made in both render pass object forms, the no inputs form's is
+    /// made on one helper thread that lives only for that make, beside the own inputs form's on
+    /// the calling thread.
     ///
     /// The main pipelines are the triangle class's (a post-tessellation vertex function's patch
     /// class's, its only class) and, where the descriptor's `inputPrimitiveTopology` names the

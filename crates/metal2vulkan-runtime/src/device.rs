@@ -55,7 +55,9 @@ use std::time::{Duration, Instant};
 /// every caller's thread, and frees device memory; the submit thread, which
 /// runs every scheduled handler; the completion thread, which runs every completed handler and
 /// listener; and the reaper, which frees the semaphores and command pools the others give up, one
-/// at a time, so no driver free runs on the completion thread. The device is torn down when the
+/// at a time, so no driver free runs on the completion thread. A make of a render state's
+/// pipelines on a device without the attachment feedback loop starts one more, which lives only for
+/// that make ([`RenderPipelineState::finish_pipeline`](crate::RenderPipelineState::finish_pipeline)). The device is torn down when the
 /// last handle is dropped: the submit thread submits what is ready and ends what it holds with
 /// [`CommandBufferError::NotRun`](crate::CommandBufferError::NotRun); the completion thread
 /// retires the rest as the GPU completes it; the threads are joined; then every allocation is

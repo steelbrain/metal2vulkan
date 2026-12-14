@@ -4667,8 +4667,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   Metal counterpart. Metal compiles a state when it is made, and the program waits for that
   answer. Here the creation answers once everything that can refuse is done, and the driver's
   create of the state's main pipelines is this call's, so a consumer can answer the program first
-  and let the driver's compile run beside the program's own work. rt starts no thread for it: the
-  consumer calls it on a thread of its own once it has answered. It makes each main pipeline
+  and let the driver's compile run beside the program's own work. rt starts no standing thread for
+  it: the consumer calls it on a thread of its own once it has answered (a render state's make on a
+  device without the attachment feedback loop uses one helper thread for its span, below). It makes each main pipeline
   through the device's pipeline cache where it is neither made nor being made, so a second call
   makes nothing, and so does a call for a state with no main pipeline or for a kernel past the
   stage bound. A dispatch or a draw that needs a main pipeline first waits for the make in flight,
@@ -4730,6 +4731,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - Each lowering of a state's creation is one translation within its own 500 MiB ceiling, one
   after another, so the width of the consumer's creating threads multiplies the bound:
   creations on 4 threads at once hold at most 2 GiB of translation.
+- A make of a render content's `VkPipeline`s on a device without the attachment feedback loop (a
+  `finish_pipeline` call, or the draw that makes one) uses one more thread for its span: it makes
+  the no inputs form's pipeline on one helper thread that lives only for that make, beside the own
+  inputs form's on the calling thread. The helper runs driver creates only, no lowering, so no
+  translation ceiling moves; there a consumer's creating threads run up to twice as many driver
+  creates at once. A device with the loop makes one form, on the calling thread alone.
 - That ceiling is on the bytes a translation holds live, and the high-water of what it freed can
   stay resident under the process's allocator once it returns, which is the consumer's to return:
   on glibc 2.44, resident memory stayed within about 10 MiB of the live bytes while an attempt ran,
@@ -6652,8 +6659,13 @@ cache is answered compile-required on both.
   and a content whose fragment function reads a colour in place is translated twice, the second
   time for the no inputs form: the second make and translation are compile time at each first
   boot (both kept in the device's caches, so a later boot reads them), and the second pipeline's
-  memory lasts as long as the content. A state's two `VkPipeline`s are made one after the other,
-  on the thread that makes the state. On the UHD 630 under Intel's Windows driver, two boots with
+  memory lasts as long as the content. A make makes a state's two `VkPipeline`s at once, the no
+  inputs form's on one helper thread that lives only for the make (the creating threads, Compute
+  pipeline states), so a wait for
+  it is the longer create's rather than the two creates' sum; that form of the make has run only on
+  lavapipe through a driver shim that hides the loop, and on no real device without the loop (the
+  UHD 630 has not run it). On the UHD 630 under Intel's Windows driver, with the two creates made
+  one after the other, two boots with
   every cache empty, against the same boots through render pass objects of one form that take no
   input attachment, made about 1.7 times the pipelines (484 and 448 against 286 and 281), took 45
   to 75% longer in pipeline creation (46.8 and 38.1 s against 26.9 and 26.3 s, summed over the
