@@ -277,8 +277,9 @@ pub(crate) unsafe fn binds_dma_bufs(
 /// there. Vulkan orders no sparse bind against command buffers, "even within a single queue",
 /// and a semaphore wait's second scope is every command of its batch "and all commands that occur
 /// later in submission order", so the next submission waits for that value once ([`Sparse::owed`]),
-/// and every later one is ordered after it. The block's free waits for the value on the
-/// block-maker thread before the buffer goes, for a block no command buffer used.
+/// and every later one is ordered after it. A block given back waits in the block-maker thread's
+/// queue until the timeline reads the value ([`Sparse::reached`]) before the buffer goes, for a
+/// block no command buffer used; the thread waits for nothing meanwhile.
 #[cfg(unix)]
 pub(crate) struct Sparse {
     /// What a chunk's length is a multiple of ([`Device::dma_buf_granule`]).
@@ -296,7 +297,7 @@ pub(crate) struct Sparse {
     /// runtime queue's lock, by a bind, and taken under it by the next submission.
     owed: AtomicU64,
     /// For the device tests: while set, every bind reads as one not yet complete
-    /// ([`hold_binds`](Self::hold_binds)).
+    /// ([`hold_binds`](Self::hold_binds), [`reached`](Self::reached)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     held: std::sync::atomic::AtomicBool,
 }
@@ -422,34 +423,28 @@ impl Sparse {
         self.timeline.get().map(|&timeline| (timeline, value))
     }
 
-    /// Waits on the host until the bind that signals `value` completed: before its buffer is
-    /// destroyed (`VUID-vkDestroyBuffer-buffer-00922`). At once where a submission waited for it
-    /// and retired, as each that used the buffer did; a lost device ends the wait.
-    ///
-    /// `vkWaitSemaphores` fails with `VK_ERROR_DEVICE_LOST`, after which nothing is pending, or for
-    /// want of memory or with `VK_ERROR_UNKNOWN`, which say nothing of the bind: the wait is then
-    /// made again (`complete::wait_through`) until it succeeds or the device is lost. A lasting
-    /// out-of-memory result on a live device so waits, and no buffer whose bind may still be
-    /// pending is destroyed.
-    pub(crate) fn wait(&self, core: &Core, value: u64) {
-        // For the device tests: a bind held reads as pending, and the wait lasts until it is let
-        // go.
+    /// Whether the bind that signals `value` completed, read on the host with
+    /// `vkGetSemaphoreCounterValue`, which does not wait: its buffer is destroyed only once it
+    /// did (`VUID-vkDestroyBuffer-buffer-00922`). True where a submission waited for it and
+    /// retired, as each that used the buffer did, and on a lost device, after which nothing is
+    /// pending. A read that fails for want of memory or with `VK_ERROR_UNKNOWN` says nothing of
+    /// the bind: false on a live device, and the block-maker thread reads again
+    /// (`memory::BIND_POLL_NANOS`), so no buffer whose bind may still be pending is destroyed.
+    pub(crate) fn reached(&self, core: &Core, value: u64) -> bool {
+        // For the device tests: a bind held reads as pending.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        while self.held.load(std::sync::atomic::Ordering::SeqCst) {
-            std::thread::sleep(std::time::Duration::from_millis(1));
+        if self.held.load(std::sync::atomic::Ordering::SeqCst) {
+            return false;
         }
         let Some(&timeline) = self.timeline.get() else {
-            return;
+            return true;
         };
-        let semaphores = [timeline];
-        let values = [value];
-        let info = vk::SemaphoreWaitInfo::default()
-            .semaphores(&semaphores)
-            .values(&values);
-        // SAFETY: the timeline is live, and the bind that signals `value` was submitted.
-        crate::complete::wait_through(core, || unsafe {
-            core.device.wait_semaphores(&info, u64::MAX)
-        });
+        // SAFETY: the timeline is live: it goes at the device's teardown, after every import.
+        match unsafe { core.device.get_semaphore_counter_value(timeline) } {
+            Ok(counter) => counter >= value,
+            Err(vk::Result::ERROR_DEVICE_LOST) => true,
+            Err(_) => core.work.lock().lost(),
+        }
     }
 }
 

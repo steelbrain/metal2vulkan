@@ -839,8 +839,10 @@ consumer's.
   `vkQueueBindSparse` on the runtime's queue binds the imports (`Metrics::sparse_binds`); the call
   does not wait for it. Vulkan orders no sparse bind against command buffers, so the runtime's next
   `vkQueueSubmit2` waits for it, once: a semaphore wait orders every later command in submission
-  order. The free, on the block-maker thread, waits for it too before the buffer goes, then frees
-  each import, and `release` runs after the last. Each dma-buf's import is one allocation, counted
+  order. A block given back waits in the block-maker thread's queue until the bind's timeline
+  reads its value (`vkGetSemaphoreCounterValue`, read again each millisecond while it waits, as no
+  retirement follows a bind that no submission waited for), and the thread frees other things
+  meanwhile; then the buffer goes, each import is freed, and `release` runs after the last. Each dma-buf's import is one allocation, counted
   in `Gauges::imports` and `Gauges::blocks`. The fds are taken as `import_dma_buf` takes its one.
   While it lives, each import adds to every submission's host time what one `import_dma_buf`
   block adds: on the Radeon 780M (RADV, Mesa 26.2.6, without the validation layer) an empty
@@ -1655,8 +1657,6 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   the textures over the block, whose copies in owe nothing for it (Textures over a buffer).
 - An app buffer too large for the consumer's map budget is copied, on drivers whose dma-buf query
   offers a non-host-visible type first.
-- A block freed before a submission used it waits on the block-maker thread for its bind, and a
-  ring take that needs a new ring block can wait behind it.
 - rt caps a buffer at 2 GiB (`MAX_BUFFER_LENGTH`), where the M3's Metal allows 38.88 GiB
   (`maxBufferLength`, 41,747,087,360 bytes), about twenty times as much: shaders reach a buffer's
   bytes by 32-bit offsets from its bind address, and lifting the cap would put 64-bit offset

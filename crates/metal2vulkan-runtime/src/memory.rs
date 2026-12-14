@@ -94,6 +94,12 @@ pub(crate) const IDLE_EVENTS: u64 = 1024;
 /// copy, make their memory on their own thread.
 pub(crate) const QUIET_NANOS: u64 = 1_000_000_000;
 
+/// How soon the block-maker thread reads again a sparse bind that an imported block given back
+/// waits for ([`bound`]): a bind completes with no retirement round to wake the thread where no
+/// submission waited for it, so the thread looks again this often, and only while such a block is
+/// the oldest owned one given back.
+const BIND_POLL_NANOS: u64 = 1_000_000;
+
 /// How soon after a free of its class, in nanoseconds of [`host_time`](crate::host_time), an
 /// allocation of the pool is counted as one remade
 /// ([`Metrics::shared_remade_after_frees`](crate::Metrics::shared_remade_after_frees)): a second.
@@ -2803,10 +2809,39 @@ pub(crate) fn run(core: Arc<Core>) {
             pool.changed.notify_all();
             continue;
         }
-        // One free of memory given back a pass, at most: the owned blocks, then the loose memory,
-        // then the objects held for work. The idle rule takes its turn in the same pass, so idle
-        // memory goes while releases keep coming.
+        // Whether the oldest imported block given back waits for its sparse bind ([`bound`]),
+        // which no retirement round may follow: the thread looks again within [`BIND_POLL_NANOS`].
+        let mut binding = false;
+        // One thing given back a pass, at most: the objects held for work first, which go to the
+        // reaper with no free here, so no free of memory holds them; then the owned blocks, then
+        // the loose memory. The idle rule takes its turn in the same pass, so idle memory goes
+        // while releases keep coming.
         let gave = 'given: {
+            let object;
+            (state, object) = ripe(
+                &core,
+                state,
+                |state| &mut state.held,
+                HELD,
+                &mut held,
+                false,
+                |_| true,
+            );
+            if let Some(((object, _), _)) = object {
+                drop(state);
+                // An index goes here, before the gauge falls, so every released index is vacated
+                // once nothing waits; an object goes to the reaper.
+                match object {
+                    Free::TextureIndex(..)
+                    | Free::TexelIndex(..)
+                    | Free::SamplerIndex(..)
+                    | Free::LevelElements(_) => crate::reaper::free(&core, object),
+                    _ => core.reaper.give(Job::Free(object)),
+                }
+                core.counters.fall(Gauge::ReleasesWaiting);
+                state = pool.lock();
+                break 'given true;
+            }
             let own;
             (state, own) = ripe(
                 &core,
@@ -2815,6 +2850,11 @@ pub(crate) fn run(core: Arc<Core>) {
                 OWNED,
                 &mut held,
                 true,
+                |(memory, _)| {
+                    let done = bound(&core, memory);
+                    binding = !done;
+                    done
+                },
             );
             if let Some(((memory, release), free)) = own {
                 drop(state);
@@ -2836,30 +2876,6 @@ pub(crate) fn run(core: Arc<Core>) {
                 free.ended();
                 core.counters.fall(Gauge::ReleasesWaiting);
                 core.counters.fall_by(Gauge::UnfreedBytes, bytes);
-                state = pool.lock();
-                break 'given true;
-            }
-            let object;
-            (state, object) = ripe(
-                &core,
-                state,
-                |state| &mut state.held,
-                HELD,
-                &mut held,
-                false,
-            );
-            if let Some(((object, _), _)) = object {
-                drop(state);
-                // An index goes here, before the gauge falls, so every released index is vacated
-                // once nothing waits; an object goes to the reaper.
-                match object {
-                    Free::TextureIndex(..)
-                    | Free::TexelIndex(..)
-                    | Free::SamplerIndex(..)
-                    | Free::LevelElements(_) => crate::reaper::free(&core, object),
-                    _ => core.reaper.give(Job::Free(object)),
-                }
-                core.counters.fall(Gauge::ReleasesWaiting);
                 state = pool.lock();
                 break 'given true;
             }
@@ -2917,6 +2933,12 @@ pub(crate) fn run(core: Arc<Core>) {
             Idle::Freed => continue,
             Idle::Wake(wake) => wake,
         };
+        if binding {
+            wake = wake.min(Wake {
+                at: Some(clock.saturating_add(BIND_POLL_NANOS)),
+                events: None,
+            });
+        }
         // A pass that freed memory given back did something: the next looks again, and no ask is
         // answered before a pass that finds nothing to do.
         if gave {
@@ -2994,8 +3016,9 @@ const HELD: usize = 0;
 /// [`State::behind`]'s place of the imported and exported blocks given back.
 const OWNED: usize = 1;
 
-/// The oldest entry of a queue of memory given back, taken out where its [`Wait`] is over; where
-/// it is not, it stays first, and `held` is set. The pool's lock is dropped for the check. The
+/// The oldest entry of a queue of memory given back, taken out where its [`Wait`] is over and
+/// `ready` holds for it; where either does not, it stays first, and `held` is set. The pool's lock
+/// is dropped for both checks. The
 /// waits are in the order they were noted in, by their marks' commits for the releases
 /// ([`Mark`]), and a later one waits for no less, so no entry behind one that holds is over: the
 /// thread, taking one after another, hands on each that is in one round. Where the oldest still
@@ -3011,6 +3034,7 @@ fn ripe<'a, T>(
     slot: usize,
     held: &mut bool,
     frees: bool,
+    ready: impl FnOnce(&T) -> bool,
 ) -> (MutexGuard<'a, State>, Option<(T, Option<Freeing<'a>>)>) {
     let Some((item, mut wait)) = queue(&mut state).pop_front() else {
         state.set_behind(&core.counters, slot, 0);
@@ -3024,7 +3048,7 @@ fn ripe<'a, T>(
     if slot == HELD {
         meet(&core.pool.held_gate);
     }
-    let over = wait.over(core);
+    let over = wait.over(core) && ready(&item);
     let mut state = core.pool.lock();
     if over {
         return (
@@ -4118,23 +4142,20 @@ pub(crate) unsafe fn surface_view(
 /// Frees an imported or exported block given back: its buffer, then its memory, then runs an
 /// import's release, as the bytes are the consumer's alone again; of a surface's buffer on the
 /// opaque handle's allocation, the buffer alone; of an import over several dma-bufs, the sparse
-/// buffer alone, once its bind completed, and of each of its chunks, the memory alone, the last
-/// one's release after it. The submissions made during the `vkFreeMemory` are counted.
+/// buffer alone, its bind complete ([`bound`]), and of each of its chunks, the memory alone, the
+/// last one's release after it. The submissions made during the `vkFreeMemory` are counted.
 fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
     (core.spans).freed(memory.buffer, core.pool.in_flight(), None);
     match memory.own {
         // An import over several dma-bufs' buffer: its bind, the one use of it no command buffer
-        // held, completes before it goes (`VUID-vkDestroyBuffer-buffer-00922`), and its chunks,
-        // given back after it, free the memory.
+        // held, completed before it was taken out of the queue, or before the teardown that frees
+        // it (`VUID-vkDestroyBuffer-buffer-00922`); its chunks, given back after it and freed in
+        // that order, free the memory.
         #[cfg(unix)]
-        Some(Own::Sparse { bind, space }) => {
-            let sparse = core.imports.sparse.as_ref();
-            if let Some(sparse) = sparse {
-                sparse.wait(core, bind);
-            }
+        Some(Own::Sparse { space, .. }) => {
             // SAFETY: as below, and the bind completed.
             unsafe { core.device.destroy_buffer(memory.buffer, None) };
-            if let Some(sparse) = sparse {
+            if let Some(sparse) = core.imports.sparse.as_ref() {
                 sparse.unreserve(space);
             }
             return;
@@ -4167,6 +4188,27 @@ fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
     if let Some(release) = release {
         release();
     }
+}
+
+/// Whether an imported or exported block given back may be freed as far as Vulkan's own work on it
+/// goes: for an import over several dma-bufs, once its bind completed, which no command buffer
+/// orders and none of the block's may have waited for, read on the host without waiting
+/// ([`Sparse::reached`](crate::import::Sparse::reached)); for every other block, at once. Its
+/// chunks, given back after it, wait behind it in the queue.
+#[cfg(unix)]
+fn bound(core: &Core, memory: &Memory) -> bool {
+    match memory.own {
+        Some(Own::Sparse { bind, .. }) => {
+            (core.imports.sparse.as_ref()).is_none_or(|sparse| sparse.reached(core, bind))
+        }
+        _ => true,
+    }
+}
+
+/// Whether a block given back may be freed: at once, where no import is over several dma-bufs.
+#[cfg(not(unix))]
+fn bound(_: &Core, _: &Memory) -> bool {
+    true
 }
 
 /// Frees memory of its own another thread's object held ([`Loose`]): the buffer, then the memory,
