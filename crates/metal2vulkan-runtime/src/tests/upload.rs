@@ -6,8 +6,11 @@
 //!   submission, and hold nothing until one;
 //! - `replace_region` calls of twice a staging region's bytes into four textures stage every
 //!   copy in the staging regions: no call takes from the pool, the upload goes each time its
-//!   copies take half a region, and each texture reads its last call's bytes; once the reads have
-//!   waited for every copy, the next copy's span starts at the first region's start;
+//!   copies take half a region, the first two halves, written with the submit thread paused, in
+//!   two regions and one submission, no copy stages past the four regions, the calls left unsent
+//!   take less than half a region once every flushed upload is submitted, and each texture reads
+//!   its last call's bytes; once the reads have waited for every copy, the next copy's span starts
+//!   at the first region's start;
 //! - textures released while the upload holds them for a copy, and a block released while it
 //!   holds it for a zero fill, each send it: each is freed with no later call;
 //! - zero fills past [`UPLOAD_ENTRIES`] submit it;
@@ -155,6 +158,13 @@ mod on_device {
                     .collect()
             };
             let waits = counters.metrics().upload_waits;
+            // The submit thread paused over the copies of the first two halves, as a thread that
+            // lags: their flushes wake no pass, and a copy that finds no room in the regions made
+            // makes a further one (`Work::stage`), with no wait, so the pass after the resume takes
+            // both halves in one submission.
+            let lagged = 2 * per_upload;
+            core.work.pause();
+            let mut paused = Some(Resume(&core.work));
             let before = submissions();
             for seed in 0..calls {
                 let target = &targets[(seed % 4) as usize];
@@ -173,23 +183,54 @@ mod on_device {
                     blocks <= ceiling,
                     "{name}: copy {seed}: {blocks} allocations live, at most {ceiling} expected"
                 );
-                let (_, bytes, _) = core.work.pending();
+                let (entries, bytes, _) = core.work.pending();
                 assert_eq!(
                     bytes, 0,
                     "{name}: copy {seed}: memory the uploads alone keep"
                 );
+                // However far the submit thread lags, the copies stage in at most the four
+                // regions: past them a copy waits for an upload (`Work::stage`, filled past in
+                // `every_device_waits_past_four_regions_and_makes_no_fifth`).
+                let staged = counters.gauges().staging_bytes;
+                assert!(
+                    staged <= REGIONS as u64 * REGION_LEN,
+                    "{name}: copy {seed}: {staged} bytes staged, past the {REGIONS} regions"
+                );
+                if seed + 1 == lagged {
+                    // The first region holds the first four copies, and a further one the next
+                    // two, their spans all live while nothing is sent.
+                    let regions = lagged.div_ceil(REGION_LEN / call);
+                    assert_eq!(
+                        (
+                            entries as u64,
+                            core.work.flushing(),
+                            submissions() - before,
+                            staged
+                        ),
+                        (lagged, true, 0, regions * REGION_LEN),
+                        "{name}: the calls unsent, a flush, the submissions and the bytes staged, \
+                         paused"
+                    );
+                    drop(paused.take());
+                }
             }
+            drop(paused);
             let waited = counters.metrics().upload_waits - waits;
             // The call whose copies reach half the region wakes the submit thread and does not
-            // wait for its submission (`Work::upload`), so the last uploads flushed may not be
-            // submitted yet, and a thread that lags takes every upload flushed since its last
-            // pass in one submission. Each submission carries at most the four copies the region
-            // holds at once, and the copies left unflushed take less than half of it: once the
-            // flushed ones are submitted, the copies went in at least `calls / per_upload`.
-            let least = calls / per_upload;
+            // wait for its submission (`Work::upload`), and a thread that lags takes every upload
+            // flushed since its last pass in one submission, however many copies it carries: a
+            // copy that finds no room makes a further region rather than wait. So no count of
+            // submissions is bound; once the thread has taken every flushed upload, the calls
+            // left unsent are those since the last flush, which take less than half the region.
             wait_until(
-                &format!("{name}: {calls} copies of {call} bytes in at least {least} submissions"),
-                || submissions() - before >= least,
+                &format!("{name}: the flushed uploads of {calls} copies of {call} bytes submitted"),
+                || !core.work.flushing() && submissions() > before,
+            );
+            let (unsent, _, _) = core.work.pending();
+            assert!(
+                (unsent as u64) < per_upload,
+                "{name}: {unsent} of {calls} copies unsent once the flushed ones went, fewer than \
+                 {per_upload} expected"
             );
             for (index, target) in targets.iter().enumerate() {
                 let last = calls - 1 - (calls - 1 - index as u64) % 4;
