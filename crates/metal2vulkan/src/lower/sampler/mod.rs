@@ -115,12 +115,13 @@
 //!
 //! **The device's sampler**. Every other sample, gather and comparison of a format the device
 //! samples is the device's own (`VkProperty::DeviceSampling`, recorded as
-//! `PrecisionNote::DeviceSampling`); the module requires the property. A cube's direction takes
-//! Metal's face at a tie (`face::metal_ties`). Every footprint Metal's rule decides in the shader
-//! (the emulated filters the device has no form for) reads Metal's position ([`position`]): the
-//! coordinate wrapped into one period first on a repeating or mirrored axis, then scaled with ties
-//! away from zero. Metal reads a cube's coordinate as a direction through a pixel sampler too, so a
-//! cube's pixel sampler is a normalized one here.
+//! `PrecisionNote::DeviceSampling`); the module requires the property. A cube's direction reaches
+//! it as given: the device selects the face, a tie's and a zero, subnormal or huge direction's
+//! included. Every footprint Metal's rule decides in the shader (the emulated filters the device
+//! has no form for) reads Metal's position ([`position`]): the coordinate wrapped into one period
+//! first on a repeating or mirrored axis, then scaled with ties away from zero. Metal reads a
+//! cube's coordinate as a direction through a pixel sampler too, so a cube's pixel sampler is a
+//! normalized one here.
 //!
 //! Not lowered yet: a static texture sampled through an argument buffer's sampler, a heap image
 //! sampled through several sampler candidates, the binding-array rule, and the bicubic forms
@@ -131,7 +132,6 @@ mod chroma;
 mod constexpr;
 mod emit;
 pub mod extended;
-pub mod face;
 pub mod level;
 pub mod linear;
 mod planes;
@@ -601,8 +601,7 @@ pub struct Sampling {
     pub pixel: Pixel,
     /// What the device is handed of the coordinate where it is in pixels.
     pub position: PixelPosition,
-    /// It reads a cube by a direction, whose ties between major axes the device is handed broken
-    /// as Metal breaks them ([`face`]).
+    /// It reads a cube by a direction, handed to the device as given: its face is the device's.
     pub cube: bool,
     /// A fragment function's depth comparison whose reference the pipeline's private
     /// `fragmentDepthCompareClampMask` clamps (`LoweringInputs::depth_compare_clamp_mask`): the
@@ -850,7 +849,6 @@ impl Sampling {
             + half
             + centre
             + word
-            + if self.cube { face::TIE_WORDS } else { 0 }
             + match (self.pixel, self.position) {
                 (Pixel::None, _) => 0,
                 _ => 48,

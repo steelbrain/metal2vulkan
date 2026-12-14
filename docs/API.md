@@ -107,7 +107,8 @@ the runtime's, the command line's, the compile worker's and every validation too
   `saturate`, on every device and with no exact form.
   Each records a precision note with its bound, on every device.
 - **The device's native forms.** The device's own sampler (its filter, footprint, level,
-  anisotropy, texel conversion and comparison, a two-plane YCbCr texture's filter among them),
+  anisotropy, texel conversion and comparison, a cube's face and a two-plane YCbCr texture's filter
+  among them),
   with no switch: the device's answer is the contract, recorded as `PrecisionNote::DeviceSampling`
   with its measured bound. The device's own `half` rounding and its blend of a `half` color have
   no switch either: each records its note.
@@ -2695,10 +2696,16 @@ category, and says what makes an operation carry the note and what may differ. E
   15, which reads the same level; Metal holds it on a `1/64` grid, and its nearest mip filter reads
   the lower level at a clamp halfway between two, where the device may read the upper) and a
   subnormal coordinate the device's to read (Metal reads a normalized one as a zero before
-  addressing, and a negative pixel one as texel -1). That includes a linear sample of a two-plane
-  YCbCr texture, whose texels hold Metal's reads exactly: the device's filter of them lands within
-  1.183 codes (1/255) of Metal's sum on the format's grid, so a draw binding such a texture makes no
-  pipeline of its own.
+  addressing, and a negative pixel one as texel -1), and a cube's face along the direction as given:
+  the device's at a tie (Vulkan recommends `z` over `y` over `x`, Metal takes `x` over `y` over `z`,
+  so a device that follows the recommendation reads the neighbouring face's edge texel), along a
+  direction whose components are all zero or subnormal (Metal reads face `+x`'s texel `(0, 0)`,
+  Vulkan's face coordinates divide zero by zero), and near the top of the range (RADV read
+  `(2^126, 2^125, 0)` at the face's centre, ANV and NVIDIA face `+z` at a major magnitude of `2^127`
+  or more; Metal reads a face coordinate as zero past a major magnitude of `2^126`, and wherever its
+  component is below `2^-125`). That includes a linear sample of a two-plane YCbCr texture, whose
+  texels hold Metal's reads exactly: the device's filter of them lands within 1.183 codes (1/255) of
+  Metal's sum on the format's grid, so a draw binding such a texture makes no pipeline of its own.
 - `metal2vulkan-degrade-native-transcendentals` (precision). `PrecisionNote::NativeTranscendentals`:
   Native device maths: the module computes a `float` or `half` math-library function by the device's
   own `GLSL.std.450` instruction (`exp`, `log`, `pow`, `sinh`, `cosh` and `tanh` among them; a

@@ -427,10 +427,10 @@ fn scaled_axis_gradients(
 ///   on a `z` face (`dPdx`'s and `dPdy`'s), from which Vulkan's rule reads Metal's face gradients;
 ///   the device filters that ellipse by its own anisotropic rule.
 ///
-/// The major axis is `z` over `y` over `x` at equal magnitudes, which on a direction whose ties are
-/// broken as Metal breaks them (`face::metal_ties`) is Metal's, there being none left. A footprint
-/// its sampler's word chooses (`CubeFootprint::Word`) is [`word_footprint`]'s; it has no form of
-/// its own here.
+/// The major axis is `z` over `y` over `x` at equal magnitudes, Vulkan's recommended order (Metal
+/// takes `x` over `y` over `z`): at a tie the device's face is its own, and the footprint is taken
+/// on the face Vulkan recommends (`PrecisionNote::DeviceSampling`). A footprint its sampler's word
+/// chooses (`CubeFootprint::Word`) is [`word_footprint`]'s; it has no form of its own here.
 pub(super) fn cube_footprint(
     fb: &mut FunctionBuilder<'_>,
     p: SValue,
@@ -944,8 +944,8 @@ pub(super) fn plane_coord(
 }
 
 /// The plane coordinate of `s` and its explicit gradients, read from the AIR operands: a cube's
-/// direction with its ties broken as Metal breaks them and its gradients as Metal's footprint on
-/// that face, and a rule-2 sample's the gradients `grads` its switch-at-use hoisted.
+/// direction as given and its gradients as Metal's footprint on the face of its major axis, and a
+/// rule-2 sample's the gradients `grads` its switch-at-use hoisted.
 pub(super) fn plane_and_gradients(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -953,11 +953,6 @@ pub(super) fn plane_and_gradients(
     grads: Option<(SValue, SValue)>,
 ) -> BResult<(SValue, Option<(SValue, SValue)>)> {
     let coord = plane_coord(cx, fb, s)?;
-    let coord = if s.cube {
-        super::face::metal_ties(fb, coord)?
-    } else {
-        coord
-    };
     let grad = match &s.op {
         SampleOp::Sample {
             lod: Lod::Grad(dx, dy),

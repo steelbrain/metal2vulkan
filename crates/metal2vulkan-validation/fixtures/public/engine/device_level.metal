@@ -44,7 +44,7 @@ fragment float4 dl_query(float4 pos [[position]], texture2d<float> t [[texture(0
     return float4(t.calculate_unclamped_lod(nearest_base, pos.xy * 0.0625));
 }
 
-// A cube's implicit level, which `CubeGradientFootprint` records.
+// A cube's implicit level, the device's.
 fragment float4 dl_cube(float4 pos [[position]], texturecube<float> t [[texture(0)]]) {
     return t.sample(nearest_mips, float3(pos.xy * 0.0625, 1.0));
 }
