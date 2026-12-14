@@ -186,6 +186,11 @@ assoc-const	metal2vulkan::pipeline::VisibilityResults::OR	pub const OR: u32
 assoc-const	metal2vulkan::pipeline::VisibilityResults::RECORD	pub const RECORD: u32
 assoc-const	metal2vulkan::pipeline::VisibilityResults::WORD_AT	pub const WORD_AT: u32
 assoc-const	metal2vulkan::pipeline::VisibilityResults::WRITE	pub const WRITE: u32
+assoc-const	metal2vulkan::pipeline::YCbCrStoreBlock::BOX_AT	pub const BOX_AT: u32
+assoc-const	metal2vulkan::pipeline::YCbCrStoreBlock::BYTES	pub const BYTES: u32
+assoc-const	metal2vulkan::pipeline::YCbCrStoreBlock::FLOATS_AT	pub const FLOATS_AT: u32
+assoc-const	metal2vulkan::pipeline::YCbCrStoreBlock::PLANES_AT	pub const PLANES_AT: u32
+assoc-const	metal2vulkan::pipeline::YCbCrStoreBlock::WORKGROUP	pub const WORKGROUP: u32
 assoc-const	metal2vulkan::vk::ComponentMapping::IDENTITY	pub const IDENTITY: ComponentMapping
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::MAX_KIND	127
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::MUST_PROGRESS	70
@@ -368,6 +373,11 @@ assoc-const-value	metal2vulkan::pipeline::VisibilityResults::OR	3
 assoc-const-value	metal2vulkan::pipeline::VisibilityResults::RECORD	24
 assoc-const-value	metal2vulkan::pipeline::VisibilityResults::WORD_AT	0
 assoc-const-value	metal2vulkan::pipeline::VisibilityResults::WRITE	0
+assoc-const-value	metal2vulkan::pipeline::YCbCrStoreBlock::BOX_AT	8
+assoc-const-value	metal2vulkan::pipeline::YCbCrStoreBlock::BYTES	24
+assoc-const-value	metal2vulkan::pipeline::YCbCrStoreBlock::FLOATS_AT	0
+assoc-const-value	metal2vulkan::pipeline::YCbCrStoreBlock::PLANES_AT	4
+assoc-const-value	metal2vulkan::pipeline::YCbCrStoreBlock::WORKGROUP	8
 assoc-const-value	metal2vulkan::vk::ComponentMapping::IDENTITY	ComponentMapping
 const	metal2vulkan-air::bitstream::BLOCKINFO_BLOCK_ID	pub const BLOCKINFO_BLOCK_ID: u32
 const	metal2vulkan-air::bitstream::TOP_LEVEL_ABBREV_WIDTH	pub const TOP_LEVEL_ABBREV_WIDTH: u32
@@ -816,6 +826,7 @@ enum	metal2vulkan::pipeline::BindingSource	#[cfg_attr(feature = "serde", derive(
 enum	metal2vulkan::pipeline::BufferForm	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum BufferForm
 enum	metal2vulkan::pipeline::BufferKind	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum BufferKind
 enum	metal2vulkan::pipeline::ChannelWrite	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ChannelWrite
+enum	metal2vulkan::pipeline::ConvertedLayout	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ConvertedLayout
 enum	metal2vulkan::pipeline::EntryRef	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum EntryRef<'a>
 enum	metal2vulkan::pipeline::FactorLane	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum FactorLane
 enum	metal2vulkan::pipeline::HandleClass	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum HandleClass
@@ -2635,6 +2646,9 @@ field	metal2vulkan::pipeline::ComputePipelineMetalInfo.metal_max_total_threads_p
 field	metal2vulkan::pipeline::ComputePipelineMetalInfo.static_threadgroup_memory_length	pub static_threadgroup_memory_length: u32
 field	metal2vulkan::pipeline::ComputePipelineMetalInfo.support_indirect_command_buffers	pub support_indirect_command_buffers: bool
 field	metal2vulkan::pipeline::ComputePipelineMetalInfo.thread_execution_width	pub thread_execution_width: u32
+field	metal2vulkan::pipeline::ConvertedPlanes.layout	pub layout: ConvertedLayout
+field	metal2vulkan::pipeline::ConvertedPlanes.matrix	pub matrix: YCbCrMatrix
+field	metal2vulkan::pipeline::ConvertedPlanes.range	pub range: YCbCrRange
 field	metal2vulkan::pipeline::DescriptorBinding.binding	pub binding: u32
 field	metal2vulkan::pipeline::DescriptorBinding.count	pub count: u32
 field	metal2vulkan::pipeline::DescriptorBinding.flags	pub flags: vk::DescriptorBindingFlags
@@ -6840,6 +6854,9 @@ method	metal2vulkan::pipeline::ComputePipelineDescriptor::lowering_inputs	pub fn
 method	metal2vulkan::pipeline::ComputePipelineDescriptor::new	pub fn new(kernel: StageSource) -> ComputePipelineDescriptor
 method	metal2vulkan::pipeline::ComputePipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<ComputePipelineReflection, Error>
 method	metal2vulkan::pipeline::ComputePipelineDescriptor::slot_writes	pub fn slot_writes(&self, budget: &crate::Budget) -> Result<SlotWrites, Error>
+method	metal2vulkan::pipeline::ConvertedLayout::bits	pub fn bits(self) -> u32
+method	metal2vulkan::pipeline::ConvertedLayout::halved	pub fn halved(self) -> bool
+method	metal2vulkan::pipeline::ConvertedLayout::of	pub fn of(pf: PixelFormat) -> Option<ConvertedLayout>
 method	metal2vulkan::pipeline::DynamicLibraries::is_empty	pub fn is_empty(&self) -> bool
 method	metal2vulkan::pipeline::DynamicLibraries::new	pub fn new() -> DynamicLibraries
 method	metal2vulkan::pipeline::DynamicLibraries::with_loaded	pub fn with_loaded(mut self, install_name: impl Into<String>, library: DynamicLibrary) -> DynamicLibraries
@@ -7362,6 +7379,7 @@ struct	metal2vulkan::pipeline::CompileReport	#[derive(Clone, Copy, Debug, Defaul
 struct	metal2vulkan::pipeline::ComputePipeline	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct ComputePipeline
 struct	metal2vulkan::pipeline::ComputePipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct ComputePipelineDescriptor
 struct	metal2vulkan::pipeline::ComputePipelineMetalInfo	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ComputePipelineMetalInfo
+struct	metal2vulkan::pipeline::ConvertedPlanes	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct ConvertedPlanes
 struct	metal2vulkan::pipeline::DescriptorBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct DescriptorBinding
 struct	metal2vulkan::pipeline::DescriptorSetLayout	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct DescriptorSetLayout
 struct	metal2vulkan::pipeline::DynamicLibraries	#[derive(Clone, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct DynamicLibraries
@@ -7425,6 +7443,7 @@ struct	metal2vulkan::pipeline::VertexDescriptor	#[cfg_attr(feature = "serde", de
 struct	metal2vulkan::pipeline::VertexFetchProjection	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct VertexFetchProjection
 struct	metal2vulkan::pipeline::VertexInputState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct VertexInputState
 struct	metal2vulkan::pipeline::VisibilityResults	#[derive(Clone, Copy, Debug)] pub struct VisibilityResults
+struct	metal2vulkan::pipeline::YCbCrStoreBlock	#[derive(Clone, Copy, Debug)] pub struct YCbCrStoreBlock
 struct	metal2vulkan::reflection::ArrayType	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ArrayType
 struct	metal2vulkan::reflection::Attribute	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct Attribute
 struct	metal2vulkan::reflection::Binding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct Binding
@@ -10338,6 +10357,9 @@ variant	metal2vulkan::pipeline::ChannelWrite::HalfUnorm	HalfUnorm { bits: u8 }
 variant	metal2vulkan::pipeline::ChannelWrite::Snorm	Snorm { bits: u8, blended: bool }
 variant	metal2vulkan::pipeline::ChannelWrite::Srgb	Srgb
 variant	metal2vulkan::pipeline::ChannelWrite::Unorm	Unorm { bits: u8 }
+variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr10420	Ycbcr10420
+variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr8420	Ycbcr8420
+variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr8444	Ycbcr8444
 variant	metal2vulkan::pipeline::EntryRef::Index	Index(u32)
 variant	metal2vulkan::pipeline::EntryRef::Name	Name(&'a str)
 variant	metal2vulkan::pipeline::FactorLane::One	One
@@ -10382,6 +10404,7 @@ variant	metal2vulkan::pipeline::NumberedSampler::Write	Write
 variant	metal2vulkan::pipeline::OwnKernel::ExecutionCounts	ExecutionCounts
 variant	metal2vulkan::pipeline::OwnKernel::SamplesToBytes	SamplesToBytes { aspect: SampleAspect, arrayed: bool }
 variant	metal2vulkan::pipeline::OwnKernel::VisibilityResults	VisibilityResults
+variant	metal2vulkan::pipeline::OwnKernel::YCbCrStore	YCbCrStore(ConvertedPlanes)
 variant	metal2vulkan::pipeline::PatchDomain::Quad	Quad
 variant	metal2vulkan::pipeline::PatchDomain::Triangle	Triangle
 variant	metal2vulkan::pipeline::PrecisionNote::ArgumentPixelSamplerScaling	ArgumentPixelSamplerScaling

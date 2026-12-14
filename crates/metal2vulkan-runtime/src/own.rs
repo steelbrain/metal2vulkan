@@ -199,7 +199,7 @@ impl OwnKernels {
     }
 
     /// Fullscreen helper pipeline for [`YCbCrDraw`] (`RGB8_444_2P` and `RGB8_420_2P` render target
-    /// load/store).
+    /// load/store, and the converted formats' loads).
     pub(crate) fn ycbcr_draw(&self, core: &Core, draw: YCbCrDraw) -> Result<vk::Pipeline, Error> {
         let mut list = lock(&self.ycbcr);
         if let Some(&(_, _, pipeline)) = list.iter().find(|(held, ..)| *held == draw) {
@@ -255,7 +255,7 @@ impl OwnKernels {
             YCbCrDraw::StoreRgb84442p => (&blends_store, &formats_store, core.layout),
             YCbCrDraw::StoreRgb84202pLuma => (&blends_load, &formats_luma, core.layout),
             YCbCrDraw::StoreRgb84202pChroma => (&blends_load, &formats_chroma, core.layout),
-            YCbCrDraw::LoadRgb84442p | YCbCrDraw::LoadRgb84202p => (
+            YCbCrDraw::LoadRgb84442p | YCbCrDraw::LoadRgb84202p | YCbCrDraw::LoadConverted(_) => (
                 &blends_load,
                 &formats_load,
                 core.planes_layout.unwrap_or(core.layout),

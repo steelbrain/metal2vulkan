@@ -337,6 +337,9 @@ surface! {
         enum SampleWrite E;
         struct VisibilityResults E;
         enum YCbCrDraw E;
+        enum ConvertedLayout N;
+        struct ConvertedPlanes E;
+        struct YCbCrStoreBlock E;
         struct ComputePipeline N;
         struct ComputePipelineMetalInfo N;
         struct CompileReport N;

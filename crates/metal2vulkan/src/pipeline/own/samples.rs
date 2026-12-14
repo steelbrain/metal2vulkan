@@ -133,9 +133,9 @@ pub struct OwnDrawModules {
 }
 
 /// Which two-plane YCbCr helper draw the runtime runs for `RGB8_444_2P` and `RGB8_420_2P`
-/// render targets. No Metal counterpart: Metal's tile loads and stores such a texture's planes
-/// itself, and each draw, with the image of floats it reads or writes, is a copy Metal does not
-/// make.
+/// render targets, and for the converted formats' loads. No Metal counterpart: Metal's tile loads
+/// and stores such a texture's planes itself, and each draw, with the image of floats it reads or
+/// writes, is a copy Metal does not make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum YCbCrDraw {
     /// Stores an `R16G16B16A16_SFLOAT` backing image (read from set 1 binding 0 at the block's
@@ -178,6 +178,16 @@ pub enum YCbCrDraw {
     /// no draw stores what Metal stores (the conformance cases
     /// `ycbcr-plane-targets-420-*load-beside-*`).
     LoadRgb84202p,
+    /// Loads the two planes of a texture of a converted format (luma in set 1 binding 0 and
+    /// chroma in set 2 binding 0, both at the block's `u32` index, then the chroma plane's width
+    /// and height) into its `R16G16B16A16_SFLOAT` backing target as Metal reads such a texture
+    /// (`bind::ycbcr_convert`): each chroma code of a 4:2:0 layout the four nearest chroma texels
+    /// weighted 9, 3, 3 and 1, `C = (S + 8) >> 4`, of a 4:4:4 one the texel's own pair; each
+    /// channel converted by the planes' range and matrix to a step of `1 / 2048`, which a `half`
+    /// holds exactly: `Location(0)` = `(r, g, b, 1.0)`. Metal's tile holds those values where a
+    /// loaded pass's draws write none (an Apple M3 Max, macOS 27.0.1: the conformance cases
+    /// `ycbcr-converted-targets-*-load-draw` and `-partial`).
+    LoadConverted(super::ConvertedPlanes),
 }
 
 /// The modules of a two-plane YCbCr helper draw, for a device of `profile`.
@@ -235,15 +245,17 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
         images,
     )?;
     let planes_heap = match draw {
-        YCbCrDraw::LoadRgb84442p | YCbCrDraw::LoadRgb84202p => Some(mb.resource(
+        YCbCrDraw::LoadRgb84442p | YCbCrDraw::LoadRgb84202p | YCbCrDraw::LoadConverted(_) => {
+            Some(mb.resource(
             ResourceSlot {
                 stage: Stage::Fragment,
                 kind: ResourceKind::Heap(HandleClass::SecondPlane(img_class)),
                 index: 0,
             },
-            StorageClass::UniformConstant,
-            images,
-        )?),
+                StorageClass::UniformConstant,
+                images,
+            )?)
+        }
         YCbCrDraw::StoreRgb84442p
         | YCbCrDraw::StoreRgb84202pLuma
         | YCbCrDraw::StoreRgb84202pChroma => None,
@@ -257,7 +269,8 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
         YCbCrDraw::LoadRgb84442p
         | YCbCrDraw::StoreRgb84202pLuma
         | YCbCrDraw::StoreRgb84202pChroma
-        | YCbCrDraw::LoadRgb84202p => None,
+        | YCbCrDraw::LoadRgb84202p
+        | YCbCrDraw::LoadConverted(_) => None,
     };
     let mut fb = mb.function(void)?;
     let push = fb.module().global_value(push)?;
@@ -380,22 +393,8 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
                 .global_value(planes_heap.expect("the load has the second plane heap"))?;
             let elem1 = fb.access_chain(planes_heap, &[idx])?;
             let img1 = fb.load(elem1, MemAccess::default())?;
-            // The nearer chroma column (row) of a luma column (row) and the farther, clamped.
-            let axis =
-                |fb: &mut FunctionBuilder<'_>, at: Value, size: Value| -> BResult<[Value; 2]> {
-                    let near = fb.binary(BinOp::ShiftRightLogical, at, one_u)?;
-                    let odd = fb.binary(BinOp::BitwiseAnd, at, one_u)?;
-                    let odd = fb.binary(BinOp::INotEqual, odd, zero_u)?;
-                    let last = fb.binary(BinOp::ISub, size, one_u)?;
-                    let after = fb.binary(BinOp::IAdd, near, one_u)?;
-                    let after = umin(fb, after, last)?;
-                    let has_before = fb.binary(BinOp::UGreaterThan, near, zero_u)?;
-                    let before = fb.binary(BinOp::ISub, near, one_u)?;
-                    let before = fb.select(has_before, before, zero_u)?;
-                    Ok([near, fb.select(odd, after, before)?])
-                };
-            let [cx0, cx1] = axis(&mut fb, x, chroma_w)?;
-            let [cy0, cy1] = axis(&mut fb, y, chroma_h)?;
+            let [cx0, cx1] = nearer_and_farther(&mut fb, x, chroma_w)?;
+            let [cy0, cy1] = nearer_and_farther(&mut fb, y, chroma_h)?;
             let scale = f32_value(&mut fb, t.f32_, 255.0)?;
             // A unorm channel's 8-bit code.
             let code = |fb: &mut FunctionBuilder<'_>, texel: Value, ch: u32| -> BResult<Value> {
@@ -430,11 +429,162 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
             let rgba = half_rounded(&mut fb, lanes4, rgba)?;
             fb.store(out0, rgba, MemAccess::default())?;
         }
+        YCbCrDraw::LoadConverted(planes) => {
+            let bits = planes.layout.bits();
+            let planes_heap = fb
+                .module()
+                .global_value(planes_heap.expect("the load has the second plane heap"))?;
+            let elem1 = fb.access_chain(planes_heap, &[idx])?;
+            let img1 = fb.load(elem1, MemAccess::default())?;
+            // A unorm channel's code of `bits` bits: an 8-bit code's byte, a 10-bit code the high
+            // bits of its 16-bit word.
+            let (scale, down) = match bits {
+                8 => (255.0, 0),
+                _ => (65535.0, 16 - bits),
+            };
+            let scale = f32_value(&mut fb, t.f32_, scale)?;
+            let down = k32(&mut fb, down)?;
+            let code = |fb: &mut FunctionBuilder<'_>, texel: Value, ch: u32| -> BResult<Value> {
+                let v = fb.composite_extract(texel, &[ch])?;
+                let v = fb.binary(BinOp::FMul, v, scale)?;
+                let v = fb.glsl(GlslOp::RoundEven, &[v])?;
+                let v = fb.convert(ConvOp::ConvertFToU, v, t.u32_)?;
+                fb.binary(BinOp::ShiftRightLogical, v, down)
+            };
+            let luma = fetch(&mut fb, img0, x, y)?;
+            let luma = code(&mut fb, luma, 0)?;
+            let (cb, cr) = match planes.layout.halved() {
+                false => {
+                    let chroma = fetch(&mut fb, img1, x, y)?;
+                    (code(&mut fb, chroma, 0)?, code(&mut fb, chroma, 1)?)
+                }
+                true => {
+                    let chroma_w = word(&mut fb, &t, block, 4)?;
+                    let chroma_h = word(&mut fb, &t, block, 8)?;
+                    let [cx0, cx1] = nearer_and_farther(&mut fb, x, chroma_w)?;
+                    let [cy0, cy1] = nearer_and_farther(&mut fb, y, chroma_h)?;
+                    let (mut cb, mut cr) = (zero_u, zero_u);
+                    for (cx, cy, weight) in
+                        [(cx0, cy0, 9), (cx1, cy0, 3), (cx0, cy1, 3), (cx1, cy1, 1)]
+                    {
+                        let texel = fetch(&mut fb, img1, cx, cy)?;
+                        let weight = k32(&mut fb, weight)?;
+                        let b = code(&mut fb, texel, 0)?;
+                        let r = code(&mut fb, texel, 1)?;
+                        let b = fb.binary(BinOp::IMul, b, weight)?;
+                        let r = fb.binary(BinOp::IMul, r, weight)?;
+                        cb = fb.binary(BinOp::IAdd, cb, b)?;
+                        cr = fb.binary(BinOp::IAdd, cr, r)?;
+                    }
+                    let eight = k32(&mut fb, 8)?;
+                    let four = k32(&mut fb, 4)?;
+                    let mut filtered = |sum: Value| -> BResult<Value> {
+                        let sum = fb.binary(BinOp::IAdd, sum, eight)?;
+                        fb.binary(BinOp::ShiftRightLogical, sum, four)
+                    };
+                    (filtered(cb)?, filtered(cr)?)
+                }
+            };
+            let rgb = converted_rgb(&mut fb, &t, planes, [luma, cb, cr])?;
+            let rgba = fb.composite_construct(vec4, &[rgb[0], rgb[1], rgb[2], one_f])?;
+            fb.store(out0, rgba, MemAccess::default())?;
+        }
     }
     fb.ret(None)?;
     let f = fb.finish()?;
     mb.entry(ExecModel::Fragment, f, Vec::new())?;
     mb.finalize()
+}
+
+/// The nearer chroma column (row) of luma column (row) `at`, unsigned, and the farther, each
+/// clamped to the chroma plane's `size` columns (rows): `at / 2`, and the one after it for an odd
+/// `at`, the one before it for an even one.
+fn nearer_and_farther(fb: &mut FunctionBuilder<'_>, at: Value, size: Value) -> BResult<[Value; 2]> {
+    let zero_u = k32(fb, 0)?;
+    let one_u = k32(fb, 1)?;
+    let near = fb.binary(BinOp::ShiftRightLogical, at, one_u)?;
+    let odd = fb.binary(BinOp::BitwiseAnd, at, one_u)?;
+    let odd = fb.binary(BinOp::INotEqual, odd, zero_u)?;
+    let last = fb.binary(BinOp::ISub, size, one_u)?;
+    let after = fb.binary(BinOp::IAdd, near, one_u)?;
+    let after = umin(fb, after, last)?;
+    let has_before = fb.binary(BinOp::UGreaterThan, near, zero_u)?;
+    let before = fb.binary(BinOp::ISub, near, one_u)?;
+    let before = fb.select(has_before, before, zero_u)?;
+    Ok([near, fb.select(odd, after, before)?])
+}
+
+/// The red, green and blue Metal reads of a texel of a converted format whose luma code and
+/// filtered chroma codes are `codes` (`u32`s of the layout's bits), as `float`s
+/// (`bind::ycbcr_convert`): `L` the luma term of the range, `Cb' = (Cb << u) - 512` and
+/// `Cr' = (Cr << u) - 512` with `u = 10 - b`, each channel
+/// `clamp((L + kb Cb' + kr Cr' + 2048) >> 12, 0, 2048) / 2048`.
+fn converted_rgb(
+    fb: &mut FunctionBuilder<'_>,
+    t: &Types,
+    planes: super::ConvertedPlanes,
+    [y, cb, cr]: [Value; 3],
+) -> BResult<[Value; 3]> {
+    use crate::metal::format::YCbCrRange;
+    let bits = planes.layout.bits();
+    let i32_const = |fb: &mut FunctionBuilder<'_>, v: i32| -> BResult<Value> {
+        let c = k32(fb, v as u32)?;
+        fb.convert(ConvOp::Bitcast, c, t.i32_)
+    };
+    let up = k32(fb, 10 - bits)?;
+    let signed = |fb: &mut FunctionBuilder<'_>, v: Value| fb.convert(ConvOp::Bitcast, v, t.i32_);
+    let luma = match planes.range {
+        YCbCrRange::Video => {
+            // `9576 ((Y << u) - 64)`.
+            let ten = fb.binary(BinOp::ShiftLeftLogical, y, up)?;
+            let ten = signed(fb, ten)?;
+            let sixty_four = i32_const(fb, 64)?;
+            let above = fb.binary(BinOp::ISub, ten, sixty_four)?;
+            let k = i32_const(fb, 9576)?;
+            fb.binary(BinOp::IMul, above, k)?
+        }
+        YCbCrRange::Full => {
+            // `256 ((32768 Y + m / 2) / m)`, `m = 2^b - 1`.
+            let m = (1u32 << bits) - 1;
+            let scaled = k32(fb, 32768)?;
+            let scaled = fb.binary(BinOp::IMul, y, scaled)?;
+            let half = k32(fb, m / 2)?;
+            let scaled = fb.binary(BinOp::IAdd, scaled, half)?;
+            let m = k32(fb, m)?;
+            let q = fb.binary(BinOp::UDiv, scaled, m)?;
+            let k = k32(fb, 256)?;
+            let l = fb.binary(BinOp::IMul, q, k)?;
+            signed(fb, l)?
+        }
+    };
+    let centred = |fb: &mut FunctionBuilder<'_>, c: Value| -> BResult<Value> {
+        let ten = fb.binary(BinOp::ShiftLeftLogical, c, up)?;
+        let ten = signed(fb, ten)?;
+        let middle = i32_const(fb, 512)?;
+        fb.binary(BinOp::ISub, ten, middle)
+    };
+    let cb = centred(fb, cb)?;
+    let cr = centred(fb, cr)?;
+    let round = i32_const(fb, 2048)?;
+    let twelve = i32_const(fb, 12)?;
+    let low = i32_const(fb, 0)?;
+    let scale = f32_value(fb, t.f32_, 1.0 / 2048.0)?;
+    let mut rgb = [luma; 3];
+    let coefficients = crate::bind::ycbcr_convert::coefficients(planes.range, planes.matrix);
+    for (channel, (kb, kr)) in rgb.iter_mut().zip(coefficients) {
+        let kb = i32_const(fb, kb)?;
+        let kr = i32_const(fb, kr)?;
+        let b = fb.binary(BinOp::IMul, kb, cb)?;
+        let r = fb.binary(BinOp::IMul, kr, cr)?;
+        let sum = fb.binary(BinOp::IAdd, luma, b)?;
+        let sum = fb.binary(BinOp::IAdd, sum, r)?;
+        let sum = fb.binary(BinOp::IAdd, sum, round)?;
+        let v = fb.binary(BinOp::ShiftRightArithmetic, sum, twelve)?;
+        let v = fb.glsl(GlslOp::SClamp, &[v, low, round])?;
+        let v = fb.convert(ConvOp::ConvertSToF, v, t.f32_)?;
+        *channel = fb.binary(BinOp::FMul, v, scale)?;
+    }
+    Ok(rgb)
 }
 
 /// The modules of the copy in that writes as `write` says, for a device of `profile`.
@@ -448,8 +598,8 @@ pub fn own_draw(write: SampleWrite, profile: &DeviceProfile) -> Result<OwnDrawMo
     })
 }
 
-/// `module`'s words for `profile`, verified, with set 1's sampled-image array (binding 0) the
-/// heap class it declares, where it declares one.
+/// `module`'s words for `profile`, verified, with set 1's sampled-image array (binding 0) and
+/// storage-image array (binding 1) the heap classes it declares, where it declares them.
 pub(super) fn verified(module: TypedModule, profile: &DeviceProfile) -> Result<Vec<u32>, Error> {
     let mut meter = Meter::new(&Budget::default());
     crate::spirv::verify::verify(&module, profile, &mut meter)?;
@@ -459,9 +609,15 @@ pub(super) fn verified(module: TypedModule, profile: &DeviceProfile) -> Result<V
         ResourceKind::Heap(HandleClass::SecondPlane(_)) => Some(crate::pipeline::SECOND_PLANE_SET),
         _ => None,
     };
+    // Set 1's storage-image array is its binding 1, as a compiled function's
+    // (`pipeline::link`'s identity set).
+    let binding = |slot: &ResourceSlot| match slot.kind {
+        ResourceKind::Heap(HandleClass::Image(class)) if class.access == ImageAccess::Storage => 1,
+        _ => 0,
+    };
     let link = |symbol: &Symbol| match symbol {
         Symbol::DescriptorSet(slot) => set(slot),
-        Symbol::Binding(slot) if set(slot).is_some() => Some(0),
+        Symbol::Binding(slot) if set(slot).is_some() => Some(binding(slot)),
         _ => None,
     };
     Ok(crate::spirv::serialize::relocate(&relocatable, &link)?)
@@ -486,7 +642,7 @@ fn heap_kind(aspect: SampleAspect, arrayed: bool) -> ResourceKind {
 }
 
 /// The `float` constant `v`.
-fn f32_value(fb: &mut FunctionBuilder<'_>, f32_: TypeId, v: f32) -> BResult<Value> {
+pub(super) fn f32_value(fb: &mut FunctionBuilder<'_>, f32_: TypeId, v: f32) -> BResult<Value> {
     let c = fb.module().constant(Constant::Scalar {
         ty: f32_,
         bits: ConstBits(u64::from(v.to_bits())),
@@ -495,16 +651,16 @@ fn f32_value(fb: &mut FunctionBuilder<'_>, f32_: TypeId, v: f32) -> BResult<Valu
 }
 
 /// The common types.
-struct Types {
-    u8_: TypeId,
-    u16_: TypeId,
-    u32_: TypeId,
-    u64_: TypeId,
-    i32_: TypeId,
-    f32_: TypeId,
+pub(super) struct Types {
+    pub(super) u8_: TypeId,
+    pub(super) u16_: TypeId,
+    pub(super) u32_: TypeId,
+    pub(super) u64_: TypeId,
+    pub(super) i32_: TypeId,
+    pub(super) f32_: TypeId,
 }
 
-fn types(mb: &mut ModuleBuilder) -> BResult<Types> {
+pub(super) fn types(mb: &mut ModuleBuilder) -> BResult<Types> {
     let int = |width, signed| Type::Int { width, signed };
     Ok(Types {
         u8_: mb.ty(int(8, false))?,
@@ -517,7 +673,7 @@ fn types(mb: &mut ModuleBuilder) -> BResult<Types> {
 }
 
 /// The block's `u32` at `offset`.
-fn word(fb: &mut FunctionBuilder<'_>, t: &Types, block: Value, offset: u32) -> BResult<Value> {
+pub(super) fn word(fb: &mut FunctionBuilder<'_>, t: &Types, block: Value, offset: u32) -> BResult<Value> {
     let at = match offset {
         0 => block,
         offset => {
@@ -537,7 +693,7 @@ fn aligned(bytes: u32) -> MemAccess {
 }
 
 /// The block's address, from the push range.
-fn block_address(fb: &mut FunctionBuilder<'_>, push: Value, member: u32) -> BResult<Value> {
+pub(super) fn block_address(fb: &mut FunctionBuilder<'_>, push: Value, member: u32) -> BResult<Value> {
     let member = k32(fb, member)?;
     let at = fb.access_chain(push, &[member])?;
     fb.load(at, MemAccess::default())

@@ -43,6 +43,7 @@ pub(crate) mod rate_map;
 pub(crate) mod state;
 pub(crate) mod table;
 pub(crate) mod ycbcr_convert;
+pub(crate) mod ycbcr_store;
 
 pub use argument_buffer::{
     ArgumentBufferLayout, ArgumentDescriptor, ArgumentLayoutError, ArgumentMember, ArgumentType,
