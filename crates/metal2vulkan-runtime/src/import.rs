@@ -298,7 +298,7 @@ pub(crate) struct Sparse {
     owed: AtomicU64,
     /// For the device tests: while set, every bind reads as one not yet complete
     /// ([`hold_binds`](Self::hold_binds), [`reached`](Self::reached)).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
     held: std::sync::atomic::AtomicBool,
 }
 
@@ -323,14 +323,14 @@ impl Sparse {
             timeline: OnceLock::new(),
             last: AtomicU64::new(0),
             owed: AtomicU64::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
             held: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
     /// For the device tests: every bind reads as one not yet complete until the hold drops, in
     /// the test's panic too.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn hold_binds(&self) -> BindsHeld<'_> {
         let was = self.held.swap(true, std::sync::atomic::Ordering::SeqCst);
         assert!(!was, "the binds are held already");
@@ -440,7 +440,7 @@ impl Sparse {
         // SAFETY: the timeline is live: it goes at the device's teardown, after every import.
         let read = unsafe { core.device.get_semaphore_counter_value(timeline) };
         // For the device tests: a bind held reads as one not yet complete.
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
         let read = read.map(
             |counter| match self.held.load(std::sync::atomic::Ordering::SeqCst) {
                 true => 0,
@@ -457,10 +457,10 @@ impl Sparse {
 
 /// For the device tests: the binds of a device's sparse binding held as pending
 /// ([`Sparse::hold_binds`]) until this drops.
-#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+#[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) struct BindsHeld<'a>(&'a Sparse);
 
-#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+#[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 impl Drop for BindsHeld<'_> {
     fn drop(&mut self) {
         (self.0.held).store(false, std::sync::atomic::Ordering::SeqCst);
