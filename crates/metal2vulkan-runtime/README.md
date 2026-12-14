@@ -1010,8 +1010,8 @@ those imports, and reads 2.36 and 2.25 GiB against 3.66 and 3.69 GiB, about 1.4 
 A texture over a buffer in a dma-buf's one import (`import_dma_buf`) is in place, as over a
 Shared block of the runtime's own (Textures), on a device that offers a linear image for a
 dma-buf import without asking a dedicated allocation. Of the devices run, that is lavapipe alone;
-the Radeon 780M (RADV) takes the explicit image below, and the others are in Known gaps of memory
-blocks. Its image is the device's linear image made for
+the Radeon 780M and the RX 7900 XTX (RADV) take the explicit image below, and the others are in
+Known gaps of memory blocks. Its image is the device's linear image made for
 the dma-buf (`VkExternalMemoryImageCreateInfo`), bound in the import's memory at the texture's
 place, in the import's memory type. It needs three things. First, the external image query
 (`vkGetPhysicalDeviceImageFormatProperties2` with `VkPhysicalDeviceExternalImageFormatInfo` for the
@@ -1693,10 +1693,11 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   likewise one memory the CPU and the device both use (`MTLStorageModeShared`), on a discrete Mac
   too; a program that wants a kernel's reads at the card's own speed keeps its data Private or
   Managed, there and here.
-- On the Radeon 780M (RADV of Mesa 26.3.2) a texture over a buffer in a dma-buf's one import is
-  in place as an explicit `DRM_FORMAT_MOD_LINEAR` image on an import of its own (Imported
-  blocks): the external image query refuses the dma-buf handle with `LINEAR` tiling
-  (`VK_ERROR_FORMAT_NOT_SUPPORTED`), and the modifier's image requires a dedicated allocation.
+- On the Radeon 780M and the RX 7900 XTX (RADV of Mesa 26.3.2) a texture over a buffer in a
+  dma-buf's one import is in place as an explicit `DRM_FORMAT_MOD_LINEAR` image on an import of its
+  own (Imported blocks): the external image query offers no `LINEAR` image for the dma-buf handle
+  that binds in the import (on the 780M it answers `VK_ERROR_FORMAT_NOT_SUPPORTED`), and the
+  modifier's image requires a dedicated allocation.
   That form costs three things. First, each such texture's making imports the dma-buf once more,
   dedicated to its image. On the 780M of Phoenix (1002:15bf) and of Hawk Point (1002:1900), at the
   median of 5 rounds, an `A8Unorm` 96x24 took 28.7 and 28.6 µs to make, against 6.7 and 7.1 µs for
@@ -1706,9 +1707,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   form was ahead after 2.3 and 2.8 uses of the `A8Unorm` texture and 1.6 and 1.1 of the
   `BGRA8Unorm` one. Each such texture also holds one of the device's allocations while it lives
   (`Gauges::over_imports`), and where the live allocations have reached `maxMemoryAllocationCount`
-  (4,294,967,295 on both) it is the counted copy (`over_copies_allocations`). Second, each block
-  over a dma-buf holds one duplicate of its fd while it lives, on every device that enables the
-  modifier and foreign queue family extensions, whether or not a texture over it takes the
+  (4,294,967,295 on both 780Ms) it is the counted copy (`over_copies_allocations`). Second, each
+  block over a dma-buf holds one duplicate of its fd while it lives, on every device that enables
+  the modifier and foreign queue family extensions, whether or not a texture over it takes the
   explicit image. Third, a texture whose place the driver does not take as the image's plane stays
   the counted copy (`over_copies_plane_layout`): on that driver an `A8Unorm` 96x24 at its tight
   pitch of 96 bytes, and one at a pitch of 256 at an offset of 64, are refused, where a pitch of
