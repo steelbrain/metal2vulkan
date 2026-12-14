@@ -3204,6 +3204,21 @@ named states the rule in full.
   pass that clears too; an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 (macOS 26.7.1) read
   the earlier draw's texels at 98.6% and 99.99% of the pixels, and at all of them after a barrier
   over the render targets; the rest read the load's or the clear's texels.
+- **A loaded pass into a converted two-plane YCbCr texture stores the box its draws cover.** A
+  pass whose load action is `Load` into a texture of `YCBCR8_420_2P`, `YCBCR8_444_2P` or
+  `YCBCR10_420_2P` held as its planes stores codes inside the box its draws' scissors cover,
+  clipped to its area, a 4:2:0 chroma plane over that box rounded out to even, and keeps every
+  other code (`metal2vulkan-runtime`'s README, its known gaps of two-plane textures). Measured on
+  an Apple M3 Max (macOS 27.0.1), Metal stores every texel of each 32 x 32 tile the draws touch:
+  a texel of such a tile outside the box holds there Metal's store of the colour its load read,
+  which can differ from the code it held (an `x420` word's six low bits are 0 after the store),
+  and here its own code. The conformance cases `ycbcr-converted-targets-x420-601-partial` and
+  `ycbcr-converted-targets-420v-601-partial`, which draw through a 4 x 4 scissor at (40, 40) over a
+  loaded 128 x 128 texture, compare the codes inside the box exactly and leave the rest of its
+  tile unchecked under this entry, as the cases `ycbcr-converted-targets-*-load-draw` do the
+  columns of their second tile past the 33 they draw. A texel outside every tile the draws touch
+  keeps its code on both, and a loaded pass with no draw stores nothing on both (the conformance
+  case `ycbcr-converted-targets-420v-601-load`).
 
 **Heaps and memory**
 

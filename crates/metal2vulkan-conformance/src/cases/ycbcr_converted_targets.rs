@@ -29,7 +29,10 @@
 //! byte a code for the 8-bit formats and a little-endian 16-bit word a code for `YCBCR10_420_2P`.
 //! The rows are exactly as long as their codes, so no byte lies between them. A surface the work
 //! does not load holds [`PAD`] in every byte before it; a loaded one holds random codes
-//! ([`Surface::bytes`]), a 10-bit code's low six bits `100101`.
+//! ([`Surface::bytes`]), a 10-bit code's low six bits `100101`. A loaded case that draws part of
+//! the target leaves unchecked the codes of the 32 x 32 tiles its draw touches outside the box its
+//! scissor covers, which Metal rewrites and the runtime keeps (`docs/API.md`'s accepted
+//! difference [`LOADED_BOX`]); every other code compares exactly.
 //!
 //! **The sweep's colours.** A sweep texture is 64 x 98 groups of 2 x 2 texels, filled in order:
 //! four ramps, each value `k / 1024` for `k` from 0 to 1024, of red alone, green alone, blue alone
@@ -55,7 +58,7 @@
 //!
 //! One pass a case (two in the read-back case), no loop: nothing here can fault a GPU.
 
-use crate::allowance::Allowance;
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{call, made, Abort, Case, Failure, Input, MetalSource, PlaneTexture, Side};
 use crate::case::{Handle, TargetUsage};
 use crate::degradation::Degradation;
@@ -150,6 +153,15 @@ const PARTIAL_SCISSOR: [u64; 4] = [40, 40, 4, 4];
 
 /// The columns a load-draw case draws: 0 to 32, so the groups at columns 32 and 33 mix.
 const DRAWN_COLUMNS: u64 = 33;
+
+/// The side of the tiles a loaded pass of Metal's stores: every texel of each tile its draws
+/// touch (an Apple M3 Max, macOS 27.0.1: the partial cases).
+const TILE: u64 = 32;
+
+/// `docs/API.md`'s accepted difference of a loaded pass's store: the runtime stores the box its
+/// draws cover, Metal the tiles they touch.
+const LOADED_BOX: &str =
+    "a-loaded-pass-into-a-converted-two-plane-ycbcr-texture-stores-the-box-its-draws-cover";
 
 /// The clear of the clear case, which no `half` holds; the other cases' clear, under a full draw.
 const CLEAR_ONLY: [f64; 4] = [0.3, 0.6, 0.9, 1.0];
@@ -858,21 +870,77 @@ impl YCbCrConvertedTarget {
         }
     }
 
-    /// The fill's scissor, where it draws part of the target.
-    fn scissor(&self) -> Option<ScissorBox> {
+    /// The fill's scissor as `x`, `y`, width and height, where it draws part of the target.
+    fn scissor_rect(&self) -> Option<[u64; 4]> {
         match self.kind {
-            Kind::LoadDraw => Some(ScissorBox::new(
-                0,
-                0,
-                DRAWN_COLUMNS,
-                u64::from(self.size()[1]),
-            )),
-            Kind::Partial => {
-                let [x, y, width, height] = PARTIAL_SCISSOR;
-                Some(ScissorBox::new(x, y, width, height))
-            }
+            Kind::LoadDraw => Some([0, 0, DRAWN_COLUMNS, u64::from(self.size()[1])]),
+            Kind::Partial => Some(PARTIAL_SCISSOR),
             _ => None,
         }
+    }
+
+    /// The fill's scissor, where it draws part of the target.
+    fn scissor(&self) -> Option<ScissorBox> {
+        let [x, y, width, height] = self.scissor_rect()?;
+        Some(ScissorBox::new(x, y, width, height))
+    }
+
+    /// A loaded pass's declarations of the codes of the tiles its draw touches outside the box
+    /// its scissor covers, one an element of `target-planes`, unchecked ([`LOADED_BOX`]); none
+    /// where the pass draws the whole target. The chroma plane's are its pairs in those tiles
+    /// outside the box at the plane's size, a halved axis's box rounded out to even. Every other
+    /// code compares exactly: the box's, and those of the tiles the draw does not touch.
+    fn outside_box(&self) -> Vec<Allowance> {
+        let Some([x, y, width, height]) = self.scissor_rect() else {
+            return Vec::new();
+        };
+        let size = self.size().map(u64::from);
+        let drawn = [[x, x + width], [y, y + height]];
+        let tiles: [[u64; 2]; 2] = std::array::from_fn(|axis| {
+            let [first, end] = drawn[axis];
+            [first / TILE * TILE, end.next_multiple_of(TILE).min(size[axis])]
+        });
+        let halved = ycbcr_format(self.surface.format)
+            .map(|f| f.subsampling.halved())
+            .unwrap_or([false; 2]);
+        let pairs = |area: [[u64; 2]; 2]| -> [[u64; 2]; 2] {
+            std::array::from_fn(|axis| match halved[axis] {
+                true => [area[axis][0] / 2, area[axis][1].div_ceil(2)],
+                false => area[axis],
+            })
+        };
+        let outside = |area: [[u64; 2]; 2], [px, py]: [u64; 2]| {
+            !(area[0][0] <= px && px < area[0][1] && area[1][0] <= py && py < area[1][1])
+        };
+        let code = u64::from(self.code_bytes());
+        let [luma_row, chroma_row] = self.rows();
+        let unchecked = |plane: &str, offset: u64| {
+            Allowance::new(
+                format!("case/target-planes/{plane}/{offset}"),
+                Loosening::Unchecked,
+                Justification::accepted(LOADED_BOX),
+            )
+        };
+        let mut allowances = Vec::new();
+        for py in tiles[1][0]..tiles[1][1] {
+            for px in tiles[0][0]..tiles[0][1] {
+                if outside(drawn, [px, py]) {
+                    allowances.push(unchecked("luma", py * luma_row + px * code));
+                }
+            }
+        }
+        let [chroma_tiles, chroma_drawn] = [pairs(tiles), pairs(drawn)];
+        for py in chroma_tiles[1][0]..chroma_tiles[1][1] {
+            for px in chroma_tiles[0][0]..chroma_tiles[0][1] {
+                if outside(chroma_drawn, [px, py]) {
+                    for c in 0..2 {
+                        let offset = py * chroma_row + (2 * px + c) * code;
+                        allowances.push(unchecked("chroma", offset));
+                    }
+                }
+            }
+        }
+        allowances
     }
 
     /// The pipeline of the fill.
@@ -997,10 +1065,14 @@ impl Case for YCbCrConvertedTarget {
         // fast-math module whose `half4` fill into a colour attachment announces that its output's
         // rounding may not be Metal's: declarations at the notices site alone, every byte still
         // compared exactly.
-        vec![
+        // A loaded pass's codes outside its draw's box in the tiles it touches are Metal's
+        // rewrite there and the runtime's own codes ([`LOADED_BOX`]).
+        let mut allowances = vec![
             crate::replay::notice_allowance(Degradation::PlaneSampleConversion.code()),
             crate::replay::notice_allowance(Degradation::HalfOutputFastMathBlend.code()),
-        ]
+        ];
+        allowances.extend(self.outside_box());
+        allowances
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
