@@ -5253,11 +5253,12 @@ fn over_import_max(core: &Core) -> u32 {
     core.max_allocations
 }
 
-/// The count of live over imports (`Gauge::OverImports`), textures' own imports of a dma-buf,
-/// held to half the allocation count they are held to ([`over_import_max`]), the other half left
-/// for every other allocation: a fixed fraction, the same on every device, chosen as a safety
-/// margin so that textures over dma-bufs cannot take the allocations the rest of the program needs,
-/// not a measured crossover. A texture past it is the counted copy ([`OverCause::Allocations`]).
+/// The count of live over imports (`Gauge::OverImports`), textures' own imports of a dma-buf:
+/// half the allocation count they are held to ([`over_import_max`]), the device's
+/// `maxMemoryAllocationCount`, a share of the limit the device reports that leaves the other half
+/// to the runtime's own blocks. It is a safety margin, so that textures over dma-bufs cannot take
+/// the allocations the rest of the program needs, not a measured crossover. A texture past it is
+/// the counted copy ([`OverCause::Allocations`]).
 fn over_import_bound(core: &Core) -> u64 {
     u64::from(over_import_max(core) / 2)
 }

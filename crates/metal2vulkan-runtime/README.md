@@ -1069,10 +1069,10 @@ memory type where the fd's query (`vkGetMemoryFdPropertiesKHR`) and the image's 
 requirements both take it, else the first type both take, and the image is bound at its start.
 That import is one allocation, counted in `Gauges::blocks` and `Gauges::over_imports`, and its
 pages count in no bytes gauge, since the dma-buf's one import counts them in
-`Gauges::import_bytes`. Such imports take at most half the device's allocation count
-(`maxMemoryAllocationCount`), leaving the other half for every other allocation: a fixed fraction,
-the same on every device, chosen as a safety margin, not measured. Where that half is live in
-`Gauges::over_imports`, where the device's live allocations have reached its
+`Gauges::import_bytes`. The over-imports are bounded at half the device's
+`maxMemoryAllocationCount`, a share of the limit that leaves the other half to the runtime's own
+blocks, and a texture past that bound is the counted copy under `OverCause::Allocations`. Where
+that half is live in `Gauges::over_imports`, where the device's live allocations have reached its
 `maxMemoryAllocationCount`, or where the process has no fd to spare for the duplicate (the
 block's, where its import found none, or the texture's own), no such import is made, and the
 texture is the counted copy (`over_copies_allocations`). Where the import fails, the duplicate is
