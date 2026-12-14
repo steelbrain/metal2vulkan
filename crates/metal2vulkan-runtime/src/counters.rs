@@ -3330,9 +3330,15 @@ pub struct Metrics {
     /// image of its own in a command buffer, heap textures' moves before a command or ahead of a
     /// segment, each release of a block or a surface to another API, the move of a pass's
     /// plane stand-ins to the attachment layout after their copies in
-    /// ([`plane_copies_in`](Self::plane_copies_in)), and the in-pass barriers of in-place reads
-    /// and of reads through the feedback loop at the fragments' own pixels
-    /// ([`in_pass_barriers`](Self::in_pass_barriers)).
+    /// ([`plane_copies_in`](Self::plane_copies_in)), the in-pass barriers of in-place reads and
+    /// of reads through the feedback loop at the fragments' own pixels
+    /// ([`in_pass_barriers`](Self::in_pass_barriers)), and a two-plane RGB attachment's
+    /// (`RGB8_444_2P` or `RGB8_420_2P` held as its planes): the one after its load's draw into
+    /// its image of floats ([`ycbcr_load_draws`](Self::ycbcr_load_draws)) or after the clear of
+    /// the band past a smaller attachment of the pass, each before the pass's rendering, and the
+    /// two that move its planes to the attachment layout and back around its store's draws
+    /// ([`ycbcr_store_draws`](Self::ycbcr_store_draws)), where a plane's home is
+    /// shader-read-only.
     pub other_barriers: u64,
     /// Of [`upload_barriers`](Self::upload_barriers), those the submit thread records as it
     /// sends a submission: the moves home of the textures its uploads keep (with the saves and
@@ -4628,13 +4634,18 @@ pub struct Metrics {
     /// or store leaves them undefined. Its barriers, and the copies its attachments owe, are
     /// recorded as any other pass's. No Metal counterpart: a Metal render encoder is one pass.
     pub renderings_not_begun: u64,
-    /// Draws that load a two-plane RGB attachment into its image of floats
-    /// ([`Gauges::ycbcr_float_images`]), one per `Load` at the pass's start. A clear
-    /// of the image beyond a smaller sibling uses no draw.
+    /// The runtime's draws that load an `RGB8_444_2P` or `RGB8_420_2P` attachment's planes into
+    /// its image of floats ([`Gauges::ycbcr_float_images`]) before its pass renders: one for
+    /// each such attachment of a pass whose load action is `Load`, recorded as the pass begins.
+    /// The clear of the image's band past a smaller attachment of the pass is a rendering with
+    /// no draw, not counted here. Metal renders the planes' texels themselves.
     pub ycbcr_load_draws: u64,
-    /// Draws that store a two-plane RGB attachment from its image of floats as the pass
-    /// ends, one for both `RGB8_444_2P` planes and two for `RGB8_420_2P`, one per plane.
-    /// A `DontCare` store and a pass that never begins rendering make no store draws.
+    /// The runtime's draws that store an `RGB8_444_2P` or `RGB8_420_2P` attachment's image of
+    /// floats into its planes, each channel the device's conversion to its 8-bit code: one for
+    /// an `RGB8_444_2P` attachment, which writes both planes, and two for an `RGB8_420_2P` one,
+    /// its luma plane and then its chroma plane, of a pass whose store action is not `DontCare`
+    /// and that began its rendering, recorded as the pass ends. Metal stores the texels into the
+    /// planes as its pass ends.
     pub ycbcr_store_draws: u64,
     /// The image barriers the runtime records that move an image out of its home layout for a
     /// pass, a blit, a copy or a staging write, or back home after it, or between two layouts of
