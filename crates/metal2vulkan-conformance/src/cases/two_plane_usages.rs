@@ -22,7 +22,7 @@
 //! One surface of 192 bytes, dispatches of 8 threads, one full-screen triangle into a 4 by 2
 //! target, and no loop.
 
-use crate::allowance::Allowance;
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{
     made, probe, Abort, Bindings, Case, Handle, Input, MetalSource, PlaneTexture, Side,
 };
@@ -260,15 +260,25 @@ impl Case for TwoPlaneUsage {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
+        let mut allowances = Vec::new();
         // `rt6_samples` is a fast-math module: a pipeline that stores its `half4` fill into a
         // color attachment announces that the half output's rounding may not be Metal's. Only the
         // notice set is loosened; every value still compares exactly.
-        match self.renders() {
-            true => vec![crate::replay::notice_allowance(
+        if self.renders() {
+            allowances.push(crate::replay::notice_allowance(
                 Degradation::HalfOutputFastMathBlend.code(),
-            )],
-            false => Vec::new(),
+            ));
         }
+        // Plain Metal runs the write and leaves the texels as they were; Metal's API validation
+        // stops the dispatch. The words document the runtime's refusal there; they excuse nothing.
+        if self.writes() {
+            allowances.push(Allowance::new(
+                "case/write",
+                Loosening::Unchecked,
+                Justification::metal_validation("Non-writeable texture format"),
+            ));
+        }
+        allowances
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
