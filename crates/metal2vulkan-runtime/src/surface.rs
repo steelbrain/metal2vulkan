@@ -653,9 +653,10 @@ impl Query<'_> {
     /// usage and one view list serve them all: the usage they all hold, storage among it only
     /// where each holds it, and the plan's view formats that each modifier samples (a view's
     /// format features are its format's of the image's modifier), none where fewer than two do.
-    /// A modifier whose image of that usage and list the query refuses, or makes no larger than
-    /// the plane, is left out; where none takes the list, the list is dropped and each is asked
-    /// again without it. The feedback loop's usage joins where the plan asks it and every
+    /// A modifier whose image of that usage and list the query refuses, or whose largest image
+    /// (`maxExtent`) is narrower or shorter than the plane, is left out; one whose largest image
+    /// is the plane's size is kept. Where none takes the list, the list is dropped and each is
+    /// asked again without it. The feedback loop's usage joins where the plan asks it and every
     /// modifier left takes it, else the input attachment's, likewise. Each modifier comes with
     /// its memory planes. `None` where no modifier holds the plane: the surface then takes the
     /// form it takes without modifiers. Allocations dedicated to the image are no bar: the
