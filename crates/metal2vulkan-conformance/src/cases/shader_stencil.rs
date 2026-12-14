@@ -73,6 +73,7 @@
 
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
@@ -901,9 +902,14 @@ impl Case for StencilOutputCounted {
         MetalSource::Run
     }
 
-    /// The `Boolean` shape's word compares as zero or nonzero alone (`BOOLEAN_COUNT`).
+    /// The `Boolean` shape's word compares as zero or nonzero alone (`BOOLEAN_COUNT`). The case
+    /// declares `stencil-output-overlap` ([`Degradation::StencilOutputOverlap`]): a device without
+    /// `VK_EXT_shader_stencil_export` draws a `[[stencil]]` draw once per stencil bit and announces
+    /// that note for the pipeline, as the RTX 2080, 3090 and 5080 do, their values Metal's. A
+    /// declaration loosens the notices site alone; on a device with the extension it fires nowhere
+    /// and is counted unfired.
     fn allowances(&self) -> Vec<Allowance> {
-        COUNTED_SHAPES
+        let mut allowances: Vec<Allowance> = COUNTED_SHAPES
             .iter()
             .filter(|shape| shape.mode == VisibilityResultMode::Boolean)
             .map(|shape| {
@@ -913,7 +919,11 @@ impl Case for StencilOutputCounted {
                     Justification::AcceptedDifference(BOOLEAN_COUNT.to_owned()),
                 )
             })
-            .collect()
+            .collect();
+        allowances.push(crate::replay::notice_allowance(
+            Degradation::StencilOutputOverlap.code(),
+        ));
+        allowances
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
@@ -1391,9 +1401,14 @@ mod tests {
             })
             .collect();
         assert_eq!(keys.len(), COUNTED_SHAPES.len());
-        // The `Boolean` shape's word alone is loosened, and only to zero or nonzero.
+        // The `Boolean` shape's word alone is loosened, and only to zero or nonzero; the one other
+        // allowance is the stencil-output-overlap declaration, which loosens the notices site alone.
         let allowances = counted().allowances();
-        assert_eq!(allowances.len(), 1);
+        assert_eq!(allowances.len(), 2);
         assert_eq!(allowances[0].loosening, Loosening::Nonzero);
+        assert_eq!(
+            allowances[1],
+            crate::replay::notice_allowance(Degradation::StencilOutputOverlap.code())
+        );
     }
 }
