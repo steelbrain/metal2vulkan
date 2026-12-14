@@ -239,6 +239,35 @@ fn fast_functions_are_metals_compositions() {
     }
 }
 
+/// The exponent `k`, which every caller here names from 2 to 16.
+fn exponent(k: u8) -> math::PowExponent {
+    math::PowExponent::of_value(f64::from(k)).expect("an exponent from 2 to 16")
+}
+
+/// An exponent of `pow_const_int` is an integer from 2 to 16, as the type holds it: every other
+/// value, a non-integral one, a zero of either sign, an infinity and a NaN, is none.
+#[test]
+fn pow_exponents_are_the_integers_from_2_to_16() {
+    for k in 2..=16u8 {
+        assert_eq!(exponent(k).get(), k);
+    }
+    for v in [
+        0.0,
+        -0.0,
+        1.0,
+        -2.0,
+        2.5,
+        15.999_999,
+        17.0,
+        256.0,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ] {
+        assert_eq!(math::PowExponent::of_value(v), None, "{v}");
+    }
+}
+
 /// `pow_const_int` lowers `pow(x, k)` and `powr(x, k)` for a constant integer `k` (`2..=16`) to an
 /// `FMul` binary-exponentiation chain with no transcendental (`Pow`, `Exp2`, `Log2`), with and
 /// without precise `float` `powr`'s selects.
@@ -257,7 +286,7 @@ fn pow_const_int_emits_fmul_chain_without_transcendentals() {
         (16, true, 4),
     ] {
         let m = kernel(&[f], f, &|fb, a| {
-            math::pow_const_int(fb, f, a[0], k, precise_powr, Contraction::Allowed)
+            math::pow_const_int(fb, f, a[0], exponent(k), precise_powr, Contraction::Allowed)
         })
         .expect("kernel");
         let words = crate::spirv::serialize::serialize(m).expect("words").words;
@@ -329,7 +358,16 @@ fn pow_const_int_answers_as_metal_at_every_special_operand() {
                 &format!("pow_const_int f32 k={k} precise_powr={precise_powr}"),
                 &[f],
                 f,
-                &|fb, a| math::pow_const_int(fb, f, a[0], k, precise_powr, Contraction::Forbidden),
+                &|fb, a| {
+                    math::pow_const_int(
+                        fb,
+                        f,
+                        a[0],
+                        exponent(k),
+                        precise_powr,
+                        Contraction::Forbidden,
+                    )
+                },
                 &cases_f32,
                 &|c| {
                     let x = f32::from_bits(arg(c, 0) as u32);
@@ -363,7 +401,7 @@ fn pow_const_int_answers_as_metal_at_every_special_operand() {
             &format!("pow_const_int half k={k}"),
             &[h],
             h,
-            &|fb, a| math::pow_const_int(fb, h, a[0], k, false, Contraction::Forbidden),
+            &|fb, a| math::pow_const_int(fb, h, a[0], exponent(k), false, Contraction::Forbidden),
             &cases_h,
             &|c| {
                 let x = f16_to_f64(arg(c, 0) as u16) as f32;
@@ -392,11 +430,18 @@ fn pow_const_int_stays_within_its_word_estimate() {
         for k in [2u8, 3, 8, 15, 16] {
             for precise_powr in [false, true] {
                 let used = module_words(f, &|fb, x| {
-                    math::pow_const_int(fb, f, x[0], k, precise_powr, Contraction::Allowed)
+                    math::pow_const_int(
+                        fb,
+                        f,
+                        x[0],
+                        exponent(k),
+                        precise_powr,
+                        Contraction::Allowed,
+                    )
                 });
                 let emitted = used - bare;
                 let bound = crate::lower::arith::ArithStrategy::PowConstInt {
-                    k,
+                    k: exponent(k),
                     precise_powr,
                     form: f,
                     contract: Contraction::Allowed,

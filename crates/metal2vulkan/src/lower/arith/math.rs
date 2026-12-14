@@ -1328,6 +1328,24 @@ pub fn float_fn(
     Ok(r)
 }
 
+/// A constant integer exponent of `pow` or `powr` that [`pow_const_int`] raises a base to by
+/// products: 2 to 16.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PowExponent(u8);
+
+impl PowExponent {
+    /// The exponent whose value is `v`, an integer from 2 to 16; `None` for any other value, a NaN
+    /// among them.
+    pub fn of_value(v: f64) -> Option<PowExponent> {
+        (2..=16u8).find(|&k| f64::from(k) == v).map(PowExponent)
+    }
+
+    /// Its value.
+    pub fn get(self) -> u8 {
+        self.0
+    }
+}
+
 /// `pow(x, k)`, `fast::pow`, `powr` and `fast::powr` of `x` (lanes of form `f`) to a constant
 /// integer exponent `k` (`2..=16`): a chain of products by binary exponentiation, each rounded,
 /// with no transcendental, and on `half` lanes the `float` chain rounded once to `half`.
@@ -1345,27 +1363,27 @@ pub(super) fn pow_const_int(
     fb: &mut FunctionBuilder<'_>,
     f: Form,
     x: Value,
-    k: u8,
+    k: PowExponent,
     precise_powr: bool,
     contract: Contraction,
 ) -> BResult<Value> {
-    debug_assert!((2..=16).contains(&k));
-    let mut acc: Option<Value> = None;
-    let mut base = x;
-    let mut n = k;
-    while n > 0 {
-        if n & 1 != 0 {
-            acc = Some(match acc {
-                None => base,
-                Some(a) => fb.binary_with(BinOp::FMul, a, base, contract)?,
-            });
-        }
-        n >>= 1;
-        if n > 0 {
-            base = fb.binary_with(BinOp::FMul, base, base, contract)?;
-        }
+    let k = u32::from(k.get());
+    // `k` is `2^t` times an odd number: `t` squarings give `x^(2^t)`, the chain's first factor;
+    // each higher bit of `k` squares again and multiplies the square in where the bit is set.
+    let t = k.trailing_zeros();
+    let mut square = x;
+    for _ in 0..t {
+        square = fb.binary_with(BinOp::FMul, square, square, contract)?;
     }
-    let mut r = acc.expect("k >= 2");
+    let mut r = square;
+    let mut rest = k.checked_shr(t + 1).unwrap_or(0);
+    while rest != 0 {
+        square = fb.binary_with(BinOp::FMul, square, square, contract)?;
+        if rest & 1 != 0 {
+            r = fb.binary_with(BinOp::FMul, r, square, contract)?;
+        }
+        rest >>= 1;
+    }
     if precise_powr {
         if k & 1 != 0 {
             let xz = is_zero(fb, f, x)?;

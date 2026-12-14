@@ -13,7 +13,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, typed_module, AssembleError,
+    compile, link_and_validate, llvm_assemble, llvm_assemble_text, typed_module, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -271,4 +271,175 @@ fn constant_exponent_powers_store_metal_s_words_but_their_own_rounding() {
         differing.len(),
         differing.join("\n")
     );
+}
+
+/// One kernel of a generated module: it loads its operand `%x` of type `ty` from buffer 0, calls
+/// `call` with fast-math flags `flags` (`"fast "` or none) on it and `exponent`, and stores the
+/// result back.
+struct Call {
+    name: String,
+    ty: &'static str,
+    call: &'static str,
+    flags: &'static str,
+    exponent: &'static str,
+}
+
+/// The shapes an exponent operand takes, `(name, type, call, exponent, whether the chain takes
+/// it)`: a scalar constant of each format; a vector constant of one value in each lane, as a data
+/// vector of `float` and `half` lanes and as `splat`; and those the chain does not take, which keep
+/// the call's own lowering: lanes of two values, a poison lane, the all-zero vector, `undef`,
+/// `poison`, values that are no integer from 2 to 16, and an exponent the kernel loads (`x`).
+#[rustfmt::skip]
+const SHAPES: [(&str, &str, &str, &str, bool); 16] = [
+    ("scalar_float", "float", "air.pow.f32", "float 3.0", true),
+    ("scalar_half", "half", "air.pow.f16", "half 0xH4200", true),
+    ("data_vector_float", "<4 x float>", "air.pow.v4f32", "<4 x float> <float 3.0, float 3.0, float 3.0, float 3.0>", true),
+    ("splat_float", "<4 x float>", "air.fast_powr.v4f32", "<4 x float> splat (float 16.0)", true),
+    ("data_vector_half", "<4 x half>", "air.pow.v4f16", "<4 x half> <half 0xH4B80, half 0xH4B80, half 0xH4B80, half 0xH4B80>", true),
+    ("two_values", "<2 x float>", "air.pow.v2f32", "<2 x float> <float 3.0, float 4.0>", false),
+    ("poison_lane", "<4 x float>", "air.pow.v4f32", "<4 x float> <float 3.0, float poison, float 3.0, float 3.0>", false),
+    ("zero_vector", "<4 x float>", "air.pow.v4f32", "<4 x float> zeroinitializer", false),
+    ("undef_vector", "<4 x float>", "air.pow.v4f32", "<4 x float> undef", false),
+    ("poison_vector", "<4 x float>", "air.pow.v4f32", "<4 x float> poison", false),
+    ("one", "float", "air.pow.f32", "float 1.0", false),
+    ("seventeen", "float", "air.pow.f32", "float 17.0", false),
+    ("non_integral", "float", "air.pow.f32", "float 2.5", false),
+    ("negative", "float", "air.pow.f32", "float -2.0", false),
+    ("half_non_integral", "half", "air.pow.f16", "half 0xH4100", false),
+    ("loaded", "float", "air.pow.f32", "float %x", false),
+];
+
+/// The bytes and the MSL name of the buffer element of type `ty`.
+fn element(ty: &str) -> (u32, &'static str) {
+    match ty {
+        "float" => (4, "float"),
+        "half" => (2, "half"),
+        "<2 x float>" => (8, "float2"),
+        "<4 x float>" => (16, "float4"),
+        "<4 x half>" => (8, "half4"),
+        other => panic!("no element for {other}"),
+    }
+}
+
+/// The module of `calls`, assembled, or `None` (skipped visibly) without `llvm-as`.
+fn assemble_calls(calls: &[Call]) -> Option<Vec<u8>> {
+    let mut s = String::from(
+        "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n",
+    );
+    let mut declared = Vec::new();
+    for k in calls {
+        let (bytes, _) = element(k.ty);
+        s.push_str(&format!(
+            "define void @{}(ptr addrspace(1) noundef \"air-buffer-no-alias\" %0) {{\nentry:\n  %x = load {ty}, ptr addrspace(1) %0, align {bytes}\n  %r = call {}{ty} @{}({ty} %x, {})\n  store {ty} %r, ptr addrspace(1) %0, align {bytes}\n  ret void\n}}\n\n",
+            k.name,
+            k.flags,
+            k.call,
+            k.exponent,
+            ty = k.ty,
+        ));
+        if !declared.contains(&k.call) {
+            declared.push(k.call);
+            s.push_str(&format!(
+                "declare {ty} @{}({ty}, {ty})\n\n",
+                k.call,
+                ty = k.ty
+            ));
+        }
+    }
+    let kernels: Vec<String> = (0..calls.len())
+        .map(|i| format!("!{}", 100 + 3 * i))
+        .collect();
+    s.push_str(&format!(
+        "!llvm.module.flags = !{{!0}}\n!air.kernel = !{{{}}}\n!air.version = !{{!17}}\n!air.language_version = !{{!18}}\n\n!0 = !{{i32 7, !\"air.max_device_buffers\", i32 31}}\n!10 = !{{}}\n!17 = !{{i32 2, i32 8, i32 0}}\n!18 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n",
+        kernels.join(", ")
+    ));
+    for (i, k) in calls.iter().enumerate() {
+        let (bytes, msl) = element(k.ty);
+        let n = 100 + 3 * i;
+        s.push_str(&format!(
+            "!{n} = !{{ptr @{}, !10, !{}}}\n!{} = !{{!{}}}\n!{} = !{{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 {bytes}, !\"air.arg_type_align_size\", i32 {bytes}, !\"air.arg_type_name\", !\"{msl}\", !\"air.arg_name\", !\"x\"}}\n",
+            k.name,
+            n + 1,
+            n + 1,
+            n + 2,
+            n + 2,
+        ));
+    }
+    match llvm_assemble_text(&s) {
+        Ok(b) => Some(b),
+        Err(AssembleError::Missing(t)) => {
+            eprintln!("SKIPPED: {t}");
+            None
+        }
+        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected the calls: {e}"),
+    }
+}
+
+/// The first committed profile.
+fn first_profile() -> (String, DeviceProfile) {
+    committed_profiles()
+        .expect("profiles")
+        .into_iter()
+        .next()
+        .expect("a profile")
+}
+
+/// Whether the compile `a` of a call on `ty` lanes, whose module's words are `words`, took the
+/// chain: its strategy census names it (`float`), or the call kept no `Pow`, `Exp2` or `Log2`
+/// (`half`, whose chain shares the census name of the other `half` functions).
+fn took_chain(a: &crate::library::FunctionArtifact, ty: &str, words: &[u32]) -> bool {
+    a.strategies
+        .entries
+        .contains_key("arith.float_fn.pow_const_int")
+        || (ty.contains("half") && transcendentals(words) == 0)
+}
+
+/// The `GLSL.std.450` instructions of `words` among `Pow`, `Exp2` and `Log2`: the call's own
+/// lowering, which the chain replaces.
+fn transcendentals(words: &[u32]) -> usize {
+    const OP_EXT_INST: u32 = 12;
+    const POW_EXP2_LOG2: [u32; 3] = [26, 29, 30];
+    let mut n = 0;
+    let mut i = 5;
+    while i < words.len() {
+        let (len, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+        if code == OP_EXT_INST && words.get(i + 4).is_some_and(|g| POW_EXP2_LOG2.contains(g)) {
+            n += 1;
+        }
+        i += len.max(1);
+    }
+    n
+}
+
+/// The chain takes exactly the exponent operands whose every lane holds one integer from 2 to 16,
+/// in the shapes the AIR front end decodes a constant of one value per lane to; every other shape
+/// or value keeps the call's own lowering (its `Pow`, or `Exp2` and `Log2`), refusing nothing.
+#[test]
+fn the_chain_takes_every_constant_exponent_shape_and_leaves_the_rest() {
+    let calls: Vec<Call> = SHAPES
+        .iter()
+        .map(|&(name, ty, call, exponent, _)| Call {
+            name: name.to_owned(),
+            ty,
+            call,
+            flags: "",
+            exponent,
+        })
+        .collect();
+    let Some(bc) = assemble_calls(&calls) else {
+        return;
+    };
+    let (stem, p) = first_profile();
+    for (k, &(_, ty, _, _, chain)) in calls.iter().zip(&SHAPES) {
+        let what = format!("{} on {stem}", k.name);
+        let a = compile(&bc, &k.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+        let names: Vec<&String> = a.strategies.entries.keys().collect();
+        assert_eq!(took_chain(&a, ty, &words), chain, "{what}: {names:?}");
+        assert_eq!(
+            transcendentals(&words) == 0,
+            chain,
+            "{what}: the call's own lowering"
+        );
+    }
 }
