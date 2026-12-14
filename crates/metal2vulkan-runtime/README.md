@@ -3534,8 +3534,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (`Metrics::ycbcr_load_draws`). A pass that stores it, by an action other than `DontCare`, and
   begins its rendering ends with one dispatch of the runtime's store kernel
   (`Metrics::ycbcr_store_dispatches`), which reads the image and writes both planes through
-  storage views of their own, out of every resource ID's reach, each plane at home in another
-  layout moved to the general layout and back around it. Each texel's codes are Metal's: each
+  storage views of their own, out of every resource ID's reach, each plane at home in the general
+  layout. Each texel's codes are Metal's: each
   channel's `half` clamped to `[0, 1]` and taken to its step of 1/2048, each code a fixed-point
   row of the three steps rounded half up and clamped, a 4:2:0 chroma code the mean of its 2 x 2
   group's sums rounded half up, a 10-bit code the high ten bits of its word

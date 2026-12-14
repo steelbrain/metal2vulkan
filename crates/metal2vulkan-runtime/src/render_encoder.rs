@@ -6241,8 +6241,8 @@ impl RenderCommandEncoder {
 /// barrier that moved its image of floats home and ordered the pass's writes before it: one
 /// dispatch of its store kernel over the box the pass wrote (`YCbCrTarget::store_box`), which
 /// reads the image through its element and writes the planes through their run of level
-/// elements, each plane moved to the general layout and back where its home is another; a box of
-/// no texel stores nothing. Work Metal does not do (`Metrics::ycbcr_store_dispatches`); the
+/// elements, each plane at home in the general layout, as every plane made for the store is
+/// (`Buffer::new_ycbcr_texture`); a box of no texel stores nothing. Work Metal does not do (`Metrics::ycbcr_store_dispatches`); the
 /// barrier that orders it before later commands is owed.
 fn store_converted(
     core: &Core,
@@ -6265,14 +6265,6 @@ fn store_converted(
     // SAFETY: the block's bytes were reserved as the pass began, and the command buffer still
     // records.
     unsafe { reserved.write(0, &block) };
-    let general = vk::ImageLayout::GENERAL;
-    let moved = || (y.planes.iter()).filter(|a| a.home != general);
-    let into: Vec<_> = moved()
-        .map(|a| layout_barrier(a.image, crate::pass::range(a), a.home, general))
-        .collect();
-    let back: Vec<_> = moved()
-        .map(|a| layout_barrier(a.image, crate::pass::range(a), general, a.home))
-        .collect();
     // One invocation a chroma pair of the box, rounded out to whole groups where a pair is a
     // group's.
     let pairs = |first: u32, end: u32| match planes.layout.halved() {
@@ -6284,31 +6276,16 @@ fn store_converted(
     let device = &core.device;
     // SAFETY: the command buffer records outside any rendering and keeps the texture, its
     // planes, their storage views and its image of floats until it retires; the image is at
-    // home, the layout of its element, and each plane in the general layout, where the barrier
-    // moved it; the pipeline is the device's, of its layout, its push field in the layout's one
-    // push range, its block in the ring.
+    // home, the layout of its element, and each plane at home in the general layout, its storage
+    // views' layout; the pipeline is the device's, of its layout, its push field in the layout's
+    // one push range, its block in the ring.
     unsafe {
-        if !into.is_empty() {
-            device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default().image_memory_barriers(&into),
-            );
-            building.count(Metric::OtherBarriers);
-        }
         building.bind_compute(core, command, y.stored);
         if building.push_needed(&push) {
             device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);
         }
         device.cmd_dispatch(command, groups(pairs(x0, x1)), groups(pairs(y0, y1)), 1);
-        if !back.is_empty() {
-            device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default().image_memory_barriers(&back),
-            );
-            building.count(Metric::OtherBarriers);
-        }
     }
-    building.count_by(Metric::HomeMoves, home_moves(&into) + home_moves(&back));
     building.count(Metric::YCbCrStoreDispatches);
     // The planes are written: each goes back to its buffer where it is in an image of its own,
     // and the texture's Managed marks are the store's.

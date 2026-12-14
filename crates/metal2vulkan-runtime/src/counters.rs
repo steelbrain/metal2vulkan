@@ -3357,10 +3357,8 @@ pub struct Metrics {
     /// smaller attachment of the pass, each before the pass's rendering, the two that move a
     /// two-plane RGB attachment's planes to the attachment layout and back around its store's
     /// draws ([`ycbcr_store_draws`](Self::ycbcr_store_draws)), where a plane's home is
-    /// shader-read-only, and the two that move a converted attachment's planes to the general
-    /// layout and back around its store's dispatch
-    /// ([`ycbcr_store_dispatches`](Self::ycbcr_store_dispatches)), where a plane's home is
-    /// another.
+    /// shader-read-only. A converted attachment's planes are at home in the general layout, where
+    /// its store's dispatch writes them, and take none.
     pub other_barriers: u64,
     /// Of [`upload_barriers`](Self::upload_barriers), those the submit thread records as it
     /// sends a submission: the moves home of the textures its uploads keep (with the saves and
