@@ -111,10 +111,10 @@ pub(crate) unsafe fn record(
     // SAFETY: the caller's contract.
     unsafe {
         if let Some((mut start, end)) = plan.fill {
-            // A fill of fewer than 64 KiB starting at a nonzero multiple of 64 KiB of the buffer,
-            // observed on one device: such a fill left the range untouched; the cause is in that
-            // device's driver and is not identified. So the first word is written inline and the
-            // fill of the rest starts off the multiple, two transfer writes of apart bytes.
+            // A fill of fewer than 64 KiB starting at a nonzero multiple of 64 KiB of the buffer
+            // was observed on one device to leave the range untouched; the cause is not identified.
+            // So the first word is written inline and the fill of the rest starts off the multiple,
+            // two transfer writes of apart bytes.
             const UNIT: u64 = 64 << 10;
             if start != 0 && start.is_multiple_of(UNIT) && end - start < UNIT {
                 device.cmd_update_buffer(command, buffer, start, &[value; 4]);

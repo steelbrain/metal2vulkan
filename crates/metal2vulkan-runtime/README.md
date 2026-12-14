@@ -4470,8 +4470,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `VkBuffer` its bytes lie in, a blit's `fill_buffer` or a zero fill in the upload, writes its first
   word by one `vkCmdUpdateBuffer` of four inline bytes and the rest by `vkCmdFillBuffer`, one
   command and four bytes of command-buffer data more than the fill alone, on every device: such a
-  fill was observed on one device to leave the range untouched, and the cause, in that device's
-  driver, is not identified.
+  fill was observed on one device to leave the range untouched; the cause is not identified.
 - A blit's copy between a buffer and a multisample texture is refused (`Gap::TextureBytes`,
   its cause each): of a colour format (`Multisample`); of a 32-bit float depth's depth
   (`Depth32Float`, `Depth32Float_Stencil8`; `MultisampleFloatDepth`), as the draw that would write
