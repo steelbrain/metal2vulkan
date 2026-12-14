@@ -30,9 +30,9 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::{
         Buffer, ClearColor, Device, Error, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat,
-        PrimitiveType, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
-        RenderPipelineState, StorageMode, StoreAction, Texture, TextureDescriptor, TextureType,
-        TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
+        PrimitiveType, Refusal, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TextureType, TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
     };
     use metal2vulkan::metal::BlendFactor;
     use metal2vulkan::pipeline::PrecisionNote;
@@ -793,15 +793,15 @@ mod on_device {
     }
 
     /// A pass that loads an `RGB8_420_2P` texture and stores it with no draw, its rendering begun
-    /// by a second attachment's clear, stores what a read of the texture predicts, at an even
-    /// size and at an odd one: each luma code as it was, each chroma pair the mean of what a read
-    /// (`bind::ycbcr_convert`: the 9, 3, 3 and 1 filter of the four nearest pairs, the last pair
-    /// standing for the one past the plane's edge) answers at the texels of the pair's 2 x 2
-    /// group, and the bytes between the rows as they were. A group an odd size cuts at its last
-    /// column or row is the texels it holds, the last of them twice (the store repeats the last
-    /// texel). So the load's filter is the read's at every texel, the edges included. Each value
-    /// is its code over 255 in a 16-bit float, under an eighth of a step from it, so the mean is
-    /// the codes' mean but where that is halfway between two codes, which may store either.
+    /// by a second attachment's clear, stores what a read of the texture predicts, at 8 x 4 and
+    /// at 6 x 6, whose chroma plane is 3 pairs a side: each luma code as it was, each chroma pair
+    /// the mean of what a read (`bind::ycbcr_convert`: the 9, 3, 3 and 1 filter of the four
+    /// nearest pairs, the last pair standing for the one past the plane's edge) answers at the
+    /// texels of the pair's 2 x 2 group, and the bytes between the rows as they were. So the
+    /// load's filter is the read's at every texel, the edges included. Each value is its code over
+    /// 255 in a 16-bit float, under an eighth of a step from it, so the mean is the codes' mean
+    /// but where that is halfway between two codes, which may store either. Metal makes no such
+    /// render target of an odd size (`Refusal::YCbCrTargetExtent`).
     #[test]
     fn every_device_loads_and_stores_an_rgb8_420_2p_texture_as_a_read_of_it_predicts() {
         use crate::tests::chroma_pairs::on_device as reads;
@@ -824,9 +824,9 @@ mod on_device {
             let read = reads::state(&device, &library, "fpv_swz_read");
             let queue = (device.new_command_queue(4)).expect("a queue");
             let other = beside(name, &device);
-            for [width, height] in [[8, 4], [7, 5]] {
+            for [width, height] in [[8, 4], [6, 6]] {
                 let label = format!("{name}: {width}x{height}");
-                let [columns, rows] = [width, height].map(|n: u32| n.div_ceil(2));
+                let [columns, rows] = [width, height].map(|n: u32| n / 2);
                 let chroma = PITCH * u64::from(height);
                 let len = (chroma + PITCH * u64::from(rows)) as usize;
                 // Byte codes, each a hash of its place; the bytes between the rows 0xee.
@@ -871,8 +871,8 @@ mod on_device {
                 let mut ties = Vec::new();
                 for y in 0..rows {
                     for x in 0..columns {
-                        let xs = [2 * x, (2 * x + 1).min(width - 1)];
-                        let ys = [2 * y, (2 * y + 1).min(height - 1)];
+                        let xs = [2 * x, 2 * x + 1];
+                        let ys = [2 * y, 2 * y + 1];
                         let group = ys.iter().flat_map(|&j| xs.iter().map(move |&i| (i, j)));
                         // Cb, the read's blue, then Cr, its red.
                         for (k, lane) in [(0, 2), (1, 0)] {
@@ -904,6 +904,57 @@ mod on_device {
                     2 * columns * rows
                 );
             }
+        });
+    }
+
+    /// An `RGB8_420_2P` texture held as its planes of an odd width or height is refused where it
+    /// may render, of `RenderTarget` usage or of Metal's unknown usage, as Metal makes neither
+    /// (the conformance case `ycbcr-plane-targets-odd-makes`), and made for `ShaderRead` alone; an
+    /// `RGB8_444_2P` render target of an odd size is made.
+    #[test]
+    fn every_device_refuses_an_rgb8_420_2p_render_target_of_an_odd_size() {
+        each_device(Label::YcbcrPlanesOddTarget, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array, no texture held as its planes");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let surface = surface(name, &device);
+            let make = |pf: PixelFormat, [width, height]: [u32; 2], usage: TextureUsage| {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pf, width, height);
+                d.usage = usage;
+                let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+                let planes = [(0, PITCH), (CHROMA, PITCH)];
+                surface.new_ycbcr_texture(&d, Some(first), planes, conversion)
+            };
+            let renders = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let pf = PixelFormat::RGB84202P;
+            for size in [[7, 5], [7, 4], [8, 5]] {
+                let [width, height] = size;
+                for usage in [renders, TextureUsage::empty()] {
+                    let made = make(pf, size, usage);
+                    assert!(
+                        matches!(
+                            made,
+                            Err(Error::Refused(Refusal::YCbCrTargetExtent {
+                                pixel_format: PixelFormat::RGB84202P,
+                                width: w,
+                                height: h,
+                            })) if [w, h] == size
+                        ),
+                        "{name}: a {width}x{height} RGB8_420_2P texture of {usage:?}: {:?}",
+                        made.err()
+                    );
+                }
+                (make(pf, size, TextureUsage::SHADER_READ)).unwrap_or_else(|error| {
+                    panic!("{name}: a {width}x{height} RGB8_420_2P texture to read: {error}")
+                });
+            }
+            (make(PixelFormat::RGB84442P, [7, 5], renders))
+                .unwrap_or_else(|error| panic!("{name}: a 7x5 RGB8_444_2P target: {error}"));
+            println!("{name}: odd-size RGB8_420_2P render targets refused, read-only ones made");
         });
     }
 

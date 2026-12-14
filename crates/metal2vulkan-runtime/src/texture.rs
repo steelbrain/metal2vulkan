@@ -8765,11 +8765,13 @@ impl Buffer {
     /// Its copies move its colour words alone, as Metal's do; a view of it that shaders read or a
     /// pass renders is [`Gap::TextureView`] of [`TextureViewKind::SecondPlane`].
     ///
-    /// Err: [`Gap::TextureFormat`] for a format not held as its planes; [`Gap::YCbCrPlanes`] on a
-    /// device whose limits hold no second-plane array (`DeviceProfile::second_planes`), for a
-    /// swizzle other than each channel's own, or for a write request without a supported
-    /// use (a shader read on any of the five formats or rendering into `RGB8_444_2P` or
-    /// `RGB8_420_2P`). Also [`Gap::TextureOverBuffer`] for a texture
+    /// Err: [`Gap::TextureFormat`] for a format not held as its planes;
+    /// [`Refusal::YCbCrTargetExtent`] for an `RGB8_420_2P` texture of `RenderTarget` usage, or of
+    /// Metal's unknown usage, of an odd width or height, which Metal does not make;
+    /// [`Gap::YCbCrPlanes`] on a device whose limits hold no second-plane array
+    /// (`DeviceProfile::second_planes`), for a swizzle other than each channel's own, or for a
+    /// write request without a supported use (a shader read on any of the five formats or
+    /// rendering into `RGB8_444_2P` or `RGB8_420_2P`). Also [`Gap::TextureOverBuffer`] for a texture
     /// other than 2D of one level, sample and slice, and for `RGB10A8_2P_XR10` with `ShaderWrite`
     /// usage (Metal's unknown usage included); for `RGB10A8_2P_XR10`, what [`Device::new_texture`]
     /// answers of a texture of the format ([`Gap::TwoPlaneUse`] among them); and what
@@ -8796,6 +8798,17 @@ impl Buffer {
         let halved = (formats::ycbcr_format(pf).ok_or_else(gap)?)
             .subsampling
             .halved();
+        // Metal makes no render target whose halved chroma would cover half a texel, Metal's
+        // unknown usage included: an `RGB8_420_2P` one of an odd width or height
+        // (`Refusal::YCbCrTargetExtent`).
+        let odd = (halved[0] && d.width % 2 == 1) || (halved[1] && d.height % 2 == 1);
+        if renders_planes(pf) && odd && usage_taken(&d).contains(TextureUsage::RENDER_TARGET) {
+            return Err(Error::Refused(Refusal::YCbCrTargetExtent {
+                pixel_format: pf,
+                width: d.width,
+                height: d.height,
+            }));
+        }
         let device = self.device();
         let planes_gap = |cause| {
             Err(Error::Unsupported(Gap::YCbCrPlanes {

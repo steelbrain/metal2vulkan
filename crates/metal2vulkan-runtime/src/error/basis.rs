@@ -70,6 +70,7 @@ impl Refusal {
             Refusal::TextureViewFormat { .. } => RefusalBasis::MetalMeasured,
             Refusal::MipmapFormat { .. } => RefusalBasis::MetalMeasured,
             Refusal::ChromaPairs { .. } => RefusalBasis::MetalMeasured,
+            Refusal::YCbCrTargetExtent { .. } => RefusalBasis::MetalMeasured,
             Refusal::TextureCopyMismatch { .. } => RefusalBasis::MetalDocumented,
             Refusal::AliasingCopy { .. } => RefusalBasis::MetalMeasured,
             Refusal::BufferTextureLayout { .. } => RefusalBasis::Ours,

@@ -9080,6 +9080,7 @@ variant	metal2vulkan-runtime::Refusal::ViewportNotFinite	ViewportNotFinite
 variant	metal2vulkan-runtime::Refusal::VisibilityResultOffset	VisibilityResultOffset { offset: u64, length: u64 }
 variant	metal2vulkan-runtime::Refusal::VisibilityResultOffsetTaken	VisibilityResultOffsetTaken { offset: u64 }
 variant	metal2vulkan-runtime::Refusal::WaitOnOwnThread	WaitOnOwnThread
+variant	metal2vulkan-runtime::Refusal::YCbCrTargetExtent	YCbCrTargetExtent { pixel_format: PixelFormat, width: u32, height: u32 }
 variant	metal2vulkan-runtime::Refusal::ZeroRangePastBlock	ZeroRangePastBlock { offset: u64, length: u64, block_len: u64 }
 variant	metal2vulkan-runtime::Refusal::ZeroRangeShared	ZeroRangeShared { block: BlockId }
 variant	metal2vulkan-runtime::RefusalBasis::Device	Device

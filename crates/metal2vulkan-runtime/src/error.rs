@@ -853,6 +853,25 @@ pub enum Refusal {
         /// The rule it breaks.
         rule: ChromaPairsRule,
     },
+    /// A texture of `RGB8_420_2P` held as its planes
+    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) of `RenderTarget` usage,
+    /// or of Metal's unknown usage, whose width or height is odd: its chroma is halved on both
+    /// axes.
+    ///
+    /// Basis: metal-measured (the conformance case `ycbcr-plane-targets-odd-makes`, recorded on an
+    /// Apple M3 Max, macOS 27.0.1: `newTextureWithDescriptor:iosurface:plane:` of `RGB8_420_2P`
+    /// over a `420f` surface of 7 x 5, 7 x 4 and 8 x 5 returns nil with
+    /// `MTLTextureUsageRenderTarget` beside `MTLTextureUsageShaderRead` and with
+    /// `MTLTextureUsageUnknown`, and makes each with `MTLTextureUsageShaderRead` alone; an
+    /// `RGB8_444_2P` texture of 7 x 5 is made with render-target usage).
+    YCbCrTargetExtent {
+        /// The texture's pixel format.
+        pixel_format: PixelFormat,
+        /// The texture's width.
+        width: u32,
+        /// The texture's height.
+        height: u32,
+    },
     /// [`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)
     /// between textures of two pixel formats, or of two sample counts.
     ///
@@ -3357,6 +3376,15 @@ impl fmt::Display for Refusal {
             Refusal::ChromaPairs { pixel_format, rule } => write!(
                 f,
                 "a {pixel_format:?} texture breaks Metal's rule of the format: {rule:?}"
+            ),
+            Refusal::YCbCrTargetExtent {
+                pixel_format,
+                width,
+                height,
+            } => write!(
+                f,
+                "Metal makes no {pixel_format:?} render target of {width} x {height}: its chroma \
+                 is halved on both axes"
             ),
             Refusal::TextureBytesPrivate => {
                 f.write_str("the CPU reaches no Private or Memoryless texture")
