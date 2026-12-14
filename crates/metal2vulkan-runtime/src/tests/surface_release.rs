@@ -18,6 +18,9 @@
 //!   imported again after a free of the pool's idle allocations and waited for, the device alive,
 //!   one retry counted (`Metrics::record_retries`);
 //! - on a lost device, a release point is answered with the device's loss and none is held;
+//! - a copy-form surface (an opaque fd at a pitch multiple of 4096) waits for its release point at
+//!   the acquire of its block, ahead of every read of the block's bytes, a second device
+//!   importing the block as the other API;
 //! - each call asks the kernel once (`release::MERGE_CALLS`): the first by its file's merge with
 //!   itself, a second by the merge with the pending one, which also refuses a file that is not a
 //!   sync file, the pending one kept and still waited for;
@@ -35,14 +38,15 @@ mod on_device {
     use crate::buffer::BufferObject;
     use crate::device::lock;
     use crate::tests::command::on_device::{each_device, finished, PATIENCE};
+    use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
-    use crate::tests::surface::on_device::{bytes_of, fill, shared};
+    use crate::tests::surface::on_device::{bytes_of, fill, import, shared, transfer, Other};
     use crate::tests::surface_modifiers::on_device::{
         asked, differ, listed, offers, picture, plane, StandIn,
     };
     use crate::{
         BufferLayout, CommandQueue, Device, DeviceLoss, Error, ExportHandle, Limit, PixelFormat,
-        Surface, SurfaceSpec, Texture, TexturePlace, TextureUsage,
+        Surface, SurfaceForm, SurfaceSpec, Texture, TexturePlace, TextureUsage,
     };
     use ash::vk;
     use std::os::fd::{FromRawFd, OwnedFd};
@@ -116,15 +120,44 @@ mod on_device {
 
     /// The stand-in's write of `bytes` into the plane, between its acquire from the foreign queue
     /// family and its release to it, in a submission of its own that signals `count` binary
-    /// semaphores, each exported as a sync file: the submission, and the sync files, `None`
-    /// where the device's export answers `-1` for any of them.
+    /// semaphores, each exported as a sync file ([`signalled`]).
     fn write(
         name: &str,
         stand_in: &StandIn,
         bytes: &crate::Buffer,
         count: usize,
     ) -> (Submitted, Option<Vec<OwnedFd>>) {
-        let device = stand_in.device.clone();
+        let (buffer, offset) = bytes.device_range();
+        let (acquire, release) = ([stand_in.hand(false)], [stand_in.hand(true)]);
+        let (image, region) = (stand_in.image, [stand_in.region(offset)]);
+        signalled(name, &stand_in.device, count, |ash, command| {
+            // SAFETY: the command buffer is recording; the image and the buffer outlive the
+            // submission.
+            unsafe {
+                ash.cmd_pipeline_barrier2(
+                    command,
+                    &vk::DependencyInfo::default().image_memory_barriers(&acquire),
+                );
+                let general = vk::ImageLayout::GENERAL;
+                ash.cmd_copy_buffer_to_image(command, buffer, image, general, &region);
+                ash.cmd_pipeline_barrier2(
+                    command,
+                    &vk::DependencyInfo::default().image_memory_barriers(&release),
+                );
+            }
+        })
+    }
+
+    /// The commands `record` records into a command buffer of `device`'s, in a submission of its
+    /// own that signals `count` binary semaphores, each exported as a sync file: the submission,
+    /// and the sync files, `None` where the device's export answers `-1` for any of them.
+    fn signalled(
+        name: &str,
+        device: &Device,
+        count: usize,
+        record: impl FnOnce(&ash::Device, vk::CommandBuffer),
+    ) -> (Submitted, Option<Vec<OwnedFd>>) {
+        let device = device.clone();
         let raw = device.raw();
         let ash = raw.device;
         let pool_info = vk::CommandPoolCreateInfo::default()
@@ -138,29 +171,12 @@ mod on_device {
             .command_buffer_count(1);
         // SAFETY: the pool is live.
         let command = unsafe { ash.allocate_command_buffers(&allocate) }.expect("a command")[0];
-        let (buffer, offset) = bytes.device_range();
-        let (acquire, release) = ([stand_in.hand(false)], [stand_in.hand(true)]);
-        // SAFETY: the command buffer is new; the image and the buffer outlive the submission.
-        unsafe {
-            ash.begin_command_buffer(command, &vk::CommandBufferBeginInfo::default())
-                .expect("a begin");
-            ash.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default().image_memory_barriers(&acquire),
-            );
-            ash.cmd_copy_buffer_to_image(
-                command,
-                buffer,
-                stand_in.image,
-                vk::ImageLayout::GENERAL,
-                &[stand_in.region(offset)],
-            );
-            ash.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default().image_memory_barriers(&release),
-            );
-            ash.end_command_buffer(command).expect("an end");
-        }
+        // SAFETY: the command buffer is new.
+        unsafe { ash.begin_command_buffer(command, &vk::CommandBufferBeginInfo::default()) }
+            .expect("a begin");
+        record(ash, command);
+        // SAFETY: the command buffer is recording.
+        unsafe { ash.end_command_buffer(command) }.expect("an end");
         let mut export = vk::ExportSemaphoreCreateInfo::default()
             .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
         let info = vk::SemaphoreCreateInfo::default().push_next(&mut export);
@@ -195,7 +211,7 @@ mod on_device {
                 .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
             // SAFETY: the semaphore's one signal is submitted, and depends on no other.
             let fd = unsafe { fds.get_semaphore_fd(&get) }
-                .unwrap_or_else(|error| panic!("{name}: the stand-in's sync file: {error}"));
+                .unwrap_or_else(|error| panic!("{name}: the other API's sync file: {error}"));
             if fd >= 0 {
                 // SAFETY: the export made the fd, which is ours.
                 files.push(unsafe { OwnedFd::from_raw_fd(fd) });
@@ -691,6 +707,140 @@ mod on_device {
                 "surface-release-merge-calls: {name}: one kernel call for each of three calls; \
                  /dev/null refused with one pending, which was kept and waited for once"
             );
+        });
+    }
+
+    /// A copy-form surface's release point is waited for by the acquire of its block at the head
+    /// of the next part that hands the block over, ahead of every read of the block's bytes (a
+    /// copy-in into the plane's own image, where it takes one, among them): the next use reads
+    /// what the other API wrote into the block before its release point. The
+    /// surface is an opaque fd's at a pitch multiple of 4096, which no device's linear pitch for a
+    /// 64-texel row of 4 bytes meets; a second device of the same physical device imports the
+    /// block as a buffer. A device that takes another form has nothing here to check, and says so.
+    #[test]
+    fn every_device_waits_for_a_copy_form_surfaces_release_point_at_its_blocks_acquire() {
+        each_device(Label::SurfaceReleaseCopyForm, |name, instance, device| {
+            let handle = ExportHandle::OpaqueFd;
+            if !device.core().exports.offers(handle)
+                || !exports_sync_files(&device)
+                || device.core().exports.sync_file.is_none()
+            {
+                println!("surface-release-copy-form: {name}: no opaque fd export, or no sync file");
+                return;
+            }
+            let planes = [plane(
+                PixelFormat::BGRA8Unorm,
+                SIDE,
+                TextureUsage::SHADER_READ,
+            )];
+            let mut spec = SurfaceSpec::new(handle, &planes);
+            spec.pitch_multiple = 4096;
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: the surface: {error}"));
+            if !matches!(export.form, SurfaceForm::Copy(_)) {
+                println!(
+                    "surface-release-copy-form: {name}: form {:?}, not the copy form",
+                    export.form
+                );
+                return;
+            }
+            (surface.wait_until_ready())
+                .unwrap_or_else(|error| panic!("{name}: the ready wait: {error}"));
+            let (form, laid, total) = (export.form, export.planes[0], export.export.size);
+            let physical = (devices_of_the_cfgs_kind(instance).into_iter())
+                .map(|(_, physical)| physical)
+                .find(|physical| physical.raw() == device.raw().physical_device)
+                .expect("the device's physical device");
+            let other_device = Device::new(&physical, Default::default())
+                .unwrap_or_else(|error| panic!("{name}: the second device: {error}"));
+            let other_queue = other_device.new_command_queue(4).expect("a queue");
+            let imported = import(&other_device, handle, export);
+            let other = Other {
+                device: other_device,
+                queue: other_queue,
+                import: imported,
+                external: handle.family(),
+            };
+            let eighth = picture(8, SIDE);
+            let row = (SIDE[0] * 4) as usize;
+            let (_theirs_block, theirs) = shared(&other.device, total);
+            fill(&theirs, |bytes| {
+                for (y, texels) in eighth.chunks(row).enumerate() {
+                    let at = (laid.offset + y as u64 * laid.row_pitch) as usize;
+                    bytes[at..at + row].copy_from_slice(texels);
+                }
+            });
+            let family = other.device.raw().queue_family_index;
+            let (from, offset) = theirs.device_range();
+            let (block, len) = (other.import.buffer, other.import.len);
+            let copy = [vk::BufferCopy {
+                src_offset: offset,
+                dst_offset: 0,
+                size: len,
+            }];
+            let release = [transfer(block, family, other.external, true)];
+            let (submitted, files) = signalled(name, &other.device, 1, |ash, command| {
+                // SAFETY: the command buffer is recording; the import and the buffer outlive the
+                // submission.
+                unsafe {
+                    ash.cmd_copy_buffer(command, from, block, &copy);
+                    ash.cmd_pipeline_barrier2(
+                        command,
+                        &vk::DependencyInfo::default().buffer_memory_barriers(&release),
+                    );
+                }
+            });
+            let Some(files) = files else {
+                submitted.finish();
+                println!(
+                    "surface-release-copy-form: {name}: the device's export answered -1, no sync \
+                     file to give"
+                );
+                return;
+            };
+            for file in files {
+                (surface.wait_for_release(file))
+                    .unwrap_or_else(|error| panic!("{name}: the release point: {error}"));
+            }
+            (surface.external_writes_done())
+                .unwrap_or_else(|error| panic!("{name}: the writes' mark: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let (_out_block, out) = shared(&device, LEN);
+            let before = counted(&device);
+            let recorded = lock(&device.core().work.release_waits).len();
+            read(name, &queue, &surface.planes()[0], &out);
+            submitted.finish();
+            let len = LEN as usize;
+            assert_eq!(
+                differ(&bytes_of(&out)[..len], &eighth, SIDE[0]),
+                None,
+                "{name}: rt reads what the other API wrote into the block before its release point"
+            );
+            let after = counted(&device);
+            assert_eq!(
+                [after[0] - before[0], after[1] - before[1]],
+                [1, 0],
+                "{name}: one wait, no merge"
+            );
+            let waited = lock(&device.core().work.release_waits)[recorded..].to_vec();
+            assert_eq!(waited.len(), 1, "{name}: one acquire waited");
+            let (command, semaphores) = &waited[0];
+            let infos = lock(&device.core().work.waiting_infos).clone();
+            let heads = (infos.iter()).any(|(first, waits)| {
+                *first == Some(*command)
+                    && (semaphores.iter()).all(|semaphore| {
+                        waits.contains(&(*semaphore, vk::PipelineStageFlags2::ALL_COMMANDS))
+                    })
+            });
+            assert!(
+                heads,
+                "{name}: the block's acquire heads a submit info that waits for its release point"
+            );
+            println!(
+                "surface-release-copy-form: {name}: form {form:?}; picture 8 read after its \
+                 release point, one wait at the block's acquire"
+            );
+            drop(other);
         });
     }
 }

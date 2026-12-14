@@ -250,9 +250,9 @@ pub(crate) mod on_device {
 
     /// The other API's buffer over the surface's memory.
     pub(crate) struct Imported {
-        buffer: vk::Buffer,
+        pub(crate) buffer: vk::Buffer,
         memory: vk::DeviceMemory,
-        len: u64,
+        pub(crate) len: u64,
     }
 
     /// The surface's handle imported into `other` as a buffer of the export's size, bound to an
@@ -334,7 +334,7 @@ pub(crate) mod on_device {
     }
 
     /// A barrier of the whole import from queue family `from` to `to`.
-    fn transfer(
+    pub(crate) fn transfer(
         buffer: vk::Buffer,
         from: u32,
         to: u32,
