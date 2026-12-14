@@ -557,7 +557,9 @@ in its memory.
   `Gauges::private_idle_bytes` count the idle bytes, the reserve's included, and
   `Gauges::shared_idle_age_nanos` and `Gauges::private_idle_age_nanos` the age of the oldest idle
   allocation the rule will free; `Gauges::shared_reserve_bytes` and `Gauges::private_reserve_bytes`
-  count the reserve's bytes, and `Gauges::shared_allocation_bytes` and
+  count the reserve's bytes (these four as the block-maker thread set them in its last pass, which
+  follows each allocation that goes idle or is taken again: a take or a give-back sorts no
+  allocations, and sets the other gauges with no walk of them), and `Gauges::shared_allocation_bytes` and
   `Gauges::private_allocation_bytes` the bytes of each class's live allocations, idle ones
   included; `Gauges::allocations_in_use` counts the allocations of both classes that hold a block,
   and `Gauges::ring_blocks` the parameter ring's blocks. `Gauges::frees_in_flight` counts the

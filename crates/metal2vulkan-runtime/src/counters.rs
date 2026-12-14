@@ -4889,14 +4889,18 @@ pub struct Gauges {
     /// How long the oldest idle Shared allocation the idle rule weighs (not the reserve) has been
     /// idle, in nanoseconds; 0 where none is. The rule frees it once 250 ms and 1,024 of the
     /// device's events have passed, or once the device is quiet, so on a device that runs fewer
-    /// than 1,024 events in 250 ms this passes 250 ms.
+    /// than 1,024 events in 250 ms this passes 250 ms. The block-maker thread sets which
+    /// allocation it is in each of its passes, the one after each allocation goes idle or is
+    /// taken again among them.
     pub shared_idle_age_nanos: u64,
     /// As [`shared_idle_age_nanos`](Self::shared_idle_age_nanos), of Private allocations.
     pub private_idle_age_nanos: u64,
     /// Bytes of the Shared reserve: the idle allocation made ahead of need that the idle rule does
     /// not free while the device is in use, the class's wholly free unit, the last idle one of
     /// 16 MiB in the order made.
-    /// Counted in [`shared_idle_bytes`](Self::shared_idle_bytes) too.
+    /// Counted in [`shared_idle_bytes`](Self::shared_idle_bytes) too. Set by the block-maker
+    /// thread in each of its passes, as
+    /// [`shared_idle_age_nanos`](Self::shared_idle_age_nanos) is.
     pub shared_reserve_bytes: u64,
     /// As [`shared_reserve_bytes`](Self::shared_reserve_bytes), of Private allocations.
     pub private_reserve_bytes: u64,

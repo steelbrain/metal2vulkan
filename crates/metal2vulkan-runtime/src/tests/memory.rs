@@ -1783,6 +1783,8 @@ mod on_device {
             wait_until("the four given back", || {
                 ids.iter().all(|&id| core.pool.holds(id))
             });
+            // The idle rule's gauges are the block-maker thread's, set in its pass.
+            core.pool.await_pass();
             let gauges = counters.gauges();
             let read = crate::host_time();
             assert_eq!(
@@ -2998,5 +3000,49 @@ mod on_device {
             drop(device);
             wait_until("the teardown", || counters.gauges() == Gauges::default());
         }
+    }
+
+    /// A take and its give-back cost user-space instructions flat in the allocations the class
+    /// holds: a pool with no device (`Pool::new`), stocked with 16, 256 and 1,024 idle unit
+    /// allocations of the Private class (`Pool::stock_for_test`), lands 1,000 takes of 64 KiB,
+    /// each in its first allocation, and gives each back; a pair at 1,024 retires at most 1.5
+    /// times what it retires at 16 on the test's thread. Printed per pair, and held, in an
+    /// optimised build where the kernel offers the counter (Linux; `crate::tests::budget`).
+    #[test]
+    fn a_take_and_a_give_back_cost_flat_instructions_in_the_allocations() {
+        use crate::counters::Counters;
+        use crate::memory::Pool;
+        const PAIRS: u64 = 1_000;
+        let name = "a pool with no device";
+        let Some(mut counter) = crate::tests::budget::counter(name) else {
+            return;
+        };
+        let mut per_pair = Vec::new();
+        for count in [16, 256, 1_024] {
+            let pool = Pool::new(None, Counters::new(), 1, 16);
+            pool.stock_for_test(MemoryClass::Private, count);
+            let take =
+                || (pool.land_for_test(MemoryClass::Private, 64 << 10)).expect("a take that lands");
+            // One pair first, so the counted ones find the pool's vectors grown.
+            pool.give_back(take());
+            let ((), counted) = (counter.measure(|| {
+                for _ in 0..PAIRS {
+                    pool.give_back(take());
+                }
+            }))
+            .expect("a count");
+            per_pair.push((count, counted / PAIRS));
+        }
+        println!("pool budget: {name}: instructions a take and its give-back, by allocations held: {per_pair:?}");
+        crate::tests::budget::measured(
+            "a_take_and_a_give_back_cost_flat_instructions_in_the_allocations",
+            name,
+        );
+        let (at16, at1024) = (per_pair[0].1, per_pair[2].1);
+        assert!(
+            2 * at1024 <= 3 * at16,
+            "{name}: a pair retires {at1024} instructions at 1,024 allocations, past 1.5 times \
+             its {at16} at 16"
+        );
     }
 }

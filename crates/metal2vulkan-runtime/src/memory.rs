@@ -870,6 +870,64 @@ impl Allocation {
     }
 }
 
+/// What one allocation adds to its class's gauges ([`Pool::settle`]): its bytes where it is idle;
+/// one where it holds a block; its bytes where it is a long allocation a later take reused; where
+/// it holds a block and no texture block, its bytes, its blocks' bytes, and its bytes and one
+/// where those blocks fill less than a sixteenth of it ([`SPARSE`]); and where it is a unit that
+/// holds a block, one, and its blocks' bytes but a texture block's. Each change to an allocation
+/// moves its class's sum by the difference ([`State::shares`]), so a gauge is set with no walk of
+/// the allocations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Share {
+    idle: u64,
+    in_use: u64,
+    reused: u64,
+    held: u64,
+    placed: u64,
+    sparse_bytes: u64,
+    sparse: u64,
+    units: u64,
+    unit_bytes: u64,
+}
+
+impl Share {
+    /// What `allocation` adds.
+    fn of(allocation: &Allocation) -> Share {
+        let live = allocation.live > 0;
+        let consumer = live && !allocation.texture;
+        let sparse = consumer && allocation.placed < allocation.len / SPARSE;
+        let unit = live && allocation.unit();
+        let bytes = |counted: bool, bytes: u64| if counted { bytes } else { 0 };
+        Share {
+            idle: bytes(!live, allocation.len),
+            in_use: u64::from(live),
+            reused: bytes(allocation.reused, allocation.len),
+            held: bytes(consumer, allocation.len),
+            placed: bytes(consumer, allocation.placed),
+            sparse_bytes: bytes(sparse, allocation.len),
+            sparse: u64::from(sparse),
+            units: u64::from(unit),
+            unit_bytes: bytes(unit && !allocation.texture, allocation.placed),
+        }
+    }
+
+    /// The sum `self` with `out` taken out of it and `in_` put in.
+    fn moved(self, out: Share, in_: Share) -> Share {
+        let field = |sum: u64, out: u64, in_: u64| sum - out + in_;
+        Share {
+            idle: field(self.idle, out.idle, in_.idle),
+            in_use: field(self.in_use, out.in_use, in_.in_use),
+            reused: field(self.reused, out.reused, in_.reused),
+            held: field(self.held, out.held, in_.held),
+            placed: field(self.placed, out.placed, in_.placed),
+            sparse_bytes: field(self.sparse_bytes, out.sparse_bytes, in_.sparse_bytes),
+            sparse: field(self.sparse, out.sparse, in_.sparse),
+            units: field(self.units, out.units, in_.units),
+            unit_bytes: field(self.unit_bytes, out.unit_bytes, in_.unit_bytes),
+        }
+    }
+}
+
 /// The pool: every allocation of each class, and the ranges of each that no block holds.
 ///
 /// A take is the first free range of the class's allocations that fits it, in the order the
@@ -1223,11 +1281,12 @@ struct State {
     /// The unmap hook has run for every allocation mapped ([`Pool::unmap_all`]); no hook runs
     /// again.
     unmapped: bool,
+    /// Per class, the sum of its allocations' shares ([`Share`]), moved by each change to one
+    /// ([`push`](Self::push), [`fit`](Self::fit), [`take_out`](Self::take_out),
+    /// [`Pool::give_back`]).
+    shares: [Share; 2],
     /// Per class, the idle allocations' bytes the class's gauge shows.
     idle_bytes: [u64; 2],
-    /// Per class, the allocations that hold a block in use, which
-    /// [`Gauges::allocations_in_use`](crate::Gauges::allocations_in_use) sums.
-    in_use: [u64; 2],
     /// Of [`held`](Self::held) and [`owned`](Self::owned), in that order, the entries waiting
     /// behind a command buffer committed and not yet submitted as the block-maker thread last
     /// looked ([`ripe`]), which
@@ -1421,8 +1480,8 @@ impl Pool {
                 next_allocation: 1,
                 mapped: HashSet::new(),
                 unmapped: false,
+                shares: [Share::default(); 2],
                 idle_bytes: [0, 0],
-                in_use: [0, 0],
                 behind: [0, 0],
                 unit_take_bytes: 0,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2073,18 +2132,46 @@ impl Pool {
     ) -> Result<Memory, Error> {
         let started = crate::host_time();
         let (len, align) = self.shape(len, max)?;
+        let id = match self.land(class, len, align, site, started)? {
+            Ok(memory) => return Ok(memory),
+            Err(id) => id,
+        };
+        let memory = self.own(core, class, len, align, id, site)?;
+        let mut state = self.lock();
+        self.settle(&mut state, class);
+        self.wake(&mut state);
+        Ok(self.took(class, memory, started, true))
+    }
+
+    /// A take's block counted: its bytes placed, and its time from `started`, `made` where the
+    /// take made its allocation.
+    fn took(&self, class: MemoryClass, memory: Memory, started: u64, made: bool) -> Memory {
+        self.counters.rise_by(class.placed_gauge(), memory.len);
+        let nanos = crate::host_time() - started;
+        (self.counters).timed(Part::Take, memory.len, nanos, made);
+        memory
+    }
+
+    /// The part of [`take`](Self::take) that needs no device: a block of `len` bytes at a multiple
+    /// of `align`, shaped, landed in the first free range that fits; else, where none does, the
+    /// block's number, for the caller to make an allocation of its own.
+    ///
+    /// Err: [`Error::Quiesced`] once the pool is stopped.
+    fn land(
+        &self,
+        class: MemoryClass,
+        len: u64,
+        align: u64,
+        site: Site,
+        started: u64,
+    ) -> Result<Result<Memory, BlockId>, Error> {
         let index = class.index();
         let mut state = self.lock();
         let locked = crate::host_time();
         self.counters
             .timed(Part::TakeLock, 0, locked.saturating_sub(started), false);
-        let took = |memory: Memory, made: bool| {
-            self.counters.rise_by(class.placed_gauge(), memory.len);
-            let nanos = crate::host_time() - started;
-            (self.counters).timed(Part::Take, memory.len, nanos, made);
-            memory
-        };
         // A take is a pool event: the block-maker thread tries a failed allocation again.
+        let cleared = state.failed[index] || state.limited[index].is_some();
         state.failed[index] = false;
         state.limited[index] = None;
         let id = number(&mut state);
@@ -2092,11 +2179,12 @@ impl Pool {
             return Err(Error::Quiesced);
         }
         // One of the device's events ([`Pool::event`]), at the time the take began, counted under
-        // the lock: the block-maker thread, which this take wakes below, weighs it, and makes
-        // ahead again if it was quiet.
+        // the lock: the block-maker thread, which this take wakes where it is owed below, weighs
+        // it, and makes ahead again if it was quiet.
         (self.last_event).fetch_max(self.clock_at(started), Ordering::SeqCst);
-        self.events.fetch_add(1, Ordering::SeqCst);
-        self.quiet.store(false, Ordering::SeqCst);
+        let events = self.events.fetch_add(1, Ordering::SeqCst) + 1;
+        let due = events >= self.due_events.load(Ordering::SeqCst);
+        let quiet = self.quiet.swap(false, Ordering::SeqCst);
         let texture = matches!(site, Site::TextureBlock);
         if let Some((carve, idle_since, long, ahead)) = state.fit(class, len, align, texture) {
             if ahead {
@@ -2110,17 +2198,70 @@ impl Pool {
             }
             self.counters.carved();
             self.settle(&mut state, class);
-            // The block-maker thread runs the idle rule on this take, and makes an allocation
-            // where it took the class's last wholly free unit.
-            self.wake(&mut state);
-            return Ok(took(carve.block(id, class, len), false));
+            // The block-maker thread looks where the take is owed a look: it landed in an idle
+            // allocation (the class's last wholly free unit among them, which the thread makes
+            // again), a failed class tries again, the events reached the count the thread waits
+            // for, or the device was quiet.
+            if idle_since.is_some() || cleared || due || quiet {
+                self.wake(&mut state);
+            }
+            drop(state);
+            return Ok(Ok(self.took(
+                class,
+                carve.block(id, class, len),
+                started,
+                false,
+            )));
         }
-        drop(state);
-        let memory = self.own(core, class, len, align, id, site)?;
+        Ok(Err(id))
+    }
+
+    /// For the instruction budget's tests: a take of `len` bytes of `class` that lands in the
+    /// allocations the pool holds ([`land`](Self::land)), with no device; `None` where none fits.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn land_for_test(&self, class: MemoryClass, len: u64) -> Option<Memory> {
+        let (len, align) = self.shape(len, u64::MAX).ok()?;
+        let site = match class {
+            MemoryClass::Shared => Site::SharedTake,
+            MemoryClass::Private => Site::PrivateTake,
+        };
+        self.land(class, len, align, site, crate::host_time())
+            .ok()?
+            .ok()
+    }
+
+    /// For the instruction budget's tests: `count` idle unit allocations of `class`, of
+    /// [`ALLOCATION_LEN`] each, made up of handles no Vulkan call is given: a pool that holds them
+    /// is never given a device, and its takes land in them ([`land_for_test`](Self::land_for_test)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn stock_for_test(&self, class: MemoryClass, count: u64) {
+        use ash::vk::Handle;
         let mut state = self.lock();
+        for _ in 0..count {
+            let id = allocation_number(&mut state);
+            state.push(Allocation {
+                id,
+                class,
+                memory: vk::DeviceMemory::from_raw(id.0),
+                buffer: vk::Buffer::from_raw(id.0),
+                address: id.0 * ALLOCATION_LEN,
+                len: ALLOCATION_LEN,
+                mapping: None,
+                device_local: true,
+                spilled: false,
+                free: Ranges::new(ALLOCATION_LEN),
+                live: 0,
+                placed: 0,
+                texture: false,
+                idle_since: self.stamp(),
+                wait: Wait::Progress(0),
+                made: (0, 0),
+                retiring: false,
+                reused: false,
+                ahead: false,
+            });
+        }
         self.settle(&mut state, class);
-        self.wake(&mut state);
-        Ok(took(memory, true))
     }
 
     /// Makes block `id` of `len` bytes at a multiple of `align` at the start of an allocation of
@@ -2155,7 +2296,7 @@ impl Pool {
         allocation.live = 1;
         allocation.placed = len;
         allocation.texture = matches!(site, Site::TextureBlock);
-        self.lock().allocations[class.index()].push(allocation);
+        self.lock().push(allocation);
         Ok(memory)
     }
 
@@ -2231,75 +2372,57 @@ impl Pool {
         }
     }
 
-    /// Sets the class's idle gauges: its idle allocations' bytes, when the oldest idle one the
-    /// idle rule weighs became idle, its reserve's bytes, and the bytes of its long allocations
-    /// that hold a block of a later take; and the allocations that hold a block in use, with the
-    /// other class's.
+    /// Sets the class's gauges from the sum of its allocations' shares ([`State::shares`]), with
+    /// no walk of them: its idle allocations' bytes and the bytes of its long allocations that
+    /// hold a block of a later take; the allocations that hold a block in use, with the other
+    /// class's; and the Private class's blocks the consumer took. The idle rule's own gauges, its
+    /// oldest idle time and its reserve, are the block-maker thread's ([`age`](Self::age)).
     fn settle(&self, state: &mut State, class: MemoryClass) {
         let index = class.index();
-        let idle: u64 = (state.allocations[index].iter())
-            .filter(|allocation| allocation.live == 0)
-            .map(|allocation| allocation.len)
-            .sum();
+        let share = state.shares[index];
         let was = state.idle_bytes[index];
-        if idle > was {
-            self.counters.rise_by(class.idle_gauge(), idle - was);
+        if share.idle > was {
+            self.counters.rise_by(class.idle_gauge(), share.idle - was);
         } else {
-            self.counters.fall_by(class.idle_gauge(), was - idle);
+            self.counters.fall_by(class.idle_gauge(), was - share.idle);
         }
-        state.idle_bytes[index] = idle;
-        state.in_use[index] = (state.allocations[index].iter())
-            .filter(|allocation| allocation.live > 0)
-            .count() as u64;
-        (self.counters).set(Gauge::AllocationsInUse, state.in_use.iter().sum());
-        let (weighed, reserve) = state.aging(class, false);
-        let oldest = weighed.first().map_or(0, |&(since, _)| since.at);
+        state.idle_bytes[index] = share.idle;
+        let in_use = state.shares.iter().map(|share| share.in_use).sum();
+        (self.counters).set(Gauge::AllocationsInUse, in_use);
         let shared = class == MemoryClass::Shared;
-        (self.counters).idle_since(shared, oldest);
-        (self.counters).reserve_bytes(shared, reserve);
-        let reused: u64 = (state.allocations[index].iter())
-            .filter(|allocation| allocation.reused)
-            .map(|allocation| allocation.len)
-            .sum();
-        (self.counters).long_reused_bytes(shared, reused);
+        (self.counters).long_reused_bytes(shared, share.reused);
         // The consumer's Private allocations: those holding a block it took, which no texture
-        // block shares.
+        // block shares; and the units that hold a block, and the consumer's bytes in them: a
+        // texture block's places count in `crate::places`, as its block fills its unit.
         if class == MemoryClass::Private {
-            let (mut held, mut placed, mut sparse_bytes, mut sparse) = (0, 0, 0, 0);
-            // The units that hold a block, and the consumer's bytes in them: a texture block's
-            // places count in `crate::places`, as its block fills its unit.
-            let (mut units, mut unit_bytes) = (0, 0);
-            for allocation in (state.allocations[index].iter())
-                .filter(|allocation| allocation.live > 0 && allocation.unit())
-            {
-                units += 1;
-                if !allocation.texture {
-                    unit_bytes += allocation.placed;
-                }
-            }
-            for allocation in (state.allocations[index].iter())
-                .filter(|allocation| allocation.live > 0 && !allocation.texture)
-            {
-                held += allocation.len;
-                placed += allocation.placed;
-                if allocation.placed < allocation.len / SPARSE {
-                    sparse_bytes += allocation.len;
-                    sparse += 1;
-                }
-            }
             let counters = &self.counters;
-            counters.set(Gauge::PrivateTakeHeldBytes, held);
-            counters.set(Gauge::PrivateTakeBytes, placed);
-            counters.set(Gauge::PrivateTakeSparseBytes, sparse_bytes);
-            counters.set(Gauge::PrivateTakeSparseAllocations, sparse);
-            counters.set(Gauge::PrivateUnits, units);
+            counters.set(Gauge::PrivateTakeHeldBytes, share.held);
+            counters.set(Gauge::PrivateTakeBytes, share.placed);
+            counters.set(Gauge::PrivateTakeSparseBytes, share.sparse_bytes);
+            counters.set(Gauge::PrivateTakeSparseAllocations, share.sparse);
+            counters.set(Gauge::PrivateUnits, share.units);
             let was = state.unit_take_bytes;
-            if unit_bytes > was {
-                counters.rise_by(Gauge::PrivateUnitUsedBytes, unit_bytes - was);
+            if share.unit_bytes > was {
+                counters.rise_by(Gauge::PrivateUnitUsedBytes, share.unit_bytes - was);
             } else {
-                counters.fall_by(Gauge::PrivateUnitUsedBytes, was - unit_bytes);
+                counters.fall_by(Gauge::PrivateUnitUsedBytes, was - share.unit_bytes);
             }
-            state.unit_take_bytes = unit_bytes;
+            state.unit_take_bytes = share.unit_bytes;
+        }
+    }
+
+    /// Sets the idle rule's gauges of each class: when the oldest idle allocation the rule weighs
+    /// became idle, and its reserve's bytes ([`State::aging`]). The block-maker thread sets them at
+    /// the start of each pass, which follows each change that moves them (an allocation gone idle,
+    /// or taken again, wakes it), and the device's making as it stocks the pool, so a take or a
+    /// give-back sorts no allocations.
+    fn age(&self, state: &State) {
+        for class in MemoryClass::ALL {
+            let (weighed, reserve) = state.aging(class, false);
+            let oldest = weighed.first().map_or(0, |&(since, _)| since.at);
+            let shared = class == MemoryClass::Shared;
+            (self.counters).idle_since(shared, oldest);
+            (self.counters).reserve_bytes(shared, reserve);
         }
     }
 
@@ -2338,9 +2461,13 @@ impl Pool {
         self.meet_give_back(memory.id);
         self.counters.fall_by(class.placed_gauge(), memory.len);
         let mut state = self.lock();
-        state.failed[class.index()] = false;
-        state.limited[class.index()] = None;
-        if let Some(allocation) = state.find(class, memory.memory) {
+        let index = class.index();
+        // A failed or limited class tries again.
+        let cleared = state.failed[index] || state.limited[index].is_some();
+        state.failed[index] = false;
+        state.limited[index] = None;
+        let moved = (state.find(class, memory.memory)).map(|allocation| {
+            let out = Share::of(allocation);
             allocation.free.give(memory.base, memory.len);
             allocation.live -= 1;
             allocation.placed -= memory.len;
@@ -2355,11 +2482,21 @@ impl Pool {
                 allocation.retiring = allocation.spilled;
                 allocation.reused = false;
             }
+            (out, Share::of(allocation), allocation.live == 0)
+        });
+        let mut idle = false;
+        if let Some((out, in_, went_idle)) = moved {
+            state.shares[index] = state.shares[index].moved(out, in_);
+            idle = went_idle;
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         state.returned.insert(memory.id);
         self.settle(&mut state, class);
-        self.wake(&mut state);
+        // The block-maker thread runs the idle rule where an allocation went idle, and makes again
+        // what its class failed to make.
+        if idle || cleared {
+            self.wake(&mut state);
+        }
     }
 
     /// Takes back an imported or exported block, for the block-maker thread to free, and then to
@@ -2577,12 +2714,14 @@ impl State {
         align: u64,
         texture: bool,
     ) -> Option<(Carve, Option<Stamp>, bool, bool)> {
-        let (allocation, base) = (self.allocations[class.index()].iter_mut())
+        let index = class.index();
+        let (allocation, base) = (self.allocations[index].iter_mut())
             .filter(|allocation| allocation.serves(len))
             .find_map(|allocation| {
                 let base = allocation.free.take(len, align)?;
                 Some((allocation, base))
             })?;
+        let out = Share::of(allocation);
         let idle_since = (allocation.live == 0).then_some(allocation.idle_since);
         allocation.live += 1;
         allocation.placed += len;
@@ -2593,6 +2732,7 @@ impl State {
         }
         let ahead = allocation.ahead;
         allocation.ahead = false;
+        self.shares[index] = self.shares[index].moved(out, Share::of(allocation));
         Some((allocation.carve(base), idle_since, long, ahead))
     }
 
@@ -2641,7 +2781,16 @@ impl State {
         let index = class.index();
         let at =
             (self.allocations[index].iter()).position(|allocation| allocation.memory == memory)?;
-        Some(self.allocations[index].remove(at))
+        let allocation = self.allocations[index].remove(at);
+        self.shares[index] = self.shares[index].moved(Share::of(&allocation), Share::default());
+        Some(allocation)
+    }
+
+    /// Puts `allocation` in its class's allocations, the last made, its share in the class's sum.
+    fn push(&mut self, allocation: Allocation) {
+        let index = allocation.class.index();
+        self.shares[index] = self.shares[index].moved(Share::default(), Share::of(&allocation));
+        self.allocations[index].push(allocation);
     }
 }
 
@@ -2761,10 +2910,11 @@ pub(crate) fn stock(core: &Core) {
         let made = ahead(core, class);
         let mut state = core.pool.lock();
         match made {
-            Ok(allocation) => state.allocations[class.index()].push(allocation),
+            Ok(allocation) => state.push(allocation),
             Err(limited) => state.unmade(class, limited),
         }
         core.pool.settle(&mut state, class);
+        core.pool.age(&state);
     }
     make_ahead_here(None);
 }
@@ -2820,6 +2970,7 @@ pub(crate) fn run(core: Arc<Core>) {
         {
             state.passes_begun += 1;
         }
+        pool.age(&state);
         // An ask to free every idle allocation now ([`Pool::free_idle_now`]) made before this
         // pass, which the pass answers where it finds nothing to do.
         let asked = state.free_asked;
@@ -2968,7 +3119,7 @@ pub(crate) fn run(core: Arc<Core>) {
                 // Idle from now: the reserve, which the idle rule does not weigh.
                 Ok(mut allocation) => {
                     allocation.ahead = true;
-                    state.allocations[class.index()].push(allocation);
+                    state.push(allocation);
                     state.limited[class.index()] = None;
                 }
                 Err(limited) => state.unmade(class, limited),
@@ -4340,7 +4491,7 @@ fn free_idle(core: &Core, allocation: Allocation, cause: Cause) {
         let class = allocation.class;
         let mut state = core.pool.lock();
         state.stop = true;
-        state.allocations[class.index()].push(allocation);
+        state.push(allocation);
         core.pool.settle(&mut state, class);
         drop(state);
         panic::resume_unwind(panicked);
@@ -4427,7 +4578,7 @@ pub(crate) fn free_all(core: &mut Core) {
             allocations.append(&mut state.allocations[index]);
             idle[index] = state.idle_bytes[index];
             state.idle_bytes[index] = 0;
-            state.in_use[index] = 0;
+            state.shares[index] = Share::default();
         }
         state.unit_take_bytes = 0;
     }
