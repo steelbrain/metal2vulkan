@@ -14,7 +14,7 @@
 //! | `ycbcr-converted-targets-420v-709-clear` | a 64 x 16 texture cleared to `(0.3, 0.6, 0.9, 1.0)`, which no `half` holds, with no draw |
 //! | `ycbcr-converted-targets-420f-601-blend` | a 64 x 32 texture cleared and drawn with random colours, then one triangle of a solid colour blended source-over across half of it, its edge through 2 x 2 groups |
 //! | `ycbcr-converted-targets-420v-709-read-back` | a 64 x 32 texture cleared and drawn with random colours, then read by a second pass of the same command buffer into an `RGBA32Float` target, read back whole |
-//! | `ycbcr-converted-targets-x420-709`, `ycbcr-converted-targets-xf20-601` | the sweep over `x420` under BT.709 and `xf20` under BT.601 |
+//! | `ycbcr-converted-targets-x420-709`, `ycbcr-converted-targets-xf20-601`, `ycbcr-converted-targets-x420-2020`, `ycbcr-converted-targets-xf20-709` | the sweep over `x420` under BT.709 and BT.2020 and `xf20` under BT.601 and BT.709 |
 //! | `ycbcr-converted-targets-<surface>-<matrix>-pin` | a 64 x 32 texture cleared, then every 2 x 2 group drawn whole with a colour at which the open tables of one conversion row store different codes ([`pin_colours`]): `420f` under BT.601 and BT.2020 (luma), `420v` under BT.2020 (Cr) and BT.709 (Cb) |
 //! | `ycbcr-converted-targets-<surface>-601-partial` | a 128 x 128 texture over random codes loaded, then drawn with random colours through the 4 x 4 scissor at `(40, 40)` alone, so the planes say which texels outside the draw the store rewrites: over `x420`, whose rewritten words lose their low bits, and `420v` |
 //!
@@ -385,7 +385,7 @@ pub struct YCbCrConvertedTarget {
 }
 
 /// Every case of the family: its name, surface and kind.
-const CASES: [(&str, Surface, Kind); 27] = {
+const CASES: [(&str, Surface, Kind); 29] = {
     use PixelFormat::{YCBCR104202P as TEN, YCBCR84202P as F420, YCBCR84442P as F444};
     use YCbCrMatrix::{Bt2020, Bt601, Bt709};
     const fn case(
@@ -499,6 +499,16 @@ const CASES: [(&str, Surface, Kind); 27] = {
         case(
             "ycbcr-converted-targets-xf20-601",
             surface(b"xf20", TEN, Bt601),
+            Kind::Sweep,
+        ),
+        case(
+            "ycbcr-converted-targets-x420-2020",
+            surface(b"x420", TEN, Bt2020),
+            Kind::Sweep,
+        ),
+        case(
+            "ycbcr-converted-targets-xf20-709",
+            surface(b"xf20", TEN, Bt709),
             Kind::Sweep,
         ),
         case(
