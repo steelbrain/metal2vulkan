@@ -2528,10 +2528,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   too; a texture buffer's one row reads no other, so any `bytes_per_row` that covers the row is
   taken (`Refusal::BufferTextureLayout` below it, or for texels past the buffer). The view is of a
   buffer of both usages, so its format takes both. One answer per format and usage per device
-  decides its form (`metal::format::texel_buffer_form`): where the device holds the format
-  directly, of one colour texel an element, as a uniform texel buffer, a storage texel buffer and
-  a storage texel buffer written without a format, and, for a texture buffer made both to be read
-  and to be written (`MTLTextureUsageShaderRead` with `MTLTextureUsageShaderWrite`, or
+  decides its form (`metal::format::texel_buffer_form`; ruled 12-02): where the device holds the
+  format directly, of one colour texel an element, as a uniform texel buffer, a storage texel buffer
+  and a storage texel buffer written without a format, and, for a texture buffer made both to be
+  read and to be written (`MTLTextureUsageShaderRead` with `MTLTextureUsageShaderWrite`, or
   `MTLTextureUsageUnknown`), as a storage texel buffer read without a format, the view is of the
   format's own Vulkan format. Where it lacks any of those and the format has a word layout, 39 formats (docs/RESOURCE-ID.md, the texture
   buffer word), the texture buffer is held as words: the view is of `R32_UINT` over the same
@@ -2950,13 +2950,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `A1BGR5Unorm`, `ABGR4Unorm`, `BGRA4Unorm` and `BGR5A1Unorm`, and the 8-bit sRGB `R8Unorm_sRGB`
   and `RG8Unorm_sRGB`), on a device that samples the format's own Vulkan format, offers no colour
   attachment of it and renders the word's unsigned integer format (`WordAttachment::of`), renders
-  through a view of its word. Its image is of the word's format (`R32_UINT`, `R16_UINT` or
-  `R8_UINT`, of the same compatibility class), which holds every usage the image takes, made with
-  `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT` and listing the texture's own format, whose views (sampled,
-  storage) take only the usage that format holds; a pass's attachment of it is a view of the word,
-  into which the translator's pipeline writes Metal's word and a `Clear` writes the word of
-  Metal's clear. Copies move its bytes, the two formats' texels being the same size. On such a
-  device every single-sample texture of the format whose usage has `RenderTarget` (Metal's
+  through a view of its word (ruled 12-06). Its image is of the word's format (`R32_UINT`,
+  `R16_UINT` or `R8_UINT`, of the same compatibility class), which holds every usage the image
+  takes, made with `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT` and listing the texture's own format, whose
+  views (sampled, storage) take only the usage that format holds; a pass's attachment of it is a
+  view of the word, into which the translator's pipeline writes Metal's word and a `Clear` writes
+  the word of Metal's clear. Copies move its bytes, the two formats' texels being the same size. On
+  such a device every single-sample texture of the format whose usage has `RenderTarget` (Metal's
   unknown usage among them) is made so, sampled or not. The mutable flag's cost on its sampled
   reads, against an image of its own format without the flag: on an RTX 3090, 4096x4096 RG16Unorm,
   200 runs, one sequential pass: +0.05% at the median, inside the runs' spread; not measured on
@@ -3099,7 +3099,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   format, `BGR10_XR` and `BGRA10_XR` held as the UNORM codes of their bits), has no storage
   element at its resource ID. Where its format has a storage alias on the device, a function the
   runtime lowers writes it at a slot, and reads it there through `access::read_write`, through a
-  view of the alias (`metal::format::storage_image_choice`, `ExtendedRange::of_codes`):
+  view of the alias (ruled 12-13; `metal::format::storage_image_choice`, `ExtendedRange::of_codes`):
   `BGRA8Unorm` and `BGR10A2Unorm` through `R8G8B8A8_UNORM` and `A2B10G10R10_UNORM_PACK32` with
   red and blue exchanged; an 8-bit sRGB format through its unorm twin, encoded by the Metal
   Shading Language's transfer (8.7.7, alpha linear) through the device's conversion under the
@@ -5451,12 +5451,12 @@ cache is answered compile-required on both.
   (+3.6%), and an RTX 3090 (NVIDIA 620.70.06, Linux 7.3.1) 567.3 µs against 566.7 µs (+0.1%).
 - A kernel's four word stores at consecutive words of one 16-byte block are one 16-byte store where
   the invocation's address is a multiple of 16. Elsewhere, on a device whose compute stage runs the
-  subgroup ballot and shuffle classes, a kernel that binds its buffers stores the aligned 16-byte
-  unit a lane's last words share with the first words of its subgroup neighbour (the next lane,
-  storing the 16 bytes after its own) as one store, the neighbour's words read by a shuffle, where
-  the kernel's IR shows that nothing else of the invocation reaches those words: the argument
-  declared unaliased, its address not escaping, the stores' block in no cycle, and no other access
-  of the buffer and no fence or barrier on a path through that block. Each such block of four
+  subgroup ballot and shuffle classes (ruled 12-09), a kernel that binds its buffers stores the
+  aligned 16-byte unit a lane's last words share with the first words of its subgroup neighbour (the
+  next lane, storing the 16 bytes after its own) as one store, the neighbour's words read by a
+  shuffle, where the kernel's IR shows that nothing else of the invocation reaches those words: the
+  argument declared unaliased, its address not escaping, the stores' block in no cycle, and no other
+  access of the buffer and no fence or barrier on a path through that block. Each such block of four
   stores adds a ballot, two shuffles and about 70 other instructions to the kernel, and 192 to its
   weight against the stage bound below. The four word stores stay where the IR does not show that,
   among them every block of four stores inside a loop (the block must be in no cycle, so that each
@@ -8363,7 +8363,7 @@ has.
 
 | Feature | Queries | Used for |
 |---|---|---|
-| Clock calibration | `VK_KHR_calibrated_timestamps`, else `VK_EXT_calibrated_timestamps`, listed, with its own `vkGetPhysicalDeviceCalibrateableTimeDomainsKHR` (or the EXT's) holding both of `floor::TIME_DOMAINS` | GPU times placed by a calibration read as the device starts and again at a completion once 100 ms have passed; on a device whose query qualifies neither, by its completions, whose times may trail the GPU's and cross (Queues, command buffers and events: Known gaps) |
+| Clock calibration | `VK_KHR_calibrated_timestamps`, else `VK_EXT_calibrated_timestamps`, listed, with its own `vkGetPhysicalDeviceCalibrateableTimeDomainsKHR` (or the EXT's) holding both of `floor::TIME_DOMAINS` | GPU times placed by a calibration read as the device starts and again at a completion once 100 ms have passed (ruled 12-10); on a device whose query qualifies neither, by its completions, whose times may trail the GPU's and cross (Queues, command buffers and events: Known gaps) |
 | SIMD groups | `minSubgroupSize`, `maxSubgroupSize` and `requiredSubgroupSizeStages` (`VkPhysicalDeviceVulkan13Properties`); `subgroupSupportedStages` and `subgroupSupportedOperations` (`VkPhysicalDeviceVulkan11Properties`); `shaderMaximalReconvergence` (`VK_KHR_shader_maximal_reconvergence`) and `shaderSubgroupUniformControlFlow` (`VK_KHR_shader_subgroup_uniform_control_flow`) | the translator's choice of how a kernel's SIMD groups run (its tier), and their reconvergence mode: maximal where offered, else subgroup-uniform control flow where offered |
 
 The other six are one feature each:
@@ -8405,9 +8405,9 @@ Windows driver was read for the three extensions.
 On a device with the feedback loop that lists `VK_EXT_shader_tile_image`, reports its colour read
 feature and reports `shaderTileImageCoherentReadAccelerated` (that device's preference for
 coherent tile-image reads), device creation enables the extension and the feature
-(`floor::Capabilities::tile_image_color_read`), and a fragment function's colour read takes the
-attachment's tile image (Render encoders, "In place through tile images"); a device without one
-of them, or without the loop, enables neither and reads as above. Neither
+(`floor::Capabilities::tile_image_color_read`; ruled 12-11), and a fragment function's colour read
+takes the attachment's tile image (Render encoders, "In place through tile images"); a device
+without one of them, or without the loop, enables neither and reads as above. Neither
 `shaderTileImageReadFromHelperInvocation` nor `shaderTileImageReadSampleFromPixelRateInvocation`
 chooses anything: every such read notes its helper invocations alike, and a multisampled read is
 per sample.
@@ -8421,21 +8421,22 @@ per sample.
 
 Where the device lists `VK_KHR_unified_image_layouts` and reports `unifiedImageLayouts`, device
 creation enables the extension and that feature, never `unifiedImageLayoutsVideo`
-(`floor::Capabilities::unified_layouts`), and every image's home is the general layout, except an
-`RGB10A8_2P_XR10` render target's alpha plane at home in the feedback layout on a device with the
-attachment feedback loop (Render encoders): a pass, a blit, a copy and a staging write use an image
-in its home, with no move out and back (Textures). A device
-without either enables neither, and each image's home is its use's own layout, with those moves
-(`Metrics::home_moves` counts them). On both, a read through the attachment feedback loop moves the
-image to the feedback layout, a drawable moves to the present layout, and an image's first use
-moves it from the undefined layout. The barriers that order an image's uses stay where nothing
-moves, of the general layout alone: among them the barrier at a pass's end that orders what the
-pass rendered before the pass's own copies and draws after its rendering (a resolve image's copy
-into its bytes, a stand-in's copy into its plane, the store of an `RGB8_444_2P` or `RGB8_420_2P`
-attachment into its planes, the latter's two renderings, luma then chroma, both after it), and
-the barrier after each of a pass's own renderings into such an attachment's image of floats
-before its rendering (a `Load`'s draw, and a stored `Clear`'s clear of the band past the pass's
-smaller attachment).
+(`floor::Capabilities::unified_layouts`; ruled 12-14), and every image's home is the general layout,
+except an `RGB10A8_2P_XR10` render target's alpha plane at home in the feedback layout on a device
+with the attachment feedback loop (Render encoders): a pass, a blit, a copy and a staging write use
+an image in its home, with no move out and back (Textures). A device
+without either enables neither, and each image's home is its use's own layout (shader-read-only,
+the attachment layout or general), with those moves (`Metrics::home_moves` counts them). On both,
+a read through the attachment feedback loop moves the image to the feedback layout, never through
+`VkAttachmentFeedbackLoopInfoEXT`, a drawable moves to the present layout, and an image moves from
+the undefined layout at its first use and where its contents are discarded. The barriers that order
+an image's uses stay where nothing moves, of the general layout alone: among them the barrier at a
+pass's end that orders what the pass rendered before the pass's own copies and draws after its
+rendering (a resolve image's copy into its bytes, a stand-in's copy into its plane, the store of an
+`RGB8_444_2P` or `RGB8_420_2P` attachment into its planes, the latter's two renderings, luma then
+chroma, both after it), and the barrier after each of a pass's own renderings into such an
+attachment's image of floats before its rendering (a `Load`'s draw, and a stored `Clear`'s clear of
+the band past the pass's smaller attachment).
 
 | Unified-layout feature | Structure | Used for |
 |---|---|---|
@@ -8515,9 +8516,9 @@ UHD 630's Windows driver 101.2145 (no `VK_EXT_pipeline_robustness`) keep address
 ### Constant views
 
 Where a device binds kernel buffers, a kernel the runtime lowers reads its constant-space buffer
-arguments through uniform buffers of set 0 (`Core::constant_views`) where the translator's profile
-answers `DeviceProfile::binds_constant_buffers` (docs/API.md section 1: the uniform-buffer limits
-of set 0 at 31 or more, `maxPerStageResources` at 62 or more, and
+arguments through uniform buffers of set 0 (`Core::constant_views`; ruled 12-04) where the
+translator's profile answers `DeviceProfile::binds_constant_buffers` (docs/API.md section 1: the
+uniform-buffer limits of set 0 at 31 or more, `maxPerStageResources` at 62 or more, and
 `minUniformBufferOffsetAlignment` and `robustUniformBufferAccessSizeAlignment` each at most 64
 bytes) and `maxPerStageUpdateAfterBindResources` holds set 1's arrays with set 0's 31 storage
 buffers and 31 uniform buffers past them (`Capabilities::constant_views`). There:
@@ -8535,9 +8536,9 @@ buffers and 31 uniform buffers past them (`Capabilities::constant_views`). There
 - a dispatch that binds such an argument at an address that is not a multiple of the larger of
   `minUniformBufferOffsetAlignment`, `robustUniformBufferAccessSizeAlignment` and 16, to a buffer
   whose range from that address passes `maxUniformBufferRange`, to a copy whose rounded length
-  passes it or a ring chunk, or to a buffer in memory whose length is not a multiple of 64 bytes,
-  runs a variant of the kernel that reads that argument through its storage buffer, lowered at
-  that dispatch and counted in `Metrics::translations_at_encode`;
+  passes it or a ring chunk (64 KiB), or to a buffer in memory whose length is not a multiple of 64
+  bytes, runs a variant of the kernel that reads that argument through its storage buffer, lowered
+  at that dispatch and counted in `Metrics::translations_at_encode`;
 - a kernel the consumer compiled (`StageSource::Compiled`) under the descriptor's lowering inputs
   reads every argument through a storage buffer, and one compiled with
   `LoweringInputs::uniform_constant_buffers` is refused at its state's make
@@ -8601,9 +8602,9 @@ exported surface's plane takes one of the surface's two forms by the device's qu
 the feature an opaque handle's `LINEAR` image whose format's linear tiling features carry
 `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` in place of the colour attachment bit holds
 the plane in place, marked (Exported surfaces). The format query then chooses one of two forms for
-a pass over the plane: a device whose linear tiling offers the format as a colour attachment
-renders the plane in place in every pass; on one that offers it only through that bit, a pass of
-marked planes alone renders them in place, and a pass that mixes one with another attachment
+a pass over the plane (ruled 12-02): a device whose linear tiling offers the format as a colour
+attachment renders the plane in place in every pass; on one that offers it only through that bit, a
+pass of marked planes alone renders them in place, and a pass that mixes one with another attachment
 renders it through its stand-in, an optimal image of the runtime's, with a counted copy into the
 plane at the pass's end and, where the pass loads the plane, a counted copy out of it at its
 begin (Known gaps of render encoders). The RTX 3090 and the RTX 5080 Laptop GPU (NVIDIA 620.70.06) list it; their linear

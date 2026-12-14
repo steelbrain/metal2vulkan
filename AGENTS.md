@@ -54,208 +54,38 @@ order, and a lower one never overrides a higher one.
    conversions, sampling and filtering, resolves) are the device's own. Where one can differ from
    Metal's, the operation carries a static note: a `PrecisionNote` fixed per operation, never
    decided at run time.
-2. **One path for every device.** Differences come only from Vulkan feature, property, format,
-   limit and memory-type queries. Product code holds no vendor, device or driver ID outside the
-   driver-bug table (Driver-bug rows, below), and no runtime policy switch. A test enforces this
-   for `metal2vulkan-runtime`. One form means one form per
+2. **One path for every device.** Differences come only from Vulkan feature, property, format, limit
+   and memory-type queries; what that rules out is the Never list below. `tests::one_path` enforces
+   its identity, environment and policy-switch items for `metal2vulkan-runtime`, where the
+   driver-bug table is `src/driver_bugs.rs`, made with its first row. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for twenty only: 16-bit floats, storage-image reads without a format, 64-bit
-   atomics, 64-bit floats, SIMD groups (the subgroup size range with its stages and operations,
-   and maximal reconvergence), unified memory (decided by
-   Vulkan's physical device type alone: one copy of a Managed buffer on an integrated or CPU
-   device, two elsewhere; a texture over a host-pointer import in place on an integrated or
-   CPU device, after one counted copy pair at its making, and through its per-use counted copy
-   elsewhere; and a Shared heap's image texture in its heap on an integrated or CPU device, and
-   elsewhere an optimal image of its own in device memory, its heap range left unused, whose
-   device memory beside the heap's block is recorded as a known gap), the attachment feedback
-   loop (decided by the layout feature, the dynamic-state feature and the local-read feature,
-   `attachmentFeedbackLoopLayout`, `attachmentFeedbackLoopDynamicState` and
-   `dynamicRenderingLocalRead`, all three enabled at device creation; a device with them takes the
-   loop's enable as every render pipeline's dynamic state, which each draw sets to the colour aspect
-   where it reads an attachment through the loop and to none elsewhere, with no create flag of the
-   loop's, and orders a draw's reads through the loop after the draws Metal orders before them by
-   one global memory barrier inside the rendering, by region, where every read is at its fragment's
-   own pixel in a pass of one layer and one sample, and elsewhere by the rendering ended, one global
-   barrier and the rendering begun again, that restart in a layered or multisampled pass recorded
-   as a known gap; a device without them, one with one or two of them included, renders every pass
-   through a render pass object of one subpass, of one of two
-   forms: where each colour attachment the pass attaches below 4 takes the input
-   attachment usage, the subpass takes each as the input attachment of its own index too, in the
-   general layout, with a by-region dependency of the subpass on itself, and a draw reads such a
-   colour at its own pixel in place; else the subpass takes no input attachment; each render
-   pipeline content makes its pipelines against the render pass objects of both forms of its
-   attachments' formats and samples, and a content that reads a colour in place is translated a
-   second time for the second form; the render pass objects' encoding cost, each content's second
-   pipeline and the second translation are recorded as a known gap; such a device, in a pass of
-   the second form or for a read not at the fragment's own pixel, and on every device a
-   Direct3D 11 plane, whose image takes only its texture's bind-flag usage, reads a render target
-   through a counted copy of that target, recorded as a known gap), run-time texel
-   offsets (a device with the maintenance8 feature takes a run-time texel offset as the sampling
-   or read instruction's own operand; a device without it branches over the offset's values, and
-   that branch's compile time is recorded as a known gap), the push window (the device's
-   push-constant limit sizes it, up to 256 bytes; on a device below 256 the fields past the window
-   come from the stage's parameter block, and an indirect command carries fewer vertex slots,
-   recorded as a known gap), fragment stencil output (a device with
-   VK_EXT_shader_stencil_export writes a fragment function's [[stencil]] as the fragment's stencil
-   reference; a device without it draws each draw of such a pipeline once with a stencil reference
-   of 0, which clears the stencil bits its depth-stencil state can replace and runs its other
-   stencil operations, then once for each of those bits, and, where the draw writes depth under a
-   depth compare other than always or never, once more for the depth; those draws, and the note
-   that fragments of one draw that overlap leave the OR of their values, are recorded as a known
-   gap), bound buffers (a device with the pipeline-robustness feature, robustBufferAccess2,
-   robustBufferAccessUpdateAfterBind and the limits the bound layout needs binds a compute
-   function's buffer arguments as storage buffers, each contained by its pipeline's robust buffer
-   access 2, and a dispatch whose buffers differ from those its command buffer bound last writes
-   and binds a descriptor set for them; that set's CPU and GPU cost, and a kernel's slower run on
-   a device whose bound access costs more than its address access, are recorded as a known gap; a
-   device without them reaches them at their device addresses with each access checked in the
-   shader, and that check's cost is recorded as a known gap, as is the check that stays by
-   structure on a slot a wide pointer, a typed atomic or the stage-in fetch reaches, on a slot
-   bound below its argument's alignment, and on every render stage), constant buffers (ruled 12-04;
-   a device that binds bound buffers, whose uniform-buffer limits
-   (maxPerStageDescriptorUniformBuffers, maxDescriptorSetUniformBuffers and their update-after-bind
-   twins) each hold 31, whose maxPerStageResources holds 62 and whose
-   maxPerStageUpdateAfterBindResources holds the runtime's set 1 with 62 buffers of set 0, and whose
-   minUniformBufferOffsetAlignment and robustUniformBufferAccessSizeAlignment are each at most 64
-   bytes, binds each constant-space buffer argument of a compute function that the kernel only
-   reads, in units of 32 bits or wider, with no ordered or atomic access, that is not a
-   visible-function table, and whose every access is at a constant offset at or past the
-   argument's address (an argument with an access at an offset that is not a constant, or at a
-   constant offset before its address, keeps its storage buffer, decided from the kernel's IR on
-   every device), as
-   a uniform buffer of set 0 contained by its pipeline's robust buffer access 2, its range starting
-   at the argument's address with no bind offset pushed, and places each setBytes copy at a
-   multiple of 64 bytes, its range its length rounded up to a multiple of the larger of
-   robustStorageBufferAccessSizeAlignment and 4 (as every view and check of a compute setBytes
-   copy bounds it), with its tail zeroed past its length up to the next multiple of
-   robustUniformBufferAccessSizeAlignment past that range; a dispatch that binds such an argument
-   at an address that is not a multiple of the larger of minUniformBufferOffsetAlignment,
-   robustUniformBufferAccessSizeAlignment and 16, to a buffer whose range from that address
-   passes maxUniformBufferRange, to a setBytes copy whose range rounded up to
-   robustUniformBufferAccessSizeAlignment passes it or 64 KiB, or to memory whose length is not a
-   multiple of 64 bytes,
-   runs a variant of its kernel that reads that argument as a storage buffer, made at that
-   dispatch; a kernel the consumer compiled reads every constant-space argument as a storage
-   buffer, and one
-   compiled to read them as uniform buffers is refused at its pipeline's making; a device without
-   them reads its constant-space arguments as the bound-buffers clause reads every buffer argument;
-   that variant's compile at its first such dispatch, and a kernel's slower run where uniform
-   buffers cost the device more than storage buffers, 4.0% in GPU time for one guest compute kernel
-   on an RX 7900 XTX, whose compiled code in the uniform form is the storage form's less four
-   scalar instructions, so its cause lies outside the kernel's code and is not identified, are
-   recorded as a known gap), mixed passes over a linear
-   plane (ruled 12-02; a device whose linear tiling offers a plane's format as a colour attachment
-   renders a surface plane in place in every pass; a device that offers it only where every
-   colour attachment of the pass is linear (the linear-colour-attachment feature) renders a plane
-   in place in a pass of planes alone, and in a pass that mixes a plane with an attachment that is
-   not one (another colour, a depth or stencil, a resolve) renders it through an optimal image of
-   the runtime's with a counted copy into the plane at the pass's end and, where its load action
-   is Load, a counted copy in at its begin; those copies and that image's memory are recorded as a
-   known gap), texture buffer formats (ruled 12-02; for each format, does the device serve it
-   natively for every access a texture buffer makes, as a uniform texel buffer, as a storage texel
-   buffer, and as a storage write without a format, and, for a texture buffer made with both
-   shader read and shader write usage, as a storage read without a format? A device that does
-   makes a texture buffer of it the format's own view; where any of those is missing, that
-   format's texture buffer of that usage is held as words, an `R32_UINT` view whose texels shaders
-   convert, one answer per format and usage per device; on a device that holds any format so, a
-   stage that reaches a texture buffer declares a stage constant, false by default, under which
-   every word arm is dead code at pipeline creation, and each of its `VkPipeline`s has a words twin
-   specialized with it true, made in the same make, which a draw or dispatch runs where a texture
-   buffer held as words is bound at a slot its stage reaches or, for a stage that reaches one
-   through a handle, while one lives on the device; the twins' second compile and memory, and the
-   words' cost, 7.3 times the own view's GPU time for an `R8Unorm` texture buffer written on an
-   RTX 3090, are recorded as a known gap, and storage texture formats (ruled 12-13; a device that
-   holds a format directly as a storage image written without a format writes a single-sample
-   texture of it made for shader writes through that view; where it does not, and on every device
-   for a format the runtime holds through another (`A8Unorm` in red, an RGBX format, an
-   extended-range format, an 8-bit sRGB format), the texture's storage element is a view of the
-   format's storage alias (`metal::format::storage_choice`, `ExtendedRange::of_codes`: a format
-   of the same codes in other places, which the device converts, or, where no format holds its
-   codes, the unsigned integer format of its bits holding Metal's word), out of every resource
-   ID's reach, its image keeping its own format, mutable, listing the alias and extended where its
-   own format lacks the storage usage, where the device's image format query makes it so; a draw
-   or dispatch that binds such a texture at a slot its function writes, or reads through
-   `access::read_write`, runs a variant of its state that declares that slot as the alias and
-   converts there, lowered at its first such draw or dispatch; that variant's compile, the
-   conversion's cost, an `RGB9E5Float` write 45% slower than a store of the same words on an RTX
-   2080, and the mutable image's cost (on an RTX 3090, 4096x4096 RG16Unorm, 200 runs, one sequential
-   pass: sampled reads +0.05% and texel loads +0.8% at the median, inside the runs' spread; not
-   measured on other cards), are recorded as a known gap)), word attachments (ruled 12-06; a device
-   whose format
-   query samples a format with a word layout, `RGB9E5Float`, a packed 16-bit format or a one- or
-   two-channel 8-bit sRGB format, but offers no colour attachment of it, and renders the word's
-   unsigned integer format, renders a single-sample render target of it through a view of its word:
-   every single-sample texture of the format whose usage has render target, unknown usage included,
-   is an image of the word's format listing its own, made with mutable format, whose views of its
-   own format take only the usage that format holds, and a pass clears the word to Metal's clear,
-   an 8-bit sRGB format's to the codes of the sRGB transfer in `f64`; a device that renders the
-   format renders it in its own; the mutable flag's cost on such a texture's sampled reads (on an
-   RTX 3090, 4096x4096 RG16Unorm, 200 runs, one sequential pass: +0.05% at the median, inside the
-   runs' spread; not measured on other cards), and the sRGB clear's codes, which Metal's twelve-bit
-   table may store otherwise, are
-   recorded as a known gap), the quad exchange (ruled 12-09; a device whose compute stage runs the
-   subgroup ballot and shuffle classes, `subgroupSupportedStages` holding compute and
-   `subgroupSupportedOperations` holding `BALLOT` and `SHUFFLE`, stores the four word stores of one
-   block at consecutive words of a kernel's bound buffer whose first word's offset is not a
-   multiple of 16, where the kernel's IR proves it safe (the argument declared unaliased, its
-   address not escaping, the block in no cycle, and no other access of the buffer and no fence or
-   barrier on a path through the block), as one aligned 16-byte store of the unit each lane shares
-   with its subgroup neighbour, the neighbour's words read by a shuffle, and a lane without such a
-   neighbour, one whose neighbour is not active, not at the next 16 bytes or not in range, stores
-   its words by themselves; a device without those classes keeps the four word stores; the ballot,
-   the two shuffles and the tests each such quad adds, 192 of the stage bound's weight among them,
-   are recorded as a known gap, as is the word stores' cost on a device without those classes), clock
-   calibration (ruled 12-10; a device that lists `VK_KHR_calibrated_timestamps` or
-   `VK_EXT_calibrated_timestamps`, the KHR first, whose time domains by that extension's query hold
-   both the device's domain and the host clock's (`floor::TIME_DOMAINS`), places a command
-   buffer's two timestamps on the host clock by one reading of both clocks together, taken as the
-   device starts and again at a completion once 100 ms have passed since the last; a device
-   without it places them by the completion it observed: the round's latest end timestamp at the
-   host time the completion thread saw the round complete, taken again at a completion once 100 ms
-   have passed, so on both forms no end is later than that host time and every span is the
-   timestamps' own; that the second form's times trail the GPU's by up to the completion thread's
-   latency, tightened by each later completion, and may cross by that much where the pairing is
-   taken again or where a later completion is seen sooner after its end, are recorded as a known
-   gap),
-   coherent colour reads (ruled 12-11; a device with the attachment feedback loop that lists
-   `VK_EXT_shader_tile_image` and reports both `shaderTileImageColorReadAccess` and
-   `shaderTileImageCoherentReadAccelerated` enables the extension and that feature, and reads a
-   fragment function's `[[color(n)]]` of a single-plane colour attachment below 4 whose image holds
-   its format, or its alpha in red, at the fragment's own pixel (and sample) through the
-   attachment's tile image (`OpColorAttachmentReadEXT`), coherent, in rasterization order, so a
-   fetching draw neither ends the rendering nor records a barrier, and overlapping fragments of one
-   draw read in primitive order; a device without it reads such a colour through the feedback loop,
-   one by-region barrier recorded inside the rendering before each fetching draw after an earlier
-   draw of the pass (in a layered or multisampled pass the rendering ended, one barrier recorded and
-   the rendering begun again), and overlapping fragments of one draw unordered
-   (`PrecisionNote::UnorderedFetchWithinDraw`); that a read through the tile image is undefined in a
-   helper invocation where the device's `shaderTileImageReadFromHelperInvocation` is false, so a
-   derivative of a value computed from it is undefined at a primitive's edge, which every such read
-   notes whatever the device answers (`PrecisionNote::UndefinedFetchInHelpers`), and that no device
-   the tests run on lists the extension, so the form has run on none of them, are recorded as a
-   known gap), home layouts (ruled 12-14; a device that lists `VK_KHR_unified_image_layouts` and
-   reports `unifiedImageLayouts` enables that feature and keeps every image at home in the general
-   layout, an `RGB10A8_2P_XR10` render target's alpha plane read through the loop excepted, which
-   is at home in the attachment feedback layout on every device with the attachment feedback loop
-   where the device's image format query makes it so, so no pass, blit or copy moves an
-   image out of its home and back: an image moves only to the attachment feedback layout for a
-   pass that reads its own colour, never through `VkAttachmentFeedbackLoopInfoEXT`, to the present
-   layout for a present, and from undefined where its contents are discarded; a device without it
-   keeps each image at home in the layout of its use (shader-read-only, the attachment layout or
-   general) and moves it for each other use; those moves' cost on such a device is recorded as a
-   known gap), and
-   Shared memory's host
-   coherence (decided by the host-coherent flag of the memory type
-   Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one
-   first: a device whose type has it makes no flush or invalidate call; on a device whose type is
-   the cached type without coherence, the Shared memory a submission's command buffers and Managed
-   copy-ins reach, and the runtime's own writes to Shared memory, are flushed before the GPU reads
-   them, and the Shared memory a command buffer may write, and the bytes a copy stages for the
-   host, are flushed then invalidated before the host reads them, at the command buffer's
-   completion and before a shared event's value that a GPU signal raised is seen; that no device
-   the tests run on shows a missed range, since each has a host-coherent cached type, and that the
-   flush's cost grows with the Shared bytes a submission reaches, are recorded as a known gap). A
-   second form chosen by anything else is not allowed.
+   second form, for the twenty below only. A second form chosen by anything else is not allowed.
+   Each form's mechanics, its ruling date, its figures and the known gaps it records are in the
+   runtime README's sections its row links.
+
+   | Form | Decided by | Runtime README |
+   |---|---|---|
+   | 16-bit floats | `shaderFloat16` | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query) |
+   | Storage-image reads without a format | `shaderStorageImageReadWithoutFormat`, else each format's `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query) |
+   | 64-bit atomics | `shaderBufferInt64Atomics`, `shaderSharedInt64Atomics` | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query) |
+   | 64-bit floats | `shaderFloat64` | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query) |
+   | SIMD groups | the subgroup size range with its stages and operations, and maximal reconvergence | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query) |
+   | Unified memory (a Managed buffer's copies, a texture over a host-pointer import, a Shared heap's image texture) | Vulkan's physical device type alone: integrated or CPU | [Memory blocks and buffers](crates/metal2vulkan-runtime/README.md#memory-blocks-and-buffers), [Imported blocks](crates/metal2vulkan-runtime/README.md#imported-blocks), [Textures](crates/metal2vulkan-runtime/README.md#textures) |
+   | The attachment feedback loop | the layout feature, the dynamic-state feature and the local-read feature, `attachmentFeedbackLoopLayout`, `attachmentFeedbackLoopDynamicState` and `dynamicRenderingLocalRead`, all three | [Attachment reads](crates/metal2vulkan-runtime/README.md#attachment-reads), [Render encoders](crates/metal2vulkan-runtime/README.md#render-encoders) |
+   | Run-time texel offsets | the `maintenance8` feature | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query) |
+   | The push window | the device's push-constant limit, up to 256 bytes | [Limits](crates/metal2vulkan-runtime/README.md#limits) |
+   | Fragment stencil output | `VK_EXT_shader_stencil_export` | [Known gaps of render pipeline states](crates/metal2vulkan-runtime/README.md#known-gaps-of-render-pipeline-states) |
+   | Bound buffers | the pipeline-robustness feature, `robustBufferAccess2`, `robustBufferAccessUpdateAfterBind` and the limits the bound layout needs | [Bound kernel buffers](crates/metal2vulkan-runtime/README.md#bound-kernel-buffers) |
+   | Constant buffers | bound buffers, with the uniform-buffer limits (`maxPerStageDescriptorUniformBuffers`, `maxDescriptorSetUniformBuffers` and their update-after-bind twins) each at 31, `maxPerStageResources` at 62, `maxPerStageUpdateAfterBindResources` holding the runtime's set 1 with 62 buffers of set 0, and `minUniformBufferOffsetAlignment` and `robustUniformBufferAccessSizeAlignment` each at most 64 bytes | [Constant views](crates/metal2vulkan-runtime/README.md#constant-views) |
+   | Mixed passes over a linear plane | the plane format's linear tiling as a colour attachment, else the linear-colour-attachment feature | [Linear attachments](crates/metal2vulkan-runtime/README.md#linear-attachments) |
+   | Texture buffer formats, and storage texture formats | for each format and usage, the format as a uniform texel buffer, a storage texel buffer and a storage write without a format and, for shader read and write usage, a storage read without a format; for a storage texture, the format as a storage image written without a format, and the image format query for its alias | [Textures](crates/metal2vulkan-runtime/README.md#textures), [Known gaps of textures](crates/metal2vulkan-runtime/README.md#known-gaps-of-textures) |
+   | Word attachments | the format query: the format sampled, not offered as a colour attachment, and the word's unsigned integer format rendered | [Known gaps of textures](crates/metal2vulkan-runtime/README.md#known-gaps-of-textures) |
+   | The quad exchange | `subgroupSupportedStages` holding compute and `subgroupSupportedOperations` holding `BALLOT` and `SHUFFLE` | [Known gaps of pipeline states](crates/metal2vulkan-runtime/README.md#known-gaps-of-pipeline-states) |
+   | Clock calibration | `VK_KHR_calibrated_timestamps` or `VK_EXT_calibrated_timestamps`, the KHR first, whose time domains hold both the device's domain and the host clock's (`floor::TIME_DOMAINS`) | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query), [Queues, command buffers and events](crates/metal2vulkan-runtime/README.md#queues-command-buffers-and-events) |
+   | Coherent colour reads | with the attachment feedback loop, `VK_EXT_shader_tile_image` with `shaderTileImageColorReadAccess` and `shaderTileImageCoherentReadAccelerated` | [Attachment reads](crates/metal2vulkan-runtime/README.md#attachment-reads), [Render encoders](crates/metal2vulkan-runtime/README.md#render-encoders) |
+   | Home layouts | `VK_KHR_unified_image_layouts` with `unifiedImageLayouts` | [Image layouts](crates/metal2vulkan-runtime/README.md#image-layouts) |
+   | Shared memory's host coherence | the host-coherent flag of the memory type Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one first | [Shared memory's coherence](crates/metal2vulkan-runtime/README.md#shared-memorys-coherence) |
+
 3. **Native-like speed.** Structure decides speed: driver-owned memory, optimal images in real
    layouts, direct addresses (for a compute function's buffer arguments, bound buffers where
    rule 2's query takes them), nothing copied that Metal would not copy. Optimal images have two
@@ -305,20 +135,21 @@ not at the fixed version, so the row dies there. Vendor-keyed tuning stays banne
 other identity key.
 
 **Never:**
-- an identity-keyed branch, a driver-bug row excepted;
+- a vendor, device or driver ID in product code, or a branch keyed on one, a driver-bug row
+  excepted;
+- a fact-table row, a driver-bug row excepted;
 - an environment gate;
 - a name key;
+- a policy switch, or a second permanent form behind a switch;
+- a device check;
 - a check that runs beside the program's work, device-start self-checks included;
-- a second permanent form behind a switch.
+- a ledger row.
 
 **Time box.** A single-vendor investigation gets a time box, then rung 4.
 
 **Copies.** Nothing is copied that Metal would not copy. A copy is never the answer to a design
 question: it is allowed only as the last form on a device that has no other, and it is reported
 as a known gap.
-
-**No switches.** Never add a policy switch, a fact-table row (a driver-bug row excepted), a
-device check or a ledger row.
 
 ## Translation honesty
 
@@ -516,7 +347,7 @@ When chasing a hang, read the whole nextest output; do not pipe it through `head
 - Every check fans out: one leg per GPU, each on a different node at the same time, plus lavapipe
   and the Windows host. Macs record Metal reference results. CPU-only jobs go to nodes whose GPU
   is leased.
-- After each merge, the replay matrix runs on `development` and attaches its results to the sha.
+- At each named pin (Git workflow), the replay matrix runs and attaches its results to the sha.
 - Deterministic metrics come first: submissions, passes, barriers, bytes copied and pipelines per
   frame, and CPU instructions per draw and dispatch. Timing is judged only as a cross-GPU outlier.
 - Leaks: live gauges per resource kind, zero at device drop, flat between loop iterations 100
@@ -559,16 +390,35 @@ When chasing a hang, read the whole nextest output; do not pipe it through `head
 - **Never work on or advance `master` unless the user explicitly asks for it.** Work happens on
   `development` (create it from `master` if it does not exist) or on your own branches off it.
   Only the user's explicit request moves `master`: no commit, merge, fast-forward, reset or push.
-- **Merge into `development` at once**, with no pre-merge test, queue or gate. On a conflict, merge
-  `development` into your branch, resolve it there, commit, and merge again. `development` may be
-  broken for a while; a claim about a change still waits for its evidence.
-- **Checks run on `development` after the merge**: fmt, clippy in every configuration, Rustdoc,
-  the suites, the public-surface table, the authored compile census, the golden tables and the
-  replay matrix. The golden tables and the compile census are re-blessed on `development`, not in
+- **Land on `development` by rebase and fast-forward.** Rebase your branch onto `development`,
+  resolve any conflict there, then fast-forward `development` to it (`git merge --ff-only`). No
+  merge commits. Landing goes through the landing script, kept outside the tree, which refuses a
+  branch that does not descend from `development`, that holds a merge commit, or that changes a
+  `crates/` file while the published surface's table does not hold
+  (`scripts/api-signatures/signatures.py --check`). It also refuses a branch that changes what the
+  runtime answers (the translator's, the AIR front end's or the runtime's `src/`, the conformance
+  ledger's `known-gaps*.tsv`, the validation crate's replay player) unless the validation crate's
+  suite ran green under `--cfg m2v_cpu_icd` on lavapipe, and one that changes a `crates/` file
+  rustdoc reads unless CI's Rustdoc steps ran green, each at a commit that holds those files as
+  the branch does. `development` may be broken for a while; a claim about a change still waits for
+  its evidence.
+- **Before landing**, a change also runs the legs its kind needs:
+  - lint: fmt, clippy plain, with `--cfg m2v_gpu` and with `--cfg m2v_cpu_icd`, and clippy for
+    `x86_64-pc-windows-gnullvm` and `x86_64-pc-windows-msvc`; and the private-items Rustdoc;
+  - a change that alters behaviour: its test, red at the commit before the fix and green after;
+  - a device-shaped path lavapipe cannot take: the full `--cfg m2v_gpu` runtime suite with the
+    validation layer on a real card, one card per vendor where the path differs by vendor; a
+    change to when memory is made or freed always takes one card per vendor;
+  - authored cases or a classification change: the census leg, green;
+  - a translator change: a states-only play.
+- **Checks run per named pin.** A pin is a `development` sha that gets a full round on every lab
+  card before it is pushed: fmt, clippy in every configuration, Rustdoc, the suites on each card,
+  the public-surface table, the replay matrix and the compute harness. CI runs on each push. The
+  golden tables and the compile census are re-blessed only at named pins, on `development`, not in
   the change.
-- **Fix forward.** Every failure the checks report is a work item for the change's owner, fixed by
-  a new commit. Never amend, rebase published history, squash, force-push or revert by rewriting
-  history. Never use `git stash`.
+- **Fix forward.** Every failure a pin's round or CI reports is a work item for the change's
+  owner, fixed by a new commit. Never amend, rebase published history, squash, force-push or
+  revert by rewriting history. Never use `git stash`.
 
 ## The loop
 
@@ -577,8 +427,9 @@ When chasing a hang, read the whole nextest output; do not pipe it through `head
 3. **Change** it, keeping product paths free of env gates and name keys.
 4. **Test** it with the test or measurable check it needs.
 5. **Document** it where a durable contract changed.
-6. **Commit and merge** into `development`, then fix forward what `development`'s checks report.
+6. **Commit and land** on `development` by rebase and fast-forward, then fix forward what the
+   pin's round and CI report.
 
-**Done** means merged into `development`, `development`'s checks green for it, claims matching
+**Done** means landed on `development`, its pin's round and CI green for it, claims matching
 evidence, translations in the touched scope within 20 seconds and 500 MiB, and capability audits
 still closed.
