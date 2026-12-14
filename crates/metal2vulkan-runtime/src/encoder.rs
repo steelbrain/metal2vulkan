@@ -940,8 +940,8 @@ impl ComputeCommandEncoder {
         let slot = self.slot(index)?;
         let length = bytes_length(bytes)?;
         // At the ring's alignment, which a storage buffer of set 0 over the copy starts at
-        // (`crate::bound`), or at the constant copies' with its tail zeroed, which a uniform
-        // buffer of set 0 starts at.
+        // (`crate::bound`), or at the constant copies', which a uniform buffer of set 0 starts
+        // at; with its tail zeroed up to the robustness alignment of each view it may take.
         let placed = self.building().write_ring_constant(bytes)?;
         // Bytes are aligned, of no Managed or Shared buffer: a dispatch's facts change where the
         // slot held a buffer, or as the copy's views change.
@@ -2340,18 +2340,22 @@ struct Parameters {
 ///   earlier bytes (a device's blocks are ranges of its own allocations), never another device's;
 /// - a `set_bytes` copy: its bytes, from its own first byte, whose device address is a multiple
 ///   of `align` and whose offset in the ring's buffer is a multiple of the device's
-///   `minStorageBufferOffsetAlignment` (`crate::ring`), with 0;
+///   `minStorageBufferOffsetAlignment` (`crate::ring`), with 0. Past its end the device's
+///   `robustStorageBufferAccessSizeAlignment` rounds the range up over the copy's tail, which the
+///   ring zeroes up to that alignment ([`crate::ring::Writes::write_constant`]): those bytes are
+///   the copy's own, zero until a kernel writes them, never an earlier command buffer's;
 /// - nothing bound, or a buffer or a copy of no bytes: a null descriptor, with 0.
 ///
 /// A uniform view (`uniform`, `DeviceProfile::binds_constant_buffers`) starts at the slot's
 /// address, with no word: a buffer's descriptor runs from its bind address through its last byte
 /// (a null descriptor where the bind offset is at or past its end), and a `set_bytes` copy's is as
 /// above at the uniform base alignment (`DeviceProfile::uniform_base_alignment`, at most
-/// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`), its tail zeroed up to the device's
-/// `robustUniformBufferAccessSizeAlignment` ([`crate::ring::Writes::write_constant`]). A buffer
-/// bound at an address off that alignment, whose range from there would pass
-/// `maxUniformBufferRange`, or that lies in memory of a length off that alignment runs the variant
-/// that reaches it through a storage view ([`storage_constants`]).
+/// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`), its tail zeroed up to the larger of the
+/// device's `robustUniformBufferAccessSizeAlignment` and `robustStorageBufferAccessSizeAlignment`
+/// ([`crate::ring::Writes::write_constant`]). A buffer bound at an address off that alignment,
+/// whose range from there would pass `maxUniformBufferRange`, or that lies in memory of a length
+/// off that alignment runs the variant that reaches it through a storage view
+/// ([`storage_constants`]).
 fn view(slots: &[Slot], slot: u32, bases: Bases, uniform: bool) -> (Descriptor, u32) {
     let align = match uniform {
         true => bases.uniform,

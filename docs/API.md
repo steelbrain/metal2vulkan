@@ -414,7 +414,8 @@ the runtime's, the command line's, the compile worker's and every validation too
   `maxDescriptorSetUniformBuffers` and their update-after-bind twins) each at least 31;
   `maxPerStageResources` at least 62; and `minUniformBufferOffsetAlignment` and
   `robustUniformBufferAccessSizeAlignment` each at most `CONSTANT_COPY_ALIGNMENT` (64), where a
-  runtime places each `setBytes` copy with its tail zeroed to the latter.
+  runtime places each `setBytes` copy with its tail zeroed to the latter (and to
+  `robustStorageBufferAccessSizeAlignment`, which its storage view's range is checked at).
 
 Loops run as written: no execution bound is translated in.
 
@@ -3458,7 +3459,8 @@ named states the rule in full.
   - past the buffer: its length rounded up to the device's `robustStorageBufferAccessSizeAlignment`,
     up to 3 bytes past a length that is not a multiple of 4 where that alignment is 4 (RADV, ANV,
     KosmicKrisp), and none where it is 1 (NVIDIA's driver). Apple's page asks a no-copy buffer
-    for a length that ends on a page.
+    for a length that ends on a page. A `setBytes` copy has no such bytes: the runtime zeroes its
+    tail up to that alignment, so they are the copy's own, zero until a kernel writes them.
   A read of those bytes reads them and a write there lands in them. They are the same process's
   memory, its own or shared with it by name: memory the consumer brought lies on the pages it
   maps or was given; past a buffer the consumer placed in one of its blocks they are that block's,

@@ -8147,17 +8147,19 @@ storage-buffer limits of set 0 at 31 or more, and `maxStorageBufferRange` at lea
   buffer that holds it.
 
 The dispatches by form, and the sets written and held, are counted (Counters). The containment
-differs from the address form's by bytes the queries state: before a buffer whose first byte is
-not a multiple of 16 (a no-copy buffer), up to 15; past a length that is not a multiple of 4, up
-to 3 where `robustStorageBufferAccessSizeAlignment` is 4 (RADV, ANV, AMDVLK, KosmicKrisp), none
-where it is 1 (NVIDIA). A read there reads those bytes and a write lands in them: the same
-process's memory, its own or shared with it by name; past a buffer the consumer placed in a block
-as `Device::heap_buffer_size_and_align` answers, the block's padding before the next buffer, zero
-or the same device's earlier bytes, never another device's (docs/API.md section 10). The test
-`pool_reach` reads and writes before and past a buffer between two neighbours of one block, past
-those bytes, and finds zero and no write on the Iris Xe (ANV), the Radeon 780M and RX 7900 XTX
-(RADV), the RTX 3090 (NVIDIA 620.70.06) and the M3 Max (KosmicKrisp 26.3.1) in this form, and on the
-780M under AMDVLK in the address form.
+differs from the address form's by bytes the queries state: before a buffer whose first byte is not
+a multiple of 16 (a no-copy buffer), up to 15; past a length that is not a multiple of 4, up to 3
+where `robustStorageBufferAccessSizeAlignment` is 4 (RADV, ANV, AMDVLK, KosmicKrisp), none where it
+is 1 (NVIDIA). A read there reads those bytes and a write lands in them: the same process's memory,
+its own or shared with it by name; past a buffer the consumer placed in a block as
+`Device::heap_buffer_size_and_align` answers, the block's padding before the next buffer, zero or
+the same device's earlier bytes, never another device's (docs/API.md section 10). A `set_bytes` copy
+has no such bytes past it: the ring zeroes its tail up to `robustStorageBufferAccessSizeAlignment`,
+so those bytes are the copy's own, zero until a kernel writes them, never the bytes an earlier
+command buffer left in its ring chunk. The test `pool_reach` reads and writes before and past a
+buffer between two neighbours of one block, past those bytes, and finds zero and no write on the
+Iris Xe (ANV), the Radeon 780M and RX 7900 XTX (RADV), the RTX 3090 (NVIDIA 620.70.06) and the M3
+Max (KosmicKrisp 26.3.1) in this form, and on the 780M under AMDVLK in the address form.
 
 The Radeon 780M under AMDVLK 2025.Q2.1 reports Vulkan 1.4, where the feature is core, and lists no
 `VK_EXT_pipeline_robustness`; the runtime's instance asks Vulkan 1.3, so the device keeps addresses
@@ -8187,8 +8189,8 @@ buffers and 31 uniform buffers past them (`Capabilities::constant_views`). There
   for uniform buffers too;
 - a uniform descriptor starts at the argument's address and runs to its buffer's last byte, and
   the slot pushes no bind offset, so a changed bind offset is a new descriptor; a `set_bytes` copy
-  lies in the ring at a multiple of 64 bytes, its tail zeroed up to the next multiple of
-  `robustUniformBufferAccessSizeAlignment`;
+  lies in the ring at a multiple of 64 bytes, its tail zeroed up to the next multiple of the
+  larger of `robustUniformBufferAccessSizeAlignment` and `robustStorageBufferAccessSizeAlignment`;
 - a dispatch that binds such an argument at an address that is not a multiple of the larger of
   `minUniformBufferOffsetAlignment`, `robustUniformBufferAccessSizeAlignment` and 16, to a buffer
   whose range from that address passes `maxUniformBufferRange`, to a copy whose rounded length

@@ -16,7 +16,9 @@
 //!   gives; one before its first byte, by fewer bytes than the alignment, reaches the bytes there
 //!   in the same `VkBuffer` (`docs/API.md`'s accepted differences);
 //! - a `set_bytes` copy: its bytes in the ring, from its own first byte, which the ring keeps at
-//!   that alignment (`crate::ring`);
+//!   that alignment, and its tail, which the ring zeroes up to the device's
+//!   `robustStorageBufferAccessSizeAlignment` (`crate::ring`): the bytes past its last one that
+//!   the range's rounding reaches are the copy's own, never an earlier command buffer's;
 //! - nothing bound: a null descriptor (the floor's `nullDescriptor`), which reads zero and drops
 //!   every write.
 //!
