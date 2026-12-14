@@ -1658,10 +1658,11 @@ impl RenderCommandEncoder {
     /// contents or made now: where a buffer argument of a function the state lowers whose
     /// alignment is 8 or 16 is bound at a multiple of 4 below it, one that holds those slots to
     /// what their accesses need, which plain Metal draws, each element at its own address; and
-    /// where a texture slot such a function writes and does not read holds an 8-bit sRGB
-    /// texture's UNORM twin ([`TextureObject::encodes`]), one that encodes each write there, as
-    /// Metal stores a write to an sRGB texture. A bind off a multiple of 4 is left to the draw's
-    /// checks, which refuse it, and so is a twin at a slot of a function the consumer compiled.
+    /// where a texture slot such a function writes, or reads through `access::read_write`, holds
+    /// a texture written through its storage alias ([`TextureObject::alias`]), one that declares
+    /// the slot as the alias and converts there, as Metal stores a write to the texture's format.
+    /// A bind off a multiple of 4 is left to the draw's checks, which refuse it, and so is such a
+    /// texture at a slot of a function the consumer compiled.
     /// An execution's commands bind their own buffer slots, so it holds none of the encoder's to
     /// 4; its textures are the encoder's. Where the depth range shows ([`fold`](Self::fold)), the
     /// draw goes through that content's depth range twin ([`RenderPipelineState::folded`]).

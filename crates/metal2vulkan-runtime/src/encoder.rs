@@ -362,10 +362,10 @@ struct DispatchFacts {
     /// ([`FieldValue::TextureLevels`], [`FieldValue::TextureLevelBase`]), found with the
     /// alignments.
     levels: bool,
-    /// The state's variant the dispatch runs, where a texture slot its kernel writes and does not
-    /// read is bound to an 8-bit sRGB texture's UNORM twin ([`TextureObject::encodes`]), or a
-    /// buffer slot at a multiple of 4 below its argument's alignment ([`check_alignments`]),
-    /// found with the alignments.
+    /// The state's variant the dispatch runs, where a texture slot its kernel writes, or reads
+    /// through `access::read_write`, is bound to a texture written through its storage alias
+    /// ([`TextureObject::alias`]), or a buffer slot at a multiple of 4 below its argument's
+    /// alignment ([`check_alignments`]), found with the alignments.
     variant: Option<Arc<Compiled>>,
     /// Where the kernel reads a 4:2:2 texture or one held in two planes, which the variant is
     /// lowered for ([`Chroma`]): its slots bound to one, found with the alignments, and whether
@@ -393,7 +393,7 @@ pub(crate) enum Module {
 /// The last dispatch's module and workgroup size, and its `VkPipeline`.
 #[derive(Clone, Copy)]
 struct Last {
-    /// The content whose module it is: the state's, or its sRGB variant's.
+    /// The content whose module it is: the state's, or its variant's.
     content: u64,
     module: Module,
     local: [u32; 3],

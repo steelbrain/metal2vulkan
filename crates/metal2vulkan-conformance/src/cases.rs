@@ -201,6 +201,7 @@ pub mod stage_in_regions;
 pub mod stage_in_unread;
 pub mod stencil_resolve_pairs;
 pub mod stencil_resolved_sample;
+pub mod storage_alias_writes;
 pub mod surface_fills;
 pub mod surface_textures;
 pub mod swizzled_storage;
@@ -659,6 +660,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.push(Box::new(
         srgb_storage_fragment_writes::SrgbStorageFragmentWrites,
     ));
+    cases.push(Box::new(storage_alias_writes::StorageAliasWrites));
     cases.extend(norm_storage_writes::NormStorageWrites::all());
     cases.extend(texel_swizzles::all());
     cases.extend(texel_views::all());

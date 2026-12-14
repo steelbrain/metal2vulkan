@@ -3464,9 +3464,10 @@ pub struct Metrics {
     /// lowers because no
     /// [`ComputePipelineState::prepare_dispatch`](crate::ComputePipelineState::prepare_dispatch)
     /// of its shape lowered it first; a compute state's content for a dispatch's buffers bound
-    /// at a multiple of 4 below their alignment or its 8-bit sRGB textures' UNORM twins; a
-    /// render state's content for a draw's buffers bound at a multiple of 4 below their
-    /// alignment or its 8-bit sRGB textures' UNORM twins; a render state's content for a pass it
+    /// at a multiple of 4 below their alignment or its textures written through their storage
+    /// alias; a render state's content for a draw's buffers bound at a multiple of 4 below their
+    /// alignment or its textures written through their storage alias; a render state's content
+    /// for a pass it
     /// does not render into as made (a colour attachment the pass lacks, or a fetched colour in a
     /// 2D array); a compute or render state's content for the 4:2:2 textures a dispatch or draw
     /// reaches ([`chroma_contents`](Self::chroma_contents)), or for those held in two planes
@@ -4707,8 +4708,8 @@ pub struct Gauges {
     pub pipelines: u64,
     /// Compiled kernels: each the translation of one compute pipeline content (its descriptor's
     /// kernel, constant values, linked functions and compile fields), or of a content with the
-    /// texture slots a dispatch bound to an 8-bit sRGB texture's UNORM twin, whose writes it
-    /// encodes, with its shader modules and their `VkPipeline`s, shared by every state of that
+    /// texture slots a dispatch bound to a texture written through its storage alias, which it
+    /// declares as the alias and converts at, with its shader modules and their `VkPipeline`s, shared by every state of that
     /// content. One lives while a state, the device's map of kernels, or a command buffer not yet
     /// retired that dispatched it holds it.
     pub kernels: u64,

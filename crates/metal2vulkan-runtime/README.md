@@ -4769,8 +4769,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   with fast math carries `FastMathRewrites`: a driver may fold its arithmetic differently per
   `VkPipeline`, so its answers in a tile and at another size may differ in the last place. A
   kernel that is a function writing a texture slot it does not read carries
-  `DevicePackConversion`, for an 8-bit sRGB texture a dispatch may bind there, whose writes its
-  sRGB variant encodes (the known gaps of textures): the note is fixed at creation and never
+  `DevicePackConversion`, for an 8-bit sRGB, `BGR10_XR` or `BGRA10_XR` texture a dispatch may
+  bind there, whose writes its variant encodes through the texture's storage alias (the known
+  gaps of textures): the note is fixed at creation and never
   decided at dispatch. `RenderPipelineState::precision_notes` carries it likewise where the
   state's vertex or fragment function is a function writing a texture slot it does not read,
   fixed at creation and never decided at a draw.
@@ -5554,8 +5555,9 @@ cache is answered compile-required on both.
   Metal compiled the state whole at its creation: an observing kernel's partial-threadgroups
   variant on emulated SIMD groups that no `prepare_dispatch` call lowered first; a compute
   state's content for a dispatch's buffers bound at a multiple of 4 below their alignment, or for
-  its 8-bit sRGB textures' UNORM twins; a render state's content for a draw's buffers bound so,
-  or for its 8-bit sRGB textures' UNORM twins; and a render state's content for a pass it does
+  its textures written through their storage alias; a render state's content for a draw's
+  buffers bound so, or for its textures written through their storage alias; and a render
+  state's content for a pass it does
   not render into as made (a colour attachment the pass lacks, or a fetched colour in a 2D
   array); a compute or render state's content for the 4:2:2 textures a dispatch or draw reaches;
   and a render content's depth range twin. Each is made once and kept, with its content or in the
