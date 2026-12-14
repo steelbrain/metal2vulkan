@@ -699,6 +699,7 @@ labels! {
     NarrowAttributes = "narrow_attributes",
     NarrowClamps = "narrow_clamps",
     NarrowConversions = "narrow_conversions",
+    NarrowFloats = "narrow_floats",
     NilSlots = "nil_slots",
     NoAttachment = "no_attachment",
     OneQueueMade = "one_queue_made",
