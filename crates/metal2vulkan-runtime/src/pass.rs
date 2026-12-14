@@ -72,11 +72,12 @@
 use crate::buffer::{Buffer, BufferObject};
 use crate::device::Core;
 use crate::error::{Error, Gap, Refusal, RenderPassKind, YCbCrPlanesGap};
+use crate::ring::Reserved;
 use crate::texture::{barrier_layers, Attachment, ResolveCopy, Texture, TextureObject};
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation, WordAttachment};
 use metal2vulkan::metal::PixelFormat;
-use metal2vulkan::pipeline::{PrecisionNote, SampledType};
+use metal2vulkan::pipeline::{ConvertedPlanes, PrecisionNote, SampledType};
 use std::sync::Arc;
 
 /// The color attachments a pass has (`MTLRenderPassDescriptor.colorAttachments`).
@@ -783,10 +784,12 @@ impl StandIn {
     }
 }
 
-/// A two-plane RGB colour attachment's parts beside its image of floats, which its target
-/// renders ([`Target`]'s `attachment`): the pass's own draws load the image from the texture's
-/// planes as the pass begins, where its load action is `Load`, and store it into them as the pass
-/// ends, where its store action is not `DontCare` (`crate::render_encoder`).
+/// A two-plane RGB or converted colour attachment's parts beside its image of floats, which its
+/// target renders ([`Target`]'s `attachment`): the pass's own draws load the image from the
+/// texture's planes as the pass begins, where its load action is `Load`, and the pass's end stores
+/// it into them, where its store action is not `DontCare` (`crate::render_encoder`): a two-plane
+/// RGB attachment's by draws into the planes as attachments, a converted one's by a dispatch of
+/// its store kernel over the box the pass wrote.
 pub(crate) struct YCbCrTarget {
     /// The image of floats' texture, which the command buffer keeps, once the pass's begin made
     /// or took it ([`Pass::floats`]).
@@ -816,8 +819,49 @@ pub(crate) struct YCbCrTarget {
     /// draw reads, written as the pass begins, before any command of it is recorded, so nothing
     /// after can fail (0 where the pass makes no such draw).
     pub(crate) blocks: [u64; 2],
-    /// The store's pipeline, made as the pass begins (null where the pass stores nothing).
+    /// The store's pipeline, made as the pass begins (null where the pass stores nothing): a
+    /// converted attachment's store kernel's compute pipeline.
     pub(crate) stored: vk::Pipeline,
+    /// A converted attachment's layout, range and matrix: its store is the kernel's
+    /// (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`), its planes ([`planes`](Self::planes))
+    /// the images it writes, which are never attachments. `None` for a two-plane RGB one.
+    pub(crate) converted: Option<ConvertedPlanes>,
+    /// A converted attachment's store: the first of its texture's run of level elements, its
+    /// planes' storage views (`Texture::ycbcr_store_run`), and its parameter block, reserved as
+    /// the pass begins and written as it ends, so nothing at the end can fail.
+    pub(crate) store_at: Option<(u32, Reserved)>,
+    /// A converted attachment's box of luma texels its loaded pass's draws may write, per axis
+    /// `[first, end)`: the bounds of the scissors each draw records, cut to Metal's render area,
+    /// grown at each draw, empty until one (`crate::render_encoder`).
+    pub(crate) drawn: [[u32; 2]; 2],
+}
+
+impl YCbCrTarget {
+    /// Grows the box of a converted attachment's loaded pass ([`drawn`](Self::drawn)) by the
+    /// pixels `[x, y]` a draw covers, each axis `[first, end)`; an empty one adds nothing.
+    pub(crate) fn drew(&mut self, [x, y]: [[u32; 2]; 2]) {
+        if self.converted.is_none() || !self.load || x[0] >= x[1] || y[0] >= y[1] {
+            return;
+        }
+        let [bx, by] = &mut self.drawn;
+        match bx[0] < bx[1] && by[0] < by[1] {
+            true => {
+                *bx = [bx[0].min(x[0]), bx[1].max(x[1])];
+                *by = [by[0].min(y[0]), by[1].max(y[1])];
+            }
+            false => self.drawn = [x, y],
+        }
+    }
+
+    /// The box a converted attachment's store writes, per axis `[first, end)`: a loaded pass's
+    /// draws' box ([`drawn`](Self::drawn)), and the store's reach for a pass that clears or does
+    /// not care, as it stores every texel it reaches.
+    pub(crate) fn store_box(&self) -> [[u32; 2]; 2] {
+        match self.load {
+            true => self.drawn,
+            false => [[0, self.reach[0]], [0, self.reach[1]]],
+        }
+    }
 }
 
 /// One attachment of a checked pass.
@@ -1220,37 +1264,68 @@ impl Pass {
                 }))
             };
             let ycbcr = match texture.ycbcr_target() {
-                Some(_) if !texture.owns_index() => return planes_gap(YCbCrPlanesGap::Displaced),
+                Some(..) if !texture.owns_index() => return planes_gap(YCbCrPlanesGap::Displaced),
                 None if texture.object().held_as_planes() => {
                     return planes_gap(YCbCrPlanesGap::RenderTarget)
                 }
                 ycbcr => ycbcr,
             };
-            let attachment = texture.attachment(c.level, c.slice, Some(c.depth_plane), layers)?;
+            // A converted attachment's planes are the images its store kernel writes, never
+            // attachments: their parts, of no view, stand in their place, the luma plane's
+            // until the pass's begin puts its image of floats' there ([`Pass::floats`]).
+            let converted = ycbcr.and_then(|(.., converted)| converted);
+            let attachment = match converted {
+                Some(_) => {
+                    // As `attachment` refuses a place past the texture's one level and slice.
+                    if c.level != 0 || c.slice != 0 || layers != 1 {
+                        let slice = match c.level != 0 || c.slice != 0 {
+                            true => c.slice,
+                            false => layers - 1,
+                        };
+                        return Err(Error::Refused(Refusal::AttachmentPlace {
+                            level: c.level,
+                            slice,
+                        }));
+                    }
+                    texture.plane_part()
+                }
+                None => texture.attachment(c.level, c.slice, Some(c.depth_plane), layers)?,
+            };
             let (attachment, ycbcr) = match ycbcr {
-                Some((element, chroma)) => {
+                Some((element, chroma, converted)) => {
                     let place = (c.level, c.slice, Some(c.depth_plane), layers);
-                    let planes = [
-                        attachment,
-                        chroma.attachment(place.0, place.1, place.2, place.3)?,
-                    ];
-                    // The luma plane's view again, until the pass's begin puts its image of
-                    // floats' in its place ([`Pass::floats`]): the two share their extent and
-                    // samples, which the checks below read.
-                    let held = texture.attachment(place.0, place.1, place.2, place.3)?;
+                    let (planes, held) = match converted {
+                        Some(_) => ([attachment, chroma.plane_part()], texture.plane_part()),
+                        None => {
+                            let planes = [
+                                attachment,
+                                chroma.attachment(place.0, place.1, place.2, place.3)?,
+                            ];
+                            // The luma plane's view again, until the pass's begin puts its image
+                            // of floats' in its place ([`Pass::floats`]): the two share their
+                            // extent and samples, which the checks below read.
+                            (planes, texture.attachment(place.0, place.1, place.2, place.3)?)
+                        }
+                    };
                     let target = YCbCrTarget {
                         floats: None,
                         element,
                         chroma: chroma.clone(),
                         planes,
                         reach: [0; 2],
-                        halved: pf == PixelFormat::RGB84202P,
+                        halved: match converted {
+                            Some(planes) => planes.layout.halved(),
+                            None => pf == PixelFormat::RGB84202P,
+                        },
                         loaded: vk::Pipeline::null(),
                         chroma_store: None,
                         load: c.load_action == LoadAction::Load,
                         store: c.store_action != StoreAction::DontCare,
                         blocks: [0; 2],
                         stored: vk::Pipeline::null(),
+                        converted,
+                        store_at: None,
+                        drawn: [[0; 2]; 2],
                     };
                     (held, Some(Box::new(target)))
                 }

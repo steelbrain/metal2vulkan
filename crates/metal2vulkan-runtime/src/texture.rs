@@ -69,7 +69,7 @@ use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan::metal::{
     PixelFormat, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
 };
-use metal2vulkan::pipeline::{PrecisionNote, StorageImageChoice};
+use metal2vulkan::pipeline::{ConvertedLayout, ConvertedPlanes, PrecisionNote, StorageImageChoice};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -312,14 +312,25 @@ struct Planes {
     /// element is its own sampled view (`Device::texture_answered` names the element's readers).
     /// It goes before the plane's image.
     element: Option<vk::ImageView>,
-    /// A two-plane RGB texture's image of floats, where a pass may render the texture (its
-    /// `RenderTarget` usage, or Metal's unknown usage): `None` for any other texture.
+    /// A two-plane RGB or converted texture's image of floats, where a pass may render the
+    /// texture (its `RenderTarget` usage, or Metal's unknown usage): `None` for any other texture.
     floats: Option<Floats>,
+    /// A converted texture's layout, range and matrix, where a pass may render it: what its store
+    /// kernel and its load draw convert by (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`,
+    /// `YCbCrDraw::LoadConverted`). `None` for any other texture.
+    converted: Option<ConvertedPlanes>,
+    /// A converted texture's run of set 1's level elements, its two planes' storage views, which
+    /// its store writes through, taken at the first pass that stores it and kept for its life
+    /// ([`Texture::ycbcr_store_run`]).
+    store_run: Mutex<Option<LevelRun>>,
 }
 
-/// The formats held as their planes that render through a half-float image.
+/// The formats held as their planes that render through a half-float image: the two-plane RGB
+/// formats, whose store draws the planes as attachments, and the converted formats, whose store
+/// kernel writes them as storage images (`metal2vulkan::pipeline::ConvertedLayout`).
 pub(crate) fn renders_planes(pf: PixelFormat) -> bool {
     matches!(pf, PixelFormat::RGB84442P | PixelFormat::RGB84202P)
+        || ConvertedLayout::of(pf).is_some()
 }
 
 /// A two-plane RGB texture's image of floats ([`Planes`]'s `floats`), which a pass renders in the
@@ -1522,7 +1533,14 @@ impl Drop for TextureInner {
         let levels = (self.levels.get_mut())
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
-        if let Some(LevelRun { first, views }) = levels {
+        // A converted texture's store run, its planes' storage views, likewise: the chroma
+        // plane's image, which the planes keep, outlives them too.
+        let store = (self.planes.as_mut()).and_then(|planes| {
+            (planes.store_run.get_mut())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+        });
+        for LevelRun { first, views } in levels.into_iter().chain(store) {
             core.pool.release(core, Free::LevelElements(first));
             if !views.is_empty() {
                 core.pool.release(core, Free::LevelViews(views));
@@ -6234,13 +6252,65 @@ impl Texture {
         self.view(pixel_format, texture_type, levels, slices, swizzle, index)
     }
 
-    /// What a pass renders a two-plane RGB texture through, where one may ([`Planes`]'s
-    /// `floats`): its image of floats' element of set 1, the texture's second element, and its
-    /// chroma plane; `None` for any other texture. The image itself is made at the pass's begin
+    /// What a pass renders a two-plane RGB or converted texture through, where one may
+    /// ([`Planes`]'s `floats`): its image of floats' element of set 1, the texture's second
+    /// element, its chroma plane, and a converted texture's layout, range and matrix; `None` for
+    /// any other texture. The image itself is made at the pass's begin
     /// ([`ycbcr_floats`](Self::ycbcr_floats)).
-    pub(crate) fn ycbcr_target(&self) -> Option<(u32, &Texture)> {
+    pub(crate) fn ycbcr_target(&self) -> Option<(u32, &Texture, Option<ConvertedPlanes>)> {
         let planes = self.inner.planes.as_ref()?;
-        Some((planes.floats.as_ref()?.element, &planes.plane))
+        Some((
+            planes.floats.as_ref()?.element,
+            &planes.plane,
+            planes.converted,
+        ))
+    }
+
+    /// The first of the run of set 1's level elements a converted texture's store writes its
+    /// planes through (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`): the luma plane's
+    /// single-level storage view at it, the chroma plane's at the next, out of every resource ID's
+    /// reach (`Arrays::place_levels`). Taken at the first pass that stores the texture and kept
+    /// for its life: its drop gives the run back before its views go.
+    ///
+    /// Err: [`Gap::YCbCrPlanes`] of [`YCbCrPlanesGap::RenderTarget`] for a texture without a
+    /// converted store; [`Limit::LevelElements`] where every run is held; [`Error::Vulkan`] where
+    /// a view cannot be made.
+    pub(crate) fn ycbcr_store_run(&self) -> Result<u32, Error> {
+        let inner = &self.inner;
+        let planes = (inner.planes.as_ref()).filter(|planes| planes.converted.is_some());
+        let planes = planes.ok_or(Error::Unsupported(Gap::YCbCrPlanes {
+            pixel_format: inner.descriptor.pixel_format,
+            cause: YCbCrPlanesGap::RenderTarget,
+        }))?;
+        let mut run = lock(&planes.store_run);
+        if let Some(run) = run.as_ref() {
+            return Ok(run.first);
+        }
+        let core = &inner.core;
+        let mut views = inner.level_views(1)?;
+        match planes.plane.inner.level_views(1) {
+            Ok(chroma) => views.extend(chroma),
+            Err(error) => {
+                // SAFETY: nothing used the views.
+                unsafe { destroy_views(&core.device, views) };
+                return Err(error);
+            }
+        }
+        // SAFETY: each view is live, of the device and of a plane's image, which the store moves
+        // to the general layout whenever it writes through them, until the texture's drop gives
+        // back the run before its views.
+        let placed = unsafe { (core.arrays).place_levels(&core.device, &core.counters, &views) };
+        match placed {
+            Ok(first) => {
+                *run = Some(LevelRun { first, views });
+                Ok(first)
+            }
+            Err(error) => {
+                // SAFETY: nothing used the views.
+                unsafe { destroy_views(&core.device, views) };
+                Err(error)
+            }
+        }
     }
 
     /// The image of floats a pass renders a two-plane RGB texture through, made on `device` at
@@ -7388,6 +7458,33 @@ pub(crate) trait TextureObject {
             }));
         }
         self.attachment_view(level, slice, plane, layers)
+    }
+
+    /// The texture's one level and slice as a converted texture's store reaches its plane
+    /// (`crate::pass::YCbCrTarget`): its image, home, extent and format, with no view, as the
+    /// store writes it through its storage view in a run of set 1's level elements
+    /// ([`Texture::ycbcr_store_run`]) and never as an attachment.
+    fn plane_part(&self) -> Attachment {
+        let object = self.object();
+        let d = &object.descriptor;
+        let image = object.imaged();
+        Attachment {
+            view: vk::ImageView::null(),
+            held: None,
+            image: image.image,
+            level: 0,
+            layer: 0,
+            layers: 1,
+            volume: false,
+            aspects: image.aspects,
+            home: image.home,
+            extent: [d.width, d.height],
+            format: object.format,
+            word: None,
+            samples: vk::SampleCountFlags::TYPE_1,
+            linear: false,
+            view_usage: image.made_usage,
+        }
     }
 
     /// `level` and the `layers` slices from `slice` of the texture as a pass's resolve
@@ -8802,9 +8899,15 @@ impl Buffer {
             .halved();
         // Metal makes no render target whose halved chroma would cover half a texel, Metal's
         // unknown usage included: an `RGB8_420_2P` one of an odd width or height
-        // (`Refusal::YCbCrTargetExtent`).
+        // (`Refusal::YCbCrTargetExtent`). A converted 4:2:0 texture of an odd size is made, and
+        // its planes take no store: a pass into it is refused (`YCbCrPlanesGap::RenderTarget`).
         let odd = (halved[0] && d.width % 2 == 1) || (halved[1] && d.height % 2 == 1);
-        if renders_planes(pf) && odd && usage_taken(&d).contains(TextureUsage::RENDER_TARGET) {
+        let layout = ConvertedLayout::of(pf);
+        if renders_planes(pf)
+            && layout.is_none()
+            && odd
+            && usage_taken(&d).contains(TextureUsage::RENDER_TARGET)
+        {
             return Err(Error::Refused(Refusal::YCbCrTargetExtent {
                 pixel_format: pf,
                 width: d.width,
@@ -8824,7 +8927,8 @@ impl Buffer {
         // The texture keeps its usage, whatever it is, as Metal makes it of each. Its planes take
         // only the uses they serve; a pass or a shader write that needs what they lack fails
         // at that use.
-        let renders = renders_planes(pf) && usage_taken(&d).contains(TextureUsage::RENDER_TARGET);
+        let renders =
+            renders_planes(pf) && !odd && usage_taken(&d).contains(TextureUsage::RENDER_TARGET);
         if d.swizzle != TextureSwizzleChannels::DEFAULT {
             return planes_gap(YCbCrPlanesGap::Swizzle);
         }
@@ -8840,10 +8944,17 @@ impl Buffer {
         let word = TextureWord::of_ycbcr(pf, d.swizzle, range, matrix).ok_or_else(gap)?;
         // A two-plane RGB texture a pass may render, Metal's unknown usage included, renders
         // through its image of floats, which the pass's end stores into the planes as their
-        // attachments (`crate::render_encoder`).
-        let plane_usage = match renders {
-            true => TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET,
-            false => TextureUsage::SHADER_READ,
+        // attachments; a converted one's store kernel writes them as storage images
+        // (`crate::render_encoder`).
+        let converted = (layout.filter(|_| renders)).map(|layout| ConvertedPlanes {
+            layout,
+            range,
+            matrix,
+        });
+        let plane_usage = match (renders, converted) {
+            (true, Some(_)) => TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
+            (true, None) => TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET,
+            (false, _) => TextureUsage::SHADER_READ,
         };
         let chroma = TextureDescriptor {
             pixel_format: chroma,
@@ -8872,6 +8983,8 @@ impl Buffer {
                 plane: chroma,
                 element: None,
                 floats,
+                converted,
+                store_run: Mutex::new(None),
             }),
         };
         let (offset, bytes_per_row) = planes[0];
@@ -8952,6 +9065,8 @@ impl Buffer {
                 plane: alpha,
                 element,
                 floats: None,
+                converted: None,
+                store_run: Mutex::new(None),
             }),
         };
         let (offset, bytes_per_row) = planes[0];

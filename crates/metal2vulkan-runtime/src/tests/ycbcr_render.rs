@@ -1,6 +1,7 @@
 //! Render passes into textures held as their planes (`Buffer::new_ycbcr_texture`), under a
 //! device cfg, on every device of the cfg's kind. `RGB8_444_2P` and `RGB8_420_2P` render
-//! through an image of floats. A pass into a converted format is refused.
+//! through an image of floats, as the converted formats do (`ycbcr_converted`'s tests); a pass
+//! into a converted texture made without render-target usage is refused.
 //!
 //! An `RGB8_444_2P` texture's passes, each over the planes of a Shared buffer, read back from the
 //! buffer as Metal's codes, green the luma plane's, blue and red the chroma plane's: a clear, a
@@ -1256,7 +1257,8 @@ pub(crate) mod on_device {
     /// A converted texture is made of every usage, as Metal makes `YCBCR8_420_2P` over a `420f`
     /// surface for render target alone, for shader write alone and for both beside shader read
     /// (the conformance cases `two-plane-usage-ycbcr8-420-*`, an Apple M3 Max, macOS 27.0.1), and
-    /// answers it; a pass into it fails before it uses a plane as an attachment.
+    /// answers it; a pass into one of render-target usage, or of Metal's unknown usage, renders,
+    /// and a pass into one of shader write alone fails before it uses a plane.
     #[test]
     fn every_device_refuses_a_pass_into_the_planes_of_a_texture_that_does_not_render() {
         each_device(Label::YcbcrPlanesUnrendered, |name, _, device| {
@@ -1275,6 +1277,10 @@ pub(crate) mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: ShaderWrite alone: {error}"));
             assert_eq!(written.descriptor().usage, write);
             let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let encoder = command_buffer.render_command_encoder(&cleared(&written));
+            let encoder = encoder.map(|encoder| encoder.end_encoding());
+            assert!(refused(&encoder), "{name}: a pass: {:?}", encoder.err());
             for (at, usage) in [
                 (first, TextureUsage::empty()),
                 (first + 1, TextureUsage::SHADER_READ | target),
@@ -1285,9 +1291,12 @@ pub(crate) mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {usage:?}: {error}"));
                 assert_eq!(texture.descriptor().usage, usage);
                 let command_buffer = queue.command_buffer().expect("a command buffer");
-                let encoder = command_buffer.render_command_encoder(&cleared(&texture));
-                let encoder = encoder.map(|encoder| encoder.end_encoding());
-                assert!(refused(&encoder), "{name}: a pass: {:?}", encoder.err());
+                let mut encoder = (command_buffer.render_command_encoder(&cleared(&texture)))
+                    .unwrap_or_else(|error| panic!("{name}: a pass of {usage:?}: {error}"));
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}: {usage:?}");
             }
         });
     }

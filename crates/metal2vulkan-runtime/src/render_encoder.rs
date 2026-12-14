@@ -147,7 +147,7 @@ use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Reached};
 use crate::pass::{
     layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, StandIn, StoreAction,
-    Target, VisibilityResultType,
+    Target, VisibilityResultType, YCbCrTarget,
 };
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
@@ -169,7 +169,8 @@ use metal2vulkan::metal::{
     TriangleFillMode, Winding,
 };
 use metal2vulkan::pipeline::{
-    in_place_word, PrecisionNote, Stage, YCbCrDraw, INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
+    in_place_word, ConvertedPlanes, OwnKernel, PrecisionNote, Stage, YCbCrDraw, YCbCrStoreBlock,
+    INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
 };
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
@@ -1228,7 +1229,7 @@ fn begin(
     let own = |draw| core.own.ycbcr_draw(core, draw);
     // Only a 4:2:0 load needs an extent: the chroma plane's, to which it clamps its neighbours.
     // Each store reads its element alone.
-    let mut block = |element: u32, bounds: Option<[u32; 2]>| {
+    let block = |building: &mut Building, element: u32, bounds: Option<[u32; 2]>| {
         let Some([width, height]) = bounds else {
             return building.write_ring(&element.to_le_bytes());
         };
@@ -1243,23 +1244,35 @@ fn begin(
             continue;
         };
         if y.load {
-            y.loaded = own(if y.halved {
-                YCbCrDraw::LoadRgb84202p
-            } else {
-                YCbCrDraw::LoadRgb84442p
+            y.loaded = own(match y.converted {
+                Some(planes) => YCbCrDraw::LoadConverted(planes),
+                None if y.halved => YCbCrDraw::LoadRgb84202p,
+                None => YCbCrDraw::LoadRgb84442p,
             })?;
             let luma = y.element - crate::floor::TEXTURES;
-            y.blocks[0] = block(luma, y.halved.then_some(y.planes[1].extent))?;
+            y.blocks[0] = block(building, luma, y.halved.then_some(y.planes[1].extent))?;
             planes_in = true;
         }
         if y.store {
-            if y.halved {
-                y.stored = own(YCbCrDraw::StoreRgb84202pLuma)?;
-                y.chroma_store = Some(own(YCbCrDraw::StoreRgb84202pChroma)?);
-            } else {
-                y.stored = own(YCbCrDraw::StoreRgb84442p)?;
+            match y.converted {
+                // The store kernel, its planes' run of level elements, and its block, reserved
+                // now and written at the pass's end, which knows the box its draws wrote.
+                Some(planes) => {
+                    y.stored = core.own.pipeline(core, OwnKernel::YCbCrStore(planes))?;
+                    let run = t.texture.ycbcr_store_run()?;
+                    let bytes = u64::from(YCbCrStoreBlock::BYTES);
+                    y.store_at = Some((run, building.reserve_ring(bytes)?));
+                }
+                None if y.halved => {
+                    y.stored = own(YCbCrDraw::StoreRgb84202pLuma)?;
+                    y.chroma_store = Some(own(YCbCrDraw::StoreRgb84202pChroma)?);
+                    y.blocks[1] = block(building, y.element, None)?;
+                }
+                None => {
+                    y.stored = own(YCbCrDraw::StoreRgb84442p)?;
+                    y.blocks[1] = block(building, y.element, None)?;
+                }
             }
-            y.blocks[1] = block(y.element, None)?;
             wider_clear |= t.load == vk::AttachmentLoadOp::CLEAR && y.reach != pass.reach;
         }
     }
@@ -4508,6 +4521,16 @@ impl RenderCommandEncoder {
         // may each set a pipeline of their own.
         if !discards || commands {
             self.written_again();
+            // A converted attachment's loaded pass stores the box its draws cover: the bounds of
+            // the scissors this draw records (none where it hides its points).
+            if !hidden {
+                let drawn = self.drawn_over(self.viewport_count);
+                for t in self.pass.colors.iter_mut().flatten() {
+                    if let Some(y) = t.ycbcr.as_deref_mut() {
+                        y.drew(drawn);
+                    }
+                }
+            }
         }
         // What the draw renders of each image a draw of the pass reads through its shadow, the
         // bounds of the scissors it records (none where it hides its points), and whether it may
@@ -6130,6 +6153,10 @@ impl RenderCommandEncoder {
                 let Some(y) = t.ycbcr.as_deref().filter(|y| y.store) else {
                     continue;
                 };
+                if let Some(planes) = y.converted {
+                    store_converted(core, &mut building, self.command, t, y, planes);
+                    continue;
+                }
                 let whole = y.reach == y.planes[0].extent;
                 let load = match whole {
                     true => vk::AttachmentLoadOp::DONT_CARE,
@@ -6208,6 +6235,97 @@ impl RenderCommandEncoder {
         }
         self.command_buffer.close_encoder(building);
     }
+}
+
+/// The store of converted attachment `y` of target `t`, `planes`, as its pass ends, after the
+/// barrier that moved its image of floats home and ordered the pass's writes before it: one
+/// dispatch of its store kernel over the box the pass wrote (`YCbCrTarget::store_box`), which
+/// reads the image through its element and writes the planes through their run of level
+/// elements, each plane moved to the general layout and back where its home is another; a box of
+/// no texel stores nothing. Work Metal does not do (`Metrics::ycbcr_store_dispatches`); the
+/// barrier that orders it before later commands is owed.
+fn store_converted(
+    core: &Core,
+    building: &mut Building,
+    command: vk::CommandBuffer,
+    t: &Target,
+    y: &YCbCrTarget,
+    planes: ConvertedPlanes,
+) {
+    let Some((run, reserved)) = y.store_at.as_ref() else {
+        return;
+    };
+    let [[x0, x1], [y0, y1]] = y.store_box();
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let mut block = Vec::with_capacity(YCbCrStoreBlock::BYTES as usize);
+    for word in [y.element, *run, x0, y0, x1, y1] {
+        block.extend(word.to_le_bytes());
+    }
+    // SAFETY: the block's bytes were reserved as the pass began, and the command buffer still
+    // records.
+    unsafe { reserved.write(0, &block) };
+    let general = vk::ImageLayout::GENERAL;
+    let moved = || (y.planes.iter()).filter(|a| a.home != general);
+    let into: Vec<_> = moved()
+        .map(|a| layout_barrier(a.image, crate::pass::range(a), a.home, general))
+        .collect();
+    let back: Vec<_> = moved()
+        .map(|a| layout_barrier(a.image, crate::pass::range(a), general, a.home))
+        .collect();
+    // One invocation a chroma pair of the box, rounded out to whole groups where a pair is a
+    // group's.
+    let pairs = |first: u32, end: u32| match planes.layout.halved() {
+        true => end.div_ceil(2) - first / 2,
+        false => end - first,
+    };
+    let groups = |n: u32| n.div_ceil(YCbCrStoreBlock::WORKGROUP);
+    let push = reserved.placed.address.to_le_bytes();
+    let device = &core.device;
+    // SAFETY: the command buffer records outside any rendering and keeps the texture, its
+    // planes, their storage views and its image of floats until it retires; the image is at
+    // home, the layout of its element, and each plane in the general layout, where the barrier
+    // moved it; the pipeline is the device's, of its layout, its push field in the layout's one
+    // push range, its block in the ring.
+    unsafe {
+        if !into.is_empty() {
+            device.cmd_pipeline_barrier2(
+                command,
+                &vk::DependencyInfo::default().image_memory_barriers(&into),
+            );
+            building.count(Metric::OtherBarriers);
+        }
+        building.bind_compute(core, command, y.stored);
+        if building.push_needed(&push) {
+            device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);
+        }
+        device.cmd_dispatch(command, groups(pairs(x0, x1)), groups(pairs(y0, y1)), 1);
+        if !back.is_empty() {
+            device.cmd_pipeline_barrier2(
+                command,
+                &vk::DependencyInfo::default().image_memory_barriers(&back),
+            );
+            building.count(Metric::OtherBarriers);
+        }
+    }
+    building.count_by(Metric::HomeMoves, home_moves(&into) + home_moves(&back));
+    building.count(Metric::YCbCrStoreDispatches);
+    // The planes are written: each goes back to its buffer where it is in an image of its own,
+    // and the texture's Managed marks are the store's.
+    let whole = [x0, y0] == [0, 0] && [x1, y1] == y.planes[0].extent;
+    let written = [&t.texture, &y.chroma].map(|texture| {
+        let texture = TextureObject::object(texture);
+        let reached = match whole {
+            true => Reached::Whole(texture),
+            false => Reached::Texture(texture),
+        };
+        (reached, Access::ReadWrite)
+    });
+    building.overs_after(written, false);
+    building.wrote_texture_managed(&t.texture);
+    building.wrote_texture_managed(&y.chroma);
+    building.owe_pass();
 }
 
 #[cfg(test)]

@@ -441,6 +441,8 @@ pub(crate) enum Metric {
     YCbCrLoadDraws,
     /// [`Metrics::ycbcr_store_draws`].
     YCbCrStoreDraws,
+    /// [`Metrics::ycbcr_store_dispatches`].
+    YCbCrStoreDispatches,
     /// [`Metrics::home_moves`].
     HomeMoves,
     /// [`Metrics::content_lookups_at_encode`].
@@ -572,6 +574,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::RenderingsNotBegun,
     Metric::YCbCrLoadDraws,
     Metric::YCbCrStoreDraws,
+    Metric::YCbCrStoreDispatches,
     Metric::HomeMoves,
     Metric::ContentLookupsAtEncode,
     Metric::OverCopyBatches,
@@ -1201,6 +1204,7 @@ struct Atomics {
     renderings_not_begun: AtomicU64,
     ycbcr_load_draws: AtomicU64,
     ycbcr_store_draws: AtomicU64,
+    ycbcr_store_dispatches: AtomicU64,
     home_moves: AtomicU64,
     content_lookups_at_encode: AtomicU64,
     over_copy_batches: AtomicU64,
@@ -1491,6 +1495,7 @@ impl Counters {
             Metric::RenderingsNotBegun => &a.renderings_not_begun,
             Metric::YCbCrLoadDraws => &a.ycbcr_load_draws,
             Metric::YCbCrStoreDraws => &a.ycbcr_store_draws,
+            Metric::YCbCrStoreDispatches => &a.ycbcr_store_dispatches,
             Metric::HomeMoves => &a.home_moves,
             Metric::ContentLookupsAtEncode => &a.content_lookups_at_encode,
             Metric::OverCopyBatches => &a.over_copy_batches,
@@ -2889,6 +2894,7 @@ impl Counters {
             renderings_not_begun: a.renderings_not_begun.load(Relaxed),
             ycbcr_load_draws: a.ycbcr_load_draws.load(Relaxed),
             ycbcr_store_draws: a.ycbcr_store_draws.load(Relaxed),
+            ycbcr_store_dispatches: a.ycbcr_store_dispatches.load(Relaxed),
             home_moves: a.home_moves.load(Relaxed),
             content_lookups_at_encode: a.content_lookups_at_encode.load(Relaxed),
             over_copy_batches: a.over_copy_batches.load(Relaxed),
@@ -4677,6 +4683,13 @@ pub struct Metrics {
     /// and that began its rendering, recorded as the pass ends. Metal stores the texels into the
     /// planes as its pass ends.
     pub ycbcr_store_draws: u64,
+    /// The runtime's dispatches that store a converted attachment's image of floats into its
+    /// planes (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`), each texel's codes as Metal
+    /// stores them: one a stored attachment of a pass that began its rendering, over its store's
+    /// reach where its load action is not `Load`, and over the box its draws cover where it is,
+    /// none where they cover nothing, recorded as the pass ends. Metal stores the texels into the
+    /// planes as its pass ends.
+    pub ycbcr_store_dispatches: u64,
     /// The image barriers the runtime records that move an image out of its home layout for a
     /// pass, a blit, a copy or a staging write, or back home after it, or between two layouts of
     /// such a use (a mipmap chain's level from the one it was written in to the one the next blit
