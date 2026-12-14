@@ -5317,6 +5317,12 @@ cache is answered compile-required on both.
   - a recorded stream with compute dispatches took 7.98% more GPU time a frame on the Iris Xe,
     41.528 ms against 38.460 ms over its 1,050 frames, its four checked frames equal.
     How much of that is the sets' and how much the kernels' slower access is not measured.
+
+  A 64-bit load that straddles a kernel's `set_bytes` copy's bound (its length rounded up to a
+  multiple of 4) reads the copy's bytes and zeros in its low word and 0 in its high word through a
+  view on a device that checks it as two 32-bit accesses, as robust buffer access 2 allows
+  (lavapipe), and 0 in both words at the copy's address, whose check in the shader takes it as one
+  access; the test `every_device_reads_zero_past_a_set_bytes_copy_at_its_address` records it.
 - On a device without the bound form (Bound kernel buffers: lavapipe, the M3 Max under MoltenVK,
   the UHD 630's Windows driver and the 780M under AMDVLK 2025.Q2.1 among the lab's, each with the
   query it fails), on a kernel's slots that keep their addresses by structure, and on every render
