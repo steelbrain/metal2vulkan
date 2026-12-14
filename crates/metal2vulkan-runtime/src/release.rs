@@ -101,6 +101,12 @@ impl Pending {
     fn take(&self) -> Option<OwnedFd> {
         lock(&self.file).take()
     }
+
+    /// For the device tests: whether a sync file is pending.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn pending(&self) -> bool {
+        lock(&self.file).is_some()
+    }
 }
 
 /// A new binary semaphore with `file` imported into it, temporarily. Where a call answers out of

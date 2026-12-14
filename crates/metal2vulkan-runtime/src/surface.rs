@@ -2160,14 +2160,22 @@ impl Surface {
     /// or not: a known gap in the runtime's README. Values are unchanged. A sync file signals once
     /// its fences have, which the kernel's fences do in a bounded time.
     ///
-    /// Err: [`Limit::NoSyncFile`] on a device that imports no sync file; [`Error::Quiesced`];
-    /// [`Error::Fd`] for a file that is not a sync file, or where the merge with a pending one
-    /// fails, which keeps the pending one.
+    /// Err: [`Error::Quiesced`]; on a lost device, its loss ([`Device::loss`]) as
+    /// [`Error::Vulkan`], as the device's waits answer it, the file closed and none held;
+    /// [`Limit::NoSyncFile`] on a device that imports no sync file; [`Error::Fd`] for a file that
+    /// is not a sync file, or where the merge with a pending one fails, which keeps the pending
+    /// one.
     #[cfg(target_os = "linux")]
     pub fn wait_for_release(&self, sync_file: std::os::fd::OwnedFd) -> Result<(), Error> {
         let core = self.device.core();
         if core.closed() {
             return Err(Error::Quiesced);
+        }
+        if let Some(loss) = core.work.lock().loss() {
+            return Err(Error::Vulkan {
+                call: loss.call,
+                result: loss.result,
+            });
         }
         if core.exports.sync_file.is_none() {
             return Err(Error::Limit(Limit::NoSyncFile));
@@ -2177,6 +2185,12 @@ impl Surface {
             core.counters.count(Metric::SurfaceReleaseMerges);
         }
         Ok(())
+    }
+
+    /// For the device tests: whether a release point is pending ([`Surface::wait_for_release`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
+    pub(crate) fn release_pending(&self) -> bool {
+        self.release.release.pending()
     }
 }
 

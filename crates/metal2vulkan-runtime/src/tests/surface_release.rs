@@ -17,6 +17,7 @@
 //! - a release point whose import answers out of memory once (`Core::fail_sync_file_imports`) is
 //!   imported again after a free of the pool's idle allocations and waited for, the device alive,
 //!   one retry counted (`Metrics::record_retries`);
+//! - on a lost device, a release point is answered with the device's loss and none is held;
 //! - the other way, the other API may access the surface once the completed handler of rt's
 //!   command buffer that wrote it runs, with no fence of the runtime's: the stand-in, started by
 //!   the handler's word, reads rt's write exactly.
@@ -37,8 +38,8 @@ mod on_device {
         asked, differ, listed, offers, picture, plane, StandIn,
     };
     use crate::{
-        BufferLayout, CommandQueue, Device, Error, ExportHandle, Limit, PixelFormat, Surface,
-        SurfaceSpec, Texture, TexturePlace, TextureUsage,
+        BufferLayout, CommandQueue, Device, DeviceLoss, Error, ExportHandle, Limit, PixelFormat,
+        Surface, SurfaceSpec, Texture, TexturePlace, TextureUsage,
     };
     use ash::vk;
     use std::os::fd::{FromRawFd, OwnedFd};
@@ -569,5 +570,54 @@ mod on_device {
             );
             },
         );
+    }
+
+    /// On a lost device, a release point is answered with the device's loss, as the device's
+    /// waits answer it (`Error::Vulkan` of the loss's call and result), and none is held: the
+    /// call closes the file.
+    #[test]
+    fn every_device_answers_a_release_point_given_on_a_lost_device_with_the_loss() {
+        each_device(Label::SurfaceReleaseLost, |name, instance, device| {
+            if !offers(&device)
+                || !exports_sync_files(&device)
+                || device.core().exports.sync_file.is_none()
+            {
+                println!("surface-release-lost: {name}: no dma-buf of a modifier, or no sync file");
+                return;
+            }
+            let (surface, stand_in) = surface_and_stand_in(name, instance, &device);
+            let (_source_block, source) = shared(&stand_in.device, LEN);
+            let (submitted, files) = write(name, &stand_in, &source, 1);
+            submitted.finish();
+            let Some(files) = files else {
+                println!(
+                    "surface-release-lost: {name}: the device's export answered -1, no sync file \
+                     to give"
+                );
+                return;
+            };
+            device.report_loss(DeviceLoss {
+                call: "vkQueuePresentKHR",
+                result: vk::Result::ERROR_DEVICE_LOST,
+                fault: None,
+            });
+            for file in files {
+                let answer = surface.wait_for_release(file);
+                assert!(
+                    matches!(
+                        &answer,
+                        Err(Error::Vulkan { call, result })
+                            if *call == "vkQueuePresentKHR"
+                                && *result == vk::Result::ERROR_DEVICE_LOST
+                    ),
+                    "{name}: a release point on a lost device: {answer:?}"
+                );
+            }
+            assert!(
+                !surface.release_pending(),
+                "{name}: a lost device holds no release point"
+            );
+            println!("surface-release-lost: {name}: answered with the loss; no release point held");
+        });
     }
 }
