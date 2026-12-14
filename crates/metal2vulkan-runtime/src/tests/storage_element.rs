@@ -8,6 +8,10 @@
 //!   it has its alias, and are `Gap::StorageElement`, found at the dispatch, elsewhere;
 //! - an `access::read` slot bound to it dispatches on every device.
 //!
+//! A two-plane surface declaring reads, writes and rendering also has no storage
+//! element. For both the converted and the RGB format the read returns Metal's texel
+//! and the write fails with `Gap::StorageElement`.
+//!
 //! And a texture an argument buffer reaches by its resource ID, through an owned kernel that writes
 //! an argument buffer's `texture2d<float, write>` and one that reads an argument buffer's
 //! `texture2d<float, read>`: for 2 by 2 `RGBA8Unorm_sRGB`, `BGRA8Unorm_sRGB` and `A8Unorm`
@@ -160,9 +164,67 @@ pub(crate) mod on_device {
             }
             let read = state(&device, &library, "rrp_sw_read_f");
             (dispatch(&device, &read, &texture, &out)).unwrap_or_else(|e| panic!("{name}: {e}"));
+
+            if device.core().translator.profile().second_planes() {
+                plane_usages(name, &device, &library, &read, &out);
+            }
             drop(texture);
             println!("{name}: written through the 8-bit twin {stores}; stored slots answered so");
         });
+    }
+
+    /// A reader can declare the other uses of its surface. On an M4 Pro the same codes
+    /// on a 420f surface give the converted channels in steps of 1/2048 and the RGB
+    /// channels in steps of 1/255, with and without the two extra usage bits.
+    fn plane_usages(
+        name: &str,
+        device: &Device,
+        library: &Library,
+        read: &ComputePipelineState,
+        out: &Buffer,
+    ) {
+        use crate::tests::chroma_pairs::on_device::buffer_of;
+        let _grant = device
+            .grant_indices(IndexClass::Texture, 2, 2)
+            .expect("two textures");
+        let write = state(device, library, "rrp_sw_write_f");
+        let mut bytes = [83; 192];
+        bytes[128..130].copy_from_slice(&[96, 160]);
+        let surface = buffer_of(name, device, MemoryClass::Shared, &bytes);
+        let conversion = (crate::YCbCrRange::Full, crate::YCbCrMatrix::Bt601);
+        let converted = [1026.0, 572.0, 213.0, 2048.0].map(|x| x / 2048.0);
+        let rgb = [160.0, 83.0, 96.0, 255.0].map(|x| x / 255.0);
+        for (index, pf, want) in [
+            (2, PixelFormat::YCBCR84202P, converted),
+            (3, PixelFormat::RGB84202P, rgb),
+        ] {
+            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 2, 2);
+            d.usage = TextureUsage::SHADER_READ
+                | TextureUsage::SHADER_WRITE
+                | TextureUsage::RENDER_TARGET;
+            let texture = surface
+                .new_ycbcr_texture(&d, Some(index), [(0, 64), (128, 64)], conversion)
+                .unwrap_or_else(|e| panic!("{name}: {pf:?}: {e}"));
+            assert_eq!(texture.descriptor().usage, d.usage);
+            dispatch(device, read, &texture, out).expect("read both planes");
+            let got = out.contents().expect("a Shared buffer");
+            // SAFETY: the 256-byte Shared buffer is alive and the dispatch finished.
+            let got = unsafe { got.cast::<[f32; 4]>().as_ptr().read() };
+            assert_eq!(got, want, "{name}: {pf:?} read");
+            let answer = dispatch(device, &write, &texture, out);
+            assert!(
+                matches!(
+                    answer,
+                    Err(Error::Unsupported(Gap::StorageElement {
+                        slot: Some(0),
+                        pixel_format,
+                        case: StorageElementCase::Absent,
+                        ..
+                    })) if pixel_format == pf
+                ),
+                "{name}: {pf:?}: {answer:?}"
+            );
+        }
     }
 
     /// Two kernels over the argument buffer at buffer 0, whose one member is a texture's 8-byte

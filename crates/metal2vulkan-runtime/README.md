@@ -3322,9 +3322,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   format's own addressing; a linear sample is the device's sample of each plane converted or taken
   as it is, under `PrecisionNote::PlaneSampleConversion`; a gather is Metal's texel at each of its
   footprint's four texels, exactly; a bicubic sample is refused (`Feature::TwoPlaneBicubic`), as is,
-  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, shader-write usage, a swizzle, a
-  view, a copy of the texture's bytes or rendering into a converted format. The latter fails at
-  creation for `RenderTarget` usage and at the pass's start for Metal's unknown usage.
+  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, a swizzle, a view or rendering
+  into a converted format. A byte copy fails with `Gap::TextureBytes`. A texture made for
+  reads or for rendering into a two-plane RGB format keeps the declared usage, including
+  `ShaderWrite`. The planes still have no storage element. A shader write through a slot
+  fails with `Gap::StorageElement`, and a pass into a converted format with `Gap::YCbCrPlanes`.
+  With no read or supported render use, a write request fails at creation.
 - A texture of `RGB8_444_2P` or `RGB8_420_2P` held as its planes, with render-target usage or
   Metal's unknown usage, renders through a private `R16G16B16A16_SFLOAT` image of its size,
   8 bytes a texel. The first pass that attaches the texture makes the image. The texture keeps

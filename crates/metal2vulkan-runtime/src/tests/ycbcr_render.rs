@@ -589,11 +589,15 @@ mod on_device {
             let surface = surface(name, &device);
             let queue = device.new_command_queue(4).expect("a queue");
             let mut td = TextureDescriptor::new(TextureType::Type2D, pf, 8, 4);
-            td.usage = TextureUsage::RENDER_TARGET | TextureUsage::PIXEL_FORMAT_VIEW;
+            // A camera surface can request shader writes as well, without requesting reads.
+            td.usage = TextureUsage::SHADER_WRITE
+                | TextureUsage::RENDER_TARGET
+                | TextureUsage::PIXEL_FORMAT_VIEW;
             let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
             let texture = surface
                 .new_ycbcr_texture(&td, Some(index), [(0, PITCH), (CHROMA, PITCH)], conversion)
                 .unwrap_or_else(|e| panic!("{name}: {pf:?} target: {e}"));
+            assert_eq!(texture.descriptor().usage, td.usage);
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -762,10 +766,9 @@ mod on_device {
         )
     }
 
-    /// A converted texture held as its planes renders in no pass: made with
-    /// `RenderTarget` usage it is refused at its make, and made with Metal's unknown usage, which
-    /// its make takes, a pass into it is refused, as its planes take no attachment usage
-    /// (`YCbCrPlanesGap::RenderTarget`), where it would render into an image without the usage.
+    /// A converted texture cannot serve a render target or shader write alone. Metal's
+    /// unknown usage and a render target declared alongside reads both allow the texture,
+    /// but a pass into it still fails before using a plane as an attachment.
     #[test]
     fn every_device_refuses_a_pass_into_the_planes_of_a_texture_that_does_not_render() {
         each_device(Label::YcbcrPlanesUnrendered, |name, _, device| {
@@ -778,21 +781,28 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
             let surface = surface(name, &device);
             let pf = PixelFormat::YCBCR84202P;
-            let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
-            let made = planes(&surface, pf, usage, first + 1);
-            assert!(
-                refused(&made),
-                "{name}: RenderTarget usage: {:?}",
-                made.err()
-            );
-            let texture = planes(&surface, pf, TextureUsage::empty(), first)
-                .unwrap_or_else(|error| panic!("{name}: unknown usage: {error}"));
-            let queue = (device.new_command_queue(4)).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let encoder = command_buffer.render_command_encoder(&cleared(&texture));
-            let encoder = encoder.map(|encoder| encoder.end_encoding());
-            assert!(refused(&encoder), "{name}: a pass: {:?}", encoder.err());
-            println!("{name}: {pf:?} refused at the make and at a pass of unknown usage");
+            let target = TextureUsage::RENDER_TARGET;
+            assert!(refused(&planes(&surface, pf, target, first)));
+            assert!(matches!(
+                planes(&surface, pf, TextureUsage::SHADER_WRITE, first),
+                Err(Error::Unsupported(Gap::YCbCrPlanes {
+                    cause: YCbCrPlanesGap::ShaderWrite,
+                    ..
+                }))
+            ));
+            let queue = device.new_command_queue(4).expect("a queue");
+            for (at, usage) in [
+                (first, TextureUsage::empty()),
+                (first + 1, TextureUsage::SHADER_READ | target),
+            ] {
+                let texture = planes(&surface, pf, usage, at)
+                    .unwrap_or_else(|error| panic!("{name}: {usage:?}: {error}"));
+                assert_eq!(texture.descriptor().usage, usage);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let encoder = command_buffer.render_command_encoder(&cleared(&texture));
+                let encoder = encoder.map(|encoder| encoder.end_encoding());
+                assert!(refused(&encoder), "{name}: a pass: {:?}", encoder.err());
+            }
         });
     }
 }
