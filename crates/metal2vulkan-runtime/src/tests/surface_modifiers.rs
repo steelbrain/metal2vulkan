@@ -33,9 +33,10 @@ pub(crate) mod on_device {
     use crate::tests::labels::Label;
     use crate::tests::surface::on_device::{bytes_of, fill, shared};
     use crate::{
-        CommandQueue, Device, Error, ExportHandle, Gap, HostBytes, IndexClass, PixelFormat,
-        PlaneLayout, PlaneSpec, PrimitiveType, Refusal, Region, RenderPipelineState, SurfaceForm,
-        SurfaceSpec, Texture, TextureDescriptor, TextureType, TextureUsage, TextureViewKind,
+        BufferLayout, CommandQueue, Device, Error, ExportHandle, Gap, HostBytes, IndexClass,
+        PixelFormat, PlaneLayout, PlaneSpec, PrimitiveType, Refusal, Region, RenderPipelineState,
+        SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage, TextureViewKind,
     };
     use ash::vk;
     use std::os::fd::{AsRawFd, IntoRawFd};
@@ -140,6 +141,28 @@ pub(crate) mod on_device {
             origin: [0; 3],
             size: [width, height, 1],
         }
+    }
+
+    /// Where `got` differs from `want`, both packed 4-byte texels `width` wide: how many texels
+    /// differ, whether `got` is all zero, and the first that differs, at its place.
+    fn differ(got: &[u8], want: &[u8], width: u32) -> Option<String> {
+        let texels = |bytes: &[u8]| bytes.chunks(4).map(<[u8]>::to_vec).collect::<Vec<_>>();
+        let (got_texels, want_texels) = (texels(got), texels(want));
+        let wrong: Vec<usize> = (0..want_texels.len())
+            .filter(|&at| got_texels.get(at) != Some(&want_texels[at]))
+            .collect();
+        let &at = wrong.first()?;
+        let width = width as usize;
+        Some(format!(
+            "{} of {} texels differ, all zero {}; the first at ({}, {}): {:?}, not {:?}",
+            wrong.len(),
+            want_texels.len(),
+            got.iter().all(|&b| b == 0),
+            at % width,
+            at / width,
+            got_texels.get(at),
+            want_texels[at],
+        ))
     }
 
     /// The other API: a second device of the same physical device, its queue, and its image over
@@ -388,14 +411,38 @@ pub(crate) mod on_device {
             let row = u64::from(side[0]) * 4;
             let len = row * u64::from(side[1]);
             let texture = &surface.planes()[0];
-            // rt writes a picture, which goes in the next submission.
+            // rt writes a picture, which the upload of the next submission copies in; a command
+            // buffer that reads the plane back is that submission, and its part releases the
+            // plane to the other API at its end. A command buffer with no commands takes no
+            // submission, so its completion says nothing of the upload.
             let first = picture(1, side);
             (texture.replace_region(whole(side), 0, 0, HostBytes::from(&first[..]), row, 0))
                 .unwrap_or_else(|error| panic!("{name}: the replace: {error}"));
             let queue = device.new_command_queue(4).expect("a queue");
+            let (_own_block, own) = shared(&device, len);
             let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            let packed = BufferLayout {
+                offset: 0,
+                bytes_per_row: row,
+                bytes_per_image: 0,
+            };
+            (encoder.copy_from_texture_to_buffer(
+                texture,
+                TexturePlace::default(),
+                [side[0], side[1], 1],
+                &own,
+                packed,
+            ))
+            .unwrap_or_else(|error| panic!("{name}: rt's read of its write: {error}"));
+            encoder.end_encoding();
             command_buffer.commit().expect("a commit");
             finished(name, &command_buffer);
+            assert_eq!(
+                differ(&bytes_of(&own)[..len as usize], &first, side[0]),
+                None,
+                "{name}: rt reads back what it wrote"
+            );
             // The buffer: a linear plane's bytes, at the export's layout; no buffer otherwise.
             let first_plane = export.planes[0];
             match (modifier, surface.buffer()) {
@@ -440,7 +487,11 @@ pub(crate) mod on_device {
             let (_block, bytes) = shared(&stand_in.device, len);
             stand_in.copy(name, &bytes, true);
             let read_back = &bytes_of(&bytes)[..len as usize];
-            assert!(read_back == first, "{name}: the stand-in reads rt's texels");
+            assert_eq!(
+                differ(read_back, &first, side[0]),
+                None,
+                "{name}: the stand-in reads rt's texels through {modifier:#018x}"
+            );
             // rt reads the other API's picture.
             let second = picture(2, side);
             fill(&bytes, |b| b[..len as usize].copy_from_slice(&second));
@@ -448,7 +499,11 @@ pub(crate) mod on_device {
             let mut out = vec![0; len as usize];
             (texture.get_bytes(&mut out, row, 0, whole(side), 0, 0))
                 .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
-            assert!(out == second, "{name}: rt reads the stand-in's texels");
+            assert_eq!(
+                differ(&out, &second, side[0]),
+                None,
+                "{name}: rt reads the stand-in's texels through {modifier:#018x}"
+            );
             println!(
                 "surface-modifier-plane: {name}: texels crossed both ways through \
                  {modifier:#018x}"
