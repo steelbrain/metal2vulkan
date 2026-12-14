@@ -411,6 +411,74 @@ mod on_device {
         });
     }
 
+    /// Resumes the submit thread as it drops (`Work::resume`): a test that paused
+    /// it lets it go however the test ends, so a call that waits on a submission returns.
+    struct Resume<'a>(&'a crate::submit::Work);
+
+    impl Drop for Resume<'_> {
+        fn drop(&mut self) {
+            self.0.resume();
+        }
+    }
+
+    /// A copy longer than the region whose bands the staging regions hold waits for no upload: a
+    /// `replace_region` of the whole of a 3840 x 2160 `BGRA8Unorm` texture, 33,177,600 bytes,
+    /// eight bands, on idle regions, returns while the submit thread is paused (`Work::pause`),
+    /// so no submission is sent and none can complete, with no upload wait
+    /// (`Metrics::upload_waits`); the bytes read back once the thread goes again are the bytes
+    /// written.
+    #[test]
+    fn every_device_stages_a_copy_the_regions_hold_without_a_wait() {
+        each_device(Label::StagingNoWait, |name, _, device| {
+            // The staging region made, and the texture moved home, before the call counted.
+            replace(name, &texture(name, &device));
+            let size = [3840, 2160, 1];
+            let large = shared(name, &device, PixelFormat::BGRA8Unorm, size);
+            settle(name, &device);
+            let row: u64 = 3840 * 4;
+            let bytes: Vec<u8> = (0..row * 2160).map(|at| (at % 251) as u8).collect();
+            assert_eq!(bytes.len(), 33_177_600);
+            let whole = Region {
+                origin: [0; 3],
+                size,
+            };
+            let counters = device.counters();
+            let core = device.core();
+            let before = counters.metrics();
+            core.work.pause();
+            thread::scope(|scope| {
+                let _resume = Resume(&core.work);
+                let call = scope.spawn(|| {
+                    large.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), row, 0)
+                });
+                within("the call's return, the submit thread paused", || {
+                    call.is_finished()
+                });
+                (call.join().expect("the call"))
+                    .unwrap_or_else(|error| panic!("{name}: a replace: {error}"));
+            });
+            let after = counters.metrics();
+            println!(
+                "staging no wait: {name}: upload waits {}, staging sleeps {}",
+                after.upload_waits - before.upload_waits,
+                after.staging_sleeps - before.staging_sleeps
+            );
+            assert_eq!(
+                [after.upload_waits, after.staging_sleeps],
+                [before.upload_waits, before.staging_sleeps],
+                "{name}: the call's upload waits and staging sleeps"
+            );
+            settle(name, &device);
+            let mut read = vec![0_u8; bytes.len()];
+            (large.get_bytes(&mut read, row, 0, whole, 0, 0))
+                .unwrap_or_else(|error| panic!("{name}: a read: {error}"));
+            assert!(
+                read == bytes,
+                "{name}: the bytes read are the bytes written"
+            );
+        });
+    }
+
     /// A copy at a band's edge: the texture's format, its texel's bytes and its size, the rows and
     /// images apart in the caller's bytes, and the read's submissions, one a band.
     struct Edge {

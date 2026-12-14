@@ -892,6 +892,7 @@ labels! {
     StagingBandEdges = "staging_band_edges",
     StagingBands = "staging_bands",
     StagingFirstCopies = "staging_first_copies",
+    StagingNoWait = "staging_no_wait",
     StallReadings = "stall_readings",
     StampsAcrossQueues = "stamps_across_queues",
     StartAfterTheOneBefore = "start_after_the_one_before",
