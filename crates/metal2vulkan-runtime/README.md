@@ -3581,7 +3581,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   completion thread saw complete together, at the host time it saw them, taken at its first
   completion, whose command buffers it places, and again at a completion once 100 ms have passed;
   the tests run the GPU times' tests on each device a second time through a view without it
-  (`DeviceOptions`'s test-only `without_calibration`). Neither time is ever later than the host
+  (`DeviceOptions`'s test-only `without`). Neither time is ever later than the host
   time the completion thread observed the command buffer complete: where the pairing would place
   the end after it, the pairing's host time moves earlier by the excess, for that command buffer
   and every later one, so the two times move together and `gpu_end_time - gpu_start_time` stays

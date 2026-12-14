@@ -394,13 +394,70 @@ pub(crate) mod on_device {
     }
 
     /// [`each_device`], for a test of the GPU times, which a device places in one of two forms
-    /// (`times::Calibration`): each device runs `body` in its own form, then, where its floor took
-    /// a clock calibration extension, once more opened through the view of a device without one
-    /// (`DeviceOptions::without_calibration`), which pairs its clocks at completions. The second
-    /// run's name is the device's with ", without calibration" after it, and its label the test's
-    /// with [`UNCALIBRATED`](crate::tests::labels::UNCALIBRATED) after it.
+    /// (`times::Calibration`): [`each_device_and_without`] the clock calibration extensions, whose
+    /// view pairs its clocks at completions.
     pub(crate) fn each_device_in_both_time_forms(
         test: Label,
+        body: impl FnMut(&str, &Instance, Device),
+    ) {
+        each_device_and_without(test, Without::Calibration, body);
+    }
+
+    /// The optional extensions whose view a device test runs a device through a second time
+    /// ([`each_device_and_without`]): the view of a device that lists none of them
+    /// (`DeviceOptions::without`).
+    #[derive(Clone, Copy)]
+    pub(crate) enum Without {
+        /// The clock calibration extensions (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`): the
+        /// device places GPU times by its completions (`times::Calibration`).
+        Calibration,
+        /// `VK_EXT_shader_stencil_export`: the device draws a fragment function's `[[stencil]]`
+        /// output by bits (`depth_stencil::BitDraws`).
+        StencilExport,
+    }
+
+    impl Without {
+        /// The extensions the view leaves out.
+        fn extensions(self) -> &'static [&'static std::ffi::CStr] {
+            const STENCIL_EXPORT: &[&std::ffi::CStr] = &[ash::ext::shader_stencil_export::NAME];
+            match self {
+                Without::Calibration => &crate::floor::CALIBRATED_TIMESTAMP_EXTENSIONS,
+                Without::StencilExport => STENCIL_EXPORT,
+            }
+        }
+
+        /// What the view's run's name has after the device's.
+        fn named(self) -> &'static str {
+            match self {
+                Without::Calibration => ", without calibration",
+                Without::StencilExport => ", without stencil export",
+            }
+        }
+
+        /// The label of the view's run of `test`.
+        fn label(self, test: Label) -> String {
+            match self {
+                Without::Calibration => test.uncalibrated(),
+                Without::StencilExport => test.without_stencil_export(),
+            }
+        }
+
+        /// Whether `device` enabled one of the extensions.
+        fn took(self, device: &Device) -> bool {
+            (device.extensions().iter()).any(|name| self.extensions().contains(&name.as_c_str()))
+        }
+    }
+
+    /// [`each_device`], for a test whose work an optional extension's form decides: each device
+    /// runs `body` in its own form, then, where its device creation enabled one of `without`'s
+    /// extensions, once more opened through the view of a device that lists none of them
+    /// (`DeviceOptions::without`). The second run's name is the device's with
+    /// [`Without::named`]'s words after it, and its label [`Without::label`]: the test's with
+    /// [`UNCALIBRATED`](crate::tests::labels::UNCALIBRATED) or
+    /// [`WITHOUT_STENCIL_EXPORT`](crate::tests::labels::WITHOUT_STENCIL_EXPORT) after it.
+    pub(crate) fn each_device_and_without(
+        test: Label,
+        without: Without,
         mut body: impl FnMut(&str, &Instance, Device),
     ) {
         let instance = crate::tests::validation::instance(&[]);
@@ -409,25 +466,23 @@ pub(crate) mod on_device {
         for (name, physical) in &devices {
             let device = Device::new(physical, DeviceOptions::default())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let calibrated = device.core().calibrated.is_some();
+            let took = without.took(&device);
             first_run(test.name(), name);
             run_settled(test.name(), &instance, name, device, &mut body);
-            if !calibrated {
+            if !took {
                 continue;
             }
             let view = DeviceOptions {
-                without_calibration: true,
+                without: without.extensions(),
                 ..DeviceOptions::default()
             };
             let device =
                 Device::new(physical, view).unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert!(
-                device.core().calibrated.is_none(),
-                "{name}: without calibration"
-            );
-            first_run(&test.uncalibrated(), name);
-            let name = format!("{name}, without calibration");
-            run_settled(&test.uncalibrated(), &instance, &name, device, &mut body);
+            let label = without.label(test);
+            first_run(&label, name);
+            let name = format!("{name}{}", without.named());
+            assert!(!without.took(&device), "{name}: the view enabled one");
+            run_settled(&label, &instance, &name, device, &mut body);
         }
     }
 
@@ -1869,7 +1924,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_without_calibration_places_its_first_command_buffer_by_its_first_completion() {
         let options = || DeviceOptions {
-            without_calibration: true,
+            without: &crate::floor::CALIBRATED_TIMESTAMP_EXTENSIONS,
             ..DeviceOptions::default()
         };
         each_device_with(Label::CommandFirstPairing, options, |name, _, device| {

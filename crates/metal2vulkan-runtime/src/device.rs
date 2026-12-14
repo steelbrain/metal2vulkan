@@ -651,13 +651,15 @@ pub struct DeviceOptions {
     /// both. The Vulkan device, its memory types and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) two_copies: bool,
-    /// For the device tests: the view of a device without clock calibration. Where true, device
-    /// creation enables neither of the floor's calibration extensions
-    /// (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`), as on a device whose query offers neither, and
-    /// the completion thread pairs the clocks at completions; where false, the floor's query
-    /// decides. The Vulkan device and every other answer are the same.
+    /// For the device tests: the view of a device that lists none of these extensions. Device
+    /// creation enables none of them, as on a device that does not list them, and every answer
+    /// that reads them is that device's: without the floor's calibration extensions
+    /// (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`) the completion thread pairs the clocks at
+    /// completions, and without `VK_EXT_shader_stencil_export` a `[[stencil]]` output is drawn
+    /// by bits. Empty, the floor's query decides. The Vulkan device and every other answer are
+    /// the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) without_calibration: bool,
+    pub(crate) without: &'static [&'static std::ffi::CStr],
     /// For the device tests: the physical device's queue families as the device's making reads
     /// them, in place of the device's own answers (a family that offers more queues); the floor's
     /// check of the physical device, which chooses the family, reads the device's own. The Vulkan
@@ -719,13 +721,9 @@ impl Device {
             None => capabilities,
         };
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let capabilities = if options.without_calibration {
+        let capabilities = {
             let mut capabilities = capabilities;
-            capabilities
-                .extensions
-                .retain(|name| !crate::floor::CALIBRATED_TIMESTAMP_EXTENSIONS.contains(name));
-            capabilities
-        } else {
+            (capabilities.extensions).retain(|name| !options.without.contains(name));
             capabilities
         };
         // SAFETY: `raw` is the instance's, which was made at the floor's version.
