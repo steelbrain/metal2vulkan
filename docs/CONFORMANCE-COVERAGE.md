@@ -39,7 +39,7 @@ Its limits, measured rather than asserted:
 | share of the reachable exercised | 87% |
 | of those exercised, no case reaching it loosens anything | 348 |
 | of those exercised, a case reaching it loosens some site | 222 |
-| case modules | 210 |
+| case modules | 211 |
 | committed recordings | 1442 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
@@ -507,7 +507,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 210 |
+| case modules | 211 |
 | committed recordings | 1442 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
@@ -516,11 +516,11 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `metal_run` | 1350 |
 | cases whose Metal answer is `carried` | 88 |
 | cases whose Metal answer is `never_returned` | 4 |
-| modules that loosen a measured value | 22 |
-| tolerances in all | 27 |
-| modules declaring a notice (loosening no value) | 54 |
+| modules that loosen a measured value | 23 |
+| tolerances in all | 28 |
+| modules declaring a notice (loosening no value) | 55 |
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
-| justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression` |
+| justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression` |
 | modules forbidding a re-record | 9 |
 | `Side` methods (the suite's whole device vocabulary) | 136 |
 | `Side` methods the Metal leg reaches an SDK item through | 128 |
@@ -566,6 +566,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `compressed_blits` | 4 | 4 | every field | 42 |
 | `compressed_decode` | 10 | 10 | 1 tolerance(s): `Degradation` | 39 |
 | `compressed_moves` | 14 | 14 | every field | 34 |
+| `compressed_render_targets` | 0 | 0 | 1 tolerance(s): `Degradation` | 0 |
 | `compressed_small_levels` | 2 | 2 | every field | 41 |
 | `compressed_views` | 14 | 14 | every field | 40 |
 | `compute_encoder_commands` | 8 | 8 | every field | 62 |
