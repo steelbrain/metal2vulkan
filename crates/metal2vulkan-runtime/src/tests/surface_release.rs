@@ -20,9 +20,8 @@
 //!
 //! A sync file is made only of fences that exist, so no test holds one pending on the host's
 //! word: a semaphore's export as a sync file needs every signal it depends on submitted
-//! (`VUID-VkSemaphoreGetFdInfoKHR-handleType-03254`). Where the device exports a signalled
-//! payload as `-1` (lavapipe waits for its queue and answers `-1`), it gives no sync file, and
-//! only the control and the refusal run.
+//! (`VUID-VkSemaphoreGetFdInfoKHR-handleType-03254`). Where the device's export answers `-1`, no
+//! sync file, the first test has nothing to give and ends there; the others run.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -110,7 +109,7 @@ mod on_device {
     /// The stand-in's write of `bytes` into the plane, between its acquire from the foreign queue
     /// family and its release to it, in a submission of its own that signals `count` binary
     /// semaphores, each exported as a sync file: the submission, and the sync files, `None`
-    /// where the device answers `-1`, a signalled payload, for the first.
+    /// where the device's export answers `-1` for any of them.
     fn write(
         name: &str,
         stand_in: &StandIn,
@@ -298,8 +297,8 @@ mod on_device {
             let Some(files) = files else {
                 submitted.finish();
                 println!(
-                    "surface-release: {name}: the device exports a signalled payload as -1, no \
-                     sync file to give"
+                    "surface-release: {name}: the device's export answered -1, no sync file to \
+                     give"
                 );
                 return;
             };

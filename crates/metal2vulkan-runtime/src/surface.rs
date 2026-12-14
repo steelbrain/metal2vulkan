@@ -321,15 +321,19 @@ pub struct Surface {
     ///
     /// [`Work::create`]: crate::submit::Work::create
     ready: Option<Arc<AtomicU64>>,
+    /// The set of the resources over its memory (`crate::handed::Aliases`), which holds its
+    /// pending release point ([`Surface::wait_for_release`]): in place, its planes' and its
+    /// buffer's; in the copy form, its block's alone.
+    #[cfg(target_os = "linux")]
+    release: Arc<Aliases>,
 }
 
 /// The surface's form, and what its buffer is ([`Surface::buffer`]).
 enum Kind {
     /// In place: the buffer's memory, and the buffer once it is made.
     InPlace(View),
-    /// The copy form's block and its buffer, the surface's buffer, and the set of the block alone
-    /// (`crate::handed::Aliases`), which holds its pending release point.
-    Copy(Block, Buffer, Arc<Aliases>),
+    /// The copy form's block and its buffer, the surface's buffer.
+    Copy(Block, Buffer),
     /// Imported planes, each in memory of its own (`Device::import_d3d11_surface`): no buffer.
     #[cfg(windows)]
     Imported,
@@ -1250,6 +1254,8 @@ impl Device {
         let ready = Some(core.work.create(core, &images)?);
         step!("ready point");
         core.counters.count(Metric::SurfacesInPlace);
+        #[cfg(target_os = "linux")]
+        let release = Arc::clone(&aliases);
         let view = View {
             unit,
             len: made.export.size,
@@ -1262,6 +1268,8 @@ impl Device {
             planes,
             kind: Kind::InPlace(view),
             ready,
+            #[cfg(target_os = "linux")]
+            release,
         };
         let export = SurfaceExport {
             export: made.export,
@@ -1312,8 +1320,10 @@ impl Device {
             device: self.clone(),
             handle: Some(spec.handle),
             planes,
-            kind: Kind::Copy(block, buffer, aliases),
+            kind: Kind::Copy(block, buffer),
             ready,
+            #[cfg(target_os = "linux")]
+            release: aliases,
         };
         let export = SurfaceExport {
             export,
@@ -2022,7 +2032,7 @@ impl Surface {
     /// through their staging copies.
     pub fn buffer(&self) -> Result<Buffer, Error> {
         let view = match &self.kind {
-            Kind::Copy(_, buffer, _) => return Ok(buffer.clone()),
+            Kind::Copy(_, buffer) => return Ok(buffer.clone()),
             Kind::InPlace(view) => view,
             #[cfg(windows)]
             Kind::Imported => return Err(Error::Unsupported(Gap::D3d11SurfaceBuffer)),
@@ -2157,12 +2167,8 @@ impl Surface {
         if core.exports.sync_file.is_none() {
             return Err(Error::Limit(Limit::NoSyncFile));
         }
-        let aliases = match &self.kind {
-            Kind::InPlace(view) => &view.aliases,
-            Kind::Copy(_, _, aliases) => aliases,
-        };
         crate::release::check(&sync_file).map_err(Error::Fd)?;
-        if aliases.release.hold(sync_file).map_err(Error::Fd)? {
+        if self.release.release.hold(sync_file).map_err(Error::Fd)? {
             core.counters.count(Metric::SurfaceReleaseMerges);
         }
         Ok(())
