@@ -26,7 +26,9 @@
 //! - A draw that reads its pass's attachment through a texture while a mode's query counts, which
 //!   ends the rendering first (a move to the feedback layout, or a copy into the attachment's
 //!   shadow), splits the query, and its samples count in the mode's word; a read in place ends
-//!   nothing and splits none.
+//!   nothing and splits none. After a memory barrier, a read at the fragment's own pixel that a
+//!   by-region barrier inside the rendering orders (through the loop, or in place) splits the
+//!   query around that barrier, so no query spans it, and every draw's samples count.
 //! - Sums past a page of the ring: an `Accumulate` pass of 2,100 modes, and a mode split by 8,200
 //!   memory barriers, each through two pages.
 //! - An `Accumulate` pass adds a `Counting` result into its word's low 32 bits, which wrap there,
@@ -733,6 +735,78 @@ mod on_device {
                 true => println!("{name}: an attachment read in place while a mode counted"),
                 false => println!("{name}: an attachment read split a mode's query, both counted"),
             }
+        });
+    }
+
+    /// While a mode's query counts the draws, a read at the fragment's own pixel after a memory
+    /// barrier, which a by-region barrier inside the rendering orders (through the feedback loop
+    /// once the image is in the feedback layout, or in place through an input attachment), ends
+    /// the query before that barrier, and the read's draw begins the next: no query spans a
+    /// barrier inside the rendering. One mode counts a plain draw and two own-pixel reads of the
+    /// whole target, a memory barrier between the reads: the word holds 192, the three draws'
+    /// samples. The queries split, and the by-region barriers: through the loop, 2 (the first
+    /// read's move ends the rendering, the second's barrier splits) and 1; in place, 1 and 1 (the
+    /// first read owes no barrier); through a copy, 2 (each read's copy ends the rendering) and 0.
+    #[test]
+    fn every_device_splits_a_counting_query_around_a_barrier_inside_the_rendering() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
+        each_device(Label::VisibilityBarrierInRendering, |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let plain = state(name, &device, &plain);
+            let own = state(name, &device, &own);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = triangles(&device, &mut buffers);
+            let visibility = buffers.of(&device, &[0xaa; 8]);
+            let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+            let looped = device.core().feedback_loop;
+            let in_place = !looped && color.takes_input();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let before = counters.metrics();
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut d = pass(&color, None);
+            d.visibility_result_buffer = Some(visibility.clone());
+            let mut e = (command_buffer.render_command_encoder(&d))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            ok(e.set_vertex_buffer(Some(&positions), 0, 0));
+            ok(e.set_vertex_buffer(Some(&colors), 0, 1));
+            ok(e.set_fragment_texture(Some(&color), 0));
+            ok(e.set_render_pipeline_state(&plain));
+            ok(e.set_visibility_result_mode(VisibilityResultMode::Counting, 0));
+            ok(e.draw_primitives(PrimitiveType::Triangle, WHOLE, 3, 1, 0));
+            ok(e.set_render_pipeline_state(&own));
+            ok(e.draw_primitives(PrimitiveType::Triangle, WHOLE, 3, 1, 0));
+            ok(e.memory_barrier());
+            ok(e.draw_primitives(PrimitiveType::Triangle, WHOLE, 3, 1, 0));
+            e.end_encoding();
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            let want = match (looped, in_place) {
+                (true, _) => (2, 1),
+                (false, true) => (1, 1),
+                (false, false) => (2, 0),
+            };
+            assert_eq!(
+                (
+                    after.visibility_queries_split - before.visibility_queries_split,
+                    after.in_pass_barriers - before.in_pass_barriers
+                ),
+                want,
+                "{name}: the queries split and the barriers inside the rendering, the loop \
+                 {looped}, in place {in_place}"
+            );
+            assert_eq!(words(&visibility, 1), [192], "{name}: the word");
+            println!(
+                "{name}: a mode counted three draws, 192 samples, its query split {} times \
+                 around {} barriers inside the rendering, the loop {looped}, in place {in_place}",
+                want.0, want.1
+            );
         });
     }
 }

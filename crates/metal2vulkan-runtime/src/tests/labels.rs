@@ -1007,6 +1007,7 @@ labels! {
     ViewportPastBounds = "viewport_past_bounds",
     Viewports = "viewports",
     VisibilityAttachmentRead = "visibility_attachment_read",
+    VisibilityBarrierInRendering = "visibility_barrier_in_rendering",
     VisibilityBuffer = "visibility_buffer",
     VisibilityCounts = "visibility_counts",
     VisibilityPages = "visibility_pages",
