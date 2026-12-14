@@ -291,6 +291,9 @@ pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<A
         (F::One, F::Zero) => return Vec::new(),
         (F::SourceAlpha, F::OneMinusSourceAlpha) => false,
         (F::One, F::One) | (F::One, F::OneMinusSourceAlpha) => true,
+        // A two-plane target's multiply: the mask's complement leaves the unit range for a mask
+        // outside it (`pipeline::extended_blend::plane_multiply`).
+        (F::DestinationColor, F::Zero) if format == PixelFormat::RGB10A82PXR10 => true,
         other => panic!("a blend this family does not draw: {other:?}"),
     };
     let mut notes = vec![Degradation::ExtendedRangeBlend];

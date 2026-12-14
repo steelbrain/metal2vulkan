@@ -6756,7 +6756,7 @@ impl Side for MetalSide {
         buffer: Handle,
         over: &crate::case::PlaneTexture,
     ) -> Answer<Handle> {
-        self.texture_over_planes(buffer, over, None)
+        self.texture_over_planes(buffer, over, metal2vulkan::metal::TextureUsage::SHADER_READ)
     }
 
     fn plane_target(
@@ -6771,7 +6771,25 @@ impl Side for MetalSide {
                 "a render target over the buffer itself is not plane_target's".to_owned(),
             ));
         }
-        self.texture_over_planes(buffer, over, Some(usage))
+        self.texture_over_planes(buffer, over, usage.usage())
+    }
+
+    fn plane_texture_of_usage(
+        &mut self,
+        buffer: Handle,
+        over: &crate::case::PlaneTexture,
+        usage: metal2vulkan::metal::TextureUsage,
+    ) -> Answer<Handle> {
+        if over.ostype.is_none() {
+            return Err(Failure::unavailable(
+                "plane_texture_of_usage of a texture over the buffer itself",
+            ));
+        }
+        self.texture_over_planes(buffer, over, usage)
+    }
+
+    fn texture_usage(&mut self, texture: Handle) -> Answer<u64> {
+        Ok(self.held_texture(texture)?.usage().0 as u64)
     }
 
     /// An IOSurface laid as the case states, read back plane by plane before a texture lies over
@@ -7759,12 +7777,13 @@ impl MetalSide {
     /// `ycbcr-two-plane-format-descriptors` records. So this is where the buffer the case states
     /// becomes the thing Metal takes — same plane offsets, same row pitches, same bytes from byte
     /// 0 — and the surface is kept beside the texture so it outlives it. A texture over a surface
-    /// takes shader-read usage, or the `target` usage of [`Side::plane_target`].
+    /// takes `usage`: shader read for [`Side::plane_texture`], the [`Side::plane_target`] usage's,
+    /// or [`Side::plane_texture_of_usage`]'s own.
     fn texture_over_planes(
         &mut self,
         buffer: Handle,
         over: &crate::case::PlaneTexture,
-        target: Option<crate::case::TargetUsage>,
+        usage: metal2vulkan::metal::TextureUsage,
     ) -> Answer<Handle> {
         let bytes = {
             let held = self.held(buffer)?;
@@ -7790,15 +7809,7 @@ impl MetalSide {
             descriptor.setStorageMode(MTLStorageMode::Shared);
             match over.ostype {
                 Some(ostype) => {
-                    // The usage the runtime side's plane texture takes: a surface's plane is read,
-                    // and rendered where the case says so.
-                    descriptor.setUsage(match target {
-                        None => MTLTextureUsage::ShaderRead,
-                        Some(crate::case::TargetUsage::RenderTarget) => {
-                            MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget
-                        }
-                        Some(crate::case::TargetUsage::Unknown) => MTLTextureUsage::Unknown,
-                    });
+                    descriptor.setUsage(MTLTextureUsage(usage.as_raw() as usize));
                     let format = PixelFormat::try_from(over.format).map_err(|problem| {
                         Failure::named("NoSuchPixelFormat", format!("{}: {problem}", over.format))
                     })?;

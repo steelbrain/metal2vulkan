@@ -90,6 +90,7 @@ pub mod extended_range_blends;
 pub mod extended_range_fetch;
 pub mod extended_range_gamut;
 pub mod extended_range_gradients;
+pub mod extended_range_multiply;
 pub mod extended_range_plane_pair;
 pub mod extended_range_planes;
 pub mod extended_range_targets;
@@ -227,6 +228,7 @@ pub mod topology_classes;
 pub mod two_plane_copies;
 pub mod two_plane_heap_blits;
 pub mod two_plane_samples;
+pub mod two_plane_usages;
 pub mod unmatched_varyings;
 pub mod vector_word_phases;
 pub mod vertex_attribute_strides;
@@ -453,6 +455,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
     for case in extended_range_blends::all() {
         cases.push(Box::new(case));
     }
+    for case in extended_range_multiply::all() {
+        cases.push(Box::new(case));
+    }
     for case in extended_range_plane_pair::all() {
         cases.push(Box::new(case));
     }
@@ -590,6 +595,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.push(Box::new(scheduled_handlers::handler_order()));
     cases.extend(chroma_pairs::all());
     cases.extend(ycbcr_textures::all());
+    for case in two_plane_usages::all() {
+        cases.push(Box::new(case));
+    }
     for case in ycbcr_minify::all() {
         cases.push(Box::new(case));
     }

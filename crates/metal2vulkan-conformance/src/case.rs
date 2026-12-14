@@ -1712,6 +1712,24 @@ pub trait Side {
         Err(Failure::unavailable("plane_target"))
     }
 
+    /// [`Side::plane_texture`] over a surface's planes (`over.ostype` named), with the
+    /// descriptor's usage `usage` in place of the read [`Side::plane_texture`] asks for.
+    fn plane_texture_of_usage(
+        &mut self,
+        buffer: Handle,
+        over: &PlaneTexture,
+        usage: metal2vulkan::metal::TextureUsage,
+    ) -> Answer<Handle> {
+        let _ = (buffer, over, usage);
+        Err(Failure::unavailable("plane_texture_of_usage"))
+    }
+
+    /// `usage` of the texture `texture` names, by its raw `MTLTextureUsage`.
+    fn texture_usage(&mut self, texture: Handle) -> Answer<u64> {
+        let _ = texture;
+        Err(Failure::unavailable("texture_usage"))
+    }
+
     /// `newTextureWithDescriptor:iosurface:plane:` of a surface the side makes as `surface` states
     /// ([`SurfaceTexture`]): a 2D texture of the plane's format and extent, Shared, that shaders
     /// read, over that plane.
@@ -3109,6 +3127,19 @@ pub enum TargetUsage {
     RenderTarget,
     /// `MTLTextureUsageUnknown`, under which Metal lets the texture be put to every use.
     Unknown,
+}
+
+impl TargetUsage {
+    /// The descriptor's usage.
+    pub const fn usage(self) -> metal2vulkan::metal::TextureUsage {
+        use metal2vulkan::metal::TextureUsage;
+        match self {
+            TargetUsage::RenderTarget => {
+                TextureUsage::SHADER_READ.union(TextureUsage::RENDER_TARGET)
+            }
+            TargetUsage::Unknown => TextureUsage::UNKNOWN,
+        }
+    }
 }
 
 /// One fill of a texture, as the probe encoded it.
