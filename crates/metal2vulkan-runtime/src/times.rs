@@ -493,6 +493,14 @@ impl StampPools {
         lock(&self.state).free.push(pair);
     }
 
+    /// For the device tests: how many pairs [`take`](Self::take) has carved from its pools.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn carved(&self) -> u64 {
+        let state = lock(&self.state);
+        let full = state.pools.len().saturating_sub(1) as u64;
+        full * u64::from(POOL_QUERIES / 2) + u64::from(state.next)
+    }
+
     /// At the device's teardown, once it is idle: destroys every pool.
     pub(crate) fn destroy(&mut self, device: &ash::Device, counters: &Counters) {
         let state = self.state.get_mut().unwrap_or_else(PoisonError::into_inner);

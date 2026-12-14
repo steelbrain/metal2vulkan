@@ -256,6 +256,9 @@ pub(crate) struct Recorders {
     /// For the device tests: the command pool resets begun ([`resets`](Self::resets)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     resets: std::sync::atomic::AtomicU64,
+    /// For the device tests: the recorders made ([`made`](Self::made)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    made: std::sync::atomic::AtomicU64,
 }
 
 /// The idle recorders, by whether their pools kept their memory.
@@ -272,6 +275,8 @@ impl Recorders {
             idle: Mutex::new(Idle::default()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             resets: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            made: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -290,6 +295,8 @@ impl Recorders {
         // SAFETY: the device is live.
         let pool = unsafe { device.create_command_pool(&info, None) }
             .map_err(Error::vulkan("vkCreateCommandPool"))?;
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        (self.made).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(Recorder {
             pool,
             buffers: Vec::new(),
@@ -343,6 +350,12 @@ impl Recorders {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn resets(&self) -> u64 {
         (self.resets).load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// For the device tests: how many recorders [`take`](Self::take) made.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn made(&self) -> u64 {
+        (self.made).load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// For the device tests: the idle recorders whose pools kept their memory at the reset that

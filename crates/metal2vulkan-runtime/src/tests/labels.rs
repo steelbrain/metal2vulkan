@@ -246,6 +246,8 @@ labels! {
     CommitReturns = "commit_returns",
     CompletionOrder = "completion_order",
     CompletionRecycle = "completion_recycle",
+    CompletionWaitFirst = "completion_wait_first",
+    CompletionWaitLoop = "completion_wait_loop",
     CompressedDecodeNote = "compressed_decode_note",
     ComputeAbsentRead = "compute_absent_read",
     ComputeAddressedAndViewed = "compute_addressed_and_viewed",

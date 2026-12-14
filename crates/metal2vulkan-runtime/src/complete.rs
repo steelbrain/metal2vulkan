@@ -33,10 +33,8 @@ use crate::event::{self, EventInner, Listener};
 use crate::fault::{self, LossTiming};
 use crate::queue::QueueInner;
 use crate::record::Recorder;
-use crate::ring::Writes;
 use crate::submit::{Ended, Finished, Upload};
 use crate::times::{self, Calibration, OwnEnd, Spans, Spent};
-use crate::visibility::Queries;
 use ash::vk;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -622,23 +620,16 @@ impl DoneState {
     }
 }
 
-/// What a retirement gives back once its round's handlers and listeners returned
-/// ([`run`](Self::run)), so no handler waits for it: its recorder, whose command pool is reset
-/// (`vkResetCommandPool`); its pair of timestamp queries, the queries its submission wrote reset
-/// first (`vkResetQueryPool`); and a command buffer's parameter ring chunks, occlusion query pools
-/// and descriptor sets, after which a wait for the command buffer's completion returns.
+/// What an upload's or a copy-in's retirement gives back once its round's handlers and listeners
+/// returned ([`run`](Self::run)), so no handler waits for it: its recorder, whose command pool is
+/// reset (`vkResetCommandPool`), and its pair of timestamp queries, the queries its submission
+/// wrote reset first (`vkResetQueryPool`). A command buffer gives back what it used once its own
+/// handlers returned, before its wait returns (`command::retire`).
 #[derive(Default)]
 pub(crate) struct Recycle {
     pub(crate) recorder: Option<Recorder>,
     /// The pair, with how many of its queries are reset ([`times::recycle`]).
     pub(crate) stamps: Option<Spent>,
-    pub(crate) ring: Option<Writes>,
-    pub(crate) queries: Option<Queries>,
-    /// Its buffer sets and its input attachment sets.
-    pub(crate) sets: Option<[crate::bound::Sets; 2]>,
-    /// The command buffer whose wait for its completion returns once the rest went back
-    /// ([`command::finish`]).
-    pub(crate) finish: Option<Arc<CbInner>>,
 }
 
 impl Recycle {
@@ -647,24 +638,8 @@ impl Recycle {
         if let Some(recorder) = self.recorder {
             core.recorders.give_back(core, recorder);
         }
-        if let Some(ring) = self.ring {
-            ring.give_back(core);
-        }
-        if let Some(queries) = self.queries {
-            queries.give_back(core);
-        }
-        if let Some([sets, input_sets]) = self.sets {
-            sets.give_back(core, &core.buffer_sets);
-            input_sets.give_back(core, &core.input_sets);
-        }
         if let Some((pair, count)) = self.stamps {
             times::recycle(core, pair, count);
-        }
-        if let Some(inner) = self.finish {
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            core.done
-                .enter("recycling a command buffer: marking it finished".to_owned());
-            command::finish(&inner);
         }
     }
 }
@@ -698,8 +673,8 @@ impl Retiree {
                 error,
                 written,
             } => {
-                let recycle = command::retire(core, cb, gpu, handlers, error, written, completion);
-                (None, recycle)
+                command::retire(core, cb, gpu, handlers, error, written, completion);
+                (None, Recycle::default())
             }
             Item::Upload(upload) => upload.answer(core, end),
             Item::CopyIn(copy_in) => copy_in.answer(core, end),
@@ -1089,9 +1064,9 @@ pub(crate) fn run(core: Arc<Core>) {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             done.enter("dropping the round's fired events".to_owned());
             drop(fired);
-            // What the round's retirements used goes back once its handlers and listeners
-            // returned, so none of them waited for it: the command pools and timestamp queries
-            // reset, the ring chunks, occlusion pools and descriptor sets given back.
+            // What the round's uploads and copy-ins used goes back once its handlers and listeners
+            // returned, so none of them waited for it: their command pools and timestamp queries
+            // reset.
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             done.enter(format!("recycling {} retirees", recycles.len()));
             for recycle in recycles {

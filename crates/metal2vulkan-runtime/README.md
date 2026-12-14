@@ -3600,12 +3600,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   its own, where those calls run. The submit thread wakes no other thread for a scheduled handler.
 - The completion thread retires command buffers as the progress semaphore reaches them, a
   submission's in commit order: each one's status, the blocks it kept and its place in the queue,
-  then its completed handlers. Once the round's last handler and listener returned, the round
-  recycles what its command buffers and the runtime's own used, in the same order: their command
-  pools and timestamp queries are reset, and their parameter ring chunks, occlusion query pools
-  and descriptor sets go back; a wait for a command buffer's completion (`wait_until_completed`)
-  returns once its own went back, so a wait for one of a round's earlier command buffers returns
-  after the later ones' handlers too. Completed handlers and listeners run on it, in
+  then its completed handlers, then what it used goes back: its command pool and timestamp
+  queries are reset, and its parameter ring chunks, occlusion query pools and descriptor sets go
+  back. A wait for its completion (`wait_until_completed`) returns after that, before the later
+  ones' handlers begin. The runtime's own uploads and copy-ins of the round reset their command
+  pools and timestamp queries once the round's last handler and listener returned. Completed
+  handlers and listeners run on it, in
   turn, so a slow completed handler delays the later command buffers' retirement, status and
   handlers, in that order, and the held work their completions would send (above). A wait in one for what that thread has not yet done is `Refusal::WaitOnOwnThread`, and one
   already met answers at once: `wait_until_completed` for a command buffer not yet completed (its

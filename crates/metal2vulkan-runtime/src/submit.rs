@@ -4166,7 +4166,6 @@ impl Upload {
         let recycle = crate::complete::Recycle {
             recorder: Some(recorder),
             stamps,
-            ..Default::default()
         };
         (read, recycle)
     }

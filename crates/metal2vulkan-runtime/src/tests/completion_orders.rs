@@ -14,8 +14,14 @@
 //! - **A handler's signal.** A command buffer whose completed handler sets the value a later
 //!   command buffer of its queue waits for completes, its handler runs, and the later one, held
 //!   on the host until then, completes.
-//! - **Handlers before recycling.** Every completed handler of a round's command buffers begins
-//!   before the round resets any command pool; the round's pools are reset after them.
+//! - **Handlers before recycling.** A command buffer's completed handlers begin before its command
+//!   pool is reset, and a later command buffer's of its round after the earlier ones' were.
+//! - **A wait before a later command buffer's handlers.** A wait for one of a round's command
+//!   buffers returns once its own handlers returned, before a later one's handlers begin: a thread
+//!   that holds a lock a later command buffer's completed handler takes returns from its wait.
+//! - **What a wait returns after.** A wait returns once what the command buffer used went back:
+//!   a run of commit and wait takes one recorder and one timestamp pair, and its gauges hold from
+//!   its 100th wait to its 200th.
 //! - **The commit.** Metal's `commit` returns at once, and so does the runtime's while other queues
 //!   are in use: no commit of a run's 1,800, less the committing thread's wait for a CPU where the
 //!   kernel counts it, takes [`STALL`] or more.
@@ -31,8 +37,8 @@ use crate::{
     host_time, Block, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, Event,
     MemoryClass,
 };
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The rounds of each shape of [`a_command_buffer_that_waited_for_another_queue_completes_after_it`].
@@ -693,15 +699,15 @@ fn a_commit_returns_while_other_queues_are_waited_for() {
     });
 }
 
-/// A round's completed handlers all begin before it resets any command pool: with the submit
+/// A command buffer's completed handlers begin before its command pool is reset: with the submit
 /// thread paused ([`Work::pause`](crate::submit::Work::pause)), as many short command buffers of
 /// one queue (its expected run [`BODY_RUN`]) as a group takes while none of its queue's retires
 /// ([`UNSEEN_JOINS`]) are committed, each a fill with a completed handler that reads how many
 /// command pool resets have begun. Resumed, the thread sends them in one submission, so one round
-/// retires them, and every handler reads the same count: the last one's began before the round
-/// reset any of their pools. The round then resets all of them.
+/// retires them, and each handler reads one more than the one before: its command buffer's pool
+/// is reset after it, the earlier ones' before it. The round then has reset all of them.
 #[test]
-fn every_device_runs_a_round_s_handlers_before_it_resets_a_command_pool() {
+fn every_device_runs_a_command_buffer_s_handlers_before_it_resets_its_command_pool() {
     each_device(Label::CompletionRecycle, |name, _, device| {
         let (block, buffer) = private(&device, 256);
         let queue = queue(&device);
@@ -739,15 +745,148 @@ fn every_device_runs_a_round_s_handlers_before_it_resets_a_command_pool() {
         );
         let reads = crate::device::lock(&reads).clone();
         assert_eq!(reads.len(), UNSEEN_JOINS, "{name}: the handlers that ran");
-        assert!(
-            reads.iter().all(|&read| read == reads[0]),
-            "{name}: the command pool resets each handler read as it began, in order: {reads:?}; \
-             a reset of the round before its last handler"
+        let expected: Vec<u64> = (0..UNSEEN_JOINS as u64).map(|at| reads[0] + at).collect();
+        assert_eq!(
+            reads, expected,
+            "{name}: the command pool resets each handler read as it began, in order: each one \
+             after the earlier command buffers' resets and before its own"
         );
         let after = reads[0] + UNSEEN_JOINS as u64;
         within("the round's command pool resets", || {
             core.recorders.resets() >= after
         });
         drop((work, buffer, block, queue, device));
+    });
+}
+
+/// A wait for a command buffer returns once its own handlers returned, before a later command
+/// buffer of its round runs its handlers, as Metal's returns once its own handlers returned: with
+/// the submit thread paused, two short fills of one queue are committed, the second with a
+/// completed handler that takes a lock, as a program's handler may. Another thread takes that lock;
+/// resumed, the submit thread sends both in one submission, so one round retires them, and once it
+/// has, that thread waits for the first (a wait before would send the first at once, alone). The
+/// wait must return within [`PATIENCE`], and the handler then takes the lock. Past [`PATIENCE`]
+/// the handler stops trying, so the round ends and the test fails.
+#[test]
+fn every_device_s_wait_returns_before_a_later_command_buffer_s_handlers_in_its_round() {
+    each_device(Label::CompletionWaitFirst, |name, _, device| {
+        let (block, buffer) = private(&device, 256);
+        let queue = queue(&device);
+        let probe = queue.command_buffer().expect("a command buffer");
+        probe.queue().set_run_for_test(BODY_RUN);
+        drop(probe);
+        let core = device.core();
+        let given = core.work.assigned().len();
+        let held = Arc::new(Mutex::new(()));
+        let (gave_up, took) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        core.work.pause();
+        let first = queue.command_buffer().expect("a command buffer");
+        blit_fill(&first, &buffer, 1);
+        first.commit().expect("a commit");
+        let second = queue.command_buffer().expect("a command buffer");
+        blit_fill(&second, &buffer, 2);
+        let (lock, stop, taken) = (Arc::clone(&held), Arc::clone(&gave_up), Arc::clone(&took));
+        (second.add_completed_handler(move |_| {
+            while !stop.load(Ordering::SeqCst) {
+                if lock.try_lock().is_ok() {
+                    taken.store(true, Ordering::SeqCst);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }))
+        .expect("a completed handler");
+        second.commit().expect("a commit");
+        let (holding, holds) = mpsc::channel();
+        let (go, goes) = mpsc::channel::<()>();
+        let (returned, returns) = mpsc::channel();
+        let waiter = {
+            let (lock, first) = (Arc::clone(&held), first.clone());
+            std::thread::spawn(move || {
+                let guard = crate::device::lock(&lock);
+                holding.send(()).expect("the test listens");
+                goes.recv().expect("the test says go");
+                let waited = first.wait_until_completed();
+                // The test may have stopped listening past its patience.
+                let _ = returned.send(waited);
+                drop(guard);
+            })
+        };
+        holds.recv().expect("the waiter holds the lock");
+        core.work.resume();
+        within("the submission of both", || {
+            core.work.assigned().len() >= given + 2
+        });
+        go.send(()).expect("the waiter listens");
+        let waited = returns.recv_timeout(PATIENCE);
+        if waited.is_err() {
+            gave_up.store(true, Ordering::SeqCst);
+        }
+        waiter.join().expect("the waiter");
+        finished(name, &second);
+        let values: Vec<u64> = (core.work.assigned().split_off(given).into_iter())
+            .map(|(_, value)| value)
+            .collect();
+        assert!(
+            values.len() == 2 && values[0] == values[1],
+            "{name}: the command buffers' progress values, one submission's: {values:?}"
+        );
+        assert!(
+            matches!(waited, Ok(Ok(()))),
+            "{name}: the wait for the first command buffer, while the waiter held a lock the \
+             second's completed handler of the same round takes, answered {waited:?} within \
+             {PATIENCE:?}, where Metal's returns once the first's own handlers returned"
+        );
+        assert!(
+            took.load(Ordering::SeqCst),
+            "{name}: the second's handler took the lock"
+        );
+        assert_eq!((first.error(), second.error()), (None, None), "{name}");
+        drop((first, second, buffer, block, queue, device));
+    });
+}
+
+/// A wait returns once what the command buffer used went back, so a commit right after it takes
+/// the recorder and the timestamp pair its command buffer gave back: over 200 rounds of one short
+/// fill, committed and waited for, the device makes one recorder and carves one pair, and its
+/// gauges read the same after the 100th wait and the 200th.
+#[test]
+fn every_device_s_commit_and_wait_takes_one_recorder_and_one_pair() {
+    each_device(Label::CompletionWaitLoop, |name, _, device| {
+        let (block, buffer) = private(&device, 256);
+        let queue = queue(&device);
+        let core = device.core();
+        let (made, carved) = (core.recorders.made(), core.stamps.carved());
+        let taken = || (core.recorders.made() - made, core.stamps.carved() - carved);
+        let mut hundredth = None;
+        for round in 1..=200_u32 {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            blit_fill(&command_buffer, &buffer, round as u8);
+            command_buffer.commit().expect("a commit");
+            (command_buffer.wait_until_completed()).expect("a wait");
+            assert_eq!(command_buffer.error(), None, "{name}");
+            if round == 100 {
+                hundredth = Some((taken(), core.counters.gauges()));
+            }
+        }
+        let (at_100, gauges_100) = hundredth.expect("100 rounds");
+        let (at_200, gauges_200) = (taken(), core.counters.gauges());
+        println!(
+            "commit and wait: {name}: recorders made and pairs carved, by the 100th wait \
+             {at_100:?}, by the 200th {at_200:?}"
+        );
+        assert!(
+            at_200.0 <= 1 && at_200.1 <= 1 && at_100 == at_200,
+            "{name}: recorders made and pairs carved over 200 rounds of commit and wait, by the \
+             100th wait {at_100:?} and by the 200th {at_200:?}, past the one each wait gave back"
+        );
+        assert_eq!(
+            gauges_100, gauges_200,
+            "{name}: the gauges after the 100th wait and the 200th"
+        );
+        drop((buffer, block, queue, device));
     });
 }
