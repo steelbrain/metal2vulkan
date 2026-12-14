@@ -989,7 +989,8 @@ mod on_device {
             let null = std::fs::metadata("/dev/null").expect("/dev/null");
             let null_of = (null.dev(), null.ino());
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
+            // Three textures in each arm: the two refused, then the one in place.
+            (device.grant_indices(IndexClass::Texture, first, 6)).expect("a grant");
             let mut index = first;
             let counters = device.counters();
             for (refused, arm) in ARMS {
