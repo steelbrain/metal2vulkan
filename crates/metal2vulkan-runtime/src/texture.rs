@@ -8749,10 +8749,10 @@ impl Buffer {
     /// [`Texture::replace_region`], a blit copy) is [`Gap::TextureBytes`], and a view of it
     /// [`Gap::YCbCrPlanes`].
     ///
-    /// The descriptor keeps the requested usage. A texture made for reads or for a render
-    /// pass it can serve may declare other uses. A pass into a converted format still fails
-    /// with [`Gap::YCbCrPlanes`], and a shader write lacks a storage element
-    /// ([`Gap::StorageElement`]).
+    /// The texture is made of any usage and answers it, as Metal's is. A render pass into a
+    /// texture of a format other than `RGB8_444_2P` and `RGB8_420_2P` is [`Gap::YCbCrPlanes`] at
+    /// the pass's start, and a shader write of any of the five, which its planes hold no storage
+    /// element for, is [`Gap::StorageElement`] at its dispatch.
     ///
     /// Of `RGB10A8_2P_XR10` (a `b3a8` surface's), a format with a second plane of its own
     /// (`metal::format::second_plane`), `range` and `matrix` unread: the texture's own image is
@@ -8773,9 +8773,8 @@ impl Buffer {
     /// [`Refusal::YCbCrTargetExtent`] for an `RGB8_420_2P` texture of `RenderTarget` usage, or of
     /// Metal's unknown usage, of an odd width or height, which Metal does not make;
     /// [`Gap::YCbCrPlanes`] on a device whose limits hold no second-plane array
-    /// (`DeviceProfile::second_planes`), for a swizzle other than each channel's own, or for a
-    /// write request without a supported use (a shader read on any of the five formats or
-    /// rendering into `RGB8_444_2P` or `RGB8_420_2P`). Also [`Gap::TextureOverBuffer`] for a texture
+    /// (`DeviceProfile::second_planes`) and for a swizzle other than each channel's own. Also
+    /// [`Gap::TextureOverBuffer`] for a texture
     /// other than 2D of one level, sample and slice, and for `RGB10A8_2P_XR10` with `ShaderWrite`
     /// usage (Metal's unknown usage included); for `RGB10A8_2P_XR10`, what [`Device::new_texture`]
     /// answers of a texture of the format ([`Gap::TwoPlaneUse`] among them); and what
@@ -8823,20 +8822,10 @@ impl Buffer {
         if !device.core().translator.profile().second_planes() {
             return planes_gap(YCbCrPlanesGap::SecondPlaneArray);
         }
-        // A surface's reader can declare writes too, and a camera's render target can
-        // declare ShaderWrite without ShaderRead. Keep the declared usage. Only the uses
-        // the planes serve go on the images below. A pass or a shader that asks for a
-        // missing attachment or storage element fails at that use.
-        let usage = usage_taken(&d);
-        let renders = renders_planes(pf) && usage.contains(TextureUsage::RENDER_TARGET);
-        if !renders && !usage.contains(TextureUsage::SHADER_READ) {
-            if usage.contains(TextureUsage::RENDER_TARGET) {
-                return planes_gap(YCbCrPlanesGap::RenderTarget);
-            }
-            if usage.contains(TextureUsage::SHADER_WRITE) {
-                return planes_gap(YCbCrPlanesGap::ShaderWrite);
-            }
-        }
+        // The texture keeps its usage, whatever it is, as Metal makes it of each. Its planes take
+        // only the uses they serve; a pass or a shader write that needs what they lack fails
+        // at that use.
+        let renders = renders_planes(pf) && usage_taken(&d).contains(TextureUsage::RENDER_TARGET);
         if d.swizzle != TextureSwizzleChannels::DEFAULT {
             return planes_gap(YCbCrPlanesGap::Swizzle);
         }

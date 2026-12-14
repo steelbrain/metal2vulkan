@@ -13,8 +13,7 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
 - **Runtime** (`metal2vulkan-runtime`): the Metal API on Vulkan. Devices, command queues and
   buffers, the encoders, buffers, textures, heaps, pipeline states, events and indirect command
   buffers run on a Vulkan device through `ash`. A render pass into an `RGB8_444_2P` or
-  `RGB8_420_2P` texture over a surface's two planes renders through an image of 16-bit floats. A
-  two-plane texture can declare shader writes alongside supported reads or rendering.
+  `RGB8_420_2P` texture over a surface's two planes renders through an image of 16-bit floats.
 - **AIR front end** (`metal2vulkan-air`): the metallib container, the bitcode reader, a typed IR,
   AIR's metadata ABI and canonicalization, as a crate of its own.
 - **Typed refusals and static precision notes**: input a device cannot run fails with an error that

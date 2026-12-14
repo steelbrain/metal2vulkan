@@ -9225,7 +9225,6 @@ variant	metal2vulkan-runtime::YCbCrMatrix::Bt709	Bt709
 variant	metal2vulkan-runtime::YCbCrPlanesGap::Displaced	Displaced
 variant	metal2vulkan-runtime::YCbCrPlanesGap::RenderTarget	RenderTarget
 variant	metal2vulkan-runtime::YCbCrPlanesGap::SecondPlaneArray	SecondPlaneArray
-variant	metal2vulkan-runtime::YCbCrPlanesGap::ShaderWrite	ShaderWrite
 variant	metal2vulkan-runtime::YCbCrPlanesGap::Swizzle	Swizzle
 variant	metal2vulkan-runtime::YCbCrPlanesGap::View	View
 variant	metal2vulkan-runtime::YCbCrRange::Full	Full

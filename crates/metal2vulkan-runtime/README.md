@@ -3464,17 +3464,26 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   format's own addressing; a linear sample is the device's sample of each plane converted or taken
   as it is, under `PrecisionNote::PlaneSampleConversion`; a gather is Metal's texel at each of its
   footprint's four texels, exactly; a bicubic sample is refused (`Feature::TwoPlaneBicubic`), as is,
-  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, a render pass into a texture of a
-  format other than `RGB8_444_2P` and `RGB8_420_2P` (made for rendering alone, at its making; made
-  to read too or of Metal's unknown usage, at the pass's start), a swizzle and a view. A byte copy
-  fails with `Gap::TextureBytes`. A texture made for reads or for rendering into a two-plane RGB
-  format keeps its declared usage, `ShaderWrite` included, but its planes have no storage element:
-  a shader write through a slot fails with `Gap::StorageElement`, and a write request with no read
-  or supported render use fails at the texture's making. An `RGB8_420_2P` texture of an odd width
-  or height is refused at its making where
+  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, a swizzle and a view. A copy of its
+  bytes (`Texture::get_bytes`, `Texture::replace_region`, a blit copy) is `Gap::TextureBytes`. The
+  texture is made of any usage and answers it, as Metal's is (the conformance cases
+  `two-plane-usage-*`: `RGB8_420_2P` and `YCBCR8_420_2P` over a `420f` surface, made for shader
+  read, write and render target, for write and render target, for render target alone and for
+  write alone, an Apple M3 Max, macOS 27.0.1). Its planes hold no storage element, so a shader
+  write through a slot is `Gap::StorageElement` at its dispatch. Metal's API validation stops that
+  dispatch ("Non-writeable texture format"), but plain Metal runs it, completes the command buffer
+  and leaves the texels as they were, where the runtime returns the error at the dispatch. An
+  `RGB8_420_2P` texture of an odd width or height is refused at its making where
   its usage has render target or is Metal's unknown usage (`Refusal::YCbCrTargetExtent`), as Metal
   makes neither and makes it for shader read alone (the conformance case
   `ycbcr-plane-targets-odd-makes`, an Apple M3 Max, macOS 27.0.1).
+- A render pass into a texture of `YCBCR10_420_2P`, `YCBCR8_420_2P` or `YCBCR8_444_2P` held as its
+  planes is `Gap::YCbCrPlanes` of `RenderTarget` at the pass's start, whatever usage the texture was
+  made with. Metal renders into such a texture: a `YCBCR8_420_2P` texture over a `420f` surface,
+  made for render target alone or beside shader read and write, takes a pass's clear and draw, and
+  a read of it after the pass answers what the pass stored, not the surface's colours before it
+  (the conformance cases `two-plane-usage-ycbcr8-420-*` with render target, an Apple M3 Max, macOS
+  27.0.1). The pass's store of each texel's colour into those planes' codes is not built.
 - A texture of `RGB8_444_2P` or `RGB8_420_2P` held as its planes, of render-target usage or
   Metal's unknown usage, renders through an image of floats of the runtime's: an
   `R16G16B16A16_SFLOAT` image of its size, 8 bytes a texel, whose `half`s hold the pass's values

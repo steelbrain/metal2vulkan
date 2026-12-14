@@ -974,9 +974,10 @@ mod on_device {
         )
     }
 
-    /// A converted texture cannot serve a render target or shader write alone. Metal's
-    /// unknown usage and a render target declared alongside reads both allow the texture,
-    /// but a pass into it still fails before using a plane as an attachment.
+    /// A converted texture is made of every usage, as Metal makes `YCBCR8_420_2P` over a `420f`
+    /// surface for render target alone, for shader write alone and for both beside shader read
+    /// (the conformance cases `two-plane-usage-ycbcr8-420-*`, an Apple M3 Max, macOS 27.0.1), and
+    /// answers it; a pass into it fails before it uses a plane as an attachment.
     #[test]
     fn every_device_refuses_a_pass_into_the_planes_of_a_texture_that_does_not_render() {
         each_device(Label::YcbcrPlanesUnrendered, |name, _, device| {
@@ -985,23 +986,21 @@ mod on_device {
                 return;
             }
             let first = IndexClass::Texture.range().start;
-            let _grant = (device.grant_indices(IndexClass::Texture, first, 2))
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 5))
                 .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
             let surface = surface(name, &device);
             let pf = PixelFormat::YCBCR84202P;
             let target = TextureUsage::RENDER_TARGET;
-            assert!(refused(&planes(&surface, pf, target, first)));
-            assert!(matches!(
-                planes(&surface, pf, TextureUsage::SHADER_WRITE, first),
-                Err(Error::Unsupported(Gap::YCbCrPlanes {
-                    cause: YCbCrPlanesGap::ShaderWrite,
-                    ..
-                }))
-            ));
+            let write = TextureUsage::SHADER_WRITE;
+            let written = planes(&surface, pf, write, first + 4)
+                .unwrap_or_else(|error| panic!("{name}: ShaderWrite alone: {error}"));
+            assert_eq!(written.descriptor().usage, write);
             let queue = device.new_command_queue(4).expect("a queue");
             for (at, usage) in [
                 (first, TextureUsage::empty()),
                 (first + 1, TextureUsage::SHADER_READ | target),
+                (first + 2, target),
+                (first + 3, write | target),
             ] {
                 let texture = planes(&surface, pf, usage, at)
                     .unwrap_or_else(|error| panic!("{name}: {usage:?}: {error}"));

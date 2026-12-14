@@ -173,9 +173,13 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A reader can declare the other uses of its surface. On an M4 Pro the same codes
-    /// on a 420f surface give the converted channels in steps of 1/2048 and the RGB
-    /// channels in steps of 1/255, with and without the two extra usage bits.
+    /// A texture held as its planes is made of the usage it declares, write included, as Metal
+    /// makes `RGB8_420_2P` and `YCBCR8_420_2P` over a `420f` surface for shader read, write and
+    /// render target, and for shader write alone (the conformance cases `two-plane-usage-*`, an
+    /// Apple M3 Max, macOS 27.0.1). Its reads answer as a read-only texture's: on an M4 Pro the
+    /// same codes on a 420f surface give the converted channels in steps of 1/2048 and the RGB
+    /// channels in steps of 1/255. A shader write through a slot is refused at its dispatch, as
+    /// its planes hold no storage element; Metal's API validation stops that dispatch too.
     fn plane_usages(
         name: &str,
         device: &Device,
@@ -185,8 +189,8 @@ pub(crate) mod on_device {
     ) {
         use crate::tests::chroma_pairs::on_device::buffer_of;
         let _grant = device
-            .grant_indices(IndexClass::Texture, 2, 2)
-            .expect("two textures");
+            .grant_indices(IndexClass::Texture, 2, 4)
+            .expect("four textures");
         let write = state(device, library, "rrp_sw_write_f");
         let mut bytes = [83; 192];
         bytes[128..130].copy_from_slice(&[96, 160]);
@@ -194,23 +198,32 @@ pub(crate) mod on_device {
         let conversion = (crate::YCbCrRange::Full, crate::YCbCrMatrix::Bt601);
         let converted = [1026.0, 572.0, 213.0, 2048.0].map(|x| x / 2048.0);
         let rgb = [160.0, 83.0, 96.0, 255.0].map(|x| x / 255.0);
-        for (index, pf, want) in [
-            (2, PixelFormat::YCBCR84202P, converted),
-            (3, PixelFormat::RGB84202P, rgb),
+        let every =
+            TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE | TextureUsage::RENDER_TARGET;
+        for (index, pf, want, usage) in [
+            (2, PixelFormat::YCBCR84202P, Some(converted), every),
+            (3, PixelFormat::RGB84202P, Some(rgb), every),
+            (
+                4,
+                PixelFormat::YCBCR84202P,
+                None,
+                TextureUsage::SHADER_WRITE,
+            ),
+            (5, PixelFormat::RGB84202P, None, TextureUsage::SHADER_WRITE),
         ] {
             let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 2, 2);
-            d.usage = TextureUsage::SHADER_READ
-                | TextureUsage::SHADER_WRITE
-                | TextureUsage::RENDER_TARGET;
+            d.usage = usage;
             let texture = surface
                 .new_ycbcr_texture(&d, Some(index), [(0, 64), (128, 64)], conversion)
-                .unwrap_or_else(|e| panic!("{name}: {pf:?}: {e}"));
+                .unwrap_or_else(|e| panic!("{name}: {pf:?} of {usage:?}: {e}"));
             assert_eq!(texture.descriptor().usage, d.usage);
-            dispatch(device, read, &texture, out).expect("read both planes");
-            let got = out.contents().expect("a Shared buffer");
-            // SAFETY: the 256-byte Shared buffer is alive and the dispatch finished.
-            let got = unsafe { got.cast::<[f32; 4]>().as_ptr().read() };
-            assert_eq!(got, want, "{name}: {pf:?} read");
+            if let Some(want) = want {
+                dispatch(device, read, &texture, out).expect("read both planes");
+                let got = out.contents().expect("a Shared buffer");
+                // SAFETY: the 256-byte Shared buffer is alive and the dispatch finished.
+                let got = unsafe { got.cast::<[f32; 4]>().as_ptr().read() };
+                assert_eq!(got, want, "{name}: {pf:?} read");
+            }
             let answer = dispatch(device, &write, &texture, out);
             assert!(
                 matches!(
@@ -222,7 +235,7 @@ pub(crate) mod on_device {
                         ..
                     })) if pixel_format == pf
                 ),
-                "{name}: {pf:?}: {answer:?}"
+                "{name}: {pf:?} of {usage:?}: {answer:?}"
             );
         }
     }
