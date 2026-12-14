@@ -2628,6 +2628,12 @@ impl Device {
                     .and_then(|plane| plane.sampled.map(|view| (view, plane.home)))
             });
         let two_plane = index.is_some() && plane.is_some();
+        // A converted texture's planes are written by its passes' store alone, through their run
+        // of level elements (`Texture::ycbcr_store_run`): its luma plane's storage view is no
+        // element of its index, and the texture stores nothing a shader writes
+        // (`TextureInner::stores`).
+        let converted = (answered.as_ref()).is_some_and(|a| a.planes.converted.is_some());
+        let element_storage = storage.filter(|_| !converted);
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops.
         let index = match index {
@@ -2644,7 +2650,7 @@ impl Device {
                         &core.device,
                         &core.counters,
                         index,
-                        (element, storage, plane),
+                        (element, element_storage, plane),
                         looped,
                     )
                 }?;
@@ -6035,11 +6041,13 @@ impl TextureInner {
     }
 
     /// Whether it has a storage element: a storage view of its image, or a texture buffer's view
-    /// in the storage texel-buffer array.
+    /// in the storage texel-buffer array. A converted texture's luma plane's storage view is its
+    /// store's alone (`Texture::ycbcr_store_run`), no element.
     fn stores(&self) -> bool {
+        let converted = (self.planes.as_ref()).is_some_and(|p| p.converted.is_some());
         match (&self.view, &self.body) {
             (Some(view), _) => view.views.storage.is_some(),
-            (None, Body::Image(image)) => image.storage.is_some(),
+            (None, Body::Image(image)) => image.storage.is_some() && !converted,
             (None, Body::Texels(texels)) => texels.elements[1],
         }
     }
