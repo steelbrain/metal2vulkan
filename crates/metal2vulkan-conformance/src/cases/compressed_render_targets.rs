@@ -12,7 +12,9 @@
 //! them. Each round records the usage the texture answers, a kernel's `read()` of every texel
 //! (`format_scout`'s `scout_read_f`), and a nearest `sample()` at every texel's centre
 //! (`fpv_swizzled_reads`' `fpv_swz_sample`). A venue whose device holds no ASTC block makes no
-//! texture of it, and the case reads as that venue lacking it.
+//! texture of it, and the case reads as that venue lacking it. Metal's answer (Apple M3 Max,
+//! macOS 27.0.1, record job m3-max-99681): every texture is made, the usages answer 0x1, 0x5 and
+//! 0x17, and the three rounds read and sample the same bytes, the control's.
 //!
 //! # What no case here compares: the texture as a colour attachment
 //!

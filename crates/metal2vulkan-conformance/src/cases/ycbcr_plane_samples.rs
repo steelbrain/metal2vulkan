@@ -38,7 +38,12 @@
 //!   clamp to edge, over every surface set, at positions a third of a texel apart from three
 //!   texels before the texture to three texels past it ([`MIRROR_MARGIN`]): far enough that a
 //!   4:2:0 texture's chroma taps, on a plane of half the luma's texels, reach past its edge too, so
-//!   a mirrored tap and a clamped one read different texels on both planes.
+//!   a mirrored tap and a clamped one read different texels on both planes. Metal's answer
+//!   (Apple M3 Max, macOS 27.0.1, record job m3-max-99681): every 4:2:0 texture, `RGB8_420_2P`,
+//!   `YCBCR8_420_2P` and `YCBCR10_420_2P` over each of their surfaces, samples under both mirror
+//!   modes exactly as under clamp to edge at every position the edge case shares, and holds the
+//!   value of the band one texel past its edge out to three texels: it clamps. The 4:4:4 textures
+//!   mirror.
 //! - [`GRADIENT`] samples as the linear edge case does, over surfaces whose codes ramp a few codes
 //!   a texel along each axis, as a picture's do: the typical difference beside the noise codes'
 //!   worst.
