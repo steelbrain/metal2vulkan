@@ -480,6 +480,7 @@ labels! {
     FetchA8 = "fetch_a8",
     FetchArray = "fetch_array",
     FetchModifierPlane = "fetch_modifier_plane",
+    FetchOrdered = "fetch_ordered",
     FetchOver = "fetch_over",
     FetchRenderTarget = "fetch_render_target",
     FetchStorage = "fetch_storage",

@@ -123,17 +123,18 @@ mod on_device {
         clear: ClearColor,
         draws: u32,
     ) -> (Result<(), Error>, Counted) {
-        pass_at(at, state, (color, [0, 0]), clear, draws)
+        pass_at(at, state, (color, [0, 0]), clear, draws, 1)
     }
 
     /// [`pass_of`] over `color` from its slice `place[0]`, the pass's
-    /// `render_target_array_length` `place[1]`.
+    /// `render_target_array_length` `place[1]`, with `instances` overlapping triangles per draw.
     fn pass_at(
         (name, device, queue): (&str, &Device, &CommandQueue),
         state: &crate::RenderPipelineState,
         (color, [slice, layers]): (&Texture, [u32; 2]),
         clear: ClearColor,
         draws: u32,
+        instances: u32,
     ) -> (Result<(), Error>, Counted) {
         let mut buffers = Buffers::new(device);
         let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
@@ -161,7 +162,7 @@ mod on_device {
         set(encoder.set_render_pipeline_state(state));
         let mut drew = Ok(());
         for _ in 0..draws {
-            drew = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
+            drew = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, instances, 0);
             if drew.is_err() {
                 break;
             }
@@ -360,6 +361,88 @@ mod on_device {
         });
     }
 
+    /// Each instance covers the whole target. No barrier separates the instances of a draw,
+    /// so only the ordered input attachment lets every instance see the preceding one's write.
+    #[test]
+    fn ordered_input_attachments_fetch_earlier_instances_of_the_same_draw() {
+        let Some(d) = fetching(
+            "exf_fetch_count",
+            "exf_fetch_count",
+            PixelFormat::RGBA32Uint,
+        ) else {
+            return;
+        };
+        each_device(Label::FetchOrdered, |name, instance, device| {
+            use ash::vk;
+
+            if device.core().feedback_loop {
+                return;
+            }
+            // Check support independently of the runtime's enable chain.
+            let physical = device.core().physical;
+            // SAFETY: `physical` belongs to this instance.
+            let extensions = unsafe {
+                instance
+                    .vk()
+                    .enumerate_device_extension_properties(physical)
+            }
+            .expect("the device extensions");
+            let extension = ash::ext::rasterization_order_attachment_access::NAME;
+            if !extensions
+                .iter()
+                .any(|p| p.extension_name_as_c_str() == Ok(extension))
+            {
+                return;
+            }
+            let mut order =
+                vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT::default();
+            let mut query = vk::PhysicalDeviceFeatures2::default().push_next(&mut order);
+            // SAFETY: the device lists the extension and the structure lives through the call.
+            unsafe {
+                instance
+                    .vk()
+                    .get_physical_device_features2(physical, &mut query)
+            };
+            if order.rasterization_order_color_attachment_access != vk::TRUE {
+                return;
+            }
+            device
+                .grant_indices(IndexClass::Texture, 4096, 1)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let color = readable(&device, PixelFormat::RGBA32Uint, 1, 4096);
+            if !color.takes_input() {
+                return;
+            }
+            let state = state(name, &device, &d);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let clear = ClearColor {
+                red: 0.0,
+                green: 0.0,
+                blue: 0.0,
+                alpha: 1.0,
+            };
+            for (draws, instances) in [(1, 2), (1, 4), (2, 2), (1, 8)] {
+                let (drew, counted) = pass_at(
+                    (name, &device, &queue),
+                    &state,
+                    (&color, [0, 0]),
+                    clear,
+                    draws,
+                    instances,
+                );
+                drew.unwrap_or_else(|error| panic!("{name}: {error}"));
+                assert_eq!(counted.in_place_reads, u64::from(draws), "{name}");
+                assert_eq!(counted.copies, 0, "{name}");
+                assert_eq!(
+                    read(&color, 16),
+                    counted_texels(draws * instances),
+                    "{name}: {draws} draws of {instances} instances"
+                );
+                println!("{name}: {draws} draws of {instances} instances exact, {counted:?}");
+            }
+        });
+    }
+
     /// The texels `exf_fetch_count` leaves after `draws` draws over a target cleared to
     /// `(0, 0, 0, 1)`: `c * 3^N + (k + 1)(3^N - 1) / 2` in channel `k`, every texel.
     fn counted_texels(draws: u32) -> Vec<u8> {
@@ -445,6 +528,7 @@ mod on_device {
                     (&color, [0, 1]),
                     clear,
                     draws,
+                    1,
                 );
                 drew.unwrap_or_else(|error| {
                     panic!("{name}: one slice, layered, {draws} draws: {error}")
@@ -502,6 +586,7 @@ mod on_device {
                 (&two, [0, 0]),
                 clear,
                 draws,
+                1,
             );
             drew.unwrap_or_else(|error| panic!("{name}: slice 0 of two: {error}"));
             assert_eq!(
@@ -522,7 +607,8 @@ mod on_device {
             // The slices past the first, and more than one layer, stay refused.
             for (what, place) in [("slice 1 of two", [1, 0]), ("both slices of two", [0, 2])] {
                 let two = array(2);
-                let (drew, _) = pass_at((name, &device, &queue), &state, (&two, place), clear, 1);
+                let (drew, _) =
+                    pass_at((name, &device, &queue), &state, (&two, place), clear, 1, 1);
                 assert!(refused(&drew), "{name}: {what}: {drew:?}");
             }
             println!(
