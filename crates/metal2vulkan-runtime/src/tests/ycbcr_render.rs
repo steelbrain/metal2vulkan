@@ -589,8 +589,9 @@ mod on_device {
     }
 
     /// A 4:2:0 target over an 8 x 4 surface, its rows padded. The two arrays of chroma
-    /// pairs are the codes stored by native Metal on an M4 Pro over a 420f surface,
-    /// with the ramp below. A draw covers a 3 x 2 scissor starting at (1, 1), so some
+    /// pairs are the codes Metal stores over a `420f` surface of the ramp below (an Apple M3
+    /// Max, macOS 27.0.1: the conformance cases `ycbcr-plane-targets-420-draw` and
+    /// `-420-load-beside-444`). A draw covers a 3 x 2 scissor starting at (1, 1), so some
     /// 2 x 2 groups mix the draw's blue and the colour loaded. A sibling's clear begins
     /// a rendering with no draw, which still resamples the chroma. Without even that
     /// clear the planes keep their original codes.
@@ -767,8 +768,10 @@ mod on_device {
             );
 
             // And in the other direction, a 3 x 3 sibling leaves the 4:2:0 store's
-            // whole 8 x 4 band. On an M4 Pro both the clear and the resampling after
-            // a load reach that band, even where the rendering has no fragments.
+            // whole 8 x 4 band. On an Apple M3 Max both the clear and the resampling after
+            // a load reach that band, even where the rendering has no fragments (the
+            // conformance cases `ycbcr-plane-targets-420-clear-beside-small` and
+            // `-420-load-beside-small`).
             let mut small =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 3, 3);
             small.usage = TextureUsage::RENDER_TARGET;

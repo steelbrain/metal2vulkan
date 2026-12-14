@@ -2429,26 +2429,28 @@ category, and says what makes an operation carry the note and what may differ. E
   Two clears of the same kind carry no note yet and stay known gaps: a `Depth16Unorm` depth clear,
   which Vulkan converts the same way, and a clear of a half-float or small-float channel, which
   the device narrows from `f32` by its own rounding.
-  The runtime also records this note for a pass that stores an `RGB8_444_2P` or `RGB8_420_2P`
-  attachment by an action other than `DontCare`, whatever its load. Both render into `half`s
-  (`FormatEmulation::YCbCrRendered`). `YCbCrDraw::LoadRgb84202p` reconstructs 4:2:0 chroma
-  with the same weights as a read. `StoreRgb84202pLuma` writes green at full resolution.
-  `StoreRgb84202pChroma` writes blue and red at half resolution. Each position in the 2 by 2
-  group contributes a quarter after clamping to `[0, 1]` (M4 Pro, `420f` and `420v`), then the
-  device converts the mean to an 8-bit code.
-  For `RGB8_444_2P`, Metal's tile also holds the texture's values as `half`s (an M3 Max,
-  macOS 27.0.1: a pass cleared to 0.5 that blends `2^-13`, a quarter of a `half`'s unit there, one
-  and one 256 times stores what 0.5 stores, where `2^-10` adds up), each the device's rounding of
-  the `float` written there (the clear colour, the function's output, a blend's sum, a loaded
-  texel), which Vulkan leaves to the device (section 3.9.2), where Metal rounds to nearest even.
-  Its end stores them into the texture's two planes, the device converting each channel, clamped
-  to `[0, 1]`, to its 8-bit code, either code nearest the `half`'s product, where Metal re-encodes
-  the texels into the planes by its own rule (`metal::format::ycbcr_renders`), the `half`'s
-  product rounded to nearest: of the 255 `float` ties of a channel it stores the higher code at
-  128, each but 0.5 off its tie once rounded to `half`, and 0.5, the one tie among the `half`s, as
-  128. A device whose rounding to `half` is not to nearest even, whose conversion to the code is not
-  to nearest, or that stores 127 at 0.5 (the RTX 3090, NVIDIA 620.70.06), may store a code one
-  apart from Metal's.
+  Also a render pass's store of an `RGB8_444_2P` or `RGB8_420_2P` attachment by an action other
+  than `DontCare`, whatever its load (the runtime's `RenderPassDescriptor::precision_notes`): the
+  pass holds the texture's values as `half`s (`FormatEmulation::YCbCrRendered`), as Metal's tile
+  holds an `RGB8_444_2P` pass's (an M3 Max, macOS 27.0.1: a pass cleared to 0.5 that blends
+  `2^-13`, a quarter of a `half`'s unit there, one and one 256 times stores what 0.5 stores, where
+  `2^-10` adds up), each the device's rounding of the `float` written there (the clear colour, the
+  function's output, a blend's sum, a loaded texel), which Vulkan leaves to the device (section
+  3.9.2), where Metal rounds to nearest even. A load writes an `RGB8_420_2P` texture's chroma into
+  them by the 9, 3, 3 and 1 filter of the four nearest pairs a read takes
+  (`YCbCrDraw::LoadRgb84202p`). Its end stores them into the texture's two planes, the device
+  converting each channel, clamped to `[0, 1]`, to its 8-bit code (`StoreRgb84202pLuma` writes an
+  `RGB8_420_2P` texture's luma), and each `RGB8_420_2P` chroma code from the mean of its 2 x 2
+  group's four channels, each clamped first (`StoreRgb84202pChroma`), either code nearest the
+  value, where Metal re-encodes the texels into the planes by its own rule
+  (`metal::format::ycbcr_renders`), the value rounded to nearest: of the 255 `float` ties of a
+  channel it stores the higher code at 128, each but 0.5 off its tie once rounded to `half`, and
+  0.5, the one tie among the `half`s, as 128; the clamp before the mean, and the higher code at the
+  two chroma means of the conformance case `ycbcr-plane-targets-420-draw` that lie halfway between
+  two codes (151.5 and 183.5 stored as 152 and 184, where llvmpipe stores 151 and 183), are an M3
+  Max's under macOS 27.0.1 (the conformance cases `ycbcr-plane-targets-*`). A device whose rounding
+  to `half` is not to nearest even, whose conversion to the code is not to nearest, or that stores
+  127 at 0.5 (the RTX 3090, NVIDIA 620.70.06), may store a code one apart from Metal's.
 - `metal2vulkan-degrade-device-interpolation` (precision). `PrecisionNote::DeviceInterpolation`: A
   fragment function reads a varying the device interpolates (`center_perspective`, `centroid`,
   `sample` or `no_perspective`, not `flat`), on every device. Vulkan states no precision for

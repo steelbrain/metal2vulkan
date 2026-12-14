@@ -877,24 +877,24 @@ pub enum PrecisionNote {
     /// packing, which rounds a normalized tie half up and takes the sRGB code whose decoded value
     /// is nearest.
     ///
-    /// The runtime records this note for a pass that stores `RGB8_444_2P` or `RGB8_420_2P`
-    /// by an action other than `DontCare`. Both render into `half`s and store clamped channels
-    /// as 8-bit codes. For 4:2:0 chroma the device converts the mean of four clamped values
-    /// (on an M4 Pro, each position in a 2 by 2 group contributes a quarter).
-    ///
-    /// For `RGB8_444_2P` the pass holds the texture's values as
-    /// `half`s, as Metal's tile does (an M3 Max, macOS 27.0.1: a pass cleared to 0.5 that blends
-    /// `2^-13`, a quarter of a `half`'s unit there, 256 times stores what 0.5 stores), each the
-    /// device's rounding of the `float` written there (the clear colour, the function's output, a
-    /// blend's sum, a loaded texel; `metal::format::FormatEmulation::YCbCrRendered`), which
-    /// Vulkan leaves to the device, where Metal rounds to nearest even. The pass's end converts
-    /// each channel, clamped to `[0, 1]`, to its 8-bit code, either code nearest the `half`'s
-    /// product, where Metal re-encodes the texels into the planes by its own rule
-    /// (`metal::format::ycbcr_renders`), the `half`'s product rounded to nearest: of the 255
-    /// `float` ties of a channel it stores the higher code at 128, each but 0.5 off its tie once
-    /// rounded to `half`, and 0.5, the one tie among the `half`s, as 128. A device whose rounding
-    /// to `half` is not to nearest even, whose conversion to the code is not to nearest, or that
-    /// stores 127 at 0.5 (an RTX 3090, NVIDIA 620.70.06), may store a code one apart from Metal's.
+    /// Also (the runtime records it): a render pass stores an `RGB8_444_2P` or `RGB8_420_2P`
+    /// attachment, by a store action other than `DontCare`, into its two planes. The pass holds
+    /// the texture's values as `half`s, as Metal's tile holds an `RGB8_444_2P` pass's (an M3 Max,
+    /// macOS 27.0.1: a pass cleared to 0.5 that blends `2^-13`, a quarter of a `half`'s unit
+    /// there, 256 times stores what 0.5 stores), each the device's rounding of the `float`
+    /// written there (the clear colour, the function's output, a blend's sum, a loaded texel;
+    /// `metal::format::FormatEmulation::YCbCrRendered`), which Vulkan leaves to the device, where
+    /// Metal rounds to nearest even. The pass's end converts each channel, clamped to `[0, 1]`,
+    /// and an `RGB8_420_2P` chroma code's mean of its 2 x 2 group's four channels, each clamped
+    /// first, to its 8-bit code, either code nearest the value, where Metal re-encodes the texels
+    /// into the planes by its own rule (`metal::format::ycbcr_renders`), the value rounded to
+    /// nearest: of the 255 `float` ties of a channel it stores the higher code at 128, each but
+    /// 0.5 off its tie once rounded to `half`, and 0.5, the one tie among the `half`s, as 128; of
+    /// the two chroma means of the conformance case `ycbcr-plane-targets-420-draw` that lie
+    /// halfway between two codes, 151.5 and 183.5, it stores 152 and 184 (an M3 Max, macOS
+    /// 27.0.1), where llvmpipe stores 151 and 183. A device whose rounding to `half` is not to
+    /// nearest even, whose conversion to the code is not to nearest, or that stores 127 at 0.5
+    /// (an RTX 3090, NVIDIA 620.70.06), may store a code one apart from Metal's.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.

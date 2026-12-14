@@ -8738,10 +8738,13 @@ impl Buffer {
     /// [`Texture::gpu_resource_id`]'s word carries the range and matrix
     /// (`TextureWord::of_ycbcr`). Its luma plane's view is its element of set 1's sampled-image
     /// array and its chroma plane's its element of the second-plane array, which a function
-    /// lowered for the texture reads and converts. `RGB8_444_2P` and `RGB8_420_2P` render
-    /// through a private `RGBA16Float` image made on first use. A store draws both planes
-    /// together for 4:4:4 or separately for 4:2:0, averaging each 2 by 2 group's clamped
-    /// blue and red for the latter's chroma. A copy of its bytes ([`Texture::get_bytes`],
+    /// lowered for the texture reads and converts. A render pass into an `RGB8_444_2P` or
+    /// `RGB8_420_2P` texture renders through an `RGBA16Float` image of the runtime's, made
+    /// private at the texture's first such pass, which the pass's own draws load from the planes
+    /// and store into them, both planes in one draw for `RGB8_444_2P`, and for `RGB8_420_2P` its
+    /// luma plane and then its chroma plane, each pair the mean of its 2 x 2 group's clamped
+    /// blues and reds: copies Metal does not make, whose tile renders the planes' texels
+    /// itself. A copy of its bytes ([`Texture::get_bytes`],
     /// [`Texture::replace_region`], a blit copy) is [`Gap::TextureBytes`], and a view of it
     /// [`Gap::YCbCrPlanes`].
     ///
