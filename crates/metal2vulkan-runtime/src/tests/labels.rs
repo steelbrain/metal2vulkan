@@ -656,6 +656,7 @@ labels! {
     ManagedAtCommit = "managed_at_commit",
     ManagedBuffersGone = "managed_buffers_gone",
     ManagedCaptureHeld = "managed_capture_held",
+    ManagedCaptureInstructions = "managed_capture_instructions",
     ManagedCaptureOrder = "managed_capture_order",
     ManagedCopyBackPastAFailedBegin = "managed_copy_back_past_a_failed_begin",
     ManagedCopyInPerRange = "managed_copy_in_per_range",

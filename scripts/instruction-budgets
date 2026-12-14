@@ -36,6 +36,7 @@ tests=(
   every_gpu_adds_no_locked_instruction_per_bind
   every_gpu_adds_no_locked_instruction_per_bind_of_a_plane_in_place
   a_take_and_a_give_back_cost_flat_instructions_in_the_allocations
+  every_device_commits_a_capture_of_sixteen_buffers_within_the_instruction_budget
 )
 filter="package(metal2vulkan-runtime) & test(/::($(IFS='|'; echo "${tests[*]}"))\$/)"
 args=("$@")

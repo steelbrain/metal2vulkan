@@ -430,35 +430,43 @@ impl CopyIn {
     }
 }
 
-/// The copy-in of `named`, the ranges the capture at the commit numbered `number` takes: a command
-/// buffer of its own, recorded and ended, with one `vkCmdCopyBuffer` for each buffer from the
-/// consumer's block into its device copy, then the copies in the textures over the ranges in
-/// images of their own take, or a barrier that makes the copies visible to every later command.
-/// It begins with no barrier of its own: the one ending each earlier command buffer on the queue,
-/// the upload that leads its submission among them, with the copies back owed ahead of it
+/// The copy-in of `named`, the ranges the capture at the commit numbered `number` takes, which it
+/// holds: a command buffer of its own, recorded and ended, with one `vkCmdCopyBuffer` for each
+/// buffer from the consumer's block into its device copy, then the copies in the textures over the
+/// ranges in images of their own take, or a barrier that makes the copies visible to every later
+/// command. It begins with no barrier of its own: the one ending each earlier command buffer on the
+/// queue, the upload that leads its submission among them, with the copies back owed ahead of it
 /// ([`CopyIn::backs`]), puts every earlier command first (`record::end`). Its timestamps are its
 /// first command and its last ([`times::begin_own`]).
 ///
-/// Err: [`Error::Vulkan`] where a command pool or buffer cannot be made or ended.
-pub(crate) fn copy_in(core: &Core, named: &[Modified], number: u64) -> Result<CopyIn, Error> {
+/// Err: [`Error::Vulkan`] where a command pool or buffer cannot be made or ended, with `named`
+/// given back, boxed, as it is made only on a failure.
+pub(crate) fn copy_in(
+    core: &Core,
+    named: Vec<Modified>,
+    number: u64,
+) -> Result<CopyIn, Box<(Error, Vec<Modified>)>> {
     let device = &core.device;
-    let mut recorder = core.recorders.take(device)?;
+    let mut recorder = match core.recorders.take(device) {
+        Ok(recorder) => recorder,
+        Err(error) => return Err(Box::new((error, named))),
+    };
     let command = match recorder.next(device) {
         Ok(command) => command,
         Err(error) => {
             core.recorders.give_back(core, recorder);
-            return Err(error);
+            return Err(Box::new((error, named)));
         }
     };
     let stamps = times::begin_own(core, command);
-    let into = copies_in(named, number);
+    let into = copies_in(&named, number);
     let into_copies: Vec<OverCopy> = into.iter().map(|(copy, _)| *copy).collect();
     // SAFETY: the command buffer is recording, and only this thread has it; the consumers'
     // blocks' and the device copies' buffers have transfer usage, each region lies in them, and
     // what takes the copy-in keeps each block and device copy until it retires; each image is in
     // its home layout between commands, and the copy-in holds it.
     unsafe {
-        for modified in named {
+        for modified in &named {
             let (from, base) = modified.cpu.memory.range(modified.offset);
             let (to, _) = modified.copy.range(0);
             let regions: Vec<vk::BufferCopy> = (modified.ranges.iter())
@@ -494,15 +502,16 @@ pub(crate) fn copy_in(core: &Core, named: &[Modified], number: u64) -> Result<Co
             times::recycle(core, pair, 0);
         }
         core.recorders.give_back(core, recorder);
-        return Err(Error::Vulkan {
+        let error = Error::Vulkan {
             call: "vkEndCommandBuffer",
             result,
-        });
+        };
+        return Err(Box::new((error, named)));
     }
     Ok(CopyIn {
         recorder,
         command,
-        modified: named.to_vec(),
+        modified: named,
         images: into.into_iter().map(|(_, image)| image).collect(),
         stamps,
     })

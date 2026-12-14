@@ -1332,12 +1332,15 @@ impl Work {
             return Err(self.unwind(state, &named, Error::Quiesced));
         }
         let number = state.next_seq + 1;
-        let copy_in = match capture::copy_in(core, &named, number) {
+        let bytes = named.iter().map(Modified::bytes).sum();
+        let copy_in = match capture::copy_in(core, named, number) {
             Ok(copy_in) => copy_in,
-            Err(error) => return Err(self.unwind(state, &named, error)),
+            Err(failed) => {
+                let (error, named) = *failed;
+                return Err(self.unwind(state, &named, error));
+            }
         };
-        core.counters
-            .captured(named.iter().map(Modified::bytes).sum());
+        core.counters.captured(bytes);
         state.changes.captured.push(number, copy_in);
         Ok(state)
     }

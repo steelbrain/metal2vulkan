@@ -746,6 +746,101 @@ pub(crate) mod on_device {
         });
     }
 
+    /// The most user-space instructions a commit that captures [`CAPTURED_BUFFERS`] Managed
+    /// buffers executes on the committing thread, as lavapipe counts it
+    /// ([`every_device_commits_a_capture_of_sixteen_buffers_within_the_instruction_budget`]).
+    const CAPTURE_INSTRUCTIONS: u64 = 20_500;
+    /// The Managed buffers that commit captures.
+    const CAPTURED_BUFFERS: u64 = 16;
+    /// The commits counted, each after one not counted.
+    const CAPTURE_ROUNDS: usize = 16;
+
+    /// The instructions of a commit that captures [`CAPTURED_BUFFERS`] Managed buffers
+    /// (`crate::capture`): through the two-copy view, a command buffer whose recording keeps the
+    /// buffers, each with one range of 256 bytes named before it, committed, so the commit takes
+    /// the ranges into one copy-in, recorded on the committing thread. The least of
+    /// [`CAPTURE_ROUNDS`] commits, as many run first so the counted ones find the recorders,
+    /// pools and lists grown, is at most [`CAPTURE_INSTRUCTIONS`] where the device's type is a
+    /// CPU's; on a GPU, where none was measured, the test prints it and holds none. Each commit
+    /// captures the ranges' bytes, all of them. Printed, and held, in an optimised build where the
+    /// kernel offers the counter (Linux; `crate::tests::budget`), on a device opened without the
+    /// validation layer.
+    #[test]
+    fn every_device_commits_a_capture_of_sixteen_buffers_within_the_instruction_budget() {
+        use crate::tests::command::on_device::open_each_device;
+        use crate::DeviceOptions;
+        let test = Label::ManagedCaptureInstructions;
+        let instance = crate::tests::validation::unlayered(test.name());
+        let two_copies = || DeviceOptions {
+            two_copies: true,
+            ..DeviceOptions::default()
+        };
+        open_each_device(test, &instance, two_copies, |name, instance, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            let cpu = (device.take_block(MemoryClass::Shared, CAPTURED_BUFFERS * 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffers: Vec<Buffer> = (0..CAPTURED_BUFFERS)
+                .map(|at| {
+                    (new_managed(&device, cpu.id, at * 256, 256, 0))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                })
+                .collect();
+            let named: Vec<&Buffer> = buffers.iter().collect();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let mut least = u64::MAX;
+            let mut captured = Vec::new();
+            for _ in 0..CAPTURE_ROUNDS {
+                for measured in [false, true] {
+                    for buffer in &buffers {
+                        (buffer.did_modify_range(0, 256))
+                            .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    }
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    (command_buffer.record_for_test(&named, |_, _| {}))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    let before = counters.metrics().managed_bytes_captured;
+                    let commit = || command_buffer.commit().expect("a commit");
+                    match measured {
+                        false => commit(),
+                        true => least = least.min(counter.measure(commit).expect("a count").1),
+                    }
+                    captured.push(counters.metrics().managed_bytes_captured - before);
+                    finished(name, &command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{name}");
+                }
+            }
+            let (_, vk_instance) = instance.raw();
+            // SAFETY: the device's physical device is one of the instance's.
+            let properties =
+                unsafe { vk_instance.get_physical_device_properties(device.core().physical) };
+            let held = properties.device_type == vk::PhysicalDeviceType::CPU;
+            println!(
+                "{name}: user-space instructions a commit that captures {CAPTURED_BUFFERS} Managed \
+                 buffers executes: {least}, the least of {CAPTURE_ROUNDS} (the bar \
+                 {CAPTURE_INSTRUCTIONS}){}",
+                if held { "" } else { "; no bar on this device" }
+            );
+            crate::tests::budget::measured(test.name(), name);
+            assert!(
+                captured
+                    .iter()
+                    .all(|&bytes| bytes == CAPTURED_BUFFERS * 256),
+                "{name}: each commit captures every range named: {captured:?}"
+            );
+            assert!(
+                !held || least <= CAPTURE_INSTRUCTIONS,
+                "{name}: a commit that captures {CAPTURED_BUFFERS} buffers {least} instructions, \
+                 over {CAPTURE_INSTRUCTIONS}"
+            );
+            drop(named);
+            drop((buffers, queue));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
     /// The Managed buffers' ranges named and their bytes made, which wait for a commit, stay
     /// bounded with no commit: each list drops the entries of buffers gone once it holds twice
     /// what its last such pass left, from [`SWEEP_FLOOR`](crate::capture::SWEEP_FLOOR) entries

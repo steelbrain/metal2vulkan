@@ -524,7 +524,7 @@ pub(crate) mod on_device {
     }
 
     /// [`each_device_with`] on `instance`.
-    fn open_each_device(
+    pub(crate) fn open_each_device(
         test: Label,
         instance: &Instance,
         options: impl Fn() -> DeviceOptions,
