@@ -46,16 +46,19 @@
 //!
 //! - `counted`, `Counting`: the front triangle through the output, then through the pipeline
 //!   without a fragment function under Metal's default state, which keeps the stencil. Each
-//!   passes 64 samples, so the word is expected to be 128.
+//!   passes 64 samples, so the word is 128.
 //! - `overlap`, `Counting`: **one** draw of both triangles, the back one second, under depth
 //!   `Less` with depth writes on. Each fragment is tested against the depth the draw's earlier
-//!   fragments wrote, so the back triangle passes nothing and the word is expected to be 64; 128
-//!   would say the two triangles were tested apart. Both triangles write the same output at a
-//!   pixel, so the stencil the overlap leaves is defined either way.
+//!   fragments wrote, so the back triangle passes nothing and the word is 64; 128 would say the
+//!   two triangles were tested apart. Both triangles write the same output at a pixel, so the
+//!   stencil the overlap leaves is defined either way.
 //! - `boolean`, `Boolean`: the front triangle through the output. The word compares as zero or
 //!   nonzero (`docs/API.md`'s accepted difference that a `Boolean` result is the count).
 //!
-//! Each shape reads its stencil back too, which is the output under every shape.
+//! Each shape reads its stencil back too, which is the output under every shape. Metal on an Apple
+//! M3 Max under macOS 27.0.1 wrote exactly that, record job m3-max-99273: 128, 64 and 1 in the
+//! three words, three runs of one outcome, its API validation layer silent, and every shape's
+//! stencil the 64 outputs.
 //!
 //! Nothing here can fault a GPU: two render passes of three triangles each over a 4 by 1 target
 //! and one blit of four bytes for the first two rows, three passes of at most two triangles over an
