@@ -597,7 +597,19 @@ fn cell(fixture: &Fixture, subject: &Subject, stem: &str, dev: &Device, what: &s
         _ => {
             let lib = fixture.library.as_ref().expect("a loaded library");
             match compiled(lib, subject, dev) {
-                Ok(modules) => digest(&modules),
+                Ok(modules) => {
+                    for words in &modules {
+                        let n = super::engine_access::wide_lane_bitcasts(words);
+                        assert_eq!(
+                            n, 0,
+                            "{} {what} on {stem}: translator bug: {n} bitcast(s) of 64-bit \
+                             integer lanes into 32-bit integer lanes, whose words \
+                             `FunctionBuilder::integer_words` takes apart",
+                            fixture.name
+                        );
+                    }
+                    digest(&modules)
+                }
                 Err(e) => refusal(&e).unwrap_or_else(|| {
                     panic!("{} {what} on {stem}: translator bug: {e}", fixture.name)
                 }),
@@ -957,7 +969,8 @@ fn golden_hashes_match_the_table() {
 /// Every public fixture's subjects on every committed profile under the default policy, the
 /// runtime's, built as [`golden_hashes_match_the_table`] builds its table, with no hash compared:
 /// it fails only where a compile ends in a translator bug (an internal error, such as a strategy's
-/// read of a push field the plan did not place), which building a cell refuses. The golden check
+/// read of a push field the plan did not place, or a module with a bitcast of 64-bit integer
+/// lanes into 32-bit integer lanes), which building a cell refuses. The golden check
 /// is often due for a bless; this one is not, so it runs where that one is passed over.
 #[test]
 fn every_public_fixture_compiles_on_every_profile_without_a_translator_bug() {

@@ -1398,6 +1398,100 @@ fn eight_byte_leaves_move_as_one_uvec2() {
     leaves_move_as_one_vector(&eight, 8, &VEC2_RESIDUALS);
 }
 
+/// The `OpBitcast`s of serialized module `words` whose operand holds 64-bit integer lanes and
+/// whose result holds 32-bit integer lanes: the bitcast `FunctionBuilder::integer_words` keeps
+/// out of every module, each word taken by a conversion and a shift instead.
+pub(super) fn wide_lane_bitcasts(words: &[u32]) -> usize {
+    use crate::spirv_binary::{parse_bytes, Operand};
+    use crate::spv::Op;
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let module = parse_bytes(&bytes).expect("parse");
+    // Each numeric type's lane, `(integer, width)`, and each value's type.
+    let mut lanes: BTreeMap<u32, (bool, u32)> = BTreeMap::new();
+    let mut types: BTreeMap<u32, u32> = BTreeMap::new();
+    for i in &module.instructions {
+        match (i.opcode, i.result_id, i.operands.first()) {
+            (Op::TypeInt, Some(id), Some(Operand::Word(width))) => {
+                lanes.insert(id, (true, *width));
+            }
+            (Op::TypeFloat, Some(id), Some(Operand::Word(width))) => {
+                lanes.insert(id, (false, *width));
+            }
+            (Op::TypeVector, Some(id), Some(Operand::IdRef(lane))) => {
+                if let Some(lane) = lanes.get(lane).copied() {
+                    lanes.insert(id, lane);
+                }
+            }
+            _ => {}
+        }
+        if let (Some(ty), Some(id)) = (i.result_type, i.result_id) {
+            types.insert(id, ty);
+        }
+    }
+    (module.instructions.iter())
+        .filter(|i| i.opcode == Op::Bitcast)
+        .filter(|i| {
+            let Some(Operand::IdRef(a)) = i.operands.first() else {
+                return false;
+            };
+            let from = types.get(a).and_then(|ty| lanes.get(ty));
+            let to = i.result_type.and_then(|ty| lanes.get(&ty));
+            matches!((from, to), (Some((true, 64)), Some((true, 32))))
+        })
+        .count()
+}
+
+/// No 64-bit integer lane crosses an `OpBitcast` into 32-bit integer lanes in the module of a
+/// kernel that moves one: a `long` and a `long2` leaf through a slot's words and through its
+/// `uvec2` or `uvec4` view, and MSL's `as_type` of a `ulong` to `uint2` and of a `long2` to
+/// `int4`, on every tested profile. The public fixtures' modules are held to the same on every
+/// committed profile where their golden cells are built (`golden_hashes::cell`).
+#[test]
+fn no_wide_integer_lane_crosses_a_bitcast_into_words() {
+    let leaves = [("load_long", "i64", 8u32), ("load_long2", "<2 x i64>", 16)];
+    let casts = [
+        ("cast_ulong_uint2", "i64", "<2 x i32>", 8u32),
+        ("cast_long2_int4", "<2 x i64>", "<4 x i32>", 16),
+    ];
+    let mut texts: Vec<(&str, String)> = Vec::new();
+    for (name, ty, unit) in leaves {
+        let k = LeafKernel {
+            name,
+            ty,
+            bytes: unit,
+            align: unit,
+            store: None,
+        };
+        texts.push((name, leaf_kernel(&k)));
+        texts.push((name, leaf_kernel_in(&k, unit)));
+    }
+    for (name, from, to, unit) in casts {
+        let body = format!(
+            "  %v = load {from}, ptr addrspace(1) %p, align {unit}\n  %w = bitcast {from} %v to {to}\n  store {to} %w, ptr addrspace(1) %1, align 16\n"
+        );
+        texts.push((
+            name,
+            format!(
+                "{HEADER}define void @{name}(ptr addrspace(1) noundef \"air-buffer-no-alias\" %0, ptr addrspace(1) noundef \"air-buffer-no-alias\" %1, ptr addrspace(1) noundef \"air-buffer-no-alias\" %2) {{\nentry:\n  %o = load i32, ptr addrspace(1) %2, align 4\n  %p = getelementptr i8, ptr addrspace(1) %0, i32 %o\n{body}  ret void\n}}\n\n{}",
+                meta(name)
+            ),
+        ));
+    }
+    for (what, p) in profiles() {
+        for (name, text) in &texts {
+            let Some(bc) = assemble_text(name, text) else {
+                return;
+            };
+            let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what} {name}: {e}"));
+            assert_eq!(
+                wide_lane_bitcasts(&a.module.words),
+                0,
+                "{what} {name}: a bitcast of 64-bit integer lanes into 32-bit integer lanes"
+            );
+        }
+    }
+}
+
 /// The check of [`sixteen_byte_leaves_move_as_one_uvec4`] and
 /// [`eight_byte_leaves_move_as_one_uvec2`] over `kernels`, all `unit` bytes (8 or 16), at
 /// `residuals`.
