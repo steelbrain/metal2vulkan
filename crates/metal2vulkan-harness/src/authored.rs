@@ -337,15 +337,17 @@ pub struct Own {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnRow {
     /// Idle memory freed once the device is quiet: four Shared blocks of
-    /// [`MemoryClass::block_len`] bytes, each in an allocation of its own, given back at once
-    /// after the row's last take, with no commit and no take after it. The runtime frees
-    /// everything idle but the reserve of a class that holds a block, which a small Shared block
-    /// held to the end keeps for the Shared class, once the device has had nothing in flight
-    /// and no event for a second; the row reads its idle bytes every millisecond, and the first
-    /// free is to begin within 25 ms past that second after the last take, and none before it,
-    /// and every free is to be the quiet second's. Its counts ([`OwnReport::metrics`]) are the
-    /// frees, `frees`, those passed over, `passed_over_frees`, and those of the quiet second,
-    /// `quiet_frees`.
+    /// [`MemoryClass::block_len`] bytes, each in an allocation of its own made ahead of need,
+    /// given back at once after the row's last take, once the unit after it is made, with no
+    /// commit and no take after it. The runtime frees everything idle but the reserve of a class
+    /// that holds a block, which a small Shared block held to the end keeps for the Shared class,
+    /// once the device has had nothing in flight and no event for a second; the row reads its
+    /// idle bytes every millisecond, and the first free is to begin within 25 ms past that second
+    /// after the last take, and none before it, and every free is to be the quiet second's. Its
+    /// counts ([`OwnReport::metrics`]) are the frees, `frees`, those passed over,
+    /// `passed_over_frees`, and those of the quiet second, `quiet_frees`: five frees of the quiet
+    /// second on every device, the four units given back and the Private class's first
+    /// allocation, which that class, holding no block, keeps only while the device is in use.
     ///
     /// [`MemoryClass::block_len`]: metal2vulkan_runtime::MemoryClass::block_len
     /// [`OwnReport::metrics`]: crate::run::OwnReport::metrics
