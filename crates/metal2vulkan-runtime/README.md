@@ -8607,8 +8607,12 @@ Eight features choose between two forms by the device's answer: 16-bit floats, s
 without a format, 64-bit atomics, 64-bit floats, SIMD groups, run-time texel offsets, clock
 calibration, and unified image layouts (every image at home in the general layout where the device
 has them, else in its use's layout, with the moves between; Image layouts, below). Beside them, a
-device without the attachment feedback loop reads attachments through a copy, the one form left
-there, which is a known gap (Known gaps of render encoders), and a kernel reaches its buffers through storage
+device without the attachment feedback loop reads an attachment of its own pass in place through an
+input attachment where the read is at the fragment's own pixel, and through a copy otherwise, which
+is a known gap (Known gaps of render encoders); its in-place colour reads see the colour writes of
+earlier primitives of their own draw where the device lists
+`VK_EXT_rasterization_order_attachment_access` and reports `rasterizationOrderColorAttachmentAccess`,
+and those of earlier draws alone elsewhere (Attachment reads, below). A kernel reaches its buffers through storage
 buffers of set 0 where the device answers that form's query and at their addresses elsewhere
 (Bound kernel buffers below), and a render content's `VkPipeline`s are fast links of a front and
 a back library where the device answers that form's query and whole elsewhere (Pipeline
