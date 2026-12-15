@@ -599,10 +599,6 @@ pub(crate) struct Pending {
     pub(crate) withdrawn: bool,
     /// The host time at its commit ([`host_time`](crate::host_time)).
     pub(crate) committed: u64,
-    /// [`Metrics::submit_call_nanos`](crate::Metrics::submit_call_nanos) as it stood at its
-    /// commit: the submit thread's time inside `vkQueueSubmit2` during its wait is that total's
-    /// rise since ([`Metrics::longest_unsubmitted_submit_nanos`](crate::Metrics::longest_unsubmitted_submit_nanos)).
-    pub(crate) submit_nanos: u64,
 }
 
 impl Pending {
@@ -1073,7 +1069,6 @@ impl CommandBuffer {
             timed: stamps.is_some(),
             withdrawn: false,
             committed: state.times.kernel_start,
-            submit_nanos: core.counters.submit_call_nanos(),
         };
         state.status = CommandBufferStatus::Committed;
         if state.waiters > 0 {
@@ -2711,16 +2706,15 @@ impl Building {
 impl CbInner {
     /// The last segment joined a submission at `now`: passed to `vkQueueSubmit2` at once, or held
     /// in its queue's group. With `handlers`, its scheduled handlers are still to run
-    /// ([`run_scheduled`]), and a wait for its scheduling waits for them. `submit_nanos` is its
-    /// [`Pending::submit_nanos`].
-    pub(crate) fn scheduled(&self, now: u64, handlers: bool, submit_nanos: u64) {
+    /// ([`run_scheduled`]), and a wait for its scheduling waits for them.
+    pub(crate) fn scheduled(&self, now: u64, handlers: bool) {
         let mut state = lock(&self.state);
         state.status = CommandBufferStatus::Scheduled;
         state.scheduled_ran = !handlers;
         // Its kernel start is still the host time at its commit.
         let committed = state.times.kernel_start;
         (self.queue.counters).stage(Stage::CommitToScheduled, now.saturating_sub(committed));
-        (self.queue.counters).unsubmitted_for(committed, submit_nanos, now);
+        (self.queue.counters).unsubmitted_for(committed, now);
         let before = self.queue.last_scheduled.fetch_max(now, Relaxed);
         state.times.kernel_start = state.times.kernel_start.max(before);
         state.times.kernel_end = now;

@@ -2385,13 +2385,13 @@ impl WorkState {
     fn count_unsubmitted(&self, counters: &Counters) {
         let committed = (self.fifos.iter().flat_map(|fifo| &fifo.entries))
             .filter_map(|entry| entry.pending.as_ref())
-            .map(|pending| (pending.committed, pending.submit_nanos));
-        let (count, oldest) = committed.fold((0, (u64::MAX, 0)), |(count, oldest), at| {
+            .map(|pending| pending.committed);
+        let (count, oldest) = committed.fold((0, u64::MAX), |(count, oldest), at| {
             (count + 1, oldest.min(at))
         });
         counters.set(Gauge::UnsubmittedCommandBuffers, count);
         if count > 0 {
-            counters.unsubmitted_for(oldest.0, oldest.1, crate::host_time());
+            counters.unsubmitted_for(oldest, crate::host_time());
         }
     }
 
@@ -2512,9 +2512,7 @@ impl WorkState {
             return;
         }
         let scheduled = std::mem::take(&mut pending.handlers.scheduled);
-        entry
-            .cb
-            .scheduled(now, !scheduled.is_empty(), pending.submit_nanos);
+        entry.cb.scheduled(now, !scheduled.is_empty());
         if !scheduled.is_empty() {
             joined.push((Arc::clone(&entry.cb), scheduled));
         }
@@ -2623,7 +2621,7 @@ impl WorkState {
             }) = fifo.entries.pop_front()
             {
                 let scheduled = std::mem::take(&mut pending.handlers.scheduled);
-                cb.scheduled(now, !scheduled.is_empty(), pending.submit_nanos);
+                cb.scheduled(now, !scheduled.is_empty());
                 if !scheduled.is_empty() {
                     joined.push((Arc::clone(&cb), scheduled));
                 }
@@ -2784,7 +2782,7 @@ impl WorkState {
         };
         if held.is_none() && !pending.gpu.presents() {
             let scheduled = std::mem::take(&mut pending.handlers.scheduled);
-            cb.scheduled(now, !scheduled.is_empty(), pending.submit_nanos);
+            cb.scheduled(now, !scheduled.is_empty());
             if !scheduled.is_empty() {
                 joined.push((Arc::clone(&cb), scheduled));
             }
@@ -4064,7 +4062,7 @@ fn submit(
                 }
                 if error.is_none() && pending.gpu.presents() {
                     let scheduled = std::mem::take(&mut pending.handlers.scheduled);
-                    cb.scheduled(now, !scheduled.is_empty(), pending.submit_nanos);
+                    cb.scheduled(now, !scheduled.is_empty());
                     if !scheduled.is_empty() {
                         command::run_scheduled(Arc::clone(cb), scheduled);
                     }
