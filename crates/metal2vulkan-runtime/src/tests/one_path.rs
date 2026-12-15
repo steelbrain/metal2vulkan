@@ -9,9 +9,10 @@
 //! directories, its `tests.rs` and `*_tests.rs` files, the modules it declares under
 //! `#[cfg(test)]`, and its inline `#[cfg(test)]` modules. A line [`ALLOWED`] lists may hold what
 //! the scan finds on it, and no other line may: the device type where unified memory is decided,
-//! the stage cache's key, the translator's `DeviceDescription` and the two readers that fill it,
-//! Vulkan's enums mirrored, the registry of the translator's environment variables, the command
-//! line's device file, and numbers of a table or a grammar that equal a vendor's ID.
+//! the stage cache's key, the driver-bug table's row type and lookup, the translator's
+//! `DeviceDescription` and the two readers that fill it, Vulkan's enums mirrored, the registry of
+//! the translator's environment variables, the command line's device file, and numbers of a table
+//! or a grammar that equal a vendor's ID.
 //!
 //! One file, the driver-bug table ([`DRIVER_BUGS`]; AGENTS.md, "Driver-bug rows"), may also hold
 //! what the scan finds, inside its complete rows alone. It is made with its first row. A row that
@@ -96,6 +97,17 @@ const ALLOWED: &[(&str, &str)] = &[
     (
         "metal2vulkan-runtime/src/stage.rs",
         "[ids.device_uuid, ids.driver_uuid]",
+    ),
+    // The driver-bug table's row type and its lookup, which read the driver's ID and version for
+    // the table's rows alone.
+    ("metal2vulkan-runtime/src/driver_bugs.rs", "driver: vk::DriverId,"),
+    (
+        "metal2vulkan-runtime/src/driver_bugs.rs",
+        "pub(crate) fn applying_to(driver: vk::DriverId, version: u32) -> Vec<DriverBug> {",
+    ),
+    (
+        "metal2vulkan-runtime/src/driver_bugs.rs",
+        "applying_to(vulkan12.driver_id, properties.driver_version)",
     ),
     // The translator's `DeviceDescription`, which carries the identity for reports; nothing that
     // derives reads it (`from_queries_derives_one_profile_whatever_the_identity`).
@@ -206,10 +218,11 @@ const ALLOWED: &[(&str, &str)] = &[
 /// driver's identity. It is made with its first row. Each row is a `DriverBug {` literal whose
 /// lines name the driver's ID (`driver: vk::DriverId::...`), the range of driver versions with the
 /// bug (`versions: first..fixed`, ending below the fixed driver, or `versions: first..`, open,
-/// while no fixed driver exists), the reference of the repro the owner filed upstream
-/// (`repro: "https://..."`) and, where the range is closed, the test of this crate that holds that
-/// the row applies inside its range and not at the fixed version (`dies: "name"`). An open row
-/// names no such test.
+/// while no fixed driver exists), the minimal repro (`repro`: its path in this repository, relative
+/// to the workspace's root, or its https reference), where it was filed upstream the report's https
+/// reference (`report: "https://..."`, optional) and, where the range is closed, the test of this
+/// crate that holds that the row applies inside its range and not at the fixed version
+/// (`dies: "name"`). An open row names no such test.
 const DRIVER_BUGS: &str = "metal2vulkan-runtime/src/driver_bugs.rs";
 
 /// One finding: the file, the 1-based line and what it named.
@@ -356,12 +369,18 @@ fn driver_bug_rows(text: &str) -> Vec<Row> {
         match field("repro") {
             None => faults.push("driver-bug row lacks `repro`".to_string()),
             Some(repro) => {
-                let reference = quoted(repro);
-                if !reference
-                    .is_some_and(|r| r.len() > "https://".len() && r.starts_with("https://"))
-                {
-                    faults.push("driver-bug row's `repro` is no https reference".to_string());
+                if !quoted(repro).is_some_and(|r| is_https(&r) || is_in_the_tree(&r)) {
+                    faults.push(
+                        "driver-bug row's `repro` is neither an https reference nor a path in \
+                         this repository"
+                            .to_string(),
+                    );
                 }
+            }
+        }
+        if let Some(report) = field("report") {
+            if !quoted(report).is_some_and(|r| is_https(&r)) {
+                faults.push("driver-bug row's `report` is no https reference".to_string());
             }
         }
         match (field("dies"), open) {
@@ -383,6 +402,21 @@ fn driver_bug_rows(text: &str) -> Vec<Row> {
         at = end + 1;
     }
     rows
+}
+
+/// Whether `reference` is an https reference: `https://` and something after it.
+fn is_https(reference: &str) -> bool {
+    reference.len() > "https://".len() && reference.starts_with("https://")
+}
+
+/// Whether `path` names a file or directory of this repository, relative to the workspace's root:
+/// no root, no prefix and no `..`, and it exists.
+fn is_in_the_tree(path: &str) -> bool {
+    let relative = Path::new(path);
+    let root = crate_dir().join("..").join("..");
+    !path.is_empty()
+        && (relative.components()).all(|part| matches!(part, std::path::Component::Normal(_)))
+        && root.join(relative).exists()
 }
 
 /// Whether a file under this crate's `src/tests/` declares `fn name()` under `#[test]`.
@@ -579,9 +613,11 @@ fn the_product_sources_take_one_path_for_every_device() {
 }
 
 /// A complete row of the driver-bug table, in its file, is the one identity key the scan allows: a
-/// closed range with its test, or an open range with none. The same row in another file is stray,
+/// closed range with its test, or an open range with none, its repro an https reference or a path
+/// in this repository, with or without an https report. The same row in another file is stray,
 /// and so is a row that lacks a field or whose field is not of its form, with the row's fault
-/// named, as is an identity name in the table's file outside a row.
+/// named, as is an identity name in the table's file outside a row. A repro that is empty, names
+/// no file of this repository, or is neither a path nor an https reference is such a fault.
 #[test]
 fn a_driver_bug_row_is_the_one_identity_key() {
     let table = |fields: &[&str]| {
@@ -589,6 +625,8 @@ fn a_driver_bug_row_is_the_one_identity_key() {
         format!("const ROWS: &[DriverBug] = &[\n    DriverBug {{\n{lines}    }},\n];\n")
     };
     let stray_in = |file: &str, text: String| stray(&[(file.to_string(), text)]);
+    const NO_REPRO: &str =
+        "driver-bug row's `repro` is neither an https reference nor a path in this repository";
     let complete = [
         "driver: vk::DriverId::MESA_RADV,",
         "versions: 0x0060_0000..0x0061_0000,",
@@ -598,6 +636,26 @@ fn a_driver_bug_row_is_the_one_identity_key() {
     assert_eq!(stray_in(DRIVER_BUGS, table(&complete)), Vec::new());
     let open = [complete[0], "versions: 0x0060_0000..,", complete[2]];
     assert_eq!(stray_in(DRIVER_BUGS, table(&open)), Vec::new());
+    let in_tree = "repro: \"crates/metal2vulkan-runtime/README.md\",";
+    let open_in_tree = [open[0], open[1], in_tree];
+    assert_eq!(stray_in(DRIVER_BUGS, table(&open_in_tree)), Vec::new());
+    let reported = [
+        open[0],
+        open[1],
+        in_tree,
+        "report: \"https://example.org/issues/1\",",
+    ];
+    assert_eq!(stray_in(DRIVER_BUGS, table(&reported)), Vec::new());
+    for report in ["report: \"\",", "report: \"http://example.org/issues/1\","] {
+        let fields = [open[0], open[1], in_tree, report];
+        let found = stray_in(DRIVER_BUGS, table(&fields));
+        assert!(
+            found
+                .iter()
+                .any(|f| f.what == "driver-bug row's `report` is no https reference"),
+            "`{report}` should be a fault: {found:?}"
+        );
+    }
     let open_with_test = [open[0], open[1], open[2], complete[3]];
     let found = stray_in(DRIVER_BUGS, table(&open_with_test));
     assert!(
@@ -628,11 +686,14 @@ fn a_driver_bug_row_is_the_one_identity_key() {
             "versions: ..0x0061_0000,",
             "driver-bug row's `versions` is no range of driver versions",
         ),
-        (
-            2,
-            "repro: \"\",",
-            "driver-bug row's `repro` is no https reference",
-        ),
+        (2, "repro: \"\",", NO_REPRO),
+        (2, "repro: \"crates/no-such-crate/repro.rs\",", NO_REPRO),
+        (2, "repro: \"see the report\",", NO_REPRO),
+        (2, "repro: \"http://example.org/issues/1\",", NO_REPRO),
+        (2, "repro: \"https://\",", NO_REPRO),
+        (2, "repro: \"crates/../README.md\",", NO_REPRO),
+        (2, "repro: \"/etc/hosts\",", NO_REPRO),
+        (2, "repro: crates/metal2vulkan-runtime/README.md,", NO_REPRO),
         (
             3,
             "dies: \"no_such_test\",",

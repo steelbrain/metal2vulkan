@@ -290,7 +290,8 @@ pub const MESH_EXTENSIONS: &[&CStr] = &[ash::ext::mesh_shader::NAME];
 /// `graphicsPipelineLibrary`, where the device lists both, reports the feature and answers
 /// `graphicsPipelineLibraryFastLinking` and
 /// `graphicsPipelineLibraryIndependentInterpolationDecoration`
-/// (`VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT`), and neither otherwise
+/// (`VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT`), on a driver without
+/// [`DriverBug::PipelineLibraries`], and neither otherwise
 /// ([`Capabilities::pipeline_libraries`]). With them every render content's `VkPipeline` is a fast
 /// link of the content's libraries; without them it is one whole `VkPipeline`, as each is made
 /// there.
@@ -1100,7 +1101,8 @@ pub(crate) const MESH_STAGES: &[Feature] = &[
 
 /// The feature of graphics pipeline libraries ([`PIPELINE_LIBRARY_EXTENSIONS`]): enabled with
 /// both extensions where the device lists them, reports it and answers both properties
-/// [`Capabilities::pipeline_libraries`] reads, and neither otherwise. That answer chooses the
+/// [`Capabilities::pipeline_libraries`] reads, on a driver without
+/// [`DriverBug::PipelineLibraries`], and neither otherwise. That answer chooses the
 /// form of every render content's `VkPipeline`s. The translator does not name it.
 pub(crate) const PIPELINE_LIBRARIES: &[Feature] = &[feature!(
     graphics_pipeline_library.graphics_pipeline_library
@@ -1239,6 +1241,25 @@ pub(crate) struct Queried {
     /// The graphics pipeline libraries' properties, read where the device lists
     /// `VK_EXT_graphics_pipeline_library`.
     pub(crate) pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT<'static>,
+    /// The driver bugs of the driver-bug table's rows that apply to the device's driver
+    /// (`driver_bugs::applying`).
+    pub(crate) driver_bugs: Vec<DriverBug>,
+}
+
+/// No Metal counterpart: a driver bug the runtime works around on the drivers that have it, a row
+/// of its driver-bug table, the one place it keys on a driver's identity
+/// ([`Capabilities::driver_bugs`]). A row names the driver's ID and the range of its versions
+/// with the bug, and the bug's minimal repro.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DriverBug {
+    /// AMD's open-source driver (AMDVLK, `VK_DRIVER_ID_AMD_OPEN_SOURCE`), every version: a
+    /// `VkPipeline` linked from graphics pipeline libraries writes the colour of fragments its
+    /// fragment shader demoted where the shader needs the quad, and a library's creation can end
+    /// the process. The device makes every render pipeline whole there:
+    /// [`Capabilities::pipeline_libraries`] is false and device creation enables neither
+    /// extension of [`PIPELINE_LIBRARY_EXTENSIONS`].
+    PipelineLibraries,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.
@@ -1417,15 +1438,19 @@ pub struct Capabilities {
     pub unified_layouts: bool,
     /// The device lists [`PIPELINE_LIBRARY_EXTENSIONS`], reports `graphicsPipelineLibrary`, and
     /// answers `graphicsPipelineLibraryFastLinking` and
-    /// `graphicsPipelineLibraryIndependentInterpolationDecoration`: device creation enables both
-    /// extensions and the feature, and every render content is made as graphics pipeline
-    /// libraries, each of its `VkPipeline`s a link of them without link-time optimization. Where
-    /// it is false, each of a content's `VkPipeline`s is made whole.
+    /// `graphicsPipelineLibraryIndependentInterpolationDecoration`, and its driver is not one of
+    /// [`DriverBug::PipelineLibraries`]: device creation enables both extensions and the
+    /// feature, and every render content is made as graphics pipeline libraries, each of its
+    /// `VkPipeline`s a link of them without link-time optimization. Where it is false, each of a
+    /// content's `VkPipeline`s is made whole.
     pub pipeline_libraries: bool,
     /// The device lacks the feedback loop and reports both [`RASTER_ORDER_EXTENSIONS`] and
     /// `rasterizationOrderColorAttachmentAccess`. An in-place input attachment read then sees
     /// colour writes from earlier primitives of the same draw at its pixel.
     pub raster_order: bool,
+    /// The driver bugs the runtime works around on this device's driver, each a row of its
+    /// driver-bug table that applies to the driver's ID and version; empty on most devices.
+    pub driver_bugs: Vec<DriverBug>,
     /// The features device creation enables: every one the floor requires, each of the optional,
     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
     /// and fault-report ones the device reports, the attachment-read ones where
@@ -1489,6 +1514,7 @@ impl std::fmt::Debug for Capabilities {
             .field("unified_layouts", &self.unified_layouts)
             .field("pipeline_libraries", &self.pipeline_libraries)
             .field("raster_order", &self.raster_order)
+            .field("driver_bugs", &self.driver_bugs)
             .field("extensions", &self.extensions)
             .field("queue_family", &self.queue_family)
             .field("indirect_commands", &self.indirect_commands)
@@ -1562,6 +1588,7 @@ unsafe fn query(
             generated_commands: crate::dgc::DgcProperties::default(),
             tile_image: vk::PhysicalDeviceShaderTileImagePropertiesEXT::default(),
             pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default(),
+            driver_bugs: Vec::new(),
         };
         if version < VERSION {
             return queried;
@@ -1592,8 +1619,10 @@ unsafe fn query(
             properties = properties.push_next(&mut queried.pipeline_library);
         }
         instance.get_physical_device_properties2(physical, &mut properties);
-        queried.limits = properties.properties.limits;
+        let read = properties.properties;
+        queried.limits = read.limits;
         queried.vulkan12.p_next = std::ptr::null_mut();
+        queried.driver_bugs = crate::driver_bugs::applying(&read, &queried.vulkan12);
         queried.generated_commands.p_next = std::ptr::null_mut();
         queried.tile_image.p_next = std::ptr::null_mut();
         queried.pipeline_library.p_next = std::ptr::null_mut();
@@ -1956,7 +1985,8 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     let pipeline_libraries = PIPELINE_LIBRARY_EXTENSIONS.iter().all(|&name| listed(name))
         && (PIPELINE_LIBRARIES.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE)
         && library.graphics_pipeline_library_fast_linking == vk::TRUE
-        && library.graphics_pipeline_library_independent_interpolation_decoration == vk::TRUE;
+        && library.graphics_pipeline_library_independent_interpolation_decoration == vk::TRUE
+        && !device.driver_bugs.contains(&DriverBug::PipelineLibraries);
     if pipeline_libraries {
         for feature in PIPELINE_LIBRARIES {
             *(feature.field)(&mut features) = vk::TRUE;
@@ -1982,6 +2012,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         unified_layouts,
         pipeline_libraries,
         raster_order,
+        driver_bugs: device.driver_bugs.clone(),
         features,
         extensions: DEVICE_EXTENSIONS
             .iter()

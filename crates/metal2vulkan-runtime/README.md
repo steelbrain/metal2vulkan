@@ -6519,6 +6519,17 @@ cache is answered compile-required on both.
   26.3.2). On that 780M the runtime's own heavy test content (`tests::line_first_draw_cost`, a
   fragment function of 320 texture samples) waits 0.46 to 0.48 ms at its first draw of lines,
   against 73.5 to 75.9 ms made whole.
+- On AMD's open-source driver (AMDVLK, `VK_DRIVER_ID_AMD_OPEN_SOURCE`), at every version, every
+  render pipeline is made whole, by the driver-bug row `floor::DriverBug::PipelineLibraries`
+  (Pipeline libraries, under Floor). There a `VkPipeline` linked from graphics pipeline libraries
+  writes the colour of fragments its fragment shader demoted where the shader needs the quad: the
+  row's repro writes all 32 demoted pixels of its linked pipelines and none of its whole ones, on a
+  Radeon 780M (1002:1900) at AMDVLK 2025.Q2.1. A library's creation there also ended the process in
+  the runtime's own tests. So the whole form's stall stays on AMDVLK: a state's first draw in a
+  second topology class, lines or points, makes that class's `VkPipeline` whole and waits for it
+  (the item above). AMD has ended the driver's releases, the last being 2025.Q2.1, so the row stays
+  open. AMD's Windows driver (`VK_DRIVER_ID_AMD_PROPRIETARY`) is untested, and the row does not
+  apply to it.
 - A content made as graphics pipeline libraries gives up what a whole compile learns across the
   vertex and fragment stages. A whole compile can drop a vertex output the fragment function never
   reads and compile each stage for the other; libraries compiled apart and linked without
@@ -8684,6 +8695,16 @@ in a command buffer"), and independent interpolation decorations let a vertex fu
 and a fragment function's inputs carry their decorations apart, as the translator states them. It
 is not part of the floor: a device without it keeps the whole form. The translator is told of
 neither extension nor the feature.
+
+One row of the driver-bug table (`src/driver_bugs.rs`, the runtime's one key on a driver's
+identity) keeps the whole form on a driver that answers yes: AMD's open-source driver (AMDVLK,
+`VK_DRIVER_ID_AMD_OPEN_SOURCE`), at every version, where linked libraries draw fragments their
+fragment shader demoted (Known gaps of render pipeline states). There
+`floor::Capabilities::pipeline_libraries` is false, device creation enables neither extension nor
+the feature, and `floor::Capabilities::driver_bugs` names the row
+(`floor::DriverBug::PipelineLibraries`). Its minimal repro is
+`crates/metal2vulkan-devtools/examples/pipeline_library_repro/`, a Vulkan program with its
+shaders' SPIR-V and GLSL.
 
 | Pipeline-library feature | Structure | Used for |
 |---|---|---|

@@ -5,15 +5,16 @@
 //! floor's choice over the view finds its types and is refused with that choice's refusal where not.
 
 use crate::floor::{
-    choose, decide, flag_names, limits, vulkan_name, BelowFloor, Features, IndirectCommandLimits,
-    MemoryTypes, Missing, Queried, ALPHA_TO_ONE, ATTACHMENT_READS, ATTACHMENT_READ_EXTENSIONS,
-    BARYCENTRICS, BARYCENTRIC_EXTENSIONS, BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS,
-    CALIBRATED_TIMESTAMP_EXTENSIONS, DEVICE_EXTENSIONS, EXTENDED_DYNAMIC_STATE, FAULT_REPORTS,
-    FILL_MODES, INDIRECT_COMMANDS, INSTANCE_EXTENSIONS, LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES,
-    MIN_LOD_CLAMPS, OPTIONAL, OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS,
-    PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK, PORTABILITY, PORTABILITY_STATED, PRIVATE_MEMORY,
-    QUAD_CONTROL, REQUIRED, RING_MEMORY, SHARED_MEMORY, STEP_RATES, TILE_IMAGE_EXTENSIONS,
-    TIMESTAMP_BITS, TIME_DOMAINS, UNIFIED_LAYOUTS, UNIFIED_LAYOUT_EXTENSIONS, VERSION,
+    choose, decide, flag_names, limits, vulkan_name, BelowFloor, DriverBug, Features,
+    IndirectCommandLimits, MemoryTypes, Missing, Queried, ALPHA_TO_ONE, ATTACHMENT_READS,
+    ATTACHMENT_READ_EXTENSIONS, BARYCENTRICS, BARYCENTRIC_EXTENSIONS, BORDER_SWIZZLE,
+    BORDER_SWIZZLE_EXTENSIONS, CALIBRATED_TIMESTAMP_EXTENSIONS, DEVICE_EXTENSIONS,
+    EXTENDED_DYNAMIC_STATE, FAULT_REPORTS, FILL_MODES, INDIRECT_COMMANDS, INSTANCE_EXTENSIONS,
+    LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES, MIN_LOD_CLAMPS, OPTIONAL, OPTIONAL_EXTENSIONS,
+    OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK, PORTABILITY,
+    PORTABILITY_STATED, PRIVATE_MEMORY, QUAD_CONTROL, REQUIRED, RING_MEMORY, SHARED_MEMORY,
+    STEP_RATES, TILE_IMAGE_EXTENSIONS, TIMESTAMP_BITS, TIME_DOMAINS, UNIFIED_LAYOUTS,
+    UNIFIED_LAYOUT_EXTENSIONS, VERSION,
 };
 use ash::vk;
 use std::collections::BTreeSet;
@@ -165,6 +166,7 @@ pub(super) fn at_the_floor() -> Queried {
         generated_commands: crate::dgc::DgcProperties::default(),
         tile_image: vk::PhysicalDeviceShaderTileImagePropertiesEXT::default(),
         pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default(),
+        driver_bugs: Vec::new(),
     }
 }
 
@@ -2066,7 +2068,8 @@ fn the_attachment_reads_take_the_feedback_loop_where_all_three_are_reported_and_
 /// that lists both extensions, reports `graphicsPipelineLibrary` and answers fast linking and
 /// independent interpolation decorations, which device creation then gives both extensions and
 /// the feature, and the translator is told of none; a device that lacks any one of the five is
-/// given none, and makes each `VkPipeline` whole.
+/// given none, and makes each `VkPipeline` whole, and so is a device that offers all five on a
+/// driver of the driver-bug row `DriverBug::PipelineLibraries`, whose capabilities name the row.
 #[test]
 fn pipeline_libraries_take_both_extensions_the_feature_and_both_properties() {
     use crate::floor::{shader_enables, PIPELINE_LIBRARIES, PIPELINE_LIBRARY_EXTENSIONS};
@@ -2130,6 +2133,13 @@ fn pipeline_libraries_take_both_extensions_the_feature_and_both_properties() {
         lack(&mut device);
         assert_eq!(answer(&device), (false, 0, 0), "without {what}");
     }
+    let mut buggy = offering();
+    buggy.driver_bugs = vec![DriverBug::PipelineLibraries];
+    assert_eq!(answer(&buggy), (false, 0, 0), "on a driver of the row");
+    let named = decide(&buggy).expect("the floor").driver_bugs;
+    assert_eq!(named, [DriverBug::PipelineLibraries], "the row named");
+    let none = decide(&offering()).expect("the floor").driver_bugs;
+    assert!(none.is_empty(), "no row named: {none:?}");
 }
 
 /// A set layout the created device does not support is named by its set.

@@ -2,7 +2,8 @@
 //! state was finished as triangles: on a device with graphics pipeline libraries (the device
 //! lists `VK_KHR_pipeline_library` and `VK_EXT_graphics_pipeline_library`, reports
 //! `graphicsPipelineLibrary`, and answers `graphicsPipelineLibraryFastLinking` and
-//! `graphicsPipelineLibraryIndependentInterpolationDecoration`), the line class's `VkPipeline`
+//! `graphicsPipelineLibraryIndependentInterpolationDecoration`, on a driver without the driver-bug
+//! row `floor::DriverBug::PipelineLibraries`), the line class's `VkPipeline`
 //! hands the driver no fragment stage: the fragment function the triangle class's make compiled
 //! is not compiled again for the line class.
 //!
@@ -13,6 +14,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
+    use crate::floor::DriverBug;
     use crate::render::Raster;
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples, state};
@@ -21,7 +23,8 @@ mod on_device {
     use ash::vk;
 
     /// Whether the device offers graphics pipeline libraries with fast linking and independent
-    /// interpolation decorations, read from the device itself.
+    /// interpolation decorations, read from the device itself, on a driver the driver-bug row
+    /// `DriverBug::PipelineLibraries` does not take.
     fn offers_libraries(device: &Device) -> bool {
         let core = device.core();
         let instance = core.instance.vk();
@@ -41,12 +44,19 @@ mod on_device {
         // SAFETY: as above; the device lists the extension, and `library` lives through the call.
         unsafe { instance.get_physical_device_features2(core.physical, &mut features) };
         let mut linking = vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default();
-        let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut linking);
-        // SAFETY: as above, `linking` living through the call.
+        let mut vulkan12 = vk::PhysicalDeviceVulkan12Properties::default();
+        let mut properties = vk::PhysicalDeviceProperties2::default()
+            .push_next(&mut linking)
+            .push_next(&mut vulkan12);
+        // SAFETY: as above, `linking` and `vulkan12` living through the call.
         unsafe { instance.get_physical_device_properties2(core.physical, &mut properties) };
+        let read = properties.properties;
+        let row =
+            crate::driver_bugs::applying(&read, &vulkan12).contains(&DriverBug::PipelineLibraries);
         library.graphics_pipeline_library == vk::TRUE
             && linking.graphics_pipeline_library_fast_linking == vk::TRUE
             && linking.graphics_pipeline_library_independent_interpolation_decoration == vk::TRUE
+            && !row
     }
 
     #[test]

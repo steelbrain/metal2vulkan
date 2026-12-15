@@ -52,6 +52,7 @@ mod dispatch_tiles;
 mod dma_buf_modifier;
 mod dma_bufs;
 pub(crate) mod draw;
+mod driver_bugs;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod event_values;
 mod export;
