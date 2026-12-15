@@ -361,6 +361,33 @@
 //     deviation from the 2x2 mean of a colour 1834.09 and 2954.12 at level 1, 387.38 and 542.50 at
 //     level 2, in units of the texel's last mantissa place), nor the level as read 1 read it.
 //
+// **What tiledfmt answered** (the same two devices and macOS; one run of tiledfmt, 64 cases, none
+// timed out). With Metal's validation layer on, every case ends at the make, on both devices, of
+// one and of three levels, with either descriptor: "Textures with compressed pixel formats cannot
+// be created from a buffer and must be created as a standalone texture." for BC1_RGBA, and the
+// same with "depth" for Depth32Float and Depth16Unorm and with "stencil" for Stencil8 (8 cases
+// each). With it off:
+//
+//   * Depth32Float, Depth16Unorm and Stencil8 with a Managed descriptor end in Metal's descriptor
+//     check on both devices: "Depth, Stencil, DepthStencil textures cannot be allocated with
+//     MTLStorageModeShared or MTLStorageModeManaged on this device."
+//   * Every other case is made, a Shared texture, at the row of 256 bytes but for the 5300M's
+//     Stencil8 (below).
+//   * BC1_RGBA: level 0 holds B at read 1 and C at read 2, every block, on both devices, but for
+//     the UHD 630's of three levels, whose level 0 still holds B at read 2. Every level past the
+//     first is zero at both reads on both devices.
+//   * Depth32Float: level 0 holds B and then C on both devices. Past it, the 5300M's levels are the
+//     top-left texel of each 2x2 above (`pick-TL`, 48 of 48 and 12 of 12), the UHD 630's the 2x2
+//     mean as a float exactly (`box-round`, 48 of 48 and 12 of 12), at both reads.
+//   * Depth16Unorm: on the 5300M every level reads zero at both reads, level 0 included (384 of
+//     384). On the UHD 630 level 0 holds B and then C, and each level past it is within 1 of the
+//     2x2 mean (96 of 96 and 24 of 24; rounded half up 83 and 21 at read 1).
+//   * Stencil8: on the 5300M the texture's `buffer` is nil and its `bufferBytesPerRow` 0, level 0
+//     holds B at read 1 and C at read 2 in 33 of 768 texels, and each level past it holds level
+//     0's texel at its own place (`corner0`, 192 of 192 and 48 of 48); on the UHD 630 level 0
+//     holds B and then C in 8 of 768 and zero in 512, level 1 is none of the classes (184 of 192
+//     zero) and level 2 is zero.
+//
 // On an Apple M3 Max under macOS 27.0.1 (this x86_64 binary under Rosetta) both alignments are 16
 // for every format, so every row here is taken, and its buffers do not answer the tiled form.
 // Under validation the M3's checks are the ones above; a make that passes them ends in an
