@@ -1,11 +1,10 @@
 //! `lower::sync::memory_model`: the module's memory-model choice and LLVM `fence` instructions.
 //!
-//! - **The choice.** Every module is `GLSL450` (Metal's default: non-atomic device writes are not
-//!   coherent across threadgroups within a dispatch), unless it contains a decoded `*_coherent`
-//!   access on a profile with `vulkanMemoryModel` and its device scope, whose lowering calls
-//!   [`require_vulkan`] ([`coherent_access`]). The model is the family's plan
-//!   ([`MemoryModelPlan::model`]); `sync::barrier::memory_model` reads it when it emits barrier and
-//!   fence semantics (`MakeAvailable`/`MakeVisible` only under `Vulkan`).
+//! - **The choice.** A profile with `vulkanMemoryModel` and its device scope uses the Vulkan
+//!   model for a decoded `*_coherent` access ([`coherent_access`]) or a kernel with volatile
+//!   images ([`volatile_images`]). The default is `GLSL450`. The family's
+//!   [`MemoryModelPlan::model`] also determines the barrier and fence semantics in
+//!   `sync::barrier::memory_model` (`MakeAvailable` and `MakeVisible` only under `Vulkan`).
 //! - **Coherent accesses without the Vulkan model** ([`coherent_access`]). On a profile without
 //!   those features (both optional in Vulkan 1.2) a buffer's coherent access keeps `GLSL450`, with
 //!   plain operands, and the module decorates every storage buffer and storage image `Coherent`
@@ -82,6 +81,7 @@ use crate::lower::strategy::FamilyStrategy;
 use crate::lower::sync::barrier::{self, BarrierModel};
 use crate::memory::leaf::Coherence;
 use crate::pipeline::interface::BufferForm;
+use crate::pipeline::sym::Stage;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ir::{ExecMode, MemoryOrder, Scope, Semantics};
@@ -149,6 +149,17 @@ impl Default for MemoryModelPlan {
 pub fn require_vulkan(cx: &mut SelectCx<'_>) {
     cx.families.memory_model.model = BarrierModel::Vulkan;
     note_device_scope(cx);
+}
+
+/// A volatile image in a kernel can express volatility at each access. Under the Vulkan
+/// memory model the image reads and writes carry `VolatileTexel` and image atomics carry
+/// `Volatile` semantics. Require support for device scope since the kernel may also have
+/// device-scope atomics. Selecting the model alone introduces no device-scope operation.
+/// Other stages, including interlocked fragment functions, keep their existing model.
+pub fn volatile_images(cx: &mut SelectCx<'_>) {
+    if cx.stage == Stage::Kernel && vulkan_model(cx.profile) {
+        cx.families.memory_model.model = BarrierModel::Vulkan;
+    }
 }
 
 /// The coherence of a buffer's `*_coherent` access on `cx`'s profile (module docs): under the

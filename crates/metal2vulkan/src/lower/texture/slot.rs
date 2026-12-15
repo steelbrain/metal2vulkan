@@ -159,7 +159,7 @@ pub struct SlotPlan {
     pub oob_alpha: bool,
     /// The device is left both an out-of-bounds store and an out-of-bounds load of the set-1 array
     /// the slot's class indexes, through any slot or group of any of its classes (`array_of`),
-    /// so its variable is decorated `Volatile`; set by [`finish`].
+    /// so accesses to that array must be volatile. Set by [`finish`].
     pub volatile: bool,
     /// An access of the slot places a texel offset by Metal's rule on an axis that may repeat or
     /// mirror (`sampler::position::offset_dropped`), which reads a view's parent's base-level size:
@@ -274,8 +274,8 @@ pub struct HeapPlan {
     /// element.
     pub levels: Option<(ImageHandleClass, ImageDecl)>,
     /// Some group or slot of its set-1 array, through any of the array's classes (`array_of`),
-    /// is left out-of-bounds stores and some out-of-bounds loads by the device, so the group's
-    /// variables (its class's and its `R32` class's) are decorated `Volatile`; set by [`finish`].
+    /// leaves both out-of-bounds stores and loads to the device. Accesses through the group's
+    /// class and its `R32` class must both be volatile. Set by [`finish`].
     pub volatile: bool,
 }
 
@@ -641,8 +641,8 @@ pub(super) fn write_guard(cx: &SelectCx<'_>, buffer: bool) -> bool {
 }
 
 /// Whether the device's robustness is left both an out-of-bounds store and an out-of-bounds
-/// load of one resource variable with `uses` (`buffer`: a texel buffer), so that variable must be
-/// `Volatile`.
+/// load of one resource variable with `uses` (`buffer` indicates a texel buffer), so accesses
+/// through that variable must be volatile.
 ///
 /// Vulkan's robust image and texel-buffer access discard an out-of-bounds store and read zero out
 /// of bounds, but "if a value was previously written to the same out of bounds location in the
@@ -1310,6 +1310,9 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             s.decl = Some(d);
             s.volatile = volatile;
         }
+    }
+    if !volatile_arrays.is_empty() {
+        crate::lower::sync::memory_model::volatile_images(cx);
     }
     cx.facts.extend(facts);
     cx.push.extend(push);
