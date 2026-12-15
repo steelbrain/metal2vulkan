@@ -601,6 +601,11 @@ impl Memory {
         (self.buffer, self.base + offset)
     }
 
+    /// Whether its memory type is device-local.
+    pub(crate) fn device_local(&self) -> bool {
+        self.device_local
+    }
+
     /// Whether it is a Private block in another memory type than the Private one.
     pub(crate) fn spilled(&self) -> bool {
         self.spilled

@@ -2866,9 +2866,9 @@ impl WorkState {
         if batch.held {
             core.counters.held_start();
         }
-        // Each texture over a Managed buffer's device copy that a command buffer of it with
-        // commands keeps and an event owes its copy in takes it now, as the group goes, not as it
-        // joined: the first submission on the device's one `VkQueue` that reads the texture, of
+        // Each texture over a Managed buffer's device copy whose image a command buffer of it with
+        // commands uses (`Gpu::managed_imaged`) and an event owes its copy in takes it now, as
+        // the group goes, not as it joined: the first submission on the device's one `VkQueue` that reads the texture, of
         // whichever queue, makes the copy (`crate::over::ManagedOvers`).
         let partial = batch.partial;
         let head =
@@ -2877,9 +2877,9 @@ impl WorkState {
             .filter(|(_, _, error)| error.is_none())
             .map(|(_, pending, _)| pending)
             .chain(head)
-            .filter(|pending| pending.gpu.managed && !pending.gpu.is_empty());
+            .filter(|pending| !pending.gpu.managed_imaged.is_empty() && !pending.gpu.is_empty());
         for pending in readers {
-            for texture in pending.gpu.kept.textures.iter() {
+            for texture in &pending.gpu.managed_imaged {
                 let Some(buffer) = texture.managed_over() else {
                     continue;
                 };

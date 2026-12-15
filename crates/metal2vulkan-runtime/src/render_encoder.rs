@@ -6656,6 +6656,9 @@ fn fill_push(
             | FieldValue::StageInStride(_)
             | FieldValue::PrivateArena
             | FieldValue::BindOffset { .. } => {}
+            // No render content is lowered under `LoweringInputs::texture_rows` (the runtime
+            // README, Known gaps of textures): its draws reach every texture's image.
+            FieldValue::TextureRows(_) => {}
         }
     }
 }

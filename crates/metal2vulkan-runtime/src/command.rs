@@ -454,9 +454,13 @@ pub(crate) struct Gpu {
     pub(crate) kept: Objects,
     /// What the commands wrote into the parameter ring.
     pub(crate) ring: Writes,
-    /// A texture over a Managed buffer's device copy in an image of its own is kept: the submit
-    /// thread looks for the copies in it owes (`crate::over::ManagedOvers`).
-    pub(crate) managed: bool,
+    /// The textures over a Managed buffer's device copy in an image of their own whose images its
+    /// commands use, each once: the submit thread looks for the copies in each owes
+    /// (`crate::over::ManagedOvers`). A kernel's slot that takes a texture's rows uses no image
+    /// (`crate::texture::TexelRows`), so a texture bound for a dispatch is marked at the dispatch that
+    /// uses its image ([`Building::imaged_managed`]); a texture that has no rows, at its
+    /// binding, as every other command's is.
+    pub(crate) managed_imaged: Vec<Arc<TextureInner>>,
     /// It has nothing for the GPU ([`is_empty`](Self::is_empty)) and took a Managed buffer's
     /// copy-in (`crate::capture`), which is then its submission: set by the submit thread as its
     /// group goes. The copy's GPU run is the runtime's own, so its stages count none ([`retire`]).
@@ -662,7 +666,7 @@ impl CommandBuffer {
                             read_blocks: Vec::new(),
                             kept,
                             ring: Writes::default(),
-                            managed: false,
+                            managed_imaged: Vec::new(),
                             copy_in_only: false,
                             images: Vec::new(),
                             fences: Fences::default(),
@@ -2444,8 +2448,16 @@ impl Building {
     /// in memory another API shares is noted for the current segment too, whose `vkQueueSubmit2`
     /// part hands it over ([`Segment::handed`]), with no count and no lock.
     pub(crate) fn keep_texture(&mut self, texture: &Texture) {
+        self.hold_texture(texture);
+        self.imaged_managed(texture);
+    }
+
+    /// Keeps `texture` as [`keep_texture`](Self::keep_texture) does, but for its image's Managed
+    /// copies in: a texture with rows, bound to a compute encoder's slot, is marked by the
+    /// dispatch that uses its image, a slot that takes its rows using none
+    /// ([`imaged_managed`](Self::imaged_managed)).
+    fn hold_texture(&mut self, texture: &Texture) {
         if self.gpu.kept.textures.hold(texture) {
-            self.gpu.managed |= texture.managed_over().is_some();
             // A tiled texture takes a fill it owes as the submit thread stages this segment, where
             // no submission took it first (`crate::tiled`).
             if texture.tiled() {
@@ -2479,6 +2491,35 @@ impl Building {
         self.keep_texture(texture);
         // SAFETY: as `lend_buffer`; the texture is kept now.
         unsafe { self.gpu.kept.textures.keep(texture) }
+    }
+
+    /// Lends `texture` for a compute encoder's slot, as [`lend_texture`](Self::lend_texture)
+    /// does, but for a texture with rows ([`TextureObject::texel_rows`]), which the dispatches that use
+    /// its image mark ([`imaged_managed`](Self::imaged_managed)).
+    ///
+    /// # Safety
+    ///
+    /// As [`lend_buffer`](Self::lend_buffer).
+    pub(crate) unsafe fn lend_slot_texture(&mut self, texture: &Texture) -> Lent<Texture> {
+        self.hold_texture(texture);
+        if texture.texel_rows().is_none() {
+            self.imaged_managed(texture);
+        }
+        // SAFETY: as `lend_buffer`; the texture is kept now.
+        unsafe { self.gpu.kept.textures.keep(texture) }
+    }
+
+    /// A command uses `texture`'s image: where it is over a Managed buffer's device copy in an
+    /// image of its own, the submission that takes the command buffer makes the copy in an event
+    /// owes it (`crate::over::ManagedOvers`), once a command buffer.
+    pub(crate) fn imaged_managed(&mut self, texture: &impl TextureObject) {
+        if texture.managed_over().is_none() {
+            return;
+        }
+        let imaged = &mut self.gpu.managed_imaged;
+        if !imaged.iter().any(|kept| kept.id() == texture.id()) {
+            imaged.push(Arc::clone(texture.object()));
+        }
     }
 
     /// Whether the commands track what they write for textures over a buffer in an image of
@@ -2887,7 +2928,7 @@ pub(crate) fn retire(
         read_blocks,
         mut kept,
         ring,
-        managed: _,
+        managed_imaged,
         copy_in_only: _,
         images,
         fences,
@@ -2904,6 +2945,7 @@ pub(crate) fn retire(
         segments,
         blocks,
         read_blocks,
+        managed_imaged,
         images,
         fences,
         executed,

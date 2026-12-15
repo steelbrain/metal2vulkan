@@ -2795,6 +2795,39 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     (`crates/metal2vulkan-conformance/probes/managed_texture_stale_write.m`), and the macOS 27
     SDK says Managed storage has no effect on Apple silicon; the documented contract, not that
     answer, is the rule here.
+- Where the copy's cause is the texture's pitch (`OverCause::Pitch`, or
+  `PlaneLayoutCause::Refused` of an explicit layout over a dma-buf), a kernel reads, writes and
+  sizes the texture as rows of the bytes shaders reach of its buffer, with no copy, at each slot
+  that takes them. Such a texture is 2D, of one level, slice and sample, with no swizzle, of a
+  format and usage the device holds as a texture buffer of the format's own view
+  (`metal::format::texel_buffer_form`), its pitch whole texels, its width and height each below
+  65,536, its texels from the first to the last no more than `maxTexelBufferElements`, and its
+  first texel at the device's texel-buffer offset alignment. Its making makes one texel-buffer
+  view of those bytes, which its index's uniform texel-buffer element holds where shaders read
+  it and its storage one where they write it (`Gauges::rows_views`). A slot takes the rows where
+  the kernel's function may (`TextureSlot::rows`: a plain 2D slot read, written or sized, never
+  sampled, gathered, compared, updated by an atomic or reached at a level other than 0), where a
+  `write` or `read_write` slot's format writes and reads its storage texel buffer without a format
+  as the slot does, and where the memory shaders reach is of a device-local memory type or the
+  device's memory is unified (rule 2's query): a Private buffer, a Managed buffer's device copy,
+  any buffer on an integrated or CPU device. Over a Shared buffer in host memory on another
+  device, a slot that writes alone takes them and one that reads keeps the copy; over a Managed
+  buffer's device copy, one that writes keeps the copy (Known gaps of textures). One form a
+  command a texture: where the dispatch reaches the texture at another slot that does not take
+  the rows, or a view of it at any slot, or `use_resource` declares it, every slot of it keeps the
+  copy. The content that runs is the state's function lowered under
+  `LoweringInputs::texture_rows`, made at the first dispatch that takes rows and kept among the
+  state's last two variants and the device's map of contents, as the state's other variants are;
+  each of its rows-capable slots pushes the texture's pitch in texels, width and height, or 0
+  where it reaches the image (`PushField::TextureRows`), and its reads past the width or the
+  height are zero and its writes there dropped, in the shader. A slot that takes the rows reaches
+  the texture's bytes as a buffer slot reaches its buffer: its hazards are the buffer's, the
+  copies over buffers count it as a use of those bytes, and over a Managed buffer's device copy it
+  is a reader of the device copy, which takes the texture's copy back first where a write of its
+  image owes one. `Metrics::rows_dispatches` counts the dispatches that took rows,
+  `Metrics::rows_contents` the contents made (counted in `Metrics::translations_at_encode` too),
+  with `Metrics::rows_content_nanos` and `Metrics::rows_content_max_nanos`, and
+  `Metrics::rows_contents_unrun` those that read the rows table and do not run.
 - `Device::minimum_linear_texture_alignment(pixel_format)` answers
   `minimumLinearTextureAlignmentForPixelFormat:` with the device's linear row rounding: the smallest
   power of two from the format's texel bytes to 4,096 at which the device lays the rows of a 3-row
@@ -3544,6 +3577,34 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   but the Iris Xe: their subresource ends at the last row's pitch. In the replay streams we counted,
   every render target over a buffer starts at its buffer's first byte and its rows end at the
   buffer's end.
+- A program whose pitch the device's linear image does not take has its textures over a buffer
+  copied (`OverCause::Pitch`, `Metrics::over_copies_pitch`) at every use the rows (Textures) do
+  not serve. RADV lays a linear image's rows on GFX9 to GFX11 GPUs at a multiple of 256 bytes
+  (Mesa's `ac_surface.c`, the linear pitch's alignment of 256 bytes in elements, and
+  `radv_image.c`'s explicit layouts), so `Device::minimum_linear_texture_alignment` answers 256
+  on the Radeon 780M for `A8Unorm`, `RG8Unorm`, `BGRA8Unorm`, `RGBA8Unorm` and `RGBA16Float`,
+  and a program that pads its rows to less copies there. It is the driver's documented layout, not
+  a driver bug. What keeps the copy:
+  - a use that samples, gathers or compares, a draw's use of any kind, and a texture a dispatch
+    reaches both at a slot that takes the rows and through its image (Textures): the rows are
+    built for kernels' slots alone, and a render pipeline's functions are not lowered for them;
+  - a read over a Shared buffer in host memory on a device without unified memory, where the
+    texel-buffer read of host memory measured slower than the copy and the image read;
+  - on a device that gives a Managed buffer a device copy (one without unified memory), a slot
+    that writes a texture over it keeps the copy. The texture's image takes its copies in only at
+    Metal's Managed events (below), so after a write as rows, a later command of the same command
+    buffer that uses the image would read its older texels; a copy in inside the command buffer
+    is not built. A slot that reads it takes the rows and reads the device copy, so its command
+    buffer takes no copy in of the image for it;
+  - on such a device, each `did_modify_range` capture copies in every texture over the ranges it
+    names, those kernels reach as rows included, as the capture cannot tell whether a later
+    command buffer uses the image. A capture that leaves the copy in to the first command buffer
+    after it that uses the image is not built;
+  - a texture a function reaches through a handle (an argument buffer, declared through
+    `use_resource`): its rows would be read through a table of each handle's rows, which the
+    runtime does not make. A content lowered for texture rows whose function reads that table
+    (`PushField::RowsTable`) does not run, counted in `Metrics::rows_contents_unrun`, and its
+    dispatches keep the copies. The table is the open step.
 - Such a texture over a Managed buffer's device copy takes its copy in only from the upload
   that leads a submission. A command that writes the buffer, or another texture over a range
   that meets its, reaches it from the next submission: a later command of the same command

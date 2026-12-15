@@ -50,7 +50,7 @@ use crate::error::{
     TextureViewKind, TwoPlaneGap, YCbCrPlanesGap,
 };
 use crate::handed::Aliases;
-use crate::hazard::HeapId;
+use crate::hazard::{Access, HeapId};
 use crate::host_bytes::HostBytes;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own};
 use crate::over::Span;
@@ -298,6 +298,10 @@ pub(crate) struct TextureInner {
     /// What a texture over a surface's two planes holds beside its own image
     /// ([`Buffer::new_ycbcr_texture`]); `None` for any other texture.
     planes: Option<Box<Planes>>,
+    /// Its rows ([`TexelRows`]): a texture over a buffer in an image of its own whose pitch the
+    /// device's linear image does not take, which a kernel may read, write and size as rows of
+    /// its buffer; `None` for any other texture, and for a view.
+    rows: Option<TexelRows>,
 }
 
 /// What a texture over a surface's two planes ([`Buffer::new_ycbcr_texture`]) holds beside its
@@ -432,6 +436,163 @@ struct Texels {
     /// It holds its texels as words ([`TexelForm`]'s `words`), counted live
     /// ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)).
     words: bool,
+}
+
+/// A texture over a buffer in an image of its own for its pitch ([`OverCause::Pitch`], or
+/// [`PlaneLayoutCause::Refused`] of an explicit layout), which a kernel's content lowered for
+/// texture rows (`LoweringInputs::texture_rows`) reads, writes and sizes as rows of the bytes
+/// shaders reach of its buffer, where a dispatch takes them for the texture's slot
+/// (`crate::encoder`), with no copy: its texel-buffer view of those bytes, from its first texel to
+/// its last, which its index's texel-buffer elements hold, and the word such a slot's push
+/// carries. Made with the texture where its shape, format and place take it ([`TexelRows::of`]); the
+/// reaper frees the view once the texture is gone and its elements are null.
+pub(crate) struct TexelRows {
+    view: vk::BufferView,
+    /// The word a slot that takes the rows pushes (`PushField::TextureRows`): the pitch in texels,
+    /// then the width and the height (`width | height << 16`).
+    pub(crate) word: [u32; 2],
+    /// Whether its index's uniform and storage texel-buffer elements hold the view: the uniform
+    /// where shaders read the texture, the storage where they write it.
+    elements: [bool; 2],
+    /// The format's storage texel buffers are written and read without a format ([`TexelForm`]'s
+    /// `writes` and `reads`), as a `write` or `read_write` slot's rows are.
+    storage: [bool; 2],
+    /// The memory shaders reach of the buffer is device-local, or the device's memory is unified:
+    /// any use there takes the rows; elsewhere a write alone does.
+    local: bool,
+    /// The buffer has a device copy (a Managed buffer's), whose textures in images of their own
+    /// take their copies in only at Metal's Managed events (`crate::over::ManagedOvers`): a write
+    /// there keeps the image, which a later command of its command buffer may read.
+    managed: bool,
+    /// Its bytes in the memory the copies over buffers track (`crate::over`): the texture's copy's
+    /// ([`OverCopy`]'s `memory`).
+    pub(crate) span: Span,
+}
+
+impl TexelRows {
+    /// The rows of a texture of `d` made over `named` in an image of its own, of `usage`, which
+    /// shaders reach at an index: where its copy's cause is its pitch ([`OverCause::Pitch`], or
+    /// [`PlaneLayoutCause::Refused`]); it is a 2D texture of one level, slice and sample, read
+    /// through no swizzle; its format and usage make a texture buffer of the format's own view
+    /// (`metal::format::texel_buffer_form`); its pitch is whole texels, its width and height
+    /// each fit 16 bits and its texels from the first to the last no more than
+    /// `maxTexelBufferElements`; and its first texel in the memory shaders reach lies at the
+    /// texel-buffer offset alignment, its last within that memory. `None` for any other: its
+    /// uses keep the copy.
+    ///
+    /// Err: [`Error::Vulkan`] where the view cannot be made.
+    fn of(
+        core: &Core,
+        d: &TextureDescriptor,
+        usage: TextureUsage,
+        named: &Named,
+    ) -> Result<Option<TexelRows>, Error> {
+        let pitched = matches!(
+            named.form,
+            Form::Copied(OverCause::Pitch | OverCause::PlaneLayout(PlaneLayoutCause::Refused))
+        );
+        let plain = d.texture_type == TextureType::Type2D
+            && d.mipmap_level_count == 1
+            && d.array_length == 1
+            && d.depth == 1
+            && d.sample_count == 1
+            && d.swizzle == TextureSwizzleChannels::DEFAULT;
+        let elements = [
+            usage.contains(TextureUsage::SHADER_READ),
+            usage.contains(TextureUsage::SHADER_WRITE),
+        ];
+        if !pitched || !plain || elements == [false; 2] {
+            return Ok(None);
+        }
+        let profile = core.translator.profile();
+        let Some(formats::TexelBufferForm::View(format)) =
+            formats::texel_buffer_form(d.pixel_format, usage, profile)
+        else {
+            return Ok(None);
+        };
+        let Some(block) = format.block() else {
+            return Ok(None);
+        };
+        let texel = u64::from(block.size);
+        let place = named.place;
+        let (width, height) = (u64::from(d.width), u64::from(d.height));
+        let fits = d.width <= 0xFFFF && d.height <= 0xFFFF;
+        if !fits || texel == 0 || !place.bytes_per_row.is_multiple_of(texel) {
+            return Ok(None);
+        }
+        let pitch = place.bytes_per_row / texel;
+        let texels = (height - 1) * pitch + width;
+        let Ok(pitch) = u32::try_from(pitch) else {
+            return Ok(None);
+        };
+        let range = texels * texel;
+        let buffer = &named.buffer;
+        let (of, base) = buffer.device_range();
+        let at = base + place.offset;
+        let fits = texels <= u64::from(core.texels.max_elements)
+            && at.is_multiple_of(core.texels.alignment(texel))
+            && (place.offset.checked_add(range)).is_some_and(|end| end <= buffer.device_tail());
+        if !fits {
+            return Ok(None);
+        }
+        let (block, copy) = buffer.held();
+        let memory = copy.map_or(&block.memory, |copy| copy.memory());
+        let local = core.unified_memory() || memory.device_local();
+        let supports = |use_| profile.supports_format(format, use_);
+        let storage = [
+            supports(FormatUsage::StorageTexelBufferWriteWithoutFormat),
+            supports(FormatUsage::StorageTexelBufferReadWithoutFormat),
+        ];
+        let info = vk::BufferViewCreateInfo::default()
+            .buffer(of)
+            .format(format.into())
+            .offset(at)
+            .range(range);
+        // SAFETY: the buffer is the device's, of both texel-buffer usages, and the format the
+        // view of a texture buffer of its usage takes (`texel_form`), whose buffer features it
+        // holds; the range lies in the memory shaders reach, at the alignment both usages take,
+        // its texels no more than `maxTexelBufferElements`.
+        let view = unsafe { core.device.create_buffer_view(&info, None) }
+            .map_err(Error::vulkan("vkCreateBufferView"))?;
+        core.counters.rise(Gauge::RowsViews);
+        let whole = buffer.span();
+        Ok(Some(TexelRows {
+            view,
+            word: [pitch, d.width | d.height << 16],
+            elements,
+            storage,
+            local,
+            managed: copy.is_some(),
+            span: Span {
+                block: whole.block,
+                start: whole.start + place.offset,
+                end: whole.start + place.offset + range,
+            },
+        }))
+    }
+
+    /// Its index's texel-buffer elements: the view where it holds one, else null.
+    fn views(&self) -> [vk::BufferView; 2] {
+        self.elements.map(|held| match held {
+            true => self.view,
+            false => vk::BufferView::null(),
+        })
+    }
+
+    /// Whether a slot of a kernel that takes texture rows, `storage` where the function declares
+    /// it `access::write` or `access::read_write` (which reaches the storage element, else the
+    /// uniform one), may take them for a use of `access` there: its element is held, the
+    /// format's storage texel buffer writes and reads without a format as the slot does, and
+    /// the memory takes the use, any where it is local, a write alone elsewhere; a write over a
+    /// buffer with a device copy keeps the image.
+    pub(crate) fn takes(&self, access: Access, storage: bool) -> bool {
+        let (reads, writes) = (access.reads(), access.writes());
+        let element = match storage {
+            true => self.elements[1] && (!writes || self.storage[0]) && (!reads || self.storage[1]),
+            false => self.elements[0] && !writes,
+        };
+        element && (self.local || !reads) && !(self.managed && writes)
+    }
 }
 
 /// A texture's view of its image's shadow (`TextureInner::shadow`).
@@ -1549,10 +1710,15 @@ impl Drop for TextureInner {
                 // a pass made it.
                 let floats = (self.planes.as_ref()).is_some_and(|p| p.floats.is_some());
                 let second = image.attachment_reads || floats;
-                core.pool.release(core, Free::TextureIndex(at, second));
+                let elements = (second, self.rows.is_some());
+                core.pool.release(core, Free::TextureIndex(at, elements));
             }
             (Some(at), Body::Texels(_)) => core.pool.release(core, Free::TexelIndex(at)),
             (None, _) => {}
+        }
+        // After its elements, as a texture buffer's view goes.
+        if let Some(rows) = &self.rows {
+            core.pool.release(core, Free::RowsView(rows.view));
         }
         // After its elements: the view goes once nothing reaches it through them.
         if let Body::Texels(texels) = &self.body {
@@ -2186,7 +2352,7 @@ impl Device {
                         &core.counters,
                         index,
                         (sampled, storage, None),
-                        None,
+                        (None, None),
                     )
                 }?;
                 Some((index, owner))
@@ -2222,6 +2388,7 @@ impl Device {
             two_plane: false,
             normalized_color,
             planes: None,
+            rows: None,
         };
         Ok(Texture {
             inner: Arc::new(inner),
@@ -2698,8 +2865,14 @@ impl Device {
         // (`TextureInner::stores`).
         let converted = (answered.as_ref()).is_some_and(|a| a.planes.converted.is_some());
         let element_storage = storage.filter(|_| !converted);
+        // Over a buffer in an image of its own for its pitch, its rows, which its index's
+        // texel-buffer elements hold ([`TexelRows`]).
+        let rows = match (&named, index) {
+            (Some(named), Some(_)) if answered.is_none() => TexelRows::of(core, &d, usage, named)?,
+            _ => None,
+        };
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
-        // image as `image` drops.
+        // image as `image` drops, and the rows' view here.
         let index = match index {
             Some(index) => {
                 let element = sampled.filter(|_| plan.read).map(|view| (view, home));
@@ -2708,17 +2881,29 @@ impl Device {
                 // second plane's, are in their home layouts whenever work uses them, the upload
                 // of the next commit going first; a chroma plane is given only where the set
                 // holds the second-plane array (`Buffer::new_ycbcr_texture`), and a second plane
-                // is made only there (its format's mapping refuses it elsewhere).
-                let owner = unsafe {
+                // is made only there (its format's mapping refuses it elsewhere); the rows' view
+                // lives until the reaper frees it, once the texture's elements are null or
+                // another object's.
+                let placed = unsafe {
                     (core.arrays).place_texture(
                         &core.device,
                         &core.counters,
                         index,
                         (element, element_storage, plane),
-                        looped,
+                        (looped, rows.as_ref().map(TexelRows::views)),
                     )
-                }?;
-                Some((index, owner))
+                };
+                match placed {
+                    Ok(owner) => Some((index, owner)),
+                    Err(error) => {
+                        if let Some(rows) = &rows {
+                            // SAFETY: no element holds the view, and nothing else has it.
+                            unsafe { core.device.destroy_buffer_view(rows.view, None) };
+                            core.counters.fall(Gauge::RowsViews);
+                        }
+                        return Err(error);
+                    }
+                }
             }
             None => None,
         };
@@ -2767,6 +2952,7 @@ impl Device {
             two_plane,
             normalized_color,
             planes,
+            rows,
         };
         // Over a buffer of no device copy, the commands track what they write while it lives
         // (`crate::over`).
@@ -7426,7 +7612,7 @@ impl Texture {
                         &core.counters,
                         index,
                         (element, storage, plane_element),
-                        looped,
+                        (looped, None),
                     )
                 }?;
                 Some((index, owner))
@@ -7485,6 +7671,7 @@ impl Texture {
             two_plane,
             normalized_color,
             planes: None,
+            rows: None,
         };
         Ok(Texture {
             inner: Arc::new(view),
@@ -9216,6 +9403,14 @@ pub(crate) trait TextureObject {
         self.object().named.as_ref().map(|named| &named.buffer)
     }
 
+    /// Its rows, where a kernel may read, write and size it as rows of its buffer ([`TexelRows`]),
+    /// and the buffer: a texture over a buffer in an image of its own for its pitch, not a view.
+    fn texel_rows(&self) -> Option<(&TexelRows, &Arc<BufferInner>)> {
+        let inner = self.object();
+        let rows = inner.rows.as_ref()?;
+        inner.named.as_ref().map(|named| (rows, &named.buffer))
+    }
+
     /// Of a texture over a Managed buffer's device copy in an image of its own, which Metal's
     /// Managed events owe copies (`crate::over::ManagedOvers`): the buffer.
     fn managed_over(&self) -> Option<&Arc<BufferInner>> {
@@ -10650,6 +10845,7 @@ impl Device {
             two_plane: false,
             normalized_color,
             planes: None,
+            rows: None,
         };
         if form.words.is_some() {
             core.counters.rise(Gauge::WordTextureBuffers);
@@ -10928,7 +11124,7 @@ impl Device {
                         &core.counters,
                         index,
                         (element, storage, None),
-                        looped,
+                        (looped, None),
                     )
                 }?;
                 Some((index, owner))
@@ -10964,6 +11160,7 @@ impl Device {
             two_plane: false,
             normalized_color,
             planes: None,
+            rows: None,
         };
         let texture = Texture {
             inner: Arc::new(inner),

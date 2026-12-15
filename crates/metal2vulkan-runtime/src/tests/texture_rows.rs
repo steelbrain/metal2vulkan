@@ -2,10 +2,12 @@
 //! texture's rows at its pitch (`OverCause::Pitch`, or `PlaneLayoutCause::Refused` over a
 //! dma-buf), a kernel's read, write or size query of the texture at a slot that may take rows
 //! (`TextureSlot::rows`) reaches the buffer's bytes through a texel-buffer view, with no copy,
-//! where the bytes the device reads are device-local or the device has unified memory: a Private
-//! buffer, a Managed buffer's device copy, any buffer on an integrated or CPU device. Over a Shared
-//! buffer on a device without unified memory, a use that reads keeps the counted copy, and a use
-//! that writes alone takes the rows. A use that samples keeps the copy for its command, and so
+//! where the memory type of the bytes the device reads is device-local or the device has unified
+//! memory: a Private buffer, a Managed buffer's device copy, any buffer on an integrated or CPU
+//! device. Over a Shared buffer in host memory on a device without unified memory, a use that
+//! reads keeps the counted copy, and a use that writes alone takes the rows; over a Managed
+//! buffer's device copy, a use that writes keeps it, as the image takes its copies in at Metal's
+//! Managed events alone. A use that samples keeps the copy for its command, and so
 //! does a texture a command reaches in two ways (bound at a slot and declared through
 //! `use_resource`): one form a command a texture.
 //!
@@ -20,13 +22,16 @@
 //! `use_resource`. Each answer is checked against the CPU's: the texels written land at the
 //! texture's pitch and no byte between rows or past them changes, a read past the width or the
 //! height is zero and a write there is dropped. Each command buffer's copies
-//! (`Metrics::over_copies`) are counted with its read-back: none for a use that takes the rows,
-//! one copy in for a copied use that reads, and a copy back too for one that writes.
+//! (`Metrics::over_copies`) are counted with its read-back: none for a use that takes the rows
+//! but over a Managed buffer's device copy, whose capture of a `did_modify_range` copies every
+//! texture over the range in, one copy in for a copied use that reads, and a copy back too for one
+//! that writes.
 //!
 //! `llvm-as` assembles the fixture; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::buffer::BufferObject;
     use crate::counters::{OverCause, PlaneLayoutCause};
     use crate::tests::command::on_device::{each_device_in_both_forms, finished};
     use crate::tests::labels::Label;
@@ -227,11 +232,13 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{}: a texture over a buffer: {error}", self.name))
         }
 
-        /// Whether `texture` takes the rows for a use that reads (`reads`) or only writes: copied
-        /// for its pitch, of a format the device holds as its own texel-buffer view for its
-        /// usage, and over device-local bytes, or on a device with unified memory, or written
-        /// alone.
-        fn rows(&self, texture: &Texture, reads: bool) -> bool {
+        /// Whether `texture` takes the rows for a use that reads, writes, or both: copied for its
+        /// pitch, of a format the device holds as its own texel-buffer view for its usage, over
+        /// bytes of a device-local memory type, or on a device with unified memory, or written
+        /// alone; and not
+        /// written over a Managed buffer's device copy, whose image takes its copies in at
+        /// Metal's Managed events alone.
+        fn rows(&self, texture: &Texture, (reads, writes): (bool, bool)) -> bool {
             let cause = texture.copied_over().map(|(_, copy)| copy.kind.cause);
             let pitch = matches!(
                 cause,
@@ -243,17 +250,29 @@ mod on_device {
                 texel_buffer_form(d.pixel_format, d.usage, profile),
                 Some(TexelBufferForm::View(_))
             );
-            let local = self.device.has_unified_memory() || self.class != Class::Shared;
-            pitch && view && (local || !reads)
+            // The memory shaders reach of its buffer: its block's, or a Managed buffer's device
+            // copy's, whose memory type's flag says whether it is device-local.
+            let buffer = texture.over_buffer().expect("a texture over a buffer");
+            let (block, copy) = buffer.held();
+            let memory = copy.map_or(&block.memory, |copy| copy.memory());
+            let local = self.device.has_unified_memory() || memory.device_local();
+            let device_copy = texture.managed_over().is_some();
+            pitch && view && (local || !reads) && !(device_copy && writes)
         }
 
-        /// The copies a command's use of `texture` makes: none in place or as rows (where
-        /// `rows` may take them), else one in, and one back where it writes.
+        /// The copies a command's use of `texture` makes: none in place; as rows (where `rows`
+        /// may take them), none but over a Managed buffer's device copy, where the commit that
+        /// captures the buffer's `did_modify_range` copies every texture over the range in, as
+        /// each of these buffers was just written and told; else one in, and one back where it
+        /// writes.
         fn copies(&self, texture: &Texture, (reads, writes): (bool, bool), rows: bool) -> u64 {
-            if texture.copied_over().is_none() || (rows && self.rows(texture, reads)) {
+            if texture.copied_over().is_none() {
                 return 0;
             }
-            1 + u64::from(writes)
+            match rows && self.rows(texture, (reads, writes)) {
+                true => u64::from(texture.managed_over().is_some()),
+                false => 1 + u64::from(writes),
+            }
         }
 
         /// Runs `dispatch`, then `then`, and checks that the copies counted from the dispatch to

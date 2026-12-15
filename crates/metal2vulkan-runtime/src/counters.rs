@@ -394,6 +394,12 @@ pub(crate) enum Metric {
     TwoPlaneContents,
     /// [`Metrics::two_plane_launches`].
     TwoPlaneLaunches,
+    /// [`Metrics::rows_contents`].
+    RowsContents,
+    /// [`Metrics::rows_contents_unrun`].
+    RowsContentsUnrun,
+    /// [`Metrics::rows_dispatches`].
+    RowsDispatches,
     /// [`Metrics::exported_blocks_addressed`].
     ExportedBlocksAddressed,
     /// [`Metrics::texture_clear_barriers`].
@@ -571,6 +577,9 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::ChromaLaunches,
     Metric::TwoPlaneContents,
     Metric::TwoPlaneLaunches,
+    Metric::RowsContents,
+    Metric::RowsContentsUnrun,
+    Metric::RowsDispatches,
     Metric::ExportedBlocksAddressed,
     Metric::TextureClearBarriers,
     Metric::ManagedOverReleases,
@@ -711,6 +720,8 @@ pub(crate) enum Gauge {
     Libraries,
     /// [`Gauges::word_texture_buffers`].
     WordTextureBuffers,
+    /// [`Gauges::rows_views`].
+    RowsViews,
     /// [`Gauges::chroma_textures`].
     ChromaTextures,
     /// [`Gauges::two_plane_textures`].
@@ -1276,6 +1287,11 @@ struct Atomics {
     chroma_launches: AtomicU64,
     two_plane_contents: AtomicU64,
     two_plane_launches: AtomicU64,
+    rows_contents: AtomicU64,
+    rows_contents_unrun: AtomicU64,
+    rows_dispatches: AtomicU64,
+    rows_content_nanos: AtomicU64,
+    rows_content_max_nanos: AtomicU64,
     exported_blocks_addressed: AtomicU64,
     surface_waits: AtomicU64,
     surface_wait_nanos: AtomicU64,
@@ -1352,6 +1368,7 @@ struct Atomics {
     word_pipelines: AtomicU64,
     libraries: AtomicU64,
     word_texture_buffers: AtomicU64,
+    rows_views: AtomicU64,
     chroma_textures: AtomicU64,
     two_plane_textures: AtomicU64,
     kernel_entries: AtomicU64,
@@ -1582,6 +1599,9 @@ impl Counters {
             Metric::ChromaLaunches => &a.chroma_launches,
             Metric::TwoPlaneContents => &a.two_plane_contents,
             Metric::TwoPlaneLaunches => &a.two_plane_launches,
+            Metric::RowsContents => &a.rows_contents,
+            Metric::RowsContentsUnrun => &a.rows_contents_unrun,
+            Metric::RowsDispatches => &a.rows_dispatches,
             Metric::ExportedBlocksAddressed => &a.exported_blocks_addressed,
             Metric::TextureClearBarriers => &a.texture_clear_barriers,
             Metric::ManagedOverReleases => &a.managed_over_releases,
@@ -2140,6 +2160,16 @@ impl Counters {
         answer
     }
 
+    /// A content made for textures held as rows of their buffers that took `nanos` nanoseconds
+    /// ([`Metrics::rows_contents`], [`Metrics::rows_content_nanos`],
+    /// [`Metrics::rows_content_max_nanos`]).
+    pub(crate) fn rows_content(&self, nanos: u64) {
+        let a = &self.atomics;
+        a.rows_contents.fetch_add(1, Relaxed);
+        a.rows_content_nanos.fetch_add(nanos, Relaxed);
+        a.rows_content_max_nanos.fetch_max(nanos, Relaxed);
+    }
+
     /// A make at encode that took `nanos` nanoseconds ([`Metrics::translations_at_encode`],
     /// [`Metrics::translation_at_encode_nanos`]).
     pub(crate) fn translation_at_encode(&self, nanos: u64) {
@@ -2598,6 +2628,7 @@ impl Counters {
             Gauge::WordPipelines => &a.word_pipelines,
             Gauge::Libraries => &a.libraries,
             Gauge::WordTextureBuffers => &a.word_texture_buffers,
+            Gauge::RowsViews => &a.rows_views,
             Gauge::ChromaTextures => &a.chroma_textures,
             Gauge::TwoPlaneTextures => &a.two_plane_textures,
             Gauge::KernelEntries => &a.kernel_entries,
@@ -3072,6 +3103,11 @@ impl Counters {
             chroma_launches: a.chroma_launches.load(Relaxed),
             two_plane_contents: a.two_plane_contents.load(Relaxed),
             two_plane_launches: a.two_plane_launches.load(Relaxed),
+            rows_contents: a.rows_contents.load(Relaxed),
+            rows_contents_unrun: a.rows_contents_unrun.load(Relaxed),
+            rows_dispatches: a.rows_dispatches.load(Relaxed),
+            rows_content_nanos: a.rows_content_nanos.load(Relaxed),
+            rows_content_max_nanos: a.rows_content_max_nanos.load(Relaxed),
             exported_blocks_addressed: a.exported_blocks_addressed.load(Relaxed),
             surface_waits: a.surface_waits.load(Relaxed),
             surface_wait_nanos: a.surface_wait_nanos.load(Relaxed),
@@ -3196,6 +3232,7 @@ impl Counters {
             word_pipelines: a.word_pipelines.load(Relaxed),
             libraries: a.libraries.load(Relaxed),
             word_texture_buffers: a.word_texture_buffers.load(Relaxed),
+            rows_views: a.rows_views.load(Relaxed),
             chroma_textures: a.chroma_textures.load(Relaxed),
             two_plane_textures: a.two_plane_textures.load(Relaxed),
             kernel_entries: a.kernel_entries.load(Relaxed),
@@ -4750,6 +4787,27 @@ pub struct Metrics {
     /// Dispatches and draws that ran a content lowered for a texture held in two planes
     /// ([`two_plane_contents`](Self::two_plane_contents)). No Metal counterpart.
     pub two_plane_launches: u64,
+    /// Contents lowered for textures held as rows of their buffers: a compute state's content
+    /// made at the first dispatch that binds such a texture at a slot that may take its rows
+    /// (`LoweringInputs::texture_rows`), each a translation and its pipelines' compiles at encode,
+    /// counted also in [`translations_at_encode`](Self::translations_at_encode). No Metal
+    /// counterpart: Metal compiles a state whole when it is made.
+    pub rows_contents: u64,
+    /// Of the [`rows_contents`](Self::rows_contents), those no dispatch runs: their module reads
+    /// the rows table of the textures a function reaches through a handle, which the runtime does
+    /// not make, so their dispatches keep the copies. No Metal counterpart.
+    pub rows_contents_unrun: u64,
+    /// The nanoseconds of [`host_time`](crate::host_time) the
+    /// [`rows_contents`](Self::rows_contents) took, in total, each on the encoding thread that
+    /// made it. No Metal counterpart.
+    pub rows_content_nanos: u64,
+    /// The longest of the [`rows_contents`](Self::rows_contents), in nanoseconds of
+    /// [`host_time`](crate::host_time); a maximum since the device was made. No Metal
+    /// counterpart.
+    pub rows_content_max_nanos: u64,
+    /// Dispatches that reached a texture over a buffer as rows of its buffer at a slot, with no
+    /// copy for that texture. No Metal counterpart: Metal's texture over a buffer is its bytes.
+    pub rows_dispatches: u64,
     /// Exported blocks a public call handed out a device address of, each counted at the first:
     /// [`Buffer::gpu_address`](crate::Buffer::gpu_address) answering an address in one, and a
     /// texture buffer's storage element at an index over its bytes; the block's own handle states
@@ -5366,6 +5424,10 @@ pub struct Gauges {
     /// texture buffer through a handle runs its words twin
     /// ([`word_pipelines`](Self::word_pipelines)).
     pub word_texture_buffers: u64,
+    /// Textures over a buffer that may be reached as rows of their buffer: each a texel-buffer
+    /// view of its bytes at its index's texel-buffer elements, freed once the texture is gone and
+    /// its work retired. No Metal counterpart.
+    pub rows_views: u64,
     /// Textures of `GBGR422` or `BGRG422`, held as their bytes: while any lives, a draw or
     /// dispatch of a stage that reaches a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`) runs the content lowered under

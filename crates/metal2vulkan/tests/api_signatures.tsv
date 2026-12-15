@@ -1487,6 +1487,7 @@ field	metal2vulkan-runtime::Gauges.render_passes	pub render_passes: u64
 field	metal2vulkan-runtime::Gauges.resolve_image_bytes	pub resolve_image_bytes: u64
 field	metal2vulkan-runtime::Gauges.resolve_images	pub resolve_images: u64
 field	metal2vulkan-runtime::Gauges.ring_blocks	pub ring_blocks: u64
+field	metal2vulkan-runtime::Gauges.rows_views	pub rows_views: u64
 field	metal2vulkan-runtime::Gauges.samplers	pub samplers: u64
 field	metal2vulkan-runtime::Gauges.second_plane_sets	pub second_plane_sets: u64
 field	metal2vulkan-runtime::Gauges.shadow_bytes	pub shadow_bytes: u64
@@ -1841,6 +1842,11 @@ field	metal2vulkan-runtime::Metrics.restoring_makes	pub restoring_makes: u64
 field	metal2vulkan-runtime::Metrics.restoring_makes_shared	pub restoring_makes_shared: u64
 field	metal2vulkan-runtime::Metrics.ring_block_allocations	pub ring_block_allocations: SiteAllocations
 field	metal2vulkan-runtime::Metrics.ring_writes	pub ring_writes: u64
+field	metal2vulkan-runtime::Metrics.rows_content_max_nanos	pub rows_content_max_nanos: u64
+field	metal2vulkan-runtime::Metrics.rows_content_nanos	pub rows_content_nanos: u64
+field	metal2vulkan-runtime::Metrics.rows_contents	pub rows_contents: u64
+field	metal2vulkan-runtime::Metrics.rows_contents_unrun	pub rows_contents_unrun: u64
+field	metal2vulkan-runtime::Metrics.rows_dispatches	pub rows_dispatches: u64
 field	metal2vulkan-runtime::Metrics.runtime_command_buffer_gpu_nanos	pub runtime_command_buffer_gpu_nanos: u64
 field	metal2vulkan-runtime::Metrics.runtime_command_buffers	pub runtime_command_buffers: u64
 field	metal2vulkan-runtime::Metrics.sample_copies	pub sample_copies: u64

@@ -372,6 +372,14 @@ struct DispatchFacts {
     /// it may reach one through a handle while one lives on the device, which each dispatch looks
     /// at again.
     chroma: Chroma,
+    /// The texture slots that take the rows of their textures (`crate::texture::TexelRows`), found
+    /// with the alignments ([`ComputeCommandEncoder::rows_slots`]): the content that runs is
+    /// lowered for them, and each pushes its texture's word.
+    rows: u128,
+    /// The texture slots the kernel reaches whose textures have rows but whose images it uses,
+    /// over a Managed buffer's device copy, found with the alignments: each dispatch marks them
+    /// for their copies in ([`Building::imaged_managed`]).
+    imaged: u128,
 }
 
 /// Which of its state's modules a dispatch runs.
@@ -738,7 +746,7 @@ impl ComputeCommandEncoder {
                 }
                 // SAFETY: the encoder's slot holds the borrow, and it ends before its command
                 // buffer commits.
-                Some(unsafe { building.lend_texture(texture) })
+                Some(unsafe { building.lend_slot_texture(texture) })
             }
             None => None,
         };
@@ -1429,42 +1437,52 @@ impl ComputeCommandEncoder {
             let constants =
                 storage_constants(&self.slots, interface, Bases::of(&self.core)) & !words;
             let words = u64::from(words) | u64::from(constants) << 32;
-            self.facts.variant = match (first, words, chroma.any()) {
-                (None, 0, false) => None,
-                (first, words, _) => {
-                    let aliases = Aliases {
-                        slots: [first.map_or(Vec::new(), |_| aliases), Vec::new()],
-                    };
-                    match state.variant(aliases, words, chroma) {
-                        Some(variant) => {
-                            let variant = variant?;
-                            check_alignments(
-                                &self.core,
-                                &self.slots,
-                                &variant.whole.interface,
-                                false,
-                            )?;
-                            Some(variant)
+            // The texture slots that take their textures' rows, which the content lowered for
+            // texture rows reads, writes and sizes; but where that content reads the rows table of
+            // the textures it reaches through handles, which the runtime does not make, the one
+            // without rows runs, and its slots keep the copies.
+            let mut rows = self.rows_slots(interface);
+            let aliases = Aliases {
+                slots: [first.map_or(Vec::new(), |_| aliases), Vec::new()],
+            };
+            let needed = |rows: u128| first.is_some() || words != 0 || chroma.any() || rows != 0;
+            let mut found = match needed(rows) {
+                true => state.variant(aliases.clone(), words, chroma, rows != 0),
+                false => None,
+            };
+            if matches!(&found, Some(Ok(made)) if rows != 0 && made.whole.interface.rows_table) {
+                rows = 0;
+                found = match needed(rows) {
+                    true => state.variant(aliases, words, chroma, false),
+                    false => None,
+                };
+            }
+            self.facts.variant = match needed(rows) {
+                false => None,
+                true => match found {
+                    Some(variant) => {
+                        let variant = variant?;
+                        check_alignments(&self.core, &self.slots, &variant.whole.interface, false)?;
+                        Some(variant)
+                    }
+                    None => {
+                        check_alignments(&self.core, &self.slots, interface, false)?;
+                        if chroma.four_two_two() {
+                            return Err(Error::Unsupported(Gap::ChromaPairsUse {
+                                cause: ChromaPairsGap::CompiledFunction,
+                            }));
                         }
-                        None => {
-                            check_alignments(&self.core, &self.slots, interface, false)?;
-                            if chroma.four_two_two() {
-                                return Err(Error::Unsupported(Gap::ChromaPairsUse {
-                                    cause: ChromaPairsGap::CompiledFunction,
-                                }));
-                            }
-                            if chroma.two_plane() {
-                                return Err(Error::Unsupported(Gap::TwoPlaneUse {
-                                    cause: TwoPlaneGap::CompiledFunction,
-                                }));
-                            }
-                            match first {
-                                Some((slot, gap)) => return Err(element(slot, gap)),
-                                None => None,
-                            }
+                        if chroma.two_plane() {
+                            return Err(Error::Unsupported(Gap::TwoPlaneUse {
+                                cause: TwoPlaneGap::CompiledFunction,
+                            }));
+                        }
+                        match first {
+                            Some((slot, gap)) => return Err(element(slot, gap)),
+                            None => None,
                         }
                     }
-                }
+                },
             };
             // A texture declared written with no storage element, which the kernel may reach
             // through its storage image beyond its slots.
@@ -1480,6 +1498,23 @@ impl ComputeCommandEncoder {
             // other than the constant 0, or through its storage alias, which the push of the
             // content that runs names.
             let ran = (self.facts.variant.as_deref()).map_or(interface, |v| &v.whole.interface);
+            // A content lowered for texture rows runs where `rows` holds a slot: each of its
+            // rows-capable slots pushes its word, which names the rows where the slot takes them.
+            self.facts.rows = match &self.facts.variant {
+                Some(variant) if rows != 0 => rows & variant.whole.interface.rows,
+                _ => 0,
+            };
+            // The slots whose textures have rows but whose images the kernel uses, over a
+            // Managed buffer's device copy, which their binding did not mark
+            // (`Building::lend_slot_texture`).
+            let mut imaged = 0u128;
+            for &(slot, _) in &interface.textures {
+                if let Some(Some(t)) = self.textures.get(slot as usize) {
+                    let managed = t.texel_rows().is_some() && t.managed_over().is_some();
+                    imaged |= u128::from(managed && self.facts.rows >> slot & 1 == 0) << slot;
+                }
+            }
+            self.facts.imaged = imaged;
             let mut levels = false;
             for field in &ran.fields {
                 match field.value {
@@ -1504,6 +1539,16 @@ impl ComputeCommandEncoder {
         let variant = self.facts.variant.clone();
         if let Some(variant) = &variant {
             recording(&mut self.building).hold_content(variant);
+        }
+        // The images over a Managed buffer's device copy the kernel uses of textures with rows
+        // take the copies in their events owe them (`crate::over::ManagedOvers`).
+        let mut imaged = self.facts.imaged;
+        while imaged != 0 {
+            let slot = imaged.trailing_zeros() as usize;
+            imaged &= imaged - 1;
+            if let Some(Some(texture)) = self.textures.get(slot) {
+                recording(&mut self.building).imaged_managed(&**texture);
+            }
         }
         let inner: &Compiled = variant.as_deref().unwrap_or(inner);
         let core = &*self.core;
@@ -1640,6 +1685,7 @@ impl ComputeCommandEncoder {
             slots: &self.slots,
             textures: &self.textures,
             declared: &self.declared,
+            rows: self.facts.rows,
             indirect: match grid {
                 Grid::Indirect(buffer, _) => {
                     Some(([buffer.id(), buffer.tracked_id()], buffer.span()))
@@ -1688,12 +1734,30 @@ impl ComputeCommandEncoder {
                         }
                     }
                 }
+                // A slot that takes its texture's rows reaches the buffer's device copy, as a
+                // buffer slot does.
+                for &(slot, access) in &interface.textures {
+                    if self.facts.rows >> slot & 1 == 0 {
+                        continue;
+                    }
+                    let Some(Some(texture)) = self.textures.get(slot as usize) else {
+                        continue;
+                    };
+                    if let Some(buffer) = texture.managed_over() {
+                        building.managed_reach(buffer, &mut backs);
+                        if access.writes() {
+                            building.wrote_managed(buffer);
+                        }
+                    }
+                }
                 building.managed_backs(backs)?;
                 for &(slot, access) in &interface.textures {
                     if let (true, Some(Some(texture))) =
                         (access.writes(), self.textures.get(slot as usize))
                     {
-                        building.wrote_texture_managed(&**texture);
+                        if self.facts.rows >> slot & 1 == 0 {
+                            building.wrote_texture_managed(&**texture);
+                        }
                     }
                 }
             }
@@ -1753,7 +1817,7 @@ impl ComputeCommandEncoder {
                             let regions = (&region, self.stage_in_region.as_ref(), address);
                             self.parameters.fill(
                                 kernel,
-                                (bound, self.facts.nil, align),
+                                (bound, self.facts.nil, align, self.facts.rows),
                                 ids,
                                 regions,
                             );
@@ -1788,8 +1852,8 @@ impl ComputeCommandEncoder {
                 let region = region([0; 3], [0; 3], false)?;
                 let bound = (&self.slots[..], &self.textures[..], &self.samplers[..]);
                 let regions = (&region, self.stage_in_region.as_ref(), 0);
-                self.parameters
-                    .fill(kernel, (bound, self.facts.nil, align), ids, regions);
+                let facts = (bound, self.facts.nil, align, self.facts.rows);
+                self.parameters.fill(kernel, facts, ids, regions);
                 recording(&mut self.building).record_dispatch(
                     core,
                     (vk_pipeline, interface.planes),
@@ -1819,12 +1883,53 @@ impl ComputeCommandEncoder {
         if recorded.is_ok() && self.facts.levels {
             recording(&mut self.building).count(Metric::LevelFieldCommands);
         }
+        if recorded.is_ok() && self.facts.rows != 0 {
+            recording(&mut self.building).count(Metric::RowsDispatches);
+        }
         recorded
     }
 
+    /// The texture slots of a kernel of `interface` that take the rows of their textures
+    /// (`crate::texture::TexelRows`): each rows-capable slot (`TextureSlot::rows`) bound to a texture
+    /// with rows whose use there they take (`TexelRows::takes`), but for a texture another slot the
+    /// kernel reaches or a `use_resource` declaration names, a view of it included: one form per
+    /// command per texture, as the copies over buffers track a texture by its image.
+    fn rows_slots(&self, interface: &Interface) -> u128 {
+        if interface.rows == 0 {
+            return 0;
+        }
+        let texture = |slot: u32| self.textures.get(slot as usize).and_then(Option::as_deref);
+        let mut taken = 0u128;
+        for &(slot, access) in &interface.textures {
+            let storage = interface.storage >> slot & 1 == 1;
+            let takes = interface.rows >> slot & 1 == 1
+                && (texture(slot).and_then(|t| t.texel_rows()))
+                    .is_some_and(|(r, _)| r.takes(access, storage));
+            taken |= u128::from(takes) << slot;
+        }
+        if taken == 0 {
+            return 0;
+        }
+        // Whether a use outside the rows reaches the texture of `id`.
+        let imaged = |id: u32| {
+            (interface.textures.iter()).any(|&(slot, _)| {
+                taken >> slot & 1 == 0 && texture(slot).is_some_and(|t| t.id() == id)
+            }) || (self.declared.iter())
+                .any(|(_, _, declared, ..)| declared.as_deref().is_some_and(|t| t.id() == id))
+        };
+        let mut rows = taken;
+        for &(slot, _) in &interface.textures {
+            if taken >> slot & 1 == 1 && texture(slot).is_some_and(|t| imaged(t.id())) {
+                rows &= !(1u128 << slot);
+            }
+        }
+        rows
+    }
+
     /// Whether a dispatch of a kernel of `interface` reaches a bound buffer that has a device
-    /// copy, or writes a bound texture over one: the only dispatches that may owe a Managed
-    /// buffer's textures over its device copy their copies.
+    /// copy, writes a bound texture over one, or reaches one's rows (`DispatchFacts::rows`): the
+    /// only dispatches that may owe a Managed buffer's textures over its device copy their
+    /// copies.
     fn reaches_managed(&self, interface: &Interface) -> bool {
         (interface.buffers.iter()).any(|&(slot, _)| {
             matches!(
@@ -1832,7 +1937,7 @@ impl ComputeCommandEncoder {
                 Some(Slot::Buffer { buffer, .. }) if buffer.held().1.is_some()
             )
         }) || (interface.textures.iter()).any(|&(slot, access)| {
-            access.writes()
+            (access.writes() || self.facts.rows >> slot & 1 == 1)
                 && matches!(
                     self.textures.get(slot as usize),
                     Some(Some(texture)) if texture.managed_over().is_some()
@@ -2146,14 +2251,15 @@ impl Parameters {
     /// numbered samplers `sampler_ids`. Only a kernel that reads the stage-in region copies it.
     /// The block's address is written by [`Building::record_dispatch`] once the block is in the
     /// ring. A buffer argument bound to nothing takes `nil`, the nil buffer's address, and bounds
-    /// of 0 and 0; the zero range's address is `zero`.
+    /// of 0 and 0; the zero range's address is `zero`. The texture slots of `rows` push their
+    /// textures' rows' words ([`FieldValue::TextureRows`]).
     ///
     /// Every buffer address is a multiple of the alignment the module takes it to have, which the
     /// dispatch checked first ([`check_alignments`], which gave `nil`).
     fn fill(
         &mut self,
         kernel: &Kernel,
-        (bound, (nil, zero), align): (Bound<'_>, (u64, u64), Bases),
+        (bound, (nil, zero), align, rows): (Bound<'_>, (u64, u64), Bases, u128),
         sampler_ids: &[u32],
         (region, stage_in, arena): (&[u8; 32], Option<&[u8; 32]>, u64),
     ) {
@@ -2265,6 +2371,18 @@ impl Parameters {
                 FieldValue::StageInStride(slot) => {
                     let stride = slots.get(slot as usize).map_or(0, Slot::stride);
                     bytes[at..at + 4].copy_from_slice(&stride.to_le_bytes());
+                }
+                // A slot that takes its texture's rows pushes their word; any other pushes 0, and
+                // reaches its texture's image.
+                FieldValue::TextureRows(slot) => {
+                    let word = match textures.get(slot as usize) {
+                        Some(Some(texture)) if rows >> slot & 1 == 1 => {
+                            texture.texel_rows().map_or([0; 2], |(rows, _)| rows.word)
+                        }
+                        _ => [0; 2],
+                    };
+                    bytes[at..at + 4].copy_from_slice(&word[0].to_le_bytes());
+                    bytes[at + 4..at + 8].copy_from_slice(&word[1].to_le_bytes());
                 }
                 // A compute content has none of these (`pipeline::interface`).
                 FieldValue::Word(_)
@@ -2510,6 +2628,9 @@ pub(crate) struct Accesses<'a> {
     slots: &'a [Slot],
     textures: &'a [Option<Lent<Texture>>],
     declared: &'a [Declared],
+    /// The texture slots that take their textures' rows (`DispatchFacts::rows`): each reaches its
+    /// texture's bytes in the buffer, as a buffer slot does, and not its image.
+    rows: u128,
     /// An indirect dispatch's buffer: its ids in the hazard sets and its memory.
     indirect: Option<([u32; 2], Span)>,
 }
@@ -2536,7 +2657,10 @@ impl Accesses<'_> {
             .iter()
             .filter_map(move |&(slot, access)| {
                 let texture = self.textures.get(slot as usize)?.as_ref()?;
-                Some(([texture.tracked_id(), texture.hazard_id()], access))
+                match (self.rows >> slot & 1 == 1, texture.texel_rows()) {
+                    (true, Some((_, buffer))) => Some(([buffer.tracked_id(), buffer.id()], access)),
+                    _ => Some(([texture.tracked_id(), texture.hazard_id()], access)),
+                }
             });
         slots
             .chain(textures)
@@ -2568,7 +2692,10 @@ impl Accesses<'_> {
             .filter(move |&&(_, access)| kept(access))
             .filter_map(move |&(slot, access)| {
                 let texture = self.textures.get(slot as usize)?.as_deref()?;
-                Some((Reached::Texture(texture), access))
+                match (self.rows >> slot & 1 == 1, texture.texel_rows()) {
+                    (true, Some((rows, _))) => Some((Reached::Buffer(rows.span), access)),
+                    _ => Some((Reached::Texture(texture), access)),
+                }
             });
         let declared = (self.declared.iter())
             .filter(move |(_, access, texture, ..)| (buffers || texture.is_some()) && kept(*access))
@@ -2598,7 +2725,12 @@ impl Accesses<'_> {
         });
         let textures = (interface.textures.iter()).filter_map(move |&(slot, access)| {
             let texture = self.textures.get(slot as usize)?.as_deref()?;
-            Some((TextureObject::object(texture).placement(), access))
+            match (self.rows >> slot & 1 == 1, texture.texel_rows()) {
+                (true, Some((_, buffer))) => {
+                    Some((BufferObject::object(buffer).placement(), access))
+                }
+                _ => Some((TextureObject::object(texture).placement(), access)),
+            }
         });
         let declared =
             (self.declared.iter()).map(|(_, access, .., place)| (place.as_ref(), *access));

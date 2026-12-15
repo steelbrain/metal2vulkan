@@ -529,7 +529,9 @@ impl Arrays {
     /// every device takes for a sampled image, which the feedback layout is not: a device without
     /// `VK_EXT_attachment_feedback_loop_layout` refuses it
     /// (`VUID-VkWriteDescriptorSet-descriptorType-04149`). Where it displaced, it writes both
-    /// texel-buffer elements null too, which a texture buffer there may have held. With `plane`,
+    /// texel-buffer elements null too, which a texture buffer there may have held, but where
+    /// `texels` gives them: a texture's rows (`crate::texture::TexelRows`), whose view each holds where
+    /// it is not null. With `plane`,
     /// the texture's second plane and its layout, it writes set 2's element there, making set 2
     /// first where it is not yet ([`Arrays::plane_set_made`]); without, where it displaced and set
     /// 2 is made, it writes that element null. The
@@ -552,7 +554,7 @@ impl Arrays {
         counters: &Counters,
         index: u32,
         (sampled, storage, plane): (Option<Sampled>, Option<vk::ImageView>, Option<Sampled>),
-        looped: Option<vk::ImageView>,
+        (looped, texels): (Option<vk::ImageView>, Option<[vk::BufferView; 2]>),
     ) -> Result<Owner, Error> {
         counters.time(Part::TextureElements, 0, || {
             // Set 2 before the index, so that a failure to make it places nothing.
@@ -582,9 +584,7 @@ impl Arrays {
                 (None, _) if displaced => self.plane_set().map(|set| (set, NULL_SAMPLED)),
                 _ => None,
             };
-            if displaced {
-                elements.texels = Some([vk::BufferView::null(); 2]);
-            }
+            elements.texels = texels.or(displaced.then_some([vk::BufferView::null(); 2]));
             // SAFETY: the caller's contract; the texture owns the index, and the lock is held.
             unsafe { self.write(device, index, &elements) };
             Ok(owner)
@@ -691,8 +691,9 @@ impl Arrays {
 
     /// The texture of `owner` goes from `index`: where it still owns the index, the index is free
     /// and its elements are null again (the second element too, where `second` says it may hold
-    /// one, and set 2's where set 2 is made), and the descriptor-slot gauge falls. A displaced
-    /// texture's going touches nothing.
+    /// one, its texel-buffer elements where `texels` says it has rows there, and set 2's where
+    /// set 2 is made), and the descriptor-slot gauge falls. A displaced texture's going touches
+    /// nothing.
     ///
     /// # Safety
     ///
@@ -703,13 +704,14 @@ impl Arrays {
         device: &ash::Device,
         counters: &Counters,
         (index, owner): (u32, Owner),
-        second: bool,
+        (second, texels): (bool, bool),
     ) {
         let mut grants = lock(&self.grants);
         if grants.vacate(IndexClass::Texture, index, owner) {
             let null = vk::ImageView::null();
             let mut elements = Elements::texture(None, Some(null), second.then_some(NULL_SAMPLED));
             elements.plane = self.plane_set().map(|set| (set, NULL_SAMPLED));
+            elements.texels = texels.then_some([vk::BufferView::null(); 2]);
             // SAFETY: the caller's contract; the lock is held, so no object is placed there
             // before its elements are null.
             unsafe { self.write(device, index, &elements) };

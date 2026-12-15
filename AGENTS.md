@@ -59,7 +59,7 @@ order, and a lower one never overrides a higher one.
    its identity, environment and policy-switch items for `metal2vulkan-runtime`, where the
    driver-bug table is `src/driver_bugs.rs`, made with its first row. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for the twenty-two below only. A second form chosen by anything else is not allowed.
+   second form, for the twenty-three below only. A second form chosen by anything else is not allowed.
    Each form's mechanics, its figures and the known gaps it records are in the runtime README's
    sections its row links; its row carries its ruling date.
 
@@ -87,6 +87,7 @@ order, and a lower one never overrides a higher one.
    | Home layouts (ruled 12-14) | `VK_KHR_unified_image_layouts` with `unifiedImageLayouts` | [Image layouts](crates/metal2vulkan-runtime/README.md#image-layouts) |
    | Render pipelines as a front and a back library, each `VkPipeline` a fast link of the two (ruled 12-14) | `VK_KHR_pipeline_library` and `VK_EXT_graphics_pipeline_library` with `graphicsPipelineLibrary`, `graphicsPipelineLibraryFastLinking` and `graphicsPipelineLibraryIndependentInterpolationDecoration` | [Pipeline libraries](crates/metal2vulkan-runtime/README.md#pipeline-libraries), [Render pipeline states](crates/metal2vulkan-runtime/README.md#render-pipeline-states) |
    | Shared memory's host coherence | the host-coherent flag of the memory type Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one first | [Shared memory's coherence](crates/metal2vulkan-runtime/README.md#shared-memorys-coherence) |
+   | Rows of a texture over a buffer (ruled 12-14) | the linear image's row pitch for the format (the layout the device reports, or its refusal of the explicit layout) differing from the texture's, with the texture-buffer format row, and unified memory or a device-local copy | [Textures](crates/metal2vulkan-runtime/README.md#textures) |
 
 3. **Native-like speed.** Structure decides speed: driver-owned memory, optimal images in real
    layouts, direct addresses (for a compute function's buffer arguments, bound buffers where

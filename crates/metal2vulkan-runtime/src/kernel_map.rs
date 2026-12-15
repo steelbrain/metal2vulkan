@@ -41,8 +41,10 @@ pub(crate) const KERNEL_ENTRIES: usize = 1024;
 /// argument's alignment, bit `i` the vertex function's slot `i` and bit `32 + i` the fragment
 /// function's, and the texture slots bound to a texture written through its storage alias
 /// (`aliases`' first the vertex function's, its second the fragment function's)
-/// (`RenderPipelineState::for_draws`); and for either state's content for a 4:2:2 texture, where
-/// its draws or dispatches read one ([`Chroma`]). Each is 0 for every other content.
+/// (`RenderPipelineState::for_draws`); for either state's content for a 4:2:2 texture, where
+/// its draws or dispatches read one ([`Chroma`]); and for a compute state's variant lowered under
+/// `LoweringInputs::texture_rows` (`rows`), where a dispatch binds a texture held as rows of its
+/// buffer at a slot that may take them. Each is 0 (or false) for every other content.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct KernelKey {
     pub(crate) pipeline: PipelineKey,
@@ -51,6 +53,7 @@ pub(crate) struct KernelKey {
     pub(crate) words: u64,
     pub(crate) arrays: u8,
     pub(crate) chroma: Chroma,
+    pub(crate) rows: bool,
     /// The runtime's ask of a kernel it lowers itself, its constant-space arguments through
     /// uniform buffers (`Core::constant_views`, `LoweringInputs::uniform_constant_buffers`), which
     /// the translator's key of its descriptor leaves out: false for a kernel the consumer
@@ -70,6 +73,7 @@ impl KernelKey {
             words: 0,
             arrays: 0,
             chroma: Chroma::default(),
+            rows: false,
             constant_views: core.constant_views
                 && matches!(descriptor.kernel, crate::StageSource::Function(_)),
         }
