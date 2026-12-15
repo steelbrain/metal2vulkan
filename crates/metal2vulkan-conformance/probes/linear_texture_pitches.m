@@ -202,6 +202,27 @@
 // the copy, `didModifyData` replaces the copy with the buffer's bytes, and `getBytes:` reads the
 // buffer.
 //
+// **What tiledtake answered** (the same two devices and macOS; one run of align and tiledtake, 34
+// cases, none timed out, every command buffer completed, no case stopped the run). Every row
+// below holds on both devices, in both shapes, sample and blit alike, in every texel:
+//
+//   * q3run, q3commit: read 1 holds B. The command buffer is Committed (2) before the signal,
+//     and B, written after `commit` returned, is what its first use reads: the bytes are taken
+//     when the GPU runs the use, not at the encoding or the commit.
+//   * q4dmd: after `didModifyData`, level 0 holds B and levels 1 and 2 the means of B (none the
+//     means of A), each within 1 of the mean of the level above.
+//   * q4rr: the `replaceRegion:` puts C in the buffer's row 0. Level 0 then holds the buffer as it
+//     is (C in row 0, the CPU's B in every other row), and levels 1 and 2 the means of that level
+//     0. So both calls take the whole buffer again and make every lower level from it.
+//   * q5make: level 0 holds B and levels 1 and 2 the means of B: the lower levels are made at the
+//     first use, from the bytes taken then, not at the make.
+//   * q2rtfirst: a render pass as the first use completes; the buffer still holds A, and later
+//     command buffers read R.
+//   * q1priv: with validation off the tiled form makes the texture with a Private descriptor
+//     too, as a Shared one (storageMode 0), and read 1 holds A. With it on, the make ends the
+//     process: "newTiledTextureWithDescriptor:descriptor.storageMode (0x2) must be
+//     MTLStorageModeManaged." These four ends are the only cases that did not return.
+//
 // On an Apple M3 Max under macOS 27.0.1 (this x86_64 binary under Rosetta) both alignments are 16
 // for every format, so every row here is taken, and its buffers do not answer the tiled form.
 // Under validation the M3's checks are the ones above; a make that passes them ends in an
