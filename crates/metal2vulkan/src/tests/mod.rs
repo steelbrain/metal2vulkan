@@ -61,6 +61,7 @@ mod engine_fast_math_order;
 mod engine_fetch_blend8;
 mod engine_fill_moduli;
 mod engine_float_call_notes;
+mod engine_format_modules;
 mod engine_fpc_frames;
 mod engine_fragment;
 mod engine_fragment_depth_clamp;
