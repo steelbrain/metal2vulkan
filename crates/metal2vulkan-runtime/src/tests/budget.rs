@@ -9,6 +9,10 @@
 //! Having measured, a budget test prints `INSTRUCTIONS-MEASURED <test> <device>: optimised build`
 //! ([`measured`]). `scripts/instruction-budgets` runs the budget tests in a release build and fails
 //! unless every test it ran printed that line and none printed `INSTRUCTIONS-NOT-MEASURED`.
+//!
+//! A budget whose count moves from process to process, one process keeping one of a few values
+//! through its rounds, measures in child processes ([`counts_in_children`]) and holds the least of
+//! their counts to its bar.
 
 use metal2vulkan_devtools::instructions::{InstructionCounter, NOT_MEASURED};
 
@@ -46,7 +50,8 @@ pub(crate) fn measured(test: &str, name: &str) {
 }
 
 /// The processes a budget whose count moves from process to process measures in
-/// ([`counts_in_children`]).
+/// ([`counts_in_children`]): one after another, each a process of its own, so the least of their
+/// counts holds a bar where one process's would not.
 pub(crate) const CHILDREN: usize = 4;
 
 /// The word that opens a child's line giving its count ([`report`]).
@@ -65,8 +70,11 @@ pub(crate) fn counts_in_children(
     env: &[(&str, &str)],
 ) -> Result<[u64; CHILDREN], String> {
     let binary = std::env::current_exe().map_err(|error| format!("the test binary: {error}"))?;
-    let count = child_count(&binary, child, env, 0)?;
-    Ok([count; CHILDREN])
+    let mut counts = [0; CHILDREN];
+    for (at, count) in counts.iter_mut().enumerate() {
+        *count = child_count(&binary, child, env, at)?;
+    }
+    Ok(counts)
 }
 
 /// The count child test `child` of `binary` reports in a process of its own, the `at`th of its

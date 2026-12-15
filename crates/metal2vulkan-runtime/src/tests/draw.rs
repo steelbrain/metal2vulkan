@@ -143,9 +143,9 @@ pub(crate) mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, ColorAttachmentDescriptor, CommandBuffer, CompareFunction, CullMode,
-        DepthStencilDescriptor, Device, DrawKind, Error, FunctionDescriptor, Gap, IndexBuffer,
-        IndexClass, IndexType, Library, MemoryClass, NumberedSampler, PixelFormat, PrimitiveType,
-        Refusal, RefusalBasis, Region, RenderCommandEncoder, RenderPassDescriptor,
+        DepthStencilDescriptor, Device, DeviceOptions, DrawKind, Error, FunctionDescriptor, Gap,
+        IndexBuffer, IndexClass, IndexType, Library, MemoryClass, NumberedSampler, PixelFormat,
+        PrimitiveType, Refusal, RefusalBasis, Region, RenderCommandEncoder, RenderPassDescriptor,
         RenderPipelineDescriptor, RenderPipelineState, ScissorRect, StageSource, StencilOperation,
         StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
         VisibilityResultMode,
@@ -5314,109 +5314,159 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         });
     }
 
-    /// The segments of the shorter recording of
-    /// [`every_device_encodes_a_segment_within_the_instruction_budget`].
+    /// The segments of the shorter recording of [`segment_encode_child`].
     const ENCODED_SEGMENTS: u32 = 200;
 
     /// The most user-space instructions an added segment's encoding may retire on the encoding
-    /// thread, of the least of each length's rounds ([`ENCODED_SEGMENTS`]), in an optimised build:
-    /// lavapipe (Mesa 26.3.2) retired 15 754 to 15 774 with each pass's colour formats held in the
-    /// pass, and 16 042 to 16 452 with them in an allocation of their own, made and freed at each
-    /// render encoder, three runs of each. The bar lies between the two, so an allocation that
-    /// comes back to each segment fails it. No card measured it, so it holds where the device's
-    /// type is a CPU's (lavapipe's) alone.
+    /// thread, of the least of [`CHILDREN`](crate::tests::budget::CHILDREN) processes' counts
+    /// ([`segment_encode_child`]), in an optimised build: lavapipe (Mesa 26.3.2) retired 15 754 to
+    /// 15 774 with each pass's colour formats held in the pass, and 16 042 to 16 452 with them in
+    /// an allocation of their own, made and freed at each render encoder, three runs of each. The
+    /// bar lies between the two, so an allocation that comes back to each segment fails it. One
+    /// process's count takes one of a few values and keeps it through its rounds: lavapipe (LLVM
+    /// 23.1.7) read 15 658, 15 682, 15 796 and once 16 093 from one build in different processes,
+    /// at a fixed environment padding with address randomization off as well (jobs m3-max-101948
+    /// and m3-max-101963), so what holds the bar is the least over processes. No card measured
+    /// it, so it holds where the device's type is a CPU's (lavapipe's) alone.
     const SEGMENT_INSTRUCTIONS: u64 = 15_900;
 
-    /// The user-space instructions an added segment's encoding retires on the encoding thread: a
-    /// command buffer of 400 segments against one of 200, each segment begun by a wait for an
-    /// event at a value it holds and holding a render pass that sets the render pipeline state,
-    /// two vertex buffers and a fragment texture and draws once, the least of 7 rounds of each
-    /// length after two of 400 to warm every ring, list and pool, on a device opened without the
-    /// validation layer. Printed with each length's least and most on every device, and held to
-    /// [`SEGMENT_INSTRUCTIONS`] where the device's type is a CPU's (lavapipe's), in an optimised
-    /// build where the kernel offers the counter (Linux; `crate::tests::budget`).
+    /// The variable that names the device a [`segment_encode_child`] measures on.
+    const SEGMENT_DEVICE: &str = "M2V_TEST_DEVICE";
+
+    /// The user-space instructions an added segment's encoding retires on the encoding thread: the
+    /// least of [`segment_encode_child`]'s counts in
+    /// [`CHILDREN`](crate::tests::budget::CHILDREN) processes of their own
+    /// (`crate::tests::budget::counts_in_children`). Printed with each process's count on every
+    /// device, and held to [`SEGMENT_INSTRUCTIONS`] where the device's type is a CPU's
+    /// (lavapipe's), in an optimised build where the kernel offers the counter (Linux;
+    /// `crate::tests::budget`).
     #[test]
     fn every_device_encodes_a_segment_within_the_instruction_budget() {
+        if examples().is_none() {
+            return;
+        }
+        let test = Label::SegmentEncodeInstructions;
+        let instance = crate::tests::validation::unlayered(test.name());
+        crate::tests::command::on_device::on_each_device(
+            test,
+            &instance,
+            |name, instance, device| {
+                if crate::tests::budget::counter(name).is_none() {
+                    return;
+                }
+                let counts = crate::tests::budget::counts_in_children(
+                    "tests::draw::on_device::segment_encode_child",
+                    &[(SEGMENT_DEVICE, name)],
+                )
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let added = counts.into_iter().min().unwrap_or(u64::MAX);
+                let (_, vk_instance) = instance.raw();
+                // SAFETY: the device's physical device is one of the instance's.
+                let properties =
+                    unsafe { vk_instance.get_physical_device_properties(device.core().physical) };
+                let held = properties.device_type == ash::vk::PhysicalDeviceType::CPU;
+                println!(
+                "{name}: user-space instructions an added segment's encoding retires: {added} (the \
+                 least of {} processes' {counts:?}, each the least of 7 rounds of 200 and of 400 \
+                 segments; the bar {SEGMENT_INSTRUCTIONS}){}",
+                crate::tests::budget::CHILDREN,
+                if held { "" } else { "; no bar on this device" }
+            );
+                crate::tests::budget::measured(test.name(), name);
+                assert!(
+                !held || added <= SEGMENT_INSTRUCTIONS,
+                "{name}: {added} user-space instructions an added segment's encoding retires, over \
+                 the bar {SEGMENT_INSTRUCTIONS}"
+            );
+            },
+        );
+    }
+
+    /// Run only by [`every_device_encodes_a_segment_within_the_instruction_budget`], in a process
+    /// of its own: on the device [`SEGMENT_DEVICE`] names, the user-space instructions an added
+    /// segment's encoding retires on the encoding thread, reported
+    /// (`crate::tests::budget::report`) with a line of each length's least and most: a command
+    /// buffer of 400 segments against one of 200, each segment begun by a wait for an event at a
+    /// value it holds and holding a render pass that sets the render pipeline state, two vertex
+    /// buffers and a fragment texture and draws once, the least of 7 rounds of each length after
+    /// two of 400 to warm every ring, list and pool, on a device opened without the validation
+    /// layer.
+    #[test]
+    #[ignore = "a child of every_device_encodes_a_segment_within_the_instruction_budget"]
+    fn segment_encode_child() {
+        let wanted = std::env::var(SEGMENT_DEVICE).expect("the device");
         let Some(library) = examples() else {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let test = Label::SegmentEncodeInstructions;
         let instance = crate::tests::validation::unlayered(test.name());
-        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
-            let Some(mut counter) = crate::tests::budget::counter(name) else {
-                return;
-            };
-            (device.grant_indices(IndexClass::Texture, 4096, 1))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let mut t =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
-            t.usage = TextureUsage::SHADER_READ;
-            let texture = (device.new_texture(&t, Some(4096)))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let state = state(name, &device, &d);
-            let mut buffers = Buffers::new(&device);
-            let (positions, colors) = vertices(&device, &mut buffers);
-            let color = target(
-                &device,
-                PixelFormat::RGBA8Unorm,
-                TextureUsage::RENDER_TARGET,
-            );
-            let event = device.new_event().expect("an event");
-            let queue = device.new_command_queue(4).expect("a queue");
-            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-            let record = |count: u32| {
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                for _ in 0..count {
-                    draw(command_buffer.encode_wait_for_event(&event, 0));
-                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
-                        .unwrap_or_else(|error| panic!("{name}: {error}"));
-                    draw(encoder.set_render_pipeline_state(&state));
-                    draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
-                    draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
-                    draw(encoder.set_fragment_texture(Some(&texture), 0));
-                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
-                    encoder.end_encoding();
-                }
-                command_buffer
-            };
-            for _ in 0..2 {
-                run(name, &record(2 * ENCODED_SEGMENTS));
+        let devices = crate::tests::devices_of_the_cfgs_kind(&instance);
+        let (name, physical) = (devices.iter())
+            .find(|(name, _)| *name == wanted)
+            .expect("the calling test's device");
+        let name = name.as_str();
+        let device = Device::new(physical, DeviceOptions::default())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let Some(mut counter) = crate::tests::budget::counter(name) else {
+            return;
+        };
+        (device.grant_indices(IndexClass::Texture, 4096, 1))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut t = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
+        t.usage = TextureUsage::SHADER_READ;
+        let texture =
+            (device.new_texture(&t, Some(4096))).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let state = state(name, &device, &d);
+        let mut buffers = Buffers::new(&device);
+        let (positions, colors) = vertices(&device, &mut buffers);
+        let color = target(
+            &device,
+            PixelFormat::RGBA8Unorm,
+            TextureUsage::RENDER_TARGET,
+        );
+        let event = device.new_event().expect("an event");
+        let queue = device.new_command_queue(4).expect("a queue");
+        let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+        let record = |count: u32| {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            for _ in 0..count {
+                draw(command_buffer.encode_wait_for_event(&event, 0));
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                draw(encoder.set_render_pipeline_state(&state));
+                draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                draw(encoder.set_fragment_texture(Some(&texture), 0));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.end_encoding();
             }
-            // The least and the most of each length's counts, of 200 segments then 400.
-            let mut counts = [(u64::MAX, 0); 2];
-            for _ in 0..7 {
-                for (at, length) in [ENCODED_SEGMENTS, 2 * ENCODED_SEGMENTS]
-                    .into_iter()
-                    .enumerate()
-                {
-                    let (command_buffer, retired) = (counter.measure(|| record(length)))
-                        .unwrap_or_else(|error| panic!("{name}: the counter: {error}"));
-                    run(name, &command_buffer);
-                    let (least, most) = &mut counts[at];
-                    (*least, *most) = ((*least).min(retired), (*most).max(retired));
-                }
+            command_buffer
+        };
+        for _ in 0..2 {
+            run(name, &record(2 * ENCODED_SEGMENTS));
+        }
+        // The least and the most of each length's counts, of 200 segments then 400.
+        let mut counts = [(u64::MAX, 0); 2];
+        for _ in 0..7 {
+            for (at, length) in [ENCODED_SEGMENTS, 2 * ENCODED_SEGMENTS]
+                .into_iter()
+                .enumerate()
+            {
+                let (command_buffer, retired) = (counter.measure(|| record(length)))
+                    .unwrap_or_else(|error| panic!("{name}: the counter: {error}"));
+                run(name, &command_buffer);
+                let (least, most) = &mut counts[at];
+                (*least, *most) = ((*least).min(retired), (*most).max(retired));
             }
-            let [(short, short_most), (long, long_most)] = counts;
-            let added = long.saturating_sub(short) / u64::from(ENCODED_SEGMENTS);
-            let (_, vk_instance) = instance.raw();
-            // SAFETY: the device's physical device is one of the instance's.
-            let properties =
-                unsafe { vk_instance.get_physical_device_properties(device.core().physical) };
-            let held = properties.device_type == ash::vk::PhysicalDeviceType::CPU;
-            println!(
-                "{name}: user-space instructions an added segment's encoding retires: {added} (the \
-                 least of 7 rounds of 200 and of 400 segments, [{short}..{short_most}, \
-                 {long}..{long_most}]; the bar {SEGMENT_INSTRUCTIONS}){}",
-                if held { "" } else { "; no bar on this device" }
-            );
-            crate::tests::budget::measured(test.name(), name);
-            assert!(
-                !held || added <= SEGMENT_INSTRUCTIONS,
-                "{name}: {added} user-space instructions an added segment's encoding retires, over \
-                 the bar {SEGMENT_INSTRUCTIONS}"
-            );
-        });
+        }
+        let [(short, short_most), (long, long_most)] = counts;
+        let added = long.saturating_sub(short) / u64::from(ENCODED_SEGMENTS);
+        println!(
+            "{name}: an added segment's encoding in this process: {added} ([{short}..{short_most}, \
+             {long}..{long_most}])"
+        );
+        crate::tests::budget::report(added);
     }
 
     /// The work's shape, chosen as the middle of the recorded streams: 3 render encoders a command
