@@ -2857,7 +2857,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE`, where Metal's are a 2x2 mean of the level above,
   within 1 (`Gap::MipmapFilter` for a format `generate_mipmaps` refuses or the device's blits do
   not filter);
-  `get_bytes` and `replace_region` of such a level reach the image's level, not the buffer.
+  `get_bytes` and `replace_region` of such a level reach the image's level, not the buffer, where
+  Metal's `getBytes:` returns bytes of the buffer (Known gaps of textures).
   Its texels are a copy, in an optimal image of its own placed as
   `Device::new_texture` places one. It owes a fill from the buffer from its make, and again from
   each `Texture::did_modify_data` and `Texture::replace_region` (which writes the region into the
@@ -3458,6 +3459,16 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - A texture over a buffer other than 2D of one level, sample and slice, or of a depth, stencil
   or compressed format, is not made (`Gap::TextureOverBuffer`). A tiled texture is made of any
   number of levels (Textures).
+- `Texture::get_bytes` of a tiled texture's level past the first returns the level's contents,
+  where Metal's `getBytes:` returns bytes of the buffer, not the level's contents (the conformance
+  crate's probe `linear_texture_pitches.m`, group `tiledlevels`, on an AMD Radeon Pro 5300M and an
+  Intel UHD Graphics 630). Where in the buffer Metal reads them is not measured.
+- A tiled texture over a Shared buffer placed in a heap is made as over any other Shared buffer,
+  and takes the fill it owes in a command buffer that names it: a slot, a blit, a render pass or
+  `use_resource`. `use_heap` of its heap names none of the heap's tiled textures, so a use that
+  reaches one only through that declaration (an argument buffer, with no slot or `use_resource`
+  of it) takes no fill. Noting a heap's tiled textures at `use_heap` is not built; Metal's answer
+  for such a use is not measured.
 - A texture over a buffer that shaders write through a view of another format the device stores,
   whose own format it does not store (`PixelFormatView` with `ShaderWrite`, or an 8-bit sRGB
   texture with `ShaderWrite` through its unorm sibling), is copied between the buffer and an image

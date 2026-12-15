@@ -40,10 +40,10 @@ Its limits, measured rather than asserted:
 | of those exercised, no case reaching it loosens anything | 348 |
 | of those exercised, a case reaching it loosens some site | 222 |
 | case modules | 216 |
-| committed recordings | 1553 |
+| committed recordings | 1555 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9455 |
+| ledger rows (a case whose gap is recorded) | 9458 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -508,13 +508,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 | | |
 |---|---|
 | case modules | 216 |
-| committed recordings | 1553 |
+| committed recordings | 1555 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
 | cases running a committed shader fixture | 1080 |
 | cases whose Metal answer is `metal_run` | 1445 |
-| cases whose Metal answer is `carried` | 104 |
+| cases whose Metal answer is `carried` | 106 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 25 |
 | tolerances in all | 30 |
@@ -529,7 +529,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 1825 |
 | distinct selectors the leg sends | 665 |
 | of those, resolved to an item of the coverage map | 658 |
-| oracles the recordings name | `apple-m3-max` ×1553 |
+| oracles the recordings name | `apple-m3-max` ×1555 |
 
 ## By family
 
@@ -726,7 +726,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `tile_pipeline_descriptors` | 3 | 3 | every field | 31 |
 | `tile_pipeline_reflection` | 1 | 1 | every field | 77 |
 | `tile_threadgroups` | 8 | 8 | every field | 49 |
-| `tiled_textures` | 16 | 0 | every field | 0 |
+| `tiled_textures` | 18 | 0 | every field | 0 |
 | `topology_classes` | 2 | 2 | every field | 117 |
 | `two_plane_copies` | 3 | 1 | every field | 43 |
 | `two_plane_heap_blits` | 1 | 1 | every field | 41 |
@@ -5257,6 +5257,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-fills-198` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `texture-fills-212` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
 | `texture-fills-252` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `tiled-texture-three-levels` | A known gap of the runtime (its README, Known gaps of textures): Metal's getBytes: of a tiled texture's level past the first returns bytes of the buffer, not th… |
+| `tiled-texture-three-levels` | A known gap of the runtime (its README, Known gaps of textures): Metal's getBytes: of a tiled texture's level past the first returns bytes of the buffer, not th… |
+| `tiled-texture-two-levels` | A known gap of the runtime (its README, Known gaps of textures): Metal's getBytes: of a tiled texture's level past the first returns bytes of the buffer, not th… |
 | `argb8-targets-additive-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-additive-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-additive-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |

@@ -2,7 +2,8 @@
 //! texture takes the buffer's bytes (at its first use by the GPU, at the head of the stretch of its
 //! command buffer after the event wait that opens it), what reaches it after (`didModifyData`; no
 //! CPU or GPU write into the buffer with no call; its own GPU writes, which never reach the
-//! buffer), what `getBytes:` reads (the buffer), and over which buffers it is made.
+//! buffer), what `getBytes:` reads (the buffer, at every level), what a texture of more levels
+//! holds past the first (made from the first at each take), and over which buffers it is made.
 //! [`crate::tiled_textures`] states the sequences and the sites.
 //!
 //! # Where Metal's answer comes from
@@ -10,38 +11,42 @@
 //! Carried, from the probe `linear_texture_pitches.m` in the conformance crate's `probes/`, whose
 //! header states what an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 answered under macOS
 //! 26.7.1 (25G241), one run of each group: `tiled` and `tiledmake` (283 and 83 cases), `tiledx`
-//! (58), `tiledtake` (34), `tiledorder` (18, then 26) and `tiledmanaged` (18), none timed out,
-//! every command buffer completed. Every row's answer is the same on both devices, in two shapes,
-//! read by a kernel's `sample()` and by a blit alike, but the over-Managed one, which is a case
-//! for each device: nil on the 5300M, which keeps two copies of a Managed buffer, and a Managed
-//! texture on the UHD 630, which keeps one. The oracle's buffers do not answer the selector (an
-//! Apple M3 Max under macOS 27.0.1), so record mode keeps the carried answer.
+//! (58), `tiledtake` (34), `tiledorder` (18, then 26), `tiledmanaged` (18) and `tiledlevels`
+//! (18), none timed out, every command buffer completed. Every row's answer is the same on both
+//! devices, in two shapes, read by a kernel's `sample()` and by a blit alike (`tiledlevels` by a
+//! blit), but the over-Managed one, which is a case for each device: nil on the 5300M, which
+//! keeps two copies of a Managed buffer, and a Managed texture on the UHD 630, which keeps one.
+//! The oracle's buffers do not answer the selector (an Apple M3 Max under macOS 27.0.1), so record
+//! mode keeps the carried answer.
 //!
 //! The case's sequences are the probe's, one texture shape of its two, with these liberties: the
 //! [`Row::Take`] case chains the `tiledmake` row (bytes written before the first use are read)
 //! with the `tiled` row (a write with no call after it is not, `didModifyData` takes it), each
 //! measured on its own; a use is a blit alone; the render row's pass clears the texture and draws
 //! nothing, where the probe's also drew a triangle; and each content is one texel over every byte,
-//! where the probe's varied.
+//! where the probe's varied but in `tiledlevels`, which ran these contents too.
 //!
 //! # Where it compares
 //!
 //! On a device that keeps one copy of a Managed buffer the 5300M's over-Managed case reads the
 //! venue's gap, and on one that keeps two the UHD 630's does, as the Managed-buffer family's
-//! address row does ([`crate::cases::managed_naming`]).
+//! address row does ([`crate::cases::managed_naming`]). A level past the first is made by the
+//! device's blit filter, so a run of the rows of more levels announces that static note; each
+//! content is one texel, which every 2x2 mean keeps exactly.
 //!
 //! # Why it is safe
 //!
-//! Every command buffer blits, fills, dispatches or clears inside its own 2 KiB buffers and a 24 by
-//! 8 texture, and every wait is bounded: a row whose first use waits on an event signals it after
-//! 200 ms. No row renders into the texture under Metal's validation layer, which ends the process
-//! there ("must not be buffer-backed"); the probe's render rows ran with it off.
+//! Every command buffer blits, fills, dispatches or clears inside its own buffers of at most 16 KiB
+//! and a 24 by 8 texture of at most three levels, and every wait is bounded: a row whose first use
+//! waits on an event signals it after 200 ms. No row renders into the texture under Metal's
+//! validation layer, which ends the process there ("must not be buffer-backed"); the probe's
+//! render rows ran with it off.
 
 use crate::case::{answered, made, Abort, Case, Failure, Input, MetalSource, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::replay::NOTICES_SITE;
-use crate::tiled_textures::{Content, Row, LENGTH, ROW};
+use crate::tiled_textures::{Content, Row, LENGTH, LEVELS_LENGTH, ROW};
 use crate::transcript::{Sites, Transcript, Value};
 
 /// The fixture of the kernel row's write.
@@ -55,6 +60,12 @@ const CARRIED_FROM: &str = "the probe linear_texture_pitches.m (groups tiled, ti
                             tiledtake, tiledorder and tiledmanaged), one run of each on an AMD \
                             Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1 \
                             (25G241), its header stating what each answered";
+
+/// The carried measurement of the rows of more levels.
+const CARRIED_LEVELS_FROM: &str =
+    "the probe linear_texture_pitches.m (group tiledlevels), one run \
+                                   on an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under \
+                                   macOS 26.7.1 (25G241), its header stating what each answered";
 
 /// Why record mode must not replace the carried answer on the oracle.
 const NEVER_RE_RECORD: &str = "the oracle's buffers do not answer \
@@ -83,6 +94,8 @@ const fn name(row: Row) -> &'static str {
         Row::OverPrivate => "tiled-texture-over-private",
         Row::OverManagedTwoCopies => "tiled-texture-over-managed-two-copies",
         Row::OverManagedOneCopy => "tiled-texture-over-managed-one-copy",
+        Row::TwoLevels => "tiled-texture-two-levels",
+        Row::ThreeLevels => "tiled-texture-three-levels",
     }
 }
 
@@ -122,7 +135,11 @@ impl Case for TiledTexture {
     }
 
     fn metal_source(&self) -> MetalSource {
-        let source = MetalSource::carried_only(CARRIED_FROM, NEVER_RE_RECORD);
+        let from = match self.row.levels() {
+            1 => CARRIED_FROM,
+            _ => CARRIED_LEVELS_FROM,
+        };
+        let source = MetalSource::carried_only(from, NEVER_RE_RECORD);
         match self.row {
             Row::OverManagedOneCopy => source.measured_on(crate::recording::INTEL_UHD_GRAPHICS_630),
             _ => source.measured_on(crate::recording::AMD_RADEON_PRO_5300M),
@@ -163,11 +180,14 @@ impl Case for TiledTexture {
                 &content.texel(),
             ));
         }
-        let shape = format!(
-            "BGRA8Unorm {}x{} at {ROW} bytes a row over {LENGTH} bytes",
-            crate::tiled_textures::WIDTH,
-            crate::tiled_textures::HEIGHT
-        );
+        let (width, height) = (crate::tiled_textures::WIDTH, crate::tiled_textures::HEIGHT);
+        let shape = match self.row.levels() {
+            1 => format!("BGRA8Unorm {width}x{height} at {ROW} bytes a row over {LENGTH} bytes"),
+            levels => format!(
+                "BGRA8Unorm {width}x{height} of {levels} levels at {ROW} bytes a row over \
+                 {LEVELS_LENGTH} bytes"
+            ),
+        };
         inputs.push(Input::bytes("shape", shape.as_bytes()));
         if self.row == Row::RenderWrite {
             let clear: Vec<u8> = (Content::R_CLEAR.iter())

@@ -6,7 +6,9 @@
 use super::work::{read_buffer, write};
 use super::{waited_for, RtDevice, RtSide, WAIT};
 use crate::case::{Answer, Failure, Handle};
-use crate::tiled_textures::{Content, Row, Seen, HEIGHT, LENGTH, ROW, TEXELS, WIDTH};
+use crate::tiled_textures::{
+    Content, Row, Seen, Stage, HEIGHT, LENGTH, LEVELS_LENGTH, ROW, TEXELS, WIDTH,
+};
 use metal2vulkan::metal::PixelFormat;
 use metal2vulkan_runtime as rt;
 use std::time::Duration;
@@ -29,6 +31,17 @@ const WHOLE: rt::Region = rt::Region {
     origin: [0; 3],
     size: [WIDTH, HEIGHT, 1],
 };
+
+/// The width and height of `level`.
+const fn extent(level: u32) -> [u32; 2] {
+    [WIDTH >> level, HEIGHT >> level]
+}
+
+/// The bytes of `level`'s texels, packed.
+const fn level_bytes(level: u32) -> usize {
+    let [width, height] = extent(level);
+    (width * height * 4) as usize
+}
 
 /// A Shared buffer of `length` bytes, with the block it lies in.
 fn shared(on: &RtDevice, length: u64) -> Answer<(rt::Buffer, rt::Block)> {
@@ -62,11 +75,15 @@ fn mode_name(mode: rt::StorageMode) -> &'static str {
 }
 
 /// One row's sequence: its buffer holding A, its tiled texture, its queue, and a Shared buffer a
-/// use blits the texture into.
+/// use blits the texture into, each level at a multiple of [`TEXELS`].
 struct Sequence<'a> {
     on: &'a RtDevice,
     buffer: rt::Buffer,
+    /// The buffer's bytes.
+    length: u64,
     texture: rt::Texture,
+    /// The texture's levels.
+    levels: u32,
     queue: rt::CommandQueue,
     out: rt::Buffer,
     /// Every block the sequence took, and every other texture it made, held until it ends.
@@ -77,18 +94,32 @@ struct Sequence<'a> {
 impl<'a> Sequence<'a> {
     /// The buffer, A written over it, and the tiled texture over it with `usage` added.
     fn new(on: &'a RtDevice, usage: rt::TextureUsage) -> Answer<Self> {
+        Self::of(on, usage, 1, LENGTH)
+    }
+
+    /// A sequence of a texture of `levels`, over a buffer of [`LEVELS_LENGTH`] bytes.
+    fn of_levels(on: &'a RtDevice, levels: u32) -> Answer<Self> {
+        Self::of(on, rt::TextureUsage::empty(), levels, LEVELS_LENGTH)
+    }
+
+    /// A buffer of `length` bytes, A written over it, and the tiled texture of `levels` over it
+    /// with `usage` added.
+    fn of(on: &'a RtDevice, usage: rt::TextureUsage, levels: u32, length: u64) -> Answer<Self> {
         let of_rt = |error: rt::Error| on.failure(&error);
-        let (buffer, bytes) = shared(on, LENGTH)?;
-        write(&buffer, &Content::A.bytes(LENGTH as usize))?;
-        let d = descriptor(rt::StorageMode::Managed, usage);
+        let (buffer, bytes) = shared(on, length)?;
+        write(&buffer, &Content::A.bytes(length as usize))?;
+        let mut d = descriptor(rt::StorageMode::Managed, usage);
+        d.mipmap_level_count = levels;
         let index = on.texture_index(d.pixel_format, d.usage);
         let texture = (buffer.new_tiled_texture(&d, index, 0, ROW)).map_err(of_rt)?;
         let queue = (on.device.new_command_queue(4)).map_err(of_rt)?;
-        let (out, out_block) = shared(on, TEXELS as u64)?;
+        let (out, out_block) = shared(on, TEXELS as u64 * u64::from(levels))?;
         Ok(Sequence {
             on,
             buffer,
+            length,
             texture,
+            levels,
             queue,
             out,
             blocks: vec![bytes, out_block],
@@ -126,20 +157,26 @@ impl<'a> Sequence<'a> {
     }
 
     /// Encodes a use into `command_buffer`: a blit of the whole texture into the sequence's Shared
-    /// buffer.
+    /// buffer, one copy a level.
     fn encode_use(&self, command_buffer: &rt::CommandBuffer) -> Answer<()> {
         let mut blit = command_buffer
             .blit_command_encoder()
             .map_err(self.of_rt())?;
-        let layout = rt::BufferLayout {
-            offset: 0,
-            bytes_per_row: u64::from(WIDTH) * 4,
-            bytes_per_image: 0,
-        };
-        let place = rt::TexturePlace::default();
-        let size = [WIDTH, HEIGHT, 1];
-        (blit.copy_from_texture_to_buffer(&self.texture, place, size, &self.out, layout))
-            .map_err(self.of_rt())?;
+        for level in 0..self.levels {
+            let [width, height] = extent(level);
+            let layout = rt::BufferLayout {
+                offset: TEXELS as u64 * u64::from(level),
+                bytes_per_row: u64::from(width) * 4,
+                bytes_per_image: 0,
+            };
+            let place = rt::TexturePlace {
+                level,
+                ..rt::TexturePlace::default()
+            };
+            let size = [width, height, 1];
+            (blit.copy_from_texture_to_buffer(&self.texture, place, size, &self.out, layout))
+                .map_err(self.of_rt())?;
+        }
         blit.end_encoding();
         Ok(())
     }
@@ -147,6 +184,24 @@ impl<'a> Sequence<'a> {
     /// What the last use read.
     fn used(&self) -> Answer<Seen> {
         Ok(Seen::of(&read_buffer(&self.out, 0, TEXELS)?))
+    }
+
+    /// What the last use read of each level.
+    fn used_levels(&self) -> Answer<Vec<Seen>> {
+        (0..self.levels)
+            .map(|level| {
+                let at = TEXELS as u64 * u64::from(level);
+                Ok(Seen::of(&read_buffer(&self.out, at, level_bytes(level))?))
+            })
+            .collect()
+    }
+
+    /// A use in a command buffer of its own, run: what it read of each level.
+    fn read_levels(&self) -> Answer<Vec<Seen>> {
+        let command_buffer = self.command_buffer()?;
+        self.encode_use(&command_buffer)?;
+        self.run(&command_buffer)?;
+        self.used_levels()
     }
 
     /// A use in a command buffer of its own, run: what it read.
@@ -159,12 +214,16 @@ impl<'a> Sequence<'a> {
 
     /// What the buffer holds, as the CPU reads it.
     fn held(&self) -> Answer<Seen> {
-        Ok(Seen::of(&read_buffer(&self.buffer, 0, LENGTH as usize)?))
+        Ok(Seen::of(&read_buffer(
+            &self.buffer,
+            0,
+            self.length as usize,
+        )?))
     }
 
     /// `content` written over the whole buffer, with no call.
     fn write(&self, content: Content) -> Answer<()> {
-        write(&self.buffer, &content.bytes(LENGTH as usize))
+        write(&self.buffer, &content.bytes(self.length as usize))
     }
 
     /// `didModifyData`.
@@ -179,13 +238,13 @@ impl<'a> Sequence<'a> {
         command_buffer: &rt::CommandBuffer,
         content: Content,
     ) -> Answer<()> {
-        let (source, block) = shared(self.on, LENGTH)?;
-        write(&source, &content.bytes(LENGTH as usize))?;
+        let (source, block) = shared(self.on, self.length)?;
+        write(&source, &content.bytes(self.length as usize))?;
         self.blocks.push(block);
         let mut blit = command_buffer
             .blit_command_encoder()
             .map_err(self.of_rt())?;
-        (blit.copy_from_buffer_to_buffer(&source, 0, &self.buffer, 0, LENGTH))
+        (blit.copy_from_buffer_to_buffer(&source, 0, &self.buffer, 0, self.length))
             .map_err(self.of_rt())?;
         blit.end_encoding();
         Ok(())
@@ -197,6 +256,24 @@ impl<'a> Sequence<'a> {
         let row = u64::from(WIDTH) * 4;
         (self.texture.get_bytes(&mut bytes, row, 0, WHOLE, 0, 0)).map_err(self.of_rt())?;
         Ok(Seen::of(&bytes))
+    }
+
+    /// getBytes of each level, whole.
+    fn get_bytes_of_levels(&self) -> Answer<Vec<Seen>> {
+        (0..self.levels)
+            .map(|level| {
+                let [width, height] = extent(level);
+                let mut bytes = vec![0; level_bytes(level)];
+                let region = rt::Region {
+                    origin: [0; 3],
+                    size: [width, height, 1],
+                };
+                let row = u64::from(width) * 4;
+                (self.texture.get_bytes(&mut bytes, row, 0, region, level, 0))
+                    .map_err(self.of_rt())?;
+                Ok(Seen::of(&bytes))
+            })
+            .collect()
     }
 }
 
@@ -355,6 +432,26 @@ impl RtSide<'_> {
                     ("private-descriptor", rt::StorageMode::Private),
                 ];
                 self.makes(&buffer, &seen)
+            }
+            Row::TwoLevels | Row::ThreeLevels => {
+                let s = Sequence::of_levels(on, row.levels())?;
+                // The levels past the first are made by the device's blit filter at each take.
+                (self.encoder_notes).insert(rt::BlitCommandEncoder::GENERATE_MIPMAPS_NOTE);
+                s.write(Content::B)?;
+                let first = s.read_levels()?;
+                s.write(Content::C)?;
+                let after = s.read_levels()?;
+                s.did_modify_data()?;
+                let called = s.read_levels()?;
+                s.write(Content::A)?;
+                let got = s.get_bytes_of_levels()?;
+                let mut seen = Vec::new();
+                for (stage, levels) in Stage::ALL.into_iter().zip([first, after, called, got]) {
+                    for (level, held) in (0..).zip(levels) {
+                        seen.push((stage.site(level), held));
+                    }
+                }
+                Ok(seen)
             }
             Row::OverManagedTwoCopies | Row::OverManagedOneCopy => {
                 let one = on.device.has_unified_memory();

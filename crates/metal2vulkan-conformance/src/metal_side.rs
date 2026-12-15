@@ -6915,8 +6915,10 @@ impl Side for MetalSide {
             )
             .ok_or_else(|| {
                 // Metal's own nil: the descriptor and the three numbers describe no texture over
-                // the buffer, and the process goes on. The runtime answers `Error::Nil` for the
-                // same shape, so the two sides say the same thing in their own spellings.
+                // the buffer, and the process goes on. The runtime answers a shape it makes no
+                // texture of with a typed error (`Refusal::BufferTextureLayout` for rows that are
+                // not whole texels apart or are closer than a row, for one), so a row neither
+                // side makes compares as two errors, each in its own spelling.
                 Failure::named(
                     "Nil",
                     format!(
@@ -7137,7 +7139,8 @@ impl Side for MetalSide {
         }
         .ok_or_else(|| {
             // Metal's own nil: it places no buffer of this length at this offset, and the process
-            // goes on. The runtime answers `Error::Nil` for the same shape.
+            // goes on. The runtime answers a range it places no buffer at with a typed error
+            // (`Refusal::BufferPastBlock` for one that leaves the heap's block, for one).
             Failure::named("Nil", format!("{} returned nil", spec.call()))
         })?;
         Ok(keep(&mut self.buffers, buffer))

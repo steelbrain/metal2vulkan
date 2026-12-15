@@ -6,7 +6,8 @@
 //! its texture a [`WIDTH`] by [`HEIGHT`] `BGRA8Unorm` texture of one level, shader-read, whose rows
 //! lie [`ROW`] bytes apart from the buffer's start, made with a Managed descriptor (the mode
 //! Metal's validation layer asks of the form). A row that writes the texture by a kernel adds
-//! shader-write usage, and one that renders into it render-target usage.
+//! shader-write usage, and one that renders into it render-target usage. A row of more levels
+//! ([`Row::levels`]) makes them over a buffer of [`LEVELS_LENGTH`] bytes.
 //!
 //! - A **use** is a blit of the whole texture into a Shared buffer, in a command buffer of its
 //!   own, committed and waited for, unless the row says otherwise; it answers which content the
@@ -17,12 +18,17 @@
 //! - **The buffer** is its bytes as the CPU reads them; **getBytes** the texture's `getBytes:` of
 //!   the whole level.
 //!
+//! A row of more levels reads every level at each use, the blits of the levels in one command
+//! buffer, and getBytes of every level ([`Stage`]); a level holds a content where every texel is
+//! that content's texel.
+//!
 //! The rows are the probe `linear_texture_pitches.m`'s, in the conformance crate's `probes/`,
-//! groups `tiledmake`, `tiledx`, `tiledtake`, `tiledorder` and `tiledmanaged`, whose header says
-//! what an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 answered under macOS 26.7.1: every
-//! row but [`Row::OverManagedTwoCopies`] and [`Row::OverManagedOneCopy`] the same on both, in
-//! two shapes (a `BGRA8Unorm` texture at the aligned row and an `A8Unorm` one at a row of 96
-//! bytes), read by a kernel's `sample()` and by a blit alike.
+//! groups `tiledmake`, `tiledx`, `tiledtake`, `tiledorder`, `tiledmanaged` and `tiledlevels`,
+//! whose header says what an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 answered under
+//! macOS 26.7.1: every row but [`Row::OverManagedTwoCopies`] and [`Row::OverManagedOneCopy`] the
+//! same on both, in two shapes (a `BGRA8Unorm` texture at the aligned row and an `A8Unorm` one at a
+//! row of 96 bytes), read by a kernel's `sample()` and by a blit alike (the rows of more levels by
+//! a blit).
 
 /// The texture's width and height, in texels.
 pub const WIDTH: u32 = 24;
@@ -35,8 +41,65 @@ pub const ROW: u64 = 256;
 /// The buffer's bytes: the texture's rows.
 pub const LENGTH: u64 = ROW * HEIGHT as u64;
 
+/// The buffer's bytes in a row of more levels ([`Row::levels`]): the probe's, 16 KiB, as Metal's
+/// getBytes of a level past the first reads the buffer at a place the probe does not measure.
+pub const LEVELS_LENGTH: u64 = 16384;
+
 /// The bytes of the texture's texels, packed, as a use reads them.
 pub const TEXELS: usize = (WIDTH * HEIGHT * 4) as usize;
+
+/// The most levels a row's texture has.
+pub const MAX_LEVELS: u32 = 3;
+
+/// Where a row of more levels sees every level, in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// The first use, after B written with no call before any use.
+    FirstUse,
+    /// A use after C written with no call.
+    AfterAWrite,
+    /// A use after `didModifyData`.
+    AfterDidModifyData,
+    /// getBytes, after A written with no call.
+    GetBytes,
+}
+
+impl Stage {
+    /// Every stage, in the order the row reaches them.
+    pub const ALL: [Stage; 4] = [
+        Stage::FirstUse,
+        Stage::AfterAWrite,
+        Stage::AfterDidModifyData,
+        Stage::GetBytes,
+    ];
+
+    /// The site of `level` at this stage.
+    pub const fn site(self, level: u32) -> &'static str {
+        const SITES: [[&str; MAX_LEVELS as usize]; 4] = [
+            [
+                "first-use-level-0",
+                "first-use-level-1",
+                "first-use-level-2",
+            ],
+            [
+                "after-a-write-level-0",
+                "after-a-write-level-1",
+                "after-a-write-level-2",
+            ],
+            [
+                "after-did-modify-data-level-0",
+                "after-did-modify-data-level-1",
+                "after-did-modify-data-level-2",
+            ],
+            [
+                "get-bytes-level-0",
+                "get-bytes-level-1",
+                "get-bytes-level-2",
+            ],
+        ];
+        SITES[self as usize][level as usize]
+    }
+}
 
 /// What the buffer or the texture holds: one `BGRA8Unorm` texel over every byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,11 +254,17 @@ pub enum Row {
     OverManagedTwoCopies,
     /// `tiledmanaged` on the UHD 630, which keeps one: as [`Row::OverManagedTwoCopies`].
     OverManagedOneCopy,
+    /// `tiledlevels` `v2solid`: a texture of two levels; B written before any use; the first use;
+    /// C written; a use; `didModifyData`; a use; A written; getBytes, each of every level
+    /// ([`Stage`]).
+    TwoLevels,
+    /// `tiledlevels` `v3solid`: as [`Row::TwoLevels`] with three levels.
+    ThreeLevels,
 }
 
 impl Row {
     /// Every row, in the order the family's cases are listed.
-    pub const ALL: [Row; 16] = [
+    pub const ALL: [Row; 18] = [
         Row::Take,
         Row::BlitInTheFirstUse,
         Row::BlitBeforeTheFirstUse,
@@ -212,11 +281,22 @@ impl Row {
         Row::OverPrivate,
         Row::OverManagedTwoCopies,
         Row::OverManagedOneCopy,
+        Row::TwoLevels,
+        Row::ThreeLevels,
     ];
 
     /// Whether the row writes the texture by a kernel, `invert_texels` of the examples fixture.
     pub const fn kernel(self) -> bool {
         matches!(self, Row::KernelWrite)
+    }
+
+    /// The levels of the row's texture.
+    pub const fn levels(self) -> u32 {
+        match self {
+            Row::TwoLevels => 2,
+            Row::ThreeLevels => MAX_LEVELS,
+            _ => 1,
+        }
     }
 
     /// Each site the row emits after its sequence, and what both Intel devices' Metal answered
@@ -289,6 +369,20 @@ impl Row {
                 ("managed-descriptor", Seen::Made("Managed")),
                 ("shared-descriptor", Seen::Made("Managed")),
             ],
+            Row::TwoLevels | Row::ThreeLevels => {
+                let mut seen = Vec::new();
+                for stage in Stage::ALL {
+                    for level in 0..self.levels() {
+                        let content = match (stage, level) {
+                            (Stage::FirstUse | Stage::AfterAWrite, _) => B,
+                            (Stage::AfterDidModifyData, _) => C,
+                            (Stage::GetBytes, _) => A,
+                        };
+                        seen.push((stage.site(level), holds(content)));
+                    }
+                }
+                seen
+            }
         }
     }
 }
