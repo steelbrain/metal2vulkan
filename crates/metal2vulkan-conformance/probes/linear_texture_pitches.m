@@ -1,7 +1,7 @@
 // What the x86 Macs' Metal answers for a texture's rows off the device's linear texture alignment,
 // and when a texture made by a buffer's tiled form takes the buffer's bytes.
 //
-// Eight groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
+// Nine groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
 // Metal ends ends its process alone, and its END line says how, with the step it was at and
 // Metal's words from its standard error; after the first case whose command buffer ends in an
 // error, whose child times out or whose Metal words name a GPU fault, no further case runs, and
@@ -82,13 +82,20 @@
 //            A level read compares level 0 with the buffer's bytes as they are then (`now`) and
 //            with A, exactly, and a level below with the 2x2-mean chain of each (within 2) and
 //            with the 2x2 mean of the level read above it (`above`, within 1).
+//   tiledorder  The order of GPU and CPU writes around a use; the same shapes, over a Shared
+//            buffer holding A:
+//            o_a_same, o_a_apart  before any GPU use, a blit of B into the buffer and then the
+//                     first use (a kernel's sample() and a blit), in one command buffer or in two.
+//            o_b_encfirst, o_b_callfirst  after read 1, a use encoded, then C written by the CPU
+//                     and `didModifyData`, then the commit (o_b_callfirst: C and the call before
+//                     the encoding); then a later read.
 //
 // buftex, devtex, tiledmake and tiledpriv run twice, with Metal's API validation off
 // (MTL_DEBUG_LAYER removed from the child's environment) and on (MTL_DEBUG_LAYER=1); the case
 // line's `layer` says whether the device the child made is the validation layer's (its class is
 // an MTLDebug one), and the END line's `banner` whether Metal printed its validation banner.
-// align and tiled run with it off, tiledx with it off but for p4 and p8, which run both, and
-// tiledtake with it off but for q1priv, which runs both.
+// align, tiled and tiledorder run with it off, tiledx with it off but for p4 and p8, which run
+// both, and tiledtake with it off but for q1priv, which runs both.
 //
 // The devices are told apart by their flags alone, never by a name: `5300M` is the one neither
 // low-power nor removable, `UHD630` the low-power one. A device line says whether the name holds
@@ -102,7 +109,7 @@
 // Run (with no group named it runs every group, about 400 processes):
 //
 //   ./linear_texture_pitches [align] [buftex] [devtex] [tiled] [tiledmake] [tiledpriv] [tiledx]
-//       [tiledtake]
+//       [tiledtake] [tiledorder]
 //
 // **What it answered** (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1,
 // 25G241; one run of the first four groups, 283 cases, none timed out, every command buffer
@@ -1390,27 +1397,24 @@ static void read_chains(Gpu *g, const Format *f, id<MTLTexture> t, id<MTLBuffer>
     }
 }
 
-/// The first use in a command buffer whose first command waits on a shared event: a kernel's
-/// sample() and a blit of the texture, encoded; B written by the CPU with no call after the
-/// commit (or, with `before_commit`, between the encoding and the commit); then the event
-/// signalled. B read means the bytes are taken when the GPU runs the use, A at commit or encode.
-static void take_timing(Gpu *g, const Format *f, id<MTLTexture> t, id<MTLBuffer> buffer,
-                        uint32_t pitch, int before_commit) {
+/// A use of the texture encoded into a command buffer: a kernel's sample() of every texel into
+/// `sampled` and a blit of every texel into `blitted`.
+typedef struct {
+    id<MTLBuffer> sampled, blitted;
+} Use;
+
+static Use encode_use(Gpu *g, const Format *f, id<MTLTexture> t, id<MTLCommandBuffer> cb) {
     uint32_t w = width_of(f);
-    id<MTLSharedEvent> event = [g->device newSharedEvent];
-    id<MTLBuffer> sampled = [g->device newBufferWithLength:w * kRows * 16
-                                                   options:MTLResourceStorageModeShared];
-    memset(sampled.contents, 0xff, w * kRows * 16);
-    id<MTLBuffer> blitted = [g->device newBufferWithLength:kReadPitch * kRows
-                                                   options:MTLResourceStorageModeShared];
-    memset(blitted.contents, 0xee, kReadPitch * kRows);
-    step("encode");
-    id<MTLCommandBuffer> cb = [g->queue commandBuffer];
-    [cb encodeWaitForEvent:event value:1];
+    Use u;
+    u.sampled = [g->device newBufferWithLength:w * kRows * 16 options:MTLResourceStorageModeShared];
+    memset(u.sampled.contents, 0xff, w * kRows * 16);
+    u.blitted = [g->device newBufferWithLength:kReadPitch * kRows
+                                       options:MTLResourceStorageModeShared];
+    memset(u.blitted.contents, 0xee, kReadPitch * kRows);
     id<MTLComputeCommandEncoder> ce = [cb computeCommandEncoder];
     [ce setComputePipelineState:g->sampler];
     [ce setTexture:t atIndex:0];
-    [ce setBuffer:sampled offset:0 atIndex:0];
+    [ce setBuffer:u.sampled offset:0 atIndex:0];
     [ce dispatchThreadgroups:MTLSizeMake((w + 7) / 8, (kRows + 7) / 8, 1)
         threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
     [ce endEncoding];
@@ -1420,11 +1424,47 @@ static void take_timing(Gpu *g, const Format *f, id<MTLTexture> t, id<MTLBuffer>
                  sourceLevel:0
                 sourceOrigin:MTLOriginMake(0, 0, 0)
                   sourceSize:MTLSizeMake(w, kRows, 1)
-                    toBuffer:blitted
+                    toBuffer:u.blitted
            destinationOffset:0
       destinationBytesPerRow:kReadPitch
     destinationBytesPerImage:kReadPitch * kRows];
     [be endEncoding];
+    return u;
+}
+
+/// What a use read once its command buffer completed, as `READ name sample: ... | blit: ...`.
+static void report_use(const Format *f, id<MTLCommandBuffer> cb, Use u, uint32_t pitch,
+                       const char *name) {
+    uint32_t w = width_of(f);
+    Read s = {0}, b = {0};
+    s.ok = b.ok = cb.status == MTLCommandBufferStatusCompleted;
+    s.cb_error = b.cb_error = cb.error ? (long)cb.error.code : 0;
+    if (s.ok) {
+        decode_sampled(f, u.sampled.contents, w * kRows, &s);
+        const uint8_t *bytes = u.blitted.contents;
+        for (uint32_t y = 0; y < kRows; y++) {
+            for (uint32_t i = 0; i < w * f->bpp; i++) {
+                b.bytes[y * w * f->bpp + i] = bytes[y * kReadPitch + i];
+            }
+        }
+    }
+    char st[160], bt[160];
+    tally(f, &s, 0, pitch, st, sizeof st);
+    tally(f, &b, 0, pitch, bt, sizeof bt);
+    printf("READ %s sample: %s | blit: %s\n", name, st, bt);
+}
+
+/// The first use in a command buffer whose first command waits on a shared event: encoded; B
+/// written by the CPU with no call after the commit (or, with `before_commit`, between the
+/// encoding and the commit); then the event signalled. B read means the bytes are taken when the
+/// GPU runs the use, A at commit or encode.
+static void take_timing(Gpu *g, const Format *f, id<MTLTexture> t, id<MTLBuffer> buffer,
+                        uint32_t pitch, int before_commit) {
+    id<MTLSharedEvent> event = [g->device newSharedEvent];
+    step("encode");
+    id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+    [cb encodeWaitForEvent:event value:1];
+    Use u = encode_use(g, f, t, cb);
     if (before_commit) {
         fill(f, buffer.contents, kBufferLength, TagB);
         printf("CPU wrote B after the encoding, before the commit, no call\n");
@@ -1439,27 +1479,78 @@ static void take_timing(Gpu *g, const Format *f, id<MTLTexture> t, id<MTLBuffer>
     step("signal");
     event.signaledValue = 1;
     [cb waitUntilCompleted];
-    Read s = {0}, b = {0};
-    s.ok = b.ok = cb.status == MTLCommandBufferStatusCompleted;
-    s.cb_error = b.cb_error = cb.error ? (long)cb.error.code : 0;
-    if (s.ok) {
-        decode_sampled(f, sampled.contents, w * kRows, &s);
-        const uint8_t *bytes = blitted.contents;
-        for (uint32_t y = 0; y < kRows; y++) {
-            for (uint32_t i = 0; i < w * f->bpp; i++) {
-                b.bytes[y * w * f->bpp + i] = bytes[y * kReadPitch + i];
-            }
-        }
-    }
-    char st[160], bt[160];
-    tally(f, &s, 0, pitch, st, sizeof st);
-    tally(f, &b, 0, pitch, bt, sizeof bt);
-    printf("READ 1-first-use-after-event sample: %s | blit: %s\n", st, bt);
+    report_use(f, cb, u, pitch, "1-first-use-after-event");
 }
 
-/// One tiledx or tiledtake case: `kind` p2, p4blit, p4kernel, p5before, p5after, p7, p8rt,
-/// p9bare, p9used, p6l2, p6l3, q1priv, q2rtfirst, q3run, q3commit, q4dmd, q4rr or q5make, over a
-/// Shared buffer holding A, with a Managed descriptor (q1priv: a Private one).
+/// A blit of the whole of `source` into `buffer`, encoded into `cb`.
+static void encode_buffer_blit(id<MTLCommandBuffer> cb, id<MTLBuffer> source,
+                               id<MTLBuffer> buffer) {
+    id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
+    [be copyFromBuffer:source
+             sourceOffset:0
+                 toBuffer:buffer
+        destinationOffset:0
+                     size:kBufferLength];
+    [be endEncoding];
+}
+
+/// tiledorder: a GPU write of the buffer and the first use in one command buffer (o_a_same) or in
+/// two (o_a_apart); a use encoded before the CPU's write of C and `didModifyData`, all before the
+/// commit (o_b_encfirst), or encoded after them (o_b_callfirst).
+static void tiled_order(Gpu *g, const Format *f, id<MTLTexture> t, id<MTLBuffer> buffer,
+                        uint32_t pitch, const char *kind) {
+    if (!strcmp(kind, "o_a_same") || !strcmp(kind, "o_a_apart")) {
+        id<MTLBuffer> source = [g->device newBufferWithLength:kBufferLength
+                                                      options:MTLResourceStorageModeShared];
+        fill(f, source.contents, kBufferLength, TagB);
+        id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+        step("blit-into-buffer");
+        encode_buffer_blit(cb, source, buffer);
+        if (!strcmp(kind, "o_a_apart")) {
+            Read done = {0};
+            finish(cb, &done);
+            printf("WRITE blit-into-buffer, own command buffer, cb=%s\n", done.ok ? "ok" : "error");
+            cb = [g->queue commandBuffer];
+        } else {
+            printf("WRITE blit-into-buffer, then the first use, in one command buffer\n");
+        }
+        step("first-use");
+        Use u = encode_use(g, f, t, cb);
+        [cb commit];
+        [cb waitUntilCompleted];
+        report_use(f, cb, u, pitch, "1-first-use");
+        show_bytes("BUFFER after (CPU):", f, buffer.contents, pitch);
+        read_both(g, f, t, pitch, "2-later");
+        return;
+    }
+    read_both(g, f, t, pitch, "1-first-use");
+    id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+    Use u;
+    int encode_first = !strcmp(kind, "o_b_encfirst");
+    if (encode_first) {
+        step("encode");
+        u = encode_use(g, f, t, cb);
+        printf("ENCODED the use\n");
+    }
+    fill(f, buffer.contents, kBufferLength, TagC);
+    printf("CPU wrote C\n");
+    did_modify_data(t);
+    if (!encode_first) {
+        step("encode");
+        u = encode_use(g, f, t, cb);
+        printf("ENCODED the use\n");
+    }
+    step("commit");
+    [cb commit];
+    [cb waitUntilCompleted];
+    report_use(f, cb, u, pitch, "2-the-use");
+    read_both(g, f, t, pitch, "3-later");
+}
+
+/// One tiledx, tiledtake or tiledorder case: `kind` p2, p4blit, p4kernel, p5before, p5after, p7,
+/// p8rt, p9bare, p9used, p6l2, p6l3, q1priv, q2rtfirst, q3run, q3commit, q4dmd, q4rr, q5make,
+/// o_a_same, o_a_apart, o_b_encfirst or o_b_callfirst, over a Shared buffer holding A, with a
+/// Managed descriptor (q1priv: a Private one).
 static int child_tx(const char *kind, const char *label, const Format *f, uint32_t pitch) {
     Gpu g;
     if (!gpu_open(label, &g)) {
@@ -1591,6 +1682,8 @@ static int child_tx(const char *kind, const char *label, const Format *f, uint32
         fill(f, buffer.contents, kBufferLength, TagB);
         printf("CPU wrote B after the make, no call, before any GPU use\n");
         read_chains(&g, f, t, buffer, pitch, "1-first-use");
+    } else if (!strncmp(kind, "o_", 2)) {
+        tiled_order(&g, f, t, buffer, pitch, kind);
     }
     return 0;
 }
@@ -1903,7 +1996,8 @@ static int rows_for(uint32_t align, uint32_t *rows) {
 }
 
 static const char *const kGroups[] = {"align",     "buftex",    "devtex", "tiled",
-                                      "tiledmake", "tiledpriv", "tiledx", "tiledtake"};
+                                      "tiledmake", "tiledpriv", "tiledx", "tiledtake",
+                                      "tiledorder"};
 enum { kGroupCount = sizeof kGroups / sizeof kGroups[0] };
 static int gWanted[kGroupCount];
 
@@ -1930,7 +2024,7 @@ static int choose_groups(int argc, char **argv) {
         }
         if (!known) {
             printf("unknown group %s (align buftex devtex tiled tiledmake tiledpriv tiledx "
-                   "tiledtake)\n",
+                   "tiledtake tiledorder)\n",
                    argv[a]);
             return 0;
         }
@@ -2192,6 +2286,32 @@ static int parent(int argc, char **argv) {
                              tt_kinds[k], kLabels[d], kFormats[i].name, pitch);
                     run_case(what, validation, argv);
                 }
+            }
+        }
+    }
+    // tiledorder: a GPU write of the buffer before the first use, and a use encoded before the
+    // CPU's write and `didModifyData`; both devices, the two tiled shapes, validation off.
+    const char *to_kinds[] = {"o_a_same", "o_a_apart", "o_b_encfirst", "o_b_callfirst"};
+    for (int d = 0; d < 2 && wants("tiledorder"); d++) {
+        for (unsigned s = 0; s < 2 && found[d]; s++) {
+            int i = shapes[s].format;
+            uint32_t align = gAlign[d][i];
+            uint32_t pitch =
+                shapes[s].aligned ? (kRowBytes + align - 1) / align * align : kRowBytes;
+            snprintf(a[1], 32, "%u", pitch);
+            for (unsigned k = 0; k < sizeof to_kinds / sizeof to_kinds[0]; k++) {
+                char *argv[] = {gSelf,
+                                "--child",
+                                "tx",
+                                (char *)to_kinds[k],
+                                (char *)kLabels[d],
+                                (char *)kFormats[i].name,
+                                a[1],
+                                NULL};
+                char what[160];
+                snprintf(what, sizeof what, "tiledorder %s dev=%s fmt=%s pitch=%u", to_kinds[k],
+                         kLabels[d], kFormats[i].name, pitch);
+                run_case(what, 0, argv);
             }
         }
     }
