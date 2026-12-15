@@ -1,0 +1,1040 @@
+// What the x86 Macs' Metal answers for a texture's rows off the device's linear texture alignment,
+// and when a texture made by a buffer's tiled form takes the buffer's bytes.
+//
+// Four questions, each case in a process of its own (`posix_spawn` of this binary; a case Metal
+// ends ends its process alone, and its END line says how, with the step it was at and Metal's
+// words from its standard error):
+//
+//   align    `minimumLinearTextureAlignmentForPixelFormat:` and
+//            `minimumTextureBufferAlignmentForPixelFormat:` for A8Unorm, RG8Unorm, BGRA8Unorm,
+//            RGBA8Unorm and RGBA16Float.
+//   buftex   `-[MTLBuffer newTextureWithDescriptor:offset:bytesPerRow:]` over a Shared buffer, a
+//            2D texture 96 bytes of texels wide and 8 rows high, ShaderRead, at a bytesPerRow of
+//            96, 128, 192 and 256 (and the row rounded up to the alignment, where that is none of
+//            them) at offset 0, and at offset 64 with the aligned row. A texture it makes is read
+//            by a kernel's `sample()` (nearest, at each texel's centre) and by a blit into a
+//            buffer, and each read is compared with the buffer's bytes: `match` (every texel the
+//            bytes at the case's offset and row), `as(pitch=Q,off=O)` (every texel the bytes at
+//            another offset and row) or `none(k/N)` (k texels of N at the case's).
+//   devtex   A texture of the device (`newTextureWithDescriptor:`), filled at each of those rows
+//            by `replaceRegion:mipmapLevel:withBytes:bytesPerRow:` (Managed) or by a blit from a
+//            Shared buffer, `copyFromBuffer:...sourceBytesPerRow:...toTexture:` (Private), then
+//            read and compared as above.
+//   tiled    A one-level texture made by the buffer's tiled form,
+//            `newTiledTextureWithDescriptor:offset:bytesPerRow:` (SPI, reached by its selector
+//            after `respondsToSelector:`), and by the public form as the control, over a Shared
+//            or Managed buffer (the descriptor of the buffer's mode): BGRA8Unorm at the aligned
+//            row and A8Unorm at a row of 96 bytes. Bytes A are in the buffer before the make
+//            (a Managed buffer's sent by `didModifyRange:`). Read 1; the CPU writes bytes B over
+//            the whole buffer with no call; read 2; then one of `didModifyRange:` of the whole
+//            buffer (Managed only), the texture's `didModifyData` (SPI) or a `replaceRegion:` of
+//            row 0 with bytes C; read 3. Each read is a kernel's `sample()`, then a blit, and
+//            counts the texels that hold A, B, C or none of them. After `replaceRegion:` the
+//            buffer's row 0 as the CPU sees it is counted the same way.
+//
+// buftex and devtex run twice, with Metal's API validation off (MTL_DEBUG_LAYER removed from the
+// child's environment) and on (MTL_DEBUG_LAYER=1); the case line's `layer` says whether the
+// device the child made is the validation layer's (its class is an MTLDebug one), and the END
+// line's `banner` whether Metal printed its validation banner. align and tiled run with it off.
+//
+// The devices are told apart by their flags alone, never by a name: `5300M` is the one neither
+// low-power nor removable, `UHD630` the low-power one. A device line says whether the name holds
+// what the label expects (`name_check`), and prints no name or identifier.
+//
+// Build (no GPU needed to build), for an Intel Mac:
+//
+//   xcrun clang -arch x86_64 -mmacosx-version-min=13.0 -O1 -fobjc-arc -Wall -Werror \
+//       -framework Metal -framework Foundation -o linear_texture_pitches linear_texture_pitches.m
+//
+// Run (it runs every case, about 280 processes):
+//
+//   ./linear_texture_pitches
+
+#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+#import <objc/message.h>
+#include <fcntl.h>
+#include <mach-o/dyld.h>
+#include <math.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+extern char **environ;
+
+enum {
+    kRows = 8,
+    kRowBytes = 96,
+    kReadPitch = 256,
+    kBufferLength = 16384,
+    kChildSeconds = 45,
+    kParentSeconds = 1500,
+};
+
+typedef enum { KindA8, KindRG8, KindRGBA8, KindBGRA8, KindRGBA16F } Kind;
+
+typedef struct {
+    const char *name;
+    MTLPixelFormat format;
+    unsigned bpp;
+    Kind kind;
+} Format;
+
+static const Format kFormats[] = {
+    {"A8Unorm", MTLPixelFormatA8Unorm, 1, KindA8},
+    {"RG8Unorm", MTLPixelFormatRG8Unorm, 2, KindRG8},
+    {"BGRA8Unorm", MTLPixelFormatBGRA8Unorm, 4, KindBGRA8},
+    {"RGBA8Unorm", MTLPixelFormatRGBA8Unorm, 4, KindRGBA8},
+    {"RGBA16Float", MTLPixelFormatRGBA16Float, 8, KindRGBA16F},
+};
+static const int kFormatCount = sizeof kFormats / sizeof kFormats[0];
+
+static const char *const kLabels[] = {"5300M", "UHD630"};
+
+static NSString *const kSource =
+    @"#include <metal_stdlib>\n"
+     "using namespace metal;\n"
+     "kernel void sample_all(texture2d<float> t [[texture(0)]],\n"
+     "                       device float4 *o [[buffer(0)]],\n"
+     "                       uint2 g [[thread_position_in_grid]]) {\n"
+     "    uint w = t.get_width(), h = t.get_height();\n"
+     "    if (g.x >= w || g.y >= h) return;\n"
+     "    constexpr sampler s(coord::normalized, filter::nearest, address::clamp_to_edge);\n"
+     "    o[g.y * w + g.x] = t.sample(s, (float2(g) + 0.5f) / float2(w, h), level(0));\n"
+     "}\n";
+
+static const Format *format_named(const char *name) {
+    for (int i = 0; i < kFormatCount; i++) {
+        if (!strcmp(kFormats[i].name, name)) {
+            return &kFormats[i];
+        }
+    }
+    return NULL;
+}
+
+static uint32_t mix(uint32_t i) {
+    i ^= i >> 16;
+    i *= 0x7feb352du;
+    i ^= i >> 15;
+    i *= 0x846ca68bu;
+    i ^= i >> 16;
+    return i;
+}
+
+/// The byte at buffer offset `i` of pattern `tag`: 0 is the plain pattern, unique enough to its
+/// offset that a read at another row or offset shows; 1 to 3 are A to C, whose tag no other
+/// pattern's byte (or half's exponent) shares. RGBA16Float's halves are all finite and normal.
+static uint8_t pattern_byte(const Format *f, uint32_t i, unsigned tag) {
+    if (f->kind == KindRGBA16F) {
+        uint32_t h = mix(i / 2 + tag * 0x100000u);
+        uint32_t exponent = tag ? 15 + 2 * tag + ((h >> 10) & 1) : 15 + ((h >> 10) & 7);
+        uint16_t word = (uint16_t)((exponent << 10) | (h & 0x3ff));
+        return (i & 1) ? (uint8_t)(word >> 8) : (uint8_t)word;
+    }
+    uint32_t h = mix(i);
+    return tag ? (uint8_t)((tag << 6) | (h & 0x3f)) : (uint8_t)h;
+}
+
+static void fill(const Format *f, uint8_t *bytes, uint32_t length, unsigned tag) {
+    for (uint32_t i = 0; i < length; i++) {
+        bytes[i] = pattern_byte(f, i, tag);
+    }
+}
+
+static int unorm8(float v) {
+    float s = v * 255.0f;
+    long r = lroundf(s);
+    if (fabsf(s - (float)r) > 0.01f || r < 0 || r > 255) {
+        return -1;
+    }
+    return (int)r;
+}
+
+/// The half whose value `v` is, where it is a normal half exactly; -1 otherwise.
+static int half_bits(float v) {
+    uint32_t u;
+    memcpy(&u, &v, 4);
+    uint32_t sign = u >> 31, e = (u >> 23) & 0xff, m = u & 0x7fffff;
+    if (e < 113 || e > 142 || (m & 0x1fff)) {
+        return -1;
+    }
+    return (int)((sign << 15) | ((e - 112) << 10) | (m >> 13));
+}
+
+/// A sampled texel as the bytes it was read from (-1 for a component that is no byte).
+static void sampled_bytes(const Format *f, const float *c, int *out) {
+    switch (f->kind) {
+    case KindA8:
+        out[0] = unorm8(c[3]);
+        break;
+    case KindRG8:
+        out[0] = unorm8(c[0]);
+        out[1] = unorm8(c[1]);
+        break;
+    case KindRGBA8:
+        for (int k = 0; k < 4; k++) {
+            out[k] = unorm8(c[k]);
+        }
+        break;
+    case KindBGRA8:
+        out[0] = unorm8(c[2]);
+        out[1] = unorm8(c[1]);
+        out[2] = unorm8(c[0]);
+        out[3] = unorm8(c[3]);
+        break;
+    case KindRGBA16F:
+        for (int k = 0; k < 4; k++) {
+            int h = half_bits(c[k]);
+            out[2 * k] = h < 0 ? -1 : (h & 0xff);
+            out[2 * k + 1] = h < 0 ? -1 : (h >> 8);
+        }
+        break;
+    }
+}
+
+/// What one read gave: each texel's bytes, -1 where a component was no byte.
+typedef struct {
+    int ok;
+    long cb_error;
+    int bytes[kRowBytes * kRows];
+} Read;
+
+static uint32_t width_of(const Format *f) { return kRowBytes / f->bpp; }
+
+static int texel_is(const Format *f, const Read *r, uint32_t x, uint32_t y, uint32_t off,
+                    uint32_t pitch, unsigned tag) {
+    const int *got = &r->bytes[(y * width_of(f) + x) * f->bpp];
+    for (unsigned b = 0; b < f->bpp; b++) {
+        if (got[b] != pattern_byte(f, off + y * pitch + x * f->bpp + b, tag)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static uint32_t texels_at(const Format *f, const Read *r, uint32_t off, uint32_t pitch,
+                          unsigned tag) {
+    uint32_t n = 0;
+    for (uint32_t y = 0; y < kRows; y++) {
+        for (uint32_t x = 0; x < width_of(f); x++) {
+            n += (uint32_t)texel_is(f, r, x, y, off, pitch, tag);
+        }
+    }
+    return n;
+}
+
+/// `match`, `as(pitch=Q,off=O)` or `none(k/N)` for a read of the plain pattern.
+static void describe(const Format *f, const Read *r, uint32_t off, uint32_t pitch,
+                     uint32_t aligned, char *out, size_t length) {
+    if (!r->ok) {
+        snprintf(out, length, "cb-error(%ld)", r->cb_error);
+        return;
+    }
+    uint32_t all = width_of(f) * kRows;
+    uint32_t at = texels_at(f, r, off, pitch, 0);
+    if (at == all) {
+        snprintf(out, length, "match");
+        return;
+    }
+    const uint32_t pitches[] = {pitch, kRowBytes, 128, 192, 256, 384, 512, aligned};
+    const uint32_t offs[] = {off, 0, 64, 128, 256};
+    for (unsigned o = 0; o < sizeof offs / sizeof offs[0]; o++) {
+        for (unsigned p = 0; p < sizeof pitches / sizeof pitches[0]; p++) {
+            if (texels_at(f, r, offs[o], pitches[p], 0) == all) {
+                snprintf(out, length, "as(pitch=%u,off=%u)", pitches[p], offs[o]);
+                return;
+            }
+        }
+    }
+    snprintf(out, length, "none(%u/%u)", at, all);
+}
+
+/// `A=n B=n C=n other=n` for a read in the tiled case.
+static void tally(const Format *f, const Read *r, uint32_t off, uint32_t pitch, char *out,
+                  size_t length) {
+    if (!r->ok) {
+        snprintf(out, length, "cb-error(%ld)", r->cb_error);
+        return;
+    }
+    uint32_t counts[4] = {0, 0, 0, 0};
+    for (uint32_t y = 0; y < kRows; y++) {
+        for (uint32_t x = 0; x < width_of(f); x++) {
+            unsigned which = 0;
+            for (unsigned tag = 1; tag <= 3 && !which; tag++) {
+                which = texel_is(f, r, x, y, off, pitch, tag) ? tag : 0;
+            }
+            counts[which]++;
+        }
+    }
+    snprintf(out, length, "A=%u B=%u C=%u other=%u", counts[1], counts[2], counts[3], counts[0]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// A child: one case.
+
+static void step(const char *name) {
+    printf("STEP %s\n", name);
+    fflush(stdout);
+}
+
+static void on_fatal(int sig) {
+    char line[] = "SIGNAL 00\n";
+    line[7] = (char)('0' + (sig / 10) % 10);
+    line[8] = (char)('0' + sig % 10);
+    write(2, line, sizeof line - 1);
+    _exit(128 + sig);
+}
+
+/// A child ends on Metal's assert by an exit of its own, so no crash report is written.
+static void catch_fatal_signals(void) {
+    const int sigs[] = {SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE, SIGSYS};
+    for (unsigned i = 0; i < sizeof sigs / sizeof sigs[0]; i++) {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_handler = on_fatal;
+        sigaction(sigs[i], &sa, NULL);
+    }
+}
+
+static id<MTLDevice> pick(const char *label) {
+    for (id<MTLDevice> d in MTLCopyAllDevices()) {
+        if (!strcmp(label, "5300M") && !d.lowPower && !d.removable) {
+            return d;
+        }
+        if (!strcmp(label, "UHD630") && d.lowPower) {
+            return d;
+        }
+    }
+    return nil;
+}
+
+static const char *layer_of(id<MTLDevice> d) {
+    return [NSStringFromClass([d class]) hasPrefix:@"MTLDebug"] ? "on" : "off";
+}
+
+typedef struct {
+    id<MTLDevice> device;
+    id<MTLCommandQueue> queue;
+    id<MTLComputePipelineState> sampler;
+} Gpu;
+
+static int gpu_open(const char *label, Gpu *g) {
+    g->device = pick(label);
+    if (!g->device) {
+        printf("NODEVICE %s\n", label);
+        return 0;
+    }
+    g->queue = [g->device newCommandQueue];
+    step("compile");
+    NSError *error = nil;
+    id<MTLLibrary> library = [g->device newLibraryWithSource:kSource options:nil error:&error];
+    id<MTLFunction> fn = [library newFunctionWithName:@"sample_all"];
+    g->sampler = fn ? [g->device newComputePipelineStateWithFunction:fn error:&error] : nil;
+    if (!g->sampler) {
+        printf("NOPIPELINE\n");
+        return 0;
+    }
+    return 1;
+}
+
+static int finish(id<MTLCommandBuffer> cb, Read *r) {
+    [cb commit];
+    [cb waitUntilCompleted];
+    r->ok = cb.status == MTLCommandBufferStatusCompleted;
+    r->cb_error = cb.error ? (long)cb.error.code : 0;
+    return r->ok;
+}
+
+/// A kernel's `sample()` of every texel.
+static void read_sampled(Gpu *g, const Format *f, id<MTLTexture> t, Read *r) {
+    uint32_t w = width_of(f);
+    id<MTLBuffer> out = [g->device newBufferWithLength:w * kRows * 16
+                                               options:MTLResourceStorageModeShared];
+    memset(out.contents, 0xff, w * kRows * 16);
+    id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+    id<MTLComputeCommandEncoder> ce = [cb computeCommandEncoder];
+    [ce setComputePipelineState:g->sampler];
+    [ce setTexture:t atIndex:0];
+    [ce setBuffer:out offset:0 atIndex:0];
+    [ce dispatchThreadgroups:MTLSizeMake((w + 7) / 8, (kRows + 7) / 8, 1)
+        threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+    [ce endEncoding];
+    if (!finish(cb, r)) {
+        return;
+    }
+    const float *c = out.contents;
+    for (uint32_t i = 0; i < w * kRows; i++) {
+        sampled_bytes(f, &c[4 * i], &r->bytes[i * f->bpp]);
+    }
+}
+
+/// A blit of every texel into a buffer at a row of 256 bytes.
+static void read_blitted(Gpu *g, const Format *f, id<MTLTexture> t, Read *r) {
+    uint32_t w = width_of(f);
+    id<MTLBuffer> out = [g->device newBufferWithLength:kReadPitch * kRows
+                                               options:MTLResourceStorageModeShared];
+    memset(out.contents, 0xee, kReadPitch * kRows);
+    id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+    id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
+    [be copyFromTexture:t
+                 sourceSlice:0
+                 sourceLevel:0
+                sourceOrigin:MTLOriginMake(0, 0, 0)
+                  sourceSize:MTLSizeMake(w, kRows, 1)
+                    toBuffer:out
+           destinationOffset:0
+      destinationBytesPerRow:kReadPitch
+    destinationBytesPerImage:kReadPitch * kRows];
+    [be endEncoding];
+    if (!finish(cb, r)) {
+        return;
+    }
+    const uint8_t *b = out.contents;
+    for (uint32_t y = 0; y < kRows; y++) {
+        for (uint32_t i = 0; i < w * f->bpp; i++) {
+            r->bytes[y * w * f->bpp + i] = b[y * kReadPitch + i];
+        }
+    }
+}
+
+static MTLTextureDescriptor *descriptor(const Format *f, MTLStorageMode mode) {
+    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f->format
+                                                                                  width:width_of(f)
+                                                                                 height:kRows
+                                                                              mipmapped:NO];
+    d.usage = MTLTextureUsageShaderRead;
+    d.storageMode = mode;
+    return d;
+}
+
+static int child_align(const char *label) {
+    id<MTLDevice> d = pick(label);
+    if (!d) {
+        printf("NODEVICE %s\n", label);
+        return 1;
+    }
+    for (int i = 0; i < kFormatCount; i++) {
+        step(kFormats[i].name);
+        NSUInteger linear = [d minimumLinearTextureAlignmentForPixelFormat:kFormats[i].format];
+        NSUInteger texbuf = [d minimumTextureBufferAlignmentForPixelFormat:kFormats[i].format];
+        printf("ALIGN dev=%s fmt=%s linear=%lu texbuf=%lu\n", label, kFormats[i].name,
+               (unsigned long)linear, (unsigned long)texbuf);
+    }
+    return 0;
+}
+
+static int child_buftex(const char *label, const Format *f, uint32_t off, uint32_t pitch) {
+    Gpu g;
+    if (!gpu_open(label, &g)) {
+        return 1;
+    }
+    uint32_t aligned = (uint32_t)[g.device minimumLinearTextureAlignmentForPixelFormat:f->format];
+    uint32_t control = (kRowBytes + aligned - 1) / aligned * aligned;
+    id<MTLBuffer> buffer = [g.device newBufferWithLength:kBufferLength
+                                                 options:MTLResourceStorageModeShared];
+    fill(f, buffer.contents, kBufferLength, 0);
+    printf("BUFTEX dev=%s layer=%s fmt=%s w=%u h=%u off=%u pitch=%u align=%u off_aligned=%s "
+           "pitch_aligned=%s\n",
+           label, layer_of(g.device), f->name, width_of(f), kRows, off, pitch, aligned,
+           off % aligned ? "no" : "yes", pitch % aligned ? "no" : "yes");
+    step("make");
+    id<MTLTexture> t = [buffer newTextureWithDescriptor:descriptor(f, MTLStorageModeShared)
+                                                 offset:off
+                                            bytesPerRow:pitch];
+    if (!t) {
+        printf("RESULT made=nil\n");
+        return 0;
+    }
+    step("read");
+    Read sampled, blitted;
+    char s[64], b[64];
+    read_sampled(&g, f, t, &sampled);
+    read_blitted(&g, f, t, &blitted);
+    describe(f, &sampled, off, pitch, control, s, sizeof s);
+    describe(f, &blitted, off, pitch, control, b, sizeof b);
+    printf("RESULT made=yes buffer=%s bufferBytesPerRow=%lu sample=%s blit=%s\n",
+           t.buffer ? "yes" : "no", (unsigned long)t.bufferBytesPerRow, s, b);
+    return 0;
+}
+
+static int child_devtex(const char *label, const Format *f, uint32_t pitch, const char *how) {
+    Gpu g;
+    if (!gpu_open(label, &g)) {
+        return 1;
+    }
+    uint32_t aligned = (uint32_t)[g.device minimumLinearTextureAlignmentForPixelFormat:f->format];
+    uint32_t control = (kRowBytes + aligned - 1) / aligned * aligned;
+    int replace = !strcmp(how, "replace");
+    MTLStorageMode mode = replace ? MTLStorageModeManaged : MTLStorageModePrivate;
+    printf("DEVTEX dev=%s layer=%s fmt=%s w=%u h=%u fill=%s storage=%s pitch=%u align=%u "
+           "pitch_aligned=%s\n",
+           label, layer_of(g.device), f->name, width_of(f), kRows, how,
+           replace ? "managed" : "private", pitch, aligned, pitch % aligned ? "no" : "yes");
+    step("make");
+    id<MTLTexture> t = [g.device newTextureWithDescriptor:descriptor(f, mode)];
+    if (!t) {
+        printf("RESULT made=nil\n");
+        return 0;
+    }
+    uint8_t *bytes = malloc(kBufferLength);
+    fill(f, bytes, kBufferLength, 0);
+    Read filled = {0};
+    if (replace) {
+        step("replaceRegion");
+        [t replaceRegion:MTLRegionMake2D(0, 0, width_of(f), kRows)
+             mipmapLevel:0
+               withBytes:bytes
+             bytesPerRow:pitch];
+        filled.ok = 1;
+    } else {
+        id<MTLBuffer> source = [g.device newBufferWithBytes:bytes
+                                                     length:kBufferLength
+                                                    options:MTLResourceStorageModeShared];
+        step("blit-in");
+        id<MTLCommandBuffer> cb = [g.queue commandBuffer];
+        id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
+        [be copyFromBuffer:source
+                   sourceOffset:0
+              sourceBytesPerRow:pitch
+            sourceBytesPerImage:pitch * kRows
+                     sourceSize:MTLSizeMake(width_of(f), kRows, 1)
+                      toTexture:t
+               destinationSlice:0
+               destinationLevel:0
+              destinationOrigin:MTLOriginMake(0, 0, 0)];
+        [be endEncoding];
+        finish(cb, &filled);
+    }
+    free(bytes);
+    step("read");
+    Read sampled, blitted;
+    char s[64], b[64];
+    read_sampled(&g, f, t, &sampled);
+    read_blitted(&g, f, t, &blitted);
+    describe(f, &sampled, 0, pitch, control, s, sizeof s);
+    describe(f, &blitted, 0, pitch, control, b, sizeof b);
+    printf("RESULT fill_cb=%s sample=%s blit=%s\n", filled.ok ? "ok" : "error", s, b);
+    return 0;
+}
+
+static void tiled_read(Gpu *g, const Format *f, id<MTLTexture> t, uint32_t pitch, int n) {
+    char line[16];
+    snprintf(line, sizeof line, "read%d", n);
+    step(line);
+    Read sampled, blitted;
+    char s[80], b[80];
+    read_sampled(g, f, t, &sampled);
+    read_blitted(g, f, t, &blitted);
+    tally(f, &sampled, 0, pitch, s, sizeof s);
+    tally(f, &blitted, 0, pitch, b, sizeof b);
+    printf("READ %d sample: %s | blit: %s\n", n, s, b);
+}
+
+static int child_tiled(const char *label, const char *storage, const char *form, const Format *f,
+                       uint32_t pitch, const char *call) {
+    Gpu g;
+    if (!gpu_open(label, &g)) {
+        return 1;
+    }
+    int managed = !strcmp(storage, "managed");
+    MTLResourceOptions options =
+        managed ? MTLResourceStorageModeManaged : MTLResourceStorageModeShared;
+    id<MTLBuffer> buffer = [g.device newBufferWithLength:kBufferLength options:options];
+    fill(f, buffer.contents, kBufferLength, 1);
+    if (managed) {
+        [buffer didModifyRange:NSMakeRange(0, kBufferLength)];
+    }
+    printf("TILED dev=%s layer=%s storage=%s form=%s fmt=%s w=%u h=%u pitch=%u call=%s\n", label,
+           layer_of(g.device), storage, form, f->name, width_of(f), kRows, pitch, call);
+    MTLTextureDescriptor *d =
+        descriptor(f, managed ? MTLStorageModeManaged : MTLStorageModeShared);
+    id<MTLTexture> t = nil;
+    step("make");
+    if (!strcmp(form, "tiled")) {
+        SEL sel = NSSelectorFromString(@"newTiledTextureWithDescriptor:offset:bytesPerRow:");
+        if (![buffer respondsToSelector:sel]) {
+            printf("RESULT tiled_form=not-answered\n");
+            return 0;
+        }
+        typedef id __attribute__((ns_returns_retained)) (*NewTiled)(id, SEL, id, NSUInteger,
+                                                                    NSUInteger);
+        t = ((NewTiled)objc_msgSend)(buffer, sel, d, 0, pitch);
+    } else {
+        t = [buffer newTextureWithDescriptor:d offset:0 bytesPerRow:pitch];
+    }
+    if (!t) {
+        printf("RESULT made=nil\n");
+        return 0;
+    }
+    printf("MADE storageMode=%lu buffer=%s bufferBytesPerRow=%lu levels=%lu\n",
+           (unsigned long)t.storageMode, t.buffer ? "yes" : "no",
+           (unsigned long)t.bufferBytesPerRow, (unsigned long)t.mipmapLevelCount);
+    tiled_read(&g, f, t, pitch, 1);
+    step("cpu-write-B");
+    fill(f, buffer.contents, kBufferLength, 2);
+    tiled_read(&g, f, t, pitch, 2);
+    step(call);
+    if (!strcmp(call, "modrange")) {
+        [buffer didModifyRange:NSMakeRange(0, kBufferLength)];
+        printf("CALL didModifyRange: whole buffer\n");
+    } else if (!strcmp(call, "moddata")) {
+        SEL sel = NSSelectorFromString(@"didModifyData");
+        if (![t respondsToSelector:sel]) {
+            printf("CALL didModifyData not-answered\n");
+        } else {
+            ((void (*)(id, SEL))objc_msgSend)(t, sel);
+            printf("CALL didModifyData\n");
+        }
+    } else {
+        uint32_t row = width_of(f) * f->bpp;
+        uint8_t c[kRowBytes];
+        for (uint32_t i = 0; i < row; i++) {
+            c[i] = pattern_byte(f, i, 3);
+        }
+        [t replaceRegion:MTLRegionMake2D(0, 0, width_of(f), 1)
+             mipmapLevel:0
+               withBytes:c
+             bytesPerRow:pitch];
+        const uint8_t *now = buffer.contents;
+        uint32_t counts[4] = {0, 0, 0, 0};
+        for (uint32_t i = 0; i < row; i++) {
+            unsigned which = 0;
+            for (unsigned tag = 1; tag <= 3 && !which; tag++) {
+                which = now[i] == pattern_byte(f, i, tag) ? tag : 0;
+            }
+            counts[which]++;
+        }
+        printf("CALL replaceRegion row 0; the buffer's row 0 bytes now A=%u B=%u C=%u other=%u\n",
+               counts[1], counts[2], counts[3], counts[0]);
+    }
+    tiled_read(&g, f, t, pitch, 3);
+    return 0;
+}
+
+static int child(int argc, char **argv) {
+    catch_fatal_signals();
+    alarm(kChildSeconds);
+    if (argc >= 3 && !strcmp(argv[1], "align")) {
+        return child_align(argv[2]);
+    }
+    if (argc >= 6 && !strcmp(argv[1], "buftex") && format_named(argv[3])) {
+        return child_buftex(argv[2], format_named(argv[3]), (uint32_t)atoi(argv[4]),
+                            (uint32_t)atoi(argv[5]));
+    }
+    if (argc >= 6 && !strcmp(argv[1], "devtex") && format_named(argv[3])) {
+        return child_devtex(argv[2], format_named(argv[3]), (uint32_t)atoi(argv[4]), argv[5]);
+    }
+    if (argc >= 8 && !strcmp(argv[1], "tiled") && format_named(argv[5])) {
+        return child_tiled(argv[2], argv[3], argv[4], format_named(argv[5]),
+                           (uint32_t)atoi(argv[6]), argv[7]);
+    }
+    printf("BADCASE\n");
+    return 2;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The parent: every case, each in a spawned child.
+
+static char gSelf[4096];
+static int gCases, gEnded, gTimeouts;
+
+/// The environment of a child: this one's without MTL_DEBUG_LAYER*, with MTL_DEBUG_LAYER=1 for a
+/// case run under validation.
+static char **child_environment(int validation) {
+    size_t n = 0;
+    while (environ[n]) {
+        n++;
+    }
+    char **env = calloc(n + 2, sizeof *env);
+    size_t k = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (strncmp(environ[i], "MTL_DEBUG_LAYER", 15) != 0) {
+            env[k++] = environ[i];
+        }
+    }
+    if (validation) {
+        env[k++] = "MTL_DEBUG_LAYER=1";
+    }
+    env[k] = NULL;
+    return env;
+}
+
+typedef struct {
+    char out[32768];
+    size_t out_n;
+    char err[32768];
+    size_t err_n;
+    int status;
+    int timed_out;
+    int spawned;
+} Child;
+
+static void drain(int fd, char *buf, size_t cap, size_t *n, int *open) {
+    char tmp[4096];
+    ssize_t got = read(fd, tmp, sizeof tmp);
+    if (got <= 0) {
+        *open = 0;
+        return;
+    }
+    size_t room = cap - 1 - *n;
+    size_t take = (size_t)got < room ? (size_t)got : room;
+    memcpy(buf + *n, tmp, take);
+    *n += take;
+    buf[*n] = 0;
+}
+
+static void spawn_child(char *const *argv, int validation, Child *c) {
+    memset(c, 0, sizeof *c);
+    int po[2], pe[2];
+    if (pipe(po) || pipe(pe)) {
+        return;
+    }
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_adddup2(&fa, po[1], 1);
+    posix_spawn_file_actions_adddup2(&fa, pe[1], 2);
+    posix_spawn_file_actions_addclose(&fa, po[0]);
+    posix_spawn_file_actions_addclose(&fa, pe[0]);
+    posix_spawn_file_actions_addclose(&fa, po[1]);
+    posix_spawn_file_actions_addclose(&fa, pe[1]);
+    char **env = child_environment(validation);
+    pid_t pid;
+    int rc = posix_spawn(&pid, gSelf, &fa, NULL, argv, env);
+    posix_spawn_file_actions_destroy(&fa);
+    free(env);
+    close(po[1]);
+    close(pe[1]);
+    if (rc != 0) {
+        close(po[0]);
+        close(pe[0]);
+        return;
+    }
+    c->spawned = 1;
+    int open_out = 1, open_err = 1;
+    time_t deadline = time(NULL) + kChildSeconds + 5;
+    while (open_out || open_err) {
+        struct pollfd fds[2] = {{po[0], POLLIN, 0}, {pe[0], POLLIN, 0}};
+        long left = (long)(deadline - time(NULL));
+        if (left <= 0) {
+            kill(pid, SIGKILL);
+            c->timed_out = 1;
+            break;
+        }
+        int ready = poll(fds, 2, (int)(left * 1000));
+        if (ready < 0) {
+            continue;
+        }
+        if (open_out && (fds[0].revents & (POLLIN | POLLHUP))) {
+            drain(po[0], c->out, sizeof c->out, &c->out_n, &open_out);
+        }
+        if (open_err && (fds[1].revents & (POLLIN | POLLHUP))) {
+            drain(pe[0], c->err, sizeof c->err, &c->err_n, &open_err);
+        }
+    }
+    close(po[0]);
+    close(pe[0]);
+    waitpid(pid, &c->status, 0);
+}
+
+/// Metal's words from a child's standard error: printable ASCII, lines joined by ` | `, paths
+/// cut to `<path>`, the validation banner and our signal line left out.
+static void metal_words(const char *err, char *out, size_t cap) {
+    size_t n = 0;
+    out[0] = 0;
+    const char *line = err;
+    while (*line && n + 8 < cap) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line);
+        int skip = len == 0 || (len >= 7 && !strncmp(line, "SIGNAL ", 7)) ||
+                   memmem(line, len, "Metal API Validation Enabled", 28) != NULL;
+        if (!skip) {
+            if (n) {
+                n += (size_t)snprintf(out + n, cap - n, " | ");
+            }
+            for (size_t i = 0; i < len && n + 8 < cap; i++) {
+                char ch = line[i];
+                if (ch == '/' && (!strncmp(line + i, "/Users/", 7) ||
+                                  !strncmp(line + i, "/var/", 5) ||
+                                  !strncmp(line + i, "/private/", 9))) {
+                    n += (size_t)snprintf(out + n, cap - n, "<path>");
+                    while (i + 1 < len && line[i + 1] != ' ' && line[i + 1] != '\'' &&
+                           line[i + 1] != '`') {
+                        i++;
+                    }
+                    continue;
+                }
+                out[n++] = (ch >= 0x20 && ch < 0x7f && ch != '"') ? ch : ' ';
+            }
+            out[n] = 0;
+        }
+        if (!end) {
+            break;
+        }
+        line = end + 1;
+    }
+    if (n + 8 >= cap) {
+        snprintf(out + cap - 8, 8, " ...");
+    }
+}
+
+/// Runs one case and prints the child's lines, then an END line.
+static void run_case(const char *what, int validation, char *const *argv) {
+    int id = ++gCases;
+    printf("CASE %d %s val=%s\n", id, what, validation ? "on" : "off");
+    fflush(stdout);
+    static Child c;
+    spawn_child(argv, validation, &c);
+    char last[64] = "-";
+    const char *line = c.out;
+    while (*line) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line);
+        if (len > 5 && !strncmp(line, "STEP ", 5)) {
+            snprintf(last, sizeof last, "%.*s", (int)(len - 5), line + 5);
+        } else if (len) {
+            printf("  %.*s\n", (int)len, line);
+        }
+        if (!end) {
+            break;
+        }
+        line = end + 1;
+    }
+    char status[32];
+    if (!c.spawned) {
+        snprintf(status, sizeof status, "no-spawn");
+    } else if (c.timed_out) {
+        snprintf(status, sizeof status, "timeout");
+        gTimeouts++;
+    } else if (WIFSIGNALED(c.status)) {
+        snprintf(status, sizeof status, "signal:%d", WTERMSIG(c.status));
+    } else if (WEXITSTATUS(c.status) > 128) {
+        snprintf(status, sizeof status, "ended-by-signal:%d", WEXITSTATUS(c.status) - 128);
+    } else {
+        snprintf(status, sizeof status, "exit:%d", WEXITSTATUS(c.status));
+    }
+    int ok = c.spawned && !c.timed_out && WIFEXITED(c.status) && WEXITSTATUS(c.status) == 0;
+    gEnded += !ok;
+    char words[600];
+    metal_words(c.err, words, sizeof words);
+    const char *banner = strstr(c.err, "Metal API Validation Enabled") ? "yes" : "no";
+    printf("END %d status=%s step=%s banner=%s%s%s%s\n", id, status, ok ? "done" : last, banner,
+           words[0] ? " metal=\"" : "", words, words[0] ? "\"" : "");
+    fflush(stdout);
+}
+
+static uint32_t gAlign[2][5];
+
+/// The alignment a case is built on where the align child gave none: 256.
+static void default_alignments(void) {
+    for (int d = 0; d < 2; d++) {
+        for (int i = 0; i < kFormatCount; i++) {
+            gAlign[d][i] = 256;
+        }
+    }
+}
+
+static void note_alignment(const char *line) {
+    char dev[16], fmt[32];
+    unsigned long linear = 0, texbuf = 0;
+    if (sscanf(line, "ALIGN dev=%15s fmt=%31s linear=%lu texbuf=%lu", dev, fmt, &linear, &texbuf) ==
+            4 &&
+        linear) {
+        for (int d = 0; d < 2; d++) {
+            for (int i = 0; i < kFormatCount; i++) {
+                if (!strcmp(dev, kLabels[d]) && !strcmp(fmt, kFormats[i].name)) {
+                    gAlign[d][i] = (uint32_t)linear;
+                }
+            }
+        }
+    }
+}
+
+static void run_align(int d) {
+    char *argv[] = {gSelf, "--child", "align", (char *)kLabels[d], NULL};
+    int id = ++gCases;
+    printf("CASE %d align dev=%s val=off\n", id, kLabels[d]);
+    static Child c;
+    spawn_child(argv, 0, &c);
+    const char *line = c.out;
+    while (*line) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line);
+        char one[256];
+        snprintf(one, sizeof one, "%.*s", (int)len, line);
+        if (!strncmp(one, "ALIGN ", 6)) {
+            note_alignment(one);
+            printf("  %s\n", one);
+        }
+        if (!end) {
+            break;
+        }
+        line = end + 1;
+    }
+    int ok = c.spawned && !c.timed_out && WIFEXITED(c.status) && WEXITSTATUS(c.status) == 0;
+    gEnded += !ok;
+    printf("END %d status=%s\n", id, ok ? "exit:0" : "abnormal");
+}
+
+/// The rows a case is run at: 96, 128, 192 and 256, and the row rounded up to the alignment.
+static int rows_for(uint32_t align, uint32_t *rows) {
+    uint32_t base[] = {kRowBytes, 128, 192, 256};
+    int n = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        rows[n++] = base[i];
+    }
+    uint32_t control = (kRowBytes + align - 1) / align * align;
+    int seen = 0;
+    for (int i = 0; i < n; i++) {
+        seen |= rows[i] == control;
+    }
+    if (!seen) {
+        rows[n++] = control;
+    }
+    return n;
+}
+
+static int parent(void) {
+    alarm(kParentSeconds);
+    uint32_t size = sizeof gSelf;
+    if (_NSGetExecutablePath(gSelf, &size) != 0) {
+        printf("no executable path\n");
+        return 1;
+    }
+    time_t start = time(NULL);
+    printf("PROBE linear_texture_pitches 1\n");
+    // The devices, by their flags; held for the whole run so the discrete GPU stays powered.
+    NSArray<id<MTLDevice>> *all = MTLCopyAllDevices();
+    int found[2] = {0, 0};
+    for (id<MTLDevice> d in all) {
+        const char *label = d.lowPower ? "UHD630" : (!d.removable ? "5300M" : "other");
+        int expected = !strcmp(label, "UHD630")  ? [d.name containsString:@"630"]
+                       : !strcmp(label, "5300M") ? [d.name containsString:@"5300M"]
+                                                 : 0;
+        printf("DEVICE label=%s lowPower=%d removable=%d headless=%d unifiedMemory=%d "
+               "name_check=%s\n",
+               label, d.lowPower, d.removable, d.headless, d.hasUnifiedMemory,
+               expected ? "yes" : "no");
+        found[0] += !strcmp(label, "5300M");
+        found[1] += !strcmp(label, "UHD630");
+    }
+    if (found[0] > 1 || found[1] > 1 || found[0] + found[1] == 0) {
+        printf("STOP: expected at most one 5300M-labelled and one UHD630-labelled device, "
+               "found %d and %d\n",
+               found[0], found[1]);
+        return 1;
+    }
+    for (int d = 0; d < 2; d++) {
+        if (!found[d]) {
+            printf("SKIP dev=%s: no such device, its cases do not run\n", kLabels[d]);
+        }
+    }
+    fflush(stdout);
+    default_alignments();
+    for (int d = 0; d < 2; d++) {
+        if (found[d]) {
+            run_align(d);
+        }
+    }
+    char a[8][32];
+    for (int validation = 0; validation < 2; validation++) {
+        for (int d = 0; d < 2; d++) {
+            for (int i = 0; i < kFormatCount && found[d]; i++) {
+                uint32_t rows[5];
+                int n = rows_for(gAlign[d][i], rows);
+                uint32_t control = (kRowBytes + gAlign[d][i] - 1) / gAlign[d][i] * gAlign[d][i];
+                for (int r = 0; r <= n; r++) {
+                    uint32_t off = r < n ? 0 : 64;
+                    uint32_t pitch = r < n ? rows[r] : control;
+                    snprintf(a[0], 32, "%u", off);
+                    snprintf(a[1], 32, "%u", pitch);
+                    char *argv[] = {gSelf,   "--child", "buftex", (char *)kLabels[d],
+                                    (char *)kFormats[i].name, a[0], a[1], NULL};
+                    char what[128];
+                    snprintf(what, sizeof what, "buftex dev=%s fmt=%s off=%u pitch=%u",
+                             kLabels[d], kFormats[i].name, off, pitch);
+                    run_case(what, validation, argv);
+                }
+            }
+        }
+    }
+    for (int validation = 0; validation < 2; validation++) {
+        for (int d = 0; d < 2; d++) {
+            for (int i = 0; i < kFormatCount && found[d]; i++) {
+                uint32_t rows[5];
+                int n = rows_for(gAlign[d][i], rows);
+                for (int r = 0; r < n; r++) {
+                    for (int how = 0; how < 2; how++) {
+                        const char *fill_how = how ? "blit" : "replace";
+                        snprintf(a[1], 32, "%u", rows[r]);
+                        char *argv[] = {gSelf,     "--child", "devtex", (char *)kLabels[d],
+                                        (char *)kFormats[i].name, a[1], (char *)fill_how, NULL};
+                        char what[128];
+                        snprintf(what, sizeof what, "devtex dev=%s fmt=%s pitch=%u fill=%s",
+                                 kLabels[d], kFormats[i].name, rows[r], fill_how);
+                        run_case(what, validation, argv);
+                    }
+                }
+            }
+        }
+    }
+    // The tiled form's copy: the 5300M over Shared and Managed buffers, the UHD 630 over Shared.
+    const struct {
+        int device;
+        const char *storage;
+    } places[] = {{0, "shared"}, {0, "managed"}, {1, "shared"}};
+    const struct {
+        const char *form;
+        int format;
+        int aligned;
+    } shapes[] = {{"tiled", 2, 1}, {"tiled", 0, 0}, {"public", 2, 1}};
+    for (unsigned p = 0; p < sizeof places / sizeof places[0]; p++) {
+        for (unsigned s = 0; s < sizeof shapes / sizeof shapes[0]; s++) {
+            int d = places[p].device, i = shapes[s].format;
+            if (!found[d]) {
+                continue;
+            }
+            uint32_t align = gAlign[d][i];
+            uint32_t pitch =
+                shapes[s].aligned ? (kRowBytes + align - 1) / align * align : kRowBytes;
+            const char *calls[] = {"modrange", "moddata", "replace"};
+            for (unsigned k = strcmp(places[p].storage, "managed") ? 1 : 0; k < 3; k++) {
+                snprintf(a[1], 32, "%u", pitch);
+                char *argv[] = {gSelf,
+                                "--child",
+                                "tiled",
+                                (char *)kLabels[d],
+                                (char *)places[p].storage,
+                                (char *)shapes[s].form,
+                                (char *)kFormats[i].name,
+                                a[1],
+                                (char *)calls[k],
+                                NULL};
+                char what[160];
+                snprintf(what, sizeof what,
+                         "tiled dev=%s storage=%s form=%s fmt=%s pitch=%u call=%s", kLabels[d],
+                         places[p].storage, shapes[s].form, kFormats[i].name, pitch, calls[k]);
+                run_case(what, 0, argv);
+            }
+        }
+    }
+    printf("DONE cases=%d abnormal=%d timeouts=%d seconds=%ld\n", gCases, gEnded, gTimeouts,
+           (long)(time(NULL) - start));
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        setvbuf(stdout, NULL, _IOLBF, 0);
+        if (argc >= 2 && !strcmp(argv[1], "--child")) {
+            return child(argc - 1, argv + 1);
+        }
+        return parent();
+    }
+}
