@@ -1,7 +1,7 @@
 // What the x86 Macs' Metal answers for a texture's rows off the device's linear texture alignment,
 // and when a texture made by a buffer's tiled form takes the buffer's bytes.
 //
-// Twelve groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
+// Thirteen groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
 // Metal ends ends its process alone, and its END line says how, with the step it was at and
 // Metal's words from its standard error; after the first case whose command buffer ends in an
 // error, whose child times out or whose Metal words name a GPU fault, no further case runs, and
@@ -132,6 +132,22 @@
 //            first of these that every texel holds, `zero` then `prev` then the rest as listed,
 //            else `other`. Two texels of each level are printed as words beside the four they would
 //            come from. The case line says each device's `supports32BitFloatFiltering`.
+//   tiledfmt A tiled texture of one and of three levels in a block-compressed format, BC1_RGBA
+//            (48 by 8 texels, 12 by 2 blocks), two depth formats, Depth32Float (24 by 8) and
+//            Depth16Unorm (48 by 8), and a stencil format, Stencil8 (96 by 8): each texture's rows
+//            96 bytes of units (a texel, or of BC1_RGBA a block of 4x4 texels), 256 bytes apart,
+//            over a Shared buffer holding A, with a Managed and with a Private descriptor,
+//            ShaderRead. Whether it is made (MADE, or RESULT made=nil); where made, as tiledint:
+//            B written by the CPU before any GPU use; read 1 (the first use); C written and
+//            `didModifyData`; read 2, a read a blit of every level into a buffer. Depth32Float's
+//            contents are floats of 2^-5 to 1, Depth16Unorm's the tag over 13 bits of a hash, the
+//            others' the pattern's bytes. Level 0 is counted against A, B and C laid at the row, a
+//            unit at a time; a level below, a unit at a time, against `zero`, the four picks of the
+//            2x2 above it (a coordinate past the level above clamped to its last unit), `corner0`,
+//            `box` (of Depth16Unorm and Stencil8 within 1 of the 2x2 mean, with the exact floor and
+//            round-half-up counts; of Depth32Float within a float step of it, `box-round` its float
+//            exactly), the buffer's bytes as tiledint finds them, and at read 2 `prev`; `class` as
+//            tiledint's. Two units of each level are printed beside the four they would come from.
 //
 // buftex, devtex, tiledmake and tiledpriv run twice, with Metal's API validation off
 // (MTL_DEBUG_LAYER removed from the child's environment) and on (MTL_DEBUG_LAYER=1); the case
@@ -139,7 +155,7 @@
 // an MTLDebug one), and the END line's `banner` whether Metal printed its validation banner.
 // align, tiled, tiledorder, tiledmanaged and tiledlevels run with it off, tiledx with it off but
 // for p4 and p8, which run both, tiledtake with it off but for q1priv, which runs both, and
-// tiledint with it off and on.
+// tiledint and tiledfmt with it off and on.
 //
 // The devices are told apart by their flags alone, never by a name: `5300M` is the one neither
 // low-power nor removable, `UHD630` the low-power one. A device line says whether the name holds
@@ -153,7 +169,7 @@
 // Run (with no group named it runs every group, about 400 processes):
 //
 //   ./linear_texture_pitches [align] [buftex] [devtex] [tiled] [tiledmake] [tiledpriv] [tiledx]
-//       [tiledtake] [tiledorder] [tiledmanaged] [tiledlevels] [tiledint]
+//       [tiledtake] [tiledorder] [tiledmanaged] [tiledlevels] [tiledint] [tiledfmt]
 //
 // **What it answered** (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1,
 // 25G241; one run of the first four groups, 283 cases, none timed out, every command buffer
@@ -1164,11 +1180,12 @@ static id<MTLBuffer> pattern_colors(Gpu *g, const Format *f, uint32_t pitch, uns
     return v;
 }
 
-static id<MTLTexture> make_tiled(id<MTLBuffer> buffer, const Format *f, uint32_t pitch,
-                                 MTLTextureUsage usage, NSUInteger levels, MTLStorageMode mode) {
-    MTLTextureDescriptor *d = descriptor(f, mode);
-    d.usage = usage;
-    d.mipmapLevelCount = levels;
+/// The tiled form's make over `buffer` of `d` at offset 0, rows `pitch` apart: the texture, or
+/// nil (a RESULT line says which, and whether the buffer answers the selector at all).
+static id<MTLTexture> make_tiled_from(id<MTLBuffer> buffer, MTLTextureDescriptor *d,
+                                      uint32_t pitch) {
+    MTLTextureUsage usage = d.usage;
+    NSUInteger levels = d.mipmapLevelCount;
     SEL sel = NSSelectorFromString(@"newTiledTextureWithDescriptor:offset:bytesPerRow:");
     if (![buffer respondsToSelector:sel]) {
         printf("RESULT tiled_form=not-answered\n");
@@ -1187,6 +1204,14 @@ static id<MTLTexture> make_tiled(id<MTLBuffer> buffer, const Format *f, uint32_t
            (unsigned long)t.storageMode, (unsigned long)t.usage, t.buffer ? "yes" : "no",
            (unsigned long)t.bufferBytesPerRow, (unsigned long)t.mipmapLevelCount);
     return t;
+}
+
+static id<MTLTexture> make_tiled(id<MTLBuffer> buffer, const Format *f, uint32_t pitch,
+                                 MTLTextureUsage usage, NSUInteger levels, MTLStorageMode mode) {
+    MTLTextureDescriptor *d = descriptor(f, mode);
+    d.usage = usage;
+    d.mipmapLevelCount = levels;
+    return make_tiled_from(buffer, d, pitch);
 }
 
 static void read_both(Gpu *g, const Format *f, id<MTLTexture> t, uint32_t pitch,
@@ -2373,6 +2398,352 @@ static int child_tx(const char *kind, const char *label, const Format *f, uint32
     return 0;
 }
 
+// ---------------------------------------------------------------------------------------------
+// tiledfmt: a tiled texture of a block-compressed, a depth and a stencil format, of one level and
+// of three, what is made and what its levels hold at the first use and after `didModifyData`.
+
+/// A tiledfmt format. A unit is what a level is compared by: a texel, or of BC1_RGBA a block of
+/// 4x4 texels.
+typedef struct {
+    const char *name;
+    MTLPixelFormat format;
+    uint32_t unit;  // bytes a unit
+    uint32_t block; // texels a unit spans along each dimension
+} UnitFormat;
+
+static const UnitFormat kUnitFormats[] = {
+    {"BC1_RGBA", MTLPixelFormatBC1_RGBA, 8, 4},
+    {"Depth32Float", MTLPixelFormatDepth32Float, 4, 1},
+    {"Depth16Unorm", MTLPixelFormatDepth16Unorm, 2, 1},
+    {"Stencil8", MTLPixelFormatStencil8, 1, 1},
+};
+enum {
+    kUnitFormatCount = sizeof kUnitFormats / sizeof kUnitFormats[0],
+    kFmtPitch = 256,
+};
+
+static const UnitFormat *unit_format_named(const char *name) {
+    for (int i = 0; i < kUnitFormatCount; i++) {
+        if (!strcmp(kUnitFormats[i].name, name)) {
+            return &kUnitFormats[i];
+        }
+    }
+    return NULL;
+}
+
+/// The texture's texels: kRowBytes of units a row (24 Depth32Float texels, 48 Depth16Unorm and
+/// BC1_RGBA, 96 Stencil8), kRows high.
+static uint32_t fmt_width(const UnitFormat *f) { return kRowBytes / f->unit * f->block; }
+
+/// Level `l`'s texels and units across and down.
+static void fmt_level(const UnitFormat *f, uint32_t l, uint32_t *w, uint32_t *h, uint32_t *uw,
+                      uint32_t *uh) {
+    uint32_t tw = fmt_width(f) >> l, th = (uint32_t)kRows >> l;
+    *w = tw ? tw : 1;
+    *h = th ? th : 1;
+    *uw = (*w + f->block - 1) / f->block;
+    *uh = (*h + f->block - 1) / f->block;
+}
+
+/// The byte at buffer offset `i` of content `tag` in `f`: Depth32Float's words floats of 2^-5 to 1,
+/// the binade by tag (A below 1/16, B below 1/4, C below 1); Depth16Unorm's halves the tag over 13
+/// bits of a hash; every other format's bytes the pattern's.
+static uint8_t fmt_byte(const UnitFormat *f, uint32_t i, unsigned tag) {
+    if (f->format == MTLPixelFormatDepth32Float) {
+        uint32_t o = i & ~3u;
+        uint32_t w = (uint32_t)(0x3c + tag) << 24 | (mix(o + tag * 0x100000u) & 0x7fffff);
+        return (uint8_t)(w >> (8 * (i & 3)));
+    }
+    if (f->format == MTLPixelFormatDepth16Unorm) {
+        uint32_t o = i & ~1u;
+        uint32_t h = tag << 13 | (mix(o + tag * 0x100000u) & 0x1fff);
+        return (uint8_t)(h >> (8 * (i & 1)));
+    }
+    return (uint8_t)((tag << 5) | (mix(i) & 0x1f));
+}
+
+/// The levels of each tiledfmt read, units packed: [read][level][byte].
+static int gTf[2][kChainLevels][kRowBytes * kRows];
+
+/// Whether unit `a` of `x` holds unit `b` of `y`, byte for byte.
+static int unit_eq(const UnitFormat *f, const int *x, uint32_t a, const int *y, uint32_t b) {
+    for (uint32_t k = 0; k < f->unit; k++) {
+        if (x[a * f->unit + k] != y[b * f->unit + k]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/// Whether unit `a` of `x` holds content `tag`'s bytes at buffer offset `o`.
+static int unit_is(const UnitFormat *f, const int *x, uint32_t a, uint32_t o, unsigned tag) {
+    for (uint32_t k = 0; k < f->unit; k++) {
+        if (x[a * f->unit + k] != fmt_byte(f, o + k, tag)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/// Unit `a` of `x` as a little-endian number (at most 8 bytes).
+static uint64_t unit_value(const UnitFormat *f, const int *x, uint32_t a) {
+    uint64_t v = 0;
+    for (uint32_t k = 0; k < f->unit; k++) {
+        v |= (uint64_t)(uint8_t)x[a * f->unit + k] << (8 * k);
+    }
+    return v;
+}
+
+/// Every level by a blit into a buffer, the blits in one command buffer, into gTf[read]. 0 where
+/// the command buffer ended in an error.
+static int fmt_read(Gpu *g, const UnitFormat *f, id<MTLTexture> t, int read, const char *name) {
+    uint32_t levels = (uint32_t)t.mipmapLevelCount, part = kReadPitch * kRows;
+    levels = levels < kChainLevels ? levels : kChainLevels;
+    step(name);
+    id<MTLBuffer> out = [g->device newBufferWithLength:part * kChainLevels
+                                               options:MTLResourceStorageModeShared];
+    memset(out.contents, 0xee, part * kChainLevels);
+    id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+    id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
+    for (uint32_t l = 0; l < levels; l++) {
+        uint32_t w, h, uw, uh;
+        fmt_level(f, l, &w, &h, &uw, &uh);
+        [be copyFromTexture:t
+                     sourceSlice:0
+                     sourceLevel:l
+                    sourceOrigin:MTLOriginMake(0, 0, 0)
+                      sourceSize:MTLSizeMake(w, h, 1)
+                        toBuffer:out
+               destinationOffset:l * part
+          destinationBytesPerRow:kReadPitch
+        destinationBytesPerImage:part];
+    }
+    [be endEncoding];
+    Read done = {0};
+    if (!finish(cb, &done)) {
+        printf("LEVELS %s cb-error(%ld)\n", name, done.cb_error);
+        return 0;
+    }
+    printf("LEVELS %s\n", name);
+    for (uint32_t l = 0; l < levels; l++) {
+        const uint8_t *b = (const uint8_t *)out.contents + l * part;
+        uint32_t w, h, uw, uh;
+        fmt_level(f, l, &w, &h, &uw, &uh);
+        for (uint32_t y = 0; y < uh; y++) {
+            for (uint32_t i = 0; i < uw * f->unit; i++) {
+                gTf[read][l][y * uw * f->unit + i] = b[y * kReadPitch + i];
+            }
+        }
+    }
+    return 1;
+}
+
+/// The 2x2 of `up`'s units (a level `auw` by `auh` units) under unit (x, y), as unit indices, a
+/// coordinate past the level above clamped to its last unit.
+static void quad_of(uint32_t auw, uint32_t auh, uint32_t x, uint32_t y, uint32_t *q) {
+    for (unsigned k = 0; k < 4; k++) {
+        uint32_t ax = 2 * x + (k & 1), ay = 2 * y + (k >> 1);
+        ax = ax < auw ? ax : auw - 1;
+        ay = ay < auh ? ay : auh - 1;
+        q[k] = ay * auw + ax;
+    }
+}
+
+/// Level `l` of read `read`, holding content `tag` at level 0 (A at the make): level 0 against the
+/// contents laid at `pitch`; a level below, each unit against every class (zero; a pick of the 2x2
+/// of the level above; level 0's unit at the same place; the 2x2 mean of the level above, of a
+/// depth or stencil format: rounded half up and down of Depth16Unorm and Stencil8, Depth32Float's
+/// within one float step, `box`; the buffer's bytes of the content taken or of A at a start and row
+/// that match the most; the same level at the read before), `class` the first every unit holds.
+static void fmt_level_line(const UnitFormat *f, int read, uint32_t l, unsigned tag,
+                           uint32_t pitch) {
+    uint32_t w, h, uw, uh, n;
+    fmt_level(f, l, &w, &h, &uw, &uh);
+    n = uw * uh;
+    const int *got = gTf[read][l];
+    if (l == 0) {
+        uint32_t at[4] = {0, 0, 0, 0}, zero = 0;
+        for (uint32_t y = 0; y < uh; y++) {
+            for (uint32_t x = 0; x < uw; x++) {
+                zero += unit_value(f, got, y * uw + x) == 0;
+                for (unsigned c = TagA; c <= TagC; c++) {
+                    at[c] += (uint32_t)unit_is(f, got, y * uw + x, y * pitch + x * f->unit, c);
+                }
+            }
+        }
+        printf("LEVEL 0 %ux%u units=%ux%u A=%u B=%u C=%u zero=%u of %u\n", w, h, uw, uh, at[TagA],
+               at[TagB], at[TagC], zero, n);
+        return;
+    }
+    uint32_t aw, ah, auw, auh, w0, h0, uw0, uh0;
+    fmt_level(f, l - 1, &aw, &ah, &auw, &auh);
+    fmt_level(f, 0, &w0, &h0, &uw0, &uh0);
+    const int *up = gTf[read][l - 1], *lv0 = gTf[read][0], *prev = read ? gTf[read - 1][l] : NULL;
+    int boxed = f->block == 1;
+    uint32_t zero = 0, pick[4] = {0, 0, 0, 0}, corner0 = 0, box = 0, box_floor = 0,
+             box_round = 0, same = 0;
+    for (uint32_t y = 0; y < uh; y++) {
+        for (uint32_t x = 0; x < uw; x++) {
+            uint32_t i = y * uw + x, q[4];
+            quad_of(auw, auh, x, y, q);
+            zero += unit_value(f, got, i) == 0;
+            for (unsigned k = 0; k < 4; k++) {
+                pick[k] += (uint32_t)unit_eq(f, got, i, up, q[k]);
+            }
+            corner0 += (uint32_t)unit_eq(f, got, i, lv0, y * uw0 + x);
+            same += prev && unit_eq(f, got, i, prev, i);
+            if (!boxed) {
+                continue;
+            }
+            uint64_t v = unit_value(f, got, i);
+            if (f->format == MTLPixelFormatDepth32Float) {
+                double mean = 0.0;
+                for (unsigned k = 0; k < 4; k++) {
+                    uint32_t b = (uint32_t)unit_value(f, up, q[k]);
+                    float c;
+                    memcpy(&c, &b, 4);
+                    mean += (double)c / 4.0;
+                }
+                uint32_t b = (uint32_t)v;
+                float gv, m = (float)mean;
+                memcpy(&gv, &b, 4);
+                box += fabsf(gv - m) <= fabsf(nextafterf(m, 2.0f) - m);
+                box_round += gv == m;
+            } else {
+                uint64_t sum = 0;
+                for (unsigned k = 0; k < 4; k++) {
+                    sum += unit_value(f, up, q[k]);
+                }
+                box += v * 4 + 4 >= sum && v * 4 <= sum + 4;
+                box_floor += v == sum / 4;
+                box_round += v == (sum + 2) / 4;
+            }
+        }
+    }
+    // The buffer's bytes: starts at 0 and after the levels above at each of three rows; rows
+    // `pitch`, `pitch` halved per level, or packed.
+    uint32_t starts[4] = {0, 0, 0, 0};
+    for (uint32_t k = 0; k < l; k++) {
+        uint32_t kw, kh, kuw, kuh;
+        fmt_level(f, k, &kw, &kh, &kuw, &kuh);
+        starts[1] += pitch * kuh;
+        starts[2] += kuw * f->unit * kuh;
+        starts[3] += (pitch >> k) * kuh;
+    }
+    const uint32_t rows[] = {pitch, pitch >> l, uw * f->unit};
+    unsigned tags[2] = {tag, TagA};
+    uint32_t best[2] = {0, 0}, best_start[2] = {0, 0}, best_row[2] = {0, 0};
+    for (unsigned t = 0; t < 2; t++) {
+        for (unsigned a = 0; a < 4; a++) {
+            for (unsigned r = 0; r < 3; r++) {
+                uint32_t m = 0;
+                for (uint32_t y = 0; y < uh; y++) {
+                    for (uint32_t x = 0; x < uw; x++) {
+                        uint32_t o = starts[a] + y * rows[r] + x * f->unit;
+                        m += (uint32_t)unit_is(f, got, y * uw + x, o, tags[t]);
+                    }
+                }
+                if (m > best[t]) {
+                    best[t] = m;
+                    best_start[t] = starts[a];
+                    best_row[t] = rows[r];
+                }
+            }
+        }
+    }
+    char buf_taken[8];
+    snprintf(buf_taken, sizeof buf_taken, "buf-%s", kTagNames[tag]);
+    const char *names[] = {"zero",    "prev", "pick-TL", "pick-TR", "pick-BL",
+                           "pick-BR", "corner0", "box",  buf_taken, "buf-A"};
+    uint32_t counts[] = {zero,    prev ? same : 0, pick[0], pick[1], pick[2],
+                         pick[3], corner0,         box,     best[0], best[1]};
+    const char *word = "other";
+    for (unsigned k = 0; k < sizeof counts / sizeof counts[0]; k++) {
+        if (counts[k] == n) {
+            word = names[k];
+            break;
+        }
+    }
+    char prevs[24] = "";
+    if (prev) {
+        snprintf(prevs, sizeof prevs, " prev=%u", same);
+    }
+    printf("LEVEL %u %ux%u units=%ux%u class=%s | zero=%u TL=%u TR=%u BL=%u BR=%u corner0=%u "
+           "box=%u box-floor=%u box-round=%u %s=%u(start=%u,row=%u) buf-A=%u(start=%u,row=%u)%s "
+           "of %u\n",
+           l, w, h, uw, uh, word, zero, pick[0], pick[1], pick[2], pick[3], corner0, box,
+           box_floor, box_round, buf_taken, best[0], best_start[0], best_row[0], best[1],
+           best_start[1], best_row[1], prevs, n);
+    const uint32_t xs[2] = {0, uw - 1}, ys[2] = {0, uh - 1};
+    for (unsigned s = 0; s < 2; s++) {
+        uint32_t x = xs[s], y = ys[s], q[4];
+        quad_of(auw, auh, x, y, q);
+        printf("SAMPLE %u (%u,%u)=0x%0*llx", l, x, y, (int)(2 * f->unit),
+               (unsigned long long)unit_value(f, got, y * uw + x));
+        for (unsigned k = 0; k < 4; k++) {
+            printf(" %s=0x%0*llx", kPickNames[k], (int)(2 * f->unit),
+                   (unsigned long long)unit_value(f, up, q[k]));
+        }
+        printf("\n");
+    }
+}
+
+/// A tiledfmt case: a tiled texture of `levels` levels in `f` over a Shared buffer holding A, a
+/// descriptor of `desc` (managed or private), rows kFmtPitch apart, ShaderRead; B written by the
+/// CPU before any GPU use; read 1 (the first use); C written and `didModifyData`; read 2.
+static int child_tiledfmt(const char *label, const UnitFormat *f, NSUInteger levels,
+                          const char *desc) {
+    Gpu g;
+    if (!gpu_open(label, &g)) {
+        return 1;
+    }
+    id<MTLBuffer> buffer = [g.device newBufferWithLength:kBufferLength
+                                                 options:MTLResourceStorageModeShared];
+    uint8_t *bytes = buffer.contents;
+    for (uint32_t i = 0; i < kBufferLength; i++) {
+        bytes[i] = fmt_byte(f, i, TagA);
+    }
+    printf("TF levels=%lu dev=%s layer=%s storage=shared desc=%s fmt=%s w=%u h=%u pitch=%u\n",
+           (unsigned long)levels, label, layer_of(g.device), desc, f->name, fmt_width(f), kRows,
+           kFmtPitch);
+    MTLTextureDescriptor *d =
+        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f->format
+                                                           width:fmt_width(f)
+                                                          height:kRows
+                                                       mipmapped:NO];
+    d.usage = MTLTextureUsageShaderRead;
+    d.storageMode = storage_named(desc);
+    d.mipmapLevelCount = levels;
+    id<MTLTexture> t = make_tiled_from(buffer, d, kFmtPitch);
+    if (!t) {
+        return 0;
+    }
+    uint32_t count = (uint32_t)t.mipmapLevelCount;
+    count = count < kChainLevels ? count : kChainLevels;
+    for (uint32_t i = 0; i < kBufferLength; i++) {
+        bytes[i] = fmt_byte(f, i, TagB);
+    }
+    printf("CPU wrote B after the make, no call, before any GPU use\n");
+    if (!fmt_read(&g, f, t, 0, "1-first-use")) {
+        return 0;
+    }
+    for (uint32_t l = 0; l < count; l++) {
+        fmt_level_line(f, 0, l, TagB, kFmtPitch);
+    }
+    for (uint32_t i = 0; i < kBufferLength; i++) {
+        bytes[i] = fmt_byte(f, i, TagC);
+    }
+    printf("CPU wrote C\n");
+    did_modify_data(t);
+    if (!fmt_read(&g, f, t, 1, "2-after-C-and-didModifyData")) {
+        return 0;
+    }
+    for (uint32_t l = 0; l < count; l++) {
+        fmt_level_line(f, 1, l, TagC, kFmtPitch);
+    }
+    return 0;
+}
+
 static int child(int argc, char **argv) {
     catch_fatal_signals();
     alarm(kChildSeconds);
@@ -2403,6 +2774,10 @@ static int child(int argc, char **argv) {
     }
     if (argc >= 5 && !strcmp(argv[1], "ti") && format_named(argv[3])) {
         return child_tiledint(argv[2], format_named(argv[3]), (NSUInteger)atoi(argv[4]));
+    }
+    if (argc >= 6 && !strcmp(argv[1], "tf") && unit_format_named(argv[3])) {
+        return child_tiledfmt(argv[2], unit_format_named(argv[3]), (NSUInteger)atoi(argv[4]),
+                              argv[5]);
     }
     printf("BADCASE\n");
     return 2;
@@ -2685,7 +3060,8 @@ static int rows_for(uint32_t align, uint32_t *rows) {
 
 static const char *const kGroups[] = {"align",      "buftex",       "devtex",     "tiled",
                                       "tiledmake",  "tiledpriv",    "tiledx",     "tiledtake",
-                                      "tiledorder", "tiledmanaged", "tiledlevels", "tiledint"};
+                                      "tiledorder", "tiledmanaged", "tiledlevels", "tiledint",
+                                      "tiledfmt"};
 enum { kGroupCount = sizeof kGroups / sizeof kGroups[0] };
 static int gWanted[kGroupCount];
 
@@ -2712,7 +3088,7 @@ static int choose_groups(int argc, char **argv) {
         }
         if (!known) {
             printf("unknown group %s (align buftex devtex tiled tiledmake tiledpriv tiledx "
-                   "tiledtake tiledorder tiledmanaged tiledlevels tiledint)\n",
+                   "tiledtake tiledorder tiledmanaged tiledlevels tiledint tiledfmt)\n",
                    argv[a]);
             return 0;
         }
@@ -3080,6 +3456,32 @@ static int parent(int argc, char **argv) {
                     snprintf(what, sizeof what, "tiledint l%s dev=%s fmt=%s", ti_levels[k],
                              kLabels[d], kIntFormats[i].name);
                     run_case(what, validation, argv);
+                }
+            }
+        }
+    }
+    // tiledfmt: a tiled texture of one and of three levels in BC1_RGBA, Depth32Float, Depth16Unorm
+    // and Stencil8, with a Managed and with a Private descriptor; both devices, validation off,
+    // then on.
+    const char *tf_levels[] = {"1", "3"}, *tf_descs[] = {"managed", "private"};
+    for (int validation = 0; validation < 2 && wants("tiledfmt"); validation++) {
+        for (int d = 0; d < 2; d++) {
+            for (int i = 0; i < kUnitFormatCount && found[d]; i++) {
+                for (unsigned k = 0; k < 2; k++) {
+                    for (unsigned m = 0; m < 2; m++) {
+                        char *argv[] = {gSelf,
+                                        "--child",
+                                        "tf",
+                                        (char *)kLabels[d],
+                                        (char *)kUnitFormats[i].name,
+                                        (char *)tf_levels[k],
+                                        (char *)tf_descs[m],
+                                        NULL};
+                        char what[160];
+                        snprintf(what, sizeof what, "tiledfmt l%s dev=%s fmt=%s desc=%s",
+                                 tf_levels[k], kLabels[d], kUnitFormats[i].name, tf_descs[m]);
+                        run_case(what, validation, argv);
+                    }
                 }
             }
         }
