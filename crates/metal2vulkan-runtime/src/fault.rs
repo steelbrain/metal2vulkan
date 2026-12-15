@@ -5,7 +5,8 @@
 //! [`RECENT`] command buffers committed ([`Recent`]), each with the pipeline states its encoders
 //! set ([`Binds`]) and how it retired: written as each state is set and as each command buffer
 //! commits and retires. Nothing is read beside the work. A lost device's [`LossTiming`] is the
-//! completion thread's (`crate::complete`).
+//! completion thread's (`crate::complete`), with the failing call's time, the frees in flight and
+//! the ranges freed in the [`TRAIL`] before the loss, read at the loss.
 
 use crate::command::{CommandBufferError, DeviceLoss};
 use crate::device::{lock, Core};
@@ -19,6 +20,10 @@ use std::sync::Mutex;
 
 /// The freed ranges a device keeps for its fault report ([`Spans`]), the oldest dropped first.
 pub(crate) const FREED: usize = 1024;
+
+/// How far back from a loss its timing names the ranges freed ([`LossTiming::freed`]): 1 s, in
+/// nanoseconds.
+pub(crate) const TRAIL: u64 = 1_000_000_000;
 
 /// The command buffers each queue keeps for its device's fault report ([`Recent`]): its last
 /// committed.
@@ -104,14 +109,17 @@ pub struct RecentCommandBuffer {
 /// When a device's first loss came, against the last time the completion thread saw the GPU
 /// complete the device's work before it, as
 /// [`Device::loss_timing`](crate::Device::loss_timing) reads it: how long the GPU had gone without
-/// a completion the runtime saw, and how many command buffers were then still in flight. Its
-/// `Display` is one line.
+/// a completion the runtime saw, and how many command buffers were then still in flight; how long
+/// the failing call was inside the driver, where the runtime timed it, and whether a free of the
+/// runtime's ran beside it; and the frees in flight and the ranges freed in the second before the
+/// loss, read once, at the loss, on every device, with or without a fault report
+/// ([`DeviceLoss::fault`]). Its `Display` is one line.
 ///
 /// No Metal counterpart: Metal reports a fault by the error of each command buffer it ends
 /// (`MTLCommandBufferError`'s `PageFault`, `Timeout`, ...), with no time of the fault and no
 /// record of the last completion before it.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LossTiming {
     /// The host time the runtime learned of the loss ([`host_time`](crate::host_time)): its
     /// own Vulkan call's failure, or the consumer's report
@@ -124,10 +132,38 @@ pub struct LossTiming {
     /// The command buffers still in flight just after that completion: each submitted, whole or
     /// in part, and not yet seen complete. 0 where the completion thread saw none.
     pub in_flight: u64,
+    /// How long the failing call was inside the driver, from the call to its failure, in
+    /// nanoseconds of [`host_time`](crate::host_time), where the runtime timed it: a
+    /// `vkQueueSubmit2` of the submit thread's, by the two clock reads around each such call
+    /// ([`Metrics::submit_call_nanos`](crate::Metrics::submit_call_nanos)), and the completion
+    /// thread's wait on the GPU (a `vkWaitSemaphores` of no timeout), from a clock read before
+    /// each such wait to one at its failure. None for the runtime's other calls (its reads of the
+    /// GPU's progress that do not wait, its recordings) and for a loss the consumer reports.
+    pub call_nanos: Option<u64>,
+    /// For a failing `vkQueueSubmit2`, whether a free of the runtime's ran beside it: the call
+    /// entered the driver while one of the runtime's paced `vkFreeMemory` calls was inside it, or
+    /// one began before the call returned, as
+    /// [`Metrics::submissions_during_frees`](crate::Metrics::submissions_during_frees) counts it.
+    /// None for every other call.
+    pub call_met_free: Option<bool>,
+    /// The memory pool's frees in flight as the loss came
+    /// ([`Gauges::frees_in_flight`](crate::Gauges::frees_in_flight), read then).
+    pub frees_in_flight: u64,
+    /// The runtime's own ranges a shader reaches by device address that were freed in the second
+    /// before the loss, oldest first, among the last 1,024 freed the device keeps: those a fault
+    /// report places its addresses among ([`FaultPlace`]), read at the loss, on every device.
+    pub freed: Vec<FaultRange>,
 }
 
 /// "the completion thread last saw a completion 2.345 s before the loss, with 0 command buffers
-/// in flight then", or "the completion thread saw no completion before the loss".
+/// in flight then" (or "the completion thread saw no completion before the loss"); then "; the
+/// failing call returned it after 0.000125 s in the driver, while a free of the runtime's ran"
+/// (", while no free of the runtime's ran", nothing for a call other than a `vkQueueSubmit2`) or
+/// "; the runtime did not time the failing call"; then "; 1 frees in flight at the loss"; then
+/// "; 2 ranges freed in the 1 s before the loss, oldest first: import [0x10000, +0x10000) made
+/// 0.250 s before, freed 0.120 s before with 0 command buffers in flight; ..." (each range as a
+/// fault report names it, its ages counted back from the loss) or "; no range freed in the 1 s
+/// before the loss".
 impl fmt::Display for LossTiming {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.last_completion {
@@ -137,10 +173,50 @@ impl fmt::Display for LossTiming {
                  command buffers in flight then",
                 self.at.saturating_sub(last) as f64 / 1e9,
                 self.in_flight
-            ),
-            None => f.write_str("the completion thread saw no completion before the loss"),
+            )?,
+            None => f.write_str("the completion thread saw no completion before the loss")?,
         }
+        match self.call_nanos {
+            Some(nanos) => write!(
+                f,
+                "; the failing call returned it after {:.6} s in the driver",
+                nanos as f64 / 1e9
+            )?,
+            None => f.write_str("; the runtime did not time the failing call")?,
+        }
+        match self.call_met_free {
+            Some(true) => f.write_str(", while a free of the runtime's ran")?,
+            Some(false) => f.write_str(", while no free of the runtime's ran")?,
+            None => {}
+        }
+        write!(f, "; {} frees in flight at the loss", self.frees_in_flight)?;
+        let window = TRAIL as f64 / 1e9;
+        if self.freed.is_empty() {
+            return write!(f, "; no range freed in the {window} s before the loss");
+        }
+        write!(
+            f,
+            "; {} ranges freed in the {window} s before the loss, oldest first: ",
+            self.freed.len()
+        )?;
+        for (n, span) in self.freed.iter().enumerate() {
+            if n > 0 {
+                f.write_str("; ")?;
+            }
+            name(f, span, self.at)?;
+        }
+        Ok(())
     }
+}
+
+/// A failing call as the runtime timed it, which a lost device's timing names
+/// ([`LossTiming::call_nanos`], [`LossTiming::call_met_free`]).
+#[derive(Clone, Copy)]
+pub(crate) struct Timed {
+    /// Its time inside the driver.
+    pub(crate) nanos: u64,
+    /// For a `vkQueueSubmit2`, whether a free of the runtime's ran beside it.
+    pub(crate) met_free: Option<bool>,
 }
 
 /// A pipeline state a command buffer's encoder set ([`RecentCommandBuffer`]), by its tag
@@ -491,28 +567,35 @@ impl FaultPlace {
 
     /// `span`, its ages counted back from the read.
     fn name(&self, f: &mut fmt::Formatter<'_>, span: &FaultRange) -> fmt::Result {
-        let ago = |at: u64| self.at.saturating_sub(at) as f64 / 1e9;
-        write!(
-            f,
-            "{} [{:#x}, +{:#x}) made {:.3} s before",
-            span.kind,
-            span.address,
-            span.len,
-            ago(span.made)
-        )?;
-        let Some(freed) = span.freed else {
-            return f.write_str(", live");
-        };
-        write!(
-            f,
-            ", freed {:.3} s before with {} command buffers in flight",
-            ago(freed.at),
-            freed.in_flight
-        )?;
-        match freed.waited_for {
-            Some(progress) => write!(f, ", after progress {progress}"),
-            None => Ok(()),
-        }
+        name(f, span, self.at)
+    }
+}
+
+/// `span`, its ages counted back from the host time `from`: "import [0x10000, +0x10000) made
+/// 0.250 s before, freed 0.120 s before with 0 command buffers in flight", with ", after
+/// progress 7" where its free waited for a submission, or ", live".
+fn name(f: &mut fmt::Formatter<'_>, span: &FaultRange, from: u64) -> fmt::Result {
+    let ago = |at: u64| from.saturating_sub(at) as f64 / 1e9;
+    write!(
+        f,
+        "{} [{:#x}, +{:#x}) made {:.3} s before",
+        span.kind,
+        span.address,
+        span.len,
+        ago(span.made)
+    )?;
+    let Some(freed) = span.freed else {
+        return f.write_str(", live");
+    };
+    write!(
+        f,
+        ", freed {:.3} s before with {} command buffers in flight",
+        ago(freed.at),
+        freed.in_flight
+    )?;
+    match freed.waited_for {
+        Some(progress) => write!(f, ", after progress {progress}"),
+        None => Ok(()),
     }
 }
 
@@ -618,6 +701,16 @@ impl Spans {
             .min_by_key(|span| span.address - high)
             .copied();
         place
+    }
+
+    /// The freed ranges kept whose free came at host time `since` or later, oldest first: read
+    /// once, at a loss ([`LossTiming::freed`]).
+    pub(crate) fn freed_since(&self, since: u64) -> Vec<FaultRange> {
+        let book = lock(&self.0);
+        (book.freed.iter())
+            .filter(|span| span.freed.is_some_and(|freed| freed.at >= since))
+            .copied()
+            .collect()
     }
 
     /// For the tests: the freed ranges kept, oldest first.

@@ -4190,7 +4190,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   each retired and the pipeline states they set (`DeviceFault::recent`; on any device,
   `Device::recent_command_buffers`), and the consumer places the addresses among its own blocks and
   buffers. `Device::loss_timing` names when the loss came against the completion thread's last
-  completion before it.
+  completion before it, how long the failing call was inside the driver where the runtime timed
+  it, the frees in flight, and the ranges freed in the second before it, with or without a fault
+  report.
 - A recording call of rt's own command buffers that fails for want of memory twice still loses the
   device, and two do at their first such failure, where Metal would end one command buffer
   `OutOfMemory`: an upload's `vkEndCommandBuffer`, since rt holds no record of an upload's
@@ -8953,15 +8955,39 @@ None). Its record of recent command buffers is kept all the same, and
 to the loss. Lavapipe (Mesa 26.2.4) lists none.
 
 On every device, `Device::loss_timing` names when the first loss came against the last time the
-completion thread saw the GPU complete the device's work (`LossTiming`, one line by its `Display`:
-"the completion thread last saw a completion 2.345 s before the loss, with 0 command buffers in
-flight then", or "the completion thread saw no completion before the loss"). The loss's host time
-is read once, as the runtime learns of the loss, before `Device::loss` answers it. The completion
-side keeps the rest under the lock it already takes: a count of the command buffers submitted and
-not yet seen complete, one add per submission; and in each round that sees work complete, one
+completion thread saw the GPU complete the device's work, how long the failing call was inside the
+driver, and what the runtime was freeing and had freed just before the loss (`LossTiming`, one line
+by its `Display`). The line has four parts, joined by "; ":
+
+- "the completion thread last saw a completion 2.345 s before the loss, with 0 command buffers in
+  flight then", or "the completion thread saw no completion before the loss";
+- "the failing call returned it after 0.000125 s in the driver" (`LossTiming::call_nanos`), with
+  ", while a free of the runtime's ran" or ", while no free of the runtime's ran" after it for a
+  `vkQueueSubmit2` (`LossTiming::call_met_free`), or "the runtime did not time the failing call";
+- "1 frees in flight at the loss" (`LossTiming::frees_in_flight`: `Gauges::frees_in_flight` as the
+  loss came);
+- "2 ranges freed in the 1 s before the loss, oldest first: " and each range as a fault report
+  names it, its ages counted back from the loss (`LossTiming::freed`), or "no range freed in the
+  1 s before the loss".
+
+The runtime times two calls. One is a `vkQueueSubmit2` of the submit thread's, timed by the clock
+reads around each call that `Metrics::submit_call_nanos` already sums; whether a free ran beside it
+is what `Metrics::submissions_during_frees` already counts (one of the runtime's paced
+`vkFreeMemory` calls inside the driver as it entered, or begun before it returned). The other is
+the completion thread's wait on the GPU, a `vkWaitSemaphores` with no timeout, timed from a clock
+read before each such wait to one at its failure. The runtime does not time its reads of the GPU's
+progress that do not wait, its recordings, or a loss the consumer reports. The ranges freed come
+from the book of the last 1,024 freed that a fault report places its addresses among, read on every
+device, with or without a fault report.
+
+The loss's host time, the failing call's time, the frees in flight and the ranges freed are read
+once, as the runtime learns of the loss, before `Device::loss` answers it. The completion side
+keeps the rest under the lock it already takes: a count of the command buffers submitted and not
+yet seen complete, one add per submission; and in each round that sees work complete, one
 subtraction of the command buffers the round took, and that count stored with the host time the
-round already reads. No clock read, atomic or allocation is added. It is None while the device is
-not lost.
+round already reads. The one clock read added before the loss is the completion thread's before
+each of its waits on the GPU, kept in a local of that thread, with no atomic or allocation. It is
+None while the device is not lost.
 
 | Fault-report feature | Structure | Used for |
 |---|---|---|

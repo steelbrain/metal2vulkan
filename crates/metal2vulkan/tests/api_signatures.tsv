@@ -1547,6 +1547,10 @@ field	metal2vulkan-runtime::LinkedFunction.precompiled	pub precompiled: bool
 field	metal2vulkan-runtime::LinkedFunction.specialized	pub specialized: bool
 field	metal2vulkan-runtime::LinkedFunction.specialized_name	pub specialized_name: Option<String>
 field	metal2vulkan-runtime::LossTiming.at	pub at: u64
+field	metal2vulkan-runtime::LossTiming.call_met_free	pub call_met_free: Option<bool>
+field	metal2vulkan-runtime::LossTiming.call_nanos	pub call_nanos: Option<u64>
+field	metal2vulkan-runtime::LossTiming.freed	pub freed: Vec<FaultRange>
+field	metal2vulkan-runtime::LossTiming.frees_in_flight	pub frees_in_flight: u64
 field	metal2vulkan-runtime::LossTiming.in_flight	pub in_flight: u64
 field	metal2vulkan-runtime::LossTiming.last_completion	pub last_completion: Option<u64>
 field	metal2vulkan-runtime::MeshPipelineDescriptor.alpha_to_coverage	pub alpha_to_coverage: bool
@@ -7270,7 +7274,7 @@ struct	metal2vulkan-runtime::Instance	#[derive(Clone)] pub struct Instance
 struct	metal2vulkan-runtime::LenMakes	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct LenMakes
 struct	metal2vulkan-runtime::Library	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct Library(Arc<LibraryInner>)
 struct	metal2vulkan-runtime::LinkedFunction	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunction
-struct	metal2vulkan-runtime::LossTiming	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LossTiming
+struct	metal2vulkan-runtime::LossTiming	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LossTiming
 struct	metal2vulkan-runtime::MeshPipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct MeshPipelineDescriptor
 struct	metal2vulkan-runtime::Metrics	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct Metrics
 struct	metal2vulkan-runtime::OverCopyKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct OverCopyKind

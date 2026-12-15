@@ -1602,14 +1602,19 @@ impl Device {
 
     /// No Metal counterpart: when the device's first loss came, against the last time the
     /// completion thread saw the GPU complete the device's work before it, with the command
-    /// buffers then still in flight ([`LossTiming`]); None while the device is not lost. It is
-    /// set as the runtime learns of the loss, its own Vulkan call's or one the consumer reports
-    /// ([`Device::report_loss`]), before [`Device::loss`] answers it and before any command
-    /// buffer ends [`CommandBufferError::DeviceLost`](crate::CommandBufferError::DeviceLost) by
-    /// it, and a later loss never changes it. The completion side keeps it under the lock it
-    /// already takes: a count of the command buffers in flight, and the host time each round that
-    /// sees a completion already reads, with no clock read, atomic or allocation of its own. A
-    /// read takes that lock and changes nothing.
+    /// buffers then still in flight; how long the failing call was inside the driver, where the
+    /// runtime timed it, and, for a `vkQueueSubmit2`, whether a free of the runtime's ran beside
+    /// it; and the frees in flight and the ranges freed in the second before the loss
+    /// ([`LossTiming`]); None while the device is not lost. It is set as the runtime learns of
+    /// the loss, its own Vulkan call's or one the consumer reports ([`Device::report_loss`]),
+    /// before [`Device::loss`] answers it and before any command buffer ends
+    /// [`CommandBufferError::DeviceLost`](crate::CommandBufferError::DeviceLost) by it, and a
+    /// later loss never changes it. The completion side keeps it under the lock it already
+    /// takes: a count of the command buffers in flight, and the host time each round that sees a
+    /// completion already reads. A submission's call is timed by the reads its counts already
+    /// make; the completion thread reads the host clock once before each of its waits on the GPU,
+    /// into a local of its own. The frees in flight and the ranges freed are read at the loss
+    /// alone. A read takes that lock and changes nothing.
     pub fn loss_timing(&self) -> Option<LossTiming> {
         self.shared.core.done.loss_timing()
     }
@@ -1644,7 +1649,7 @@ impl Device {
     /// [`fault`](DeviceLoss::fault) is the one `loss` carries. As at any loss, the device is not
     /// recovered.
     pub fn report_loss(&self, loss: DeviceLoss) {
-        complete::lose(&self.shared.core, loss);
+        complete::lose(&self.shared.core, loss, None);
     }
 
     /// No Metal counterpart: waits, up to `timeout`, until every command buffer committed is no

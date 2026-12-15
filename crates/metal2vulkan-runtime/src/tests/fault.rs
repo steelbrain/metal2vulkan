@@ -12,6 +12,7 @@ use crate::fault::{
     split, Binds, FaultAddress, RangeKind, Recent, Spans, BINDS_KEPT, FREED, RECENT,
 };
 use crate::{BlockId, BoundState, CommandBufferError, LossTiming};
+use crate::{FaultRange, RangeFreed};
 use ash::vk::{self, DeviceFaultAddressInfoEXT, DeviceFaultAddressTypeEXT as Kind, Handle};
 
 #[test]
@@ -310,36 +311,113 @@ fn a_retirement_keeps_the_error_it_ended_with() {
 }
 
 /// A lost device's timing says how long before the loss the completion thread last saw a
-/// completion, in seconds to the millisecond, and how many command buffers were then in flight;
-/// or that it saw none.
+/// completion, in seconds to the millisecond, and how many command buffers were then in flight,
+/// or that it saw none; how long the failing call was in the driver, to the microsecond, and,
+/// for a `vkQueueSubmit2`, whether a free of the runtime's ran beside it, or that the runtime did
+/// not time it; the frees in flight; and each range freed in the second before the loss, oldest
+/// first, its ages counted back from the loss, or that none was.
 #[test]
-fn a_loss_timing_names_the_last_completion_before_the_loss() {
+fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before_the_loss() {
+    let range = |kind, address, made, at, waited_for| FaultRange {
+        kind,
+        address,
+        len: 0x10000,
+        made,
+        freed: Some(RangeFreed {
+            at,
+            in_flight: 2,
+            waited_for,
+        }),
+    };
     let seen = LossTiming {
         at: 7_000_000_000,
         last_completion: Some(4_655_000_000),
         in_flight: 3,
+        call_nanos: Some(125_000),
+        call_met_free: Some(true),
+        frees_in_flight: 1,
+        freed: vec![
+            range(
+                RangeKind::Import,
+                0x4000_0000,
+                6_000_000_000,
+                6_500_000_000,
+                None,
+            ),
+            range(
+                RangeKind::Export(BlockId(4)),
+                0x5000_0000,
+                1_000_000_000,
+                6_880_000_000,
+                Some(17),
+            ),
+        ],
     };
     assert_eq!(
         seen.to_string(),
         "the completion thread last saw a completion 2.345 s before the loss, with 3 command \
-         buffers in flight then"
+         buffers in flight then; the failing call returned it after 0.000125 s in the driver, \
+         while a free of the runtime's ran; 1 frees in flight at the loss; 2 ranges freed in the \
+         1 s before the loss, oldest first: import [0x40000000, +0x10000) made 1.000 s before, \
+         freed 0.500 s before with 2 command buffers in flight; export block 4 [0x50000000, \
+         +0x10000) made 6.000 s before, freed 0.120 s before with 2 command buffers \
+         in flight, after progress 17"
+    );
+    let waited = LossTiming {
+        call_nanos: Some(2_000_100_000),
+        call_met_free: None,
+        frees_in_flight: 0,
+        freed: Vec::new(),
+        ..seen.clone()
+    };
+    assert_eq!(
+        waited.to_string(),
+        "the completion thread last saw a completion 2.345 s before the loss, with 3 command \
+         buffers in flight then; the failing call returned it after 2.000100 s in the driver; 0 \
+         frees in flight at the loss; no range freed in the 1 s before the loss"
     );
     let none = LossTiming {
         at: 7_000_000_000,
         last_completion: None,
         in_flight: 0,
+        call_nanos: None,
+        call_met_free: None,
+        frees_in_flight: 0,
+        freed: Vec::new(),
     };
     assert_eq!(
         none.to_string(),
-        "the completion thread saw no completion before the loss"
+        "the completion thread saw no completion before the loss; the runtime did not time the \
+         failing call; 0 frees in flight at the loss; no range freed in the 1 s before the loss"
     );
+}
+
+/// The book's freed ranges since a host time are those whose free came at it or later, oldest
+/// first; a live range is none of them.
+#[test]
+fn the_ranges_freed_since_a_time_are_the_newest_freed() {
+    let spans = Spans::default();
+    let buffer = vk::Buffer::from_raw;
+    for n in 1..=3 {
+        spans.made(buffer(n), n << 20, 1 << 20, RangeKind::Import);
+    }
+    spans.freed(buffer(1), 0, None);
+    let since = crate::host_time();
+    spans.freed(buffer(2), 1, None);
+    let freed = spans.freed_since(since);
+    assert_eq!(
+        freed.iter().map(|range| range.address).collect::<Vec<_>>(),
+        [2 << 20],
+        "the one freed since, not the one freed before it or the live one"
+    );
+    assert_eq!(spans.freed_since(0).len(), 2, "both freed since 0");
 }
 
 /// Under a device cfg, on every device of the cfg's kind: the fault report's record of each
 /// queue's last command buffers, read as the report reads it and as the device's own read does.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::fault::{recent, BINDS_KEPT, RECENT};
+    use crate::fault::{recent, RangeKind, BINDS_KEPT, RECENT};
     use crate::tests::allocation_retries::HeldFrees;
     use crate::tests::command::on_device::{
         each_device, fill, finished, shared_event, Arena, Busy, PATIENCE,
@@ -725,14 +803,17 @@ mod on_device {
                 timing.in_flight, 1,
                 "{name}: the one behind the second gate in flight then"
             );
+            let line = timing.to_string();
+            let head = format!(
+                "the completion thread last saw a completion {:.3} s before the loss, with 1 \
+                 command buffers in flight then; the runtime did not time the failing call; ",
+                (timing.at - last) as f64 / 1e9
+            );
+            assert!(line.starts_with(&head), "{name}: {line}");
             assert_eq!(
-                timing.to_string(),
-                format!(
-                    "the completion thread last saw a completion {:.3} s before the loss, with 1 \
-                     command buffers in flight then",
-                    (timing.at - last) as f64 / 1e9
-                ),
-                "{name}"
+                (timing.call_nanos, timing.call_met_free),
+                (None, None),
+                "{name}: a reported loss's call is not the runtime's to time"
             );
 
             second_gate.open();
@@ -742,7 +823,7 @@ mod on_device {
             finished(name, &held);
             assert_eq!(
                 device.loss_timing(),
-                Some(timing),
+                Some(timing.clone()),
                 "{name}: the timing stays as the loss left it"
             );
             let report = device.recent_command_buffers();
@@ -829,6 +910,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
             let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
             let address = buffer.gpu_address();
+            let dropped = host_time();
             drop((buffer, block));
             waited(name, &device, "the import's free, held", || {
                 core.submit_calls.freeing()
@@ -859,11 +941,35 @@ mod on_device {
                 "{name}: {:?}",
                 failed.error()
             );
-            let line = device.loss_timing().expect("the loss's timing").to_string();
+            let lost = host_time();
+            let timing = device.loss_timing().expect("the loss's timing");
+            let line = timing.to_string();
             println!("{name}: {line}");
             assert!(
                 line.starts_with("the completion thread last saw a completion "),
                 "{name}: {line}"
+            );
+            assert_eq!(
+                timing.call_met_free,
+                Some(true),
+                "{name}: the failing call entered the driver during the held free"
+            );
+            assert!(
+                timing.frees_in_flight >= 1,
+                "{name}: the held free in flight: {line}"
+            );
+            let import = (timing.freed.iter())
+                .find(|range| range.address == address)
+                .unwrap_or_else(|| panic!("{name}: the import among the freed: {line}"));
+            let freed = import.freed.expect("freed");
+            assert!(
+                import.kind == RangeKind::Import
+                    && import.len == len
+                    && (dropped..=lost).contains(&freed.at)
+                    && timing.at >= freed.at,
+                "{name}: the import, {len:#x} bytes, freed after {dropped} and before the loss at \
+                 {}: {import:?}",
+                timing.at
             );
             let seconds =
                 call_seconds(&line).unwrap_or_else(|| panic!("{name}: no call's time: {line}"));
@@ -943,6 +1049,13 @@ mod on_device {
             let timing = device.loss_timing().expect("the loss's timing");
             let line = timing.to_string();
             println!("{name}: {line}");
+            assert_eq!(timing.call_met_free, None, "{name}: a wait's");
+            let nanos = timing.call_nanos.expect("the wait's time");
+            let said = call_seconds(&line).unwrap_or_else(|| panic!("{name}: {line}"));
+            assert!(
+                (said - nanos as f64 / 1e9).abs() <= 1e-6,
+                "{name}: the line's figure is the field's, {nanos} ns: {line}"
+            );
             let seconds =
                 call_seconds(&line).unwrap_or_else(|| panic!("{name}: no call's time: {line}"));
             let (held_for, longest) = (

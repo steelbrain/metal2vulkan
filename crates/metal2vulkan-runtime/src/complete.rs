@@ -26,11 +26,11 @@
 
 use crate::capture::CopyIn;
 use crate::command::{self, CbInner, CommandBufferError, DeviceLoss, Gpu, Handlers, Pending};
-use crate::counters::{Metric, HANDLER_STEPS};
+use crate::counters::{Gauge, Metric, HANDLER_STEPS};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::event::{self, EventInner, Listener};
-use crate::fault::{self, LossTiming};
+use crate::fault::{self, FaultRange, LossTiming, Timed};
 use crate::queue::QueueInner;
 use crate::record::Recorder;
 use crate::submit::{Ended, Finished, Upload};
@@ -116,9 +116,9 @@ struct DoneState {
     /// command buffers in flight once it took what completed from `flight`
     /// ([`Done::loss_timing`]).
     last_reached: Option<(u64, u64)>,
-    /// The host time the completion side learned of the device's first loss
+    /// What the completion side read as it learned of the device's first loss
     /// ([`Done::loss_timing`]), read once.
-    loss_time: Option<u64>,
+    loss: Option<AtLoss>,
     /// For the device tests: the values the completion thread's last GPU wait waits for, in its
     /// order: the progress semaphore's where it waits for it, each watched event's next pending
     /// signal's count, then the wake semaphore's ([`Done::stall`]).
@@ -251,7 +251,7 @@ impl Done {
                 lost: false,
                 cbs_in_flight: 0,
                 last_reached: None,
-                loss_time: None,
+                loss: None,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 waits_for: Vec::new(),
             }),
@@ -292,15 +292,19 @@ impl Done {
     /// ([`Device::loss_timing`](crate::Device::loss_timing)).
     pub(crate) fn loss_timing(&self) -> Option<LossTiming> {
         let state = self.lock();
-        let at = state.loss_time?;
+        let loss = state.loss.as_ref()?;
         let (last_completion, in_flight) = match state.last_reached {
             Some((seen, in_flight)) => (Some(seen), in_flight),
             None => (None, 0),
         };
         Some(LossTiming {
-            at,
+            at: loss.at,
             last_completion,
             in_flight,
+            call_nanos: loss.call.map(|call| call.nanos),
+            call_met_free: loss.call.and_then(|call| call.met_free),
+            frees_in_flight: loss.frees_in_flight,
+            freed: loss.freed.clone(),
         })
     }
 
@@ -592,31 +596,55 @@ impl Done {
     }
 }
 
-/// The device is lost, or a submission failed, from `loss`: the submit thread ends what it holds
-/// and every later commit, and the completion thread ends what is in flight once the device is
-/// idle, without waiting on the GPU again. The loss's time is kept first, so it is set before
+/// The device is lost, or a submission failed, from `loss`, whose failing call the runtime timed
+/// as `call` where it did: the submit thread ends what it holds and every later commit, and the
+/// completion thread ends what is in flight once the device is idle, without waiting on the GPU
+/// again. The loss's time and what is read with it are kept first, so they are set before
 /// [`Device::loss`](crate::Device::loss) answers the loss and before any command buffer ends with
 /// it ([`Done::loss_timing`]).
-pub(crate) fn lose(core: &Core, loss: DeviceLoss) {
-    core.done.lock().loss_seen();
+pub(crate) fn lose(core: &Core, loss: DeviceLoss, call: Option<Timed>) {
+    core.done.lock().loss_seen(core, call);
     core.work.lose(loss);
     let mut state = core.done.lock();
     state.lost = true;
     core.done.wake(&mut state, core, false);
 }
 
+/// What the completion side reads once, as it learns of the device's first loss
+/// ([`Done::loss_timing`]).
+struct AtLoss {
+    /// The host time it learned of the loss.
+    at: u64,
+    /// The failing call, where the runtime timed it.
+    call: Option<Timed>,
+    /// `Gauges::frees_in_flight` then.
+    frees_in_flight: u64,
+    /// The ranges freed in the [`fault::TRAIL`] before it, oldest first.
+    freed: Vec<FaultRange>,
+}
+
 impl DoneState {
-    /// A loss came: the first one's host time is kept, read once.
-    fn loss_seen(&mut self) {
-        if self.loss_time.is_none() {
-            self.loss_time = Some(times::host_time());
+    /// A loss came, its failing call timed as `call` where the runtime timed it: for the first,
+    /// its host time is read once, with the frees in flight and the ranges freed in the
+    /// [`fault::TRAIL`] before it. The device's book of ranges takes its own lock under this
+    /// one, as nothing that holds that lock takes this one.
+    fn loss_seen(&mut self, core: &Core, call: Option<Timed>) {
+        if self.loss.is_none() {
+            let at = times::host_time();
+            self.loss = Some(AtLoss {
+                at,
+                call,
+                frees_in_flight: core.counters.live(Gauge::FreesInFlight),
+                freed: core.spans.freed_since(at.saturating_sub(fault::TRAIL)),
+            });
         }
     }
 
-    /// The device is lost, as the completion thread finds it.
-    fn lose(&mut self) {
+    /// The device is lost, as the completion thread finds it, at a call it timed as `call`
+    /// where it did.
+    fn lose(&mut self, core: &Core, call: Option<Timed>) {
         self.lost = true;
-        self.loss_seen();
+        self.loss_seen(core, call);
     }
 }
 
@@ -918,7 +946,7 @@ pub(crate) fn run(core: Arc<Core>) {
                         core.counters.count(Metric::WaitsBehindCounter);
                     }
                     Err(loss) => {
-                        state.lose();
+                        state.lose(&core, None);
                         newly_lost = Some(loss);
                     }
                 }
@@ -1123,6 +1151,9 @@ pub(crate) fn run(core: Arc<Core>) {
             .flags(vk::SemaphoreWaitFlags::ANY)
             .semaphores(&semaphores)
             .values(&values);
+        // The wait's start, which a loss at it names: how long the failing wait was in the driver
+        // (`LossTiming::call_nanos`), a read at the loss alone giving its end.
+        let began = times::host_time();
         // SAFETY: every semaphore is a timeline semaphore of the device, live while the state
         // holds its event or the core lives.
         let result = unsafe { device.wait_semaphores(&wait, u64::MAX) };
@@ -1145,7 +1176,9 @@ pub(crate) fn run(core: Arc<Core>) {
         match result {
             Err(vk::Result::TIMEOUT) | Ok(()) => {}
             Err(result) => {
-                state.lose();
+                let nanos = times::host_time().saturating_sub(began);
+                let met_free = None;
+                state.lose(&core, Some(Timed { nanos, met_free }));
                 drop(state);
                 core.work.lose(fault::report(
                     &core,

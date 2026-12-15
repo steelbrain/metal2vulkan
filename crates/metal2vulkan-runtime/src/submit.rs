@@ -80,7 +80,7 @@ use crate::counters::{home_moves, Counters, Gauge, Metric, Part, Site};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::event::EventInner;
-use crate::fault;
+use crate::fault::{self, Timed};
 use crate::fill;
 use crate::handed::{self, Hand, Handed, HandedList, Owed};
 use crate::memory::{Block, BlockId, Due, Pass, Wake, QUIET_NANOS};
@@ -3622,8 +3622,10 @@ fn submit(
     // An upload begun for textures gone before their move records nothing; one is kept, or begun,
     // for the copies into textures over a buffer in an image of their own.
     let sides = !overs.is_empty() || !backs.is_empty();
-    // The first failed call, which loses the device.
+    // The first failed call, which loses the device, and, where it is a `vkQueueSubmit2`, its own
+    // time and whether a free ran beside it, for the loss's timing (`LossTiming::call_nanos`).
     let mut ok: Result<(), DeviceLoss> = lost.map_or(Ok(()), Err);
+    let mut timed: Option<Timed> = None;
     let mut empty = None;
     let mut kept = Vec::with_capacity(uploads.len());
     for upload in uploads {
@@ -3996,11 +3998,14 @@ fn submit(
         // buffers and each copy-in ahead of the one that takes it: counted before the calls, as
         // each call is.
         (core.counters).runtime_command_buffers((uploads.len() + copy_ins.len()) as u64);
-        let lost = |result| DeviceLoss::of("vkQueueSubmit2")(result);
+        let mut lost = |result, timing| {
+            timed = Some(timing);
+            DeviceLoss::of("vkQueueSubmit2")(result)
+        };
         match calls(core, &queue, &parts, 0) {
             Ok(()) => {}
-            Err((_, result)) if !short_of_memory(result) => ok = Err(lost(result)),
-            Err((from, _)) => {
+            Err((_, result, timing)) if !short_of_memory(result) => ok = Err(lost(result, timing)),
+            Err((from, _, _)) => {
                 core.counters.count(Metric::SubmitRetries);
                 drop(queue);
                 // The work before the part: the highest progress value the parts before it
@@ -4019,8 +4024,10 @@ fn submit(
                 queue = lock(&core.queue);
                 match calls(core, &queue, &parts, from) {
                     Ok(()) => {}
-                    Err((_, result)) if !short_of_memory(result) => ok = Err(lost(result)),
-                    Err((from, _)) => {
+                    Err((_, result, timing)) if !short_of_memory(result) => {
+                        ok = Err(lost(result, timing))
+                    }
+                    Err((from, _, _)) => {
                         drop(queue);
                         let mut settles = Vec::new();
                         match withdraw(core, &mut parts[from..], &mut settles) {
@@ -4031,8 +4038,8 @@ fn submit(
                         uploads.extend(settles);
                         queue = lock(&core.queue);
                         if ok.is_ok() {
-                            if let Err((_, result)) = calls(core, &queue, &parts, from) {
-                                ok = Err(lost(result));
+                            if let Err((_, result, timing)) = calls(core, &queue, &parts, from) {
+                                ok = Err(lost(result, timing));
                             }
                         }
                     }
@@ -4072,7 +4079,7 @@ fn submit(
         // A loss ends every command buffer of the submission, the withdrawn ones too, as lost.
         Err(loss) => {
             withdrawn.clear();
-            complete::lose(core, fault::report(core, loss));
+            complete::lose(core, fault::report(core, loss), timed);
         }
     }
     core.done.submitted(
@@ -4106,15 +4113,15 @@ fn submit(
 }
 
 /// The calls of `parts` from the one at `from`, in order ([`call`]), until one fails: that one's
-/// index and result.
+/// index, result and timing.
 fn calls(
     core: &Core,
     queue: &vk::Queue,
     parts: &[(u64, Vec<Staged>)],
     from: usize,
-) -> Result<(), (usize, vk::Result)> {
+) -> Result<(), (usize, vk::Result, Timed)> {
     for (at, (_, part)) in parts.iter().enumerate().skip(from) {
-        call(core, queue, part).map_err(|result| (at, result))?;
+        call(core, queue, part).map_err(|(result, timed)| (at, result, timed))?;
     }
     Ok(())
 }
@@ -4134,8 +4141,10 @@ pub(crate) fn short_of_memory(result: vk::Result) -> bool {
 /// on it go on to read the metrics, before the call returns. Inside the driver from the call
 /// until it returns, for the block-maker thread's wait after its memory calls
 /// (`crate::submit_calls`); one made during a free is counted before the call too, one a free
-/// began beside as it returns.
-fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), vk::Result> {
+/// began beside as it returns. A failed call answers its result with its own time in the driver
+/// and whether it met a free, for a loss's timing (`LossTiming::call_nanos`), from the reads
+/// already made for the counts.
+fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), (vk::Result, Timed)> {
     let merged = infos(part);
     let infos: Vec<vk::SubmitInfo2<'_>> = merged
         .iter()
@@ -4181,13 +4190,15 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), vk::Resul
     };
     let nanos = times::host_time().saturating_sub(began);
     core.counters.submit_call(nanos);
-    if call.met_free() {
+    let met_free = call.met_free();
+    if met_free {
         if !call.entered_in_free() {
             core.counters.count(Metric::SubmissionsDuringFrees);
         }
         core.counters.submit_call_during_free(nanos);
     }
-    result
+    let met_free = Some(met_free);
+    result.map_err(|result| (result, Timed { nanos, met_free }))
 }
 
 /// Withdraws the command buffers of the guest's from `parts`, the parts of a submission whose
