@@ -179,8 +179,10 @@ pub const ATTACHMENT_READ_EXTENSIONS: &[&CStr] = &[
 /// (`Capabilities::feedback_loop`), lists it, reports that feature and reports
 /// `shaderTileImageCoherentReadAccelerated`, and not otherwise
 /// (`Capabilities::tile_image_color_read`). A device without it reads through the feedback loop,
-/// or without that through a render pass object's input attachments, each ordered between draws
-/// alone. A read through it is undefined in a helper invocation where the device's
+/// ordered between draws alone, or without that through a render pass object's input attachments,
+/// ordered within a draw too where [`RASTER_ORDER_EXTENSIONS`] is enabled
+/// (`Capabilities::raster_order`) and between draws alone elsewhere. A read through it is
+/// undefined in a helper invocation where the device's
 /// `shaderTileImageReadFromHelperInvocation` is false (`PrecisionNote::UndefinedFetchInHelpers`,
 /// on every such read).
 pub const TILE_IMAGE_EXTENSIONS: &[&CStr] = &[ash::ext::shader_tile_image::NAME];
@@ -248,9 +250,17 @@ const _: () = {
     assert!(offset_of!(UnifiedImageLayoutsFeatures, unified_image_layouts_video) == 20);
 };
 
-/// The extension for reading an input attachment in primitive order. On a device without the
-/// feedback loop the runtime enables it where listed with its colour feature. Only subpasses
-/// that give draws their own colours as input attachments use it.
+/// The device extension of rasterization-order attachment access
+/// (`VK_EXT_rasterization_order_attachment_access`), through which a fragment function's
+/// `[[color(n)]]` read (Metal's programmable blending) in place through an input attachment sees
+/// the colour writes of earlier primitives of its own draw at its pixel, as Metal orders it.
+/// Device creation enables it, with its colour feature (`rasterizationOrderColorAttachmentAccess`)
+/// and never its depth and stencil ones, where the device lacks the attachment feedback loop
+/// (`Capabilities::feedback_loop`), lists it and reports that feature, and not otherwise
+/// (`Capabilities::raster_order`): the own inputs subpass of a render pass object, which reads a
+/// pass's colours as its input attachments, takes its colour flag, and so do that subpass's
+/// pipelines. A device without it orders such a read after earlier draws alone
+/// (`PrecisionNote::UnorderedFetchWithinDraw`, on every such read).
 pub const RASTER_ORDER_EXTENSIONS: &[&CStr] =
     &[ash::ext::rasterization_order_attachment_access::NAME];
 
@@ -576,8 +586,10 @@ pub struct Features {
     /// and `VK_EXT_vertex_attribute_divisor` (the same structure): read and enabled only where the
     /// device lists one of them, and then only the step-rate feature.
     pub divisor: vk::PhysicalDeviceVertexAttributeDivisorFeaturesKHR<'static>,
-    /// Queried where the device lists `VK_EXT_rasterization_order_attachment_access`. Device
-    /// creation can enable only the colour feature (see [`RASTER_ORDER_EXTENSIONS`]).
+    /// `VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT`, of
+    /// [`RASTER_ORDER_EXTENSIONS`] (Metal has no counterpart; Metal orders a `[[color(n)]]` read
+    /// within a draw on every device): read where the device lists the extension, and enabled,
+    /// its colour feature alone, where [`Capabilities::raster_order`] holds.
     pub raster_order: vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT<'static>,
     /// `VkPhysicalDeviceBorderColorSwizzleFeaturesEXT`, of `VK_EXT_border_color_swizzle`: read
     /// where the device lists it, and enabled, both features, where it reports
@@ -1404,7 +1416,7 @@ pub struct Capabilities {
     /// every device, as Metal reads a render target. It reads through the attachment feedback loop
     /// where [`feedback_loop`](Self::feedback_loop) holds. Otherwise a matching read at the
     /// fragment's pixel can use an input attachment and other reads use a copy of the image.
-    /// Kept for consumers that report it.
+    /// Kept for the consumers that report it; the runtime reads it nowhere.
     pub attachment_reads: bool,
     /// The device lists the three of [`ATTACHMENT_READ_EXTENSIONS`] and reports their three
     /// features (`attachmentFeedbackLoopLayout`, `attachmentFeedbackLoopDynamicState` and
@@ -1444,9 +1456,11 @@ pub struct Capabilities {
     /// `VkPipeline`s a link of them without link-time optimization. Where it is false, each of a
     /// content's `VkPipeline`s is made whole.
     pub pipeline_libraries: bool,
-    /// The device lacks the feedback loop and reports both [`RASTER_ORDER_EXTENSIONS`] and
-    /// `rasterizationOrderColorAttachmentAccess`. An in-place input attachment read then sees
-    /// colour writes from earlier primitives of the same draw at its pixel.
+    /// The device lacks the feedback loop, lists [`RASTER_ORDER_EXTENSIONS`] and reports
+    /// `rasterizationOrderColorAttachmentAccess`, which device creation then enables: a fragment
+    /// function's `[[color(n)]]` read in place through an input attachment sees the colour writes
+    /// of earlier primitives of its own draw at its pixel, as Metal orders it. Where it does not
+    /// hold, such a read sees earlier draws alone (`PrecisionNote::UnorderedFetchWithinDraw`).
     pub raster_order: bool,
     /// The driver bugs the runtime works around on this device's driver, each a row of its
     /// driver-bug table that applies to the driver's ID and version; empty on most devices.
