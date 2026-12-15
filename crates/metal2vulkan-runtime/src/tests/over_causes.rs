@@ -3,17 +3,19 @@
 //! kind of copied texture (cause, pixel format, size, usage) once, up to their 256 kinds.
 //! Device-free, each cause's copy moves its own pair alone, each memory class's its own bytes
 //! alone, and the kinds fill past their bound. Under a device cfg, on every device of the cfg's
-//! kind, five RGBA8Unorm textures over a buffer, each read once by a blit in a command buffer of
-//! its own: one whose rows lie one linear rounding past the device's own pitch, the same over a
-//! Private buffer, one a texel off its linear image's memory alignment, a render target of 3 rows
-//! whose subresource the device may advertise past them, and one over host memory's import
-//! (where the device imports host memory). A copied one moves the totals by its one copy in, its
-//! texels' bytes, its cause's pair and its buffer's memory class's bytes alike, every other
-//! cause's pair and the other class's bytes still; one in place moves nothing. On lavapipe each is
-//! copied for the cause it was made for: pitch (twice), alignment and render reach. The one over
-//! host memory's import is in place there, a CPU device whose external image query offers its
-//! linear image: its move home's save and write-back, which its make runs, move the restore pair
-//! (`OverCause::HostMemoryRestore`) by two copies and no other.
+//! kind, six RGBA8Unorm textures over a buffer, each read once by a blit in a command buffer of
+//! its own: one whose rows lie one linear rounding past the device's own pitch, one of the same
+//! size two roundings past it, the first again over a Private buffer, one a texel off its linear
+//! image's memory alignment, a render target of 3 rows whose subresource the device may advertise
+//! past them, and one over host memory's import (where the device imports host memory). A copied
+//! one moves the totals by its one copy in, its texels' bytes, its cause's pair and its buffer's
+//! memory class's bytes alike, every other cause's pair and the other class's bytes still; one in
+//! place moves nothing. The two of one size at two pitches, both copied for their pitch, are two
+//! kinds. On lavapipe each is copied for the cause it was made for: pitch (three times),
+//! alignment and render reach. The one over host memory's import is in place there, a CPU device
+//! whose external image query offers its linear image: its move home's save and write-back, which
+//! its make runs, move the restore pair (`OverCause::HostMemoryRestore`) by two copies and no
+//! other.
 //! lavapipe's linear tiling has its optimal tiling's features for every color format (Mesa's
 //! `lvp_formats.c`), so no texture here is copied for a format or usage.
 
@@ -392,14 +394,14 @@ mod on_device {
             let pitch = ROW.next_multiple_of(answer);
             let queue = device.new_command_queue(4).expect("a queue");
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 5)).expect("a grant");
+            (device.grant_indices(IndexClass::Texture, first, 6)).expect("a grant");
             let lavapipe = cfg!(m2v_cpu_icd);
             let mut found = Vec::new();
 
-            // Rows past the device's pitch, and a place a texel off the linear image's memory
-            // alignment: each over a Shared buffer.
+            // Rows one and two roundings past the device's pitch, and a place a texel off the
+            // linear image's memory alignment: each over a Shared buffer.
             let height = 4;
-            let len = u64::from(height) * (pitch + answer) + 4;
+            let len = u64::from(height) * (pitch + 2 * answer) + 4;
             let block = (device.take_block(MemoryClass::Shared, AT + len))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let buffer = (device.new_buffer(block.id, AT, len, None))
@@ -407,6 +409,12 @@ mod on_device {
             let usage = TextureUsage::SHADER_READ;
             for (what, index, place, made_for) in [
                 ("pitch", first, (0, pitch + answer), OverCause::Pitch),
+                (
+                    "wider pitch",
+                    first + 5,
+                    (0, pitch + 2 * answer),
+                    OverCause::Pitch,
+                ),
                 ("alignment", first + 1, (4, pitch), OverCause::Alignment),
             ] {
                 let texture = over(name, &buffer, (height, usage), index, place);
@@ -416,6 +424,14 @@ mod on_device {
                     assert_eq!(cause, Some(made_for), "{name}: {what}");
                 }
                 found.push((what, cause));
+            }
+            // Copied for their pitches, the two of one size are two kinds, each named once.
+            let pitches = [found[0].1, found[1].1];
+            if pitches == [Some(OverCause::Pitch); 2] {
+                let kinds = (device.counters().over_copy_kinds(0).into_iter())
+                    .filter(|kind| kind.cause == OverCause::Pitch)
+                    .count();
+                assert_eq!(kinds, 2, "{name}: the kinds of one size at two pitches");
             }
 
             // Rows past the device's pitch over a Private buffer: its copies count as Private.
