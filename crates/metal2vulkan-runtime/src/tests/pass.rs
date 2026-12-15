@@ -41,14 +41,13 @@ use metal2vulkan::metal::format::FormatEmulation;
 /// past them (which only second planes reach), in an allocation of their own.
 #[test]
 fn a_pass_holds_its_colour_formats_inline_up_to_eight() {
+    // ash's vk::Format has no Debug here, so the formats are compared as their raw values.
     let formats = |n: usize| (0..n).map(|k| vk::Format::from_raw(37 + k as i32));
     for n in [0, 1, MAX_COLOR_ATTACHMENTS, MAX_COLOR_ATTACHMENTS + 1, 16] {
         let held = Formats::held(formats(n));
-        assert_eq!(
-            held.as_slice(),
-            formats(n).collect::<Vec<_>>(),
-            "{n} formats"
-        );
+        let raw: Vec<i32> = held.as_slice().iter().map(|f| f.as_raw()).collect();
+        let expected: Vec<i32> = formats(n).map(|f| f.as_raw()).collect();
+        assert_eq!(raw, expected, "{n} formats");
         let inline = matches!(held, Formats::Inline { .. });
         assert_eq!(inline, n <= MAX_COLOR_ATTACHMENTS, "{n} formats");
     }
