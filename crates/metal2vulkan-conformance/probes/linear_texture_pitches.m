@@ -150,6 +150,39 @@
 //     B with no call; `didModifyData` brings B; a `replaceRegion:` of row 0 brings C in row 0
 //     and B in every other row. The first run's rows read the same again.
 //
+// **What tiledx answered** (the same two devices and macOS; one run of align and tiledx, 58
+// cases, none timed out, every command buffer completed, no case stopped the run). Every row
+// below holds on both devices, in both shapes, sample and blit alike, in every texel:
+//
+//   * p4: ShaderWrite usage is taken. The blit's G and the kernel's K complete, and the buffer
+//     the CPU reads after `waitUntilCompleted` still holds A: a GPU write does not reach the
+//     buffer. Read 2 holds G or K. After `didModifyData`, read 3 holds A: the call takes the
+//     buffer's bytes over the GPU's write, and the buffer still holds A. Validation on reads the
+//     same, with no complaint.
+//   * p8: RenderTarget usage is taken. With validation off the render pass completes, the buffer
+//     still holds A, a sample and a blit in later command buffers read R, and `didModifyData`
+//     brings A back, as p4. With it on, the make passes and the render pass ends the process:
+//     "MTLRenderPassAttachmentDescriptor texture at attachment 0 must not be buffer-backed."
+//     These four ends are the only cases that did not return.
+//   * p2: after the first use, B written with `didModifyData` reads B; D written then with no
+//     call still reads B.
+//   * p5: `getBytes:` reads the buffer, not the texture's copy: A before the first use, and B
+//     after the first use and the CPU's write of B with no call, while the sample and the blit
+//     after it still read A.
+//   * p7: a blit of G into the buffer before the first use is what the first use takes: the CPU
+//     sees G in the buffer, and read 1 holds G.
+//   * p9: with no `useResource:`, the kernel's read through the argument buffer completes and
+//     reads zero on the 5300M, and bytes that are none of A, B or zero on the UHD 630; with it,
+//     B on both. The direct read after either holds B.
+//   * p6: the tiled form makes two and three levels. Level 0 holds the buffer's bytes at the
+//     asked row from offset 0. Levels 1 and 2 hold no run of the buffer's bytes, and are the 2x2
+//     mean of the level above, within 1, in every texel, with no `generateMipmaps` in the probe:
+//     Metal makes them from level 0.
+//
+// So a tiled texture is the GPU's own copy of the buffer from its first use: GPU writes stay in
+// the copy, `didModifyData` replaces the copy with the buffer's bytes, and `getBytes:` reads the
+// buffer.
+//
 // On an Apple M3 Max under macOS 27.0.1 (this x86_64 binary under Rosetta) both alignments are 16
 // for every format, so every row here is taken, and its buffers do not answer the tiled form.
 // Under validation the M3's checks are the ones above; a make that passes them ends in an
