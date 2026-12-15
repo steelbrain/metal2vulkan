@@ -6,7 +6,7 @@ use crate::floor::BelowFloor;
 use crate::import::ImportHandle;
 use crate::indirect::IndirectCommandType;
 use crate::memory::{BlockId, MemoryClass};
-use crate::OverCause;
+use crate::{OverCause, StorageMode};
 use ash::vk;
 use metal2vulkan::metal::{
     PixelFormat, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureSwizzleChannels,
@@ -975,6 +975,17 @@ pub enum Refusal {
     TextureNotInPlace {
         /// Why `new_texture` would copy it.
         cause: OverCause,
+    },
+    /// A tiled texture ([`Buffer::new_tiled_texture`](crate::Buffer::new_tiled_texture)) over a
+    /// buffer that is not Shared: `storage_mode` is the buffer's. Metal answers nil for the tiled
+    /// form over a Private or a Managed buffer. The form is not in Metal's public headers.
+    ///
+    /// Basis: metal-measured (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630, macOS
+    /// 26.7.1, `probes/linear_texture_pitches.m` in the conformance crate: nil over a Private
+    /// buffer on both devices, and over a Managed buffer on the 5300M).
+    TiledTextureNotShared {
+        /// The buffer's storage mode.
+        storage_mode: StorageMode,
     },
     /// A texture in place over host memory's import whose make the caller's
     /// [`RestoreFence`](crate::RestoreFence) refused: its `before` answered `reason`, on the make's
@@ -3523,6 +3534,11 @@ impl fmt::Display for Refusal {
             Refusal::TextureNotInPlace { cause } => write!(
                 f,
                 "a texture over a buffer asked in place would be a counted copy here, for {cause:?}"
+            ),
+            Refusal::TiledTextureNotShared { storage_mode } => write!(
+                f,
+                "a tiled texture over a {storage_mode:?} buffer, where Metal makes one only over a \
+                 Shared buffer"
             ),
             Refusal::RestoreFenceRefused { reason } => write!(
                 f,

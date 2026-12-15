@@ -1907,6 +1907,8 @@ field	metal2vulkan-runtime::Metrics.textures_copied_over_gone_copied_at_most_onc
 field	metal2vulkan-runtime::Metrics.textures_copied_over_gone_copied_over_10	pub textures_copied_over_gone_copied_over_10: u64
 field	metal2vulkan-runtime::Metrics.textures_copied_over_made	pub textures_copied_over_made: u64
 field	metal2vulkan-runtime::Metrics.textures_in_place_over_imports	pub textures_in_place_over_imports: u64
+field	metal2vulkan-runtime::Metrics.tiled_fill_bytes	pub tiled_fill_bytes: u64
+field	metal2vulkan-runtime::Metrics.tiled_fills	pub tiled_fills: u64
 field	metal2vulkan-runtime::Metrics.translation_at_encode_max_nanos	pub translation_at_encode_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.translation_at_encode_nanos	pub translation_at_encode_nanos: u64
 field	metal2vulkan-runtime::Metrics.translation_nanos	pub translation_nanos: u64
@@ -6256,6 +6258,7 @@ method	metal2vulkan-runtime::Buffer::new_texture	pub fn new_texture(&self, descr
 method	metal2vulkan-runtime::Buffer::new_texture_fenced	pub fn new_texture_fenced(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64, fence: &mut dyn RestoreFence) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::new_texture_in_place	pub fn new_texture_in_place(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::new_texture_in_place_fenced	pub fn new_texture_in_place_fenced(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64, fence: &mut dyn RestoreFence) -> Result<Texture, Error>
+method	metal2vulkan-runtime::Buffer::new_tiled_texture	pub fn new_tiled_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::new_ycbcr_texture	pub fn new_ycbcr_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>, planes: [(u64, u64); 2], (range, matrix): (YCbCrRange, YCbCrMatrix)) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::offset	pub fn offset(&self) -> u64
 method	metal2vulkan-runtime::Buffer::texture_copy_cause	pub fn texture_copy_cause(&self, descriptor: &TextureDescriptor, offset: u64, bytes_per_row: u64) -> Result<Option<OverCause>, Error>
@@ -6578,6 +6581,7 @@ method	metal2vulkan-runtime::Surface::wait_for_release	#[cfg(target_os = "linux"
 method	metal2vulkan-runtime::Surface::wait_until_ready	pub fn wait_until_ready(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::SurfaceSpec::new	pub fn new(handle: ExportHandle, planes: &'a [PlaneSpec]) -> SurfaceSpec<'a>
 method	metal2vulkan-runtime::Texture::descriptor	pub fn descriptor(&self) -> &TextureDescriptor
+method	metal2vulkan-runtime::Texture::did_modify_data	pub fn did_modify_data(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::Texture::drawable_acquired	pub unsafe fn drawable_acquired(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::Texture::get_bytes	pub fn get_bytes(&self, bytes: &mut [u8], bytes_per_row: u64, bytes_per_image: u64, region: Region, level: u32, slice: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::Texture::gpu_resource_id	pub fn gpu_resource_id(&self) -> ResourceId
@@ -9157,6 +9161,7 @@ variant	metal2vulkan-runtime::Refusal::TextureViewSlices	TextureViewSlices { tex
 variant	metal2vulkan-runtime::Refusal::TextureWithoutIndex	TextureWithoutIndex { index: u32 }
 variant	metal2vulkan-runtime::Refusal::TextureZeroExtent	TextureZeroExtent
 variant	metal2vulkan-runtime::Refusal::ThreadgroupSize	ThreadgroupSize { size: [u32; 3], max: u32 }
+variant	metal2vulkan-runtime::Refusal::TiledTextureNotShared	TiledTextureNotShared { storage_mode: StorageMode }
 variant	metal2vulkan-runtime::Refusal::VertexBufferOffset	VertexBufferOffset { index: u32, offset: u64, length: u64 }
 variant	metal2vulkan-runtime::Refusal::ViewportNotFinite	ViewportNotFinite
 variant	metal2vulkan-runtime::Refusal::VisibilityResultOffset	VisibilityResultOffset { offset: u64, length: u64 }

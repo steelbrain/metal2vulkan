@@ -7690,6 +7690,27 @@ impl Texture {
         Ok(())
     }
 
+    /// `didModifyData`, a method of Metal's texture that is not in Metal's public headers: the
+    /// program changed the bytes under the texture. A tiled texture
+    /// ([`Buffer::new_tiled_texture`]) takes its buffer's bytes again, whole, ahead of every
+    /// command buffer committed after the call, where the GPU has used it; before its first use
+    /// it follows the buffer, and the call changes nothing. Metal's answers are the ones the
+    /// conformance crate's probe `linear_texture_pitches.m` records on an Intel Mac (an AMD Radeon
+    /// Pro 5300M and an Intel UHD Graphics 630, macOS 26.7.1): after the call, the tiled texture
+    /// holds the CPU's writes made before it. The copy counts in
+    /// [`Metrics::tiled_fills`](crate::Metrics::tiled_fills). Of a texture over a Managed buffer
+    /// ([`Buffer::new_texture`]) the call is [`Buffer::did_modify_range`] of its rows' span, as
+    /// Metal's call brings the CPU's writes to such a texture (the same probe, on the 5300M); of
+    /// any other texture it does nothing.
+    ///
+    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; [`Error::Quiesced`];
+    /// [`Error::Vulkan`] where the upload's command buffer cannot be made, and with
+    /// `VK_ERROR_DEVICE_LOST` where the device is lost while the call waits; over a Managed
+    /// buffer, what [`Buffer::did_modify_range`] returns.
+    pub fn did_modify_data(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// `getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:`: the image's bytes of
     /// `region` of `level` and `slice`, laid out in `bytes` as [`Texture::replace_region`] takes
     /// them. The upload copies them to the device's staging regions, the call submits it at once
@@ -9507,6 +9528,43 @@ impl Buffer {
         };
         let rows = (offset, bytes_per_row);
         self.texture_over(descriptor, reach, rows, Unplaced::Refuse, Some(fence))
+    }
+
+    /// `newTiledTextureWithDescriptor:offset:bytesPerRow:`, a form of Metal's buffer that is not
+    /// in Metal's public headers: a texture of the buffer's bytes from `offset`, rows
+    /// `bytes_per_row` apart (any pitch of whole texels at least a row long), at `index` as for
+    /// [`Device::new_texture`], whose texels are a copy of those bytes in an optimal image of its
+    /// own. Metal's answers, as the conformance crate's probe `linear_texture_pitches.m` records
+    /// them on an Intel Mac (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630, macOS
+    /// 26.7.1): the texture follows the buffer's bytes until its first use by the GPU, and from
+    /// then on is a copy, which a CPU write to the buffer does not reach; it takes the bytes again
+    /// only after [`Texture::did_modify_data`], or a [`Texture::replace_region`], which writes the
+    /// region into the buffer and takes the whole buffer again, the CPU's earlier writes
+    /// included. Metal makes one only over a Shared buffer, with a Managed or a Shared
+    /// descriptor, and the texture's storage mode is Shared. An Apple M3 Max's buffers do not
+    /// answer the selector.
+    ///
+    /// The runtime copies at those points: the buffer's bytes into the image ahead of the first
+    /// command buffer, in the device's queue order, whose encoders name the texture, after every
+    /// command submitted before it, and again ahead of every command buffer committed after a
+    /// `did_modify_data` or `replace_region` that follows that use. The copies count in
+    /// [`Metrics::tiled_fills`](crate::Metrics::tiled_fills); none is made at the make, or at a
+    /// submission that does not follow such a call.
+    ///
+    /// Err: as [`Buffer::new_texture`] for the descriptor, the index and the layout;
+    /// [`Refusal::TiledTextureNotShared`] over a Private or a Managed buffer, where Metal answers
+    /// nil; [`Gap::TextureOverBuffer`] for a texture other than 2D of one level, sample and slice,
+    /// or of a format of other than one color texel an element.
+    pub fn new_tiled_texture(
+        &self,
+        descriptor: &TextureDescriptor,
+        index: Option<u32>,
+        offset: u64,
+        bytes_per_row: u64,
+    ) -> Result<Texture, Error> {
+        let reach = Reach::Index(index);
+        let rows = (offset, bytes_per_row);
+        self.texture_over(descriptor, reach, rows, Unplaced::Copy, None)
     }
 
     /// `newTextureWithDescriptor:iosurface:plane:` of plane 0 of a two-plane YCbCr surface whose

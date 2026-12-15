@@ -1333,6 +1333,8 @@ struct Atomics {
     textures_copied_over_gone_at_most_once: AtomicU64,
     textures_copied_over_gone_2_to_10: AtomicU64,
     textures_copied_over_gone_over_10: AtomicU64,
+    tiled_fills: AtomicU64,
+    tiled_fill_bytes: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
     parts: [[AtomicU64; 7]; PARTS],
@@ -3125,6 +3127,8 @@ impl Counters {
             textures_copied_over_gone_copied_over_10: a
                 .textures_copied_over_gone_over_10
                 .load(Relaxed),
+            tiled_fills: a.tiled_fills.load(Relaxed),
+            tiled_fill_bytes: a.tiled_fill_bytes.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
@@ -4296,6 +4300,17 @@ pub struct Metrics {
     /// that may read so, not of reads made: a draw whose functions read other textures beyond
     /// their slots counts too. The image is back in its home layout once the pass ends.
     pub unslotted_attachment_reads: u64,
+    /// Copies of a tiled texture's buffer into its image of its own
+    /// ([`Buffer::new_tiled_texture`](crate::Buffer::new_tiled_texture)): one at the texture's
+    /// first use in the command stream, and one after each
+    /// [`Texture::did_modify_data`](crate::Texture::did_modify_data) or
+    /// [`Texture::replace_region`](crate::Texture::replace_region) that follows it. Metal's tiled
+    /// texture takes the same copies (`probes/linear_texture_pitches.m` in the conformance crate),
+    /// so they are not [`over_copies`](Self::over_copies).
+    pub tiled_fills: u64,
+    /// The bytes of [`tiled_fills`](Self::tiled_fills), which count in
+    /// [`bytes_copied`](Self::bytes_copied) too.
+    pub tiled_fill_bytes: u64,
     /// Copies between a texture over a buffer the device's linear image does not hold in place
     /// and its image of its own ([`Buffer::new_texture`](crate::Buffer::new_texture)): the
     /// buffer's bytes into the image, in the upload that leads a submission or after a command
