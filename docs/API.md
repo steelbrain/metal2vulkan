@@ -2255,10 +2255,11 @@ category, and says what makes an operation carry the note and what may differ. E
   `float` write through an argument buffer holds only where the command can name a texture of a
   format family whose stored NaN is the device's (for a `half` write, a texture of any format that
   holds a NaN; for a `float` write, a 16-bit float or `RG11B10Float` one). So does a render
-  pipeline's fragment stage for a color output its attachment's conversion stores the NaN of, but
-  not for one every return of which holds such a constant: the pipeline's note at link, not the
-  fragment function's, whose module pipelines of other formats of the same words share. So does a fetch of a 16-bit float or
-  `FloatRG11B10` attribute into `float` lanes: a render pipeline's vertex fetch, fixed-function or
+  pipeline's fragment stage for a color output whose NaN its attachment's conversion stores, but
+  not for one every return of which holds such a constant: link records it in the fragment
+  stage's notes (`StageModule::precision_notes`), and the fragment function's own
+  `CompiledFunction` does not list it. So does a fetch of a 16-bit float or `FloatRG11B10`
+  attribute into `float` lanes: a render pipeline's vertex fetch, fixed-function or
   pulled, a kernel's `[[stage_in]]` fetch and a post-tessellation function's. Metal answers
   `0x7fc00000` for a field whose exponent is all ones; the device widens the field as a `half`'s
   bits, which can carry its mantissa into the payload (`0x7fe80000` on a Radeon 780M under RADV).
@@ -2375,7 +2376,10 @@ category, and says what makes an operation carry the note and what may differ. E
   every input up to two `f32` steps above a tie, where Metal stores `0x80` and rounds the exact
   product to nearest, a tie up; the RTX 3090 (NVIDIA 620.70.06) stores an `RGB8_444_2P` pass's
   0.5 as code 127 too, where Metal stores 128; ANV, RADV and lavapipe round the `f32` product with
-  ties to even.
+  ties to even. For a color output the note is the render pipeline's: link records it in the
+  fragment stage's notes (`StageModule::precision_notes`) from Metal's rule for that pipeline's
+  attachment. The fragment function's own `CompiledFunction` does not list it, since its module
+  serves every format whose writes lower to the same words.
   Also a `float` texel a function writes to a storage texture that may hold a normalized or
   half-float format, or `ARGB8Unorm`; an integer texel written into a storage texture of
   the float class that may hold a half-float or small-float format, which Metal rounds to nearest
@@ -2552,7 +2556,9 @@ category, and says what makes an operation carry the note and what may differ. E
   (`ChannelWrite::BlendedNearestEven`): Metal rounds the blend's result to nearest even, and the
   device's blend converts it by its own rounding (MoltenVK's toward zero), so a blended value off
   the half grid may store the neighbouring half; under a constant factor Metal's result is neither
-  rule's on 2,376 of 580,508 `RGBA16Float` channels near the half denormals.
+  rule's on 2,376 of 580,508 `RGBA16Float` channels near the half denormals. The note is the render
+  pipeline's: link records it in the fragment stage's notes (`StageModule::precision_notes`), and
+  the fragment function's own `CompiledFunction` does not list it.
 - `metal2vulkan-degrade-coverage-reads-rounded-alpha` (precision).
   `PrecisionNote::CoverageReadsRoundedAlpha`: A render pipeline covers by alpha
   (`alphaToCoverageEnabled`) under `TextureWriteRoundingMode::NearestEven`, and its fragment
