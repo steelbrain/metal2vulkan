@@ -23,6 +23,10 @@
 //!   constant values, a field its specialization reads, and the device profile where the host has
 //!   two devices of the cfg's kind), changed once, misses the record, and a record of another
 //!   content under a content's name is no record of it.
+//! - A fragment function made for two colour formats whose writes lower to the same words
+//!   (`BGRA8Unorm`'s and `RGBA16Float`'s) lowers once: a device on the cache directory of a device
+//!   that made the first format's state reads the lowering for the second's. Each state keeps its
+//!   own format's notes.
 //!
 //! `llvm-as` assembles the fixtures; without it a test skips visibly.
 
@@ -43,6 +47,7 @@ mod on_device {
         FunctionCompileKey, FunctionConstantValue, FunctionConstantValues,
     };
     use metal2vulkan::metal::{BlendFactor, DataType, VertexFormat};
+    use metal2vulkan::pipeline::PrecisionNote;
     use metal2vulkan::pipeline::{
         StageEntries, VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
     };
@@ -719,6 +724,57 @@ mod on_device {
         }
         for n in 0..devices.len() {
             let _ = std::fs::remove_dir_all(dir_of(n));
+        }
+    }
+
+    /// A fragment function made for two colour formats whose writes lower to the same words
+    /// lowers once: `colored_fragment`'s `float4` into `BGRA8Unorm` and into `RGBA16Float`, each
+    /// stored by the device's conversion at Metal's default rounding. A device on the cache
+    /// directory of a device that made the `BGRA8Unorm` state reads the fragment function's
+    /// lowering for the `RGBA16Float` one and lowers none (`Metrics::fragment_lowerings`). Each
+    /// state keeps its own format's notes: the half-float attachment stores the output's NaN as
+    /// the device encodes it (`PrecisionNote::DeviceNanEncoding`), the 8-bit one stores none, and
+    /// both convert by the device's rule (`PrecisionNote::DeviceColorConversion`).
+    #[test]
+    fn a_fragment_function_lowers_once_for_two_formats_of_the_same_words() {
+        let Some(library) = library() else {
+            return;
+        };
+        let formats = [PixelFormat::BGRA8Unorm, PixelFormat::RGBA16Float];
+        let ds = formats.map(|format| descriptor(&library, "colored_fragment", format));
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = std::env::temp_dir().join(format!("m2v-rt-words-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let mut lowerings = Vec::new();
+            let mut nans = Vec::new();
+            let mut converted = Vec::new();
+            for d in &ds {
+                let device = on_directory(name, physical, &dir);
+                let counters = device.counters();
+                let made = state(name, &device, d);
+                let notes = made.precision_notes();
+                lowerings.push(counters.metrics().fragment_lowerings);
+                nans.push(notes.contains(&PrecisionNote::DeviceNanEncoding));
+                converted.push(notes.contains(&PrecisionNote::DeviceColorConversion));
+                drop(made);
+                torn_down(device);
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+            assert_eq!(
+                lowerings,
+                [1, 0],
+                "{name}: the fragment lowerings for {formats:?}"
+            );
+            assert_eq!(nans, [false, true], "{name}: DeviceNanEncoding by format");
+            assert_eq!(
+                converted,
+                [true, true],
+                "{name}: DeviceColorConversion by format"
+            );
+            println!("{name}: one fragment lowering for {formats:?}, each format's notes");
         }
     }
 }
