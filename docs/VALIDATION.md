@@ -144,11 +144,13 @@ host's own packages would move it, and code that glibc chooses by the CPU. So la
 counts in the lavapipe image, of the packages its pin names (`scripts/lavapipe-image/pin`), in
 the environment `lavapipe-image budgets` sets and prints (one llvmpipe thread, 128-bit vectors,
 and glibc's string functions held to their forms without AVX-512 and to fixed thresholds through
-`GLIBC_TUNABLES`), on an AMD Zen 4 CPU. In that environment the counts still differ between CPU
-families: an Intel Core Ultra 9 275HX read a commit's capture of 16 Managed buffers 233
-instructions above an AMD Ryzen 7 8745H. So `budgets` runs on an AMD Zen 4 alone, and refuses
-another CPU (`lavapipe-image budgets-cpu` says which it is). The gate runs there, over an archive
-of a release build made on the host:
+`GLIBC_TUNABLES`), on an AMD Zen 4 CPU. In that environment the counts on another CPU family are
+not shown to match: an Intel Core Ultra 9 275HX read a commit's capture of 16 Managed buffers
+about 230 instructions above an AMD Ryzen 7 8745H, but that test's count moves by about 285
+between builds on one Zen 4. So `budgets` runs on an AMD Zen 4 alone, and refuses another CPU
+(`lavapipe-image budgets-cpu` says which it is), until a run on two CPU families at one commit
+shows every count agreeing. The gate runs there, over an archive of a release build made on the
+host:
 
 ```sh
 RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd cargo nextest archive --release \

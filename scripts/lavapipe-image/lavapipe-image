@@ -46,11 +46,12 @@
 # of what they run in, printing each part first: one llvmpipe thread (LP_NUM_THREADS=1),
 # llvmpipe's vectors at 128 bits (LP_NATIVE_VECTOR_WIDTH), and glibc's string functions, which it
 # chooses by the CPU, held to their forms without AVX-512 and to fixed REP MOVSB, REP STOSB,
-# non-temporal and cache-size thresholds (GLIBC_TUNABLES). The counts still differ between CPU
-# families: in that environment an Intel Core Ultra 9 275HX read a commit's capture of 16
-# Managed buffers 233 instructions above an AMD Ryzen 7 8745H. So the bars are an AMD Zen 4's
-# counts (vendor AuthenticAMD, cpu family 25, with AVX-512, which the family's Zen 3 lacks), and
-# `budgets` refuses any other CPU.
+# non-temporal and cache-size thresholds (GLIBC_TUNABLES). In that environment the counts on
+# another CPU family are not shown to match: an Intel Core Ultra 9 275HX read a commit's capture
+# of 16 Managed buffers about 230 instructions above an AMD Ryzen 7 8745H, but that test's count
+# moves by about 285 between builds on one Zen 4. So the bars are an AMD Zen 4's counts (vendor
+# AuthenticAMD, cpu family 25, with AVX-512, which the family's Zen 3 lacks), and `budgets`
+# refuses any other CPU until a run on two CPU families at one commit shows every count agreeing.
 #
 # lavapipe exports a dma-buf through /dev/udmabuf, so the containers get the host's where it has
 # one (LAVAPIPE_IMAGE_UDMABUF names another node; empty, none, as on a host without one). Where
