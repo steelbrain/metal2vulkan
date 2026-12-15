@@ -116,6 +116,7 @@ mod line_first_draw;
 mod line_first_draw_cost;
 mod linear_planes;
 mod linear_view_atomics;
+mod lock_spread;
 #[cfg(m2v_gpu)]
 mod locks;
 mod lost_writes;

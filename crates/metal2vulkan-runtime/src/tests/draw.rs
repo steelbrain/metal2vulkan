@@ -1362,7 +1362,7 @@ pub(crate) mod on_device {
                     }
                 };
             let what = ("plane bound segment", "plane_segment_bind");
-            let beyond = locks.per_added_over(name, what, SEGMENTS, encode, finish);
+            let over = locks.per_added_over(name, what, SEGMENTS, encode, finish);
             // A segment's first bind of a texture alone, on the encoding thread: the least and the
             // median of the instructions of each of 200 segments' binds, the plane's then the
             // control's, where the thread's counter opens.
@@ -1431,7 +1431,7 @@ pub(crate) mod on_device {
                  encoder call of a command buffer of 200 and of 400 plane-bound segments to its \
                  completion, the least of the rounds: {taken:?}"
             );
-            locks.within(name, what.0, beyond);
+            locks.within(name, what.0, &over);
             assert_eq!(
                 taken[0], taken[1],
                 "{name}: the set's takes from a command buffer's first encoder call to its \

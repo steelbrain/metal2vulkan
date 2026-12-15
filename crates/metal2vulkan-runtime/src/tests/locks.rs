@@ -24,6 +24,7 @@
 
 use crate::tests::budget;
 use crate::tests::labels::Label;
+use crate::tests::lock_spread::{Over, BOUND};
 use crate::{Device, Instance};
 use metal2vulkan_devtools::instructions::{pin_this_thread, ProcessEvent, NOT_MEASURED};
 
@@ -31,11 +32,6 @@ use metal2vulkan_devtools::instructions::{pin_this_thread, ProcessEvent, NOT_MEA
 const EVENT: &str = "M2V_LOCK_EVENT";
 /// Measured pairs of a recording of `n` and one of `2n` commands, after the warm-up.
 const ROUNDS: usize = 7;
-/// The most locked instructions an added command may add, the least of the rounds' counts each:
-/// one value on every device. A site of the runtime's that runs per command adds 1 or more, and
-/// the drivers' own growth stays far below it (0.14 per added bound draw on Intel's Iris Xe, its
-/// highest measured).
-const BOUND: f64 = 0.25;
 
 /// The node's locked-instruction counter, for the whole process from its opening.
 pub(crate) struct Locks {
@@ -148,8 +144,9 @@ impl Locks {
     /// of each; prints the locked instructions per added command of each kind, the least count
     /// of each length's against the other's, and how far the test's exceeds the control's, with
     /// every round's, and the matrix's `locks lock_budget/<key>` record of that excess per million
-    /// added commands (none below 0), and returns the excess, which [`within`](Self::within)
-    /// holds to [`BOUND`] once the caller has printed what it measured beside it.
+    /// added commands (none below 0), and returns what the counts read, which
+    /// [`within`](Self::within) holds to the budget once the caller has printed what it measured
+    /// beside it.
     pub(crate) fn per_added_over<T>(
         &self,
         device: &str,
@@ -157,7 +154,7 @@ impl Locks {
         n: u32,
         mut encode: impl FnMut(bool, u32) -> T,
         mut finish: impl FnMut(bool, T),
-    ) -> f64 {
+    ) -> Over {
         for control in [false, true] {
             for _ in 0..2 {
                 let encoded = encode(control, 2 * n);
@@ -175,10 +172,8 @@ impl Locks {
                 }
             }
         }
-        let least = |counts: &[u64]| *counts.iter().min().expect("a round") as f64;
-        let added = |[short, long]: &[Vec<u64>; 2]| (least(long) - least(short)) / f64::from(n);
-        let (test, control) = (added(&counts[0]), added(&counts[1]));
-        let beyond = test - control;
+        let over = Over::read(&counts, n);
+        let (test, control, beyond) = (over.test, over.control, over.beyond());
         println!(
             "LOCKS {device}: {beyond:.4} locked instructions per added {what} beyond the \
              control's ({test:.4} against {control:.4} per added command, the encoding alone; \
@@ -196,16 +191,17 @@ impl Locks {
             (beyond.max(0.0) * 1e6).round() as u64
         );
         budget::measured(self.test.name(), device);
-        beyond
+        over
     }
 
-    /// Asserts that `beyond`, the locked instructions per added `what` beyond a control's
-    /// ([`per_added_over`](Self::per_added_over)), is at most [`BOUND`].
-    pub(crate) fn within(&self, device: &str, what: &str, beyond: f64) {
+    /// Asserts that `over`, what a count against a control's read
+    /// ([`per_added_over`](Self::per_added_over)), is within the budget ([`Over::within`]).
+    pub(crate) fn within(&self, device: &str, what: &str, over: &Over) {
         assert!(
-            beyond <= BOUND,
-            "{device}: {beyond:.4} locked instructions per added {what} beyond the control's, over \
-             the budget's {BOUND}"
+            over.within(),
+            "{device}: {:.4} locked instructions per added {what} beyond the control's, over \
+             the budget's {BOUND}",
+            over.beyond()
         );
     }
 }
