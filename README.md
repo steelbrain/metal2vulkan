@@ -61,8 +61,6 @@ Features of `metal2vulkan`, none needed by the library:
 
 Requirements: Rust 1.98 or newer. The libraries run no external tool. The runtime opens the Vulkan
 loader at run time and needs a Vulkan 1.3 device with what its README's Floor lists.
-The [attachment reads section](crates/metal2vulkan-runtime/README.md#attachment-reads)
-explains when input attachments can preserve primitive order within a draw.
 
 ## Command line
 
