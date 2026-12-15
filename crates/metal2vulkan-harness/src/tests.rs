@@ -1087,6 +1087,103 @@ fn an_idle_rows_counts_are_its_frees_then_each_cause_by_a_key_of_its_own() {
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')));
 }
 
+/// The rows wait for a unit made ahead of need by the class's idle bytes, which a take and the
+/// block-maker thread's make set as each lands, never by its reserve's bytes, which the thread
+/// sets only as its next pass begins: a take that fills the reserve leaves them reading it, so a
+/// wait on them ends before the next unit is made, and the idle row without commits gives its
+/// blocks back with no unit made after its last take.
+#[test]
+fn a_unit_made_ahead_is_read_from_the_idle_bytes_never_from_the_reserves() {
+    use metal2vulkan_runtime::{Gauges, MemoryClass};
+    for class in [MemoryClass::Shared, MemoryClass::Private] {
+        let unit = class.block_len();
+        let gauges = |idle: u64, reserve: u64| {
+            let mut gauges = Gauges::default();
+            match class {
+                MemoryClass::Shared => {
+                    gauges.shared_idle_bytes = idle;
+                    gauges.shared_reserve_bytes = reserve;
+                }
+                MemoryClass::Private => {
+                    gauges.private_idle_bytes = idle;
+                    gauges.private_reserve_bytes = reserve;
+                }
+            }
+            gauges
+        };
+        // A take filled the reserve; the thread's next pass has not begun.
+        assert!(!rt::holds_unit_ahead(&gauges(0, unit), class), "{class:?}");
+        // That pass began, and its make has not joined the pool.
+        assert!(!rt::holds_unit_ahead(&gauges(0, 0), class), "{class:?}");
+        // The unit made joined the pool; the thread's next pass has not begun.
+        assert!(rt::holds_unit_ahead(&gauges(unit, 0), class), "{class:?}");
+        assert!(
+            rt::holds_unit_ahead(&gauges(unit, unit), class),
+            "{class:?}"
+        );
+    }
+}
+
+/// The idle row without commits ends only once every free of the quiet second ended: each class's
+/// allocation bytes its idle bytes and those of its allocations that hold a block, as read once
+/// the blocks were given back, and the frees those counted by cause. A free leaves the idle bytes
+/// as it begins, is counted by cause, leaves the allocation bytes as its `vkFreeMemory` returns,
+/// and is counted freed last. So the row does not end while the Private class's first allocation,
+/// which holds no block, is still allocated, nor while the last free has begun and is not counted.
+#[test]
+fn the_idle_row_ends_only_once_every_free_of_the_quiet_second_ended() {
+    use metal2vulkan_runtime::{Gauges, MemoryClass, Metrics};
+    let unit = MemoryClass::Shared.block_len();
+    assert_eq!(MemoryClass::Private.block_len(), unit);
+    // The Private allocation and idle bytes; the Shared allocation, idle and reserve bytes.
+    let gauges = |private: [u64; 2], shared: [u64; 3]| {
+        let mut gauges = Gauges::default();
+        gauges.private_allocation_bytes = private[0];
+        gauges.private_idle_bytes = private[1];
+        gauges.shared_allocation_bytes = shared[0];
+        gauges.shared_idle_bytes = shared[1];
+        gauges.shared_reserve_bytes = shared[2];
+        gauges
+    };
+    let metrics = |freed: u64, quiet: u64| {
+        let mut metrics = Metrics::default();
+        metrics.allocations_freed = freed;
+        metrics.idle_frees_by_cause.quiet = quiet;
+        metrics
+    };
+    let before = metrics(0, 0);
+    // Given back: the Private class's first allocation idle; the small block's Shared unit held,
+    // the four units given back and the reserve made after the last take idle.
+    let given = gauges([unit, unit], [6 * unit, 5 * unit, unit]);
+    let ended =
+        |now: Gauges, metrics: Metrics| rt::quiet_frees_ended(&given, &now, &before, &metrics);
+    assert!(!ended(given, before));
+    // The Private free begun and not counted, with every Shared free ended: its allocation is
+    // still allocated.
+    assert!(!ended(
+        gauges([unit, 0], [2 * unit, unit, unit]),
+        metrics(4, 4)
+    ));
+    // Counted by cause, its `vkFreeMemory` not returned.
+    assert!(!ended(
+        gauges([unit, 0], [2 * unit, unit, unit]),
+        metrics(4, 5)
+    ));
+    // The last Shared free begun and not counted.
+    assert!(!ended(
+        gauges([0, 0], [3 * unit, unit, unit]),
+        metrics(4, 4)
+    ));
+    // Its `vkFreeMemory` returned, not yet counted freed.
+    assert!(!ended(
+        gauges([0, 0], [2 * unit, unit, unit]),
+        metrics(4, 5)
+    ));
+    // Every free ended: the Private class holds no allocation, the Shared one the small block's
+    // unit and the reserve.
+    assert!(ended(gauges([0, 0], [2 * unit, unit, unit]), metrics(5, 5)));
+}
+
 /// Each of A's gaps in the two-queue row holds a B where the recorded GPU times put one of B's
 /// runs in it, at least in part, and none otherwise: a run of B's that ends as the gap starts, or
 /// lies past every gap, is in none. A gap's idle is its span less B's runs within it.

@@ -34,7 +34,9 @@ mod churn;
 mod own;
 
 #[cfg(test)]
-pub(crate) use own::{a_gaps, idle_counts, two_queues_report, Gaps, Part};
+pub(crate) use own::{
+    a_gaps, holds_unit_ahead, idle_counts, quiet_frees_ended, two_queues_report, Gaps, Part,
+};
 
 use crate::authored::OwnRow;
 use crate::plan::{self, Constant, TextureSource};
