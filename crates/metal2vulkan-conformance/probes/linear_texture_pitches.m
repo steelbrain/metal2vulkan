@@ -1,7 +1,7 @@
 // What the x86 Macs' Metal answers for a texture's rows off the device's linear texture alignment,
 // and when a texture made by a buffer's tiled form takes the buffer's bytes.
 //
-// Eleven groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
+// Twelve groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
 // Metal ends ends its process alone, and its END line says how, with the step it was at and
 // Metal's words from its standard error; after the first case whose command buffer ends in an
 // error, whose child times out or whose Metal words name a GPU fault, no further case runs, and
@@ -111,13 +111,35 @@
 //            of a byte), and named by `word`: the content whose chain it holds exactly,
 //            `means-of-` the one it holds within 2, `zero` or `other`. A getBytes level is also
 //            compared with the level as read 3 read it (`as-read`).
+//   tiledint  The levels past the first of a tiled texture of two and of three levels in formats
+//            the runtime makes no such levels for: RGBA8Uint and R32Uint (integer formats), and
+//            RGB9E5Float (the runtime blits each level from the one above, and Vulkan does not
+//            require a device to blit into `E5B9G9R9_UFLOAT_PACK32`). Over a Shared buffer with a
+//            Managed descriptor, at the format's aligned row, ShaderRead: A in the buffer at the
+//            make; B written by the CPU before any GPU use; read 1 (the first use); C written and
+//            `didModifyData`; read 2. A read is a blit of every level into a buffer, the blits in
+//            one command buffer, so every texel is read as the word it stores. Level 0 is counted
+//            against A, B and C laid at the row; a level below, texel by texel, against each class:
+//            `zero`; `pick-TL`, `pick-TR`, `pick-BL`, `pick-BR` (the word of that texel of the 2x2
+//            of the level above under it); `corner0` (level 0's texel at the same place); `box`
+//            (within 1 of the 2x2 mean of the level above in every component; RGB9E5Float's within
+//            1 unit of the texel's last mantissa place, its colours decoded), with the texels that
+//            are exactly the mean rounded down (`box-floor`) or half up (`box-round`), or
+//            RGB9E5Float's mean encoded by the shading language's rule (`box-enc`), and the largest
+//            deviation (`maxdev`); `buf-` the content taken or A, the buffer's bytes at the start
+//            and row (after the levels above, at the row, the row halved per level or packed) that
+//            match the most; and at read 2 `prev` (the level as read 1 read it). `class` names the
+//            first of these that every texel holds, `zero` then `prev` then the rest as listed,
+//            else `other`. Two texels of each level are printed as words beside the four they would
+//            come from. The case line says each device's `supports32BitFloatFiltering`.
 //
 // buftex, devtex, tiledmake and tiledpriv run twice, with Metal's API validation off
 // (MTL_DEBUG_LAYER removed from the child's environment) and on (MTL_DEBUG_LAYER=1); the case
 // line's `layer` says whether the device the child made is the validation layer's (its class is
 // an MTLDebug one), and the END line's `banner` whether Metal printed its validation banner.
 // align, tiled, tiledorder, tiledmanaged and tiledlevels run with it off, tiledx with it off but
-// for p4 and p8, which run both, and tiledtake with it off but for q1priv, which runs both.
+// for p4 and p8, which run both, tiledtake with it off but for q1priv, which runs both, and
+// tiledint with it off and on.
 //
 // The devices are told apart by their flags alone, never by a name: `5300M` is the one neither
 // low-power nor removable, `UHD630` the low-power one. A device line says whether the name holds
@@ -131,7 +153,7 @@
 // Run (with no group named it runs every group, about 400 processes):
 //
 //   ./linear_texture_pitches [align] [buftex] [devtex] [tiled] [tiledmake] [tiledpriv] [tiledx]
-//       [tiledtake] [tiledorder] [tiledmanaged] [tiledlevels]
+//       [tiledtake] [tiledorder] [tiledmanaged] [tiledlevels] [tiledint]
 //
 // **What it answered** (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1,
 // 25G241; one run of the first four groups, 283 cases, none timed out, every command buffer
@@ -337,7 +359,8 @@ enum {
     kParentSeconds = 1500,
 };
 
-typedef enum { KindA8, KindRG8, KindRGBA8, KindBGRA8, KindRGBA16F } Kind;
+/// KindRaw: a tiledint format, whose texels are only read as stored words.
+typedef enum { KindA8, KindRG8, KindRGBA8, KindBGRA8, KindRGBA16F, KindRaw } Kind;
 
 typedef struct {
     const char *name;
@@ -354,6 +377,14 @@ static const Format kFormats[] = {
     {"RGBA16Float", MTLPixelFormatRGBA16Float, 8, KindRGBA16F},
 };
 static const int kFormatCount = sizeof kFormats / sizeof kFormats[0];
+
+/// tiledint's formats, which no other group takes.
+static const Format kIntFormats[] = {
+    {"RGBA8Uint", MTLPixelFormatRGBA8Uint, 4, KindRaw},
+    {"R32Uint", MTLPixelFormatR32Uint, 4, KindRaw},
+    {"RGB9E5Float", MTLPixelFormatRGB9E5Float, 4, KindRaw},
+};
+static const int kIntFormatCount = sizeof kIntFormats / sizeof kIntFormats[0];
 
 static const char *const kLabels[] = {"5300M", "UHD630"};
 
@@ -400,6 +431,11 @@ static const Format *format_named(const char *name) {
     for (int i = 0; i < kFormatCount; i++) {
         if (!strcmp(kFormats[i].name, name)) {
             return &kFormats[i];
+        }
+    }
+    for (int i = 0; i < kIntFormatCount; i++) {
+        if (!strcmp(kIntFormats[i].name, name)) {
+            return &kIntFormats[i];
         }
     }
     return NULL;
@@ -482,6 +518,8 @@ static void sampled_bytes(const Format *f, const float *c, int *out) {
             out[2 * k] = h < 0 ? -1 : (h & 0xff);
             out[2 * k + 1] = h < 0 ? -1 : (h >> 8);
         }
+        break;
+    case KindRaw:
         break;
     }
 }
@@ -1085,6 +1123,7 @@ static void texel_color(const Format *f, const uint8_t *b, float *c) {
         c[3] = b[3] / 255.0f;
         break;
     case KindRGBA16F:
+    case KindRaw:
         break;
     }
 }
@@ -1836,6 +1875,339 @@ static void tiled_levels(Gpu *g, const Format *f, id<MTLTexture> t, id<MTLBuffer
     get_level_words(f, t, "4-after-A");
 }
 
+// ---------------------------------------------------------------------------------------------
+// tiledint: the levels past the first of a tiled texture in two integer formats and in
+// RGB9E5Float, at the first use and after a CPU write and `didModifyData`, each texel classified.
+
+/// The byte at offset `i` of tiledint content `tag`: the pattern's, but in RGB9E5Float the top
+/// byte of each word, whose shared exponent is held in 12 to 19, so every word is an ordinary value
+/// (a mantissa times 2^-12 to 2^-5).
+static uint8_t int_byte(const Format *f, uint32_t i, unsigned tag) {
+    uint8_t b = pattern_byte(f, i, tag);
+    if (f->format == MTLPixelFormatRGB9E5Float && i % 4 == 3) {
+        return (uint8_t)(((12 + ((mix(i + tag * 0x100000u) >> 8) & 7)) << 3) | (b & 7));
+    }
+    return b;
+}
+
+static void int_fill(const Format *f, uint8_t *bytes, uint32_t length, unsigned tag) {
+    for (uint32_t i = 0; i < length; i++) {
+        bytes[i] = int_byte(f, i, tag);
+    }
+}
+
+/// The little-endian word of texel `i` of packed bytes.
+static uint32_t word_at(const int *bytes, uint32_t i) {
+    return (uint32_t)bytes[4 * i] | (uint32_t)bytes[4 * i + 1] << 8 |
+           (uint32_t)bytes[4 * i + 2] << 16 | (uint32_t)bytes[4 * i + 3] << 24;
+}
+
+/// The word of content `tag` at buffer offset `o`.
+static uint32_t content_word(const Format *f, uint32_t o, unsigned tag) {
+    return (uint32_t)int_byte(f, o, tag) | (uint32_t)int_byte(f, o + 1, tag) << 8 |
+           (uint32_t)int_byte(f, o + 2, tag) << 16 | (uint32_t)int_byte(f, o + 3, tag) << 24;
+}
+
+/// An RGB9E5Float word's red, green and blue: mantissa times 2^(exponent - 24).
+static void rgb9e5_decode(uint32_t w, double *c) {
+    double scale = ldexp(1.0, (int)(w >> 27) - 24);
+    c[0] = (double)(w & 0x1ff) * scale;
+    c[1] = (double)((w >> 9) & 0x1ff) * scale;
+    c[2] = (double)((w >> 18) & 0x1ff) * scale;
+}
+
+/// The RGB9E5Float word of a colour by the shading language specification's rule (section
+/// 8.7.5): the shared exponent of the largest component, each mantissa rounded to nearest.
+static uint32_t rgb9e5_encode(const double *c) {
+    const double most = 511.0 / 512.0 * 65536.0;
+    double rc[3], maxc = 0.0;
+    for (int k = 0; k < 3; k++) {
+        rc[k] = c[k] > 0.0 ? (c[k] < most ? c[k] : most) : 0.0;
+        maxc = rc[k] > maxc ? rc[k] : maxc;
+    }
+    int expp = (maxc > 0.0 ? (int)floor(log2(maxc)) : -16);
+    expp = (expp > -16 ? expp : -16) + 1 + 15;
+    int exps = expp;
+    if (floor(maxc / ldexp(1.0, expp - 24) + 0.5) == 512.0) {
+        exps = expp + 1;
+    }
+    uint32_t w = (uint32_t)exps << 27;
+    for (int k = 0; k < 3; k++) {
+        uint32_t m = (uint32_t)floor(rc[k] / ldexp(1.0, exps - 24) + 0.5);
+        w |= (m > 511 ? 511 : m) << (9 * k);
+    }
+    return w;
+}
+
+/// The levels of each tiledint read, packed rows: [read][level][byte].
+static int gTi[2][kChainLevels][kRowBytes * kRows];
+
+/// Every level by a blit into a buffer (the texels' stored bytes), the blits in one command
+/// buffer, into gTi[read]. 0 where the command buffer ended in an error.
+static int int_read(Gpu *g, const Format *f, id<MTLTexture> t, int read, const char *name) {
+    uint32_t levels = (uint32_t)t.mipmapLevelCount, part = kReadPitch * kRows;
+    levels = levels < kChainLevels ? levels : kChainLevels;
+    step(name);
+    id<MTLBuffer> out = [g->device newBufferWithLength:part * kChainLevels
+                                               options:MTLResourceStorageModeShared];
+    memset(out.contents, 0xee, part * kChainLevels);
+    id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+    id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
+    for (uint32_t l = 0; l < levels; l++) {
+        [be copyFromTexture:t
+                     sourceSlice:0
+                     sourceLevel:l
+                    sourceOrigin:MTLOriginMake(0, 0, 0)
+                      sourceSize:MTLSizeMake(width_of(f) >> l, kRows >> l, 1)
+                        toBuffer:out
+               destinationOffset:l * part
+          destinationBytesPerRow:kReadPitch
+        destinationBytesPerImage:part];
+    }
+    [be endEncoding];
+    Read done = {0};
+    if (!finish(cb, &done)) {
+        printf("LEVELS %s cb-error(%ld)\n", name, done.cb_error);
+        return 0;
+    }
+    printf("LEVELS %s\n", name);
+    for (uint32_t l = 0; l < levels; l++) {
+        const uint8_t *b = (const uint8_t *)out.contents + l * part;
+        uint32_t w = width_of(f) >> l, h = kRows >> l;
+        for (uint32_t y = 0; y < h; y++) {
+            for (uint32_t i = 0; i < w * f->bpp; i++) {
+                gTi[read][l][y * w * f->bpp + i] = b[y * kReadPitch + i];
+            }
+        }
+    }
+    return 1;
+}
+
+/// The 2x2 box of `up`'s words under texel (x, y) of a level `w` wide, in `f`: whether `got` is
+/// within 1 of the mean in every component (an RGB9E5Float one: within 1 unit of `got`'s last
+/// mantissa place), whether it is the mean rounded down and rounded half up (integers) or encoded
+/// by the specification's rule (RGB9E5Float), the largest deviation in those units, and the
+/// rounded-half-up (or encoded) word.
+typedef struct {
+    int within, floor_exact, round_exact;
+    double dev;
+    uint32_t word;
+} Box;
+
+static Box box_of(const Format *f, const int *up, uint32_t w, uint32_t x, uint32_t y,
+                  uint32_t got) {
+    uint32_t q[4];
+    for (unsigned k = 0; k < 4; k++) {
+        q[k] = word_at(up, (2 * y + (k >> 1)) * (2 * w) + 2 * x + (k & 1));
+    }
+    Box b = {1, 1, 1, 0.0, 0};
+    if (f->format == MTLPixelFormatRGB9E5Float) {
+        double mean[3] = {0, 0, 0}, c[3], g[3];
+        for (unsigned k = 0; k < 4; k++) {
+            rgb9e5_decode(q[k], c);
+            for (int j = 0; j < 3; j++) {
+                mean[j] += c[j] / 4.0;
+            }
+        }
+        rgb9e5_decode(got, g);
+        double unit = ldexp(1.0, (int)(got >> 27) - 24);
+        for (int j = 0; j < 3; j++) {
+            double dev = fabs(g[j] - mean[j]) / unit;
+            b.dev = dev > b.dev ? dev : b.dev;
+        }
+        b.within = b.dev <= 1.0;
+        b.word = rgb9e5_encode(mean);
+        b.floor_exact = 0;
+        b.round_exact = got == b.word;
+        return b;
+    }
+    int lanes = f->format == MTLPixelFormatR32Uint ? 1 : 4;
+    unsigned bits = 32 / (unsigned)lanes;
+    uint64_t mask = lanes == 1 ? 0xffffffffull : 0xffull;
+    for (int j = 0; j < lanes; j++) {
+        uint64_t sum = 0;
+        for (unsigned k = 0; k < 4; k++) {
+            sum += ((uint64_t)q[k] >> (bits * (unsigned)j)) & mask;
+        }
+        uint64_t g = ((uint64_t)got >> (bits * (unsigned)j)) & mask;
+        double dev = fabs((double)g - (double)sum / 4.0);
+        b.dev = dev > b.dev ? dev : b.dev;
+        b.within &= dev <= 1.0;
+        b.floor_exact &= g == sum / 4;
+        b.round_exact &= g == (sum + 2) / 4;
+        b.word |= (uint32_t)(((sum + 2) / 4) << (bits * (unsigned)j));
+    }
+    return b;
+}
+
+static const char *const kPickNames[] = {"TL", "TR", "BL", "BR"};
+
+/// Level `l` of read `read`, holding content `tag` at level 0 (A at the make): level 0 against
+/// the contents laid at `pitch`; a level below, each texel against every class (zero; a point
+/// pick of the 2x2 of the level above under it; level 0's texel at the same place, `corner0`;
+/// the 2x2 box of the level above; the buffer's bytes of the content taken or of A at the start
+/// and row that match the most; the same level at the read before, `prev`); `class` is the first
+/// class every texel holds, in the order printed with `prev` second, else `other`. Then two
+/// texels' words beside those they come from.
+static void int_level(const Format *f, int read, uint32_t l, unsigned tag, uint32_t pitch) {
+    uint32_t w = width_of(f) >> l, h = kRows >> l, n = w * h, w0 = width_of(f);
+    const int *got = gTi[read][l];
+    if (l == 0) {
+        uint32_t at[4] = {0, 0, 0, 0}, zero = 0;
+        for (uint32_t y = 0; y < h; y++) {
+            for (uint32_t x = 0; x < w; x++) {
+                uint32_t g = word_at(got, y * w + x);
+                zero += g == 0;
+                for (unsigned c = TagA; c <= TagC; c++) {
+                    at[c] += g == content_word(f, y * pitch + x * 4, c);
+                }
+            }
+        }
+        printf("LEVEL 0 %ux%u A=%u B=%u C=%u zero=%u of %u\n", w, h, at[TagA], at[TagB],
+               at[TagC], zero, n);
+        return;
+    }
+    const int *up = gTi[read][l - 1], *lv0 = gTi[read][0], *prev = read ? gTi[read - 1][l] : NULL;
+    uint32_t zero = 0, pick[4] = {0, 0, 0, 0}, corner0 = 0, box = 0, box_floor = 0,
+             box_round = 0, same = 0;
+    double maxdev = 0.0;
+    for (uint32_t y = 0; y < h; y++) {
+        for (uint32_t x = 0; x < w; x++) {
+            uint32_t g = word_at(got, y * w + x);
+            zero += g == 0;
+            for (unsigned k = 0; k < 4; k++) {
+                pick[k] += g == word_at(up, (2 * y + (k >> 1)) * (2 * w) + 2 * x + (k & 1));
+            }
+            corner0 += g == word_at(lv0, y * w0 + x);
+            Box b = box_of(f, up, w, x, y, g);
+            box += (uint32_t)b.within;
+            box_floor += (uint32_t)b.floor_exact;
+            box_round += (uint32_t)b.round_exact;
+            maxdev = b.dev > maxdev ? b.dev : maxdev;
+            same += prev && g == word_at(prev, y * w + x);
+        }
+    }
+    // The buffer's bytes: starts at 0 and after the levels above at each of three rows; rows
+    // `pitch`, `pitch` halved per level, or packed.
+    uint32_t starts[4] = {0, 0, 0, 0};
+    for (uint32_t k = 0; k < l; k++) {
+        starts[1] += pitch * (kRows >> k);
+        starts[2] += (w0 >> k) * 4 * (kRows >> k);
+        starts[3] += (pitch >> k) * (kRows >> k);
+    }
+    const uint32_t rows[] = {pitch, pitch >> l, w * 4};
+    unsigned tags[2] = {tag, TagA};
+    uint32_t best[2] = {0, 0}, best_start[2] = {0, 0}, best_row[2] = {0, 0};
+    for (unsigned t = 0; t < 2; t++) {
+        for (unsigned a = 0; a < 4; a++) {
+            for (unsigned r = 0; r < 3; r++) {
+                uint32_t m = 0;
+                for (uint32_t y = 0; y < h; y++) {
+                    for (uint32_t x = 0; x < w; x++) {
+                        m += word_at(got, y * w + x) ==
+                             content_word(f, starts[a] + y * rows[r] + x * 4, tags[t]);
+                    }
+                }
+                if (m > best[t]) {
+                    best[t] = m;
+                    best_start[t] = starts[a];
+                    best_row[t] = rows[r];
+                }
+            }
+        }
+    }
+    char buf_taken[8];
+    snprintf(buf_taken, sizeof buf_taken, "buf-%s", kTagNames[tag]);
+    const char *names[] = {"zero",    "prev", "pick-TL", "pick-TR", "pick-BL",
+                           "pick-BR", "corner0", "box",  buf_taken, "buf-A"};
+    uint32_t counts[] = {zero,    prev ? same : 0, pick[0], pick[1], pick[2],
+                         pick[3], corner0,         box,     best[0], best[1]};
+    const char *word = "other";
+    for (unsigned k = 0; k < sizeof counts / sizeof counts[0]; k++) {
+        if (counts[k] == n) {
+            word = names[k];
+            break;
+        }
+    }
+    int rgb9 = f->format == MTLPixelFormatRGB9E5Float;
+    char exact[48];
+    if (rgb9) {
+        snprintf(exact, sizeof exact, "box-enc=%u", box_round);
+    } else {
+        snprintf(exact, sizeof exact, "box-floor=%u box-round=%u", box_floor, box_round);
+    }
+    char prevs[24] = "";
+    if (prev) {
+        snprintf(prevs, sizeof prevs, " prev=%u", same);
+    }
+    printf("LEVEL %u %ux%u class=%s | zero=%u TL=%u TR=%u BL=%u BR=%u corner0=%u box=%u %s "
+           "maxdev=%.2f %s=%u(start=%u,row=%u) buf-A=%u(start=%u,row=%u)%s of %u\n",
+           l, w, h, word, zero, pick[0], pick[1], pick[2], pick[3], corner0, box, exact, maxdev,
+           buf_taken, best[0], best_start[0], best_row[0], best[1], best_start[1], best_row[1],
+           prevs, n);
+    const uint32_t xs[2] = {0, w - 1}, ys[2] = {0, h - 1};
+    for (unsigned s = 0; s < 2; s++) {
+        uint32_t x = xs[s], y = ys[s], g = word_at(got, y * w + x);
+        Box b = box_of(f, up, w, x, y, g);
+        printf("SAMPLE %u (%u,%u)=0x%08x", l, x, y, g);
+        for (unsigned k = 0; k < 4; k++) {
+            printf(" %s=0x%08x", kPickNames[k],
+                   word_at(up, (2 * y + (k >> 1)) * (2 * w) + 2 * x + (k & 1)));
+        }
+        printf(" box%s=0x%08x", rgb9 ? "-enc" : "-round", b.word);
+        if (rgb9) {
+            double c[3];
+            rgb9e5_decode(g, c);
+            printf(" rgb=(%.6g,%.6g,%.6g)", c[0], c[1], c[2]);
+        }
+        printf("\n");
+    }
+}
+
+/// A tiledint case: a tiled texture of `levels` levels in `f` over a Shared buffer holding A, a
+/// Managed descriptor, at the format's aligned row; B written by the CPU before any GPU use; read
+/// 1 (the first use); C written and `didModifyData`; read 2.
+static int child_tiledint(const char *label, const Format *f, NSUInteger levels) {
+    Gpu g;
+    if (!gpu_open(label, &g)) {
+        return 1;
+    }
+    NSUInteger align = [g.device minimumLinearTextureAlignmentForPixelFormat:f->format];
+    uint32_t pitch = align ? (uint32_t)((kRowBytes + align - 1) / align * align) : kRowBytes;
+    id<MTLBuffer> buffer = [g.device newBufferWithLength:kBufferLength
+                                                 options:MTLResourceStorageModeShared];
+    int_fill(f, buffer.contents, kBufferLength, TagA);
+    printf("TI levels=%lu dev=%s layer=%s storage=shared desc=managed fmt=%s w=%u h=%u "
+           "pitch=%u linear_align=%lu float32_filter=%d\n",
+           (unsigned long)levels, label, layer_of(g.device), f->name, width_of(f), kRows, pitch,
+           (unsigned long)align, g.device.supports32BitFloatFiltering);
+    id<MTLTexture> t = make_tiled(buffer, f, pitch, MTLTextureUsageShaderRead, levels,
+                                  MTLStorageModeManaged);
+    if (!t) {
+        return 0;
+    }
+    uint32_t count = (uint32_t)t.mipmapLevelCount;
+    count = count < kChainLevels ? count : kChainLevels;
+    int_fill(f, buffer.contents, kBufferLength, TagB);
+    printf("CPU wrote B after the make, no call, before any GPU use\n");
+    if (!int_read(&g, f, t, 0, "1-first-use")) {
+        return 0;
+    }
+    for (uint32_t l = 0; l < count; l++) {
+        int_level(f, 0, l, TagB, pitch);
+    }
+    int_fill(f, buffer.contents, kBufferLength, TagC);
+    printf("CPU wrote C\n");
+    did_modify_data(t);
+    if (!int_read(&g, f, t, 1, "2-after-C-and-didModifyData")) {
+        return 0;
+    }
+    for (uint32_t l = 0; l < count; l++) {
+        int_level(f, 1, l, TagC, pitch);
+    }
+    return 0;
+}
+
 /// One tiledx, tiledtake, tiledorder or tiledlevels case: `kind` p2, p4blit, p4kernel, p5before,
 /// p5after, p7, p8rt, p9bare, p9used, p6l2, p6l3, q1priv, q2rtfirst, q3run, q3commit, q4dmd,
 /// q4rr, q5make, o_a_same, o_a_apart, o_b_encfirst, o_b_callfirst, o_c_midwait, o_c_waitfirst,
@@ -2010,6 +2382,9 @@ static int child(int argc, char **argv) {
     }
     if (argc >= 6 && !strcmp(argv[1], "tx") && format_named(argv[4])) {
         return child_tx(argv[2], argv[3], format_named(argv[4]), (uint32_t)atoi(argv[5]));
+    }
+    if (argc >= 5 && !strcmp(argv[1], "ti") && format_named(argv[3])) {
+        return child_tiledint(argv[2], format_named(argv[3]), (NSUInteger)atoi(argv[4]));
     }
     printf("BADCASE\n");
     return 2;
@@ -2292,7 +2667,7 @@ static int rows_for(uint32_t align, uint32_t *rows) {
 
 static const char *const kGroups[] = {"align",      "buftex",       "devtex",     "tiled",
                                       "tiledmake",  "tiledpriv",    "tiledx",     "tiledtake",
-                                      "tiledorder", "tiledmanaged", "tiledlevels"};
+                                      "tiledorder", "tiledmanaged", "tiledlevels", "tiledint"};
 enum { kGroupCount = sizeof kGroups / sizeof kGroups[0] };
 static int gWanted[kGroupCount];
 
@@ -2319,7 +2694,7 @@ static int choose_groups(int argc, char **argv) {
         }
         if (!known) {
             printf("unknown group %s (align buftex devtex tiled tiledmake tiledpriv tiledx "
-                   "tiledtake tiledorder tiledmanaged tiledlevels)\n",
+                   "tiledtake tiledorder tiledmanaged tiledlevels tiledint)\n",
                    argv[a]);
             return 0;
         }
@@ -2666,6 +3041,28 @@ static int parent(int argc, char **argv) {
                 snprintf(what, sizeof what, "tiledlevels %s dev=%s fmt=%s pitch=%u", tl_kinds[k],
                          kLabels[d], kFormats[i].name, pitch);
                 run_case(what, 0, argv);
+            }
+        }
+    }
+    // tiledint: a tiled texture of two and of three levels in RGBA8Uint, R32Uint and RGB9E5Float;
+    // both devices, validation off, then on.
+    const char *ti_levels[] = {"2", "3"};
+    for (int validation = 0; validation < 2 && wants("tiledint"); validation++) {
+        for (int d = 0; d < 2; d++) {
+            for (int i = 0; i < kIntFormatCount && found[d]; i++) {
+                for (unsigned k = 0; k < 2; k++) {
+                    char *argv[] = {gSelf,
+                                    "--child",
+                                    "ti",
+                                    (char *)kLabels[d],
+                                    (char *)kIntFormats[i].name,
+                                    (char *)ti_levels[k],
+                                    NULL};
+                    char what[160];
+                    snprintf(what, sizeof what, "tiledint l%s dev=%s fmt=%s", ti_levels[k],
+                             kLabels[d], kIntFormats[i].name);
+                    run_case(what, validation, argv);
+                }
             }
         }
     }
