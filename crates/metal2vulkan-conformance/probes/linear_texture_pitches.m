@@ -103,8 +103,34 @@
 //     of `didModifyRange:` of the whole buffer, `didModifyData` and `replaceRegion:` of row 0
 //     brings B to read 3 (C in row 0 after the last).
 //
+//
+// **What it answered next** (the same two devices and macOS; one run of align, tiled, tiledmake
+// and tiledpriv, 83 cases, none timed out, every command buffer completed):
+//
+//   * tiledmake: the tiled form takes the bytes at the first GPU use, not at the make. With A in
+//     the buffer at the make and B written by the CPU before any GPU use, read 1 and read 2 hold B
+//     in every texel, sample and blit alike, on both devices, in both shapes, with a Shared and a
+//     Managed descriptor (and with the Managed one under validation too). The `didModifyData`
+//     control reads B as well. With the tiled group's rows: the texture follows the buffer's bytes
+//     until its first GPU use, and is a copy from then on, taken again only after `didModifyData`
+//     or `replaceRegion:`.
+//   * tiledpriv: the tiled form answers nil over a Private buffer on both devices, in both shapes,
+//     with a Private and with a Managed descriptor. The public form over the same buffer is made
+//     (storageMode Private) and reads the bytes the blit put there.
+//   * Validation states the tiled form's terms: a make with a Shared or Private descriptor ends
+//     with "newTiledTextureWithDescriptor:descriptor.storageMode (0x0) must be
+//     MTLStorageModeManaged." (0x2 for Private), and one over a Private buffer with "The buffer's
+//     storage mode must be MTLResourceStorageModeShared." A Managed descriptor over a Shared
+//     buffer passes, and is made with storageMode Shared.
+//   * tiled, over a Shared buffer with a Managed descriptor (the shape validation takes): the same
+//     reads as with a Shared descriptor, on both devices. Read 2 holds A after the CPU's write of
+//     B with no call; `didModifyData` brings B; a `replaceRegion:` of row 0 brings C in row 0
+//     and B in every other row. The first run's rows read the same again.
+//
 // On an Apple M3 Max under macOS 27.0.1 (this x86_64 binary under Rosetta) both alignments are 16
 // for every format, so every row here is taken, and its buffers do not answer the tiled form.
+// Under validation the M3's checks are the ones above; a make that passes them ends in an
+// unrecognized selector, as its buffers do not answer the tiled form.
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
