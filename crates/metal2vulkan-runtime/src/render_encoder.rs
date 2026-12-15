@@ -583,13 +583,23 @@ struct InPlace {
     /// Each slot of the fragment function of `Draws::in_place_textures` whose texture is such a
     /// colour's, with the colour.
     slots: Vec<(u32, u32)>,
-    /// The colours of `Draws::in_place_colors` that are such colours.
-    colors: Vec<u32>,
+    /// Bit `c` for each Metal colour `c` the draw reads in place.
+    colors: u8,
 }
 
 impl InPlace {
     fn reads(&self) -> bool {
-        !self.slots.is_empty() || !self.colors.is_empty()
+        !self.slots.is_empty() || self.colors != 0
+    }
+
+    /// The caller found the target at `color` in the pass's Metal colour attachments.
+    fn read_color(&mut self, color: u32) {
+        const { assert!(crate::pass::MAX_COLOR_ATTACHMENTS <= u8::BITS as usize) }
+        self.colors |= 1 << color;
+    }
+
+    fn reads_color(&self, color: u32) -> bool {
+        self.colors & 1u8.checked_shl(color).unwrap_or(0) != 0
     }
 }
 
@@ -5727,7 +5737,7 @@ impl RenderCommandEncoder {
                             == crate::PixelFormat::RGB10A82PXR10)
                     || target.texture.descriptor().pixel_format == crate::PixelFormat::BGR10XRSRGB)
             {
-                found.in_place.colors.push(color);
+                found.in_place.read_color(color);
                 continue;
             }
             let texture = &target.texture;
@@ -5816,7 +5826,7 @@ impl RenderCommandEncoder {
                     && target.stand_in.is_none()
                     && target.attachment.aspects == vk::ImageAspectFlags::COLOR);
             if in_place_pass && target.texture.emulation() == FormatEmulation::Direct {
-                found.in_place.colors.push(color);
+                found.in_place.read_color(color);
             } else {
                 return fetched();
             }
@@ -6666,6 +6676,10 @@ fn store_converted(
 #[path = "tests/render_offsets.rs"]
 mod offset_tests;
 
+#[cfg(test)]
+#[path = "tests/input_writes.rs"]
+mod input_tests;
+
 impl Drop for RenderCommandEncoder {
     fn drop(&mut self) {
         self.end();
@@ -6977,7 +6991,7 @@ fn fill_push(
             // The pass's attachment's texture's second element, which the draw's attachment reads
             // checked (`attachment_reads`), or, where it reads the colour in place, bit 31.
             FieldValue::FetchedColor(color) => {
-                let index = match in_place.colors.contains(&color) {
+                let index = match in_place.reads_color(color) {
                     true => IN_PLACE,
                     false => (pass.colors.get(color as usize))
                         .and_then(Option::as_ref)
