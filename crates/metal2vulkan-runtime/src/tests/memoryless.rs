@@ -39,7 +39,9 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
-    use crate::tests::command::on_device::{each_device, each_device_in_both_time_forms, finished};
+    use crate::tests::command::on_device::{
+        each_device, each_device_in_both_time_forms, finished, HOST_MARGIN,
+    };
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, state, target as color_target, Buffers,
     };
@@ -303,10 +305,10 @@ mod on_device {
     /// A command buffer a memoryless texture's blit fails (`InvalidResource`) whose fill after it
     /// ran on the GPU, both its timestamps written and read at its completion, reports the GPU
     /// times of that run, as Metal reports a command buffer that ended with an error after the GPU
-    /// ran it: positive, no earlier than `host_time` read before its commit, no later than the
-    /// host time its completed handler reads, which follows the completion the runtime saw, and
-    /// apart by its two timestamps' own span; as the same command buffer without the failing blit
-    /// reports, which completes. In both of the device's forms of GPU times.
+    /// ran it: positive, no earlier than `host_time` read [`HOST_MARGIN`] before its commit, no
+    /// later than the host time its completed handler reads, which follows the completion the
+    /// runtime saw, and apart by its two timestamps' own span; as the same command buffer without
+    /// the failing blit reports, which completes. In both of the device's forms of GPU times.
     #[test]
     fn every_device_gives_a_command_buffer_a_memoryless_texture_failed_the_gpu_times_of_its_run() {
         each_device_in_both_time_forms(Label::MemorylessErrorTimes, |name, _, device| {
@@ -340,6 +342,7 @@ mod on_device {
                     .add_completed_handler(move |_| *lock(&handler) = Some(host_time()))
                     .expect("a completed handler");
                 let before = host_time();
+                std::thread::sleep(HOST_MARGIN);
                 ended(name, what, &command_buffer, fails);
                 let handled = lock(&handled).expect("its completed handler ran");
                 let stamped = lock(&core.stamped).clone();

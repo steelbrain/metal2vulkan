@@ -1312,7 +1312,8 @@ pub(crate) mod on_device {
     /// the host never sets. Behind the busy submissions a queue keeps in flight a fill is held (no
     /// submission of its own);
     /// each such command buffer then has the group submitted before the first busy one ends on the
-    /// GPU, where a group left held goes only once that one completes.
+    /// GPU, where a group left held goes only once that one completes. The host time the check
+    /// reads is [`HOST_MARGIN`] before the busy work opens.
     #[test]
     fn every_device_sends_the_held_group_a_command_buffer_without_a_submission_retires_behind() {
         each_device(Label::CommandUnheld, |name, _, device| {
@@ -1339,6 +1340,7 @@ pub(crate) mod on_device {
                     }
                     within(name, || submissions() > held);
                     let seen = host_time();
+                    thread::sleep(HOST_MARGIN);
                     busy.open();
                     let first = &busy.running()[0];
                     finished(name, first);
@@ -2299,6 +2301,17 @@ pub(crate) mod on_device {
     /// The expected GPU run [`behind_busy`] sets on its queue: 1 ms, so up to sixteen held command
     /// buffers join one group within `submit::GROUP_RUN`.
     pub(crate) const BODY_RUN: u64 = 1_000_000;
+
+    /// How long a test holds work, by a plain sleep, after it reads a host time that the work's GPU
+    /// times must follow: 1 ms. The completion thread places GPU times on the host clock by the
+    /// device's last pairing of the two clocks (`times::Calibration`), to within the calibration's
+    /// deviation plus the GPU tick's drift since that pairing, taken at most
+    /// `times::CALIBRATION_PERIOD` (100 ms) before; with no gap a GPU time can sit before a host
+    /// time read just before its work began or ended (the README's "Queues, command buffers and
+    /// events"). 1 ms is over 13 times the largest median deviation the README records (72.6 us, an
+    /// Iris Xe with its GPU idle), and the two clocks would have to drift 1% over the 100 ms
+    /// between pairings to use it up.
+    pub(crate) const HOST_MARGIN: Duration = Duration::from_millis(1);
 
     /// Runs `body` with as many busy command buffers committed on `queue` as a queue keeps in
     /// flight ([`IN_FLIGHT`]), each a submission of its own ([`Busy::commit`]), so its next commit
@@ -3371,8 +3384,8 @@ pub(crate) mod on_device {
 
     /// A queue keeps three submissions in flight: behind two running ones a commit goes at once,
     /// alone, and the commit after it is held, both seen before the first busy one ends on the
-    /// GPU. The queue's expected run is 1 ms, known: one not yet known leaves no room for a
-    /// third (`submit::room`).
+    /// GPU, by a host time read [`HOST_MARGIN`] before the busy work opens. The queue's expected
+    /// run is 1 ms, known: one not yet known leaves no room for a third (`submit::room`).
     #[test]
     fn every_device_keeps_three_submissions_in_flight_and_holds_the_fourth() {
         each_device(Label::CommandInFlight, |name, _, device| {
@@ -3394,6 +3407,7 @@ pub(crate) mod on_device {
             let sent = submissions() - before;
             let seen = host_time();
             assert_eq!(sent, 3, "{name}: three went and the fourth was held");
+            thread::sleep(HOST_MARGIN);
             busy.open();
             for command_buffer in busy.running().iter().chain([&alone, &held]) {
                 finished(name, command_buffer);

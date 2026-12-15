@@ -4065,7 +4065,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   of its queue's command buffers before it, or its `kernel_end_time` where that is later, the shape Metal
   reports for a command buffer that does no work. A command buffer's GPU times so fall between
   `host_time()` before its commit, within the calibration's deviation and the clocks' drift over
-  100 ms where the device calibrates, and `host_time()` in its completed handlers. The two queries are a pair from the device's timestamp
+  100 ms where the device calibrates, and `host_time()` in its completed handlers. A GPU time is
+  placed to within the calibration's deviation plus the GPU tick's drift since the pairing, so it
+  can sit up to that much before a host time read just before its work ended, as it can before one
+  read just before its commit. The two queries are a pair from the device's timestamp
   pools, which a command buffer takes as it records its first commands and gives back as they are
   read at its completion, or as it is dropped uncommitted. A pool holds 4,096 queries, the pairs
   of 2,048 command buffers; the device makes one only once every pair of its pools is taken, and
