@@ -49,6 +49,49 @@
 // Run (it runs every case, about 280 processes):
 //
 //   ./linear_texture_pitches
+//
+// **What it answered** (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1,
+// 25G241; one run of 283 cases, none timed out, every command buffer completed):
+//
+//   * align: `minimumLinearTextureAlignmentForPixelFormat:` is 256 on both devices for all five
+//     formats; `minimumTextureBufferAlignmentForPixelFormat:` is the texel's size on both (A8 1,
+//     RG8 2, BGRA8 and RGBA8 4, RGBA16Float 8).
+//   * buftex: no row or offset off 256 is taken, in any format, on either device. At rows of 96,
+//     128 and 192 bytes, and at offset 64 with a row of 256: with validation off the 5300M answers
+//     nil, and the UHD 630 ends the process at the make (SIGABRT in
+//     `_mtlValidateStrideTextureParameters`: "Linear texture: bytesPerRow (96) must be aligned to
+//     256 bytes", and "Linear texture: offset (...) must be aligned to 256 bytes"); with it on,
+//     both end the process at the make ("BytesPerRow of a buffer-backed texture with
+//     pixelFormat(MTLPixelFormatA8Unorm) must be aligned to 256 bytes, found bytesPerRow(96)",
+//     and "Offset of a buffer-backed texture ... found offset(64)"). So no texture off the
+//     alignment was made to read back. At offset 0 with a row of 256, every format is made on
+//     both, validation off and on, and its sample and its blit read the buffer's bytes at that row
+//     (`match`). These 60 ends are the only cases that did not return.
+//   * devtex: every row is taken. On both devices, in every format, at rows of 96, 128, 192 and
+//     256 bytes, validation off and on, `replaceRegion:` and the blit return, the blit's command
+//     buffer completes, and the sample and the blit read the texels back as laid at that row
+//     (`match`, 160 of 160).
+//   * tiled, over a Shared buffer: the tiled form makes the texture on both devices, the A8 one at
+//     its row of 96 bytes too (storageMode Shared, `buffer` the buffer, `bufferBytesPerRow` as
+//     asked, one level). Read 1 holds A (written before the make, so the make and the first use
+//     are not told apart). After the CPU's write of B with no call, read 2 still holds A in every
+//     texel, sample and blit alike. After `didModifyData`, read 3 holds B in every texel. After a
+//     `replaceRegion:` of row 0 with C (which puts C in the buffer's row 0), read 3 holds C in
+//     row 0 and B in every other row: the call takes the whole buffer again, the CPU's earlier
+//     write included. The UHD 630, whose memory is unified, answers as the 5300M. So a one-level
+//     tiled texture is a copy of the buffer's bytes, taken again only after `didModifyData` or
+//     `replaceRegion:`, as the consumer's oracle measured for mipmapped ones. The public form over
+//     a Shared buffer is not a copy: its read 2 holds B with no call on both devices, as its
+//     header says ("Create a 2D texture or texture buffer that shares storage with this buffer").
+//   * tiled, over a Managed buffer (the 5300M): the tiled form answers nil for both shapes, so
+//     Metal makes no tiled texture over a Managed buffer with the buffer's own (Managed)
+//     descriptor. The public form makes a Managed linear texture over it: read 2 holds A
+//     (`didModifyRange:`'s header: a CPU write is undefined for the GPU until that call), and each
+//     of `didModifyRange:` of the whole buffer, `didModifyData` and `replaceRegion:` of row 0
+//     brings B to read 3 (C in row 0 after the last).
+//
+// On an Apple M3 Max under macOS 27.0.1 (this x86_64 binary under Rosetta) both alignments are 16
+// for every format, so every row here is taken, and its buffers do not answer the tiled form.
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
