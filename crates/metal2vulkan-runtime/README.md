@@ -1734,7 +1734,12 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   counted copy (`over_copies_plane_layout`): on that
   driver an `A8Unorm` 96x24 at its tight
   pitch of 96 bytes, and one at a pitch of 256 at an offset of 64, are refused, where a pitch of
-  256 at an offset of 0 or 4,608 is taken.
+  256 at an offset of 0 or 4,608 is taken. AMDVLK 2025.Q2.1 on the Phoenix 780M takes every such
+  plane and reads it back at offset 0 and a pitch of 256 bytes, whatever offset and pitch were
+  asked (an `A8Unorm` 96x24, an `RG8Unorm` 84x24 and a `BGRA8Unorm` 64x16, asked at offsets 0, 64,
+  256 and 4,608 and pitches 96, 256 and 512): only a texture at the dma-buf's first byte at a
+  pitch of 256 is in place there, and every other one whose plane ends within the dma-buf is the
+  counted copy under `PlaneLayoutCause::Moved`.
 - On the Iris Xe of RPL-P (ANV, Mesa 26.2.6, the i915 kernel driver) a udmabuf's query offers types
   0 to 6, the first device-local only, and the buffer lists 0 to 2, all of one heap: the dma-buf
   rule takes type 1, device-local, host-visible and host-coherent. There the GPU read 65,536 bytes
