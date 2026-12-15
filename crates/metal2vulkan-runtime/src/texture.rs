@@ -40,7 +40,9 @@ use crate::arrays::{Owner, ResourceId};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::coherence::Point;
 use crate::copy_out;
-use crate::counters::{home_moves, Counters, Gauge, Metric, OverCause, OverCopyKind, Part, Site};
+use crate::counters::{
+    home_moves, Counters, Gauge, Metric, OverCause, OverCopyKind, Part, PlaneLayoutCause, Site,
+};
 use crate::device::{lock, Core, Device};
 use crate::error::{
     ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit, Refusal, RenderPassKind,
@@ -5220,26 +5222,14 @@ fn explicit_info<'a>(
         .push_next(explicit)
 }
 
-/// Whether the explicit `DRM_FORMAT_MOD_LINEAR` image `image` of `bind`, a render target's, has
-/// its plane, as the device advertises it (`VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT`,
-/// `VUID-vkGetImageSubresourceLayout-tiling-09433`), end past its `reach` ([`in_reach`]): a store,
-/// a clear or a resolve may write back any byte of it ([`OverCause::RenderReach`]).
-///
-/// # Safety
-///
-/// `image` is the device's, of that tiling, of one plane.
-unsafe fn explicit_past_reach(device: &ash::Device, image: vk::Image, bind: Bind) -> bool {
+/// Whether the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind`, a render target's, has its plane,
+/// as the device laid it (`laid`, [`explicit_image`]), end past its `reach` ([`in_reach`]): a
+/// store, a clear or a resolve may write back any byte of it ([`OverCause::RenderReach`]).
+fn explicit_past_reach(laid: &vk::SubresourceLayout, bind: Bind) -> bool {
     let Bind::InPlace { reach, .. } = bind else {
         return false;
     };
-    let plane = vk::ImageSubresource {
-        aspect_mask: vk::ImageAspectFlags::MEMORY_PLANE_0_EXT,
-        mip_level: 0,
-        array_layer: 0,
-    };
-    // SAFETY: the caller's contract.
-    let layout = unsafe { device.get_image_subresource_layout(image, plane) };
-    !in_reach(layout.size, reach)
+    !in_reach(laid.size, reach)
 }
 
 /// The count of live allocations a texture's own import of a dma-buf is held to: the device's
@@ -5263,17 +5253,26 @@ fn over_import_bound(core: &Core) -> u64 {
     u64::from(over_import_max(core) / 2)
 }
 
-/// The explicit `DRM_FORMAT_MOD_LINEAR` image of `bind`, made of `info` ([`explicit_info`]),
-/// where its one plane ([`explicit_planes`]) ends within the dma-buf's import: its place plus its
-/// height of rows at its pitch, at most the import's length. A plane that ends past it, though
-/// the texture's last row ends within it, the driver may take, its rows past the dma-buf's pages
-/// in a memory of the import's length; it is refused here as the driver's refusal of a plane is
-/// ([`OverCause::PlaneLayout`]).
+/// The explicit `DRM_FORMAT_MOD_LINEAR` image of `bind`, made of `info` ([`explicit_info`]), and
+/// its one plane as the driver laid it (`vkGetImageSubresourceLayout` of
+/// `VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT`, `VUID-vkGetImageSubresourceLayout-tiling-09433`),
+/// read once here, at the image's making, where that plane ([`explicit_planes`]) ends within the
+/// dma-buf's import, the driver takes it, and the driver lays it as asked. Checked in that order:
+/// - its place plus its height of rows at its pitch, at most the import's length: a plane that
+///   ends past it, though the texture's last row ends within it, the driver may take, its rows
+///   past the dma-buf's pages in a memory of the import's length; it is refused here
+///   ([`PlaneLayoutCause::PastDmaBuf`]);
+/// - the driver's create, which answers `VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`
+///   for a plane it does not take ([`PlaneLayoutCause::Refused`]);
+/// - the plane's offset and row pitch as laid, each the one asked: a driver that does not
+///   validate the plane layout, as Vulkan has it do, makes the image at a layout of its own,
+///   whose rows are not the texture's bytes ([`PlaneLayoutCause::Moved`]); the image is
+///   destroyed.
 ///
-/// Err: [`Unmade::Unfit`] of [`OverCause::PlaneLayout`] there, and where the driver refuses the
-/// plane (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`, in the device tests also under
-/// their stand-in `Core::plane_layout_refused`); [`Error::Vulkan`] where the create fails
-/// otherwise.
+/// Err: [`Unmade::Unfit`] of [`OverCause::PlaneLayout`] with its [`PlaneLayoutCause`] there (in
+/// the device tests also under their stand-ins `Core::plane_layout_refused`, for the driver's
+/// refusal, and `Core::plane_layout_moved`, for a plane laid 256 bytes of pitch past the one
+/// asked); [`Error::Vulkan`] where the create fails otherwise.
 ///
 /// # Safety
 ///
@@ -5282,7 +5281,9 @@ unsafe fn explicit_image(
     core: &Core,
     info: &vk::ImageCreateInfo,
     bind: Bind,
-) -> Result<vk::Image, Unmade> {
+) -> Result<(vk::Image, vk::SubresourceLayout), Unmade> {
+    let unfit = |cause| Err(Unmade::Unfit(OverCause::PlaneLayout(cause)));
+    let asked = explicit_planes(bind);
     if let Bind::InPlace {
         base,
         at,
@@ -5295,7 +5296,7 @@ unsafe fn explicit_image(
             .and_then(|rows| rows.checked_add(base))
             .and_then(|rows| rows.checked_add(at));
         if !end.is_some_and(|end| end <= block_len) {
-            return Err(Unmade::Unfit(OverCause::PlaneLayout));
+            return unfit(PlaneLayoutCause::PastDmaBuf);
         }
     }
     // SAFETY: the caller's contract.
@@ -5309,18 +5310,42 @@ unsafe fn explicit_image(
         }
         made => made,
     };
-    match made {
-        Ok(image) => Ok(image),
+    let image = match made {
+        Ok(image) => image,
         Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT) => {
-            Err(Unmade::Unfit(OverCause::PlaneLayout))
+            return unfit(PlaneLayoutCause::Refused);
         }
-        Err(result) => Err(Error::vulkan("vkCreateImage")(result).into()),
+        Err(result) => return Err(Error::vulkan("vkCreateImage")(result).into()),
+    };
+    let plane = vk::ImageSubresource {
+        aspect_mask: vk::ImageAspectFlags::MEMORY_PLANE_0_EXT,
+        mip_level: 0,
+        array_layer: 0,
+    };
+    // SAFETY: the image is the device's, of the modifier tiling, of one plane.
+    let laid = unsafe { core.device.get_image_subresource_layout(image, plane) };
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    let laid = match (core.plane_layout_moved).load(std::sync::atomic::Ordering::Relaxed) {
+        true => vk::SubresourceLayout {
+            row_pitch: laid.row_pitch + 256,
+            ..laid
+        },
+        false => laid,
+    };
+    let as_asked = asked
+        .is_some_and(|[asked]| (laid.offset, laid.row_pitch) == (asked.offset, asked.row_pitch));
+    if !as_asked {
+        // SAFETY: nothing else holds the image, which is bound to nothing.
+        unsafe { core.device.destroy_image(image, None) };
+        return unfit(PlaneLayoutCause::Moved);
     }
+    Ok((image, laid))
 }
 
 /// Why the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind` would not lie in place, as
-/// [`Made::make`] finds it: its plane ends past the dma-buf or the driver refuses it
-/// ([`OverCause::PlaneLayout`], [`explicit_image`]); its size passes the dma-buf's import, or no
+/// [`Made::make`] finds it: its plane ends past the dma-buf, or the driver refuses it or lays it
+/// elsewhere ([`OverCause::PlaneLayout`], [`explicit_image`]); its plane as laid ends past a
+/// render target's reach ([`OverCause::RenderReach`]); its size passes the dma-buf's import, or no
 /// memory type both the fd and the image take ([`OverCause::ImageMemory`]); its own import would
 /// pass the over imports' bound or the allocation bound, or would find no fd to spare for its
 /// duplicate of the dma-buf's fd ([`OverCause::Allocations`], [`over_import_bound`],
@@ -5354,11 +5379,10 @@ unsafe fn explicit_fit(
         &mut explicit,
     );
     // SAFETY: the caller's contract: the device's queries offer the modifier's image.
-    let image = unsafe { explicit_image(core, &info, bind) }?;
+    let (image, laid) = unsafe { explicit_image(core, &info, bind) }?;
     // SAFETY: the image is the device's.
     let requirements = unsafe { device.get_image_memory_requirements(image) };
-    // SAFETY: the image is the device's, of the modifier tiling, of one plane.
-    let past = unsafe { explicit_past_reach(device, image, bind) };
+    let past = explicit_past_reach(&laid, bind);
     // SAFETY: nothing else holds the image, which is bound to nothing.
     unsafe { device.destroy_image(image, None) };
     let types = dma_buf_types(core, fd)?;
@@ -5832,12 +5856,14 @@ impl Made {
             Bind::Pooled | Bind::Heap { .. } => info,
         };
         let started = crate::host_time();
-        let image = match planes {
+        let (image, laid) = match planes {
             // SAFETY: the caller's contract: the device's queries offer the modifier's image; its
-            // plane is checked against the dma-buf, and the driver judges it.
-            Some(_) => unsafe { explicit_image(core, &info, bind) }?,
+            // plane is checked against the dma-buf, and the driver judges and lays it.
+            Some(_) => unsafe { explicit_image(core, &info, bind) }
+                .map(|(image, laid)| (image, Some(laid)))?,
             // SAFETY: the caller's contract: the device makes such an image.
             None => unsafe { device.create_image(&info, None) }
+                .map(|image| (image, None))
                 .map_err(Error::vulkan("vkCreateImage"))?,
         };
         let created = crate::host_time() - started;
@@ -5871,8 +5897,7 @@ impl Made {
             ..
         } = bind
         {
-            // SAFETY: the image is the device's, of the modifier tiling, of one plane.
-            if unsafe { explicit_past_reach(device, image, bind) } {
+            if laid.is_some_and(|laid| explicit_past_reach(&laid, bind)) {
                 return Err(Unmade::Unfit(OverCause::RenderReach));
             }
             // SAFETY: the image is the device's, unbound, made for the dma-buf's handle; the
@@ -9289,7 +9314,10 @@ impl Buffer {
     /// write whose own format the device does not store, through a view of a format it does,
     /// `PixelFormatView` with `ShaderWrite` or an 8-bit sRGB texture's unorm sibling, which a
     /// plain image would give no storage element), an explicit `DRM_FORMAT_MOD_LINEAR` image's
-    /// plane the driver refuses or that ends past the dma-buf ([`OverCause::PlaneLayout`]), or
+    /// plane that ends past the dma-buf, that the driver refuses, or that the driver lays at
+    /// another offset or row pitch than the texture's, read once at the making
+    /// ([`OverCause::PlaneLayout`], its [`PlaneLayoutCause`](crate::PlaneLayoutCause) saying
+    /// which), or
     /// its import past half the device's `maxMemoryAllocationCount` in such imports, past its
     /// `maxMemoryAllocationCount`, or with no fd to spare ([`OverCause::Allocations`])),
     /// over a buffer in an import over several dma-bufs

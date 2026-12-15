@@ -21,8 +21,8 @@ mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         Block, BufferLayout, CommandQueue, Device, Error, IndexClass, Limit, MemoryClass,
-        PixelFormat, StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage,
+        OverCause, PixelFormat, PlaneLayoutCause, StorageMode, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
     use std::fs::File;
@@ -552,8 +552,10 @@ mod on_device {
     /// but lays at another place or pitch (its plane's subresource layout read from the image),
     /// each asked here of the device or answered by the device tests' stand-ins ([`Stand`]), or
     /// whose plane ends past the dma-buf (its place plus its height of rows at its pitch) though
-    /// its last row ends within it, is the counted copy under `OverCause::PlaneLayout`, its copies
-    /// counted in `Metrics::over_copies_plane_layout`; one the driver takes and lays where asked
+    /// its last row ends within it, is the counted copy under `OverCause::PlaneLayout` of the
+    /// cause found first, in the order the making checks them (`PlaneLayoutCause::PastDmaBuf`,
+    /// `Refused`, `Moved`), its copies counted in `Metrics::over_copies_plane_layout`; one the
+    /// driver takes and lays where asked
     /// within the dma-buf is in place. Asked: an `A8Unorm` 96x24 at its tight row of 96 bytes, at
     /// its row rounded up to the linear alignment answer 64 bytes into the dma-buf, at a pitch of
     /// 512 bytes at the dma-buf's first byte, under each stand-in and then without them, and at
@@ -624,15 +626,28 @@ mod on_device {
                         panic!("{name}: a texture over the dma-buf: {error}")
                     });
                     index += 1;
-                    let in_place = taken_by_driver && !ends_past && stand == Stand::Off;
+                    // The causes in the order the making checks them: the bound, the driver's
+                    // create (or the refusing stand-in), the plane as laid (or the moving one).
+                    let cause = match (ends_past, answer, stand) {
+                        (true, _, _) => Some(PlaneLayoutCause::PastDmaBuf),
+                        (false, None, _) | (false, _, Stand::Refused) => {
+                            Some(PlaneLayoutCause::Refused)
+                        }
+                        (false, Some(_), Stand::Moved) => Some(PlaneLayoutCause::Moved),
+                        (false, Some(_), Stand::Off) if !taken_by_driver => {
+                            Some(PlaneLayoutCause::Moved)
+                        }
+                        (false, Some(_), Stand::Off) => None,
+                    };
+                    let in_place = cause.is_none();
                     let taken = form(&texture);
                     let what = format!(
                         "{name}: {arm}: A8Unorm 96x24 at {offset}, pitch {pitch}, the stand-in \
                          {stand:?}"
                     );
-                    let want = match in_place {
-                        true => "in place",
-                        false => "copied, PlaneLayout",
+                    let want = match cause {
+                        None => "in place".to_string(),
+                        Some(cause) => format!("copied, {:?}", OverCause::PlaneLayout(cause)),
                     };
                     assert_eq!(
                         taken, want,

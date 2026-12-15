@@ -17,7 +17,7 @@
 //! lavapipe's linear tiling has its optimal tiling's features for every color format (Mesa's
 //! `lvp_formats.c`), so no texture here is copied for a format or usage.
 
-use crate::counters::{Counters, OverCause, OverCopyKind, OVER_COPY_KINDS};
+use crate::counters::{Counters, OverCause, OverCopyKind, PlaneLayoutCause, OVER_COPY_KINDS};
 use crate::{MemoryClass, Metrics, PixelFormat, TextureUsage};
 
 /// Every cause.
@@ -36,7 +36,7 @@ const CAUSES: [OverCause; 16] = [
     OverCause::RenderReach,
     OverCause::Alignment,
     OverCause::ImageMemory,
-    OverCause::PlaneLayout,
+    OverCause::PlaneLayout(PlaneLayoutCause::Moved),
     OverCause::Allocations,
 ];
 
@@ -64,7 +64,7 @@ fn pair(metrics: &Metrics, cause: OverCause) -> (u64, u64) {
         OverCause::RenderReach => (m.over_copies_render_reach, m.over_copy_bytes_render_reach),
         OverCause::Alignment => (m.over_copies_alignment, m.over_copy_bytes_alignment),
         OverCause::ImageMemory => (m.over_copies_image_memory, m.over_copy_bytes_image_memory),
-        OverCause::PlaneLayout => (m.over_copies_plane_layout, m.over_copy_bytes_plane_layout),
+        OverCause::PlaneLayout(_) => (m.over_copies_plane_layout, m.over_copy_bytes_plane_layout),
         OverCause::Allocations => (m.over_copies_allocations, m.over_copy_bytes_allocations),
     }
 }
@@ -87,7 +87,7 @@ fn unkept(metrics: &Metrics, cause: OverCause) -> u64 {
         OverCause::RenderReach => m.over_copies_unkept_kind_render_reach,
         OverCause::Alignment => m.over_copies_unkept_kind_alignment,
         OverCause::ImageMemory => m.over_copies_unkept_kind_image_memory,
-        OverCause::PlaneLayout => m.over_copies_unkept_kind_plane_layout,
+        OverCause::PlaneLayout(_) => m.over_copies_unkept_kind_plane_layout,
         OverCause::Allocations => m.over_copies_unkept_kind_allocations,
     }
 }
@@ -138,6 +138,36 @@ fn each_cause_counts_in_its_own_pair_alone() {
         );
         assert_eq!(after.over_copies_imported, 0, "{cause:?}");
     }
+}
+
+/// A copy of each plane layout cause (`PlaneLayoutCause`) counts in the one plane layout pair, and
+/// the counters name the three kinds apart, each with the cause that took its copy.
+#[test]
+fn each_plane_layout_cause_counts_in_the_plane_layout_pair_and_names_its_kind() {
+    let counters = Counters::new();
+    let causes = [
+        PlaneLayoutCause::PastDmaBuf,
+        PlaneLayoutCause::Refused,
+        PlaneLayoutCause::Moved,
+    ];
+    let kinds = causes.map(|cause| kind(OverCause::PlaneLayout(cause), 16));
+    for (at, &kind) in kinds.iter().enumerate() {
+        let before = counters.metrics();
+        counters.over_copied(None, 64, false, None, kind);
+        let after = counters.metrics();
+        for (other, pair) in moved(&before, &after) {
+            let expected = match other {
+                OverCause::PlaneLayout(_) => (1, 64),
+                _ => (0, 0),
+            };
+            assert_eq!(
+                pair, expected,
+                "{:?}'s copy in {other:?}'s pair",
+                causes[at]
+            );
+        }
+    }
+    assert_eq!(counters.over_copy_kinds(0), kinds);
 }
 
 /// A copy over Private memory moves the Private bytes alone, one over Shared memory the Shared

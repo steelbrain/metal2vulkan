@@ -1064,7 +1064,14 @@ last texture. The image's one plane is the texture's place in the dma-buf, its r
 dma-buf (its place plus its height of rows at that pitch), though the texture's last row ends
 within it, is the counted copy (`over_copies_plane_layout`) before the image is made. The driver
 judges the layout when the image is made, and one it refuses
-(`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) is the counted copy too. The texture's
+(`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) is the counted copy too. Once made, the
+image's plane is read as the driver laid it (`vkGetImageSubresourceLayout` of
+`VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT`), once, at the making: where its offset or row pitch is
+not the one asked, the image is destroyed and the texture is the counted copy as well, as Vulkan
+has a driver refuse a plane layout it does not take, and a driver that reads the plane's offset
+alone lays the rows at a pitch of its own. The cause's `PlaneLayoutCause` says which of the three
+(`PastDmaBuf`, `Refused`, `Moved`) took the copy, in each copied kind's `OverCause` (Counters).
+The texture's
 import takes a duplicate of the block's fd, of the
 dma-buf's whole length, dedicated to the image (`VkMemoryDedicatedAllocateInfo`), into the block's
 memory type where the fd's query (`vkGetMemoryFdPropertiesKHR`) and the image's memory
@@ -1721,8 +1728,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   no fd to spare, a texture is the counted copy (`over_copies_allocations`). Second, each
   block over a dma-buf holds one duplicate of its fd while it lives, on every device that enables
   the modifier and foreign queue family extensions, whether or not a texture over it takes the
-  explicit image. Third, a texture whose place the driver does not take as the image's plane, or
-  whose plane ends past the dma-buf, stays the counted copy (`over_copies_plane_layout`): on that
+  explicit image. Third, a texture whose place the driver does not take as the image's plane,
+  that the driver lays at another offset or pitch, or whose plane ends past the dma-buf, stays the
+  counted copy (`over_copies_plane_layout`): on that
   driver an `A8Unorm` 96x24 at its tight
   pitch of 96 bytes, and one at a pitch of 256 at an offset of 64, are refused, where a pitch of
   256 at an offset of 0 or 4,608 is taken.
@@ -2003,7 +2011,8 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   over it, so the runtime has no call to hold a copy for.
 - A texture over a buffer in a dma-buf's one import is the counted copy too on a device that
   offers no linear image for a dma-buf import without a dedicated allocation and no explicit
-  `DRM_FORMAT_MOD_LINEAR` image for it, where the driver refuses that image's plane, and where
+  `DRM_FORMAT_MOD_LINEAR` image for it, where the driver refuses that image's plane or lays it
+  at another offset or pitch than the one asked, and where
   the device's allocations are spent (Imported blocks). On the Radeon 780M (RADV) the external
   image query refuses the dma-buf handle with linear tiling, and each image of a DRM format
   modifier it offers requires a dedicated allocation, which cannot be bound in the buffer's import:
@@ -2673,8 +2682,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   row pitch or
   start (`_pitch`), a render target's reach (`_render_reach`), the place off its memory
   alignment (`_alignment`) and its other memory requirements (`_image_memory`), and of an explicit
-  `DRM_FORMAT_MOD_LINEAR` image over a dma-buf (Imported blocks) the plane its driver refuses or
-  that ends past the dma-buf (`_plane_layout`) and its own import past half the device's
+  `DRM_FORMAT_MOD_LINEAR` image over a dma-buf (Imported blocks) the plane that ends past the
+  dma-buf, that its driver refuses or that its driver lays elsewhere (`_plane_layout`, the three
+  together; each kind's `OverCause::PlaneLayout` names its `PlaneLayoutCause`) and its own import
+  past half the device's
   allocation count, past that count, or with no fd to spare (`_allocations`), each
   with its `over_copy_bytes_` field. A texture in place over host memory's import counts its one restore
   pair in `over_copies_host_memory_restore` (Imported blocks), its kind under

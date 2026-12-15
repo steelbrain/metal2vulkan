@@ -906,10 +906,12 @@ pub enum OverCause {
     /// The linear image's other memory requirements ([`Metrics::over_copies_image_memory`]).
     ImageMemory,
     /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose one plane, at the texture's place
-    /// in the dma-buf and at its `bytes_per_row`, the driver refuses
-    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), or ends past the dma-buf (its
-    /// place plus its height of rows at that pitch) ([`Metrics::over_copies_plane_layout`]).
-    PlaneLayout,
+    /// in the dma-buf and at its `bytes_per_row`, ends past the dma-buf (its place plus its height
+    /// of rows at that pitch), or the driver refuses
+    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), or the driver makes but lays at
+    /// another offset or row pitch: which of the three, its [`PlaneLayoutCause`]
+    /// ([`Metrics::over_copies_plane_layout`], which counts the three together).
+    PlaneLayout(PlaneLayoutCause),
     /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose own import of the dma-buf would
     /// pass half the device's `maxMemoryAllocationCount` in such imports
     /// ([`Gauges::over_imports`](crate::Gauges::over_imports)) or its `maxMemoryAllocationCount`
@@ -919,8 +921,52 @@ pub enum OverCause {
     Allocations,
 }
 
-/// The number of [`OverCause`]s.
-const OVER_CAUSES: usize = OverCause::Allocations as usize + 1;
+impl OverCause {
+    /// Its place in the counters' arrays by cause ([`Metrics`]' pair and unkept kinds of each
+    /// cause): the three [`PlaneLayoutCause`]s share [`OverCause::PlaneLayout`]'s.
+    const fn index(self) -> usize {
+        match self {
+            OverCause::HostMemory => 0,
+            OverCause::HostMemoryRestore => 1,
+            OverCause::DmaBuf => 2,
+            OverCause::DmaBufs => 3,
+            OverCause::Dedicated => 4,
+            OverCause::Surface => 5,
+            OverCause::Spilled => 6,
+            OverCause::Linear => 7,
+            OverCause::LinearFeatures => 8,
+            OverCause::ViewStorage => 9,
+            OverCause::Pitch => 10,
+            OverCause::RenderReach => 11,
+            OverCause::Alignment => 12,
+            OverCause::ImageMemory => 13,
+            OverCause::PlaneLayout(_) => 14,
+            OverCause::Allocations => 15,
+        }
+    }
+}
+
+/// The number of places in the counters' arrays by cause ([`OverCause::index`]).
+const OVER_CAUSES: usize = OverCause::Allocations.index() + 1;
+
+/// No Metal counterpart, as Metal makes no such copy: which check found the one plane of a
+/// dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image, at the texture's place in the dma-buf and at
+/// its `bytes_per_row`, not the texture's bytes ([`OverCause::PlaneLayout`]). Each is decided once,
+/// at the texture's making.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaneLayoutCause {
+    /// The runtime's own bound: the plane, its place plus its height of rows at its pitch, ends
+    /// past the dma-buf's import, though the texture's last row ends within it.
+    PastDmaBuf,
+    /// The driver refuses the plane (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`).
+    Refused,
+    /// The driver makes the image but lays its plane (`vkGetImageSubresourceLayout` of
+    /// `VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT`) at another offset or row pitch than the one
+    /// asked, where Vulkan has it validate the plane layout and refuse one it does not take
+    /// (`VkImageDrmFormatModifierExplicitCreateInfoEXT`).
+    Moved,
+}
 
 /// The kinds of counted copy [`Counters::over_copy_kinds`] keeps: the first this many copied.
 pub(crate) const OVER_COPY_KINDS: usize = 256;
@@ -2100,7 +2146,7 @@ impl Counters {
             };
             class_bytes.fetch_add(bytes, Relaxed);
         }
-        let [copies, copy_bytes] = &a.over_by_cause[kind.cause as usize];
+        let [copies, copy_bytes] = &a.over_by_cause[kind.cause.index()];
         copies.fetch_add(1, Relaxed);
         copy_bytes.fetch_add(bytes, Relaxed);
         let mut kinds = (a.over_kinds.lock()).unwrap_or_else(PoisonError::into_inner);
@@ -2110,7 +2156,7 @@ impl Counters {
         if kinds.len() < OVER_COPY_KINDS {
             kinds.push(kind);
         } else {
-            a.over_unkept_by_cause[kind.cause as usize].fetch_add(1, Relaxed);
+            a.over_unkept_by_cause[kind.cause.index()].fetch_add(1, Relaxed);
         }
     }
 
@@ -2559,10 +2605,11 @@ impl Counters {
                 over_20_ms: over_20.load(Relaxed),
             }
         };
-        let over = |cause: OverCause| {
-            (a.over_by_cause[cause as usize].each_ref()).map(|n| n.load(Relaxed))
-        };
-        let unkept = |cause: OverCause| a.over_unkept_by_cause[cause as usize].load(Relaxed);
+        // The plane layout's causes count in one place ([`OverCause::index`]).
+        const PLANE_LAYOUT: OverCause = OverCause::PlaneLayout(PlaneLayoutCause::PastDmaBuf);
+        let over =
+            |cause: OverCause| (a.over_by_cause[cause.index()].each_ref()).map(|n| n.load(Relaxed));
+        let unkept = |cause: OverCause| a.over_unkept_by_cause[cause.index()].load(Relaxed);
         let unkept_kinds = (a.over_unkept_by_cause.iter())
             .map(|n| n.load(Relaxed))
             .sum();
@@ -2793,8 +2840,8 @@ impl Counters {
             over_copy_bytes_alignment: over(OverCause::Alignment)[1],
             over_copies_image_memory: over(OverCause::ImageMemory)[0],
             over_copy_bytes_image_memory: over(OverCause::ImageMemory)[1],
-            over_copies_plane_layout: over(OverCause::PlaneLayout)[0],
-            over_copy_bytes_plane_layout: over(OverCause::PlaneLayout)[1],
+            over_copies_plane_layout: over(PLANE_LAYOUT)[0],
+            over_copy_bytes_plane_layout: over(PLANE_LAYOUT)[1],
             over_copies_allocations: over(OverCause::Allocations)[0],
             over_copy_bytes_allocations: over(OverCause::Allocations)[1],
             over_copies_unkept_kind: unkept_kinds,
@@ -2812,7 +2859,7 @@ impl Counters {
             over_copies_unkept_kind_render_reach: unkept(OverCause::RenderReach),
             over_copies_unkept_kind_alignment: unkept(OverCause::Alignment),
             over_copies_unkept_kind_image_memory: unkept(OverCause::ImageMemory),
-            over_copies_unkept_kind_plane_layout: unkept(OverCause::PlaneLayout),
+            over_copies_unkept_kind_plane_layout: unkept(PLANE_LAYOUT),
             over_copies_unkept_kind_allocations: unkept(OverCause::Allocations),
             attachment_read_copies: a.attachment_read_copies.load(Relaxed),
             attachment_read_copy_bytes: a.attachment_read_copy_bytes.load(Relaxed),
@@ -4194,8 +4241,11 @@ pub struct Metrics {
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_image_memory: u64,
     /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a dma-buf's one import
-    /// whose explicit `DRM_FORMAT_MOD_LINEAR` image the driver refuses at the texture's place in the
-    /// dma-buf or its `bytes_per_row` (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`).
+    /// whose explicit `DRM_FORMAT_MOD_LINEAR` image's one plane, at the texture's place in the
+    /// dma-buf and its `bytes_per_row`, ends past the dma-buf, the driver refuses
+    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) or the driver lays elsewhere
+    /// ([`OverCause::PlaneLayout`]); each copied kind's cause names which
+    /// ([`PlaneLayoutCause`], [`OverCopyKind::cause`]).
     pub over_copies_plane_layout: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_plane_layout: u64,
