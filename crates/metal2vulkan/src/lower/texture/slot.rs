@@ -668,7 +668,7 @@ fn forwards(cx: &SelectCx<'_>, uses: &Uses, buffer: bool) -> bool {
 /// whose element at an index is the one texture there in its own view. A view's type and numeric
 /// type must be its class's, so the classes of one shape and numeric type are the ones whose
 /// accesses may meet at an element: a load through one may meet a store through another there.
-/// These are the arrays [`forwards`] decides `Volatile`.
+/// These are the arrays [`forwards`] decides volatile.
 fn array_of(class: ImageHandleClass) -> ImageHandleClass {
     let format = match class.format {
         StorageFormatClass::Format(_) => StorageFormatClass::Unknown,

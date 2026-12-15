@@ -156,8 +156,8 @@
 //!   member never goes through it.
 //!
 //! The two variables index one array, so their accesses count together where the device decides
-//! `Volatile` (`slot::finish`): a read through the formatless variable may meet the atomic's
-//! out-of-bounds store through the `R32` one.
+//! the array volatile (`slot::finish`): a read through the formatless variable may meet the
+//! atomic's out-of-bounds store through the `R32` one.
 //!
 //! Under the identity domains the level views are no array of the slot's own: they are a run of
 //! the set-1 storage array, each element a single-level view of the bound texture's level, in

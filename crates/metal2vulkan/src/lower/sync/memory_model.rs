@@ -151,11 +151,12 @@ pub fn require_vulkan(cx: &mut SelectCx<'_>) {
     note_device_scope(cx);
 }
 
-/// A volatile image in a kernel can express volatility at each access. Under the Vulkan
-/// memory model the image reads and writes carry `VolatileTexel` and image atomics carry
-/// `Volatile` semantics. Require support for device scope since the kernel may also have
-/// device-scope atomics. Selecting the model alone introduces no device-scope operation.
-/// Other stages, including interlocked fragment functions, keep their existing model.
+/// Select the Vulkan memory model for a kernel with a volatile image array where the profile has
+/// `vulkanMemoryModel` and `vulkanMemoryModelDeviceScope`: each read and write of the array then
+/// carries `VolatileTexel` and each image atomic `Volatile` semantics, in place of the `Volatile`
+/// decoration, which that model bans. Both features are asked for because the kernel may hold
+/// device-scope atomics beside the images; selecting the model adds no device-scope operation.
+/// Other stages, interlocked fragment functions among them, keep their model.
 pub fn volatile_images(cx: &mut SelectCx<'_>) {
     if cx.stage == Stage::Kernel && vulkan_model(cx.profile) {
         cx.families.memory_model.model = BarrierModel::Vulkan;
