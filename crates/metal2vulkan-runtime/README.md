@@ -3463,7 +3463,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   or compressed format, is not made (`Gap::TextureOverBuffer`). A tiled texture is made of any
   number of levels (Textures).
 - A tiled texture's levels past the first of an integer format are the device's blit with the
-  nearest filter, each texel one of the four of the 2x2 of the level above, and of `RGB9E5Float`
+  nearest filter, each texel one of the four of the 2x2 of the level above, which one the
+  device's own (lavapipe's differs by column at a width that is no power of two, the conformance
+  crate's `tiled-texture-picked-integer-levels`), and of `RGB9E5Float`
   zero on every device, decided by the format alone (one form, whichever blits the device
   offers), under `Buffer::TILED_LEVELS_NOTE`, where Metal's differ between its GPUs (the conformance
   crate's probe `linear_texture_pitches.m`, group `tiledint`, `RGBA8Uint`, `R32Uint` and

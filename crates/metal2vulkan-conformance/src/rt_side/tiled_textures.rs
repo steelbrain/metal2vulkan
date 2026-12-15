@@ -51,14 +51,13 @@ fn shared(on: &RtDevice, length: u64) -> Answer<(rt::Buffer, rt::Block)> {
     Ok((buffer, block))
 }
 
-/// The descriptor of the row's texture, of `storage`, with `usage` beside shader-read.
-fn descriptor(storage: rt::StorageMode, usage: rt::TextureUsage) -> rt::TextureDescriptor {
-    let mut d = rt::TextureDescriptor::new(
-        rt::TextureType::Type2D,
-        PixelFormat::BGRA8Unorm,
-        WIDTH,
-        HEIGHT,
-    );
+/// The descriptor of a row's texture in `format`, of `storage`, with `usage` beside shader-read.
+fn descriptor(
+    format: PixelFormat,
+    storage: rt::StorageMode,
+    usage: rt::TextureUsage,
+) -> rt::TextureDescriptor {
+    let mut d = rt::TextureDescriptor::new(rt::TextureType::Type2D, format, WIDTH, HEIGHT);
     d.usage = rt::TextureUsage::SHADER_READ | usage;
     d.storage_mode = storage;
     d
@@ -78,6 +77,8 @@ fn mode_name(mode: rt::StorageMode) -> &'static str {
 /// use blits the texture into, each level at a multiple of [`TEXELS`].
 struct Sequence<'a> {
     on: &'a RtDevice,
+    /// The row, whose contents and levels the sequence writes and reads.
+    row: Row,
     buffer: rt::Buffer,
     /// The buffer's bytes.
     length: u64,
@@ -92,23 +93,18 @@ struct Sequence<'a> {
 }
 
 impl<'a> Sequence<'a> {
-    /// The buffer, A written over it, and the tiled texture over it with `usage` added.
-    fn new(on: &'a RtDevice, usage: rt::TextureUsage) -> Answer<Self> {
-        Self::of(on, usage, 1, LENGTH)
-    }
-
-    /// A sequence of a texture of `levels`, over a buffer of [`LEVELS_LENGTH`] bytes.
-    fn of_levels(on: &'a RtDevice, levels: u32) -> Answer<Self> {
-        Self::of(on, rt::TextureUsage::empty(), levels, LEVELS_LENGTH)
-    }
-
-    /// A buffer of `length` bytes, A written over it, and the tiled texture of `levels` over it
-    /// with `usage` added.
-    fn of(on: &'a RtDevice, usage: rt::TextureUsage, levels: u32, length: u64) -> Answer<Self> {
+    /// `row`'s buffer, of [`LENGTH`] bytes or, for a texture of more levels, [`LEVELS_LENGTH`], A
+    /// written over it, and the tiled texture of the row's format and levels over it with `usage`
+    /// added.
+    fn new(on: &'a RtDevice, row: Row, usage: rt::TextureUsage) -> Answer<Self> {
+        let (levels, length) = match row.levels() {
+            1 => (1, LENGTH),
+            levels => (levels, LEVELS_LENGTH),
+        };
         let of_rt = |error: rt::Error| on.failure(&error);
         let (buffer, bytes) = shared(on, length)?;
-        write(&buffer, &Content::A.bytes(length as usize))?;
-        let mut d = descriptor(rt::StorageMode::Managed, usage);
+        write(&buffer, &row.bytes(Content::A, length as usize))?;
+        let mut d = descriptor(row.pixel_format(), rt::StorageMode::Managed, usage);
         d.mipmap_level_count = levels;
         let index = on.texture_index(d.pixel_format, d.usage);
         let texture = (buffer.new_tiled_texture(&d, index, 0, ROW)).map_err(of_rt)?;
@@ -116,6 +112,7 @@ impl<'a> Sequence<'a> {
         let (out, out_block) = shared(on, TEXELS as u64 * u64::from(levels))?;
         Ok(Sequence {
             on,
+            row,
             buffer,
             length,
             texture,
@@ -188,12 +185,13 @@ impl<'a> Sequence<'a> {
 
     /// What the last use read of each level.
     fn used_levels(&self) -> Answer<Vec<Seen>> {
-        (0..self.levels)
+        let levels = (0..self.levels)
             .map(|level| {
                 let at = TEXELS as u64 * u64::from(level);
-                Ok(Seen::of(&read_buffer(&self.out, at, level_bytes(level))?))
+                read_buffer(&self.out, at, level_bytes(level))
             })
-            .collect()
+            .collect::<Answer<Vec<_>>>()?;
+        Ok(self.row.seen(&levels))
     }
 
     /// A use in a command buffer of its own, run: what it read of each level.
@@ -223,7 +221,7 @@ impl<'a> Sequence<'a> {
 
     /// `content` written over the whole buffer, with no call.
     fn write(&self, content: Content) -> Answer<()> {
-        write(&self.buffer, &content.bytes(self.length as usize))
+        write(&self.buffer, &self.row.bytes(content, self.length as usize))
     }
 
     /// `didModifyData`.
@@ -260,7 +258,7 @@ impl<'a> Sequence<'a> {
 
     /// getBytes of each level, whole.
     fn get_bytes_of_levels(&self) -> Answer<Vec<Seen>> {
-        (0..self.levels)
+        let levels = (0..self.levels)
             .map(|level| {
                 let [width, height] = extent(level);
                 let mut bytes = vec![0; level_bytes(level)];
@@ -271,9 +269,10 @@ impl<'a> Sequence<'a> {
                 let row = u64::from(width) * 4;
                 (self.texture.get_bytes(&mut bytes, row, 0, region, level, 0))
                     .map_err(self.of_rt())?;
-                Ok(Seen::of(&bytes))
+                Ok(bytes)
             })
-            .collect()
+            .collect::<Answer<Vec<_>>>()?;
+        Ok(self.row.seen(&levels))
     }
 }
 
@@ -288,7 +287,7 @@ impl RtSide<'_> {
         let of_rt = |error: rt::Error| on.failure(&error);
         match row {
             Row::Take => {
-                let s = Sequence::new(on, rt::TextureUsage::empty())?;
+                let s = Sequence::new(on, row, rt::TextureUsage::empty())?;
                 s.write(Content::B)?;
                 let first = s.read()?;
                 s.write(Content::C)?;
@@ -301,7 +300,7 @@ impl RtSide<'_> {
                 ])
             }
             Row::BlitInTheFirstUse => {
-                let mut s = Sequence::new(on, rt::TextureUsage::empty())?;
+                let mut s = Sequence::new(on, row, rt::TextureUsage::empty())?;
                 let command_buffer = s.command_buffer()?;
                 s.encode_blit_into_the_buffer(&command_buffer, Content::B)?;
                 s.encode_use(&command_buffer)?;
@@ -313,7 +312,7 @@ impl RtSide<'_> {
                 ])
             }
             Row::BlitBeforeTheFirstUse => {
-                let mut s = Sequence::new(on, rt::TextureUsage::empty())?;
+                let mut s = Sequence::new(on, row, rt::TextureUsage::empty())?;
                 let blit = s.command_buffer()?;
                 s.encode_blit_into_the_buffer(&blit, Content::B)?;
                 blit.commit().map_err(of_rt)?;
@@ -322,7 +321,7 @@ impl RtSide<'_> {
                 Ok(vec![("first-use", first), ("later-use", s.read()?)])
             }
             Row::EncodedBeforeTheCall | Row::CallBeforeTheEncoding => {
-                let s = Sequence::new(on, rt::TextureUsage::empty())?;
+                let s = Sequence::new(on, row, rt::TextureUsage::empty())?;
                 let first = s.read()?;
                 let command_buffer = s.command_buffer()?;
                 let encoded_first = row == Row::EncodedBeforeTheCall;
@@ -342,7 +341,7 @@ impl RtSide<'_> {
                 ])
             }
             Row::WaitAfterABlit | Row::WaitBeforeABlit => {
-                let mut s = Sequence::new(on, rt::TextureUsage::empty())?;
+                let mut s = Sequence::new(on, row, rt::TextureUsage::empty())?;
                 let event = on.device.new_shared_event().map_err(of_rt)?;
                 let command_buffer = s.command_buffer()?;
                 let wait_first = row == Row::WaitBeforeABlit;
@@ -374,7 +373,7 @@ impl RtSide<'_> {
                     Row::RenderWrite => rt::TextureUsage::RENDER_TARGET,
                     _ => rt::TextureUsage::empty(),
                 };
-                let mut s = Sequence::new(on, usage)?;
+                let mut s = Sequence::new(on, row, usage)?;
                 let first = s.read()?;
                 let command_buffer = s.command_buffer()?;
                 match row {
@@ -400,11 +399,11 @@ impl RtSide<'_> {
                 ])
             }
             Row::GetBytesBeforeTheFirstUse => {
-                let s = Sequence::new(on, rt::TextureUsage::empty())?;
+                let s = Sequence::new(on, row, rt::TextureUsage::empty())?;
                 Ok(vec![("get-bytes", s.get_bytes()?)])
             }
             Row::GetBytesAfterTheFirstUse => {
-                let s = Sequence::new(on, rt::TextureUsage::empty())?;
+                let s = Sequence::new(on, row, rt::TextureUsage::empty())?;
                 let first = s.read()?;
                 s.write(Content::B)?;
                 let bytes = s.get_bytes()?;
@@ -434,7 +433,7 @@ impl RtSide<'_> {
                 self.makes(&buffer, &seen)
             }
             Row::TwoLevels | Row::ThreeLevels => {
-                let s = Sequence::of_levels(on, row.levels())?;
+                let s = Sequence::new(on, row, rt::TextureUsage::empty())?;
                 // The levels past the first are made by the device's blit filter at each take.
                 (self.encoder_notes).insert(rt::BlitCommandEncoder::GENERATE_MIPMAPS_NOTE);
                 s.write(Content::B)?;
@@ -447,6 +446,24 @@ impl RtSide<'_> {
                 let got = s.get_bytes_of_levels()?;
                 let mut seen = Vec::new();
                 for (stage, levels) in Stage::ALL.into_iter().zip([first, after, called, got]) {
+                    for (level, held) in (0..).zip(levels) {
+                        seen.push((stage.site(level), held));
+                    }
+                }
+                Ok(seen)
+            }
+            Row::PickedIntegerLevels | Row::MeanIntegerLevels | Row::SharedExponentLevels => {
+                let s = Sequence::new(on, row, rt::TextureUsage::empty())?;
+                // The levels past the first are the runtime's one form for the format at each
+                // take: the device's nearest blit, or zero.
+                (self.encoder_notes).insert(rt::Buffer::TILED_LEVELS_NOTE);
+                s.write(Content::B)?;
+                let first = s.read_levels()?;
+                s.write(Content::C)?;
+                s.did_modify_data()?;
+                let called = s.read_levels()?;
+                let mut seen = Vec::new();
+                for (&stage, levels) in row.stages().iter().zip([first, called]) {
                     for (level, held) in (0..).zip(levels) {
                         seen.push((stage.site(level), held));
                     }
@@ -499,7 +516,7 @@ impl RtSide<'_> {
         let on = self.on;
         let mut answers = Vec::new();
         for &(site, storage) in seen {
-            let d = descriptor(storage, rt::TextureUsage::empty());
+            let d = descriptor(PixelFormat::BGRA8Unorm, storage, rt::TextureUsage::empty());
             let index = on.texture_index(d.pixel_format, d.usage);
             let made = match buffer.new_tiled_texture(&d, index, 0, ROW) {
                 Ok(texture) => Seen::Made(mode_name(texture.descriptor().storage_mode)),
@@ -581,7 +598,8 @@ impl RtSide<'_> {
 /// The descriptor of the kernel row's source: a plain texture of the sequence's size and format
 /// that shaders read.
 fn descriptor_of_source() -> rt::TextureDescriptor {
-    descriptor(rt::StorageMode::Shared, rt::TextureUsage::empty())
+    let format = PixelFormat::BGRA8Unorm;
+    descriptor(format, rt::StorageMode::Shared, rt::TextureUsage::empty())
 }
 
 impl Sequence<'_> {

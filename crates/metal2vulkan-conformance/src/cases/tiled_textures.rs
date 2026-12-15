@@ -3,8 +3,9 @@
 //! command buffer after the event wait that opens it), what reaches it after (`didModifyData`; no
 //! CPU or GPU write into the buffer with no call; its own GPU writes, which never reach the
 //! buffer), what `getBytes:` reads (the buffer, at every level), what a texture of more levels
-//! holds past the first (made from the first at each take), and over which buffers it is made.
-//! [`crate::tiled_textures`] states the sequences and the sites.
+//! holds past the first (made from the first at each take, in an integer format and in
+//! `RGB9E5Float` too), and over which buffers it is made. [`crate::tiled_textures`] states the
+//! sequences and the sites.
 //!
 //! # Where Metal's answer comes from
 //!
@@ -16,6 +17,14 @@
 //! devices, in two shapes, read by a kernel's `sample()` and by a blit alike (`tiledlevels` by a
 //! blit), but the over-Managed one, which is a case for each device: nil on the 5300M, which
 //! keeps two copies of a Managed buffer, and a Managed texture on the UHD 630, which keeps one.
+//! The patterned rows of three levels are `tiledint`'s (24 cases, none timed out, every command
+//! buffer completed), whose answer differs by device: in `RGBA8Uint` each level past the first is
+//! the bottom-right texel of each 2x2 of the level above on the 5300M
+//! ([`Row::PickedIntegerLevels`]) and its components' means rounded half up on the UHD 630
+//! ([`Row::MeanIntegerLevels`]), and in `RGB9E5Float` zero on the 5300M
+//! ([`Row::SharedExponentLevels`]); at both takes, level 0 exact, with Metal's validation layer
+//! off and on alike. The UHD 630's `RGB9E5Float` levels hold none of the probe's classes, so no
+//! case carries them.
 //! The oracle's buffers do not answer the selector (an Apple M3 Max under macOS 27.0.1), so record
 //! mode keeps the carried answer.
 //!
@@ -24,7 +33,10 @@
 //! with the `tiled` row (a write with no call after it is not, `didModifyData` takes it), each
 //! measured on its own; a use is a blit alone; the render row's pass clears the texture and draws
 //! nothing, where the probe's also drew a triangle; and each content is one texel over every byte,
-//! where the probe's varied but in `tiledlevels`, which ran these contents too.
+//! where the probe's varied but in `tiledlevels`, which ran these contents too, but in the
+//! patterned rows, which write the probe's patterns of `tiledint`; those rows run one format of
+//! each kind the probe measured, `RGBA8Uint` for `R32Uint` too, which answered as it did, and
+//! three levels, whose first two are the probe's rows of two levels.
 //!
 //! # Where it compares
 //!
@@ -32,7 +44,14 @@
 //! venue's gap, and on one that keeps two the UHD 630's does, as the Managed-buffer family's
 //! address row does ([`crate::cases::managed_naming`]). A level past the first is made by the
 //! device's blit filter, so a run of the rows of more levels announces that static note; each
-//! content is one texel, which every 2x2 mean keeps exactly.
+//! content is one texel, which every 2x2 mean keeps exactly. The patterned rows' levels past the
+//! first are the runtime's one form for each format, the device's nearest blit in an integer
+//! format and zero in `RGB9E5Float`, under its static note (`Buffer::TILED_LEVELS_NOTE`), which
+//! each such case declares at the notices site alone: every level still compares exactly, so the
+//! UHD 630's means are ledger rows on every venue, and the 5300M's picks hold where the device's
+//! nearest blit takes the bottom-right texel at the corner the 2x2 shares, where Vulkan's sample
+//! falls, in every column; lavapipe takes the bottom-left one in some columns of a width that is no
+//! power of two, a ledger row of both integer cases.
 //!
 //! # Why it is safe
 //!
@@ -42,7 +61,9 @@
 //! validation layer, which ends the process there ("must not be buffer-backed"); the probe's
 //! render rows ran with it off.
 
+use crate::allowance::Allowance;
 use crate::case::{answered, made, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::replay::NOTICES_SITE;
@@ -66,6 +87,11 @@ const CARRIED_LEVELS_FROM: &str =
     "the probe linear_texture_pitches.m (group tiledlevels), one run \
                                    on an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under \
                                    macOS 26.7.1 (25G241), its header stating what each answered";
+
+/// The carried measurement of the patterned rows.
+const CARRIED_PATTERNED_FROM: &str =
+    "the probe linear_texture_pitches.m (group tiledint), one run on an AMD Radeon Pro 5300M and \
+     an Intel UHD Graphics 630 under macOS 26.7.1 (25G241), its header stating what each answered";
 
 /// Why record mode must not replace the carried answer on the oracle.
 const NEVER_RE_RECORD: &str = "the oracle's buffers do not answer \
@@ -96,6 +122,9 @@ const fn name(row: Row) -> &'static str {
         Row::OverManagedOneCopy => "tiled-texture-over-managed-one-copy",
         Row::TwoLevels => "tiled-texture-two-levels",
         Row::ThreeLevels => "tiled-texture-three-levels",
+        Row::PickedIntegerLevels => "tiled-texture-picked-integer-levels",
+        Row::MeanIntegerLevels => "tiled-texture-mean-integer-levels",
+        Row::SharedExponentLevels => "tiled-texture-shared-exponent-levels",
     }
 }
 
@@ -135,14 +164,39 @@ impl Case for TiledTexture {
     }
 
     fn metal_source(&self) -> MetalSource {
-        let from = match self.row.levels() {
-            1 => CARRIED_FROM,
-            _ => CARRIED_LEVELS_FROM,
+        let from = match (self.row.patterned(), self.row.levels()) {
+            (true, _) => CARRIED_PATTERNED_FROM,
+            (false, 1) => CARRIED_FROM,
+            (false, _) => CARRIED_LEVELS_FROM,
         };
         let source = MetalSource::carried_only(from, NEVER_RE_RECORD);
         match self.row {
-            Row::OverManagedOneCopy => source.measured_on(crate::recording::INTEL_UHD_GRAPHICS_630),
+            Row::OverManagedOneCopy | Row::MeanIntegerLevels => {
+                source.measured_on(crate::recording::INTEL_UHD_GRAPHICS_630)
+            }
             _ => source.measured_on(crate::recording::AMD_RADEON_PRO_5300M),
+        }
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // Metal announces nothing; the runtime states its form of a patterned row's levels past
+        // the first by their note. A declaration at the notices site alone.
+        match self.row.patterned() {
+            true => vec![crate::replay::notice_allowance(
+                Degradation::GpuDefinedTiledLevels.code(),
+            )],
+            false => Vec::new(),
+        }
+    }
+
+    fn asserted_notices(&self) -> Vec<Degradation> {
+        // The integer cases' levels are ledger rows, the device's own answer under the note: a row
+        // holds while the runtime states it.
+        match self.row {
+            Row::PickedIntegerLevels | Row::MeanIntegerLevels => {
+                vec![Degradation::GpuDefinedTiledLevels]
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -174,17 +228,30 @@ impl Case for TiledTexture {
             ));
             inputs.push(Input::bytes("kernel-source", &Content::K_SOURCE));
         }
-        for content in Content::ALL {
-            inputs.push(Input::bytes(
-                format!("content:{}", content.word()),
-                &content.texel(),
-            ));
+        match self.row.patterned() {
+            true => {
+                for content in [Content::A, Content::B, Content::C] {
+                    inputs.push(Input::bytes(
+                        format!("content:{}", content.word()),
+                        &self.row.bytes(content, LEVELS_LENGTH as usize),
+                    ));
+                }
+            }
+            false => {
+                for content in Content::ALL {
+                    inputs.push(Input::bytes(
+                        format!("content:{}", content.word()),
+                        &content.texel(),
+                    ));
+                }
+            }
         }
         let (width, height) = (crate::tiled_textures::WIDTH, crate::tiled_textures::HEIGHT);
+        let format = format!("{:?}", self.row.pixel_format());
         let shape = match self.row.levels() {
-            1 => format!("BGRA8Unorm {width}x{height} at {ROW} bytes a row over {LENGTH} bytes"),
+            1 => format!("{format} {width}x{height} at {ROW} bytes a row over {LENGTH} bytes"),
             levels => format!(
-                "BGRA8Unorm {width}x{height} of {levels} levels at {ROW} bytes a row over \
+                "{format} {width}x{height} of {levels} levels at {ROW} bytes a row over \
                  {LEVELS_LENGTH} bytes"
             ),
         };
@@ -225,8 +292,9 @@ impl Case for TiledTexture {
 mod tests {
     use super::*;
 
-    /// A case a row, each named once, carrying the probe's answer with no allowance; the
-    /// over-Managed rows each measured on its own device.
+    /// A case a row, each named once, carrying the probe's answer with no allowance but a
+    /// patterned row's declaration of the note; the over-Managed rows and the integer rows each
+    /// measured on its own device.
     #[test]
     fn every_row_is_a_case_carrying_the_probes_answer() {
         let cases = all();
@@ -241,7 +309,17 @@ mod tests {
                 .expect("a carried answer")
                 .expect("carried");
             assert_eq!(runs, CARRIED_RUNS);
-            assert!(case.allowances().is_empty());
+            let note = Degradation::GpuDefinedTiledLevels;
+            let declared = match row.patterned() {
+                true => vec![crate::replay::notice_allowance(note.code())],
+                false => Vec::new(),
+            };
+            assert_eq!(case.allowances(), declared, "{}", case.name());
+            let asserted = match row {
+                Row::PickedIntegerLevels | Row::MeanIntegerLevels => vec![note],
+                _ => Vec::new(),
+            };
+            assert_eq!(case.asserted_notices(), asserted, "{}", case.name());
             let words = format!("{transcript:?}");
             for (_, seen) in row.metal() {
                 assert!(words.contains(&seen.word()), "{}: {words}", case.name());
@@ -251,7 +329,9 @@ mod tests {
                 other => panic!("{}: {other:?}", case.name()),
             };
             let want = match row {
-                Row::OverManagedOneCopy => crate::recording::INTEL_UHD_GRAPHICS_630,
+                Row::OverManagedOneCopy | Row::MeanIntegerLevels => {
+                    crate::recording::INTEL_UHD_GRAPHICS_630
+                }
                 _ => crate::recording::AMD_RADEON_PRO_5300M,
             };
             assert_eq!(chip, want, "{}", case.name());
