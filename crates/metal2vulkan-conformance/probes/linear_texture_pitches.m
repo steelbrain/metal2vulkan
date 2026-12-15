@@ -89,6 +89,10 @@
 //            o_b_encfirst, o_b_callfirst  after read 1, a use encoded, then C written by the CPU
 //                     and `didModifyData`, then the commit (o_b_callfirst: C and the call before
 //                     the encoding); then a later read.
+//            o_c_midwait, o_c_waitfirst  before any GPU use, one command buffer: a blit of B into
+//                     the buffer, a wait on a shared event, the first use (o_c_waitfirst: the wait
+//                     first); committed; about 200 ms later the buffer as the CPU sees it and C
+//                     written by the CPU; then the event signalled; then a later read.
 //
 // buftex, devtex, tiledmake and tiledpriv run twice, with Metal's API validation off
 // (MTL_DEBUG_LAYER removed from the child's environment) and on (MTL_DEBUG_LAYER=1); the case
@@ -1508,9 +1512,47 @@ static void encode_buffer_blit(id<MTLCommandBuffer> cb, id<MTLBuffer> source,
 
 /// tiledorder: a GPU write of the buffer and the first use in one command buffer (o_a_same) or in
 /// two (o_a_apart); a use encoded before the CPU's write of C and `didModifyData`, all before the
-/// commit (o_b_encfirst), or encoded after them (o_b_callfirst).
+/// commit (o_b_encfirst), or encoded after them (o_b_callfirst); in one command buffer a blit of
+/// B, a wait on a shared event and the first use (o_c_midwait), or the wait first (o_c_waitfirst),
+/// with C written by the CPU about 200 ms after the commit and before the signal.
 static void tiled_order(Gpu *g, const Format *f, id<MTLTexture> t, id<MTLBuffer> buffer,
                         uint32_t pitch, const char *kind) {
+    if (!strcmp(kind, "o_c_midwait") || !strcmp(kind, "o_c_waitfirst")) {
+        int wait_first = !strcmp(kind, "o_c_waitfirst");
+        id<MTLBuffer> source = [g->device newBufferWithLength:kBufferLength
+                                                      options:MTLResourceStorageModeShared];
+        fill(f, source.contents, kBufferLength, TagB);
+        id<MTLSharedEvent> event = [g->device newSharedEvent];
+        step("encode");
+        id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+        if (wait_first) {
+            [cb encodeWaitForEvent:event value:1];
+        }
+        encode_buffer_blit(cb, source, buffer);
+        if (!wait_first) {
+            [cb encodeWaitForEvent:event value:1];
+        }
+        Use u = encode_use(g, f, t, cb);
+        printf("ENCODED %s\n", wait_first ? "the wait, a blit of B, the first use"
+                                           : "a blit of B, the wait, the first use");
+        step("commit");
+        [cb commit];
+        usleep(200000);
+        Read before = {0};
+        read_bytes(f, buffer.contents, pitch, &before);
+        char seen[160];
+        tally(f, &before, 0, pitch, seen, sizeof seen);
+        fill(f, buffer.contents, kBufferLength, TagC);
+        printf("BUFFER 200 ms after the commit (CPU): %s; CPU wrote C; STATUS %lu\n", seen,
+               (unsigned long)cb.status);
+        step("signal");
+        event.signaledValue = 1;
+        [cb waitUntilCompleted];
+        report_use(f, cb, u, pitch, "1-first-use");
+        show_bytes("BUFFER after (CPU):", f, buffer.contents, pitch);
+        read_both(g, f, t, pitch, "2-later");
+        return;
+    }
     if (!strcmp(kind, "o_a_same") || !strcmp(kind, "o_a_apart")) {
         id<MTLBuffer> source = [g->device newBufferWithLength:kBufferLength
                                                       options:MTLResourceStorageModeShared];
@@ -1561,8 +1603,8 @@ static void tiled_order(Gpu *g, const Format *f, id<MTLTexture> t, id<MTLBuffer>
 
 /// One tiledx, tiledtake or tiledorder case: `kind` p2, p4blit, p4kernel, p5before, p5after, p7,
 /// p8rt, p9bare, p9used, p6l2, p6l3, q1priv, q2rtfirst, q3run, q3commit, q4dmd, q4rr, q5make,
-/// o_a_same, o_a_apart, o_b_encfirst or o_b_callfirst, over a Shared buffer holding A, with a
-/// Managed descriptor (q1priv: a Private one).
+/// o_a_same, o_a_apart, o_b_encfirst, o_b_callfirst, o_c_midwait or o_c_waitfirst, over a Shared
+/// buffer holding A, with a Managed descriptor (q1priv: a Private one).
 static int child_tx(const char *kind, const char *label, const Format *f, uint32_t pitch) {
     Gpu g;
     if (!gpu_open(label, &g)) {
@@ -2303,7 +2345,8 @@ static int parent(int argc, char **argv) {
     }
     // tiledorder: a GPU write of the buffer before the first use, and a use encoded before the
     // CPU's write and `didModifyData`; both devices, the two tiled shapes, validation off.
-    const char *to_kinds[] = {"o_a_same", "o_a_apart", "o_b_encfirst", "o_b_callfirst"};
+    const char *to_kinds[] = {"o_a_same",      "o_a_apart",   "o_b_encfirst",
+                              "o_b_callfirst", "o_c_midwait", "o_c_waitfirst"};
     for (int d = 0; d < 2 && wants("tiledorder"); d++) {
         for (unsigned s = 0; s < 2 && found[d]; s++) {
             int i = shapes[s].format;
