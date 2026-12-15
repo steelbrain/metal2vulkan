@@ -283,6 +283,7 @@ mod serde_round_trips {
             two_plane_handles: true,
             input_attachments: BTreeMap::from([(0, SampledType::Float), (2, SampledType::Uint)]),
             tile_image_attachments: true,
+            texture_rows: true,
         });
     }
 
@@ -422,6 +423,7 @@ mod serde_round_trips {
                 access: TextureAccess::new(false, true, true),
                 storage: true,
                 declared_format: false,
+                rows: true,
             }),
         );
         slots.insert(
@@ -468,6 +470,7 @@ mod serde_round_trips {
                 index: None,
             }],
             handle_float_images: true,
+            handle_image_writes: true,
         });
         round_trip(&RuntimeDependency {
             fact: RuntimeFact::StorageTextureNumericType {

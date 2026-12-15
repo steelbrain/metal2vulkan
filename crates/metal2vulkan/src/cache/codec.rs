@@ -857,6 +857,7 @@ codec_enum! {
         ObjectLocalSize(f0), ObjectFlatLocalSize, ObjectMultiRegion, SamplerMinLevel(f0),
         DeepThreadgroup,
         WorkgroupSize(f0), TexelBufferWords { stage, handles },
+        TextureRows { stage },
     }
     PushField {
         DispatchRegion, BaseVertexInstance,
@@ -892,6 +893,8 @@ codec_enum! {
         DepthRangeFold,
         GroupCountsAddress,
         FetchedPlane { color },
+        TextureRows(f0),
+        RowsTable,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }
@@ -1107,6 +1110,7 @@ codec_struct! {
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
         reaches_unbound_handles, numbered_samplers, own_pixel_textures,
         private_bytes, handle_float_images, in_place_colors, in_place_textures,
+        handle_image_writes,
     }
     TessellationStage { domain, control_points }
     TessellationDescriptor {
@@ -1114,7 +1118,9 @@ codec_struct! {
         output_winding_order, control_point_index_type, factor_scale_enabled,
     }
     BufferSlot { access, window, form, kind }
-    TextureSlot { texture_type, sampled_type, depth_compare, access, storage, declared_format }
+    TextureSlot {
+        texture_type, sampled_type, depth_compare, access, storage, declared_format, rows,
+    }
     TextureAccess { sample, read, write }
     SamplerSlot { compare, coordinate_sensitive }
     AccessSet { read, write }
@@ -1308,6 +1314,7 @@ codec_struct! {
         reaches_command_buffers, command_writes, texture_writing_stages,
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
         reaches_unbound_handles, writes_memory, numbered_samplers, stage_in, handle_float_images,
+        handle_image_writes,
     }
     PipelineLayout { sets, push_constants }
     DescriptorSetLayout { set, bindings, flags }

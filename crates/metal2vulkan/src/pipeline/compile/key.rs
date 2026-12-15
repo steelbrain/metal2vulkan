@@ -477,6 +477,10 @@ pub fn function_key(
     if inputs.tile_image_attachments {
         h.bytes(b"tile-image-attachments");
     }
+    // Appended only when set: a function compiled without the rows form keeps its key.
+    if inputs.texture_rows {
+        h.bytes(b"texture-rows");
+    }
     // Appended only when present, so a stage that links nothing keeps its key: the tag's length
     // prefix keeps the encoding unambiguous.
     if !linked.is_empty() {

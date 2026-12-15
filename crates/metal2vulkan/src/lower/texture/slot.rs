@@ -176,6 +176,8 @@ pub struct SlotPlan {
     /// its word names a format held as its planes, its `float` 2D sampled reads and samples read
     /// Metal's texels from both planes (`super::planes`).
     pub two_plane: bool,
+    /// The slot may be rows of its buffer (`TextureSlot::rows`).
+    pub rows: bool,
 }
 
 impl SlotPlan {
@@ -193,6 +195,7 @@ impl SlotPlan {
             decl: None,
             chroma: false,
             two_plane: false,
+            rows: false,
         }
     }
 
@@ -245,6 +248,7 @@ impl SlotPlan {
             declared_format: (self.decl.as_ref()).is_some_and(|d| {
                 d.usage == ImageUsage::Storage && d.format != crate::spv::ImageFormat::Unknown
             }),
+            rows: self.rows,
         })
     }
 }

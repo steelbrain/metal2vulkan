@@ -815,6 +815,16 @@ pub struct LoweringInputs {
     /// (`VariantKey::tile_image_attachments`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub tile_image_attachments: bool,
+    /// Lower each rows-capable texture slot's reads, writes and size queries
+    /// (`TextureSlot::rows`), and each read and write of a 2D texture through a handle where the
+    /// function writes no texture through a handle in a way only the texture's image serves
+    /// (`StageInterface::handle_image_writes`), with a second form beside the image's: the
+    /// texture as rows of its buffer, under the stage's `SpecKey::TextureRows`
+    /// (`lower::texture::rows`). Where that constant is false, as it is by default, the rows arms
+    /// are dead code at pipeline creation and the module answers as the one compiled without this
+    /// input; a function with no such access compiles as without it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub texture_rows: bool,
 }
 
 /// How a fragment function writes a color attachment of `BGR10_XR` or `BGRA10_XR`

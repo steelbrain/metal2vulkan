@@ -2819,6 +2819,7 @@ field	metal2vulkan::pipeline::LoweringInputs.signed_color_attachments	pub signed
 field	metal2vulkan::pipeline::LoweringInputs.stage_input	pub stage_input: Option<StageInputDescriptor>
 field	metal2vulkan::pipeline::LoweringInputs.storage_constant_buffers	pub storage_constant_buffers: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
+field	metal2vulkan::pipeline::LoweringInputs.texture_rows	pub texture_rows: bool
 field	metal2vulkan::pipeline::LoweringInputs.texture_write_rounding	pub texture_write_rounding: metal::TextureWriteRoundingMode
 field	metal2vulkan::pipeline::LoweringInputs.threadgroup_size_matches_tile_size	pub threadgroup_size_matches_tile_size: bool
 field	metal2vulkan::pipeline::LoweringInputs.tile_attachments	pub tile_attachments: Option<BTreeMap<u32, metal::PixelFormat>>
@@ -2867,6 +2868,7 @@ field	metal2vulkan::pipeline::OwnDrawModules.fragment	pub fragment: Vec<u32>
 field	metal2vulkan::pipeline::OwnDrawModules.vertex	pub vertex: Vec<u32>
 field	metal2vulkan::pipeline::PipelineInterface.command_writes	pub command_writes: CommandWrites
 field	metal2vulkan::pipeline::PipelineInterface.handle_float_images	pub handle_float_images: bool
+field	metal2vulkan::pipeline::PipelineInterface.handle_image_writes	pub handle_image_writes: bool
 field	metal2vulkan::pipeline::PipelineInterface.numbered_samplers	pub numbered_samplers: Vec<(Stage, Vec<NumberedSampler>)>
 field	metal2vulkan::pipeline::PipelineInterface.push	pub push: Vec<PushPlacement>
 field	metal2vulkan::pipeline::PipelineInterface.reaches_command_buffers	pub reaches_command_buffers: bool
@@ -3024,6 +3026,7 @@ field	metal2vulkan::pipeline::TextureAccess.write	pub write: bool
 field	metal2vulkan::pipeline::TextureSlot.access	pub access: TextureAccess
 field	metal2vulkan::pipeline::TextureSlot.declared_format	pub declared_format: bool
 field	metal2vulkan::pipeline::TextureSlot.depth_compare	pub depth_compare: bool
+field	metal2vulkan::pipeline::TextureSlot.rows	pub rows: bool
 field	metal2vulkan::pipeline::TextureSlot.sampled_type	pub sampled_type: SampledType
 field	metal2vulkan::pipeline::TextureSlot.storage	pub storage: bool
 field	metal2vulkan::pipeline::TextureSlot.texture_type	pub texture_type: metal::TextureType
@@ -10572,6 +10575,7 @@ variant	metal2vulkan::pipeline::PushField::PatchIndexOffset	PatchIndexOffset
 variant	metal2vulkan::pipeline::PushField::PrivateArenaAddress	PrivateArenaAddress
 variant	metal2vulkan::pipeline::PushField::RenderTargetArrayLength	RenderTargetArrayLength
 variant	metal2vulkan::pipeline::PushField::ReplayRegionAddress	ReplayRegionAddress
+variant	metal2vulkan::pipeline::PushField::RowsTable	RowsTable
 variant	metal2vulkan::pipeline::PushField::SlotBindOffset	SlotBindOffset(SlotRef)
 variant	metal2vulkan::pipeline::PushField::SlotBounds	SlotBounds(SlotRef)
 variant	metal2vulkan::pipeline::PushField::SlotGuestBase	SlotGuestBase(SlotRef)
@@ -10586,6 +10590,7 @@ variant	metal2vulkan::pipeline::PushField::TessellationFactorScale	TessellationF
 variant	metal2vulkan::pipeline::PushField::TextureIntegerChannels	TextureIntegerChannels(SlotRef)
 variant	metal2vulkan::pipeline::PushField::TextureLevelBase	TextureLevelBase(SlotRef)
 variant	metal2vulkan::pipeline::PushField::TextureLevels	TextureLevels(SlotRef)
+variant	metal2vulkan::pipeline::PushField::TextureRows	TextureRows(SlotRef)
 variant	metal2vulkan::pipeline::PushField::VertexBufferStride	VertexBufferStride(u32)
 variant	metal2vulkan::pipeline::PushField::VerticesPerPrimitive	VerticesPerPrimitive
 variant	metal2vulkan::pipeline::PushField::ViewportCount	ViewportCount
@@ -10685,6 +10690,7 @@ variant	metal2vulkan::pipeline::SpecKey::RenderAreaWidth	RenderAreaWidth
 variant	metal2vulkan::pipeline::SpecKey::SampleCount	SampleCount
 variant	metal2vulkan::pipeline::SpecKey::SamplerMinLevel	SamplerMinLevel(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::TexelBufferWords	TexelBufferWords { stage: Stage, handles: bool }
+variant	metal2vulkan::pipeline::SpecKey::TextureRows	TextureRows { stage: Stage }
 variant	metal2vulkan::pipeline::SpecKey::TgLength	TgLength(u32)
 variant	metal2vulkan::pipeline::SpecKey::TgOffset	TgOffset(u32)
 variant	metal2vulkan::pipeline::SpecKey::TileGridWidth	TileGridWidth

@@ -157,6 +157,7 @@ pub(super) fn iface(
         in_place_textures: Vec::new(),
         private_bytes: 0,
         handle_float_images: false,
+        handle_image_writes: false,
     }
 }
 

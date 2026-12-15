@@ -208,8 +208,11 @@ pub const fn shape(f: PushField) -> FieldShape {
         // The bytes of a slot's buffer before its bind offset, and its length: each at most 2 GiB
         // under the identity domains.
         PushField::SlotBounds(_) => FieldShape::UVec2,
-        // The identity domains' zero range, and an indirect command buffer's execution range.
-        PushField::ZeroAddress | PushField::IndirectRange => FieldShape::U64,
+        // The identity domains' zero range, an indirect command buffer's execution range, and the
+        // rows table.
+        PushField::ZeroAddress | PushField::IndirectRange | PushField::RowsTable => FieldShape::U64,
+        // A rows-capable slot's pitch, width and height.
+        PushField::TextureRows(_) => FieldShape::UVec2,
         // The command of an indirect command buffer's execution, and its part's first.
         PushField::IndirectSequence | PushField::IndirectBase => FieldShape::U32,
         // A texture's mipmap level count and its levels' first storage element, an acceleration
