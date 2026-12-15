@@ -147,6 +147,20 @@ pub(crate) enum FirstUse {
 /// The number of [`FirstUse`] sites.
 const FIRST_USE_SITES: usize = FirstUse::Unfinished as usize + 1;
 
+/// One of a render content's two graphics pipeline libraries a `VkPipeline` links, counted on its
+/// own in [`Metrics`].
+#[derive(Clone, Copy)]
+pub(crate) enum Library {
+    /// The vertex input interface and the pre-rasterization shaders
+    /// ([`Metrics::front_libraries_made`]).
+    Front,
+    /// The fragment shader and the fragment output interface ([`Metrics::back_libraries_made`]).
+    Back,
+}
+
+/// The number of [`Library`] parts.
+const LIBRARIES: usize = Library::Back as usize + 1;
+
 /// The variant makes [`Counters::variant_makes`] keeps: the last this many to end.
 pub(crate) const VARIANT_MAKES: usize = 256;
 
@@ -1100,6 +1114,14 @@ struct Atomics {
     word_pipelines_made: [AtomicU64; 2],
     /// The pipelines `finish_pipeline` calls made: their count and total nanoseconds.
     finished: [AtomicU64; 2],
+    /// Each [`Library`]'s makes, at its index: their count, total and longest nanoseconds, and
+    /// the makes that found it made.
+    libraries: [[AtomicU64; 4]; LIBRARIES],
+    /// The links' total and longest nanoseconds ([`Metrics::pipeline_link_nanos`]).
+    links: [AtomicU64; 2],
+    /// The render contents' makes: their count, total and longest nanoseconds
+    /// ([`Metrics::render_content_makes`]).
+    render_contents: [AtomicU64; 3],
     /// [`Metrics::failed_finishes`].
     failed_finishes: AtomicU64,
     /// [`Counters::variant_makes`].
@@ -2603,6 +2625,11 @@ impl Counters {
         let unsubmitted = *(a.longest_unsubmitted.lock()).unwrap_or_else(PoisonError::into_inner);
         let word_pipelines = (a.word_pipelines_made.each_ref()).map(|n| n.load(Relaxed));
         let finished = (a.finished.each_ref()).map(|n| n.load(Relaxed));
+        let library =
+            |part: Library| (a.libraries[part as usize].each_ref()).map(|n| n.load(Relaxed));
+        let [front, back] = [Library::Front, Library::Back].map(library);
+        let links = (a.links.each_ref()).map(|n| n.load(Relaxed));
+        let contents = (a.render_contents.each_ref()).map(|n| n.load(Relaxed));
         let part = |part: Part| {
             let [count, bytes, total, _, over_1, over_5, over_20] = &a.parts[part as usize];
             let longest =
@@ -2730,6 +2757,19 @@ impl Counters {
             pipelines_created: a.pipelines_created.load(Relaxed),
             pipelines_linked: a.pipelines_linked.load(Relaxed),
             libraries_made: a.libraries_made.load(Relaxed),
+            front_libraries_made: front[0],
+            front_library_nanos: front[1],
+            front_library_max_nanos: front[2],
+            front_libraries_found: front[3],
+            back_libraries_made: back[0],
+            back_library_nanos: back[1],
+            back_library_max_nanos: back[2],
+            back_libraries_found: back[3],
+            pipeline_link_nanos: links[0],
+            pipeline_link_max_nanos: links[1],
+            render_content_makes: contents[0],
+            render_content_make_nanos: contents[1],
+            render_content_make_max_nanos: contents[2],
             first_use_waits: a.first_use_waits.load(Relaxed),
             first_use_wait_nanos: a.first_use_wait_nanos.load(Relaxed),
             first_use_wait_max_nanos: a.first_use_wait_max_nanos.load(Relaxed),
@@ -3536,8 +3576,71 @@ pub struct Metrics {
     /// clip and fill mode) or a back (its fragment shader and fragment output interface) that the
     /// content's linked `VkPipeline`s share ([`Gauges::libraries`]). Not counted in
     /// [`pipelines_created`](Self::pipelines_created); each make's time is in
-    /// [`pipeline_creation_nanos`](Self::pipeline_creation_nanos).
+    /// [`pipeline_creation_nanos`](Self::pipeline_creation_nanos), and again by its part's
+    /// ([`front_library_nanos`](Self::front_library_nanos),
+    /// [`back_library_nanos`](Self::back_library_nanos)).
     pub libraries_made: u64,
+    /// No Metal counterpart: of the [`libraries_made`](Self::libraries_made), the fronts: a render
+    /// content's vertex input interface and pre-rasterization shaders, which a `VkPipeline`'s make
+    /// made because the content held none of its class, depth clip mode and fill mode (a content
+    /// without a fragment function holds its fragment shader state there too).
+    pub front_libraries_made: u64,
+    /// The nanoseconds of [`host_time`](crate::host_time) the
+    /// [`front_libraries_made`](Self::front_libraries_made) took, in total, each its
+    /// `vkCreateGraphicsPipelines` call and the create info built for it; a create that failed is
+    /// not counted here.
+    pub front_library_nanos: u64,
+    /// The longest of the [`front_libraries_made`](Self::front_libraries_made), in nanoseconds; a
+    /// maximum since the device was made, so the difference of two reads does not apply to it.
+    pub front_library_max_nanos: u64,
+    /// No Metal counterpart: the makes of a linked `VkPipeline` that took their front made: by an
+    /// earlier make, or by a make in flight on another thread that this one waited for. A
+    /// `VkPipeline`'s make takes its front first, then its back, so each make counts its front
+    /// once, in [`front_libraries_made`](Self::front_libraries_made) or here, where the front's
+    /// make did not fail.
+    pub front_libraries_found: u64,
+    /// No Metal counterpart: of the [`libraries_made`](Self::libraries_made), the backs: a render
+    /// content's fragment shader and fragment output interface (its output interface alone for a
+    /// content without a fragment function), which a `VkPipeline`'s make made because the content
+    /// held none for its sample positions.
+    pub back_libraries_made: u64,
+    /// The nanoseconds of [`host_time`](crate::host_time) the
+    /// [`back_libraries_made`](Self::back_libraries_made) took, in total, as
+    /// [`front_library_nanos`](Self::front_library_nanos) counts the fronts'.
+    pub back_library_nanos: u64,
+    /// The longest of the [`back_libraries_made`](Self::back_libraries_made), in nanoseconds; a
+    /// maximum since the device was made.
+    pub back_library_max_nanos: u64,
+    /// No Metal counterpart: the makes of a linked `VkPipeline` that took their back made, as
+    /// [`front_libraries_found`](Self::front_libraries_found) counts the fronts: each make whose
+    /// front it took counts its back once, here or in
+    /// [`back_libraries_made`](Self::back_libraries_made), where the back's make did not fail.
+    pub back_libraries_found: u64,
+    /// The nanoseconds of [`host_time`](crate::host_time) the
+    /// [`pipelines_linked`](Self::pipelines_linked) took, in total, each its link's
+    /// `vkCreateGraphicsPipelines` call; a link that failed is not counted here.
+    pub pipeline_link_nanos: u64,
+    /// The longest of the [`pipelines_linked`](Self::pipelines_linked), in nanoseconds; a maximum
+    /// since the device was made.
+    pub pipeline_link_max_nanos: u64,
+    /// No Metal counterpart: the makes of render contents the device's map of contents did not
+    /// hold, made or refused: a render pipeline state's creation's
+    /// ([`Device::new_render_pipeline_state`](crate::Device::new_render_pipeline_state)), a
+    /// content made at encode ([`translations_at_encode`](Self::translations_at_encode)), a
+    /// depth range twin ([`depth_range_twins`](Self::depth_range_twins)), and a mesh render
+    /// pipeline state's at each creation
+    /// ([`Device::new_mesh_render_pipeline_state`](crate::Device::new_mesh_render_pipeline_state)).
+    /// A content's make is everything before its first `VkPipeline`: the translator's calls (also
+    /// in [`translation_nanos`](Self::translation_nanos)), the cache directory's reads, the
+    /// specialization of its stages and their shader modules.
+    pub render_content_makes: u64,
+    /// The nanoseconds of [`host_time`](crate::host_time) the
+    /// [`render_content_makes`](Self::render_content_makes) took, in total, each on the thread that
+    /// made it.
+    pub render_content_make_nanos: u64,
+    /// The longest of the [`render_content_makes`](Self::render_content_makes), in nanoseconds; a
+    /// maximum since the device was made.
+    pub render_content_make_max_nanos: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the `vkCreateComputePipelines` and
     /// `vkCreateGraphicsPipelines` calls took, from each call to its return, in total, those that
     /// failed among them: the driver's side of a pipeline's make. Calls on several threads at once

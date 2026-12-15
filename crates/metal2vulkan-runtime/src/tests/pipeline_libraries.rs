@@ -4,8 +4,9 @@
 //! pre-rasterization shaders) and the content's back (its fragment shader and fragment output
 //! interface), and links them; its first draw of lines, its first draw of points, its first draw
 //! under the depth clip mode `Clamp` and its first draw of lines under `Clamp` each make that
-//! class's front for that mode alone and link it with the same back; and each library lives as
-//! long as its content. In the view of a device that lists neither extension
+//! class's front for that mode alone and link it with the same back, found made; each library
+//! and link is counted by its part with its time, and the state's content as one make; and each
+//! library lives as long as its content. In the view of a device that lists neither extension
 //! (`DeviceOptions::without`), each `VkPipeline` is made whole and no library is made. In the view
 //! of a device without the attachment feedback loop's extensions, a content whose fragment
 //! function reads its attachment, through an input attachment there, makes the same counts in
@@ -34,13 +35,58 @@ mod on_device {
     use crate::{Device, DeviceOptions, Gauges, Metrics, PixelFormat, RenderPipelineDescriptor};
     use ash::vk;
 
-    /// The pipelines created, those linked and the libraries made, of `metrics`.
-    fn made(metrics: &Metrics) -> [u64; 3] {
+    /// The pipelines created, those linked, the libraries made, the fronts made and found, the
+    /// backs made and found, and the render contents made, of `metrics`.
+    fn made(metrics: &Metrics) -> [u64; 8] {
         [
             metrics.pipelines_created,
             metrics.pipelines_linked,
             metrics.libraries_made,
+            metrics.front_libraries_made,
+            metrics.front_libraries_found,
+            metrics.back_libraries_made,
+            metrics.back_libraries_found,
+            metrics.render_content_makes,
         ]
+    }
+
+    /// Each timed make of `metrics` (the fronts, the backs, the links and the render contents
+    /// made): a time where any was made and none where none was, its longest within its total.
+    fn timed(name: &str, metrics: &Metrics) {
+        let m = metrics;
+        for (what, made, total, longest) in [
+            (
+                "fronts",
+                m.front_libraries_made,
+                m.front_library_nanos,
+                m.front_library_max_nanos,
+            ),
+            (
+                "backs",
+                m.back_libraries_made,
+                m.back_library_nanos,
+                m.back_library_max_nanos,
+            ),
+            (
+                "links",
+                m.pipelines_linked,
+                m.pipeline_link_nanos,
+                m.pipeline_link_max_nanos,
+            ),
+            (
+                "render contents",
+                m.render_content_makes,
+                m.render_content_make_nanos,
+                m.render_content_make_max_nanos,
+            ),
+        ] {
+            assert_eq!(
+                (made > 0, total > 0, longest > 0),
+                (made > 0, made > 0, made > 0),
+                "{name}: the {what}' time: {made} made in {total} ns, the longest {longest} ns"
+            );
+            assert!(longest <= total, "{name}: the longest of the {what}");
+        }
     }
 
     #[test]
@@ -199,8 +245,9 @@ mod on_device {
     }
 
     /// The makes of a state of `plain` on `device`, in its form: the counts of pipelines, links
-    /// and libraries each first draw adds, none for a later draw of a class made, the libraries
-    /// live, and every gauge at 0 once the state and the device are gone.
+    /// and libraries each first draw adds, each library made or found by its part, none for a
+    /// later draw of a class made, the content made once, each make's time, the libraries live,
+    /// and every gauge at 0 once the state and the device are gone.
     fn makes(name: &str, device: Device, plain: &RenderPipelineDescriptor) {
         let linked = device.core().pipeline_libraries;
         let forms = forms(&device);
@@ -208,21 +255,25 @@ mod on_device {
         let before = made(&counters.metrics());
         let since = || {
             let now = made(&counters.metrics());
-            [0, 1, 2].map(|at| now[at] - before[at])
+            std::array::from_fn::<u64, 8, _>(|at| now[at] - before[at])
         };
-        // The expected counts: each make one pipeline of each form, and in the library form one
-        // link and the libraries it adds.
-        let mut want = [0; 3];
-        let mut step = |libraries: u64| {
+        // The expected counts: the state's one content, and each make one pipeline of each form,
+        // and in the library form one link and the libraries it adds: the first make a front and
+        // a back, each later one a front of its own and the back found.
+        let mut want = [0; 8];
+        want[7] = 1;
+        let mut step = |first: bool| {
             want[0] += forms;
             if linked {
                 want[1] += forms;
-                want[2] += forms * libraries;
+                want[2] += forms * if first { 2 } else { 1 };
+                want[3] += forms;
+                want[if first { 5 } else { 6 }] += forms;
             }
             want
         };
         let state = state(name, &device, plain);
-        assert_eq!(since(), step(2), "{name}: the finished triangle class");
+        assert_eq!(since(), step(true), "{name}: the finished triangle class");
         let compiled = &*state.inner.compiled;
         let pipeline = |class, raster| {
             (compiled.pipeline(class, raster, false, true)).unwrap_or_else(|error| {
@@ -230,19 +281,19 @@ mod on_device {
             })
         };
         let lines = pipeline(vk::PrimitiveTopology::LINE_LIST, Raster::default());
-        assert_eq!(since(), step(1), "{name}: the first draw of lines");
+        assert_eq!(since(), step(false), "{name}: the first draw of lines");
         let points = pipeline(vk::PrimitiveTopology::POINT_LIST, Raster::default());
-        assert_eq!(since(), step(1), "{name}: the first draw of points");
+        assert_eq!(since(), step(false), "{name}: the first draw of points");
         let clamped = Raster {
             clamp: true,
             ..Raster::default()
         };
         let triangles = pipeline(vk::PrimitiveTopology::TRIANGLE_LIST, clamped);
-        assert_eq!(since(), step(1), "{name}: the first draw under Clamp");
+        assert_eq!(since(), step(false), "{name}: the first draw under Clamp");
         let clamped_lines = pipeline(vk::PrimitiveTopology::LINE_STRIP, clamped);
         assert_eq!(
             since(),
-            step(1),
+            step(false),
             "{name}: the first draw of lines under Clamp"
         );
         // A class's later draws make nothing.
@@ -264,15 +315,22 @@ mod on_device {
             clamped_lines
         );
         assert_eq!(since(), want, "{name}: no make past the first");
+        let metrics = counters.metrics();
+        timed(name, &metrics);
         let gauges = counters.gauges();
         let live = if linked { 6 * forms } else { 0 };
         assert_eq!(gauges.libraries, live, "{name}: the content's libraries");
         println!(
-            "pipeline_libraries: {name}: {} form: pipelines created, linked, libraries made {:?}; \
-             libraries live {}",
+            "pipeline_libraries: {name}: {} form: pipelines created, linked, libraries made, \
+             fronts made and found, backs made and found, contents made {:?}; libraries live {}; \
+             ns fronts {} backs {} links {} contents {}",
             if linked { "library" } else { "whole" },
             since(),
-            gauges.libraries
+            gauges.libraries,
+            metrics.front_library_nanos,
+            metrics.back_library_nanos,
+            metrics.pipeline_link_nanos,
+            metrics.render_content_make_nanos
         );
         drop(state);
         drop(device);
