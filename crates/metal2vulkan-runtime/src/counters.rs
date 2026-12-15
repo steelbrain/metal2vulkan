@@ -208,6 +208,19 @@ struct VariantMakes {
     kept: VecDeque<VariantMake>,
 }
 
+/// The longest wait of a command buffer from its commit to its scheduling
+/// ([`Counters::unsubmitted_for`]).
+#[derive(Clone, Copy, Default)]
+struct LongestWait {
+    /// Its nanoseconds ([`Metrics::longest_unsubmitted_nanos`]).
+    nanos: u64,
+    /// The host time of its commit ([`Metrics::longest_unsubmitted_at`]).
+    committed: u64,
+    /// The submit thread's nanoseconds inside `vkQueueSubmit2` in it
+    /// ([`Metrics::longest_unsubmitted_submit_nanos`]).
+    submits: u64,
+}
+
 /// A [`Part`]'s longest call: its nanoseconds, its bytes, and whether it made an allocation of
 /// its own ([`Timed::longest_made`]); a [`Site`]'s longest allocation, its nanoseconds and bytes
 /// ([`SiteAllocations::longest_bytes`]).
@@ -1165,9 +1178,7 @@ struct Atomics {
     commit_lock_wait_nanos: AtomicU64,
     commit_lock_wait_max_nanos: AtomicU64,
     longest_unsubmitted_nanos: AtomicU64,
-    /// The longest wait from a commit to its scheduling ([`Counters::unsubmitted_for`]): its
-    /// nanoseconds, and the host time of its commit.
-    longest_unsubmitted: Mutex<(u64, u64)>,
+    longest_unsubmitted: Mutex<LongestWait>,
     over_copies: AtomicU64,
     over_copy_bytes: AtomicU64,
     over_copies_imported: AtomicU64,
@@ -1699,19 +1710,31 @@ impl Counters {
         a.commit_lock_wait_max_nanos.fetch_max(nanos, Relaxed);
     }
 
-    /// A command buffer committed at the host time `committed` and not yet scheduled at `now`, or
+    /// A command buffer committed at the host time `committed`, with
+    /// [`Metrics::submit_call_nanos`] then at `submit_nanos`, and not yet scheduled at `now`, or
     /// scheduled then ([`Metrics::longest_unsubmitted_nanos`]).
-    pub(crate) fn unsubmitted_for(&self, committed: u64, now: u64) {
+    pub(crate) fn unsubmitted_for(&self, committed: u64, submit_nanos: u64, now: u64) {
         let nanos = now.saturating_sub(committed);
         let a = &self.atomics;
         // As a part's longest call ([`Counters::timed`]): only a wait past the longest so far
         // takes the lock, and the record keeps the longer of two that pass it at once.
         if nanos > a.longest_unsubmitted_nanos.fetch_max(nanos, Relaxed) {
             let mut record = (a.longest_unsubmitted.lock()).unwrap_or_else(PoisonError::into_inner);
-            if nanos > record.0 {
-                *record = (nanos, committed);
+            if nanos > record.nanos {
+                let _ = submit_nanos;
+                *record = LongestWait {
+                    nanos,
+                    committed,
+                    submits: 0,
+                };
             }
         }
+    }
+
+    /// [`Metrics::submit_call_nanos`] as it stands: a commit keeps it, so that its wait's time
+    /// inside `vkQueueSubmit2` is the rise since ([`Counters::unsubmitted_for`]).
+    pub(crate) fn submit_call_nanos(&self) -> u64 {
+        self.atomics.submit_call_nanos.load(Relaxed)
     }
 
     /// A look of the reaper's at the pipeline cache skipped
@@ -2599,7 +2622,8 @@ impl Counters {
         ]
         .map(first_use);
         let made_ahead = (a.made_ahead.each_ref()).map(|n| n.load(Relaxed));
-        // The longest wait and its commit's time, one record's, so the two are of one wait.
+        // The longest wait, its commit's time and its time in submit calls, one record's, so the
+        // three are of one wait.
         let unsubmitted = *(a.longest_unsubmitted.lock()).unwrap_or_else(PoisonError::into_inner);
         let word_pipelines = (a.word_pipelines_made.each_ref()).map(|n| n.load(Relaxed));
         let finished = (a.finished.each_ref()).map(|n| n.load(Relaxed));
@@ -2819,8 +2843,9 @@ impl Counters {
             synchronizations: a.synchronizations.load(Relaxed),
             commit_lock_wait_nanos: a.commit_lock_wait_nanos.load(Relaxed),
             commit_lock_wait_max_nanos: a.commit_lock_wait_max_nanos.load(Relaxed),
-            longest_unsubmitted_nanos: unsubmitted.0,
-            longest_unsubmitted_at: unsubmitted.1,
+            longest_unsubmitted_nanos: unsubmitted.nanos,
+            longest_unsubmitted_at: unsubmitted.committed,
+            longest_unsubmitted_submit_nanos: unsubmitted.submits,
             over_copies: a.over_copies.load(Relaxed),
             over_copy_bytes: a.over_copy_bytes.load(Relaxed),
             over_copies_imported: a.over_copies_imported.load(Relaxed),
@@ -3999,6 +4024,17 @@ pub struct Metrics {
     /// there and lasted those nanoseconds. Read with it, a pair of the same wait; 0 where no wait
     /// was recorded. Metal has no counterpart.
     pub longest_unsubmitted_at: u64,
+    /// Of the wait [`longest_unsubmitted_nanos`](Self::longest_unsubmitted_nanos) is, the
+    /// nanoseconds the submit thread spent inside `vkQueueSubmit2` calls: the rise of
+    /// [`submit_call_nanos`](Self::submit_call_nanos) from its commit to its scheduling, or, for
+    /// one still waiting, to the submit thread's last look. A call counts whole as it returns, so
+    /// one that began before the commit counts in full; the command buffer's own call counts only
+    /// for one that presents a drawable, which is scheduled once its call returns. A wait about
+    /// this long waited behind the submit thread's calls; a longer one waited for something else
+    /// too (an event's value, [`event_holds`](Self::event_holds), or a command buffer enqueued
+    /// before it and not yet committed). Read with the two before it, of the same wait. Metal has
+    /// no counterpart.
+    pub longest_unsubmitted_submit_nanos: u64,
     /// Copies a draw that reads an attachment of its own pass through a texture makes into the
     /// image's shadow first, which Metal does not make: on a device without the attachment feedback
     /// loop, and on every device for a surface plane or a texture in place over a buffer whose
