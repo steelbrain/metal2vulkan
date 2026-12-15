@@ -713,9 +713,11 @@ pub struct DeviceOptions {
     /// creation enables none of them, as on a device that does not list them, and every answer
     /// that reads them is that device's: without the floor's calibration extensions
     /// (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`) the completion thread pairs the clocks at
-    /// completions, and without `VK_EXT_shader_stencil_export` a `[[stencil]]` output is drawn
-    /// by bits. Empty, the floor's query decides. The Vulkan device and every other answer are
-    /// the same.
+    /// completions, without `VK_EXT_shader_stencil_export` a `[[stencil]]` output is drawn by
+    /// bits, and without any of the attachment feedback loop's
+    /// (`floor::ATTACHMENT_READ_EXTENSIONS`) the device has neither the loop nor a tile image's
+    /// colour read, and renders every pass through a render pass object. Empty, the floor's query
+    /// decides. The Vulkan device and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) without: &'static [&'static std::ffi::CStr],
     /// For the device tests: the physical device's queue families as the device's making reads
@@ -785,6 +787,13 @@ impl Device {
             (capabilities.extensions).retain(|name| !options.without.contains(name));
             capabilities.pipeline_libraries &= (floor::PIPELINE_LIBRARY_EXTENSIONS.iter())
                 .all(|name| capabilities.extensions.contains(name));
+            capabilities.feedback_loop &= (floor::ATTACHMENT_READ_EXTENSIONS.iter())
+                .all(|name| capabilities.extensions.contains(name));
+            // A tile image's colour read takes the loop.
+            let tile_image = capabilities.tile_image_color_read && capabilities.feedback_loop;
+            capabilities.tile_image_color_read = tile_image;
+            (capabilities.extensions)
+                .retain(|name| tile_image || !floor::TILE_IMAGE_EXTENSIONS.contains(name));
             capabilities
         };
         // SAFETY: `raw` is the instance's, which was made at the floor's version.
