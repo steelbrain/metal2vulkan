@@ -696,13 +696,16 @@ in its memory.
   and those written after the naming and before its commit, as the 5300M answers where Metal leaves
   the range undefined for the GPU; a write made after the commit may reach it, and so may a command
   buffer committed before that runs after a later one, where Metal leaves the range undefined for
-  the GPU. `Metrics::managed_bytes_captured` counts the bytes the copies take. A command buffer
-  keeps each device copy it uses, and the consumer's blocks its copies read, until it retires. A
-  range named and not yet taken keeps neither block: once the buffer's last handle is gone (a
-  command buffer, an encoder or a texture that could read the copy would hold the buffer), its
-  ranges are forgotten and its blocks go at once, an imported block's release among them, as Metal
-  runs a no-copy buffer's deallocator when it deallocates the buffer. A live buffer's ranges never
-  overlap or touch, so they are bounded by the buffer.
+  the GPU. `Metrics::managed_bytes_captured` counts the bytes the copies take. After them, the same
+  copy-in copies each live texture over the buffer in an image of its own whose range meets those
+  ranges in from the device copy, whether or not a command buffer of its submission uses the
+  texture (Textures), counted in `Metrics::over_copies` and `Metrics::over_copies_captured`. A
+  command buffer keeps each device copy it uses, and the consumer's blocks its copies read, until
+  it retires. A range named and not yet taken keeps neither block: once the buffer's last handle
+  is gone (a command buffer, an encoder or a texture that could read the copy would hold the
+  buffer), its ranges are forgotten and its blocks go at once, an imported block's release among
+  them, as Metal runs a no-copy buffer's deallocator when it deallocates the buffer. A live
+  buffer's ranges never overlap or touch, so they are bounded by the buffer.
 
 The consumer's ranges follow Metal's retention: it reuses a range only once the work that named
 the buffer there before has completed. A command buffer keeps each buffer it uses, and so its
@@ -3597,8 +3600,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     is not built. A slot that reads it takes the rows and reads the device copy, so its command
     buffer takes no copy in of the image for it;
   - on such a device, each `did_modify_range` capture copies in every texture over the ranges it
-    names, those kernels reach as rows included, as the capture cannot tell whether a later
-    command buffer uses the image. A capture that leaves the copy in to the first command buffer
+    names, those kernels reach as rows included (`Metrics::over_copies_captured`), as the capture
+    cannot tell whether a later command buffer uses the image. A capture that leaves the copy in to the first command buffer
     after it that uses the image is not built;
   - a texture a function reaches through a handle (an argument buffer, declared through
     `use_resource`): its rows would be read through a table of each handle's rows, which the

@@ -2457,11 +2457,13 @@ impl Counters {
     }
 
     /// `bytes` more of Managed buffers' bytes a commit's copy-in copies
-    /// ([`Metrics::managed_bytes_captured`]).
-    pub(crate) fn captured(&self, bytes: u64) {
-        self.atomics
-            .managed_bytes_captured
-            .fetch_add(bytes, Relaxed);
+    /// ([`Metrics::managed_bytes_captured`]), and `overs` more copies into the images of textures
+    /// over its ranges after them ([`Metrics::over_copies_captured`]), which
+    /// [`over_copied`](Self::over_copied) counted as each was recorded.
+    pub(crate) fn captured(&self, bytes: u64, overs: u64) {
+        let a = &self.atomics;
+        a.managed_bytes_captured.fetch_add(bytes, Relaxed);
+        a.over_copies_captured.fetch_add(overs, Relaxed);
     }
 
     /// One more release of `bytes` while an upload not yet submitted held it

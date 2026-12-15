@@ -1404,7 +1404,7 @@ impl Work {
                 return Err(self.unwind(state, &named, error));
             }
         };
-        core.counters.captured(bytes);
+        core.counters.captured(bytes, copy_in.images.len() as u64);
         state.changes.captured.push(number, copy_in);
         Ok(state)
     }
