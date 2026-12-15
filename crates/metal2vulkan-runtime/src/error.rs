@@ -978,7 +978,10 @@ pub enum Refusal {
     },
     /// A tiled texture ([`Buffer::new_tiled_texture`](crate::Buffer::new_tiled_texture)) over a
     /// buffer that is not Shared: `storage_mode` is the buffer's. Metal answers nil for the tiled
-    /// form over a Private or a Managed buffer. The form is not in Metal's public headers.
+    /// form over a Private or a Managed buffer. The form is not in Metal's public headers. With
+    /// unified memory a Managed buffer is its bytes, as a Shared buffer is
+    /// ([`Device::new_managed_buffer`](crate::Device::new_managed_buffer)), and the tiled form is
+    /// made over it as over a Shared buffer; Metal's answer there is not probed.
     ///
     /// Basis: metal-measured (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630, macOS
     /// 26.7.1, `probes/linear_texture_pitches.m` in the conformance crate: nil over a Private

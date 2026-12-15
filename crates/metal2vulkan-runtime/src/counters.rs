@@ -2262,6 +2262,16 @@ impl Counters {
         }
     }
 
+    /// One more fill of a tiled texture's image from its buffer, of `bytes`
+    /// ([`Metrics::tiled_fills`], [`Metrics::tiled_fill_bytes`]), which count in
+    /// [`Metrics::bytes_copied`] too (`crate::tiled`).
+    pub(crate) fn tiled_filled(&self, bytes: u64) {
+        let a = &self.atomics;
+        a.tiled_fills.fetch_add(1, Relaxed);
+        a.tiled_fill_bytes.fetch_add(bytes, Relaxed);
+        a.bytes_copied.fetch_add(bytes, Relaxed);
+    }
+
     /// `image`, of a texture over a buffer in an image of its own, made
     /// ([`Metrics::textures_copied_over_made`]): its copies count from here until
     /// [`copied_over_gone`](Self::copied_over_gone).

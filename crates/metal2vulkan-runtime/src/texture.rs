@@ -59,6 +59,7 @@ use crate::reaper::{Free, Job};
 use crate::shadow::{self, Area};
 use crate::staging::{self, Band};
 use crate::submit::Held;
+use crate::tiled::Fill;
 use crate::ImportHandle;
 use crate::PlaneLayout;
 use ash::vk;
@@ -597,6 +598,10 @@ struct Named {
     /// Where its one level and slice lies in the buffer.
     place: BytesPlace,
     form: Form,
+    /// Of a tiled texture ([`Form::Tiled`]), shared by its views: whether its image owes a fill
+    /// from the buffer, as it does from its make and again from each announcement until a
+    /// submission takes the fill (`crate::tiled`). `None` for any other.
+    owed: Option<Arc<AtomicBool>>,
 }
 
 impl Named {
@@ -640,6 +645,10 @@ enum Form {
     /// which the submissions copy them into and back (`crate::over`), for the cause its copies
     /// count under.
     Copied(OverCause),
+    /// A tiled texture ([`Buffer::new_tiled_texture`]): an image of its own, which takes the bytes
+    /// at its first use in the command stream and again at each announcement after it
+    /// (`crate::tiled`), as Metal's tiled texture does.
+    Tiled,
 }
 
 /// A texture view's parent, its place in the image, and its own image views.
@@ -2356,12 +2365,25 @@ impl Device {
                 (None, vk::ImageLayout::UNDEFINED, plan.home())
             }
             Source::Over(buffer, offset, bytes_per_row, _) => {
-                let checked =
-                    check_over(core, &d, &shape, &mut plan, buffer, *offset, *bytes_per_row)?;
-                if let (Err(cause), Unplaced::Refuse) = (checked, unplaced) {
-                    return Err(Error::Refused(Refusal::TextureNotInPlace { cause }));
-                }
-                laid = checked.ok();
+                let form = match unplaced {
+                    // A tiled texture asks nothing of the linear image: its own image holds a copy.
+                    Unplaced::Tiled => {
+                        over_rows(&d, &plan, buffer, *offset, *bytes_per_row)?;
+                        Form::Tiled
+                    }
+                    Unplaced::Copy | Unplaced::Refuse => {
+                        let (at, pitch) = (*offset, *bytes_per_row);
+                        let checked = check_over(core, &d, &shape, &mut plan, buffer, at, pitch)?;
+                        if let (Err(cause), Unplaced::Refuse) = (checked, unplaced) {
+                            return Err(Error::Refused(Refusal::TextureNotInPlace { cause }));
+                        }
+                        laid = checked.ok();
+                        match checked {
+                            Ok(_) => Form::InPlace,
+                            Err(cause) => Form::Copied(cause),
+                        }
+                    }
+                };
                 let named = Named {
                     buffer: Arc::clone(buffer.object()),
                     place: BytesPlace {
@@ -2369,10 +2391,8 @@ impl Device {
                         bytes_per_row: *bytes_per_row,
                         bytes_per_image: 0,
                     },
-                    form: match checked {
-                        Ok(_) => Form::InPlace,
-                        Err(cause) => Form::Copied(cause),
-                    },
+                    form,
+                    owed: (form == Form::Tiled).then(|| Arc::new(AtomicBool::new(true))),
                 };
                 (Some(named), vk::ImageLayout::UNDEFINED, plan.home())
             }
@@ -2418,7 +2438,7 @@ impl Device {
             Source::Over(..)
                 if named
                     .as_ref()
-                    .is_some_and(|n| matches!(n.form, Form::Copied(_))) =>
+                    .is_some_and(|n| matches!(n.form, Form::Copied(_) | Form::Tiled)) =>
             {
                 (Bind::Pooled, None)
             }
@@ -3321,32 +3341,7 @@ fn check_over(
     offset: u64,
     bytes_per_row: u64,
 ) -> Result<Result<Laid, OverCause>, Error> {
-    let gap = || {
-        Error::Unsupported(Gap::TextureOverBuffer {
-            pixel_format: d.pixel_format,
-        })
-    };
-    let texel = over_texel(d, plan)?;
-    let row = u64::from(d.width) * texel;
-    let end = u64::from(d.height - 1)
-        .checked_mul(bytes_per_row)
-        .and_then(|span| span.checked_add(row))
-        .and_then(|span| span.checked_add(offset));
-    let laid = bytes_per_row.is_multiple_of(texel)
-        && bytes_per_row >= row
-        && offset.is_multiple_of(texel)
-        && end.is_some_and(|end| end <= buffer.length());
-    if !laid {
-        return Err(Error::Refused(Refusal::BufferTextureLayout {
-            offset,
-            bytes_per_row,
-            len: buffer.length(),
-        }));
-    }
-    // The copy's offset in the bytes shaders reach is a whole number of texels.
-    if !(buffer.device_range().1 + offset).is_multiple_of(texel) {
-        return Err(gap());
-    }
+    over_rows(d, plan, buffer, offset, bytes_per_row)?;
     let (block, copy) = buffer.held();
     // An image bound in imported memory is made for the import's handle
     // (VUID-vkBindImageMemory-memory-02989), so in the undefined layout
@@ -3492,6 +3487,49 @@ fn check_over(
     } else {
         Ok(laid)
     })
+}
+
+/// [`check_over`]'s checks of a texture over a buffer: of `d`, 2D of one level, sample and slice,
+/// of a color format of one texel an element, whose rows `bytes_per_row` apart from `offset` lie in
+/// whole texels inside the buffer, its first texel a whole number of texels into the bytes shaders
+/// reach; its texel's bytes. A tiled texture ([`Buffer::new_tiled_texture`]) takes these alone.
+///
+/// Err: [`Gap::TextureOverBuffer`] for any other texture or a first texel off a texel;
+/// [`Refusal::BufferTextureLayout`] for rows off texels, closer than a row or past the buffer.
+fn over_rows(
+    d: &TextureDescriptor,
+    plan: &Plan,
+    buffer: &Buffer,
+    offset: u64,
+    bytes_per_row: u64,
+) -> Result<u64, Error> {
+    let gap = || {
+        Error::Unsupported(Gap::TextureOverBuffer {
+            pixel_format: d.pixel_format,
+        })
+    };
+    let texel = over_texel(d, plan)?;
+    let row = u64::from(d.width) * texel;
+    let end = u64::from(d.height - 1)
+        .checked_mul(bytes_per_row)
+        .and_then(|span| span.checked_add(row))
+        .and_then(|span| span.checked_add(offset));
+    let laid = bytes_per_row.is_multiple_of(texel)
+        && bytes_per_row >= row
+        && offset.is_multiple_of(texel)
+        && end.is_some_and(|end| end <= buffer.length());
+    if !laid {
+        return Err(Error::Refused(Refusal::BufferTextureLayout {
+            offset,
+            bytes_per_row,
+            len: buffer.length(),
+        }));
+    }
+    // The copy's offset in the bytes shaders reach is a whole number of texels.
+    if !(buffer.device_range().1 + offset).is_multiple_of(texel) {
+        return Err(gap());
+    }
+    Ok(texel)
 }
 
 /// Whether a linear image of `plan` keeps, in each format it lists for its views (its own where
@@ -5682,6 +5720,9 @@ enum Unplaced {
     Copy,
     /// It refuses ([`Refusal::TextureNotInPlace`]): [`Buffer::new_texture_in_place`].
     Refuse,
+    /// It makes none in place: a tiled texture is an image of its own whatever the linear image
+    /// would take ([`Form::Tiled`]): [`Buffer::new_tiled_texture`].
+    Tiled,
 }
 
 /// Where [`make`] binds the image.
@@ -7357,6 +7398,7 @@ impl Texture {
             buffer: named.buffer.clone(),
             place: named.place,
             form: named.form,
+            owed: named.owed.clone(),
         });
         let normalized_color = formats::normalized_color(d.pixel_format);
         let view = TextureInner {
@@ -7594,7 +7636,9 @@ impl Texture {
     /// of that command buffer, and the texture's next write may move it.
     ///
     /// A texture over a buffer ([`Buffer::new_texture`]) takes them in the buffer, which is its
-    /// image's memory; nothing is staged, copied or counted. Into a 32-bit float depth it carries
+    /// image's memory; nothing is staged, copied or counted. A tiled texture
+    /// ([`Buffer::new_tiled_texture`]) takes them in its buffer too, and the first use committed
+    /// after the call takes the whole buffer again, as after [`Texture::did_modify_data`]. Into a 32-bit float depth it carries
     /// [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`].
     ///
     /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler;
@@ -7632,6 +7676,11 @@ impl Texture {
                 for (from, to, len) in copy.runs_to(place.bytes_per_row, place.bytes_per_image) {
                     bytes.copy_to(from, host.add(to), len)
                 }
+            }
+            // A tiled texture takes the whole buffer again at its next use (`crate::tiled`).
+            if named.form == Form::Tiled {
+                self.owe();
+                return Ok(());
             }
             // The image lies in the bytes shaders reach: a Managed buffer's device copy takes the
             // rows' span, as `did_modify_range` copies it; any other buffer is the bytes.
@@ -7692,23 +7741,37 @@ impl Texture {
 
     /// `didModifyData`, a method of Metal's texture that is not in Metal's public headers: the
     /// program changed the bytes under the texture. A tiled texture
-    /// ([`Buffer::new_tiled_texture`]) takes its buffer's bytes again, whole, ahead of every
-    /// command buffer committed after the call, where the GPU has used it; before its first use
-    /// it follows the buffer, and the call changes nothing. Metal's answers are the ones the
-    /// conformance crate's probe `linear_texture_pitches.m` records on an Intel Mac (an AMD Radeon
-    /// Pro 5300M and an Intel UHD Graphics 630, macOS 26.7.1): after the call, the tiled texture
-    /// holds the CPU's writes made before it. The copy counts in
-    /// [`Metrics::tiled_fills`](crate::Metrics::tiled_fills). Of a texture over a Managed buffer
-    /// ([`Buffer::new_texture`]) the call is [`Buffer::did_modify_range`] of its rows' span, as
-    /// Metal's call brings the CPU's writes to such a texture (the same probe, on the 5300M); of
-    /// any other texture it does nothing.
+    /// ([`Buffer::new_tiled_texture`]) takes its buffer's bytes again, whole, as the first use
+    /// committed after the call runs, wherever that use was encoded: the CPU's writes made before
+    /// the call, and those made after it and before that use runs, are in it. The call copies
+    /// nothing; the take counts in [`Metrics::tiled_fills`](crate::Metrics::tiled_fills). Metal's
+    /// answers are the ones the conformance crate's probe `linear_texture_pitches.m` records on an
+    /// Intel Mac (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630, macOS 26.7.1). Of a
+    /// texture over a Managed buffer ([`Buffer::new_texture`]) the call is
+    /// [`Buffer::did_modify_range`] of its rows' span, as Metal's call brings the CPU's writes to
+    /// such a texture (the same probe, on the 5300M); of any other texture it does nothing.
     ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; [`Error::Quiesced`];
-    /// [`Error::Vulkan`] where the upload's command buffer cannot be made, and with
-    /// `VK_ERROR_DEVICE_LOST` where the device is lost while the call waits; over a Managed
-    /// buffer, what [`Buffer::did_modify_range`] returns.
+    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; over a Managed buffer, what
+    /// [`Buffer::did_modify_range`] returns.
     pub fn did_modify_data(&self) -> Result<(), Error> {
-        Ok(())
+        crate::command::not_in_scheduled_handler()?;
+        let inner = &self.inner;
+        let (Some(named), Some(unit)) = (inner.named.as_ref(), inner.unit) else {
+            return Ok(());
+        };
+        if named.form == Form::Tiled {
+            self.owe();
+            return Ok(());
+        }
+        if named.buffer.held().1.is_none() {
+            return Ok(());
+        }
+        // Over a Managed buffer's device copy: its rows' span, from its first texel to its last.
+        let d = &inner.descriptor;
+        let place = named.place;
+        let span = u64::from(d.height - 1) * place.bytes_per_row
+            + u64::from(d.width) * u64::from(unit.bytes);
+        named.buffer.did_modify_range(place.offset, span)
     }
 
     /// `getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:`: the image's bytes of
@@ -7721,7 +7784,9 @@ impl Texture {
     ///
     /// A texture over a buffer ([`Buffer::new_texture`]) reads them in
     /// the buffer, with no submission or wait: the GPU's writes are there once the work that
-    /// wrote them completed.
+    /// wrote them completed. So does a tiled texture ([`Buffer::new_tiled_texture`]), before its
+    /// first use and after it, as Metal's `getBytes` reads its buffer (the conformance crate's
+    /// probe `linear_texture_pitches.m`): a GPU write into the tiled texture is not in them.
     ///
     /// Err: as [`Texture::replace_region`]; [`Error::Vulkan`] with `VK_ERROR_DEVICE_LOST` where
     /// the device is lost first.
@@ -9158,6 +9223,50 @@ pub(crate) trait TextureObject {
         Some((&named.buffer, copy))
     }
 
+    /// Whether it is a tiled texture ([`Buffer::new_tiled_texture`]), or a view of one.
+    fn tiled(&self) -> bool {
+        (self.object().named.as_ref()).is_some_and(|named| named.owed.is_some())
+    }
+
+    /// Of a tiled texture: it owes a fill from its buffer again, which the next submission that
+    /// carries a command buffer keeping it takes (`crate::tiled`). Nothing for any other texture.
+    fn owe(&self) {
+        if let Some(owed) = (self.object().named.as_ref()).and_then(|named| named.owed.as_ref()) {
+            owed.store(true, Ordering::Release);
+        }
+    }
+
+    /// Of a tiled texture that owes a fill, the fill, taken: the first caller gets it, and every
+    /// later one `None` until the texture owes one again (`crate::tiled::stage`). On the submit
+    /// thread, in the device's queue order. `None` for any other texture.
+    fn take_fill(&self) -> Option<Fill> {
+        let named = self.object().named.as_ref()?;
+        let owed = named.owed.as_ref()?;
+        owed.swap(false, Ordering::AcqRel)
+            .then(|| self.fill())
+            .flatten()
+    }
+
+    /// Of a tiled texture: the copy of its buffer's bytes into its image's whole level
+    /// (`crate::tiled`). `None` for any other texture.
+    fn fill(&self) -> Option<Fill> {
+        let inner = self.object();
+        let named = (inner.named.as_ref()).filter(|named| named.form == Form::Tiled)?;
+        let unit = inner.unit?;
+        let d = &inner.descriptor;
+        let (buffer, region) = named.region(unit, d)?;
+        let image = inner.imaged();
+        Some(Fill {
+            image: image.image,
+            aspects: image.aspects,
+            home: image.home,
+            into_layout: image.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
+            buffer,
+            region,
+            bytes: u64::from(d.width) * u64::from(d.height) * u64::from(unit.bytes),
+        })
+    }
+
     /// For the device tests: the attachment views it keeps, each its level and first layer in the
     /// image and its layer count, in no order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -9544,12 +9653,17 @@ impl Buffer {
     /// descriptor, and the texture's storage mode is Shared. An Apple M3 Max's buffers do not
     /// answer the selector.
     ///
-    /// The runtime copies at those points: the buffer's bytes into the image ahead of the first
-    /// command buffer, in the device's queue order, whose encoders name the texture, after every
-    /// command submitted before it, and again ahead of every command buffer committed after a
-    /// `did_modify_data` or `replace_region` that follows that use. The copies count in
-    /// [`Metrics::tiled_fills`](crate::Metrics::tiled_fills); none is made at the make, or at a
-    /// submission that does not follow such a call.
+    /// The take is a copy on the GPU from the buffer's own bytes into the image, ahead of the
+    /// commands of the first command buffer, in the device's queue order, whose encoders name the
+    /// texture: after every command submitted before it and every event wait encoded before the
+    /// use, and ahead of the commands encoded since the last such wait, so a blit into the buffer
+    /// there with no wait before the use is not in it, as on Metal (the same probe). After a
+    /// `did_modify_data` or a `replace_region`, the first use committed after the call takes it
+    /// again, wherever that use was encoded. The copies count in
+    /// [`Metrics::tiled_fills`](crate::Metrics::tiled_fills); none is made at the make or at the
+    /// calls. A GPU write into the texture, by a blit, a kernel or a render pass, stays in its
+    /// image and never reaches the buffer, as on Metal; Metal's validation layer refuses a render
+    /// pass into the texture, while Metal itself runs it.
     ///
     /// Err: as [`Buffer::new_texture`] for the descriptor, the index and the layout;
     /// [`Refusal::TiledTextureNotShared`] over a Private or a Managed buffer, where Metal answers
@@ -9562,9 +9676,15 @@ impl Buffer {
         offset: u64,
         bytes_per_row: u64,
     ) -> Result<Texture, Error> {
-        let reach = Reach::Index(index);
-        let rows = (offset, bytes_per_row);
-        self.texture_over(descriptor, reach, rows, Unplaced::Copy, None)
+        let d = self.over_descriptor(descriptor);
+        if d.storage_mode != StorageMode::Shared {
+            let storage_mode = d.storage_mode;
+            return Err(Error::Refused(Refusal::TiledTextureNotShared {
+                storage_mode,
+            }));
+        }
+        let tiled = Source::Over(self, offset, bytes_per_row, Unplaced::Tiled);
+        self.device().texture(&d, Reach::Index(index), tiled, None)
     }
 
     /// `newTextureWithDescriptor:iosurface:plane:` of plane 0 of a two-plane YCbCr surface whose
@@ -10359,6 +10479,7 @@ impl Device {
                 bytes_per_image: 0,
             },
             form: Form::InPlace,
+            owed: None,
         };
         let normalized_color = formats::normalized_color(d.pixel_format);
         let inner = TextureInner {

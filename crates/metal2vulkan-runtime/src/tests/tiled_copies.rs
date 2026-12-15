@@ -19,7 +19,7 @@
 //!   bytes the CPU wrote with no call while it waited, before the signal: the take is when the use
 //!   runs. After `did_modify_data`, a CPU write with no call before the next use is read too.
 //! - The take goes ahead of the segment that holds the first use, after its waits, as the
-//!   conformance crate's probe records Metal's on an Intel Mac and an AMD Mac: (a) a blit of B into
+//!   conformance crate's probe records Metal's on an Intel Mac's two GPUs: (a) a blit of B into
 //!   the buffer, then the first use, in one command buffer, reads A, and so does a later one;
 //!   (b) a use encoded before a CPU write of C and `did_modify_data`, committed after them, reads
 //!   C; (c) a blit of B, a wait, then the first use: the CPU sees B, writes C and signals, and the
@@ -27,8 +27,13 @@
 //!   while it waits: the use reads C and the buffer holds B. A take staged ahead of the wait
 //!   reads A or B in (c) and (c'): the CPU's write in (c') waits for a command buffer of another
 //!   queue, committed after the use's, to run.
-//! - Over a Private and over a Managed buffer the make is `Refusal::TiledTextureNotShared`, naming
-//!   the buffer's storage mode, as Metal answers nil there.
+//! - A command buffer that keeps a tiled texture owing no fill, by a blit from it, costs the
+//!   calling thread, with its commit, what one keeping a plain texture does, within a tenth (an
+//!   instruction budget, `crate::tests::budget`), and takes no fill.
+//! - Over a Private buffer, and over a Managed buffer with a device copy, the make is
+//!   `Refusal::TiledTextureNotShared`, naming the buffer's storage mode, as Metal answers nil there
+//!   (over a Managed buffer, on the AMD GPU). With unified memory a Managed buffer is the runtime's
+//!   Shared buffer, and the make is not held.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -551,6 +556,87 @@ mod on_device {
         });
     }
 
+    /// User-space instructions of command buffers that each keep one texture, by a blit from it,
+    /// with their commits: keeping a tiled texture that owes no fill, against keeping a plain
+    /// Shared texture of its descriptor, within a tenth, the least of four alternating rounds of
+    /// each. The submit thread's take of what each noted texture owes is not in the count, which is
+    /// the calling thread's. Printed, and held, in an optimised build where the kernel offers the
+    /// counter (Linux; `crate::tests::budget`).
+    #[test]
+    fn every_device_keeps_a_tiled_texture_owing_nothing_at_no_cost() {
+        const ROUNDS: usize = 4;
+        const BUFFERS: usize = 64;
+        let test = Label::TiledKeptInstructions;
+        each_device(test, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            (device.grant_indices(IndexClass::Texture, INDEX, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(256).expect("a queue");
+            let mut shared = descriptor();
+            shared.storage_mode = StorageMode::Shared;
+            let mut target = shared;
+            target.usage = TextureUsage::RENDER_TARGET;
+            let scratch =
+                (device.new_texture_for_views(&target)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let plain =
+                (device.new_texture_for_views(&shared)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let cpu = (device.take_block(MemoryClass::Shared, LEN))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (device.new_buffer(cpu.id, 0, LEN, None)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            write(&buffer, &bytes(0x11));
+            let tiled = (buffer.new_tiled_texture(&descriptor(), Some(INDEX), 0, ROW))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            // Its first use takes its fill: from here it owes none.
+            read(name, &queue, &tiled, &scratch);
+            let before = device.counters().metrics();
+            let mut least = [u64::MAX; 2];
+            for _ in 0..ROUNDS {
+                for (arm, texture) in [&plain, &tiled].into_iter().enumerate() {
+                    let (committed, count) = (counter.measure(|| {
+                        (0..BUFFERS)
+                            .map(|_| {
+                                let command_buffer =
+                                    queue.command_buffer().expect("a command buffer");
+                                blit(&command_buffer, texture, &scratch);
+                                command_buffer.commit().expect("a commit");
+                                command_buffer
+                            })
+                            .collect::<Vec<_>>()
+                    }))
+                    .expect("a count");
+                    for command_buffer in &committed {
+                        finished(name, command_buffer);
+                    }
+                    drop(committed);
+                    least[arm] = least[arm].min(count / BUFFERS as u64);
+                }
+            }
+            let after = device.counters().metrics();
+            let [fills, ..] = moved(&before, &after);
+            let [kept_plain, kept_tiled] = least;
+            println!(
+                "tiled_kept_instructions: {name}: user-space instructions a command buffer that \
+                 keeps one texture, by a blit, and its commit: {kept_plain} keeping a plain \
+                 texture, {kept_tiled} keeping a tiled texture that owes no fill; {fills} fills"
+            );
+            crate::tests::budget::measured(test.name(), name);
+            assert_eq!(
+                fills, 0,
+                "{name}: a tiled texture owing nothing took a fill"
+            );
+            assert!(
+                kept_tiled * 10 <= kept_plain * 11,
+                "{name}: a command buffer keeping a tiled texture that owes no fill: \
+                 {kept_tiled} instructions against {kept_plain} keeping a plain texture"
+            );
+            drop((tiled, buffer, plain, scratch, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
     /// Makes a tiled texture over `buffer`, `what`, whose storage mode is `mode`: a miss where it
     /// is not refused as Metal answers nil there.
     fn refused(
@@ -591,13 +677,20 @@ mod on_device {
             let managed =
                 (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, LEN))
                     .unwrap_or_else(|e| panic!("{name}: {e}"));
-            refused(
-                name,
-                "a Managed buffer",
-                &managed,
-                StorageMode::Managed,
-                &mut misses,
-            );
+            // With unified memory a Managed buffer is its bytes, as a Shared buffer is, and the
+            // runtime answers for it as for one; Metal's answer there is not probed.
+            match device.has_unified_memory() {
+                false => refused(
+                    name,
+                    "a Managed buffer",
+                    &managed,
+                    StorageMode::Managed,
+                    &mut misses,
+                ),
+                true => println!(
+                    "tiled_not_shared: {name}: unified memory, a Managed buffer taken as Shared"
+                ),
+            }
             assert!(misses.is_empty(), "{name}: {misses:#?}");
             drop((private, managed));
             (device.release_block(gpu)).unwrap_or_else(|e| panic!("{name}: {e}"));

@@ -1032,6 +1032,7 @@ labels! {
     TextureViewsOfCubes = "texture_views_of_cubes",
     TiledAtRun = "tiled_at_run",
     TiledCopies = "tiled_copies",
+    TiledKeptInstructions = "tiled_kept_instructions",
     TiledNotShared = "tiled_not_shared",
     TiledSegments = "tiled_segments",
     TiledWrites = "tiled_writes",

@@ -575,6 +575,9 @@ pub(crate) struct Segment {
     /// where it has any: staged, a command buffer of moves leads it where the checks find one
     /// owed.
     pub(crate) aliased: Option<Box<Aliased>>,
+    /// The tiled textures its command buffer first kept in it: staged, a command buffer of the
+    /// fills those owe leads it, of those no submission took first (`crate::tiled`).
+    pub(crate) fills: Vec<Arc<TextureInner>>,
 }
 
 pub(crate) struct Handlers {
@@ -2441,6 +2444,13 @@ impl Building {
     pub(crate) fn keep_texture(&mut self, texture: &Texture) {
         if self.gpu.kept.textures.hold(texture) {
             self.gpu.managed |= texture.managed_over().is_some();
+            // A tiled texture takes a fill it owes as the submit thread stages this segment, where
+            // no submission took it first (`crate::tiled`).
+            if texture.tiled() {
+                self.last()
+                    .fills
+                    .push(Arc::clone(TextureObject::object(texture)));
+            }
             if let Some(buffer) = texture.over_buffer() {
                 self.name_managed(buffer);
             }

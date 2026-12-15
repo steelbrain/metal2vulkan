@@ -89,6 +89,7 @@ use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::staging::{At, Oldest, Region, Stage, BAND_LEN, REGIONS, REGION_LEN};
 use crate::texture::{Homing, Image, OverCopy, Restoring, TextureInner, TextureObject, Zeroing};
+use crate::tiled;
 use crate::times;
 use ash::vk;
 use std::cell::Cell;
@@ -2739,6 +2740,21 @@ impl WorkState {
         // The moves its checks find owed lead it, in its submit info (`crate::alias`).
         if let Some(part) = &segment.aliased {
             match alias::stage(core, &mut pending.gpu.recorder, part) {
+                Ok(Some(lead)) => group.segments.push(Staged {
+                    command: Some(vk::CommandBufferSubmitInfo::default().command_buffer(lead)),
+                    ..Staged::default()
+                }),
+                Ok(None) => {}
+                Err(loss) => {
+                    group.lost.get_or_insert(loss);
+                }
+            }
+        }
+        // So do the fills its tiled textures owe, of those no submission took first: taken now,
+        // after every wait its commands follow, as a segment is staged only once each is met
+        // ([`ready`]), and ahead of its commands (`crate::tiled`).
+        if !segment.fills.is_empty() {
+            match tiled::stage(core, &mut pending.gpu.recorder, &segment.fills) {
                 Ok(Some(lead)) => group.segments.push(Staged {
                     command: Some(vk::CommandBufferSubmitInfo::default().command_buffer(lead)),
                     ..Staged::default()

@@ -76,6 +76,7 @@ mod surface;
 #[cfg(test)]
 mod tests;
 mod texture;
+mod tiled;
 mod times;
 mod visibility;
 

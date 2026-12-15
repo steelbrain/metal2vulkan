@@ -249,6 +249,8 @@ the copies of textures over a buffer that no linear image holds are split by cau
 (`over_copies_pitch` and the rest, in Textures below), and their runs between one pair of barriers
 (`over_copy_batches`); such textures' images made (`textures_copied_over_made`), and those gone by
 the copies each took (`textures_copied_over_gone_copied_at_most_once`, `_2_to_10`, `_over_10`);
+a tiled texture's copies of its buffer into its image, at its first use and at the first use after
+each announcement, and their bytes (`tiled_fills`, `tiled_fill_bytes`, Textures below);
 the exported blocks a public call handed
 out a device address of, each counted at the first (`exported_blocks_addressed`, the exported
 block's rule in Textures below), 0 where none went out; the pipeline cache's replacements past its
@@ -2840,6 +2842,32 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   two calls above make, and take the caller's `RestoreFence`, which the runtime calls around the
   save, move and write-back of a texture in place over host memory's import, and on no other make
   (Imported blocks).
+- `Buffer::new_tiled_texture(descriptor, index, offset, bytes_per_row)` is
+  `newTiledTextureWithDescriptor:offset:bytesPerRow:`, a form of Metal's buffer that is not in
+  Metal's public headers. Metal's answers here are those the conformance crate's probe
+  `linear_texture_pitches.m` records on an Intel Mac (an AMD Radeon Pro 5300M and an Intel UHD
+  Graphics 630, macOS 26.7.1). It takes the rows `Buffer::new_texture` takes, over a Shared
+  buffer alone (`Refusal::TiledTextureNotShared` over a Private buffer, or a Managed buffer with a
+  device copy), of a 2D texture of one level, sample and slice (`Gap::TextureOverBuffer`
+  otherwise). Its texels are a copy, in an optimal image of its own placed as
+  `Device::new_texture` places one. It owes a fill from the buffer from its make, and again from
+  each `Texture::did_modify_data` and `Texture::replace_region` (which writes the region into the
+  buffer first). A command buffer that keeps it notes it in the segment it is recording, and the
+  submit thread, staging that segment in the device's queue order, takes the fill it owes: one
+  `vkCmdCopyBufferToImage` from the buffer's own bytes, in a command buffer of the runtime's ahead
+  of the segment's, so after the segment's event waits are met and every command submitted before
+  it, and ahead of the commands encoded since the last such wait. So the first use in queue order
+  takes it, a command buffer never committed takes nothing, a use encoded before a call and
+  committed after it takes the new bytes, and a blit into the buffer ahead of the first use with
+  no wait between is not in it, each as Metal answers. Nothing is copied at the make or at the
+  calls. A GPU write into the texture stays in its image, never reaching the buffer, and
+  `Texture::get_bytes` reads the buffer, as on Metal; Metal's validation layer refuses a render
+  pass into the texture, while Metal itself runs it. The fills count in `Metrics::tiled_fills`,
+  their bytes in `Metrics::tiled_fill_bytes` and `Metrics::bytes_copied`, apart from
+  `Metrics::over_copies`, as Metal's tiled texture is the same copy. A command buffer that keeps a
+  tiled texture owing no fill costs its thread what one keeping a plain texture does, within a
+  tenth (test `tiled_copies`,
+  `every_device_keeps_a_tiled_texture_owing_nothing_at_no_cost`).
 - The staging regions are 16 MiB each of the Shared type, each in an allocation of its own, at
   most four, 64 MiB in all. The first is made by the device's first copy that needs it, on that
   copy's thread (a copy that comes during a make waits for it, so one region is made at a time),
@@ -3419,7 +3447,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - A texture's memory is device-local; where the device has none left, the call fails
   (`Error::Vulkan`).
 - A texture over a buffer other than 2D of one level, sample and slice, or of a depth, stencil
-  or compressed format, is not made (`Gap::TextureOverBuffer`).
+  or compressed format, is not made (`Gap::TextureOverBuffer`). A tiled texture of more than one
+  level is among them, where Metal makes one and generates its levels past the first.
+- With unified memory a Managed buffer is its bytes, as a Shared buffer is, and
+  `Buffer::new_tiled_texture` makes a tiled texture over it as over a Shared buffer. Metal answers
+  nil over a Managed buffer on the 5300M, which keeps a device copy; its answer with unified
+  memory is not probed.
 - A texture over a buffer that shaders write through a view of another format the device stores,
   whose own format it does not store (`PixelFormatView` with `ShaderWrite`, or an 8-bit sRGB
   texture with `ShaderWrite` through its unorm sibling), is copied between the buffer and an image
