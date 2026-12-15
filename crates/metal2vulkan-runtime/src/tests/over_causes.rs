@@ -1,8 +1,8 @@
 //! The over-copies by cause: each counted copy of a texture over a buffer counts in the `Metrics`
 //! pair of the cause the texture's making decided, and in no other, and the counters name each
-//! kind of copied texture (cause, pixel format, size, usage) once, up to their 256 kinds.
+//! kind of copied texture (cause, pixel format, size, usage, pitch) once, up to their 256 kinds.
 //! Device-free, each cause's copy moves its own pair alone, each memory class's its own bytes
-//! alone, and the kinds fill past their bound. Under a device cfg, on every device of the cfg's
+//! alone, a kind at another pitch is another kind, and the kinds fill past their bound. Under a device cfg, on every device of the cfg's
 //! kind, six RGBA8Unorm textures over a buffer, each read once by a blit in a command buffer of
 //! its own: one whose rows lie one linear rounding past the device's own pitch, one of the same
 //! size two roundings past it, the first again over a Private buffer, one a texel off its linear
@@ -105,7 +105,7 @@ fn moved(before: &Metrics, after: &Metrics) -> Vec<(OverCause, (u64, u64))> {
         .collect()
 }
 
-/// A kind of `cause`: an RGBA8Unorm texture of `width` by 4, read by shaders.
+/// A kind of `cause`: an RGBA8Unorm texture of `width` by 4, read by shaders, its rows packed.
 fn kind(cause: OverCause, width: u32) -> OverCopyKind {
     OverCopyKind {
         cause,
@@ -113,6 +113,7 @@ fn kind(cause: OverCause, width: u32) -> OverCopyKind {
         width,
         height: 4,
         usage: TextureUsage::SHADER_READ,
+        bytes_per_row: u64::from(width) * 4,
     }
 }
 
@@ -195,6 +196,23 @@ fn each_memory_class_counts_its_copies_bytes_alone() {
         );
         assert_eq!(after.over_copy_bytes, bytes, "{class:?}");
     }
+}
+
+/// A copy of a kind that differs from one named only by its pitch names a kind of its own, after
+/// it, and a second copy at either pitch names none.
+#[test]
+fn a_kind_at_another_pitch_is_another_kind() {
+    let counters = Counters::new();
+    let packed = kind(OverCause::Pitch, 16);
+    let wider = OverCopyKind {
+        bytes_per_row: packed.bytes_per_row + 256,
+        ..packed
+    };
+    for kind in [packed, wider, packed, wider] {
+        counters.over_copied(None, 256, false, None, kind);
+    }
+    assert_eq!(counters.over_copy_kinds(0), [packed, wider]);
+    assert_eq!(counters.metrics().over_copies_unkept_kind, 0);
 }
 
 /// The counters name each kind once, at its first copy, in that order, up to 256 kinds; a read
@@ -280,14 +298,15 @@ mod on_device {
     /// in, of its texels' bytes, and its cause's pair (and the imported pair, where `imported`)
     /// alike, and the bytes of its buffer's memory class (`class`) alike, every other cause's
     /// pair and the other class's bytes still, and the counters name its kind (its cause,
-    /// RGBA8Unorm, its size and usage) once, where no texture before named it; one in place moves
-    /// nothing and names none. Returns the texture's cause, `None` in place.
+    /// RGBA8Unorm, its size, usage and `pitch`, the one it was made at) once, where no texture
+    /// before named it; one in place moves nothing and names none. Returns the texture's cause,
+    /// `None` in place.
     fn read_once(
         (name, what): (&str, &str),
         device: &Device,
         queue: &CommandQueue,
         texture: &Texture,
-        (height, imported, class): (u32, bool, MemoryClass),
+        (height, pitch, imported, class): (u32, u64, bool, MemoryClass),
     ) -> Option<OverCause> {
         let kind = texture.copied_over().map(|(_, copy)| copy.kind);
         let cause = kind.map(|kind| kind.cause);
@@ -365,10 +384,15 @@ mod on_device {
             );
         }
         if let Some(kind) = kind {
-            let shape = (kind.pixel_format, kind.width, kind.height);
+            let shape = (
+                kind.pixel_format,
+                kind.width,
+                kind.height,
+                kind.bytes_per_row,
+            );
             assert_eq!(
                 shape,
-                (PixelFormat::RGBA8Unorm, WIDTH, height),
+                (PixelFormat::RGBA8Unorm, WIDTH, height, pitch),
                 "{name}: {what}: the kind"
             );
         }
@@ -418,7 +442,7 @@ mod on_device {
                 ("alignment", first + 1, (4, pitch), OverCause::Alignment),
             ] {
                 let texture = over(name, &buffer, (height, usage), index, place);
-                let shared = (height, false, MemoryClass::Shared);
+                let shared = (height, place.1, false, MemoryClass::Shared);
                 let cause = read_once((name, what), &device, &queue, &texture, shared);
                 if lavapipe {
                     assert_eq!(cause, Some(made_for), "{name}: {what}");
@@ -451,7 +475,7 @@ mod on_device {
                 &device,
                 &queue,
                 &texture,
-                (height, false, MemoryClass::Private),
+                (height, pitch + answer, false, MemoryClass::Private),
             );
             if lavapipe {
                 assert_eq!(cause, Some(OverCause::Pitch), "{name}: private pitch");
@@ -472,7 +496,7 @@ mod on_device {
                 &device,
                 &queue,
                 &target,
-                (height, false, MemoryClass::Shared),
+                (height, pitch, false, MemoryClass::Shared),
             );
             if lavapipe {
                 assert_eq!(cause, Some(OverCause::RenderReach), "{name}: render reach");
@@ -514,7 +538,7 @@ mod on_device {
                     &device,
                     &queue,
                     &texture,
-                    (height, true, MemoryClass::Shared),
+                    (height, pitch, true, MemoryClass::Shared),
                 );
                 if lavapipe {
                     assert_eq!(cause, None, "{name}: host memory, in place");

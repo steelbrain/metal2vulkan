@@ -989,7 +989,7 @@ pub(crate) const OVER_COPY_KINDS: usize = 256;
 /// the device copies ([`Metrics::over_copies`]), into an image of its own and back or, in place
 /// over host memory's import, once around its move home ([`OverCause::HostMemoryRestore`]), as
 /// the device first copied one ([`Counters::over_copy_kinds`]): why, and the texture's pixel
-/// format, size and usage.
+/// format, size, usage and pitch in the buffer.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OverCopyKind {
@@ -1004,6 +1004,9 @@ pub struct OverCopyKind {
     pub height: u32,
     /// Its usage, as its descriptor stated it.
     pub usage: TextureUsage,
+    /// The bytes from one of its rows' start to the next's in the buffer, as the texture was made
+    /// with them (`bytesPerRow`): a texture of one size at two pitches is two kinds.
+    pub bytes_per_row: u64,
 }
 
 /// No Metal counterpart: a device's counters ([`Device::counters`](crate::Device::counters)).

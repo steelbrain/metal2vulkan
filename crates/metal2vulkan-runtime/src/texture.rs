@@ -2476,8 +2476,8 @@ impl Device {
             buffer,
             offset,
             size: span.unwrap_or(bytes),
-            keep: match laid {
-                Some(Laid::HostMemory { .. }) => Keep::Restore {
+            keep: match (laid, &named) {
+                (Some(Laid::HostMemory { .. }), Some(named)) => Keep::Restore {
                     scratch: Mutex::new(None),
                     kind: OverCopyKind {
                         cause: OverCause::HostMemoryRestore,
@@ -2485,6 +2485,7 @@ impl Device {
                         width: d.width,
                         height: d.height,
                         usage: d.usage,
+                        bytes_per_row: named.place.bytes_per_row,
                     },
                     class: MemoryClass::Shared,
                     shared: Arc::default(),
@@ -9130,6 +9131,7 @@ pub(crate) trait TextureObject {
                 width: d.width,
                 height: d.height,
                 usage: d.usage,
+                bytes_per_row: place.bytes_per_row,
             },
         };
         Some((&named.buffer, copy))

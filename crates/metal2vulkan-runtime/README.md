@@ -2702,8 +2702,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   with its `over_copy_bytes_` field. A texture in place over host memory's import counts its one restore
   pair in `over_copies_host_memory_restore` (Imported blocks), its kind under
   `OverCause::HostMemoryRestore`. `Counters::over_copy_kinds(from)` names each kind of copied texture
-  once, at its first copy (an `OverCopyKind`: its `OverCause`, pixel format, width, height and
-  usage), the first 256 kinds in that order; once it holds 256, a copy of a kind not among them
+  once, at its first copy (an `OverCopyKind`: its `OverCause`, pixel format, width, height, usage
+  and `bytes_per_row`, the pitch it was made at), the first 256 kinds in that order; once it holds 256, a copy of a kind not among them
   counts in `Metrics::over_copies_unkept_kind`, and in its cause's field
   (`over_copies_unkept_kind_pitch` and the others, one a cause). When is decided by the buffer's
   storage:
