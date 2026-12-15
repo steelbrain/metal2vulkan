@@ -234,17 +234,26 @@
 //     process: "newTiledTextureWithDescriptor:descriptor.storageMode (0x2) must be
 //     MTLStorageModeManaged." These four ends are the only cases that did not return.
 //
-// **What tiledorder answered** (the same two devices and macOS; one run of align and
-// tiledorder, 18 cases, none timed out, every command buffer completed, no case stopped the run).
+// **What tiledorder answered** (the same two devices and macOS; a run of align and tiledorder's
+// a and b rows, 18 cases, then a run of all its rows, 26 cases, the a and b rows answering the
+// same; none timed out, every command buffer completed, no case stopped either run).
 // Every row below holds on both devices, in both shapes, sample and blit alike, in every texel:
 //
 //   * o_a_same: the first use reads A, though a blit of B into the buffer comes before it in the
-//     same command buffer; the buffer then holds B, and a later read still A. The bytes are taken
-//     ahead of every command of the first use's command buffer.
+//     same command buffer; the buffer then holds B, and a later read still A.
 //   * o_a_apart: with the blit in its own earlier command buffer, the first use and a later read
 //     hold B.
 //   * o_b_encfirst, o_b_callfirst: a use encoded before the CPU's write of C and `didModifyData`
 //     reads C when committed after them, as one encoded after them does; a later read holds C.
+//   * o_c_midwait: the blit of B before the wait has run 200 ms after the commit (the CPU sees
+//     B), and the first use, after the wait, reads the CPU's later C; a later read holds C.
+//   * o_c_waitfirst: nothing has run 200 ms after the commit (the CPU sees A); the first use reads
+//     C, the CPU's write before the signal, not the blit of B between the wait and the use (the
+//     buffer holds B after it); a later read holds C.
+//
+// So the bytes are taken at the head of the stretch of the command buffer that holds the first
+// use, after the event wait that opens it and ahead of its own commands, GPU writes included. A
+// later read holds the bytes taken then.
 //
 // On an Apple M3 Max under macOS 27.0.1 (this x86_64 binary under Rosetta) both alignments are 16
 // for every format, so every row here is taken, and its buffers do not answer the tiled form.
