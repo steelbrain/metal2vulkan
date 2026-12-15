@@ -132,6 +132,8 @@ fn the_device_keeps_the_last_sixty_four() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::device::Core;
+    use crate::reaper::Job;
     use crate::render_pass::KEPT;
     use crate::tests::command::on_device::{each_device, finished, shared_event, within, PATIENCE};
     use crate::tests::draw::on_device::{
@@ -144,6 +146,7 @@ mod on_device {
         ClearColor, CommandBuffer, CommandBufferStatus, CommandQueue, CullMode, Device, Error,
         PixelFormat, PrimitiveType, Texture, TextureUsage,
     };
+    use std::sync::{mpsc, Arc};
 
     /// The framebuffers this thread's passes made (`crate::render_pass::FRAMEBUFFERS_MADE`).
     fn made() -> u64 {
@@ -170,6 +173,17 @@ mod on_device {
         let command_buffer = queue.command_buffer().expect("a command buffer");
         clear(name, &command_buffer, texture, color);
         run(name, &command_buffer);
+    }
+
+    /// Holds `device`'s reaper at a job of the test's until the sender this returns drops, at the
+    /// test's word or in its panic: the frees given it meanwhile wait, and the gauges they lower
+    /// with them.
+    fn held_reaper(device: &Device) -> mpsc::Sender<()> {
+        let (resume, parked) = mpsc::channel::<()>();
+        (device.core().reaper).give(Job::Teardown(Box::new(move |_: &Arc<Core>| {
+            let _ = parked.recv();
+        })));
+        resume
     }
 
     /// A device with the loop: a pass made no framebuffer (`made_by_it`) and the gauge reads 0.
@@ -417,8 +431,10 @@ mod on_device {
                 counters.gauges().attachment_views == views
             });
             let last = color(&device);
+            let resume = held_reaper(&device);
             cleared(name, &other, &last, BLUE);
             let after = gauge();
+            drop(resume);
             println!("{name}: {after} after the targets went and one more pass");
             if looped {
                 return none_with_the_loop(name, &device, made() - before);
