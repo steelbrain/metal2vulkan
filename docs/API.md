@@ -1930,12 +1930,18 @@ category, and says what makes an operation carry the note and what may differ. E
   `RGB9E5Float`, the 5300M leaves every level past the first zero, and the UHD 630 makes texels that
   are neither zero nor within a unit of the last mantissa place of the 2x2's mean. So no answer is
   Metal's for every guest. Here an integer format's levels are the device's blit chain with the
-  nearest filter (`vkCmdBlitImage` with `VK_FILTER_NEAREST`), each texel one of the four of the 2x2
-  above it, which of them the device's own (at a level half the size of the one above, Vulkan's
-  sample falls on the corner the four share); a device whose blits do not take the format is
-  `Gap::MipmapFilter`. `RGB9E5Float`'s are cleared to zero, on every device, its blits needed for
-  none. Cost: where a guest reads such a level, it can read another texel of the 2x2 or another
-  value than the Mac it was written on.
+  nearest filter (`vkCmdBlitImage` with `VK_FILTER_NEAREST`), each from a source region that
+  starts a texel in and ends at twice the level's size (`1..2d` of a level `d` long, along each
+  dimension the level above holds more than one texel of), so each sample lies strictly inside the
+  bottom-right texel of its 2x2, at least `1/(2d)` of a texel from its edges, and each texel is
+  that one, the 5300M's answer (over the whole level above, the sample falls on the corner the
+  four share, and the device's rounding picks: lavapipe takes the left or the right column by
+  column at a width that is no power of two). Vulkan still allows a blit's coordinates rounding
+  errors (its note on `vkCmdBlitImage`), which a device could show at the far edge of a large
+  level. A device whose blits do not take the format is `Gap::MipmapFilter`. `RGB9E5Float`'s are
+  cleared to zero, on every device, its blits needed for none. Cost: a guest that reads such a
+  level reads the 5300M's answer on every device, never the UHD 630's; an odd level's last column
+  or row, which no 2x2 holds, has no measured Mac answer.
 - `metal2vulkan-degrade-capped-lod-bias` (precision). `CappedLodBias`: A sampler state whose
   `lodBias` the consumer has the device add to every sample's level (`SamplerUse::lod_bias`, for
   a GPU that adds it, as a Mac with an Intel or AMD GPU does; the runtime sets it nowhere and

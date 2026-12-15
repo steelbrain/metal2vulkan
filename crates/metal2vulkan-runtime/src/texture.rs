@@ -9454,9 +9454,9 @@ impl Drop for Fenced<'_> {
 impl Buffer {
     /// No Metal counterpart: the static note of
     /// [`new_tiled_texture`](Self::new_tiled_texture)'s levels past the first of an integer format
-    /// or of `RGB9E5Float`, which each of Metal's GPUs makes its own way: here the device's nearest
-    /// blit of each from the one above, or of `RGB9E5Float` zero. Decided by the pixel format
-    /// alone, on every device.
+    /// or of `RGB9E5Float`, which each of Metal's GPUs makes its own way: here the bottom-right
+    /// texel of each 2x2 of the one above, by the device's nearest blit, or of `RGB9E5Float` zero.
+    /// Decided by the pixel format alone, on every device.
     pub const TILED_LEVELS_NOTE: PrecisionNote = PrecisionNote::GpuDefinedTiledLevels;
 
     /// `newTextureWithDescriptor:offset:bytesPerRow:`, at `index` as for
@@ -9743,8 +9743,10 @@ impl Buffer {
     /// ([`BlitCommandEncoder::GENERATE_MIPMAPS_NOTE`](crate::BlitCommandEncoder::GENERATE_MIPMAPS_NOTE)).
     /// Of an integer format each GPU makes them its own way (an AMD Radeon Pro 5300M picks the
     /// bottom-right texel of each 2x2 of the level above, an Intel UHD Graphics 630 takes their
-    /// mean rounded half up); here each is one `vkCmdBlitImage` with the nearest filter, the
-    /// device's pick of one of the four. Of `RGB9E5Float` the 5300M leaves them zero and the UHD
+    /// mean rounded half up); here each is one `vkCmdBlitImage` with the nearest filter from a
+    /// source region one texel in, so each texel is the bottom-right one of its 2x2, the 5300M's
+    /// answer, within the rounding errors Vulkan allows a blit's coordinates. Of `RGB9E5Float` the
+    /// 5300M leaves them zero and the UHD
     /// 630 makes texels that are neither zero nor a mean; here each is cleared to zero. Both under
     /// [`TILED_LEVELS_NOTE`](Self::TILED_LEVELS_NOTE). [`Texture::get_bytes`] and
     /// [`Texture::replace_region`] of a level past the first reach the image's level, as a plain

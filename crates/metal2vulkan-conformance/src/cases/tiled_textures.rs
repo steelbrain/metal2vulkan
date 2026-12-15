@@ -45,13 +45,12 @@
 //! address row does ([`crate::cases::managed_naming`]). A level past the first is made by the
 //! device's blit filter, so a run of the rows of more levels announces that static note; each
 //! content is one texel, which every 2x2 mean keeps exactly. The patterned rows' levels past the
-//! first are the runtime's one form for each format, the device's nearest blit in an integer
-//! format and zero in `RGB9E5Float`, under its static note (`Buffer::TILED_LEVELS_NOTE`), which
-//! each such case declares at the notices site alone: every level still compares exactly, so the
-//! UHD 630's means are ledger rows on every venue, and the 5300M's picks hold where the device's
-//! nearest blit takes the bottom-right texel at the corner the 2x2 shares, where Vulkan's sample
-//! falls, in every column; lavapipe takes the bottom-left one in some columns of a width that is no
-//! power of two, a ledger row of both integer cases.
+//! first are the runtime's one form for each format, the bottom-right texel of each 2x2 by the
+//! device's nearest blit in an integer format and zero in `RGB9E5Float`, under its static note
+//! (`Buffer::TILED_LEVELS_NOTE`), which each such case declares at the notices site alone: every
+//! level still compares exactly, so the UHD 630's means are ledger rows on every venue. The
+//! texture's sizes are even down to its last level, as the probe's were, so no level's last column
+//! or row of an odd size, which no 2x2 holds and no measured answer covers, is compared.
 //!
 //! # Why it is safe
 //!
@@ -190,12 +189,10 @@ impl Case for TiledTexture {
     }
 
     fn asserted_notices(&self) -> Vec<Degradation> {
-        // The integer cases' levels are ledger rows, the device's own answer under the note: a row
-        // holds while the runtime states it.
+        // The UHD 630's means are ledger rows on every venue, the GPU's own answer under the note:
+        // a row holds while the runtime states it.
         match self.row {
-            Row::PickedIntegerLevels | Row::MeanIntegerLevels => {
-                vec![Degradation::GpuDefinedTiledLevels]
-            }
+            Row::MeanIntegerLevels => vec![Degradation::GpuDefinedTiledLevels],
             _ => Vec::new(),
         }
     }
@@ -316,7 +313,7 @@ mod tests {
             };
             assert_eq!(case.allowances(), declared, "{}", case.name());
             let asserted = match row {
-                Row::PickedIntegerLevels | Row::MeanIntegerLevels => vec![note],
+                Row::MeanIntegerLevels => vec![note],
                 _ => Vec::new(),
             };
             assert_eq!(case.asserted_notices(), asserted, "{}", case.name());

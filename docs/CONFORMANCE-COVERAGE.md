@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1558 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9466 |
+| ledger rows (a case whose gap is recorded) | 9462 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -5257,14 +5257,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-fills-198` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `texture-fills-212` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
 | `texture-fills-252` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `tiled-texture-mean-integer-levels` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an in… |
-| `tiled-texture-mean-integer-levels` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an in… |
-| `tiled-texture-mean-integer-levels` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an in… |
-| `tiled-texture-mean-integer-levels` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an in… |
-| `tiled-texture-picked-integer-levels` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an in… |
-| `tiled-texture-picked-integer-levels` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an in… |
-| `tiled-texture-picked-integer-levels` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an in… |
-| `tiled-texture-picked-integer-levels` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an in… |
+| `tiled-texture-mean-integer-levels` | The GPU's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an integ… |
+| `tiled-texture-mean-integer-levels` | The GPU's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an integ… |
+| `tiled-texture-mean-integer-levels` | The GPU's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an integ… |
+| `tiled-texture-mean-integer-levels` | The GPU's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an integ… |
 | `tiled-texture-three-levels` | A known gap of the runtime (its README, Known gaps of textures): Metal's getBytes: of a tiled texture's level past the first returns bytes of the buffer, not th… |
 | `tiled-texture-three-levels` | A known gap of the runtime (its README, Known gaps of textures): Metal's getBytes: of a tiled texture's level past the first returns bytes of the buffer, not th… |
 | `tiled-texture-two-levels` | A known gap of the runtime (its README, Known gaps of textures): Metal's getBytes: of a tiled texture's level past the first returns bytes of the buffer, not th… |

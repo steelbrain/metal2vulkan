@@ -29,9 +29,9 @@
 //! Metal makes them then ([`Lower`]): of a filterable format, one `vkCmdBlitImage` a level with
 //! the linear filter, from the level above, as `BlitCommandEncoder::generate_mipmaps` makes them
 //! and under its static note (Metal's each a 2x2 mean of the level above, within 1, on the same
-//! probe); of an integer format, one `vkCmdBlitImage` a level with the nearest filter, the device's
-//! pick of a texel of each 2x2, where Metal's is the GPU's own (a pick on one GPU, a rounded mean
-//! on another); of `RGB9E5Float`, whose levels Metal leaves to the GPU too, one
+//! probe); of an integer format, one `vkCmdBlitImage` a level with the nearest filter, the
+//! bottom-right texel of each 2x2 ([`Fill::blit`]), where Metal's is the GPU's own (that pick on
+//! one GPU, a rounded mean on another); of `RGB9E5Float`, whose levels Metal leaves to the GPU too, one
 //! `vkCmdClearColorImage` of every level past the first to zero. The image moves from the
 //! undefined layout as the fill writes every level whole, between a barrier before, one after each
 //! blitted level and one after ([`record`]).
@@ -63,8 +63,8 @@ pub(crate) enum Lower {
     /// Each from the one above by a blit with the linear filter, the device's, as
     /// `BlitCommandEncoder::generate_mipmaps` makes them (`PrecisionNote::DeviceFilteredMipmaps`).
     Filtered,
-    /// Each from the one above by a blit with the nearest filter: of a level half the size of the
-    /// one above, the texel nearest each sample (`PrecisionNote::GpuDefinedTiledLevels`).
+    /// Each from the one above by a blit with the nearest filter, the bottom-right texel of each
+    /// 2x2 ([`Fill::blit`], `PrecisionNote::GpuDefinedTiledLevels`).
     Picked,
     /// Each cleared to zero (`PrecisionNote::GpuDefinedTiledLevels`).
     Zeroed,
@@ -149,17 +149,34 @@ impl Fill {
             })
     }
 
-    /// The blit that makes `level` from the one above it, each whole.
+    /// The blit that makes `level` from the one above it, the level whole.
+    ///
+    /// The source is the level above whole, but of a [`Lower::Picked`] level, along each dimension
+    /// the level above holds more than one texel of: there it is the texels from the second to
+    /// twice the level's size, `1..2d` of a level `d` texels long. A blit's sample of texel `x` then
+    /// lies at `u = 1 + (x + 1/2)(2d - 1)/d = 2x + 2 - (2x + 1)/(2d)`, strictly inside texel
+    /// `2x + 1`, so the nearest filter takes the bottom-right texel of each 2x2 on every device,
+    /// with no tie left to its rounding: over the whole level above, the sample falls on the corner
+    /// the four share, where the device's rounding decides (lavapipe takes either column of a
+    /// width that is no power of two). The rounding errors Vulkan allows a blit's coordinates still
+    /// apply (its note on `vkCmdBlitImage`); the sample lies at least `1/(2d)` of a texel inside.
+    /// An odd level above's last column or row is no texel of any 2x2, as in the plain region.
     fn blit(&self, level: u32) -> vk::ImageBlit {
-        let corner = |at: u32| {
-            let [width, height] = self.extent.map(|e| (e >> at).max(1));
-            // A level's extent is a `u32` the image format query bounds far below 2^31.
-            vk::Offset3D {
-                x: width as i32,
-                y: height as i32,
-                z: 1,
-            }
+        let size = |at: u32| self.extent.map(|e| (e >> at).max(1));
+        let (above, below) = (size(level - 1), size(level));
+        let picked = |axis: usize| self.lower == Lower::Picked && above[axis] > 1;
+        // A level's extent is a `u32` the image format query bounds far below 2^31.
+        let at = |[x, y]: [u32; 2]| vk::Offset3D {
+            x: x as i32,
+            y: y as i32,
+            z: 0,
         };
+        let src_start = std::array::from_fn(|axis| u32::from(picked(axis)));
+        let src_end = std::array::from_fn(|axis| match picked(axis) {
+            true => 2 * below[axis],
+            false => above[axis],
+        });
+        let end = |offset: vk::Offset3D| vk::Offset3D { z: 1, ..offset };
         let layers = |at: u32| vk::ImageSubresourceLayers {
             aspect_mask: self.aspects,
             mip_level: at,
@@ -168,9 +185,9 @@ impl Fill {
         };
         vk::ImageBlit {
             src_subresource: layers(level - 1),
-            src_offsets: [vk::Offset3D::default(), corner(level - 1)],
+            src_offsets: [at(src_start), end(at(src_end))],
             dst_subresource: layers(level),
-            dst_offsets: [vk::Offset3D::default(), corner(level)],
+            dst_offsets: [vk::Offset3D::default(), end(at(below))],
         }
     }
 }

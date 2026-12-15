@@ -2856,7 +2856,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   format from the one above by one `vkCmdBlitImage` with the linear filter, under the static note
   `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE`, where Metal's are a 2x2 mean of the level above,
   within 1; of an integer format from the one above by one `vkCmdBlitImage` with the nearest
-  filter, and of `RGB9E5Float` by a clear to zero, both under the static note
+  filter from a source region a texel in, each texel the bottom-right one of its 2x2, and of
+  `RGB9E5Float` by a clear to zero, both under the static note
   `Buffer::TILED_LEVELS_NOTE`, where Metal's are each GPU's own (Known gaps of textures)
   (`Gap::MipmapFilter` for another format `generate_mipmaps` refuses or the device's blits do not
   filter, and for an integer format the device's blits do not take);
@@ -3462,18 +3463,20 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - A texture over a buffer other than 2D of one level, sample and slice, or of a depth, stencil
   or compressed format, is not made (`Gap::TextureOverBuffer`). A tiled texture is made of any
   number of levels (Textures).
-- A tiled texture's levels past the first of an integer format are the device's blit with the
-  nearest filter, each texel one of the four of the 2x2 of the level above, which one the
-  device's own (lavapipe's differs by column at a width that is no power of two, the conformance
-  crate's `tiled-texture-picked-integer-levels`), and of `RGB9E5Float`
+- A tiled texture's levels past the first of an integer format are the bottom-right texel of
+  each 2x2 of the level above, the device's nearest blit from a source region a texel in, whose
+  every sample lies strictly inside that texel, within the rounding errors Vulkan allows a blit's
+  coordinates; and of `RGB9E5Float`
   zero on every device, decided by the format alone (one form, whichever blits the device
-  offers), under `Buffer::TILED_LEVELS_NOTE`, where Metal's differ between its GPUs (the conformance
+  offers); both under `Buffer::TILED_LEVELS_NOTE`, where Metal's differ between its GPUs (the conformance
   crate's probe `linear_texture_pitches.m`, group `tiledint`, `RGBA8Uint`, `R32Uint` and
   `RGB9E5Float` of two and three levels, macOS 26.7.1): an AMD Radeon Pro 5300M makes an integer
   format's each texel the bottom-right one of its 2x2 and leaves `RGB9E5Float`'s zero; an Intel
   UHD Graphics 630 makes an integer format's the 2x2's mean, rounded half up, and `RGB9E5Float`'s
   texels that are neither zero nor within a unit of the last mantissa place of the mean. A guest
-  that reads such a level can read another texel, or another value, than on the Mac it ran on.
+  that reads such a level reads the 5300M's answer, not the UHD 630's. The last column or row of
+  a level of odd size, which no 2x2 holds, is no Mac's measured answer (the probe's sizes were
+  even down to its last level).
   An integer format whose blits the device's format query does not offer is `Gap::MipmapFilter`.
 - `Texture::get_bytes` of a tiled texture's level past the first returns the level's contents,
   where Metal's `getBytes:` returns bytes of the buffer, not the level's contents (the conformance
