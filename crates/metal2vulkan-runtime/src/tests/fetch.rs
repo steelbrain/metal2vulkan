@@ -10,8 +10,8 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::tests::blit::on_device::settled;
     use crate::floor::ATTACHMENT_READ_EXTENSIONS;
+    use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, read, readable, run, state, Buffers, SIDE,
@@ -21,10 +21,9 @@ pub(crate) mod on_device {
     use crate::{
         BufferLayout, ClearColor, CommandQueue, Device, DeviceOptions, DrawKind, Error,
         ExportHandle, FunctionDescriptor, Gap, IndexClass, Instance, Library, LoadAction,
-        MemoryClass, PixelFormat,
-        PlaneSpec, PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor,
-        StageSource, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
-        TextureType, TextureUsage,
+        MemoryClass, PixelFormat, PlaneSpec, PrimitiveType, Region, RenderPassDescriptor,
+        RenderPipelineDescriptor, StageSource, SurfaceForm, SurfaceSpec, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::engine_dir;
 
@@ -439,9 +438,7 @@ pub(crate) mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let color = readable(&device, PixelFormat::RGBA32Uint, 1, 4096);
             if !color.takes_input() {
-                println!(
-                    "SKIPPED: {name}: an RGBA32Uint target takes no input attachment usage"
-                );
+                println!("SKIPPED: {name}: an RGBA32Uint target takes no input attachment usage");
                 return;
             }
             let state = state(name, &device, &d);
