@@ -9316,8 +9316,7 @@ impl Buffer {
     /// plain image would give no storage element), an explicit `DRM_FORMAT_MOD_LINEAR` image's
     /// plane that ends past the dma-buf, that the driver refuses, or that the driver lays at
     /// another offset or row pitch than the texture's, read once at the making
-    /// ([`OverCause::PlaneLayout`], its [`PlaneLayoutCause`](crate::PlaneLayoutCause) saying
-    /// which), or
+    /// ([`OverCause::PlaneLayout`], its [`PlaneLayoutCause`] saying which), or
     /// its import past half the device's `maxMemoryAllocationCount` in such imports, past its
     /// `maxMemoryAllocationCount`, or with no fd to spare ([`OverCause::Allocations`])),
     /// over a buffer in an import over several dma-bufs
