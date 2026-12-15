@@ -335,6 +335,11 @@ mod on_device {
         }
     }
 
+    /// The pitch the plane layout test's stand-in for a driver that lays its own pitch
+    /// (`Core::plane_layout_own_pitch`) lays its plane at, as AMDVLK 2025.Q2.1 lays an
+    /// `A8Unorm` 96x24 plane, below the [`PAST_PITCH`] asked.
+    const DRIVERS_PITCH: u64 = 256;
+
     /// The pitch of the plane layout test's texture whose plane ends past the dma-buf: a
     /// multiple of 256 bytes, as RADV takes a plane's pitch, past the 96 bytes of its row.
     const PAST_PITCH: u64 = 512;
@@ -344,10 +349,26 @@ mod on_device {
     /// `BUFFER_AT` in with the texture two rows into it.
     const BUFFER_AT: u64 = 4096;
 
+    /// The forms test's arms: [`ARMS`], then the linear image refused under the device tests'
+    /// stand-in for a driver that lays each explicit image's plane at a pitch of its own
+    /// (`Core::plane_layout_own_pitch`), [`FORMS_OWN_PITCH`], no shape's asked pitch.
+    const FORMS_ARMS: [(bool, u64, &str); 3] = [
+        (ARMS[0].0, 0, ARMS[0].1),
+        (ARMS[1].0, 0, ARMS[1].1),
+        (
+            true,
+            FORMS_OWN_PITCH,
+            "the linear image refused, the driver at a pitch of its own",
+        ),
+    ];
+
+    /// The pitch the forms test's stand-in driver lays every plane at ([`FORMS_ARMS`]).
+    const FORMS_OWN_PITCH: u64 = 1024;
+
     /// A texture of each shape over a dma-buf's buffer, at a pitch of its row rounded up to the
     /// runtime's linear alignment answer and at a place in the dma-buf that is a multiple of it
     /// (the dma-buf's first byte, and two rows into a buffer 4,096 bytes in), takes the form the
-    /// device's queries give ([`route`]), in each arm ([`ARMS`]): in place over the linear image
+    /// device's queries give ([`route`]), in each arm ([`FORMS_ARMS`]): in place over the linear image
     /// or the explicit modifier image, with one acquire and no copy, else the counted copy. A
     /// texture in place over the explicit image holds one over import
     /// (`Gauges::over_imports`), one over the linear image or copied none. Its texels read exact;
@@ -375,7 +396,8 @@ mod on_device {
             };
             let first = IndexClass::Texture.range().start;
             let places = 2 * SHAPES.len() as u32;
-            (device.grant_indices(IndexClass::Texture, first, 2 * places)).expect("a grant");
+            let arms = FORMS_ARMS.len() as u32;
+            (device.grant_indices(IndexClass::Texture, first, arms * places)).expect("a grant");
             let whole = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
             let inner =
                 (device.new_buffer(block.id, BUFFER_AT, len - BUFFER_AT, None)).expect("a buffer");
@@ -383,8 +405,9 @@ mod on_device {
             let counters = device.counters();
             let mut index = first;
             let mut round = 0;
-            for (refused, arm) in ARMS {
+            for (refused, own, arm) in FORMS_ARMS {
                 refusing(&device, refused);
+                (device.core().plane_layout_own_pitch).store(own, Ordering::Relaxed);
                 let held = counters.gauges().over_imports;
                 // Every texture of the arm lives until its end, so the over imports only rise.
                 let mut textures = Vec::new();
@@ -465,6 +488,7 @@ mod on_device {
                 });
             }
             refusing(&device, false);
+            (device.core().plane_layout_own_pitch).store(0, Ordering::Relaxed);
             drop((queue, whole, inner, block));
             wait_until(&device, "the release", || released.load(Ordering::SeqCst));
             drop(file);
@@ -477,7 +501,8 @@ mod on_device {
     /// `vkGetImageSubresourceLayout`), or `None` where it answers
     /// `VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`. A driver that validates the plane
     /// lays it where asked or refuses it; AMDVLK 2025.Q2.1 takes the asked place alone and lays
-    /// the rows at a pitch of its own.
+    /// the rows at a pitch of its own. Under the device tests' stand-in for such a driver
+    /// (`Core::plane_layout_own_pitch`), its pitch.
     fn drivers_answer(
         name: &str,
         device: &Device,
@@ -527,7 +552,12 @@ mod on_device {
                 let laid = unsafe { core.device.get_image_subresource_layout(image, plane) };
                 // SAFETY: nothing holds the image, bound to nothing.
                 unsafe { core.device.destroy_image(image, None) };
-                Some((laid.offset, laid.row_pitch))
+                // The stand-in for a driver that lays its own pitch answers here too.
+                let pitch = match (core.plane_layout_own_pitch).load(Ordering::Relaxed) {
+                    0 => laid.row_pitch,
+                    own => own,
+                };
+                Some((laid.offset, pitch))
             }
             Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT) => None,
             Err(result) => panic!("{name}: vkCreateImage: {result:?}"),
@@ -558,7 +588,9 @@ mod on_device {
     /// driver takes and lays where asked
     /// within the dma-buf is in place. Asked: an `A8Unorm` 96x24 at its tight row of 96 bytes, at
     /// its row rounded up to the linear alignment answer 64 bytes into the dma-buf, at a pitch of
-    /// 512 bytes at the dma-buf's first byte, under each stand-in and then without them, and at
+    /// 512 bytes at the dma-buf's first byte, under each stand-in, under the stand-in for a driver
+    /// that lays a pitch of its own (`Core::plane_layout_own_pitch`, [`DRIVERS_PITCH`]) alone and
+    /// with the moving one, and then without them, and at
     /// that pitch where its plane ends 256 bytes past the dma-buf; the last three places and
     /// pitches are multiples of 256 bytes, as RADV takes a plane. Its texels read exact either
     /// way.
@@ -578,13 +610,18 @@ mod on_device {
             // past it.
             let past = len - PAST_PITCH * rows + 256;
             let first = IndexClass::Texture.range().start;
+            // The stand-in driver of a pitch of its own lays the plane at 256 bytes, as AMDVLK
+            // 2025.Q2.1 lays this one, below the pitch asked.
+            let own = DRIVERS_PITCH;
             let places = [
-                (0, shape.row(), Stand::Off),
-                (64, rounded, Stand::Off),
-                (0, PAST_PITCH, Stand::Refused),
-                (0, PAST_PITCH, Stand::Moved),
-                (0, PAST_PITCH, Stand::Off),
-                (past, PAST_PITCH, Stand::Off),
+                (0, shape.row(), Stand::Off, 0),
+                (64, rounded, Stand::Off, 0),
+                (0, PAST_PITCH, Stand::Refused, 0),
+                (0, PAST_PITCH, Stand::Moved, 0),
+                (0, PAST_PITCH, Stand::Off, own),
+                (0, PAST_PITCH, Stand::Moved, own),
+                (0, PAST_PITCH, Stand::Off, 0),
+                (past, PAST_PITCH, Stand::Off, 0),
             ];
             let count = u32::try_from(2 * places.len()).expect("a count");
             (device.grant_indices(IndexClass::Texture, first, count)).expect("a grant");
@@ -607,7 +644,9 @@ mod on_device {
                 let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
                 let queue = device.new_command_queue(4).expect("a queue");
                 let counters = device.counters();
-                for (offset, pitch, stand) in places {
+                for (offset, pitch, stand, own) in places {
+                    let core = device.core();
+                    (core.plane_layout_own_pitch).store(own, Ordering::Relaxed);
                     let answer = drivers_answer(name, &device, shape, offset, pitch);
                     let taken_by_driver = answer == Some((offset, pitch));
                     let said = match answer {
@@ -616,12 +655,12 @@ mod on_device {
                     };
                     let ends_past = offset + rows * pitch > len;
                     let before = counters.metrics();
-                    let core = device.core();
                     (core.plane_layout_refused).store(stand == Stand::Refused, Ordering::Relaxed);
                     (core.plane_layout_moved).store(stand == Stand::Moved, Ordering::Relaxed);
                     let made = buffer.new_texture(&shape.descriptor(), Some(index), offset, pitch);
                     (core.plane_layout_refused).store(false, Ordering::Relaxed);
                     (core.plane_layout_moved).store(false, Ordering::Relaxed);
+                    (core.plane_layout_own_pitch).store(0, Ordering::Relaxed);
                     let texture = made.unwrap_or_else(|error| {
                         panic!("{name}: a texture over the dma-buf: {error}")
                     });
@@ -643,7 +682,7 @@ mod on_device {
                     let taken = form(&texture);
                     let what = format!(
                         "{name}: {arm}: A8Unorm 96x24 at {offset}, pitch {pitch}, the stand-in \
-                         {stand:?}"
+                         {stand:?}, the stand-in driver's own pitch {own} (0: none)"
                     );
                     let want = match cause {
                         None => "in place".to_string(),

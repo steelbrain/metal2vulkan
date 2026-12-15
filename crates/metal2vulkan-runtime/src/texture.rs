@@ -5325,6 +5325,14 @@ unsafe fn explicit_image(
     // SAFETY: the image is the device's, of the modifier tiling, of one plane.
     let laid = unsafe { core.device.get_image_subresource_layout(image, plane) };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    let laid = match (core.plane_layout_own_pitch).load(std::sync::atomic::Ordering::Relaxed) {
+        0 => laid,
+        own => vk::SubresourceLayout {
+            row_pitch: own,
+            ..laid
+        },
+    };
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     let laid = match (core.plane_layout_moved).load(std::sync::atomic::Ordering::Relaxed) {
         true => vk::SubresourceLayout {
             row_pitch: laid.row_pitch + 256,

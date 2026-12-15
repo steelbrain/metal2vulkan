@@ -462,6 +462,14 @@ pub(crate) struct Core {
     /// exists in device test builds alone, and so does its read (`texture::explicit_image`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) plane_layout_moved: AtomicBool,
+    /// For the device tests: where not 0, the driver lays the plane of each explicit
+    /// `DRM_FORMAT_MOD_LINEAR` image of a texture over a dma-buf at this row pitch of its own,
+    /// whatever pitch was asked, as AMDVLK 2025.Q2.1 lays a plane whose asked pitch is not its own:
+    /// each read of the made image's plane layout answers it, the runtime's
+    /// (`texture::explicit_image`, before `plane_layout_moved`) and the tests' own. It exists in
+    /// device test builds alone, and so do its reads.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) plane_layout_own_pitch: std::sync::atomic::AtomicU64,
     /// For the device tests: the process has no fd to spare for a duplicate of a dma-buf's fd,
     /// so each duplicate the runtime makes of one, the block's at its import and a texture's for
     /// its own import (`import::duplicate`), is refused while it is set. It exists in device test
@@ -1268,6 +1276,8 @@ impl Device {
             plane_layout_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             plane_layout_moved: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            plane_layout_own_pitch: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
             dma_buf_dups_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
