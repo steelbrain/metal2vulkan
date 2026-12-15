@@ -5399,7 +5399,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        let test = Label::SegmentEncodeInstructions;
+        let test = Label::SegmentEncodeChild;
         let instance = crate::tests::validation::unlayered(test.name());
         let devices = crate::tests::devices_of_the_cfgs_kind(&instance);
         let (name, physical) = (devices.iter())
