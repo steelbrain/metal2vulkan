@@ -186,6 +186,17 @@ mod on_device {
         resume
     }
 
+    /// Waits for `device`'s reaper to do every job given it before this call: it does its queue
+    /// in order, one job at a time (`crate::reaper::run`), so the job this gives it runs after
+    /// them, each free's gauge lowered.
+    fn reaped(device: &Device) {
+        let (done, at) = mpsc::channel::<()>();
+        (device.core().reaper).give(Job::Teardown(Box::new(move |_: &Arc<Core>| {
+            let _ = done.send(());
+        })));
+        (at.recv_timeout(PATIENCE)).expect("the reaper at the test's job");
+    }
+
     /// A device with the loop: a pass made no framebuffer (`made_by_it`) and the gauge reads 0.
     fn none_with_the_loop(name: &str, device: &Device, made_by_it: u64) {
         assert_eq!(
@@ -365,7 +376,9 @@ mod on_device {
     /// command buffer keeps it, so the gauge reads 65 while that command buffer is in flight and
     /// 64 once it retires, and the first target reads its clear. With every target dropped, the
     /// next pass, over a new target, finds no framebuffer of its views and drops every one of the
-    /// targets' as it keeps its own: the gauge reads 1.
+    /// targets' as it keeps its own. Each goes to the reaper, whose free lowers the gauge: with
+    /// the reaper held over that pass the gauge reads 65, and 1 once the reaper has done the jobs
+    /// given it before one of the test's.
     #[test]
     fn every_device_without_the_loop_keeps_64_framebuffers_and_one_in_flight_past_them() {
         each_device(Label::FramebuffersPastBound, |name, _, device| {
@@ -433,12 +446,22 @@ mod on_device {
             let last = color(&device);
             let resume = held_reaper(&device);
             cleared(name, &other, &last, BLUE);
-            let after = gauge();
+            let held = gauge();
             drop(resume);
-            println!("{name}: {after} after the targets went and one more pass");
+            reaped(&device);
+            let after = gauge();
+            println!(
+                "{name}: {held} with the reaper held, {after} once it went on, after the targets \
+                 went and one more pass"
+            );
             if looped {
                 return none_with_the_loop(name, &device, made() - before);
             }
+            assert_eq!(
+                held,
+                KEPT as u64 + 1,
+                "{name}: the dead framebuffers' frees wait for the reaper"
+            );
             assert_eq!(
                 after, 1,
                 "{name}: the dead framebuffers dropped at the next miss"
