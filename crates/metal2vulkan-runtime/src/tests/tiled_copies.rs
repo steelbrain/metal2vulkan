@@ -31,6 +31,14 @@
 //!   within 1, as Metal's (the same probe), made at the first use and again after
 //!   `did_modify_data` from the buffer's new bytes; two takes of the first level's bytes.
 //!   `get_bytes` of its second level reads the level the GPU made, not the buffer.
+//! - Metal's levels past the first of a tiled texture of an integer format are the GPU's (the
+//!   same probe's `tiledint` group: the 5300M picks each 2x2's bottom-right texel, the UHD 630
+//!   takes its mean rounded half up); here, of `RGBA8Uint` and `R32Uint` textures of three levels,
+//!   each texel of a level past the first is one of the four of the 2x2 above it, the device's
+//!   nearest blit, at the first use and after `did_modify_data`, level 0 the buffer's rows. Of
+//!   `RGB9E5Float`, whose levels Metal leaves to the GPU too (zero on the 5300M, neither zero nor
+//!   a mean on the UHD 630), every level past the first is zero at each take, a write into one
+//!   between them included.
 //! - A command buffer that keeps a tiled texture owing no fill, by a blit from it, costs the
 //!   calling thread, with its commit, what one keeping a plain texture does, within a tenth (an
 //!   instruction budget, `crate::tests::budget`), and takes no fill.
@@ -46,9 +54,9 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, CommandBuffer, CommandQueue, Device, Error, IndexClass, MemoryClass, Metrics,
-        PixelFormat, Refusal, Region, StorageMode, Texture, TextureDescriptor, TexturePlace,
-        TextureType, TextureUsage,
+        Buffer, BufferLayout, CommandBuffer, CommandQueue, Device, Error, IndexClass, MemoryClass,
+        Metrics, PixelFormat, Refusal, Region, StorageMode, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage,
     };
 
     const WIDTH: u32 = 16;
@@ -537,6 +545,171 @@ mod on_device {
             }
             assert!(misses.is_empty(), "{name}: {misses:#?}");
             drop((texture, buffer, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// The packed bytes of `level`'s texels, four a texel.
+    fn level_len(level: u32) -> usize {
+        let [width, height] = [WIDTH, HEIGHT].map(|e| (e >> level).max(1));
+        (width * height * 4) as usize
+    }
+
+    /// Every level of `texture`, of `levels` levels, as the GPU reads it: a blit of each level
+    /// into `out`, a Shared buffer, packed one after the other, the blits in one command buffer
+    /// alone in its submission, run to completion; then the buffer's bytes. Any format of four
+    /// bytes a texel reads as the words it stores.
+    fn levels_of(
+        name: &str,
+        queue: &CommandQueue,
+        texture: &Texture,
+        levels: u32,
+        out: &Buffer,
+    ) -> Vec<Vec<u8>> {
+        run(name, queue, |command_buffer| {
+            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            let mut offset = 0;
+            for level in 0..levels {
+                let [width, height] = [WIDTH, HEIGHT].map(|e| (e >> level).max(1));
+                let layout = BufferLayout {
+                    offset,
+                    bytes_per_row: u64::from(width) * 4,
+                    bytes_per_image: 0,
+                };
+                let from = TexturePlace {
+                    level,
+                    ..TexturePlace::default()
+                };
+                let size = [width, height, 1];
+                (encoder.copy_from_texture_to_buffer(texture, from, size, out, layout))
+                    .expect("a copy");
+                offset += level_len(level) as u64;
+            }
+            encoder.end_encoding();
+        });
+        let bytes = held(out);
+        let mut at = 0;
+        (0..levels)
+            .map(|level| {
+                let level = bytes[at..at + level_len(level)].to_vec();
+                at += level.len();
+                level
+            })
+            .collect()
+    }
+
+    /// Which texel of the 2x2 of `above` (packed rows of `width` texels) under each texel of
+    /// `below` the texel is, word for word: the texels that are the top-left, top-right,
+    /// bottom-left and bottom-right one, and those that are none of the four.
+    fn picks(above: &[u8], width: u32, below: &[u8]) -> ([usize; 4], usize) {
+        let width = width as usize;
+        let half = (width / 2).max(1);
+        let words = above.as_chunks::<4>().0;
+        let (mut picked, mut none) = ([0; 4], 0);
+        for (i, texel) in below.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (i % half, i / half);
+            let corner = (0..4).find(|k| words[(2 * y + k / 2) * width + 2 * x + k % 2] == *texel);
+            match corner {
+                Some(k) => picked[k] += 1,
+                None => none += 1,
+            }
+        }
+        (picked, none)
+    }
+
+    #[test]
+    fn every_device_makes_the_levels_metal_leaves_to_the_gpu_at_each_take() {
+        each_device(Label::TiledGpuLevels, |name, _, device| {
+            const FORMATS: [PixelFormat; 3] = [
+                PixelFormat::RGBA8Uint,
+                PixelFormat::R32Uint,
+                PixelFormat::RGB9E5Float,
+            ];
+            (device.grant_indices(IndexClass::Texture, INDEX, FORMATS.len() as u32))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let cpu = (device.take_block(MemoryClass::Shared, 2 * LEN))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (device.new_buffer(cpu.id, 0, LEN, None)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let out = (device.new_buffer(cpu.id, LEN, LEN, None))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut misses = Vec::new();
+            for (index, pixel_format) in (INDEX..).zip(FORMATS) {
+                write(&buffer, &bytes(0x11));
+                let mut d = descriptor();
+                d.pixel_format = pixel_format;
+                d.mipmap_level_count = 3;
+                let texture = match buffer.new_tiled_texture(&d, Some(index), 0, ROW) {
+                    Ok(texture) => texture,
+                    Err(error) => {
+                        misses.push(format!("{pixel_format:?}: {error}, where Metal makes it"));
+                        continue;
+                    }
+                };
+                let zeroed = pixel_format == PixelFormat::RGB9E5Float;
+                for (take, seed, told) in [
+                    ("the first use", 0x22, false),
+                    ("after did_modify_data", 0x33, true),
+                ] {
+                    if told {
+                        // A write into level 1 between the takes, which the next take makes over.
+                        write(&out, &[0xa5; LEN as usize]);
+                        run(name, &queue, |command_buffer| {
+                            let mut encoder =
+                                command_buffer.blit_command_encoder().expect("an encoder");
+                            let layout = BufferLayout {
+                                offset: 0,
+                                bytes_per_row: u64::from(WIDTH / 2) * 4,
+                                bytes_per_image: 0,
+                            };
+                            let to = TexturePlace {
+                                level: 1,
+                                ..TexturePlace::default()
+                            };
+                            let size = [WIDTH / 2, HEIGHT / 2, 1];
+                            (encoder.copy_from_buffer(&out, layout, size, &texture, to))
+                                .expect("a copy");
+                            encoder.end_encoding();
+                        });
+                    }
+                    let value = bytes(seed);
+                    write(&buffer, &value);
+                    if told {
+                        (texture.did_modify_data()).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    }
+                    let levels = levels_of(name, &queue, &texture, 3, &out);
+                    if levels[0] != rows(&value, ROW) {
+                        misses.push(format!("{pixel_format:?}, {take}: level 0 is not the rows"));
+                    }
+                    for level in 1..3_u32 {
+                        let got = &levels[level as usize];
+                        if zeroed {
+                            if got.iter().any(|&b| b != 0) {
+                                misses.push(format!(
+                                    "{pixel_format:?}, {take}: level {level} is not zero"
+                                ));
+                            }
+                            continue;
+                        }
+                        let above = &levels[level as usize - 1];
+                        let (picked, none) = picks(above, WIDTH >> (level - 1), got);
+                        println!(
+                            "tiled_gpu_levels: {name}: {pixel_format:?}, {take}, level {level}: \
+                             top-left, top-right, bottom-left and bottom-right picks {picked:?}, \
+                             {none} none of the four"
+                        );
+                        if none > 0 {
+                            misses.push(format!(
+                                "{pixel_format:?}, {take}: {none} texels of level {level} are no \
+                                 texel of the 2x2 above them"
+                            ));
+                        }
+                    }
+                }
+            }
+            assert!(misses.is_empty(), "{name}: {misses:#?}");
+            drop((buffer, out, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }
