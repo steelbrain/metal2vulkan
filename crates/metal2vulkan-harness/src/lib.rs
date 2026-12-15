@@ -27,7 +27,9 @@
 //! view of a `Private` buffer of the plan (`plan::TextureSource::Buffer`). `long2_stream` and
 //! `long_stream` read 64 MiB of 16- and 8-byte leaves of 64-bit integer lanes, add a constant to
 //! each lane and write the sums; `long2_float_stream` writes each 16-byte sum's words as four
-//! floats.
+//! floats. `rw_in_place` reads and writes a 2048 by 2048 `RGBA16Float` texture of the read-write
+//! access in place, and `rw_tile_blur` filters one such texture into another through a
+//! threadgroup tile: each kernel reads and writes one class of texture.
 //! Every command buffer of a workload's runs carries a scheduled handler and a completed handler,
 //! as the consumer's command buffers do, so the times hold what the runtime does to run them.
 //! A [`run::Session`] makes its objects, checks the first run, then times the rest. The authored

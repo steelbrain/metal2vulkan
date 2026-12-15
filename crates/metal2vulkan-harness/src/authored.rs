@@ -21,7 +21,7 @@ pub struct Workload {
 }
 
 /// The authored workloads.
-pub const WORKLOADS: [Workload; 60] = [
+pub const WORKLOADS: [Workload; 62] = [
     Workload {
         name: "bandwidth",
         plan: bandwidth,
@@ -157,6 +157,14 @@ pub const WORKLOADS: [Workload; 60] = [
     Workload {
         name: "sampling_distinct_512x512x16",
         plan: sampling_distinct_512x512x16,
+    },
+    Workload {
+        name: "rw_in_place",
+        plan: rw_in_place,
+    },
+    Workload {
+        name: "rw_tile_blur",
+        plan: rw_tile_blur,
     },
     Workload {
         name: "wide_bindings",
@@ -2133,6 +2141,99 @@ fn sampling_distinct_512x512x16() -> Plan {
         [8, 8, 4],
         true,
     )
+}
+
+/// A workload over 2048x2048 `RGBA16Float` textures of the read-write access, one thread a texel
+/// in threadgroups of 16x16 ([`texel_grid`]): `function` with its textures bound at their
+/// indices, after which texture `checked` must hold `expected` exactly.
+fn read_write_plan(
+    name: &str,
+    function: &str,
+    textures: Vec<TexturePlan>,
+    checked: usize,
+    expected: Vec<f32>,
+) -> Plan {
+    Plan {
+        name: name.to_owned(),
+        library: Source::Authored,
+        buffers: Vec::new(),
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: function.to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: (0..textures.len())
+                .map(|index| texture(index as u32, index))
+                .collect(),
+            grid: texel_grid(READ_WRITE_SIDE),
+        }],
+        textures,
+        expect: Vec::new(),
+        expect_textures: vec![TextureExpect {
+            texture: checked,
+            values: Values::Floats {
+                values: expected,
+                tolerance: 0.0,
+            },
+        }],
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
+/// The side of the read-write workloads' textures.
+const READ_WRITE_SIDE: u32 = 2048;
+
+/// A read-write texture read and written in place: each thread of a 2048x2048 grid reads its
+/// texel of an `RGBA16Float` texture of the read-write access, maps it to `t * 0.5 + 0.25` and
+/// writes it back (`rw_in_place`). Each channel starts a sixteenth of a whole number below 64, so
+/// each result is a thirty-second of one below 72: exact in `half`.
+fn rw_in_place() -> Plan {
+    let texels = sixteenths(19, READ_WRITE_SIDE);
+    let expected = texels.iter().map(|texel| texel * 0.5 + 0.25).collect();
+    let image = TexturePlan::rgba16_float(READ_WRITE_SIDE, READ_WRITE_SIDE, Some(texels));
+    read_write_plan("rw_in_place", "rw_in_place", vec![image], 0, expected)
+}
+
+/// Read-write textures through a threadgroup tile: each threadgroup of 16x16 threads reads the
+/// 18x18 texels its tile and a one-texel border cover of a 2048x2048 `RGBA16Float` source, edges
+/// clamped, into threadgroup memory, waits at a threadgroup barrier and writes each texel's 3x3
+/// binomial filter to a destination of the same shape (`rw_tile_blur`); both are of the
+/// read-write access. Each channel starts a sixteenth of a whole number below 64, so each result
+/// is a 256th of one below 1,024: exact in `half`.
+fn rw_tile_blur() -> Plan {
+    const SIDE: usize = READ_WRITE_SIDE as usize;
+    let source = sixteenths(20, READ_WRITE_SIDE);
+    let at = |x: usize, y: usize, dx: isize, dy: isize| {
+        let x = x.saturating_add_signed(dx).min(SIDE - 1);
+        let y = y.saturating_add_signed(dy).min(SIDE - 1);
+        4 * (y * SIDE + x)
+    };
+    let mut expected = Vec::with_capacity(source.len());
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let mut sum = [0.0f32; 4];
+            for dy in -1..=1isize {
+                for dx in -1..=1isize {
+                    let weight = (2 - dx.abs()) as f32 * (2 - dy.abs()) as f32;
+                    let texel = at(x, y, dx, dy);
+                    for (channel, sum) in sum.iter_mut().enumerate() {
+                        *sum += source[texel + channel] * weight;
+                    }
+                }
+            }
+            expected.extend(sum.map(|sum| sum * 0.0625));
+        }
+    }
+    let textures = vec![
+        TexturePlan::rgba16_float(READ_WRITE_SIDE, READ_WRITE_SIDE, Some(source)),
+        TexturePlan::rgba16_float(READ_WRITE_SIDE, READ_WRITE_SIDE, None),
+    ];
+    read_write_plan("rw_tile_blur", "rw_tile_blur", textures, 1, expected)
 }
 
 /// A texture read out to a buffer: each thread of a 2048x2048 grid, in threadgroups of 16x16,
