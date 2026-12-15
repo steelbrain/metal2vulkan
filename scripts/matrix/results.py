@@ -56,8 +56,10 @@ SLOW_REUSE = {"harness-new/slow_reuse/makes": 3, "harness-new/slow_reuse/frees":
               "harness-new/slow_reuse/remade": 0}
 #: A play's judged totals on the runtime (`replay-rt/STREAM/RANGE/NAME`) that follow the runtime's
 #: grouping of command buffers into submissions, by NAME: a command buffer goes alone while its
-#: queue has room and joins a held group while it has none, and room comes from completions, so
-#: two plays of one stream at one commit on one card differ by a few (70,525 and 70,526
+#: queue has room and joins a held group while it has none, room comes from completions, and a
+#: group about to go takes each command buffer already committed and ready behind it (submit.rs's
+#: takes_next), which the host's thread timing decides, so two plays of one stream at one commit
+#: on one card differ by a few (70,525 and 70,526
 #: submissions on the RTX 5080). They are the submissions, and the barriers the submit thread
 #: records as it sends one (`submit_barriers`: the moves home of the textures its uploads keep,
 #: its last upload's end, and the like), whose count follows which submission takes an upload.
@@ -100,7 +102,8 @@ PLAY_SUM = ("encode_barriers", "submit_barriers")
 PLAY_SUM_BAND = Fraction(1, 10_000)
 #: The end of a sum's failure line: the five sites where the submit thread records its barriers once
 #: for all that a submission carries (a part of one, for the hand-overs), so their count follows the
-#: grouping of command buffers into submissions, which completions decide: the moves home of the
+#: grouping of command buffers into submissions, which completions and the host's thread timing
+#: decide: the moves home of the
 #: textures its uploads keep, in one barrier (take_uploads; a texture's move comes there or alone at
 #: the program's first upload into it, whichever is first), the end of its last upload, one between
 #: two of its uploads whose zero fills meet (order_fills), two around each side of the copies of
