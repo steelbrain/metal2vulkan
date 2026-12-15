@@ -1586,6 +1586,10 @@ field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_beyond_held	pub a
 field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_first_in_pass	pub attachment_read_copy_bytes_first_in_pass: u64
 field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_own_pixel	pub attachment_read_copy_bytes_own_pixel: u64
 field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_whole_texture	pub attachment_read_copy_bytes_whole_texture: u64
+field	metal2vulkan-runtime::Metrics.back_libraries_found	pub back_libraries_found: u64
+field	metal2vulkan-runtime::Metrics.back_libraries_made	pub back_libraries_made: u64
+field	metal2vulkan-runtime::Metrics.back_library_max_nanos	pub back_library_max_nanos: u64
+field	metal2vulkan-runtime::Metrics.back_library_nanos	pub back_library_nanos: u64
 field	metal2vulkan-runtime::Metrics.barriers	pub barriers: u64
 field	metal2vulkan-runtime::Metrics.blit_barriers	pub blit_barriers: u64
 field	metal2vulkan-runtime::Metrics.block_bytes_made	pub block_bytes_made: u64
@@ -1659,6 +1663,10 @@ field	metal2vulkan-runtime::Metrics.first_use_variant_waits	pub first_use_varian
 field	metal2vulkan-runtime::Metrics.first_use_wait_max_nanos	pub first_use_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.first_use_wait_nanos	pub first_use_wait_nanos: u64
 field	metal2vulkan-runtime::Metrics.first_use_waits	pub first_use_waits: u64
+field	metal2vulkan-runtime::Metrics.front_libraries_found	pub front_libraries_found: u64
+field	metal2vulkan-runtime::Metrics.front_libraries_made	pub front_libraries_made: u64
+field	metal2vulkan-runtime::Metrics.front_library_max_nanos	pub front_library_max_nanos: u64
+field	metal2vulkan-runtime::Metrics.front_library_nanos	pub front_library_nanos: u64
 field	metal2vulkan-runtime::Metrics.gpu_end_to_handler	pub gpu_end_to_handler: [u64; STAGE_BUCKETS]
 field	metal2vulkan-runtime::Metrics.gpu_end_to_handler_nanos	pub gpu_end_to_handler_nanos: u64
 field	metal2vulkan-runtime::Metrics.gpu_end_to_handler_steps_nanos	pub gpu_end_to_handler_steps_nanos: [u64; HANDLER_STEPS]
@@ -1778,6 +1786,8 @@ field	metal2vulkan-runtime::Metrics.pipeline_cache_looks_skipped	pub pipeline_ca
 field	metal2vulkan-runtime::Metrics.pipeline_cache_writes_skipped	pub pipeline_cache_writes_skipped: u64
 field	metal2vulkan-runtime::Metrics.pipeline_caches_replaced	pub pipeline_caches_replaced: u64
 field	metal2vulkan-runtime::Metrics.pipeline_creation_nanos	pub pipeline_creation_nanos: u64
+field	metal2vulkan-runtime::Metrics.pipeline_link_max_nanos	pub pipeline_link_max_nanos: u64
+field	metal2vulkan-runtime::Metrics.pipeline_link_nanos	pub pipeline_link_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipelines_created	pub pipelines_created: u64
 field	metal2vulkan-runtime::Metrics.pipelines_from_stage_fills	pub pipelines_from_stage_fills: u64
 field	metal2vulkan-runtime::Metrics.pipelines_linked	pub pipelines_linked: u64
@@ -1799,6 +1809,9 @@ field	metal2vulkan-runtime::Metrics.pushes_held	pub pushes_held: u64
 field	metal2vulkan-runtime::Metrics.queue_lock_wait_max_nanos	pub queue_lock_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.queue_lock_wait_nanos	pub queue_lock_wait_nanos: u64
 field	metal2vulkan-runtime::Metrics.record_retries	pub record_retries: u64
+field	metal2vulkan-runtime::Metrics.render_content_make_max_nanos	pub render_content_make_max_nanos: u64
+field	metal2vulkan-runtime::Metrics.render_content_make_nanos	pub render_content_make_nanos: u64
+field	metal2vulkan-runtime::Metrics.render_content_makes	pub render_content_makes: u64
 field	metal2vulkan-runtime::Metrics.render_makes_past_kernel_bound	pub render_makes_past_kernel_bound: u64
 field	metal2vulkan-runtime::Metrics.render_records_read	pub render_records_read: u64
 field	metal2vulkan-runtime::Metrics.render_records_stale	pub render_records_stale: u64

@@ -269,7 +269,13 @@ encoders below); the render pipeline states made whose fragment module interpola
 a sample (`sample_interpolating_states`), counted where a state's compiled content is made, once
 a content, from the translator's pipeline; the render contents' `VkPipeline`s linked from graphics
 pipeline libraries and the libraries made (`pipelines_linked`, `libraries_made`, with the live
-libraries in `gauges().libraries`, Render pipeline states below); the executions of indirect command buffers' commands,
+libraries in `gauges().libraries`, Render pipeline states below), and a render make's parts, each
+with its time in total and its longest: the render contents made, each everything before its
+first `VkPipeline` (`render_content_makes`, `render_content_make_nanos`,
+`render_content_make_max_nanos`), the fronts and the backs made (`front_libraries_made`,
+`front_library_nanos`, `front_library_max_nanos`, and `back_` likewise), the makes that found their
+front or back made (`front_libraries_found`, `back_libraries_found`), and the links
+(`pipeline_link_nanos`, `pipeline_link_max_nanos`); the executions of indirect command buffers' commands,
 each `execute_commands_in_buffer` or `execute_commands_in_buffer_with_range` call that answered
 `Ok` (`indirect_executions`), and the commands their ranges named, a range the CPU gives by its
 length and a range a buffer holds by the indirect command buffer's size, the most it runs
@@ -6325,8 +6331,10 @@ cache is answered compile-required on both.
   fragment output interface, for each sample positions. A content without a fragment function
   holds its fragment shader state in its front, as Vulkan makes no fragment shader library
   without a stage, and its back holds the output alone. Each library is made by the first make
-  that takes it (`Metrics::libraries_made`), a make that meets another thread's make of it in
-  flight waits for that one, and each lives as long as its content (`Gauges::libraries`, at most
+  that takes it (`Metrics::libraries_made`, and by part with its time, `front_libraries_made`
+  and `back_libraries_made`), a make that meets another thread's make of it in flight waits for
+  that one (a make that takes a library made counts it found, `front_libraries_found`,
+  `back_libraries_found`), and each lives as long as its content (`Gauges::libraries`, at most
   68 a content), freed after every `VkPipeline` linked from it. So a content's first draw of lines
   or of points, or under `Clamp` or `Lines`, makes that front, which compiles the vertex stage
   alone, and a link, and compiles the fragment stage no more. Each library holds a stage with the

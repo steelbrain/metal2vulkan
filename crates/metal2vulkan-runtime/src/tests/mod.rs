@@ -113,6 +113,7 @@ mod later_cells;
 mod layered;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod layouts;
+mod library_parts;
 mod line_first_draw;
 mod line_first_draw_cost;
 mod linear_planes;

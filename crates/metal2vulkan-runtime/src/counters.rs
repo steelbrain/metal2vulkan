@@ -150,7 +150,7 @@ const FIRST_USE_SITES: usize = FirstUse::Unfinished as usize + 1;
 /// One of a render content's two graphics pipeline libraries a `VkPipeline` links, counted on its
 /// own in [`Metrics`].
 #[derive(Clone, Copy)]
-pub(crate) enum Library {
+pub(crate) enum LibraryPart {
     /// The vertex input interface and the pre-rasterization shaders
     /// ([`Metrics::front_libraries_made`]).
     Front,
@@ -158,8 +158,8 @@ pub(crate) enum Library {
     Back,
 }
 
-/// The number of [`Library`] parts.
-const LIBRARIES: usize = Library::Back as usize + 1;
+/// The number of [`LibraryPart`] parts.
+const LIBRARIES: usize = LibraryPart::Back as usize + 1;
 
 /// The variant makes [`Counters::variant_makes`] keeps: the last this many to end.
 pub(crate) const VARIANT_MAKES: usize = 256;
@@ -1114,7 +1114,7 @@ struct Atomics {
     word_pipelines_made: [AtomicU64; 2],
     /// The pipelines `finish_pipeline` calls made: their count and total nanoseconds.
     finished: [AtomicU64; 2],
-    /// Each [`Library`]'s makes, at its index: their count, total and longest nanoseconds, and
+    /// Each [`LibraryPart`]'s makes, at its index: their count, total and longest nanoseconds, and
     /// the makes that found it made.
     library_makes: [[AtomicU64; 4]; LIBRARIES],
     /// The links' total and longest nanoseconds ([`Metrics::pipeline_link_nanos`]).
@@ -1660,6 +1660,38 @@ impl Counters {
     /// One more `finish_pipeline` call whose make failed ([`Metrics::failed_finishes`]).
     pub(crate) fn finish_failed(&self) {
         self.atomics.failed_finishes.fetch_add(1, Relaxed);
+    }
+
+    /// One more graphics pipeline library of `part` made, in `nanos` nanoseconds
+    /// ([`Metrics::front_libraries_made`], [`Metrics::back_libraries_made`]).
+    pub(crate) fn library_made(&self, part: LibraryPart, nanos: u64) {
+        let [made, total, longest, _] = &self.atomics.library_makes[part as usize];
+        made.fetch_add(1, Relaxed);
+        total.fetch_add(nanos, Relaxed);
+        longest.fetch_max(nanos, Relaxed);
+    }
+
+    /// One more `VkPipeline` make that found its library of `part` made
+    /// ([`Metrics::front_libraries_found`], [`Metrics::back_libraries_found`]).
+    pub(crate) fn library_found(&self, part: LibraryPart) {
+        let [.., found] = &self.atomics.library_makes[part as usize];
+        found.fetch_add(1, Relaxed);
+    }
+
+    /// One more link's time, `nanos` nanoseconds ([`Metrics::pipeline_link_nanos`]); the link
+    /// itself counts in [`Metrics::pipelines_linked`].
+    pub(crate) fn link(&self, nanos: u64) {
+        let [total, longest] = &self.atomics.link_times;
+        total.fetch_add(nanos, Relaxed);
+        longest.fetch_max(nanos, Relaxed);
+    }
+
+    /// One more render content's make, of `nanos` nanoseconds ([`Metrics::render_content_makes`]).
+    pub(crate) fn render_content_made(&self, nanos: u64) {
+        let [made, total, longest] = &self.atomics.content_makes;
+        made.fetch_add(1, Relaxed);
+        total.fetch_add(nanos, Relaxed);
+        longest.fetch_max(nanos, Relaxed);
     }
 
     /// One more ended variant make, `make` of its number: kept, and the oldest kept dropped past
@@ -2625,9 +2657,10 @@ impl Counters {
         let unsubmitted = *(a.longest_unsubmitted.lock()).unwrap_or_else(PoisonError::into_inner);
         let word_pipelines = (a.word_pipelines_made.each_ref()).map(|n| n.load(Relaxed));
         let finished = (a.finished.each_ref()).map(|n| n.load(Relaxed));
-        let library =
-            |part: Library| (a.library_makes[part as usize].each_ref()).map(|n| n.load(Relaxed));
-        let [front, back] = [Library::Front, Library::Back].map(library);
+        let library = |part: LibraryPart| {
+            (a.library_makes[part as usize].each_ref()).map(|n| n.load(Relaxed))
+        };
+        let [front, back] = [LibraryPart::Front, LibraryPart::Back].map(library);
         let links = (a.link_times.each_ref()).map(|n| n.load(Relaxed));
         let contents = (a.content_makes.each_ref()).map(|n| n.load(Relaxed));
         let part = |part: Part| {
@@ -3586,9 +3619,10 @@ pub struct Metrics {
     /// without a fragment function holds its fragment shader state there too).
     pub front_libraries_made: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the
-    /// [`front_libraries_made`](Self::front_libraries_made) took, in total, each its
-    /// `vkCreateGraphicsPipelines` call and the create info built for it; a create that failed is
-    /// not counted here.
+    /// [`front_libraries_made`](Self::front_libraries_made) took, in total, each from its create
+    /// info's building to its `vkCreateGraphicsPipelines` call's return, the take of the device's
+    /// pipeline cache between them (which waits only while the device's start makes the cache); a
+    /// create that failed is not counted here.
     pub front_library_nanos: u64,
     /// The longest of the [`front_libraries_made`](Self::front_libraries_made), in nanoseconds; a
     /// maximum since the device was made, so the difference of two reads does not apply to it.
@@ -3617,8 +3651,9 @@ pub struct Metrics {
     /// [`back_libraries_made`](Self::back_libraries_made), where the back's make did not fail.
     pub back_libraries_found: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the
-    /// [`pipelines_linked`](Self::pipelines_linked) took, in total, each its link's
-    /// `vkCreateGraphicsPipelines` call; a link that failed is not counted here.
+    /// [`pipelines_linked`](Self::pipelines_linked) took, in total, each its take of the device's
+    /// pipeline cache and its `vkCreateGraphicsPipelines` call; a link that failed is not counted
+    /// here.
     pub pipeline_link_nanos: u64,
     /// The longest of the [`pipelines_linked`](Self::pipelines_linked), in nanoseconds; a maximum
     /// since the device was made.

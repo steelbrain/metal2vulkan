@@ -101,7 +101,7 @@
 //! (`crate::mesh_draw`), and only they ([`Refusal::MeshDraw`] for a draw of primitives or patches).
 
 use crate::cache::{self, Lowerings};
-use crate::counters::{Counters, FirstUse, Gauge, Metric};
+use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric};
 use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
 use crate::encoder::BUFFER_SLOTS;
@@ -831,6 +831,17 @@ enum Part {
     },
 }
 
+impl Part {
+    /// The part its makes count in ([`Metrics::front_libraries_made`](crate::Metrics) and the
+    /// others of each part).
+    fn counted(self) -> LibraryPart {
+        match self {
+            Part::Front { .. } => LibraryPart::Front,
+            Part::Back { .. } => LibraryPart::Back,
+        }
+    }
+}
+
 /// A render content's graphics pipeline libraries, each in its [`Main`] cell by its [`Part`],
 /// shared by every `VkPipeline` of the content that links it and freed with the content after
 /// them. At most 68: a front for each module set (the plain modules and the words twin's) and
@@ -1351,11 +1362,10 @@ impl crate::Device {
             }));
         }
         let core = self.core();
-        let compiled = Arc::new(RenderCompiled::of_mesh(
-            core,
-            descriptor,
-            &Budget::standard(),
-        )?);
+        let began = host_time();
+        let compiled = RenderCompiled::of_mesh(core, descriptor, &Budget::standard());
+        (core.counters).render_content_made(host_time().saturating_sub(began));
+        let compiled = Arc::new(compiled?);
         let numbered = number_samplers(
             core,
             compiled.numbered.clone(),
@@ -1469,8 +1479,10 @@ impl crate::Device {
                     }
                     Ok((core.kernels).keep_render(key, Arc::new(compiled), &core.counters))
                 })();
+                let nanos = host_time().saturating_sub(began);
+                core.counters.render_content_made(nanos);
                 if encode {
-                    (core.counters).translation_at_encode(host_time().saturating_sub(began));
+                    (core.counters).translation_at_encode(nanos);
                 }
                 made?
             }
@@ -2674,7 +2686,9 @@ impl RenderCompiled {
                 Ok(lower(false)?.0)
             })
         })();
-        (core.counters).translation_at_encode(host_time().saturating_sub(began));
+        let nanos = host_time().saturating_sub(began);
+        core.counters.render_content_made(nanos);
+        (core.counters).translation_at_encode(nanos);
         // The translator's refusal is kept; any other error, the device's, is not.
         let made = match made {
             Ok(made) => {
@@ -3065,7 +3079,14 @@ impl RenderCompiled {
         };
         let mut libraries = [vk::Pipeline::null(); 2];
         for (library, part) in libraries.iter_mut().zip([front, back]) {
-            *library = (self.parts.cell(part)).waited(|| self.library(part))?;
+            let mut made = false;
+            *library = (self.parts.cell(part)).waited(|| {
+                made = true;
+                self.library(part)
+            })?;
+            if !made {
+                self.core.counters.library_found(part.counted());
+            }
         }
         self.link(&libraries, inputs)
     }
@@ -3075,8 +3096,10 @@ impl RenderCompiled {
         (self.stages.iter()).any(|stage| stage.stage == vk::ShaderStageFlags::FRAGMENT)
     }
 
-    /// The library of `part`, counted made and live
+    /// The library of `part`, counted made, by its part with its time, and live
     /// ([`Metrics::libraries_made`](crate::Metrics::libraries_made),
+    /// [`Metrics::front_libraries_made`](crate::Metrics::front_libraries_made),
+    /// [`Metrics::back_libraries_made`](crate::Metrics::back_libraries_made),
     /// [`Gauges::libraries`](crate::Gauges::libraries)).
     fn library(&self, part: Part) -> Result<vk::Pipeline, Error> {
         use vk::GraphicsPipelineLibraryFlagsEXT as L;
@@ -3117,9 +3140,12 @@ impl RenderCompiled {
             }
         };
         let stages = self.stages_of(inputs, words);
+        let began = host_time();
         let library = self.create(stages, topology, raster, inputs, subset)?;
-        self.core.counters.count(Metric::LibrariesMade);
-        self.core.counters.rise(Gauge::Libraries);
+        let counters = &self.core.counters;
+        counters.library_made(part.counted(), host_time().saturating_sub(began));
+        counters.count(Metric::LibrariesMade);
+        counters.rise(Gauge::Libraries);
         Ok(library)
     }
 
@@ -3146,11 +3172,13 @@ impl RenderCompiled {
         lock(&self.handed).push(vk::ShaderStageFlags::empty());
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         lock(&self.passes).push((inputs, true, info.render_pass));
+        let began = host_time();
         let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
             // SAFETY: the libraries are the content's, live, of one form, its layout and render
             // pass, and together hold every state subset once.
             unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
         })?;
+        core.counters.link(host_time().saturating_sub(began));
         core.counters.count(Metric::PipelinesLinked);
         Ok(pipeline)
     }
