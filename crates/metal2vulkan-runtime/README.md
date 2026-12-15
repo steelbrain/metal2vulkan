@@ -665,7 +665,8 @@ in its memory.
   consumer cannot write). Vulkan's device type picks its form, as `Device::has_unified_memory`
   answers it. On an integrated or CPU device the buffer is its bytes, as a Shared buffer is, its
   `gpu_address` theirs, `did_modify_range` does nothing, and `copy` is `None`
-  (`Refusal::ManagedCopyOnUnified` otherwise). Elsewhere shaders reach a device copy at
+  (`Refusal::ManagedCopyOnUnified` otherwise); a texture over it reports the Managed storage mode,
+  as Metal's texture over a buffer takes the buffer's. Elsewhere shaders reach a device copy at
   `gpu_address`, always: `length` bytes at `copy`, a Private block the consumer holds and an offset
   in it, placed by the consumer as it places a Private buffer (`Refusal::ManagedCopyMissing` for
   none, `Refusal::ManagedCopyNotPrivate` for a Shared block, `Refusal::ManagedCopyExported` for an
@@ -3450,10 +3451,6 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - A texture over a buffer other than 2D of one level, sample and slice, or of a depth, stencil
   or compressed format, is not made (`Gap::TextureOverBuffer`). A tiled texture of more than one
   level is among them, where Metal makes one and generates its levels past the first.
-- With unified memory a Managed buffer is its bytes, as a Shared buffer is, and a tiled texture
-  over it (`Buffer::new_tiled_texture`) reports the Shared storage mode, where Metal's, which the
-  UHD 630 (integrated) makes over a Managed buffer, reports Managed: a texture Metal makes over a
-  buffer takes the buffer's storage mode.
 - A texture over a buffer that shaders write through a view of another format the device stores,
   whose own format it does not store (`PixelFormatView` with `ShaderWrite`, or an 8-bit sRGB
   texture with `ShaderWrite` through its unorm sibling), is copied between the buffer and an image
@@ -4886,7 +4883,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   command buffer completes or it sees an event signaled after it. Of any other buffer, which the host reads where shaders
   write it, of a texture over one, and of a texture over no buffer, which has no bytes the host
   reads apart from its image, it records nothing. Metal's validation stops it on a resource
-  that is not Managed; the runtime keeps no storage mode for those and does not refuse it.
+  that is not Managed; the runtime does not refuse it.
 - `generate_mipmaps` is `generateMipmapsForTexture:`: each level below the texture's first made
   from the level above it, over each slice, by one `vkCmdBlitImage` a level with the linear
   filter, the device's filter under the static note `PrecisionNote::DeviceFilteredMipmaps`

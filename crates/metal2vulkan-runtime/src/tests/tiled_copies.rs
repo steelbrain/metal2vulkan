@@ -33,7 +33,8 @@
 //! - Over a Private buffer, and over a Managed buffer with a device copy, the make is
 //!   `Refusal::TiledTextureNotShared`, naming the buffer's storage mode, as Metal answers nil there
 //!   (over a Managed buffer, on the AMD GPU). With unified memory a Managed buffer is its bytes,
-//!   and the tiled texture is made over it, as the Intel GPU makes one.
+//!   and the tiled texture is made over it, as the Intel GPU makes one, of the Managed storage
+//!   mode, as the public form's is.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -659,7 +660,7 @@ mod on_device {
     #[test]
     fn every_device_refuses_a_tiled_texture_over_a_buffer_not_shared() {
         each_device(Label::TiledNotShared, |name, _, device: Device| {
-            (device.grant_indices(IndexClass::Texture, INDEX, 1))
+            (device.grant_indices(IndexClass::Texture, INDEX, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut misses = Vec::new();
             let gpu = (device.take_block(MemoryClass::Private, LEN))
@@ -679,7 +680,8 @@ mod on_device {
                 (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, LEN))
                     .unwrap_or_else(|e| panic!("{name}: {e}"));
             // With unified memory a Managed buffer is its bytes, as a Shared buffer is, and Metal
-            // makes the tiled texture over it (the UHD 630).
+            // makes the tiled texture over it (the UHD 630), of the buffer's storage mode, as it
+            // makes the public form's.
             match device.has_unified_memory() {
                 false => refused(
                     name,
@@ -689,10 +691,20 @@ mod on_device {
                     &mut misses,
                 ),
                 true => {
-                    if let Err(error) = managed.new_tiled_texture(&descriptor(), None, 0, ROW) {
-                        misses.push(format!(
-                            "a Managed buffer with unified memory: {error}, where Metal makes one"
-                        ));
+                    let tiled = managed.new_tiled_texture(&descriptor(), Some(INDEX), 0, ROW);
+                    let public = managed.new_texture(&descriptor(), Some(INDEX + 1), 0, ROW);
+                    for (form, made) in [("tiled", tiled), ("public", public)] {
+                        match made.map(|texture| texture.descriptor().storage_mode) {
+                            Ok(StorageMode::Managed) => {}
+                            Ok(mode) => misses.push(format!(
+                                "the {form} form over a Managed buffer with unified memory: \
+                                 {mode:?}, where Metal's is Managed"
+                            )),
+                            Err(error) => misses.push(format!(
+                                "the {form} form over a Managed buffer with unified memory: \
+                                 {error}, where Metal makes one"
+                            )),
+                        }
                     }
                 }
             }

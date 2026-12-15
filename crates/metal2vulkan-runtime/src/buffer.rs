@@ -79,6 +79,9 @@ pub(crate) struct BufferInner {
     contents: Option<Mapping>,
     /// A Managed buffer's device copy, on a device whose Shared memory is not device-local.
     copy: Option<Arc<DeviceCopy>>,
+    /// Whether it is a Managed buffer ([`Device::new_managed_buffer`]), with a device copy or,
+    /// with unified memory, none: the storage mode a texture over it reports.
+    managed: bool,
     /// Its textures over it in images of their own, as a Managed buffer with a device copy keeps
     /// them (`crate::over::ManagedOvers`); a capture of its ranges holds them too.
     overs: Arc<ManagedOvers>,
@@ -302,7 +305,8 @@ impl Device {
     /// answer:
     ///
     /// - where Vulkan's device type is integrated or CPU ([`Device::has_unified_memory`]), the
-    ///   buffer is its bytes, as a Shared buffer is, its [`Buffer::gpu_address`] the bytes' block's
+    ///   buffer is its bytes, as a Shared buffer is (a texture over it reports the Managed storage
+    ///   mode, as Metal's takes the buffer's), its [`Buffer::gpu_address`] the bytes' block's
     ///   address plus their offset, and [`Buffer::did_modify_range`] does nothing. `copy` is
     ///   `None`;
     /// - elsewhere shaders reach a device copy at `copy`, `length` bytes at that offset in a
@@ -387,7 +391,7 @@ impl Device {
             Mapping::new(unsafe { mapping.at(offset) })
         });
         let Some((copy_block, copy_offset)) = copy else {
-            return Ok(self.buffer(block, offset, length, contents, None, None));
+            return Ok(self.buffer(block, offset, length, contents, Some(None), None));
         };
         if copy_block.memory.spilled() {
             core.counters.rise_by(Gauge::ManagedSpilledBytes, length);
@@ -406,7 +410,7 @@ impl Device {
             core.work.fill(core, held, copy_buffer, start, end)?;
             core.counters.zeroed(length - copied);
         }
-        let buffer = self.buffer(block, offset, length, contents, Some(copy), None);
+        let buffer = self.buffer(block, offset, length, contents, Some(Some(copy)), None);
         if copied > 0 {
             core.work.made(&buffer.inner, copied)?;
         }
@@ -478,17 +482,18 @@ impl Device {
 
     /// A new buffer's handle, counted in [`Gauges::buffers`](crate::Gauges::buffers), placed in
     /// `heap` where it has one: a heap's, or an exported surface's ([`crate::Surface::buffer`]).
+    /// `managed` is `Some` for a Managed buffer, holding its device copy where it has one.
     pub(crate) fn buffer(
         &self,
         block: Arc<Block>,
         offset: u64,
         length: u64,
         contents: Option<Mapping>,
-        copy: Option<Arc<DeviceCopy>>,
+        managed: Option<Option<Arc<DeviceCopy>>>,
         heap: Option<Arc<HeapId>>,
     ) -> Buffer {
         Buffer {
-            inner: BufferInner::new(self.core(), block, offset, length, contents, copy, heap),
+            inner: BufferInner::new(self.core(), block, offset, length, contents, managed, heap),
             device: self.clone(),
         }
     }
@@ -497,14 +502,15 @@ impl Device {
 impl BufferInner {
     /// A new buffer of `core`'s device, counted in [`Gauges::buffers`](crate::Gauges::buffers):
     /// what [`Device::buffer`] makes a handle of, and a visible-function table's words
-    /// (`crate::function_table`).
+    /// (`crate::function_table`). `managed` is `Some` for a Managed buffer, holding its device
+    /// copy where it has one.
     pub(crate) fn new(
         core: &Arc<Core>,
         block: Arc<Block>,
         offset: u64,
         length: u64,
         contents: Option<Mapping>,
-        copy: Option<Arc<DeviceCopy>>,
+        managed: Option<Option<Arc<DeviceCopy>>>,
         heap: Option<Arc<HeapId>>,
     ) -> Arc<BufferInner> {
         core.counters.rise(Gauge::Buffers);
@@ -521,7 +527,8 @@ impl BufferInner {
             offset,
             length,
             contents,
-            copy,
+            managed: managed.is_some(),
+            copy: managed.flatten(),
             overs: Arc::new(ManagedOvers::new(core.counters.clone())),
         })
     }
@@ -713,6 +720,11 @@ pub(crate) trait BufferObject {
     /// Its textures over it in images of their own, as it keeps them.
     fn over_entries(&self) -> &ManagedOvers {
         &self.object().overs
+    }
+
+    /// Whether it is a Managed buffer, with a device copy or, with unified memory, none.
+    fn managed(&self) -> bool {
+        self.object().managed
     }
 
     /// The block, and a Managed buffer's device copy, for a command buffer to keep.

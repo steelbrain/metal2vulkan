@@ -9649,9 +9649,11 @@ impl Buffer {
     /// then on is a copy, which a CPU write to the buffer does not reach; it takes the bytes again
     /// only after [`Texture::did_modify_data`], or a [`Texture::replace_region`], which writes the
     /// region into the buffer and takes the whole buffer again, the CPU's earlier writes
-    /// included. Metal makes one only over a Shared buffer, with a Managed or a Shared
-    /// descriptor, and the texture's storage mode is Shared. An Apple M3 Max's buffers do not
-    /// answer the selector.
+    /// included. Metal makes one over a Shared buffer, with a Managed or a Shared descriptor, and
+    /// over a Managed buffer on the UHD 630, whose memory is unified, the texture's storage mode
+    /// the buffer's, as here; over a Private buffer, and over a Managed buffer on the 5300M,
+    /// which keeps a device copy, it answers nil. An Apple M3 Max's buffers do not answer the
+    /// selector.
     ///
     /// The take is a copy on the GPU from the buffer's own bytes into the image, ahead of the
     /// commands of the first command buffer, in the device's queue order, whose encoders name the
@@ -9666,8 +9668,8 @@ impl Buffer {
     /// pass into the texture, while Metal itself runs it.
     ///
     /// Err: as [`Buffer::new_texture`] for the descriptor, the index and the layout;
-    /// [`Refusal::TiledTextureNotShared`] over a Private or a Managed buffer, where Metal answers
-    /// nil; [`Gap::TextureOverBuffer`] for a texture other than 2D of one level, sample and slice,
+    /// [`Refusal::TiledTextureNotShared`] over a Private buffer or a Managed buffer with a device
+    /// copy, where Metal answers nil; [`Gap::TextureOverBuffer`] for a texture other than 2D of one level, sample and slice,
     /// or of a format of other than one color texel an element.
     pub fn new_tiled_texture(
         &self,
@@ -9677,7 +9679,14 @@ impl Buffer {
         bytes_per_row: u64,
     ) -> Result<Texture, Error> {
         let d = self.over_descriptor(descriptor);
-        if d.storage_mode != StorageMode::Shared {
+        // Metal makes one over a Shared buffer, and over a Managed one with unified memory, whose
+        // bytes the GPU reads as a Shared buffer's.
+        let made = match d.storage_mode {
+            StorageMode::Shared => true,
+            StorageMode::Managed => self.held().1.is_none(),
+            _ => false,
+        };
+        if !made {
             let storage_mode = d.storage_mode;
             return Err(Error::Refused(Refusal::TiledTextureNotShared {
                 storage_mode,
@@ -10058,15 +10067,14 @@ impl Buffer {
     }
 
     /// `descriptor` of a texture over this buffer: of the buffer's storage mode, whatever the
-    /// descriptor's.
+    /// descriptor's, as Metal's texture over a buffer takes the buffer's: Managed over a Managed
+    /// buffer, with a device copy or, with unified memory, none.
     fn over_descriptor(&self, descriptor: &TextureDescriptor) -> TextureDescriptor {
         let mut d = *descriptor;
-        d.storage_mode = match self.held() {
-            (_, Some(_)) => StorageMode::Managed,
-            (block, None) => match block.memory.class {
-                MemoryClass::Shared => StorageMode::Shared,
-                MemoryClass::Private => StorageMode::Private,
-            },
+        d.storage_mode = match (BufferObject::managed(self), self.held().0.memory.class) {
+            (true, _) => StorageMode::Managed,
+            (false, MemoryClass::Shared) => StorageMode::Shared,
+            (false, MemoryClass::Private) => StorageMode::Private,
         };
         d
     }
