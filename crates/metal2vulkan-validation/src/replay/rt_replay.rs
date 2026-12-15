@@ -5223,8 +5223,9 @@ fn a_bytes_form_no_copy_buffer_is_an_import_and_a_descriptor_form_one_a_pool_buf
     // the cause host memory has, no linear image there (a discrete or virtual device, or an
     // external image query that declines the image), or for a cause the device's linear image
     // declines it for, as over #4 (another row pitch than 256, a start off its alignment, a
-    // format or usage its linear tiling lacks, memory it cannot bind).
-    const DECLINES: [&str; 12] = [
+    // format or usage its linear tiling lacks, memory it cannot bind, a plane layout its driver
+    // refuses, an import past the device's allocation count).
+    const DECLINES: [&str; 14] = [
         "over_copies_pitch",
         "over_copies_alignment",
         "over_copies_linear",
@@ -5232,6 +5233,8 @@ fn a_bytes_form_no_copy_buffer_is_an_import_and_a_descriptor_form_one_a_pool_buf
         "over_copies_view_storage",
         "over_copies_render_reach",
         "over_copies_image_memory",
+        "over_copies_plane_layout",
+        "over_copies_allocations",
         "over_copies_spilled",
         "over_copies_dedicated",
         "over_copies_surface",

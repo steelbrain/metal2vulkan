@@ -424,6 +424,7 @@ const	metal2vulkan-runtime::floor::MAINTENANCE8	pub const MAINTENANCE8: &CStr
 const	metal2vulkan-runtime::floor::MESH_EXTENSIONS	pub const MESH_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::OPTIONAL_EXTENSIONS	pub const OPTIONAL_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::OPTIONAL_INSTANCE_EXTENSIONS	pub const OPTIONAL_INSTANCE_EXTENSIONS: &[&CStr]
+const	metal2vulkan-runtime::floor::PIPELINE_LIBRARY_EXTENSIONS	pub const PIPELINE_LIBRARY_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::TILE_IMAGE_EXTENSIONS	pub const TILE_IMAGE_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::TIME_DOMAINS	pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2]
 const	metal2vulkan-runtime::floor::UNIFIED_LAYOUT_EXTENSIONS	pub const UNIFIED_LAYOUT_EXTENSIONS: &[&CStr]
@@ -499,6 +500,7 @@ const-value	metal2vulkan-runtime::floor::MAINTENANCE8	c"VK_KHR_maintenance8"
 const-value	metal2vulkan-runtime::floor::MESH_EXTENSIONS	&[ash::ext::mesh_shader::NAME]
 const-value	metal2vulkan-runtime::floor::OPTIONAL_EXTENSIONS	&[ash::khr::shader_maximal_reconvergence::NAME, ash::khr::shader_subgroup_uniform_control_flow::NAME, ash::khr::shader_quad_control::NAME, ash::ext::fragment_shader_interlock::NAME, ash::ext::shader_stencil_export::NAME, ash::khr::portability_subset::NAME, ash::khr::vertex_attribute_divisor::NAME, ash::ext::vertex_attribute_divisor::NAME, ash::ext::external_memory_host::NAME, ash::khr::external_memory_fd::NAME, ash::ext::external_memory_dma_buf::NAME, ash::khr::external_memory_win32::NAME, ash::ext::queue_family_foreign::NAME, ash::khr::external_semaphore_fd::NAME, ash::ext::image_drm_format_modifier::NAME, ash::nv::linear_color_attachment::NAME, ash::ext::device_fault::NAME, ash::ext::pipeline_robustness::NAME, MAINTENANCE8, ash::ext::extended_dynamic_state::NAME, ash::ext::sample_locations::NAME]
 const-value	metal2vulkan-runtime::floor::OPTIONAL_INSTANCE_EXTENSIONS	&[ash::khr::portability_enumeration::NAME]
+const-value	metal2vulkan-runtime::floor::PIPELINE_LIBRARY_EXTENSIONS	&[ash::khr::pipeline_library::NAME, ash::ext::graphics_pipeline_library::NAME]
 const-value	metal2vulkan-runtime::floor::TILE_IMAGE_EXTENSIONS	&[ash::ext::shader_tile_image::NAME]
 const-value	metal2vulkan-runtime::floor::TIME_DOMAINS	[vk::TimeDomainKHR::DEVICE, crate::times::HOST_DOMAIN]
 const-value	metal2vulkan-runtime::floor::UNIFIED_LAYOUT_EXTENSIONS	&[c"VK_KHR_unified_image_layouts"]
@@ -1446,10 +1448,12 @@ field	metal2vulkan-runtime::Gauges.kernel_entries	pub kernel_entries: u64
 field	metal2vulkan-runtime::Gauges.kernel_variants	pub kernel_variants: u64
 field	metal2vulkan-runtime::Gauges.kernels	pub kernels: u64
 field	metal2vulkan-runtime::Gauges.level_elements	pub level_elements: u64
+field	metal2vulkan-runtime::Gauges.libraries	pub libraries: u64
 field	metal2vulkan-runtime::Gauges.lod_clamp_variants	pub lod_clamp_variants: u64
 field	metal2vulkan-runtime::Gauges.managed_overs_released	pub managed_overs_released: u64
 field	metal2vulkan-runtime::Gauges.managed_spilled_bytes	pub managed_spilled_bytes: u64
 field	metal2vulkan-runtime::Gauges.occlusion_pools	pub occlusion_pools: u64
+field	metal2vulkan-runtime::Gauges.over_imports	pub over_imports: u64
 field	metal2vulkan-runtime::Gauges.pipeline_cache_bytes	pub pipeline_cache_bytes: u64
 field	metal2vulkan-runtime::Gauges.pipelines	pub pipelines: u64
 field	metal2vulkan-runtime::Gauges.plane_stand_in_bytes	pub plane_stand_in_bytes: u64
@@ -1678,6 +1682,7 @@ field	metal2vulkan-runtime::Metrics.indirect_execution_commands	pub indirect_exe
 field	metal2vulkan-runtime::Metrics.indirect_executions	pub indirect_executions: u64
 field	metal2vulkan-runtime::Metrics.kernel_makes_dropped	pub kernel_makes_dropped: u64
 field	metal2vulkan-runtime::Metrics.level_field_commands	pub level_field_commands: u64
+field	metal2vulkan-runtime::Metrics.libraries_made	pub libraries_made: u64
 field	metal2vulkan-runtime::Metrics.long_take_zero_writes	pub long_take_zero_writes: Timed
 field	metal2vulkan-runtime::Metrics.longest_unsubmitted_nanos	pub longest_unsubmitted_nanos: u64
 field	metal2vulkan-runtime::Metrics.made_ahead_variant_nanos	pub made_ahead_variant_nanos: u64
@@ -1699,6 +1704,7 @@ field	metal2vulkan-runtime::Metrics.mesh_threadgroups_past_device	pub mesh_threa
 field	metal2vulkan-runtime::Metrics.other_barriers	pub other_barriers: u64
 field	metal2vulkan-runtime::Metrics.over_copies	pub over_copies: u64
 field	metal2vulkan-runtime::Metrics.over_copies_alignment	pub over_copies_alignment: u64
+field	metal2vulkan-runtime::Metrics.over_copies_allocations	pub over_copies_allocations: u64
 field	metal2vulkan-runtime::Metrics.over_copies_before_clears	pub over_copies_before_clears: u64
 field	metal2vulkan-runtime::Metrics.over_copies_dedicated	pub over_copies_dedicated: u64
 field	metal2vulkan-runtime::Metrics.over_copies_dma_buf	pub over_copies_dma_buf: u64
@@ -1710,11 +1716,13 @@ field	metal2vulkan-runtime::Metrics.over_copies_imported	pub over_copies_importe
 field	metal2vulkan-runtime::Metrics.over_copies_linear	pub over_copies_linear: u64
 field	metal2vulkan-runtime::Metrics.over_copies_linear_features	pub over_copies_linear_features: u64
 field	metal2vulkan-runtime::Metrics.over_copies_pitch	pub over_copies_pitch: u64
+field	metal2vulkan-runtime::Metrics.over_copies_plane_layout	pub over_copies_plane_layout: u64
 field	metal2vulkan-runtime::Metrics.over_copies_render_reach	pub over_copies_render_reach: u64
 field	metal2vulkan-runtime::Metrics.over_copies_spilled	pub over_copies_spilled: u64
 field	metal2vulkan-runtime::Metrics.over_copies_surface	pub over_copies_surface: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind	pub over_copies_unkept_kind: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_alignment	pub over_copies_unkept_kind_alignment: u64
+field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_allocations	pub over_copies_unkept_kind_allocations: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_dedicated	pub over_copies_unkept_kind_dedicated: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_dma_buf	pub over_copies_unkept_kind_dma_buf: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_dma_bufs	pub over_copies_unkept_kind_dma_bufs: u64
@@ -1724,6 +1732,7 @@ field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_image_memory	pub ove
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_linear	pub over_copies_unkept_kind_linear: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_linear_features	pub over_copies_unkept_kind_linear_features: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_pitch	pub over_copies_unkept_kind_pitch: u64
+field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_plane_layout	pub over_copies_unkept_kind_plane_layout: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_render_reach	pub over_copies_unkept_kind_render_reach: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_spilled	pub over_copies_unkept_kind_spilled: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_surface	pub over_copies_unkept_kind_surface: u64
@@ -1732,6 +1741,7 @@ field	metal2vulkan-runtime::Metrics.over_copies_view_storage	pub over_copies_vie
 field	metal2vulkan-runtime::Metrics.over_copy_batches	pub over_copy_batches: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes	pub over_copy_bytes: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_alignment	pub over_copy_bytes_alignment: u64
+field	metal2vulkan-runtime::Metrics.over_copy_bytes_allocations	pub over_copy_bytes_allocations: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_before_clears	pub over_copy_bytes_before_clears: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_dedicated	pub over_copy_bytes_dedicated: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_dma_buf	pub over_copy_bytes_dma_buf: u64
@@ -1743,6 +1753,7 @@ field	metal2vulkan-runtime::Metrics.over_copy_bytes_imported	pub over_copy_bytes
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_linear	pub over_copy_bytes_linear: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_linear_features	pub over_copy_bytes_linear_features: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_pitch	pub over_copy_bytes_pitch: u64
+field	metal2vulkan-runtime::Metrics.over_copy_bytes_plane_layout	pub over_copy_bytes_plane_layout: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_private	pub over_copy_bytes_private: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_render_reach	pub over_copy_bytes_render_reach: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_shared	pub over_copy_bytes_shared: u64
@@ -1764,6 +1775,7 @@ field	metal2vulkan-runtime::Metrics.pipeline_caches_replaced	pub pipeline_caches
 field	metal2vulkan-runtime::Metrics.pipeline_creation_nanos	pub pipeline_creation_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipelines_created	pub pipelines_created: u64
 field	metal2vulkan-runtime::Metrics.pipelines_from_stage_fills	pub pipelines_from_stage_fills: u64
+field	metal2vulkan-runtime::Metrics.pipelines_linked	pub pipelines_linked: u64
 field	metal2vulkan-runtime::Metrics.plane_copies_in	pub plane_copies_in: u64
 field	metal2vulkan-runtime::Metrics.plane_copies_out	pub plane_copies_out: u64
 field	metal2vulkan-runtime::Metrics.plane_copy_in_bytes	pub plane_copy_in_bytes: u64
@@ -2117,6 +2129,7 @@ field	metal2vulkan-runtime::floor::Capabilities.float64	pub float64: bool
 field	metal2vulkan-runtime::floor::Capabilities.indirect_commands	pub indirect_commands: Option<IndirectCommandLimits>
 field	metal2vulkan-runtime::floor::Capabilities.maximal_reconvergence	pub maximal_reconvergence: bool
 field	metal2vulkan-runtime::floor::Capabilities.memory	pub memory: vk::PhysicalDeviceMemoryProperties
+field	metal2vulkan-runtime::floor::Capabilities.pipeline_libraries	pub pipeline_libraries: bool
 field	metal2vulkan-runtime::floor::Capabilities.queue_family	pub queue_family: u32
 field	metal2vulkan-runtime::floor::Capabilities.shared_int64_atomics	pub shared_int64_atomics: bool
 field	metal2vulkan-runtime::floor::Capabilities.storage_read_without_format	pub storage_read_without_format: bool
@@ -2135,6 +2148,7 @@ field	metal2vulkan-runtime::floor::Features.fault	pub fault: vk::PhysicalDeviceF
 field	metal2vulkan-runtime::floor::Features.feedback_loop	pub feedback_loop: vk::PhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.feedback_loop_dynamic	pub feedback_loop_dynamic: vk::PhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.generated_commands	pub generated_commands: DgcFeatures
+field	metal2vulkan-runtime::floor::Features.graphics_pipeline_library	pub graphics_pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.interlock	pub interlock: vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.line_rasterization	pub line_rasterization: vk::PhysicalDeviceLineRasterizationFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.linear_attachment	pub linear_attachment: vk::PhysicalDeviceLinearColorAttachmentFeaturesNV<'static>
@@ -8901,6 +8915,7 @@ variant	metal2vulkan-runtime::NumberedSampler::Constexpr	Constexpr([u64; 2])
 variant	metal2vulkan-runtime::NumberedSampler::Read	Read
 variant	metal2vulkan-runtime::NumberedSampler::Write	Write
 variant	metal2vulkan-runtime::OverCause::Alignment	Alignment
+variant	metal2vulkan-runtime::OverCause::Allocations	Allocations
 variant	metal2vulkan-runtime::OverCause::Dedicated	Dedicated
 variant	metal2vulkan-runtime::OverCause::DmaBuf	DmaBuf
 variant	metal2vulkan-runtime::OverCause::DmaBufs	DmaBufs
@@ -8910,6 +8925,7 @@ variant	metal2vulkan-runtime::OverCause::ImageMemory	ImageMemory
 variant	metal2vulkan-runtime::OverCause::Linear	Linear
 variant	metal2vulkan-runtime::OverCause::LinearFeatures	LinearFeatures
 variant	metal2vulkan-runtime::OverCause::Pitch	Pitch
+variant	metal2vulkan-runtime::OverCause::PlaneLayout	PlaneLayout
 variant	metal2vulkan-runtime::OverCause::RenderReach	RenderReach
 variant	metal2vulkan-runtime::OverCause::Spilled	Spilled
 variant	metal2vulkan-runtime::OverCause::Surface	Surface

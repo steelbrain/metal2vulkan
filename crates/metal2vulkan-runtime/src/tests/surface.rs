@@ -66,8 +66,10 @@ fn no_plane_in_place_takes_the_optimal_tiling() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::buffer::BufferObject;
-    use crate::submit::IN_FLIGHT;
-    use crate::tests::command::on_device::{behind_busy, each_device, finished, within, PATIENCE};
+    use crate::submit::{GROUP_RUN, IN_FLIGHT};
+    use crate::tests::command::on_device::{
+        behind_busy, each_device, finished, within, BODY_RUN, PATIENCE,
+    };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
     use crate::tests::layouts::{no_external_preinitialized, transfers, Recording, Transfer};
@@ -1881,6 +1883,17 @@ pub(crate) mod on_device {
                 let plane = &surface.planes()[0];
                 let image = in_place.then(|| plane.image());
                 let block = (plane.over_buffer()).map(|buffer| buffer.held().0.memory.range(0).0);
+                // A command buffer through the queue first. The surface's making holds its plane's
+                // image or block until its upload retires (`Upload::handing`), which the
+                // completion thread does in the round after the making's value is reached, which
+                // may follow the surface's ready wait (that wait returns at the value). That
+                // upload retires before this command buffer does, as the completion thread
+                // retires in progress order (`Done::submitted`), so its count is gone before the
+                // read below.
+                let settle = queue.command_buffer().expect("a command buffer");
+                bind_only(label, &settle, &target, &ordinary);
+                settle.commit().expect("a commit");
+                finished(label, &settle);
                 // Three segments, each binding the plane and drawing nothing.
                 let before = bind_counts(plane);
                 let at = transfers(vk_device).len();
@@ -2096,16 +2109,26 @@ pub(crate) mod on_device {
     /// A submission's hand-overs of memory another API shares (its making's release, each part's
     /// acquire and release) record in one recorder of their own, each still a command buffer of
     /// its own with its own pair of timestamps: from the commit of command buffers that bind an
-    /// exported surface's plane in place, each in a render pass that draws nothing, to their
-    /// completion (a wait returns once what its command buffer used went back), the device's
-    /// recorders' pools are reset once for each of the command buffers, once for each of the
-    /// runtime's other command buffers (its uploads) and once for all of the hand-overs; the
-    /// recorders taken in that time are printed beside them (an upload begun before the commit,
-    /// the make's, took its recorder before it). Three submissions: the first after the surface's make,
-    /// which carries the making's release; a later one of one command buffer; and one of two,
-    /// committed while the submit thread is paused so they go in one submission. The hand-overs
-    /// are counted from the device's metrics (`external_acquires`, `external_releases`) and the
-    /// uploads from `runtime_command_buffers` less them.
+    /// exported surface's plane in place, each in a render pass that draws nothing, to the end of
+    /// the completion round that retired them, the device's recorders' pools are reset once for
+    /// each of the command buffers, once for each of the runtime's other command buffers (its
+    /// uploads) and once for each submission's hand-overs; the recorders taken in that time are
+    /// printed beside them (an upload begun before the commit, the make's, took its recorder
+    /// before it).
+    /// A command buffer's own pool is reset before its wait returns (`command::retire`); the
+    /// pools of the uploads, which go in its submission, and of the hand-overs, whose recorder
+    /// the last upload carries, are reset as that round ends, once its handlers and listeners
+    /// returned (`complete::Recycle`), which may be after the wait returned: the test waits for
+    /// them within [`PATIENCE`]. Four rows: the first after the surface's make, which carries
+    /// the making's release; a later one of one command buffer; two committed while the submit
+    /// thread is paused, which join one submission; and two committed so with their queue's
+    /// expected run past half `GROUP_RUN`, which go in two (`submit::joins`). Each row sets its
+    /// queue's expected run as it commits, [`BODY_RUN`] but in the last, in place of the runs the
+    /// host measured, which rise at once to a slow one: a loaded lavapipe ran the pair past 8 ms
+    /// and parted it. The submissions are counted from the device's metrics (`submissions`), the
+    /// hand-overs too (`external_acquires`, `external_releases`), an acquire and a release in
+    /// each submission and the making's release, and the uploads from `runtime_command_buffers`
+    /// less the hand-overs.
     #[test]
     fn every_device_records_a_submission_s_hand_overs_in_one_recorder() {
         each_device(Label::SurfaceHandRecorder, |name, _, device| {
@@ -2153,9 +2176,12 @@ pub(crate) mod on_device {
                     core.recorders.resets(),
                     metrics.external_acquires + metrics.external_releases,
                     metrics.runtime_command_buffers,
+                    metrics.submissions,
                 ]
             };
-            let submit = |what: &str, members: usize| {
+            // A row: its command buffers, the expected run its queue takes as they commit, the
+            // submissions they go in, and the making's releases among its hand-overs.
+            let submit = |what: &str, members: usize, run: u64, parts: u64, making: u64| {
                 let label = format!("{name}: {handle:?}: {what}");
                 let before = counts();
                 if members > 1 {
@@ -2164,6 +2190,9 @@ pub(crate) mod on_device {
                 let command_buffers: Vec<CommandBuffer> = (0..members)
                     .map(|_| {
                         let command_buffer = queue.command_buffer().expect("a command buffer");
+                        // Whether a commit joins the group held before it follows from it
+                        // (`submit::joins`).
+                        command_buffer.queue().set_run_for_test(run);
                         bind_only(&label, &command_buffer, &target, plane);
                         command_buffer.commit().expect("a commit");
                         command_buffer
@@ -2177,25 +2206,45 @@ pub(crate) mod on_device {
                     assert_eq!(command_buffer.error(), None, "{label}");
                 }
                 let now = counts();
-                let [taken, resets, hands, own] = [0, 1, 2, 3].map(|at| now[at] - before[at]);
+                let [hands, own, sent] = [2, 3, 4].map(|at| now[at] - before[at]);
                 let uploads = own - hands;
-                println!(
-                    "surface-hand-recorder: {label}: {members} command buffers, {hands} \
-                     hand-overs and {uploads} other command buffers of the runtime's: {taken} \
-                     recorders taken and {resets} pools reset"
+                assert_eq!(sent, parts, "{label}: the submissions");
+                assert_eq!(
+                    hands,
+                    2 * parts + making,
+                    "{label}: an acquire and a release in each submission, and the making's release"
                 );
-                assert!(hands >= 2, "{label}: an acquire and a release at least");
-                (label, resets, members as u64 + uploads + 1)
+                let expected = members as u64 + uploads + parts;
+                // The uploads' and the hand-overs' pools are reset as the round that retired the
+                // command buffers ends, which may follow their waits.
+                within(&format!("{label}: the round's pool resets"), || {
+                    core.recorders.resets() - before[1] >= expected
+                });
+                let now = counts();
+                let [taken, resets] = [0, 1].map(|at| now[at] - before[at]);
+                println!(
+                    "surface-hand-recorder: {label}: {members} command buffers in {sent} \
+                     submissions, {hands} hand-overs and {uploads} other command buffers of the \
+                     runtime's: {taken} recorders taken and {resets} pools reset"
+                );
+                (label, resets, expected)
             };
             let submitted = [
-                submit("the first submission, with the making", 1),
-                submit("a later submission", 1),
-                submit("two command buffers in one submission", 2),
+                submit("the first submission, with the making", 1, BODY_RUN, 1, 1),
+                submit("a later submission", 1, BODY_RUN, 1, 0),
+                submit("two command buffers in one submission", 2, BODY_RUN, 1, 0),
+                submit(
+                    "two command buffers parted by their expected run",
+                    2,
+                    GROUP_RUN / 2 + 1,
+                    2,
+                    0,
+                ),
             ];
             for (label, resets, expected) in submitted {
                 assert_eq!(
                     resets, expected,
-                    "{label}: one pool reset for each command buffer, each upload and all of the \
+                    "{label}: one pool reset for each command buffer, each upload and each \
                      submission's hand-overs"
                 );
             }

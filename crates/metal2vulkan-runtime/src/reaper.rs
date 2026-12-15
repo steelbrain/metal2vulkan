@@ -65,6 +65,9 @@ pub(crate) enum Free {
     CommandPool(vk::CommandPool),
     /// A pipeline of a dropped pipeline state; the pipelines gauge falls with it.
     Pipeline(vk::Pipeline),
+    /// A graphics pipeline library of a dropped render content, given after every pipeline linked
+    /// from it, so the queue frees those first; the libraries gauge falls with it.
+    Library(vk::Pipeline),
     /// The shader module of a dropped pipeline state.
     ShaderModule(vk::ShaderModule),
     /// A dropped texture's views, image and memory: its place is freed, or its allocation of its
@@ -225,6 +228,10 @@ pub(crate) unsafe fn free_backing(core: &Core, backing: Backing) {
                     .give_back_loose(Loose::SurfaceImport { memory, bytes })
             };
         }
+        Backing::OverImport(memory) => {
+            // SAFETY: as above.
+            unsafe { core.pool.give_back_loose(Loose::OverImport { memory }) };
+        }
         Backing::Placed(place) => core.places.release(core, place),
         Backing::InBlock | Backing::Drawable => {}
     }
@@ -246,6 +253,12 @@ pub(crate) fn free(core: &Core, object: Free) {
             // SAFETY: every command buffer that used it retired: each kept its state until then.
             unsafe { device.destroy_pipeline(pipeline, None) };
             core.counters.fall(Gauge::Pipelines);
+        }
+        Free::Library(library) => {
+            // SAFETY: every pipeline linked from it is freed: its content gave them first, and
+            // the reaper frees in order. No command buffer binds a library.
+            unsafe { device.destroy_pipeline(library, None) };
+            core.counters.fall(Gauge::Libraries);
         }
         // SAFETY: its pipelines are made, and no more will be.
         Free::ShaderModule(module) => unsafe { device.destroy_shader_module(module, None) },

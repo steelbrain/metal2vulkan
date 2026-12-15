@@ -42,7 +42,9 @@ fn parts(m: &rt::Metrics) -> Parts {
         + m.over_copy_bytes_view_storage
         + m.over_copy_bytes_render_reach
         + m.over_copy_bytes_alignment
-        + m.over_copy_bytes_image_memory;
+        + m.over_copy_bytes_image_memory
+        + m.over_copy_bytes_plane_layout
+        + m.over_copy_bytes_allocations;
     [
         m.over_copy_bytes,
         m.over_copy_bytes_private,

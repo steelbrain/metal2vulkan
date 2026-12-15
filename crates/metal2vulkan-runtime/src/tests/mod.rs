@@ -12,6 +12,7 @@ mod barycentrics;
 mod bicubic;
 mod bicubic_draw;
 mod bicubic_line;
+mod bind_order;
 mod bind_without_index;
 mod blit;
 mod blit_options;
@@ -48,6 +49,7 @@ mod depth_stencil_copy;
 mod depth_stencil_route;
 mod device;
 mod dispatch_tiles;
+mod dma_buf_modifier;
 mod dma_bufs;
 pub(crate) mod draw;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -110,6 +112,8 @@ mod later_cells;
 mod layered;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod layouts;
+mod line_first_draw;
+mod line_first_draw_cost;
 mod linear_planes;
 mod linear_view_atomics;
 #[cfg(m2v_gpu)]
@@ -158,6 +162,7 @@ mod over_reads;
 mod pass;
 mod pass_counts;
 mod patch;
+mod pipeline_libraries;
 mod pixel_format_info;
 mod pixel_interlock;
 mod places;
@@ -188,6 +193,7 @@ mod resolve;
 mod restore_batch;
 mod restore_waits;
 mod ring;
+mod rows_attend;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod sample_interpolation;
 mod sample_positions;
