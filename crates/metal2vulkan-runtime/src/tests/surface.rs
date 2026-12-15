@@ -66,7 +66,7 @@ fn no_plane_in_place_takes_the_optimal_tiling() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::buffer::BufferObject;
-    use crate::submit::IN_FLIGHT;
+    use crate::submit::{GROUP_RUN, IN_FLIGHT};
     use crate::tests::command::on_device::{behind_busy, each_device, finished, within, PATIENCE};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
@@ -2170,7 +2170,7 @@ pub(crate) mod on_device {
                     metrics.runtime_command_buffers,
                 ]
             };
-            let submit = |what: &str, members: usize| {
+            let submit = |what: &str, members: usize, parted: bool| {
                 let label = format!("{name}: {handle:?}: {what}");
                 let before = counts();
                 if members > 1 {
@@ -2179,6 +2179,10 @@ pub(crate) mod on_device {
                 let command_buffers: Vec<CommandBuffer> = (0..members)
                     .map(|_| {
                         let command_buffer = queue.command_buffer().expect("a command buffer");
+                        if parted {
+                            // Past half `GROUP_RUN`: the second commit leads its own submission.
+                            command_buffer.queue().set_run_for_test(GROUP_RUN / 2 + 1);
+                        }
                         bind_only(&label, &command_buffer, &target, plane);
                         command_buffer.commit().expect("a commit");
                         command_buffer
@@ -2211,9 +2215,10 @@ pub(crate) mod on_device {
                 (label, resets, expected)
             };
             let submitted = [
-                submit("the first submission, with the making", 1),
-                submit("a later submission", 1),
-                submit("two command buffers in one submission", 2),
+                submit("the first submission, with the making", 1, false),
+                submit("a later submission", 1, false),
+                submit("two command buffers in one submission", 2, false),
+                submit("two command buffers parted by their expected run", 2, true),
             ];
             for (label, resets, expected) in submitted {
                 assert_eq!(
