@@ -2410,7 +2410,7 @@ pub(crate) fn mipmapped(pf: PixelFormat) -> bool {
 
 /// Whether an image holding its pixel format as `emulation` holds each channel as one channel of
 /// the same values, which a blit filters as the pixel format's.
-fn filtered(emulation: FormatEmulation) -> bool {
+pub(crate) fn filtered(emulation: FormatEmulation) -> bool {
     matches!(
         emulation,
         FormatEmulation::Direct

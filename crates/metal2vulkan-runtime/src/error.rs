@@ -1574,7 +1574,11 @@ pub enum Gap {
     /// through a conversion (an extended-range or YCbCr format), or the texture is a view in
     /// another format than its image's, whose blit would filter the image's, or a render target
     /// that renders through its word (`metal::format::WordAttachment`), whose image is of the
-    /// word's unsigned integer format.
+    /// word's unsigned integer format. Also
+    /// [`Buffer::new_tiled_texture`](crate::Buffer::new_tiled_texture) of more than one level,
+    /// whose levels past the first are made by the same blits, of such an image or of a format
+    /// `generate_mipmaps` refuses ([`Refusal::MipmapFormat`]), for whose levels Metal's answer is
+    /// not recorded.
     ///
     /// Basis: ours (the device's format query; the levels are the device's blit chain alone).
     MipmapFilter {
@@ -3766,7 +3770,8 @@ impl fmt::Display for Gap {
             ),
             Gap::MipmapFilter { pixel_format } => write!(
                 f,
-                "mipmaps of a {pixel_format:?} texture, whose image this device's blits do not filter"
+                "mipmaps of a {pixel_format:?} texture, whose image this device's blits do not \
+                 filter, or of a tiled texture of a format without mipmaps"
             ),
             Gap::TextureBytes {
                 pixel_format,

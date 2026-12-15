@@ -2367,8 +2367,16 @@ impl Device {
             Source::Over(buffer, offset, bytes_per_row, _) => {
                 let form = match unplaced {
                     // A tiled texture asks nothing of the linear image: its own image holds a copy.
+                    // Its buffer's rows hold its first level, from which it makes the rest.
                     Unplaced::Tiled => {
-                        over_rows(&d, &plan, buffer, *offset, *bytes_per_row)?;
+                        let first = TextureDescriptor {
+                            mipmap_level_count: 1,
+                            ..d
+                        };
+                        over_rows(&first, &plan, buffer, *offset, *bytes_per_row)?;
+                        if d.mipmap_level_count > 1 {
+                            tiled_levels(core, &d, &plan)?;
+                        }
                         Form::Tiled
                     }
                     Unplaced::Copy | Unplaced::Refuse => {
@@ -3489,10 +3497,37 @@ fn check_over(
     })
 }
 
+/// The checks of a tiled texture ([`Buffer::new_tiled_texture`]) of `d`, of more than one level,
+/// whose levels past the first the device makes from the first, by the linear filter of its
+/// blits, as [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps)
+/// makes them (`crate::tiled`).
+///
+/// Err: [`Gap::MipmapFilter`] for a format `generate_mipmaps` refuses
+/// ([`Refusal::MipmapFormat`]: Metal's answer for a tiled texture's levels of one is not recorded),
+/// and where the device's blits do not filter the image's format.
+fn tiled_levels(core: &Core, d: &TextureDescriptor, plan: &Plan) -> Result<(), Error> {
+    // The blits filter the image's own format, so an image of a word's format a pass renders it
+    // through (`Plan::image_format`), or a format held through a conversion, would be filtered as
+    // other values.
+    use vk::FormatFeatureFlags2 as F;
+    let filters = F::BLIT_SRC | F::BLIT_DST | F::SAMPLED_IMAGE_FILTER_LINEAR;
+    let (_, optimal) = core.format_features(plan.image_format());
+    if !crate::blit::mipmapped(d.pixel_format)
+        || plan.image_format() != plan.format
+        || !crate::blit::filtered(plan.emulation)
+        || !optimal.contains(filters)
+    {
+        let pixel_format = d.pixel_format;
+        return Err(Error::Unsupported(Gap::MipmapFilter { pixel_format }));
+    }
+    Ok(())
+}
+
 /// [`check_over`]'s checks of a texture over a buffer: of `d`, 2D of one level, sample and slice,
 /// of a color format of one texel an element, whose rows `bytes_per_row` apart from `offset` lie in
 /// whole texels inside the buffer, its first texel a whole number of texels into the bytes shaders
-/// reach; its texel's bytes. A tiled texture ([`Buffer::new_tiled_texture`]) takes these alone.
+/// reach; its texel's bytes. A tiled texture ([`Buffer::new_tiled_texture`]) takes these for its
+/// first level alone.
 ///
 /// Err: [`Gap::TextureOverBuffer`] for any other texture or a first texel off a texel;
 /// [`Refusal::BufferTextureLayout`] for rows off texels, closer than a row or past the buffer.
@@ -6584,7 +6619,8 @@ impl TextureInner {
 
     /// Where the host reaches `copy`'s region in the buffer a texture over a buffer lies over
     /// ([`Buffer::new_texture`]): the region's first element, and the buffer with the texture's
-    /// place in it. `None` for a texture over no buffer.
+    /// place in it. `None` for a texture over no buffer, and for a level of a tiled texture past
+    /// its first, which lies in its image alone ([`Buffer::new_tiled_texture`]).
     ///
     /// Err: [`Refusal::TextureBytesPrivate`] for a buffer the host does not reach: the texture
     /// takes the buffer's storage mode, so the copy's check refuses it first.
@@ -6592,6 +6628,10 @@ impl TextureInner {
         let Some(named) = &self.named else {
             return Ok(None);
         };
+        // A tiled texture's levels past the first lie in its image alone, made from the first.
+        if named.form == Form::Tiled && copy.placed.level > 0 {
+            return Ok(None);
+        }
         let place = named.place;
         let host = (named.buffer.contents()).ok_or(Error::Refused(Refusal::TextureBytesPrivate))?;
         let [x, y, z] = copy.placed.origin.map(u64::from);
@@ -7741,8 +7781,9 @@ impl Texture {
 
     /// `didModifyData`, a method of Metal's texture that is not in Metal's public headers: the
     /// program changed the bytes under the texture. A tiled texture
-    /// ([`Buffer::new_tiled_texture`]) takes its buffer's bytes again, whole, as the first use
-    /// committed after the call runs, wherever that use was encoded: the CPU's writes made before
+    /// ([`Buffer::new_tiled_texture`]) takes its buffer's bytes again, whole, and makes its levels
+    /// past the first again from them, as the first use committed after the call runs, wherever
+    /// that use was encoded: the CPU's writes made before
     /// the call, and those made after it and before that use runs, are in it. The call copies
     /// nothing; the take counts in [`Metrics::tiled_fills`](crate::Metrics::tiled_fills). Metal's
     /// answers are the ones the conformance crate's probe `linear_texture_pitches.m` records on an
@@ -9250,7 +9291,11 @@ pub(crate) trait TextureObject {
     /// Of a tiled texture: the copy of its buffer's bytes into its image's whole level
     /// (`crate::tiled`). `None` for any other texture.
     fn fill(&self) -> Option<Fill> {
-        let inner = self.object();
+        // A view's is its parent's: the image's every level, from the first.
+        let inner: &TextureInner = match &self.object().view {
+            Some(view) => &view.parent,
+            None => self.object(),
+        };
         let named = (inner.named.as_ref()).filter(|named| named.form == Form::Tiled)?;
         let unit = inner.unit?;
         let d = &inner.descriptor;
@@ -9261,8 +9306,11 @@ pub(crate) trait TextureObject {
             aspects: image.aspects,
             home: image.home,
             into_layout: image.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
+            from_layout: image.copy_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
             buffer,
             region,
+            extent: [d.width, d.height],
+            levels: d.mipmap_level_count,
             bytes: u64::from(d.width) * u64::from(d.height) * u64::from(unit.bytes),
         })
     }
@@ -9667,10 +9715,25 @@ impl Buffer {
     /// image and never reaches the buffer, as on Metal; Metal's validation layer refuses a render
     /// pass into the texture, while Metal itself runs it.
     ///
-    /// Err: as [`Buffer::new_texture`] for the descriptor, the index and the layout;
-    /// [`Refusal::TiledTextureNotShared`] over a Private buffer or a Managed buffer with a device
-    /// copy, where Metal answers nil; [`Gap::TextureOverBuffer`] for a texture other than 2D of one level, sample and slice,
-    /// or of a format of other than one color texel an element.
+    /// The buffer's rows hold the texture's first level. A texture of more levels has each level
+    /// past the first made from the one above it at every take, at the first use and again after
+    /// each call, as Metal makes them then (the same probe: each a 2x2 mean of the level above,
+    /// within 1). Here each is one `vkCmdBlitImage` with the linear filter, recorded with the
+    /// take, as [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps)
+    /// makes them: the device's filter, under that call's static note
+    /// ([`BlitCommandEncoder::GENERATE_MIPMAPS_NOTE`](crate::BlitCommandEncoder::GENERATE_MIPMAPS_NOTE)).
+    /// [`Texture::get_bytes`] and [`Texture::replace_region`] of a level past the first reach the
+    /// image's level, as a plain texture's do, not the buffer; the next take makes it again.
+    /// Before the first take such a level holds no defined bytes; Metal's answer there is not
+    /// recorded.
+    ///
+    /// Err: as [`Buffer::new_texture`] for the descriptor, the index and the layout of the first
+    /// level; [`Refusal::TiledTextureNotShared`] over a Private buffer or a Managed buffer with a
+    /// device copy, where Metal answers nil; [`Gap::TextureOverBuffer`] for a texture other than
+    /// 2D of one sample and slice, or of a format of other than one color texel an element; of
+    /// more than one level, [`Gap::MipmapFilter`] for a format
+    /// [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps)
+    /// refuses, an integer one among them, or one the device's blits do not filter.
     pub fn new_tiled_texture(
         &self,
         descriptor: &TextureDescriptor,

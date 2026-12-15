@@ -27,6 +27,10 @@
 //!   while it waits: the use reads C and the buffer holds B. A take staged ahead of the wait
 //!   reads A or B in (c) and (c'): the CPU's write in (c') waits for a command buffer of another
 //!   queue, committed after the use's, to run.
+//! - A tiled texture of three levels has each level past the first a 2x2 mean of the level above,
+//!   within 1, as Metal's (the same probe), made at the first use and again after
+//!   `did_modify_data` from the buffer's new bytes; two takes of the first level's bytes.
+//!   `get_bytes` of its second level reads the level the GPU made, not the buffer.
 //! - A command buffer that keeps a tiled texture owing no fill, by a blit from it, costs the
 //!   calling thread, with its commit, what one keeping a plain texture does, within a tenth (an
 //!   instruction budget, `crate::tests::budget`), and takes no fill.
@@ -393,6 +397,146 @@ mod on_device {
             }
             assert!(misses.is_empty(), "{name}: {misses:#?}");
             drop((texture, buffer, scratch, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// Level `level` of `texture` as the GPU reads it: a blit of the level into a plain texture of
+    /// its size, in a command buffer alone in its submission, run to completion, then that
+    /// texture's image, read by the device. `width` and `height` are the first level's.
+    fn read_level(
+        name: &str,
+        device: &Device,
+        queue: &CommandQueue,
+        texture: &Texture,
+        level: u32,
+    ) -> Vec<u8> {
+        let [width, height] = [WIDTH, HEIGHT].map(|e| (e >> level).max(1));
+        let mut d =
+            TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, width, height);
+        d.usage = TextureUsage::RENDER_TARGET;
+        d.storage_mode = StorageMode::Shared;
+        let scratch = (device.new_texture_for_views(&d)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        run(name, queue, |command_buffer| {
+            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            let from = TexturePlace {
+                level,
+                ..TexturePlace::default()
+            };
+            let size = [width, height, 1];
+            (encoder.copy_from_texture(texture, from, size, &scratch, TexturePlace::default()))
+                .expect("a copy");
+            encoder.end_encoding();
+        });
+        let mut texels = vec![0; (width * height * 4) as usize];
+        let region = Region {
+            origin: [0; 3],
+            size: [width, height, 1],
+        };
+        (scratch.image_bytes(&mut texels, u64::from(width) * 4, region, 0, 0))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        texels
+    }
+
+    /// The level below `above`, `width` texels wide: each texel's channel the mean of the four
+    /// above it, which Metal's tiled texture holds within 1.
+    fn halved(above: &[u8], width: u32) -> Vec<u8> {
+        let (width, row) = (width as usize, width as usize * 4);
+        let height = above.len() / row;
+        let [half_width, half_height] = [width, height].map(|e| (e / 2).max(1));
+        let mut below = Vec::with_capacity(half_width * half_height * 4);
+        for y in 0..half_height {
+            for x in 0..half_width {
+                for channel in 0..4 {
+                    let at = |dx: usize, dy: usize| {
+                        let (cx, cy) = ((2 * x + dx).min(width - 1), (2 * y + dy).min(height - 1));
+                        u32::from(above[cy * row + cx * 4 + channel])
+                    };
+                    let sum = at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1);
+                    below.push(((sum + 2) / 4) as u8);
+                }
+            }
+        }
+        below
+    }
+
+    #[test]
+    fn every_device_makes_a_tiled_textures_levels_past_the_first_at_each_take() {
+        each_device(Label::TiledLevels, |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, INDEX, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let cpu = (device.take_block(MemoryClass::Shared, LEN))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (device.new_buffer(cpu.id, 0, LEN, None)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let (a, c) = (bytes(0x11), bytes(0x33));
+            write(&buffer, &a);
+            let mut d = descriptor();
+            d.mipmap_level_count = 3;
+            let before = device.counters().metrics();
+            let texture = (buffer.new_tiled_texture(&d, Some(INDEX), 0, ROW))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut misses = Vec::new();
+            // Each level past the first is a 2x2 mean of the one above, within 1, at the first
+            // use and again after `didModifyData` takes the buffer's new bytes.
+            let takes = [
+                ("the first use", &a, false),
+                ("after did_modify_data", &c, true),
+            ];
+            for (take, value, told) in takes {
+                if told {
+                    write(&buffer, value);
+                    (texture.did_modify_data()).unwrap_or_else(|e| panic!("{name}: {e}"));
+                }
+                let levels: Vec<Vec<u8>> = (0..3)
+                    .map(|level| read_level(name, &device, &queue, &texture, level))
+                    .collect();
+                if levels[0] != rows(value, ROW) {
+                    misses.push(format!("{take}: level 0 is not the buffer's rows"));
+                }
+                // `getBytes` of a level past the first reads the image's level, not the buffer.
+                let [width, height] = [WIDTH / 2, HEIGHT / 2];
+                let mut got = vec![0; (width * height * 4) as usize];
+                let region = Region {
+                    origin: [0; 3],
+                    size: [width, height, 1],
+                };
+                (texture.get_bytes(&mut got, u64::from(width) * 4, 0, region, 1, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {take}: {e}"));
+                if got != levels[1] {
+                    misses.push(format!("{take}: get_bytes of level 1 is not the level"));
+                }
+                for level in 1..3_usize {
+                    let width = (WIDTH >> (level - 1)).max(1);
+                    let want = halved(&levels[level - 1], width);
+                    let got = &levels[level];
+                    let off = (want.iter().zip(got))
+                        .map(|(w, g)| w.abs_diff(*g))
+                        .max()
+                        .unwrap_or(u8::MAX);
+                    if want.len() != got.len() || off > 1 {
+                        misses.push(format!(
+                            "{take}: level {level} is {off} off the 2x2 mean of the level above, \
+                             where Metal's is within 1"
+                        ));
+                    }
+                }
+            }
+            let after = device.counters().metrics();
+            let [fills, fill_bytes, over_copies] = moved(&before, &after);
+            println!(
+                "tiled_levels: {name}: {fills} fills of {fill_bytes} bytes, {over_copies} counted \
+                 copies"
+            );
+            if (fills, fill_bytes, over_copies) != (2, 2 * TEXELS as u64, 0) {
+                misses.push(format!(
+                    "{fills} fills of {fill_bytes} bytes and {over_copies} counted copies, where \
+                     the takes are two of the first level's {TEXELS} bytes each, none counted"
+                ));
+            }
+            assert!(misses.is_empty(), "{name}: {misses:#?}");
+            drop((texture, buffer, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }

@@ -24,10 +24,14 @@
 //!   call; one never committed takes nothing.
 //! - **Nothing back.** A GPU write into the texture stays in its image.
 //!
-//! Each fill is one `vkCmdCopyBufferToImage` of the texture's whole level from the buffer's own
-//! bytes, the image moved from the undefined layout as the copy writes the level whole, between
-//! one pair of barriers ([`record`]), counted in `Metrics::tiled_fills`, its bytes in
-//! `Metrics::tiled_fill_bytes` and `Metrics::bytes_copied`. Where the device's Shared memory is not
+//! Each fill is one `vkCmdCopyBufferToImage` of the texture's whole first level from the buffer's
+//! own bytes, and, of a texture of more levels, one `vkCmdBlitImage` a level past the first with
+//! the linear filter, from the level above, as `BlitCommandEncoder::generate_mipmaps` makes them
+//! and under its static note, as Metal makes them at the take (each a 2x2 mean of the level above,
+//! within 1, on the same probe). The image moves from the undefined layout as the fill writes
+//! every level whole, between a barrier before, one after each level and one after ([`record`]).
+//! It is counted in `Metrics::tiled_fills`, its first level's bytes in `Metrics::tiled_fill_bytes`
+//! and `Metrics::bytes_copied`. Where the device's Shared memory is not
 //! host-coherent, the submission's flush of the Shared memory its command buffers reach covers the
 //! buffer, which the command buffer keeping the texture reaches (`crate::coherence`).
 //!
@@ -43,31 +47,91 @@ use crate::texture::{TextureInner, TextureObject};
 use ash::vk;
 use std::sync::Arc;
 
-/// A tiled texture's fill: the copy of its buffer's bytes into its image's whole level.
+/// A tiled texture's fill: the copy of its buffer's bytes into its image's first level, whole,
+/// and, of a texture of more levels, each level past the first made from the one above it.
 #[derive(Clone, Copy)]
 pub(crate) struct Fill {
     pub(crate) image: vk::Image,
     pub(crate) aspects: vk::ImageAspectFlags,
-    /// The image's layout outside a copy.
+    /// The image's layout outside a fill.
     pub(crate) home: vk::ImageLayout,
-    /// The layout the copy names the image in: the transfer destination layout, or home under
-    /// unified image layouts.
+    /// The layout a level is written in: the transfer destination layout, or home under unified
+    /// image layouts.
     pub(crate) into_layout: vk::ImageLayout,
-    /// The `VkBuffer` of the buffer's bytes, and the copy's one region.
+    /// The layout a level is read in to make the next: the transfer source layout, or home under
+    /// unified image layouts.
+    pub(crate) from_layout: vk::ImageLayout,
+    /// The `VkBuffer` of the buffer's bytes, and the copy's one region, of the first level.
     pub(crate) buffer: vk::Buffer,
     pub(crate) region: vk::BufferImageCopy,
-    /// The texels' bytes.
+    /// The first level's width and height, and the image's levels.
+    pub(crate) extent: [u32; 2],
+    pub(crate) levels: u32,
+    /// The first level's texels' bytes, which the copy takes from the buffer.
     pub(crate) bytes: u64,
 }
 
-/// Records `fills` into `command`, after every earlier command and before every later one, between
-/// one pair of barriers counted in `cause`, one of the barrier causes; each fill counted
+impl Fill {
+    /// A barrier of its image's `levels`, from `old` to `new`.
+    fn barrier(
+        &self,
+        levels: std::ops::Range<u32>,
+        old: vk::ImageLayout,
+        new: vk::ImageLayout,
+    ) -> vk::ImageMemoryBarrier2<'static> {
+        vk::ImageMemoryBarrier2::default()
+            .old_layout(old)
+            .new_layout(new)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(self.image)
+            .subresource_range(vk::ImageSubresourceRange {
+                aspect_mask: self.aspects,
+                base_mip_level: levels.start,
+                level_count: levels.end - levels.start,
+                base_array_layer: 0,
+                layer_count: 1,
+            })
+    }
+
+    /// The blit that makes `level` from the one above it, each whole.
+    fn blit(&self, level: u32) -> vk::ImageBlit {
+        let corner = |at: u32| {
+            let [width, height] = self.extent.map(|e| (e >> at).max(1));
+            // A level's extent is a `u32` the image format query bounds far below 2^31.
+            vk::Offset3D {
+                x: width as i32,
+                y: height as i32,
+                z: 1,
+            }
+        };
+        let layers = |at: u32| vk::ImageSubresourceLayers {
+            aspect_mask: self.aspects,
+            mip_level: at,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        vk::ImageBlit {
+            src_subresource: layers(level - 1),
+            src_offsets: [vk::Offset3D::default(), corner(level - 1)],
+            dst_subresource: layers(level),
+            dst_offsets: [vk::Offset3D::default(), corner(level)],
+        }
+    }
+}
+
+/// Records `fills` into `command`, after every earlier command and before every later one: each
+/// image's first level copied from its buffer, then each level past it made from the one above by
+/// one `vkCmdBlitImage` with the linear filter, as `BlitCommandEncoder::generate_mipmaps` makes
+/// them, every fill's level at a time, between a barrier before, one after each level and one
+/// after, all counted in `cause`, one of the barrier causes; each fill counted
 /// ([`Counters::tiled_filled`]). Nothing where `fills` is empty.
 ///
 /// # Safety
 ///
 /// `command` is recording outside any render pass, and it or what it leads keeps each image and
-/// buffer until it retires.
+/// buffer until it retires; each image's format filters linearly in blits where it has more than
+/// one level, as its make checked.
 pub(crate) unsafe fn record(
     device: &ash::Device,
     command: vk::CommandBuffer,
@@ -80,46 +144,24 @@ pub(crate) unsafe fn record(
     if fills.is_empty() {
         return;
     }
-    let image = |fill: &Fill, old, new| {
-        vk::ImageMemoryBarrier2::default()
-            .old_layout(old)
-            .new_layout(new)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(fill.image)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: fill.aspects,
-                base_mip_level: 0,
-                level_count: 1,
-                base_array_layer: 0,
-                layer_count: 1,
-            })
-    };
-    // The copy writes the level whole, so its move starts from the undefined layout.
+    let levels = fills.iter().map(|fill| fill.levels).max().unwrap_or(1);
+    // Every level is written whole, so each moves from the undefined layout.
     let away: Vec<_> = (fills.iter())
         .map(|fill| {
-            image(fill, vk::ImageLayout::UNDEFINED, fill.into_layout)
+            fill.barrier(0..fill.levels, vk::ImageLayout::UNDEFINED, fill.into_layout)
                 .src_stage_mask(S::ALL_COMMANDS)
                 .src_access_mask(A::MEMORY_WRITE)
-                .dst_stage_mask(S::COPY)
+                .dst_stage_mask(S::COPY | S::BLIT)
                 .dst_access_mask(A::TRANSFER_WRITE)
         })
         .collect();
-    let back: Vec<_> = (fills.iter())
-        .map(|fill| {
-            image(fill, fill.into_layout, fill.home)
-                .src_stage_mask(S::COPY)
-                .src_access_mask(A::TRANSFER_WRITE)
-                .dst_stage_mask(S::ALL_COMMANDS)
-                .dst_access_mask(A::MEMORY_READ | A::MEMORY_WRITE)
-        })
-        .collect();
     // Every earlier command runs first, its writes of the buffer visible to the copies and its
-    // reads of the image done before they overwrite it; the copies' writes are visible to every
-    // later command.
+    // reads of the image done before they overwrite it.
     let earlier = [memory_barrier(Reach::Commands)];
+    let mut barriers: u64 = 1;
+    let mut moved = home_moves(&away);
     // SAFETY: the caller's contract; each region lies in its buffer and image, checked at the
-    // texture's creation.
+    // texture's creation, and each blit reads one level and writes the next, inside both.
     unsafe {
         device.cmd_pipeline_barrier2(
             command,
@@ -137,14 +179,66 @@ pub(crate) unsafe fn record(
             );
             counters.tiled_filled(fill.bytes);
         }
+        for level in 1..levels {
+            // The level above, written, is read to make this one.
+            let above: Vec<_> = (fills.iter())
+                .filter(|fill| level < fill.levels)
+                .map(|fill| {
+                    fill.barrier(level - 1..level, fill.into_layout, fill.from_layout)
+                        .src_stage_mask(S::COPY | S::BLIT)
+                        .src_access_mask(A::TRANSFER_WRITE)
+                        .dst_stage_mask(S::BLIT)
+                        .dst_access_mask(A::TRANSFER_READ)
+                })
+                .collect();
+            device.cmd_pipeline_barrier2(
+                command,
+                &vk::DependencyInfo::default().image_memory_barriers(&above),
+            );
+            barriers += 1;
+            moved += home_moves(&above);
+            for fill in fills.iter().filter(|fill| level < fill.levels) {
+                device.cmd_blit_image(
+                    command,
+                    fill.image,
+                    fill.from_layout,
+                    fill.image,
+                    fill.into_layout,
+                    &[fill.blit(level)],
+                    vk::Filter::LINEAR,
+                );
+            }
+        }
+        // Home: every level read from the layout it was read in, the last from the one it was
+        // written in, its writes visible to every later command.
+        let back: Vec<_> = (fills.iter())
+            .flat_map(|fill| {
+                let last = fill.levels - 1;
+                let read = (last > 0).then(|| {
+                    fill.barrier(0..last, fill.from_layout, fill.home)
+                        .src_stage_mask(S::BLIT)
+                        .src_access_mask(A::NONE)
+                        .dst_stage_mask(S::ALL_COMMANDS)
+                        .dst_access_mask(A::MEMORY_READ | A::MEMORY_WRITE)
+                });
+                let written = fill
+                    .barrier(last..fill.levels, fill.into_layout, fill.home)
+                    .src_stage_mask(S::COPY | S::BLIT)
+                    .src_access_mask(A::TRANSFER_WRITE)
+                    .dst_stage_mask(S::ALL_COMMANDS)
+                    .dst_access_mask(A::MEMORY_READ | A::MEMORY_WRITE);
+                read.into_iter().chain([written])
+            })
+            .collect();
         device.cmd_pipeline_barrier2(
             command,
             &vk::DependencyInfo::default().image_memory_barriers(&back),
         );
+        barriers += 1;
+        moved += home_moves(&back);
     }
-    counters.count(cause);
-    counters.count(cause);
-    counters.count_by(Metric::HomeMoves, home_moves(&away) + home_moves(&back));
+    counters.count_by(cause, barriers);
+    counters.count_by(Metric::HomeMoves, moved);
 }
 
 /// As the submit thread stages a segment that noted the tiled textures `noted`, kept by its

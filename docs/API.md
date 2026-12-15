@@ -1850,7 +1850,8 @@ the translated module, the pixel format, the descriptor or the state, on every d
   `DeviceColorConversion` where a color attachment of a unorm, snorm or sRGB format loads by
   `Clear`, or one of `RGB8_444_2P` or `RGB8_420_2P` stores by an action other than `DontCare`, and
   `DeviceRoundedResolve` where a color attachment resolves;
-- `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` (`DeviceFilteredMipmaps`, of `generate_mipmaps`),
+- `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` (`DeviceFilteredMipmaps`, of `generate_mipmaps`, and
+  of a tiled texture's levels past the first, `Buffer::new_tiled_texture`),
   `RenderCommandEncoder::DEPTH_BIAS_NOTE` (`DeviceDepthBias`, of a draw of triangles under a depth
   bias), `RenderCommandEncoder::DEPTH_RANGE_NOTE` (`DeviceArithmetic`, of every draw through a depth
   range twin: a draw under a viewport depth range past `[0, 1]` that its depth attachment or
@@ -1906,7 +1907,10 @@ category, and says what makes an operation carry the note and what may differ. E
   `RenderPassKind::Resolve`, and an integer one is `Refusal::ResolveFormat`.
 - `metal2vulkan-degrade-device-filtered-mipmaps` (precision). `DeviceFilteredMipmaps`:
   `generate_mipmaps` of a filtered format (an integer format's texels are picked as plain Metal
-  picks them), the static note `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` on every device: each
+  picks them), and a tiled texture's levels past the first, which each take of its buffer makes
+  again (`Buffer::new_tiled_texture`; Metal's are a 2x2 mean of the level above, within 1, on
+  the conformance crate's probe `linear_texture_pitches.m`), the static note
+  `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` on every device: each
   level is the device's linear filter of the one above at the scaled texel centres, its blit chain
   (`vkCmdBlitImage` with `VK_FILTER_LINEAR`); a format the device's blits cannot filter is
   `Gap::MipmapFilter`. The device's filter is not Apple's datapath, whose answers also differ

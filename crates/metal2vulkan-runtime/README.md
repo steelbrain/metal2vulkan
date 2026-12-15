@@ -2850,8 +2850,15 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   Graphics 630, macOS 26.7.1). It takes the rows `Buffer::new_texture` takes, over a Shared
   buffer, or a Managed buffer with unified memory, as Metal makes one over a Managed buffer on the
   UHD 630 (`Refusal::TiledTextureNotShared` over a Private buffer, or a Managed buffer with a
-  device copy, where Metal answers nil: the 5300M), of a 2D texture of one level, sample and slice (`Gap::TextureOverBuffer`
-  otherwise). Its texels are a copy, in an optimal image of its own placed as
+  device copy, where Metal answers nil: the 5300M), of a 2D texture of one sample and slice and
+  any number of levels (`Gap::TextureOverBuffer` otherwise). The buffer's rows hold its first
+  level. Each level past the first is made from the one above at every take, by one
+  `vkCmdBlitImage` with the linear filter recorded with it, under the static note
+  `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE`, where Metal's are a 2x2 mean of the level above,
+  within 1 (`Gap::MipmapFilter` for a format `generate_mipmaps` refuses or the device's blits do
+  not filter);
+  `get_bytes` and `replace_region` of such a level reach the image's level, not the buffer.
+  Its texels are a copy, in an optimal image of its own placed as
   `Device::new_texture` places one. It owes a fill from the buffer from its make, and again from
   each `Texture::did_modify_data` and `Texture::replace_region` (which writes the region into the
   buffer first). A command buffer that keeps it notes it in the segment it is recording, and the
@@ -3449,8 +3456,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - A texture's memory is device-local; where the device has none left, the call fails
   (`Error::Vulkan`).
 - A texture over a buffer other than 2D of one level, sample and slice, or of a depth, stencil
-  or compressed format, is not made (`Gap::TextureOverBuffer`). A tiled texture of more than one
-  level is among them, where Metal makes one and generates its levels past the first.
+  or compressed format, is not made (`Gap::TextureOverBuffer`). A tiled texture is made of any
+  number of levels (Textures).
 - A texture over a buffer that shaders write through a view of another format the device stores,
   whose own format it does not store (`PixelFormatView` with `ShaderWrite`, or an 8-bit sRGB
   texture with `ShaderWrite` through its unorm sibling), is copied between the buffer and an image
