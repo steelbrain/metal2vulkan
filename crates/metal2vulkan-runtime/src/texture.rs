@@ -5271,8 +5271,9 @@ fn over_import_bound(core: &Core) -> u64 {
 ///
 /// Err: [`Unmade::Unfit`] of [`OverCause::PlaneLayout`] with its [`PlaneLayoutCause`] there (in
 /// the device tests also under their stand-ins `Core::plane_layout_refused`, for the driver's
-/// refusal, and `Core::plane_layout_moved`, for a plane laid 256 bytes of pitch past the one
-/// asked); [`Error::Vulkan`] where the create fails otherwise.
+/// refusal, `Core::plane_layout_own_pitch`, for a driver that lays a pitch of its own, and
+/// `Core::plane_layout_moved`, for a plane laid 256 bytes of pitch past the one asked);
+/// [`Error::Vulkan`] where the create fails otherwise.
 ///
 /// # Safety
 ///
@@ -5332,13 +5333,18 @@ unsafe fn explicit_image(
             ..laid
         },
     };
+    // The moving stand-in lays the plane 256 bytes of pitch past the pitch asked, never past the
+    // driver's answer, which may lie 256 bytes below the ask.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    let laid = match (core.plane_layout_moved).load(std::sync::atomic::Ordering::Relaxed) {
-        true => vk::SubresourceLayout {
-            row_pitch: laid.row_pitch + 256,
+    let laid = match (
+        (core.plane_layout_moved).load(std::sync::atomic::Ordering::Relaxed),
+        asked,
+    ) {
+        (true, Some([asked])) => vk::SubresourceLayout {
+            row_pitch: asked.row_pitch + 256,
             ..laid
         },
-        false => laid,
+        _ => laid,
     };
     let as_asked = asked
         .is_some_and(|[asked]| (laid.offset, laid.row_pitch) == (asked.offset, asked.row_pitch));

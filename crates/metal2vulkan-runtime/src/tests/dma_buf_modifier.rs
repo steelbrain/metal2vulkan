@@ -369,7 +369,10 @@ mod on_device {
     /// runtime's linear alignment answer and at a place in the dma-buf that is a multiple of it
     /// (the dma-buf's first byte, and two rows into a buffer 4,096 bytes in), takes the form the
     /// device's queries give ([`route`]), in each arm ([`FORMS_ARMS`]): in place over the linear image
-    /// or the explicit modifier image, with one acquire and no copy, else the counted copy. A
+    /// or the explicit modifier image, with one acquire and no copy, else the counted copy. Over
+    /// the explicit image, the form follows the driver's own answer to the plane asked
+    /// ([`drivers_answer`]): where it lays the plane at another place or pitch, or refuses it,
+    /// the counted copy under `PlaneLayoutCause::Moved` or `Refused`, as on AMDVLK 2025.Q2.1. A
     /// texture in place over the explicit image holds one over import
     /// (`Gauges::over_imports`), one over the linear image or copied none. Its texels read exact;
     /// the CPU then writes the dma-buf again after that use, and the next read sees the new
@@ -415,6 +418,17 @@ mod on_device {
                     let routed = route(&device, shape, refused);
                     for (buffer, base, offset) in [(&whole, 0, 0), (&inner, BUFFER_AT, 2 * pitch)] {
                         let at = base + offset;
+                        // Over the explicit image, the driver's own answer to the plane asked:
+                        // where it lays the plane elsewhere or refuses it, the texture is copied.
+                        let answer = (routed == Route::Explicit)
+                            .then(|| drivers_answer(name, &device, shape, at, pitch));
+                        let said = match answer {
+                            None => "not asked".to_string(),
+                            Some(Some((laid, laid_pitch))) => {
+                                format!("laid at {laid}, pitch {laid_pitch}")
+                            }
+                            Some(None) => "refused".to_string(),
+                        };
                         let before = counters.metrics();
                         let imports = counters.gauges().over_imports;
                         let texture =
@@ -435,14 +449,21 @@ mod on_device {
                             "{name}: {arm}: {:?} {}x{} at {at}, pitch {pitch}",
                             shape.pixel_format, shape.width, shape.height
                         );
-                        let (want, imports_wanted) = match routed {
-                            Route::Linear => ("in place", 0),
-                            Route::Explicit => ("in place", 1),
-                            Route::Copy => ("copied, DmaBuf", 0),
+                        let plane = |cause| format!("copied, {:?}", OverCause::PlaneLayout(cause));
+                        let (want, imports_wanted) = match (routed, answer) {
+                            (Route::Linear, _) => ("in place".to_string(), 0),
+                            (Route::Explicit, Some(Some(laid))) if laid == (at, pitch) => {
+                                ("in place".to_string(), 1)
+                            }
+                            (Route::Explicit, Some(Some(_))) => (plane(PlaneLayoutCause::Moved), 0),
+                            (Route::Explicit, _) => (plane(PlaneLayoutCause::Refused), 0),
+                            (Route::Copy, _) => ("copied, DmaBuf".to_string(), 0),
                         };
+                        let in_place = want == "in place";
                         assert_eq!(
                             taken, want,
-                            "{what}: the form the queries give ({routed:?})"
+                            "{what}: the form the queries give ({routed:?}), the driver's answer: \
+                             {said}"
                         );
                         assert_eq!(
                             imported, imports_wanted,
@@ -451,7 +472,8 @@ mod on_device {
                         let got = read(name, &device, &queue, &texture, shape);
                         assert!(
                             got == texels(shape, at, pitch, round),
-                            "{what}: the blit read the CPU's texels"
+                            "{what}: {taken}, the driver's answer: {said}: the blit read the \
+                             CPU's texels"
                         );
                         // The CPU writes the dma-buf again after that use.
                         round += 1;
@@ -464,20 +486,21 @@ mod on_device {
                         let after = counters.metrics();
                         let copies = after.over_copies - before.over_copies;
                         let acquires = after.external_acquires - before.external_acquires;
-                        match routed {
-                            Route::Linear | Route::Explicit => assert_eq!(
+                        match in_place {
+                            true => assert_eq!(
                                 (copies, acquires),
                                 (0, 1),
                                 "{what}: in place: copies, acquires"
                             ),
-                            Route::Copy => {
+                            false => {
                                 assert!(copies >= 2, "{what}: copied: {copies} copies")
                             }
                         }
                         println!(
-                            "dma_buf_modifier: {what}: route {routed:?}, {taken}, {imported} over \
-                             imports, {copies} copies, {acquires} acquires; two reads exact, the \
-                             second after the CPU's write"
+                            "dma_buf_modifier: {what}: route {routed:?}, the driver's answer: \
+                             {said}; {taken}, {imported} over imports, {copies} copies, \
+                             {acquires} acquires; two reads exact, the second after the CPU's \
+                             write"
                         );
                         textures.push(texture);
                     }

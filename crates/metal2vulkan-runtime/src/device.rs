@@ -456,10 +456,10 @@ pub(crate) struct Core {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) plane_layout_refused: AtomicBool,
     /// For the device tests: the driver makes each explicit `DRM_FORMAT_MOD_LINEAR` image of a
-    /// texture over a dma-buf and lays its plane at a pitch of its own, 256 bytes past the one
-    /// asked, as AMDVLK 2025.Q2.1 lays a plane whose asked pitch is not its own (it reads the
-    /// plane's offset alone): the plane layout read from the made image answers that pitch. It
-    /// exists in device test builds alone, and so does its read (`texture::explicit_image`).
+    /// texture over a dma-buf and lays its plane 256 bytes of pitch past the pitch asked, derived
+    /// from the ask and never from the driver's own answer, so it never lands on the ask: the
+    /// plane layout read from the made image answers that pitch. It exists in device test builds
+    /// alone, and so does its read (`texture::explicit_image`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) plane_layout_moved: AtomicBool,
     /// For the device tests: where not 0, the driver lays the plane of each explicit
