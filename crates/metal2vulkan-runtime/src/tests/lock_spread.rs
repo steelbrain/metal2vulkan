@@ -69,6 +69,10 @@ impl Over {
 /// The commands of the shorter recordings of the counts below: 200 segments.
 const N: u32 = 200;
 
+/// A recorded run's counts: the test's then the control's, of its recordings of [`N`] then of
+/// `2N` commands, a round each.
+type Recorded = [[[u64; 7]; 2]; 2];
+
 /// Counts recorded on an RTX 3090 (`r1e25`, a Zen 4 core's locked instructions), the plane
 /// segment test's (`every_gpu_adds_no_locked_instruction_per_segment_s_bind_of_a_plane_in_place`):
 /// the test's and then the control's recordings of 200 and of 400 segments, whose encodings run the
@@ -76,7 +80,7 @@ const N: u32 = 200;
 /// of about 100 to 190 locked instructions or none, so each kind's least of the longer
 /// recordings may be one with a burst or one without: the least counts read 0.325 per added
 /// segment beyond the control's, while the control's own rounds read 45.155 to 45.995.
-const NOISY: [[[u64; 7]; 2]; 2] = [
+const NOISY: Recorded = [
     [
         [9302, 9265, 9150, 9234, 9283, 9253, 9154],
         [18447, 18435, 18319, 18444, 18447, 18465, 18457],
@@ -89,7 +93,7 @@ const NOISY: [[[u64; 7]; 2]; 2] = [
 
 /// The same test's counts recorded on the RTX 3090 with no bursts: -0.075 per added segment
 /// beyond the control's.
-const QUIET: [[[u64; 7]; 2]; 2] = [
+const QUIET: Recorded = [
     [
         [9138, 9160, 9164, 9160, 9161, 9149, 9156],
         [18269, 18219, 18223, 18251, 18248, 18267, 18232],
@@ -102,7 +106,7 @@ const QUIET: [[[u64; 7]; 2]; 2] = [
 
 /// The same test's counts recorded on an RTX 2080 (`r1e25`): 0.245 per added segment beyond the
 /// control's.
-const NEAR: [[[u64; 7]; 2]; 2] = [
+const NEAR: Recorded = [
     [
         [9145, 9153, 9173, 9148, 9152, 9154, 9124],
         [18264, 18245, 18258, 18253, 18272, 18266, 18264],
@@ -115,7 +119,7 @@ const NEAR: [[[u64; 7]; 2]; 2] = [
 
 /// The same test's counts recorded on the RTX 3090 once more, each length's spreading by up to 150
 /// locked instructions: 0.16 per added segment beyond the control's.
-const AGAIN: [[[u64; 7]; 2]; 2] = [
+const AGAIN: Recorded = [
     [
         [9388, 9329, 9295, 9331, 9331, 9239, 9283],
         [18481, 18503, 18517, 18526, 18480, 18498, 18518],
@@ -128,7 +132,7 @@ const AGAIN: [[[u64; 7]; 2]; 2] = [
 
 /// `recorded` as counts, with `locks` more locked instructions per command in each of the
 /// test's recordings: a site of the runtime's that runs per command.
-fn with(recorded: &[[[u64; 7]; 2]; 2], locks: u64) -> [[Vec<u64>; 2]; 2] {
+fn with(recorded: &Recorded, locks: u64) -> [[Vec<u64>; 2]; 2] {
     let kind = |of: &[[u64; 7]; 2], locks: u64| {
         [(0, N), (1, 2 * N)].map(|(at, length)| {
             (of[at].iter())
@@ -140,7 +144,7 @@ fn with(recorded: &[[[u64; 7]; 2]; 2], locks: u64) -> [[Vec<u64>; 2]; 2] {
 }
 
 /// The recorded counts and what their least counts read beyond the control's.
-const RECORDED: [(&str, &[[[u64; 7]; 2]; 2], f64); 4] = [
+const RECORDED: [(&str, &Recorded, f64); 4] = [
     ("the RTX 3090's, with bursts", &NOISY, 0.325),
     ("the RTX 3090's, with none", &QUIET, -0.075),
     ("the RTX 3090's once more", &AGAIN, 0.16),
