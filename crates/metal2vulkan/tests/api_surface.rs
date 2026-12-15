@@ -770,7 +770,8 @@ fn with_color_writes(
 
 /// Every channel of an `RGBA8Unorm` attachment: the device's (`ChannelWrite::Device`), since no
 /// device's lowering tells Metal's 8-bit unorm rule from the device's conversion of it
-/// (`LoweringInputs::color_writes`).
+/// (`LoweringInputs::color_writes`). An `RGBA16Float` attachment's at Metal's default rounding
+/// too.
 const UNORM8: [Option<metal2vulkan::pipeline::ChannelWrite>; 4] =
     [Some(metal2vulkan::pipeline::ChannelWrite::Device); 4];
 
@@ -1053,10 +1054,9 @@ fn a_multisampled_pipeline_compiles_the_fragment_for_it() {
         d.raster_sample_count = samples;
         d
     };
-    let half = [Some(metal2vulkan::pipeline::ChannelWrite::FloatTowardZero {
-        mantissa: 10,
-        signed: true,
-    }); 4];
+    // An `RGBA16Float` attachment at Metal's default rounding: every channel the device's
+    // conversion, whose words the function writes as it does an `RGBA8Unorm` attachment's.
+    let half = UNORM8;
     for stem in ["moltenvk-m3", "lavapipe"] {
         let dev = device(stem);
         let mut multisampled = with_color_writes(LoweringInputs::new(), &[(0, half)]);

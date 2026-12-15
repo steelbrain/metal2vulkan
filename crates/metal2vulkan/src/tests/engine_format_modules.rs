@@ -4,9 +4,10 @@
 //!
 //! - On the Radeon 780M's profile, at the default rounding (`TowardZero`), the fixture's `float4`
 //!   and `half4` fills compiled for a `BGRA8Unorm` attachment and for an `RGBA16Float` one have
-//!   the same fragment module, word for word, and the same vertex module. The two take different
-//!   colour-write maps (`LoweringInputs::color_writes`: the device's conversion, and the half's
-//!   rule), which differ in the notes the lowering records alone: neither rounds in the shader.
+//!   the same fragment module, word for word, and the same vertex module. Neither rounds in the
+//!   shader, so the two take one colour-write map (`LoweringInputs::color_writes`, every channel
+//!   the device's conversion) and one lowering; the notes of each format's conversion are its
+//!   pipeline's (`Linked::fragment_notes`).
 //! - The module differs where the format or the rounding mode lowers to other code: a `float4`
 //!   into `RGBA16Float` under `NearestEven`, which rounds each channel in the shader; the
 //!   rotated `ARGB8Unorm`, whose output is rotated into its image; a word attachment
@@ -14,8 +15,8 @@
 //!   output is one `uint`; and an `int4` into `RGBA8Sint` against `RGBA8Uint`, declared `int`
 //!   against `uint`.
 //!
-//! A characterisation: it pins what the module bakes in, which a sharing of compiled fragment
-//! stages between such pipelines would rest on. `llvm-as` assembles the fixture; without it the
+//! A characterisation: it pins what the module bakes in, which the sharing of one lowering between
+//! such pipelines rests on. `llvm-as` assembles the fixture; without it the
 //! test skips visibly.
 
 use crate::budget::Budget;
