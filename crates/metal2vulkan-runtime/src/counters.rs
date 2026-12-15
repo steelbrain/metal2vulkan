@@ -1165,6 +1165,9 @@ struct Atomics {
     commit_lock_wait_nanos: AtomicU64,
     commit_lock_wait_max_nanos: AtomicU64,
     longest_unsubmitted_nanos: AtomicU64,
+    /// The longest wait from a commit to its scheduling ([`Counters::unsubmitted_for`]): its
+    /// nanoseconds, and the host time of its commit.
+    longest_unsubmitted: Mutex<(u64, u64)>,
     over_copies: AtomicU64,
     over_copy_bytes: AtomicU64,
     over_copies_imported: AtomicU64,
@@ -1696,9 +1699,10 @@ impl Counters {
         a.commit_lock_wait_max_nanos.fetch_max(nanos, Relaxed);
     }
 
-    /// A command buffer committed `nanos` nanoseconds ago and not yet scheduled, or scheduled
-    /// that long after its commit ([`Metrics::longest_unsubmitted_nanos`]).
-    pub(crate) fn unsubmitted_for(&self, nanos: u64) {
+    /// A command buffer committed at the host time `committed` and not yet scheduled at `now`, or
+    /// scheduled then ([`Metrics::longest_unsubmitted_nanos`]).
+    pub(crate) fn unsubmitted_for(&self, committed: u64, now: u64) {
+        let nanos = now.saturating_sub(committed);
         (self.atomics.longest_unsubmitted_nanos).fetch_max(nanos, Relaxed);
     }
 
@@ -2806,6 +2810,9 @@ impl Counters {
             commit_lock_wait_nanos: a.commit_lock_wait_nanos.load(Relaxed),
             commit_lock_wait_max_nanos: a.commit_lock_wait_max_nanos.load(Relaxed),
             longest_unsubmitted_nanos: a.longest_unsubmitted_nanos.load(Relaxed),
+            longest_unsubmitted_at: (a.longest_unsubmitted.lock())
+                .unwrap_or_else(PoisonError::into_inner)
+                .1,
             over_copies: a.over_copies.load(Relaxed),
             over_copy_bytes: a.over_copy_bytes.load(Relaxed),
             over_copies_imported: a.over_copies_imported.load(Relaxed),
@@ -3979,6 +3986,11 @@ pub struct Metrics {
     /// one still waiting, to the submit thread's last look. A maximum since the device was made,
     /// so the difference of two reads does not apply to it. Metal has no counterpart.
     pub longest_unsubmitted_nanos: u64,
+    /// The host time ([`host_time`](crate::host_time)) of the commit of the command buffer whose
+    /// wait [`longest_unsubmitted_nanos`](Self::longest_unsubmitted_nanos) is: that wait began
+    /// there and lasted those nanoseconds. Read with it, a pair of the same wait; 0 where no wait
+    /// was recorded. Metal has no counterpart.
+    pub longest_unsubmitted_at: u64,
     /// Copies a draw that reads an attachment of its own pass through a texture makes into the
     /// image's shadow first, which Metal does not make: on a device without the attachment feedback
     /// loop, and on every device for a surface plane or a texture in place over a buffer whose

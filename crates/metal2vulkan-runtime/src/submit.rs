@@ -2391,7 +2391,7 @@ impl WorkState {
         });
         counters.set(Gauge::UnsubmittedCommandBuffers, count);
         if count > 0 {
-            counters.unsubmitted_for(crate::host_time().saturating_sub(oldest));
+            counters.unsubmitted_for(oldest, crate::host_time());
         }
     }
 

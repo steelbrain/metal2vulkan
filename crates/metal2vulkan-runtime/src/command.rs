@@ -2714,7 +2714,7 @@ impl CbInner {
         // Its kernel start is still the host time at its commit.
         let committed = state.times.kernel_start;
         (self.queue.counters).stage(Stage::CommitToScheduled, now.saturating_sub(committed));
-        (self.queue.counters).unsubmitted_for(now.saturating_sub(committed));
+        (self.queue.counters).unsubmitted_for(committed, now);
         let before = self.queue.last_scheduled.fetch_max(now, Relaxed);
         state.times.kernel_start = state.times.kernel_start.max(before);
         state.times.kernel_end = now;

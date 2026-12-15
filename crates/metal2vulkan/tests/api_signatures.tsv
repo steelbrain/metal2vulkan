@@ -1688,6 +1688,7 @@ field	metal2vulkan-runtime::Metrics.kernel_makes_dropped	pub kernel_makes_droppe
 field	metal2vulkan-runtime::Metrics.level_field_commands	pub level_field_commands: u64
 field	metal2vulkan-runtime::Metrics.libraries_made	pub libraries_made: u64
 field	metal2vulkan-runtime::Metrics.long_take_zero_writes	pub long_take_zero_writes: Timed
+field	metal2vulkan-runtime::Metrics.longest_unsubmitted_at	pub longest_unsubmitted_at: u64
 field	metal2vulkan-runtime::Metrics.longest_unsubmitted_nanos	pub longest_unsubmitted_nanos: u64
 field	metal2vulkan-runtime::Metrics.made_ahead_variant_nanos	pub made_ahead_variant_nanos: u64
 field	metal2vulkan-runtime::Metrics.made_ahead_variants	pub made_ahead_variants: u64
