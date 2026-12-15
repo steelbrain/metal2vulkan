@@ -732,6 +732,15 @@ impl Retiree {
         }
     }
 
+    /// A command buffer's kernel start ([`CbInner::kernel_start`]), no later than its GPU start
+    /// (`Calibration::place`); 0 for anything else.
+    fn kernel_start(&self) -> u64 {
+        match &self.item {
+            Item::Command { cb, .. } => cb.kernel_start(),
+            _ => 0,
+        }
+    }
+
     /// In flight at a loss.
     fn lost(mut self) -> Retiree {
         self.lost = true;
@@ -988,8 +997,9 @@ pub(crate) fn run(core: Arc<Core>) {
             core.pool.retired();
             // Handlers and listeners run with no lock held.
             // Each completed command buffer's timestamps are placed on the host clock by the
-            // last pairing, taken again first where the period has passed since it, and moved
-            // earlier where it would place an end after the host time the thread saw it complete.
+            // last pairing, taken again first where the period has passed since it, moved
+            // earlier where it would place an end after the host time the thread saw it complete,
+            // and later where it would place a start before the command buffer's kernel start.
             // A device with clock calibration reads both clocks; one without pairs the round's
             // latest end with that host time, so the round's own command buffers are placed by
             // it, the device's first included. The round's steps are timed by clock reads around
@@ -1043,7 +1053,10 @@ pub(crate) fn run(core: Arc<Core>) {
                 }
                 let times = stamps
                     .zip(calibration.as_mut())
-                    .map(|(stamps, calibration)| calibration.place(&core.ticks, stamps, seen));
+                    .map(|(stamps, calibration)| {
+                        let within = (retiree.kernel_start(), seen);
+                        calibration.place(&core.ticks, stamps, within)
+                    });
                 let gpu_run = stamps.map(|(start, end)| core.ticks.span(start, end));
                 let early = retiree.value < retiree.last;
                 if !early {

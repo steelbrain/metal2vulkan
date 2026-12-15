@@ -495,9 +495,10 @@ pub(crate) struct Core {
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
-    /// calibration whose host clock is read that long after its GPU tick.
+    /// calibration whose host clock is read that long after its GPU tick, or, negative, that long
+    /// before it.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) calibration_lateness: std::sync::atomic::AtomicU64,
+    pub(crate) calibration_shift: std::sync::atomic::AtomicI64,
     /// For the device tests: each pair of timestamps the completion thread read, a Metal command
     /// buffer's or the runtime's own (an upload's or a copy-in's), in the order it retired them,
     /// in raw ticks ([`Stamped`](crate::times::Stamped)).
@@ -1271,7 +1272,7 @@ impl Device {
             over_import_fd_reused: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            calibration_lateness: std::sync::atomic::AtomicU64::new(0),
+            calibration_shift: std::sync::atomic::AtomicI64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             stamped: Mutex::default(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

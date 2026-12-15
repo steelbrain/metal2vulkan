@@ -4065,7 +4065,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   time the completion thread observed the command buffer complete: where the pairing would place
   the end after it, the pairing's host time moves earlier by the excess, for that command buffer
   and every later one, so the two times move together and `gpu_end_time - gpu_start_time` stays
-  the two timestamps' own span. Mesa's drivers read the two clocks of a calibration in turn, in
+  the two timestamps' own span. Nor is `gpu_start_time` ever earlier than `kernel_start_time`,
+  before which none of the command buffer's work goes to the GPU: where the pairing would place
+  the start before it, the pairing's host time moves later by the deficit, in the same way. A
+  span longer than the host time from `kernel_start_time` to the completion observed, which no run
+  between the two takes on the host clock, fits neither bound: its start is `kernel_start_time`
+  and its end that completion. Mesa's drivers read the two clocks of a calibration in turn, in
   the order asked, the GPU's first, so a calibration's host time trails its GPU tick by the time
   between the reads; a pairing by a completion trails it by the time the thread took to see the
   completion; and each completion bounds either from above. A command buffer placed before a move
@@ -4082,12 +4087,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   buffer with nothing for the GPU, whether it took no submission or a Managed copy-in's, writes no
   query: its `gpu_start_time` and `gpu_end_time` are one time, never 0: the latest `gpu_end_time`
   of its queue's command buffers before it, or its `kernel_end_time` where that is later, the shape Metal
-  reports for a command buffer that does no work. A command buffer's GPU times so fall between
-  `host_time()` before its commit, within the calibration's deviation and the clocks' drift over
-  100 ms where the device calibrates, and `host_time()` in its completed handlers. A GPU time is
-  placed to within the calibration's deviation plus the GPU tick's drift since the pairing, so it
-  can sit up to that much before a host time read just before its work ended, as it can before one
-  read just before its commit. The two queries are a pair from the device's timestamp
+  reports for a command buffer that does no work. A command buffer's GPU times so fall between its
+  `kernel_start_time`, so `host_time()` before its commit, and `host_time()` in its completed
+  handlers. A GPU time is placed to within the calibration's deviation plus the GPU tick's drift
+  since the pairing, so it can sit up to that much before a host time read after its commit, just
+  before its work began or ended. The two queries are a pair from the device's timestamp
   pools, which a command buffer takes as it records its first commands and gives back as they are
   read at its completion, or as it is dropped uncommitted. A pool holds 4,096 queries, the pairs
   of 2,048 command buffers; the device makes one only once every pair of its pools is taken, and
@@ -4366,7 +4370,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   and resets the ring, where Metal runs the command buffer within its own watchdog's longer bound.
 - On a device without clock calibration, GPU times are placed by its completions, each later than
   the GPU's own by up to the time the completion thread took to see a completion, and earlier by
-  no more than the clocks' drift over 100 ms. Two command buffers of one queue can then be reported overlapping, or a later one starting
+  no more than the clocks' drift over 100 ms, never before the command buffer's `kernel_start_time`. Two command buffers of one queue can then be reported overlapping, or a later one starting
   before an earlier one's end, by up to the difference of two completions' latencies; each span is
   exact (`gpu_end_time - gpu_start_time`).
 - A command buffer that ends with `CommandBufferError::InvalidResource` and has nothing for the

@@ -11,15 +11,16 @@
 //! (`Metrics::runtime_command_buffer_gpu_nanos`).
 //! The GPU times are the two timestamps placed on the host clock by the device's last pairing of a
 //! GPU tick with a host time ([`Calibration`]), the pairing moved earlier where it would place a
-//! command buffer's end after the host time the completion thread saw it complete. A device with
-//! clock calibration (`VK_KHR_calibrated_timestamps`, else `VK_EXT_calibrated_timestamps`, whose
-//! time domains hold both of [`TIME_DOMAINS`](crate::floor::TIME_DOMAINS)) pairs by reading both
-//! clocks together: as the device starts, then at a completion once [`CALIBRATION_PERIOD`] has
-//! passed since the last. A device without it pairs by the completion itself: the latest end
-//! timestamp of the completion thread's round with the host time the thread saw the round
-//! complete, taken at its first completion, then at a completion once [`CALIBRATION_PERIOD`] has
-//! passed since the last. The kernel times are the host time at commit and when the submit call
-//! that passed the last segment returned.
+//! command buffer's end after the host time the completion thread saw it complete, and later where
+//! it would place its start before its kernel start. A device with clock calibration
+//! (`VK_KHR_calibrated_timestamps`, else `VK_EXT_calibrated_timestamps`, whose time domains hold
+//! both of [`TIME_DOMAINS`](crate::floor::TIME_DOMAINS)) pairs by reading both clocks together: as
+//! the device starts, then at a completion once [`CALIBRATION_PERIOD`] has passed since the last. A
+//! device without it pairs by the completion itself: the latest end timestamp of the completion
+//! thread's round with the host time the thread saw the round complete, taken at its first
+//! completion, then at a completion once [`CALIBRATION_PERIOD`] has passed since the last. The
+//! kernel times are the host time at commit and when the submit call that passed the last segment
+//! returned.
 
 use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
@@ -232,7 +233,7 @@ impl CalibratedTimestamps {
 /// A pairing of the GPU's clock with the host's: a device tick and the host nanoseconds taken for
 /// the same moment. A device with clock calibration reads both clocks together ([`read`]); one
 /// without pairs a completion's latest end timestamp with the host time the completion thread saw
-/// it ([`seen`]), which is no earlier than the tick's moment. Either moves earlier as it places
+/// it ([`seen`]), which is no earlier than the tick's moment. Either moves as it places
 /// ([`place`]).
 ///
 /// [`read`]: Calibration::read
@@ -264,10 +265,10 @@ impl Calibration {
         let (values, _) = read.ok()?;
         let host = host_nanos(values[1])?;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let host = host
-            + core
-                .calibration_lateness
-                .load(std::sync::atomic::Ordering::Relaxed);
+        let host = host.saturating_add_signed(
+            core.calibration_shift
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
         Some(Calibration {
             tick: values[0],
             host,
@@ -301,27 +302,33 @@ impl Calibration {
     }
 
     /// The host times of a command buffer's two timestamps, apart by the ticks' own span
-    /// ([`Ticks::span`]). Where its end would fall after `seen`, the host time the completion
-    /// thread saw it complete, the pairing's host time moves earlier by that excess first, for
-    /// this placement and every later one, so the two move together. A pairing's host time is
-    /// late where the driver reads it after the GPU's tick (Mesa's drivers read the domains in
-    /// turn, in the order asked, the GPU's first) or where it is a completion seen after its end
-    /// ([`seen`](Self::seen)), and each completion bounds it from above, so the move only takes
-    /// it toward the moment of the tick. A command buffer placed before a move keeps its times:
-    /// one placed after a move of more than the gap between the two starts before the earlier
-    /// one's end. A float-to-integer cast saturates at 0.
+    /// ([`Ticks::span`]), between `from`, its kernel start, and `seen`, the host time the
+    /// completion thread saw it complete. Where its end would fall after `seen`, the pairing's
+    /// host time moves earlier by that excess, and where its start would fall before `from`,
+    /// later by that deficit, for this placement and every later one, so the two move together.
+    /// A pairing's host time is late where the driver reads it after the GPU's tick (Mesa's
+    /// drivers read the domains in turn, in the order asked, the GPU's first) or where it is a
+    /// completion seen after its end ([`seen`](Self::seen)), and each completion bounds it from
+    /// above. It is early where the host's clock is read before the GPU's tick, or where the
+    /// GPU's clock runs slow against the host's since the pairing, and each kernel start bounds it
+    /// from below: none of a command buffer's work goes to the GPU before its commit, or before
+    /// its queue's command buffer before it is scheduled. So a move only takes it toward the
+    /// moment of the tick. A command buffer placed before a move keeps its times: one placed
+    /// after a move earlier of more than the gap between the two starts before the earlier one's
+    /// end. A span longer than the host time from `from` to `seen`, which no run between the two
+    /// can take on the host's clock, fits neither bound: its start is `from` and its end `seen`.
+    /// A float-to-integer cast saturates at 0.
     pub(crate) fn place(
         &mut self,
         ticks: &Ticks,
         (start, end): (u64, u64),
-        seen: u64,
+        (from, seen): (u64, u64),
     ) -> (u64, u64) {
         let span = ticks.span(start, end);
-        let start = self.at(ticks, start);
-        let excess = (start + span).saturating_sub(seen);
-        self.host = self.host.saturating_sub(excess);
-        let start = start.saturating_sub(excess);
-        (start, start + span)
+        let placed = self.at(ticks, start);
+        let start = placed.min(seen.saturating_sub(span)).max(from);
+        self.host = (self.host + start).saturating_sub(placed);
+        (start, (start + span).min(seen.max(start)))
     }
 
     /// The host time of timestamp `tick` by this calibration as it stands, which moves nothing:

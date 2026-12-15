@@ -2000,7 +2000,7 @@ pub(crate) mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             let core = device.core();
             // Read by a calibration alone: a device without one pairs at completions.
-            core.calibration_lateness
+            core.calibration_shift
                 .store(1_000_000_000, Ordering::Relaxed);
             // The first completion takes a pairing, a period after the device's own reading.
             thread::sleep(Duration::from_nanos(
@@ -2046,6 +2046,75 @@ pub(crate) mod on_device {
                     "{name}: {before} {start} {end} {handled}"
                 );
                 assert_eq!(end - start, *span, "{name}: the span of {start} {end}");
+            }
+        });
+    }
+
+    /// A command buffer's GPU times never begin before its kernel start, by however much a
+    /// pairing's host time leads its GPU tick, and stay apart by their timestamps' own span: on a
+    /// device with clock calibration, each calibration here read a second early, whose placed
+    /// times would fall a second before their commits; on one without, whose pairing is a
+    /// completion seen after its end, as the device's clocks give it.
+    #[test]
+    fn every_device_places_gpu_times_no_earlier_than_their_kernel_start() {
+        each_device_in_both_time_forms(Label::CommandTimesEarly, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let core = device.core();
+            // Read by a calibration alone: a device without one pairs at completions.
+            core.calibration_shift
+                .store(-1_000_000_000, Ordering::Relaxed);
+            // The first completion takes a pairing, a period after the device's own reading.
+            thread::sleep(Duration::from_nanos(
+                crate::times::CALIBRATION_PERIOD * 3 / 2,
+            ));
+            lock(&core.stamped).clear();
+            let calibrations = device.counters().metrics().calibrations;
+            // Each command buffer's GPU start and end, and the host time its completed handler
+            // read.
+            type Ends = Arc<Mutex<Vec<(u64, u64, u64)>>>;
+            let ends: Ends = Arc::default();
+            let mut committed = Vec::new();
+            for index in 0..8 {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                fill(&command_buffer, &buffer, index);
+                let ends = Arc::clone(&ends);
+                command_buffer
+                    .add_completed_handler(move |cb| {
+                        let at = host_time();
+                        lock(&ends).push((cb.gpu_start_time(), cb.gpu_end_time(), at))
+                    })
+                    .expect("a completed handler");
+                command_buffer.commit().expect("a commit");
+                committed.push(command_buffer);
+            }
+            for command_buffer in &committed {
+                finished(name, command_buffer);
+            }
+            let ends = lock(&ends).clone();
+            let spans: Vec<u64> = (lock(&core.stamped).iter())
+                .filter(|pair| !pair.own)
+                .map(|pair| core.ticks.span(pair.start, pair.end))
+                .collect();
+            assert_eq!(
+                (ends.len(), spans.len()),
+                (8, 8),
+                "{name}: every one placed"
+            );
+            for (((start, end, handled), span), command_buffer) in
+                ends.iter().zip(&spans).zip(&committed)
+            {
+                let kernel_start = command_buffer.kernel_start_time();
+                assert!(
+                    0 < kernel_start && kernel_start <= *start && start <= end && end <= handled,
+                    "{name}: kernel start {kernel_start}, GPU {start}..{end}, handler {handled}"
+                );
+                assert_eq!(end - start, *span, "{name}: the span of {start} {end}");
+            }
+            if core.calibrated.is_some() {
+                let read = device.counters().metrics().calibrations - calibrations;
+                assert!(read >= 1, "{name}: no calibration read a second early");
             }
         });
     }

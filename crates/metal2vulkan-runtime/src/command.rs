@@ -1269,26 +1269,26 @@ impl CommandBuffer {
         self.state().times.kernel_end
     }
 
-    /// `GPUStartTime`, in nanoseconds of [`host_time`](crate::host_time) where Metal gives
-    /// seconds: the timestamp written where its first commands began, placed on the host clock by
-    /// the device's last pairing of its clock with the host's, and never later than the
-    /// completion the runtime observed. A device with clock calibration pairs by reading both
-    /// clocks together (`vkGetCalibratedTimestampsKHR`, or the EXT's, as the device starts and
-    /// again at a completion once 100 ms have passed since the last). A device without it pairs
-    /// by the completion: the latest end timestamp of the command buffers the runtime saw complete
-    /// together, at the host time it saw them, taken at the first completion and again at a
-    /// completion once 100 ms have passed. Where Metal reports the moment the GPU began, such a
+    /// `GPUStartTime`, in nanoseconds of [`host_time`](crate::host_time) where Metal gives seconds:
+    /// the timestamp written where its first commands began, placed on the host clock by the
+    /// device's last pairing of its clock with the host's, never later than the completion the
+    /// runtime observed and never earlier than [`kernel_start_time`](Self::kernel_start_time),
+    /// before which none of its work goes to the GPU. A device with clock calibration pairs by
+    /// reading both clocks together (`vkGetCalibratedTimestampsKHR`, or the EXT's, as the device
+    /// starts and again at a completion once 100 ms have passed since the last). A device without
+    /// it pairs by the completion: the latest end timestamp of the command buffers the runtime saw
+    /// complete together, at the host time it saw them, taken at the first completion and again at
+    /// a completion once 100 ms have passed. Where Metal reports the moment the GPU began, such a
     /// device reports one later by up to the time the runtime took to see a completion, and two
-    /// command buffers of one queue can be reported overlapping, or a later one starting before
-    /// an earlier one's end, by up to the difference of two completions' latencies (the runtime's
+    /// command buffers of one queue can be reported overlapping, or a later one starting before an
+    /// earlier one's end, by up to the difference of two completions' latencies (the runtime's
     /// known gaps). 0 until it completes; for one that ended with an error, its run's times where
     /// the GPU ran it, as Metal reports them for such a command buffer, and 0 where no timestamp
     /// was read (the device lost, out of memory, or it ended before its work was submitted). One
     /// whose segments hold no commands, no event wait and no event signal writes no timestamp:
     /// where it completed or ended [`InvalidResource`](CommandBufferError::InvalidResource), its
-    /// start and end are one time, the latest GPU end of its queue's command buffers before it,
-    /// or its kernel end where that is later, as Metal reports for a command buffer that does no
-    /// work.
+    /// start and end are one time, the latest GPU end of its queue's command buffers before it, or
+    /// its kernel end where that is later, as Metal reports for a command buffer that does no work.
     pub fn gpu_start_time(&self) -> u64 {
         self.state().times.gpu_start
     }
@@ -1300,8 +1300,10 @@ impl CommandBuffer {
     /// the GPU work done for it. Placed on the host clock by the device's last pairing as
     /// [`gpu_start_time`](Self::gpu_start_time) is, with its differences from Metal's, and never
     /// later than the completion the runtime observed; their difference is the two timestamps'
-    /// own span on every device. The uploads and copy-ins the runtime submits ahead of it are not
-    /// in it
+    /// own span on every device, but for a span longer than the host time from
+    /// [`kernel_start_time`](Self::kernel_start_time) to that completion, which no run between
+    /// the two takes on the host's clock: its end is the completion. The uploads and copy-ins the
+    /// runtime submits ahead of it are not in it
     /// ([`Metrics::runtime_command_buffer_gpu_nanos`](crate::Metrics::runtime_command_buffer_gpu_nanos)).
     /// 0 until it completes; for one that ended with an error, its run's end where the GPU ran
     /// it, and 0 where no timestamp was read, as [`gpu_start_time`](Self::gpu_start_time); its
@@ -2734,6 +2736,14 @@ impl CbInner {
     /// Ended while enqueued and not committed: the commit ends it with `error`.
     pub(crate) fn end_uncommitted(&self, error: CommandBufferError) {
         lock(&self.state).ended = Some(error);
+    }
+
+    /// Its kernel start ([`CommandBuffer::kernel_start_time`]): the host time at its commit, raised
+    /// as it is scheduled to the time its queue's command buffer before it was, before any of its
+    /// work goes to the GPU, so its GPU times are placed no earlier (`Calibration::place`). Final
+    /// before the completion thread learns of its submission.
+    pub(crate) fn kernel_start(&self) -> u64 {
+        lock(&self.state).times.kernel_start
     }
 
     /// Its start and end timestamps, once its submission signalled having recorded both: none
