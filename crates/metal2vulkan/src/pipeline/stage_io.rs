@@ -101,6 +101,22 @@ impl VaryingKey {
     }
 }
 
+/// A fragment function's `float` or `half` output to a color attachment whose format converts it
+/// (`StageIo::float_colors`): what link reads to note the device's conversion of it under a
+/// pipeline's attachment (`color_writes::conversion_notes`).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct FloatColor {
+    /// The output's lanes.
+    pub lanes: u8,
+    /// The output is a `half` (else a `float`).
+    pub half: bool,
+    /// Every value the function returns there is a constant none of whose lanes is a NaN
+    /// (`stage_io::returns_no_nan`), so the output stores no NaN.
+    pub nan_free: bool,
+}
+
 /// The stage-IO interface of one function (empty for kernels).
 #[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -150,6 +166,13 @@ pub struct StageIo {
     /// pipeline's (`NeedsInput(ColorWrites)`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub color_writes: BTreeMap<u32, [Option<ChannelWrite>; 4]>,
+    /// The `float` and `half` outputs the fragment function writes to the attachments of
+    /// `color_writes` through output variables, by color index ([`FloatColor`]). Link reads them
+    /// to note the device's conversion of each output under the pipeline's own attachment
+    /// (`color_writes::conversion_notes`). Those notes are the pipeline's, outside the module that
+    /// pipelines of other formats of the same words share.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub float_colors: BTreeMap<u32, FloatColor>,
     /// The attachments among `color_writes` whose float writes the function rounds in the shader,
     /// sorted: those with a half-float channel under `TextureWriteRoundingMode::NearestEven`
     /// (`color_writes::HALF_NEAREST`), which no device's conversion gives

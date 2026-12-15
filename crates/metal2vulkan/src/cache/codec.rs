@@ -56,9 +56,9 @@ use crate::pipeline::lower_inputs::{
     VertexFetch,
 };
 use crate::pipeline::stage_io::{
-    CoverageLoop, CoverageLoopRefusal, DepthCompares, DepthMode, Interpolation as IoInterpolation,
-    IoNumeric, IoRole, IoType, IoVariable, PulledInput, Sampling as IoSampling, StageBuiltin,
-    StageInFetch, StageInInput, StageIo,
+    CoverageLoop, CoverageLoopRefusal, DepthCompares, DepthMode, FloatColor,
+    Interpolation as IoInterpolation, IoNumeric, IoRole, IoType, IoVariable, PulledInput,
+    Sampling as IoSampling, StageBuiltin, StageInFetch, StageInInput, StageIo,
 };
 use crate::pipeline::sym::{
     AccelerationStructureLevel, AirUserKey, Axis, CombinedSampler, HandleClass, ImageAccess,
@@ -1132,8 +1132,9 @@ codec_struct! {
         texture_write_rounding, uniform_outputs, uniform_inputs, instanced_attributes,
         half_blend_colors, half_fast_colors, float_blend_colors, zero_indices,
         word_colors, alpha_in_red_colors, alpha_test, depth_compares,
-        mismatched_component_counts,
+        mismatched_component_counts, float_colors,
     }
+    FloatColor { lanes, half, nan_free }
     DepthCompares { samplers, clamped }
     WordField { shift, bits }
     ExtendedRangeColor { form, blended, nearest_even }

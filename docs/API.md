@@ -2254,9 +2254,10 @@ category, and says what makes an operation carry the note and what may differ. E
   device's: a constant texel none of whose lanes is a NaN records nothing, and a `half` or
   `float` write through an argument buffer holds only where the command can name a texture of a
   format family whose stored NaN is the device's (for a `half` write, a texture of any format that
-  holds a NaN; for a `float` write, a 16-bit float or `RG11B10Float` one). So does a fragment
-  function's color output where the device's conversion stores its NaN, but one every return of
-  which holds such a constant records nothing. So does a fetch of a 16-bit float or
+  holds a NaN; for a `float` write, a 16-bit float or `RG11B10Float` one). So does a render
+  pipeline's fragment stage for a color output its attachment's conversion stores the NaN of, but
+  not for one every return of which holds such a constant: the pipeline's note at link, not the
+  fragment function's, whose module pipelines of other formats of the same words share. So does a fetch of a 16-bit float or
   `FloatRG11B10` attribute into `float` lanes: a render pipeline's vertex fetch, fixed-function or
   pulled, a kernel's `[[stage_in]]` fetch and a post-tessellation function's. Metal answers
   `0x7fc00000` for a field whose exponent is all ones; the device widens the field as a `half`'s

@@ -279,18 +279,17 @@ pub struct LoweringInputs {
     pub amplification_draws: Option<AmplificationDraws>,
     /// How each color attachment the fragment function writes takes each channel of its float
     /// output (red, green, blue, alpha; `None` for a channel the format lacks), where the
-    /// attachment's format converts it (a normalized, sRGB or small float format): Metal's
-    /// [`ChannelWrite`] rule where the attachment stores the output as written, which the device's
-    /// conversion stores, the function recording `PrecisionNote::DeviceColorConversion` where the
-    /// device is not measured to convert it as Metal does; [`ChannelWrite::Device`] where the
-    /// device's conversion of another value stays (blending other than factors one and zero, the
-    /// alpha alpha-to-coverage reads, or a format whose conversion Metal was not measured with),
-    /// recorded alike; and a half-float channel's rule under
-    /// `TextureWriteRoundingMode::NearestEven`, which the function rounds itself. A rule
-    /// of Metal's the function's lowering on the device does not tell from the device's
-    /// conversion (an 8-bit unorm channel's on a device not measured to store it as Metal does,
-    /// say) is named [`ChannelWrite::Device`], so pipelines that differ only there, as a blend
-    /// sweep over one fragment function does, compile it once.
+    /// attachment's format converts it (a normalized, sRGB or small float format), as far as that
+    /// changes the function's words: a half-float channel's rule under
+    /// `TextureWriteRoundingMode::NearestEven` ([`ChannelWrite::FloatNearestEven`]), which the
+    /// function rounds itself, and [`ChannelWrite::Device`] for every other channel, which the
+    /// device's conversion stores as the function writes it. So pipelines that differ only in
+    /// those other rules compile one fragment function once: a sweep of blend states over it, and
+    /// formats whose writes lower to the same words (`BGRA8Unorm` and `RGBA16Float` at Metal's
+    /// default rounding). The notes of each pipeline's own conversions
+    /// (`PrecisionNote::DeviceColorConversion`, `PrecisionNote::BlendedWriteRounding`,
+    /// `PrecisionNote::DeviceNanEncoding`) are its linked fragment stage's, which link derives from
+    /// Metal's rules for its attachments, not the function's.
     /// `Device::compile_render_pipeline` sets it for a `Function` fragment stage from the
     /// pipeline's color attachments, blend states and alpha-to-coverage, and a fragment compiled
     /// on its own for such a pipeline compiles under the same map: link refuses one compiled under
@@ -1033,8 +1032,8 @@ pub enum ChannelWrite {
         /// The channel has a sign bit.
         signed: bool,
     },
-    /// The device converts the channel: a near-equivalent the function records as
-    /// `PrecisionNote::DeviceColorConversion`.
+    /// The device converts the channel: a near-equivalent a render pipeline's fragment stage
+    /// records as `PrecisionNote::DeviceColorConversion`.
     Device,
     /// A floating-point channel as [`ChannelWrite::FloatTowardZero`]'s, rounded to nearest even:
     /// a finite value from the midpoint past the largest up to infinity, an infinity kept, a NaN
@@ -1052,7 +1051,7 @@ pub enum ChannelWrite {
     /// to nearest even after blending (a render pipeline's half-float channel under
     /// `TextureWriteRoundingMode::NearestEven` that blends with factors other than one and zero),
     /// which only the device's blend can compute here: the device converts its result by its own
-    /// rounding, a near-equivalent the function records as
+    /// rounding, a near-equivalent a render pipeline's fragment stage records as
     /// `PrecisionNote::BlendedWriteRounding`.
     BlendedNearestEven {
         /// The channel's fraction bits.
