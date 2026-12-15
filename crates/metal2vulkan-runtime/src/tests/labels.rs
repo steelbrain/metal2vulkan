@@ -474,6 +474,8 @@ labels! {
     FailedSubmitZero = "failed_submit_zero",
     FailedWakeOwed = "failed_wake_owed",
     FaultLossTiming = "fault_loss_timing",
+    FaultLossTrail = "fault_loss_trail",
+    FaultLossWait = "fault_loss_wait",
     FaultRecent = "fault_recent",
     FaultRecentRead = "fault_recent_read",
     FenceEmptyWait = "fence_empty_wait",

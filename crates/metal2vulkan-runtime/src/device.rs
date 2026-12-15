@@ -378,6 +378,11 @@ pub(crate) struct Core {
     /// memory, before the driver is called.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_waits: std::sync::atomic::AtomicU32,
+    /// For the device tests: how many more of the completion thread's GPU waits (its
+    /// `vkWaitSemaphores` of no timeout) fail as out of host memory once the driver's call
+    /// returned, which loses the device as the driver's failure would.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fail_gpu_waits: std::sync::atomic::AtomicU32,
     /// For the device tests: how many more of the submit thread's `vkQueueSubmit2` calls fail as
     /// out of device memory, before the driver is called, once [`pass_submits`](Self::pass_submits)
     /// more have gone to the driver.
@@ -1246,6 +1251,8 @@ impl Device {
             fail_wakes: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_waits: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fail_gpu_waits: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_submits: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

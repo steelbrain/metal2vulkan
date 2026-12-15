@@ -1126,6 +1126,16 @@ pub(crate) fn run(core: Arc<Core>) {
         // SAFETY: every semaphore is a timeline semaphore of the device, live while the state
         // holds its event or the core lives.
         let result = unsafe { device.wait_semaphores(&wait, u64::MAX) };
+        // For the device tests: the wait fails as out of host memory once the driver's call
+        // returned (`Core::fail_gpu_waits`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let result =
+            match (core.fail_gpu_waits).try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                left.checked_sub(1)
+            }) {
+                Ok(_) => Err(vk::Result::ERROR_OUT_OF_HOST_MEMORY),
+                Err(_) => result,
+            };
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         core.counters.event_read(crate::counters::event_step::WAKE);
         state = done.lock();
