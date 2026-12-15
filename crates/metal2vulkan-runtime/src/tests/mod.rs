@@ -238,6 +238,7 @@ mod texture_buffer_views;
 mod texture_buffer_words;
 mod texture_buffers;
 mod texture_facts;
+mod texture_rows;
 mod tiled_copies;
 mod times;
 mod translate;
