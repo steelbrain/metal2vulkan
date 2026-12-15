@@ -73,10 +73,20 @@ The runtime's instruction budgets, the device tests that hold a count of CPU ins
 lists them), are optimised-build figures. In an unoptimised build each prints
 `INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` and passes, measuring nothing. The
 counters are Linux's, so the budgets are measured on Linux alone, with the script, which builds the
-tests with `--release` and fails unless each one measured:
+tests with `--release` and fails unless each one measured. On a Linux card:
 
 ```sh
-RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd scripts/instruction-budgets
+RUSTFLAGS='--cfg m2v_gpu' CARGO_TARGET_DIR=target/gpucfg scripts/instruction-budgets
+```
+
+On lavapipe the bars are counts of the lavapipe image's packages (below), so the script runs there,
+over an archive of a release build (docs/VALIDATION.md, "The instruction budgets"):
+
+```sh
+RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd cargo nextest archive --release \
+  -p metal2vulkan-runtime --all-features --archive-file target/cpuicd/budgets.tar.zst
+scripts/lavapipe-image/lavapipe-image ensure
+scripts/lavapipe-image/lavapipe-image budgets target/cpuicd/budgets.tar.zst
 ```
 
 CI runs the device tests, the conformance replay and public case qualification on lavapipe in the

@@ -4,10 +4,12 @@
 #
 #   scripts/instruction-budgets [NEXTEST_ARGS...]
 #
-# It runs `cargo nextest run --release -p metal2vulkan-runtime --all-features` over the budget
-# tests with their output shown. The device cfg (`--cfg m2v_cpu_icd` on lavapipe, `--cfg m2v_gpu`
-# on a card), its target directory and the Vulkan ICD come from RUSTFLAGS, CARGO_TARGET_DIR and
-# VK_DRIVER_FILES, as for the other device tests. NEXTEST_ARGS, where given, replace
+# It runs `cargo-nextest nextest run --release -p metal2vulkan-runtime --all-features` over the
+# budget tests with their output shown: nextest's own command, which needs no cargo for an
+# archive, as in the lavapipe image, where the gate runs on lavapipe (`lavapipe-image budgets`).
+# The device cfg (`--cfg m2v_cpu_icd` on lavapipe, `--cfg m2v_gpu` on a card), its target
+# directory and the Vulkan ICD come from RUSTFLAGS, CARGO_TARGET_DIR and VK_DRIVER_FILES, as for
+# the other device tests. NEXTEST_ARGS, where given, replace
 # `--release -p metal2vulkan-runtime --all-features`: for one, `--archive-file X --workspace-remap
 # DIR` for an archive of a release build. The lock budget's tests (`--cfg m2v_gpu` alone) count the
 # event M2V_LOCK_EVENT names (crates/metal2vulkan-runtime/src/tests/locks.rs).
@@ -46,7 +48,7 @@ args=("$@")
 
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
-cargo nextest run "${args[@]}" --no-fail-fast --success-output immediate -E "$filter" 2>&1 \
+cargo-nextest nextest run "${args[@]}" --no-fail-fast --success-output immediate -E "$filter" 2>&1 \
   | tee "$out"
 status=${PIPESTATUS[0]}
 

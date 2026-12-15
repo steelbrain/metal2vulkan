@@ -15,7 +15,7 @@ A valid SPIR-V module proves neither. Choose the smallest route that proves the 
 | A behavior-preserving translator change | The gate, and unchanged golden output hashes |
 | An intentional change of output | A synthetic regression test, the reviewed golden drift (and a `SEMANTICS_VERSION` bump), and the affected authored cases rerun on Metal and Vulkan |
 | A corpus-wide support or performance claim | A resumable indexed `corpus-triage` audit, with its completion, read and time summaries |
-| A runtime instruction budget (CPU instructions an encoder call retires) | `scripts/instruction-budgets` on Linux, an optimised build's figures, on lavapipe and on a card per vendor ("The instruction budgets" below) |
+| A runtime instruction budget (CPU instructions an encoder call retires) | `scripts/instruction-budgets` on Linux, an optimised build's figures, on lavapipe in the lavapipe image and on a card per vendor ("The instruction budgets" below) |
 
 Validation lives in the unpublished crate `crates/metal2vulkan-validation`. Paths below are
 relative to it unless they start with `crates/`, `docs/` or `scripts/`. Each tool's `--help` lists
@@ -137,13 +137,29 @@ suites measure none of them; a refused counter prints the same word with the ref
 `INSTRUCTIONS-MEASURED <test> <device>: optimised build` and none printed
 `INSTRUCTIONS-NOT-MEASURED` or `SKIPPED`. Its last line is `INSTRUCTIONS-GATE PASS: ...` or
 `INSTRUCTIONS-GATE FAIL: ...`. The counters are Linux's (`perf_event_open`), so it runs on Linux
-alone: on lavapipe under `--cfg m2v_cpu_icd`, and on a Linux card under `--cfg m2v_gpu` with the
-node's `M2V_LOCK_EVENT` named for the lock tests. macOS and Windows offer no counters, and their
-legs measure none of the budgets. CI's device tests run an unoptimised build, so they print
+alone: on lavapipe under `--cfg m2v_cpu_icd`, in the lavapipe image, and on a Linux card under
+`--cfg m2v_gpu` with the node's `M2V_LOCK_EVENT` named for the lock tests. On lavapipe a count
+holds lavapipe's code, the Vulkan loader's and the validation layer's beside the runtime's, so a
+host's own packages would move it. So lavapipe's bars are the image's counts, of the packages its
+pin names (`scripts/lavapipe-image/pin`), and the gate runs there, over an archive of a release
+build made on the host:
+
+```sh
+RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd cargo nextest archive --release \
+  -p metal2vulkan-runtime --all-features --archive-file target/cpuicd/budgets.tar.zst
+scripts/lavapipe-image/lavapipe-image ensure
+scripts/lavapipe-image/lavapipe-image budgets target/cpuicd/budgets.tar.zst
+```
+
+The container runtime's default seccomp profile refuses `perf_event_open` to a container without
+`CAP_PERFMON`, so `budgets` adds that capability to its container, and nothing more; the command
+runs as the user, so the host's `perf_event_paranoid`, at 2 or below, decides what it may count
+(`scripts/lavapipe-image/lavapipe-image`). macOS and Windows offer no counters, and their legs
+measure none of the budgets. CI's device tests run an unoptimised build, so they print
 `INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` for every instruction budget and hold none
 of them. The budgets are held by `scripts/instruction-budgets` in the lab's checks of each commit
-that lands on `development`: on lavapipe, and on each Linux GPU in the round (the matrix's
-`budgets` suite).
+that lands on `development`: on lavapipe in the image, and on each Linux GPU in the round (the
+matrix's `budgets` suite).
 
 Lint the gated code without running it, in its own target directory:
 

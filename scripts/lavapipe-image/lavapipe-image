@@ -9,11 +9,12 @@
 #       Build the pinned image unless it exists. Then print the pin, the packages the image holds
 #       and its device's name and driver, and fail where any differs from the pin, or from the
 #       venue line of crates/metal2vulkan-conformance/known-gaps-rt.tsv.
-#   lavapipe-image run [--write DIR]... [--read PATH]... [--env NAME=VALUE]... -- COMMAND [ARG]...
+#   lavapipe-image run [--write DIR]... [--read PATH]... [--env NAME=VALUE]... [--counters] -- COMMAND [ARG]...
 #       Run COMMAND in the image, in the current directory, with no network and only the
 #       environment named here. The checkout is mounted read-only at its own path, except each
 #       DIR, which is writable; each PATH outside it is mounted read-only. The host's
-#       cargo-nextest is mounted read-only, as the image's.
+#       cargo-nextest is mounted read-only, as the image's. With --counters, COMMAND may open
+#       the performance counters of its own threads (below).
 #   lavapipe-image nextest [--write DIR]... [--env NAME=VALUE]... ARCHIVE FILTERS [ARG]...
 #       Run the tests of the nextest archive ARCHIVE that FILTERS holds (a filterset a line, as
 #       only_in.py prints them) in the image, with LP_NUM_THREADS=1, each --env and --write as for
@@ -22,8 +23,20 @@
 #   lavapipe-image replay [--env NAME=VALUE]... CONFORMANCE
 #       Run the conformance suite's replay leg (CONFORMANCE replay --cpu) in the image, with
 #       LP_NUM_THREADS=1 and each --env as for `run`.
+#   lavapipe-image budgets ARCHIVE [ARG]...
+#       Run the instruction-budget gate (../instruction-budgets) over the nextest archive
+#       ARCHIVE, a release build of the runtime's tests under `--cfg m2v_cpu_icd`, in the image,
+#       with --counters, LP_NUM_THREADS=1 and the gate's ARGs. Its counts are of the image's
+#       lavapipe, Vulkan loader and validation layer, which the pin names, so no host's packages
+#       move them.
 #   lavapipe-image udmabuf
 #       Say whether the containers get /dev/udmabuf, and exit 0 where they do.
+#
+# The container runtime's default seccomp profile refuses perf_event_open to a container without
+# CAP_PERFMON, so --counters adds CAP_PERFMON to the container's capabilities, and nothing more. The command runs as this user, so the capability is not in
+# effect: the kernel's perf_event_paranoid, which the container shares with the host, decides
+# what it may count. At 2 or below that is its own threads' user-space instructions, all the
+# instruction budgets count; above 2 their counters are refused, and the gate fails.
 #
 # lavapipe exports a dma-buf through /dev/udmabuf, so the containers get the host's where it has
 # one (LAVAPIPE_IMAGE_UDMABUF names another node; empty, none, as on a host without one). Where
@@ -240,6 +253,10 @@ run() {
             envs+=(-e "$2")
             shift 2
             ;;
+        --counters)
+            mounts+=(--cap-add PERFMON)
+            shift
+            ;;
         --)
             shift
             break
@@ -344,6 +361,14 @@ replay)
         done < <("$conformance" cases)
     fi
     run --env LP_NUM_THREADS=1 ${options[@]+"${options[@]}"} -- "$conformance" replay --cpu "${cases[@]}"
+    ;;
+budgets)
+    shift
+    [ $# -ge 1 ] || die "usage: $0 budgets ARCHIVE [ARG]..."
+    archive=$(realpath "$1")
+    shift
+    run --counters --read "$archive" --env LP_NUM_THREADS=1 -- \
+        "$root/scripts/instruction-budgets" --archive-file "$archive" --workspace-remap "$root" "$@"
     ;;
 *)
     sed -n '2,/^set -euo/p' "$0" | sed '$d' >&2
