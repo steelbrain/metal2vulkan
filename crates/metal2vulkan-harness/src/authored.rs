@@ -21,7 +21,7 @@ pub struct Workload {
 }
 
 /// The authored workloads.
-pub const WORKLOADS: [Workload; 62] = [
+pub const WORKLOADS: [Workload; 63] = [
     Workload {
         name: "bandwidth",
         plan: bandwidth,
@@ -165,6 +165,10 @@ pub const WORKLOADS: [Workload; 62] = [
     Workload {
         name: "rw_tile_blur",
         plan: rw_tile_blur,
+    },
+    Workload {
+        name: "rw_fragment",
+        plan: rw_fragment,
     },
     Workload {
         name: "wide_bindings",
@@ -2234,6 +2238,54 @@ fn rw_tile_blur() -> Plan {
         TexturePlan::rgba16_float(READ_WRITE_SIDE, READ_WRITE_SIDE, None),
     ];
     read_write_plan("rw_tile_blur", "rw_tile_blur", textures, 1, expected)
+}
+
+/// A read-write texture read and written in place by a fragment function: one draw of
+/// `rw_fullscreen`'s triangle over a 2048x2048 `RGBA16Float` target, whose every fragment reads
+/// its pixel's texel of a 2048x2048 `RGBA16Float` texture of the read-write access (fragment
+/// texture 0), writes it back mapped to `t * 0.5 + 0.25` and returns the texel it read
+/// (`rw_fragment`). The texture then holds `rw_in_place`'s result and the target the texels it
+/// started with, both exact in `half`.
+fn rw_fragment() -> Plan {
+    let texels = sixteenths(21, READ_WRITE_SIDE);
+    let mapped = texels.iter().map(|texel| texel * 0.5 + 0.25).collect();
+    let image = TexturePlan::rgba16_float(READ_WRITE_SIDE, READ_WRITE_SIDE, Some(texels.clone()));
+    let mut target = TexturePlan::rgba16_float(READ_WRITE_SIDE, READ_WRITE_SIDE, None);
+    target.usage |= TextureUsage::RENDER_TARGET;
+    let exact = |texture, values| TextureExpect {
+        texture,
+        values: Values::Floats {
+            values,
+            tolerance: 0.0,
+        },
+    };
+    Plan {
+        name: "rw_fragment".to_owned(),
+        library: Source::Authored,
+        buffers: Vec::new(),
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: "rw_fullscreen".to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![texture(0, 0)],
+            grid: Grid::Draw {
+                fragment: "rw_fragment",
+                target: 1,
+                resolve: None,
+                vertex_count: 3,
+            },
+        }],
+        expect: Vec::new(),
+        textures: vec![image, target],
+        expect_textures: vec![exact(0, mapped), exact(1, texels)],
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
 }
 
 /// A texture read out to a buffer: each thread of a 2048x2048 grid, in threadgroups of 16x16,

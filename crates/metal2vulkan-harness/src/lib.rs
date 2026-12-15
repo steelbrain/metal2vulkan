@@ -29,7 +29,8 @@
 //! each lane and write the sums; `long2_float_stream` writes each 16-byte sum's words as four
 //! floats. `rw_in_place` reads and writes a 2048 by 2048 `RGBA16Float` texture of the read-write
 //! access in place, and `rw_tile_blur` filters one such texture into another through a
-//! threadgroup tile: each kernel reads and writes one class of texture.
+//! threadgroup tile: each kernel reads and writes one class of texture. `rw_fragment` is one draw
+//! of a fullscreen triangle whose fragment function reads and writes such a texture in place.
 //! Every command buffer of a workload's runs carries a scheduled handler and a completed handler,
 //! as the consumer's command buffers do, so the times hold what the runtime does to run them.
 //! A [`run::Session`] makes its objects, checks the first run, then times the rest. The authored

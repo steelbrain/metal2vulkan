@@ -22,9 +22,9 @@ target triple = "air64_v28-apple-macosx26.0.0"
 define void @copy_words(<4 x i32> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, <4 x i32> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #0 {
   %4 = zext i32 %2 to i64
   %5 = getelementptr inbounds <4 x i32>, <4 x i32> addrspace(1)* %0, i64 %4
-  %6 = load <4 x i32>, <4 x i32> addrspace(1)* %5, align 16, !tbaa !186, !alias.scope !189, !noalias !192
+  %6 = load <4 x i32>, <4 x i32> addrspace(1)* %5, align 16, !tbaa !197, !alias.scope !200, !noalias !203
   %7 = getelementptr inbounds <4 x i32>, <4 x i32> addrspace(1)* %1, i64 %4
-  store <4 x i32> %6, <4 x i32> addrspace(1)* %7, align 16, !tbaa !186, !alias.scope !192, !noalias !189
+  store <4 x i32> %6, <4 x i32> addrspace(1)* %7, align 16, !tbaa !197, !alias.scope !203, !noalias !200
   ret void
 }
 
@@ -32,27 +32,27 @@ define void @copy_words(<4 x i32> addrspace(1)* nocapture noundef readonly "air-
 define void @scale_offset(<4 x float> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, <2 x float> addrspace(2)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %0, i64 %5
-  %7 = load <4 x float>, <4 x float> addrspace(1)* %6, align 16, !tbaa !186, !alias.scope !194, !noalias !197
-  %8 = load <2 x float>, <2 x float> addrspace(2)* %2, align 8, !alias.scope !200, !noalias !201
+  %7 = load <4 x float>, <4 x float> addrspace(1)* %6, align 16, !tbaa !197, !alias.scope !205, !noalias !208
+  %8 = load <2 x float>, <2 x float> addrspace(2)* %2, align 8, !alias.scope !211, !noalias !212
   %9 = shufflevector <2 x float> %8, <2 x float> undef, <4 x i32> zeroinitializer
   %10 = fmul fast <4 x float> %9, %7
   %11 = shufflevector <2 x float> %8, <2 x float> undef, <4 x i32> <i32 1, i32 1, i32 1, i32 1>
   %12 = fadd fast <4 x float> %10, %11
   %13 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %1, i64 %5
-  store <4 x float> %12, <4 x float> addrspace(1)* %13, align 16, !tbaa !186, !alias.scope !202, !noalias !203
+  store <4 x float> %12, <4 x float> addrspace(1)* %13, align 16, !tbaa !197, !alias.scope !213, !noalias !214
   ret void
 }
 
 ; Function Attrs: argmemonly mustprogress nofree nosync nounwind
 define void @fma_chains(float addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #1 {
   %4 = and i32 %2, 31
-  %5 = tail call fast float @air.convert.f.f32.u.i32(i32 %4) #24
+  %5 = tail call fast float @air.convert.f.f32.u.i32(i32 %4) #25
   %6 = fmul fast float %5, 3.125000e-02
   %7 = lshr i32 %2, 5
   %8 = and i32 %7, 31
-  %9 = tail call fast float @air.convert.f.f32.u.i32(i32 %8) #24
+  %9 = tail call fast float @air.convert.f.f32.u.i32(i32 %8) #25
   %10 = fmul fast float %9, 3.125000e-02
-  %11 = load i32, i32 addrspace(2)* %1, align 4, !tbaa !204, !alias.scope !206, !noalias !209
+  %11 = load i32, i32 addrspace(2)* %1, align 4, !tbaa !215, !alias.scope !217, !noalias !220
   %12 = icmp eq i32 %11, 0
   br i1 %12, label %13, label %19
 
@@ -62,7 +62,7 @@ define void @fma_chains(float addrspace(1)* nocapture noundef writeonly "air-buf
   %16 = fadd fast float %15, %14
   %17 = zext i32 %2 to i64
   %18 = getelementptr inbounds float, float addrspace(1)* %0, i64 %17
-  store float %16, float addrspace(1)* %18, align 4, !tbaa !211, !alias.scope !209, !noalias !206
+  store float %16, float addrspace(1)* %18, align 4, !tbaa !222, !alias.scope !220, !noalias !217
   ret void
 
 19:                                               ; preds = %3, %19
@@ -70,12 +70,12 @@ define void @fma_chains(float addrspace(1)* nocapture noundef writeonly "air-buf
   %21 = phi float [ %26, %19 ], [ %10, %3 ]
   %22 = phi float [ %24, %19 ], [ %6, %3 ]
   %23 = fmul fast float %21, 6.250000e-02
-  %24 = tail call fast float @air.fma.f32(float %22, float 9.375000e-01, float %23) #24
+  %24 = tail call fast float @air.fma.f32(float %22, float 9.375000e-01, float %23) #25
   %25 = fmul fast float %24, 1.250000e-01
-  %26 = tail call fast float @air.fma.f32(float %21, float 8.750000e-01, float %25) #24
+  %26 = tail call fast float @air.fma.f32(float %21, float 8.750000e-01, float %25) #25
   %27 = add nuw i32 %20, 1
   %28 = icmp eq i32 %27, %11
-  br i1 %28, label %13, label %19, !llvm.loop !213
+  br i1 %28, label %13, label %19, !llvm.loop !224
 }
 
 ; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
@@ -90,11 +90,11 @@ define void @simd_fsum(float addrspace(1)* nocapture noundef readonly "air-buffe
   %8 = shl i32 %2, 1
   %9 = zext i32 %8 to i64
   %10 = getelementptr inbounds float, float addrspace(1)* %1, i64 %9
-  store float %23, float addrspace(1)* %10, align 4, !tbaa !211, !alias.scope !215, !noalias !218
+  store float %23, float addrspace(1)* %10, align 4, !tbaa !222, !alias.scope !226, !noalias !229
   %11 = or i32 %8, 1
   %12 = zext i32 %11 to i64
   %13 = getelementptr inbounds float, float addrspace(1)* %1, i64 %12
-  store float %31, float addrspace(1)* %13, align 4, !tbaa !211, !alias.scope !215, !noalias !218
+  store float %31, float addrspace(1)* %13, align 4, !tbaa !222, !alias.scope !226, !noalias !229
   ret void
 
 14:                                               ; preds = %5, %30
@@ -104,8 +104,8 @@ define void @simd_fsum(float addrspace(1)* nocapture noundef readonly "air-buffe
   %18 = add nuw nsw i32 %16, %6
   %19 = zext i32 %18 to i64
   %20 = getelementptr inbounds float, float addrspace(1)* %0, i64 %19
-  %21 = load float, float addrspace(1)* %20, align 4, !tbaa !211, !alias.scope !218, !noalias !215
-  %22 = tail call fast float @air.simd_sum.f32(float %21) #25
+  %21 = load float, float addrspace(1)* %20, align 4, !tbaa !222, !alias.scope !229, !noalias !226
+  %22 = tail call fast float @air.simd_sum.f32(float %21) #26
   %23 = fadd fast float %22, %15
   %24 = add i32 %16, %4
   %25 = and i32 %24, 31
@@ -113,7 +113,7 @@ define void @simd_fsum(float addrspace(1)* nocapture noundef readonly "air-buffe
   br i1 %26, label %30, label %27
 
 27:                                               ; preds = %14
-  %28 = tail call fast float @air.simd_sum.f32(float %21) #25
+  %28 = tail call fast float @air.simd_sum.f32(float %21) #26
   %29 = fadd fast float %28, %17
   br label %30
 
@@ -121,7 +121,7 @@ define void @simd_fsum(float addrspace(1)* nocapture noundef readonly "air-buffe
   %31 = phi float [ %29, %27 ], [ %17, %14 ]
   %32 = add nuw nsw i32 %16, 1
   %33 = icmp eq i32 %32, 16
-  br i1 %33, label %7, label %14, !llvm.loop !220
+  br i1 %33, label %7, label %14, !llvm.loop !231
 }
 
 ; Function Attrs: convergent mustprogress nounwind
@@ -133,11 +133,11 @@ define void @simd_fscan(float addrspace(1)* nocapture noundef readonly "air-buff
   %8 = shl i32 %2, 1
   %9 = zext i32 %8 to i64
   %10 = getelementptr inbounds float, float addrspace(1)* %1, i64 %9
-  store float %23, float addrspace(1)* %10, align 4, !tbaa !211, !alias.scope !221, !noalias !224
+  store float %23, float addrspace(1)* %10, align 4, !tbaa !222, !alias.scope !232, !noalias !235
   %11 = or i32 %8, 1
   %12 = zext i32 %11 to i64
   %13 = getelementptr inbounds float, float addrspace(1)* %1, i64 %12
-  store float %31, float addrspace(1)* %13, align 4, !tbaa !211, !alias.scope !221, !noalias !224
+  store float %31, float addrspace(1)* %13, align 4, !tbaa !222, !alias.scope !232, !noalias !235
   ret void
 
 14:                                               ; preds = %5, %30
@@ -147,8 +147,8 @@ define void @simd_fscan(float addrspace(1)* nocapture noundef readonly "air-buff
   %18 = add nuw nsw i32 %16, %6
   %19 = zext i32 %18 to i64
   %20 = getelementptr inbounds float, float addrspace(1)* %0, i64 %19
-  %21 = load float, float addrspace(1)* %20, align 4, !tbaa !211, !alias.scope !224, !noalias !221
-  %22 = tail call fast float @air.simd_prefix_inclusive_sum.f32(float %21) #25
+  %21 = load float, float addrspace(1)* %20, align 4, !tbaa !222, !alias.scope !235, !noalias !232
+  %22 = tail call fast float @air.simd_prefix_inclusive_sum.f32(float %21) #26
   %23 = fadd fast float %22, %15
   %24 = add i32 %16, %4
   %25 = and i32 %24, 31
@@ -156,7 +156,7 @@ define void @simd_fscan(float addrspace(1)* nocapture noundef readonly "air-buff
   br i1 %26, label %30, label %27
 
 27:                                               ; preds = %14
-  %28 = tail call fast float @air.simd_prefix_exclusive_sum.f32(float %21) #25
+  %28 = tail call fast float @air.simd_prefix_exclusive_sum.f32(float %21) #26
   %29 = fadd fast float %28, %17
   br label %30
 
@@ -164,23 +164,23 @@ define void @simd_fscan(float addrspace(1)* nocapture noundef readonly "air-buff
   %31 = phi float [ %29, %27 ], [ %17, %14 ]
   %32 = add nuw nsw i32 %16, 1
   %33 = icmp eq i32 %32, 16
-  br i1 %33, label %7, label %14, !llvm.loop !226
+  br i1 %33, label %7, label %14, !llvm.loop !237
 }
 
 ; Function Attrs: convergent mustprogress nounwind
 define void @block_scan(i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 noundef %2, i32 noundef %3) local_unnamed_addr #3 {
   %5 = zext i32 %2 to i64
   %6 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %5
-  %7 = load i32, i32 addrspace(1)* %6, align 4, !tbaa !204, !alias.scope !227, !noalias !230
+  %7 = load i32, i32 addrspace(1)* %6, align 4, !tbaa !215, !alias.scope !238, !noalias !241
   %8 = zext i32 %3 to i64
   %9 = getelementptr inbounds [256 x i32], [256 x i32] addrspace(3)* @_ZZ10block_scanPU9MTLdeviceKjPU9MTLdevicejjjE4sums, i64 0, i64 %8
-  store i32 %7, i32 addrspace(3)* %9, align 4, !tbaa !204
-  tail call void @air.wg.barrier(i32 2, i32 1) #25
+  store i32 %7, i32 addrspace(3)* %9, align 4, !tbaa !215
+  tail call void @air.wg.barrier(i32 2, i32 1) #26
   br label %12
 
 10:                                               ; preds = %21
   %11 = getelementptr inbounds i32, i32 addrspace(1)* %1, i64 %5
-  store i32 %23, i32 addrspace(1)* %11, align 4, !tbaa !204, !alias.scope !230, !noalias !227
+  store i32 %23, i32 addrspace(1)* %11, align 4, !tbaa !215, !alias.scope !241, !noalias !238
   ret void
 
 12:                                               ; preds = %4, %21
@@ -193,35 +193,35 @@ define void @block_scan(i32 addrspace(1)* nocapture noundef readonly "air-buffer
   %17 = sub i32 %3, %14
   %18 = zext i32 %17 to i64
   %19 = getelementptr inbounds [256 x i32], [256 x i32] addrspace(3)* @_ZZ10block_scanPU9MTLdeviceKjPU9MTLdevicejjjE4sums, i64 0, i64 %18
-  %20 = load i32, i32 addrspace(3)* %19, align 4, !tbaa !204
+  %20 = load i32, i32 addrspace(3)* %19, align 4, !tbaa !215
   br label %21
 
 21:                                               ; preds = %12, %16
   %22 = phi i32 [ %20, %16 ], [ 0, %12 ]
-  tail call void @air.wg.barrier(i32 2, i32 1) #25
+  tail call void @air.wg.barrier(i32 2, i32 1) #26
   %23 = add i32 %22, %13
-  store i32 %23, i32 addrspace(3)* %9, align 4, !tbaa !204
-  tail call void @air.wg.barrier(i32 2, i32 1) #25
+  store i32 %23, i32 addrspace(3)* %9, align 4, !tbaa !215
+  tail call void @air.wg.barrier(i32 2, i32 1) #26
   %24 = shl nuw nsw i32 %14, 1
   %25 = icmp ult i32 %14, 128
-  br i1 %25, label %12, label %10, !llvm.loop !232
+  br i1 %25, label %12, label %10, !llvm.loop !243
 }
 
 ; Function Attrs: convergent mustprogress nounwind
 define void @reduce_sum(i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, <2 x i32> addrspace(2)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %2, i32 noundef %3, i32 noundef %4, i32 noundef %5, i32 noundef %6, i32 noundef %7, i32 noundef %8, i32 noundef %9) local_unnamed_addr #3 {
-  %11 = load <2 x i32>, <2 x i32> addrspace(2)* %2, align 8, !alias.scope !233, !noalias !236
+  %11 = load <2 x i32>, <2 x i32> addrspace(2)* %2, align 8, !alias.scope !244, !noalias !247
   %12 = extractelement <2 x i32> %11, i64 1
   %13 = mul i32 %12, %3
   %14 = add i32 %13, %12
   %15 = extractelement <2 x i32> %11, i64 0
-  %16 = tail call i32 @air.min.u.i32(i32 %14, i32 %15) #24
+  %16 = tail call i32 @air.min.u.i32(i32 %14, i32 %15) #25
   %17 = add i32 %13, %4
   %18 = icmp ult i32 %17, %16
   br i1 %18, label %23, label %19
 
 19:                                               ; preds = %23, %10
   %20 = phi i32 [ 0, %10 ], [ %29, %23 ]
-  %21 = tail call i32 @air.simd_sum.u.i32(i32 %20) #25
+  %21 = tail call i32 @air.simd_sum.u.i32(i32 %20) #26
   %22 = icmp eq i32 %6, 0
   br i1 %22, label %32, label %35
 
@@ -230,20 +230,20 @@ define void @reduce_sum(i32 addrspace(1)* nocapture noundef readonly "air-buffer
   %25 = phi i32 [ %29, %23 ], [ 0, %10 ]
   %26 = zext i32 %24 to i64
   %27 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %26
-  %28 = load i32, i32 addrspace(1)* %27, align 4, !tbaa !204, !alias.scope !239, !noalias !240
+  %28 = load i32, i32 addrspace(1)* %27, align 4, !tbaa !215, !alias.scope !250, !noalias !251
   %29 = add i32 %28, %25
   %30 = add i32 %24, %5
   %31 = icmp ult i32 %30, %16
-  br i1 %31, label %23, label %19, !llvm.loop !241
+  br i1 %31, label %23, label %19, !llvm.loop !252
 
 32:                                               ; preds = %19
   %33 = zext i32 %7 to i64
   %34 = getelementptr inbounds [256 x i32], [256 x i32] addrspace(3)* @_ZZ10reduce_sumPU9MTLdeviceKjPU9MTLdevicejRU11MTLconstantKDv2_jjjjjjjjE7partial, i64 0, i64 %33
-  store i32 %21, i32 addrspace(3)* %34, align 4, !tbaa !204
+  store i32 %21, i32 addrspace(3)* %34, align 4, !tbaa !215
   br label %35
 
 35:                                               ; preds = %32, %19
-  tail call void @air.wg.barrier(i32 2, i32 1) #25
+  tail call void @air.wg.barrier(i32 2, i32 1) #26
   %36 = icmp eq i32 %7, 0
   br i1 %36, label %37, label %54
 
@@ -253,7 +253,7 @@ define void @reduce_sum(i32 addrspace(1)* nocapture noundef readonly "air-buffer
 
 39:                                               ; preds = %42, %37
   %40 = phi i32 [ 0, %37 ], [ %48, %42 ]
-  %41 = tail call i32 @air.simd_sum.u.i32(i32 %40) #25
+  %41 = tail call i32 @air.simd_sum.u.i32(i32 %40) #26
   br i1 %22, label %51, label %54
 
 42:                                               ; preds = %37, %42
@@ -261,16 +261,16 @@ define void @reduce_sum(i32 addrspace(1)* nocapture noundef readonly "air-buffer
   %44 = phi i32 [ %48, %42 ], [ 0, %37 ]
   %45 = zext i32 %43 to i64
   %46 = getelementptr inbounds [256 x i32], [256 x i32] addrspace(3)* @_ZZ10reduce_sumPU9MTLdeviceKjPU9MTLdevicejRU11MTLconstantKDv2_jjjjjjjjE7partial, i64 0, i64 %45
-  %47 = load i32, i32 addrspace(3)* %46, align 4, !tbaa !204
+  %47 = load i32, i32 addrspace(3)* %46, align 4, !tbaa !215
   %48 = add i32 %47, %44
   %49 = add i32 %43, %9
   %50 = icmp ult i32 %49, %8
-  br i1 %50, label %42, label %39, !llvm.loop !242
+  br i1 %50, label %42, label %39, !llvm.loop !253
 
 51:                                               ; preds = %39
   %52 = zext i32 %3 to i64
   %53 = getelementptr inbounds i32, i32 addrspace(1)* %1, i64 %52
-  store i32 %41, i32 addrspace(1)* %53, align 4, !tbaa !204, !alias.scope !243, !noalias !244
+  store i32 %41, i32 addrspace(1)* %53, align 4, !tbaa !215, !alias.scope !254, !noalias !255
   br label %54
 
 54:                                               ; preds = %39, %51, %35
@@ -280,7 +280,7 @@ define void @reduce_sum(i32 addrspace(1)* nocapture noundef readonly "air-buffer
 ; Function Attrs: argmemonly mustprogress nofree nosync nounwind
 define void @binomial3x3(<4 x float> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, <2 x i32> addrspace(2)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %2, <2 x i32> noundef %3) local_unnamed_addr #4 {
   %5 = extractelement <2 x i32> %3, i64 1
-  %6 = load <2 x i32>, <2 x i32> addrspace(2)* %2, align 8, !alias.scope !245, !noalias !248
+  %6 = load <2 x i32>, <2 x i32> addrspace(2)* %2, align 8, !alias.scope !256, !noalias !259
   %7 = extractelement <2 x i32> %6, i64 1
   %8 = add nsw i32 %7, -1
   %9 = extractelement <2 x i32> %3, i64 0
@@ -294,14 +294,14 @@ define void @binomial3x3(<4 x float> addrspace(1)* nocapture noundef readonly "a
   %15 = add i32 %14, %9
   %16 = zext i32 %15 to i64
   %17 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %1, i64 %16
-  store <4 x float> %13, <4 x float> addrspace(1)* %17, align 16, !tbaa !186, !alias.scope !251, !noalias !252
+  store <4 x float> %13, <4 x float> addrspace(1)* %17, align 16, !tbaa !197, !alias.scope !262, !noalias !263
   ret void
 
 18:                                               ; preds = %4, %26
   %19 = phi <4 x float> [ zeroinitializer, %4 ], [ %44, %26 ]
   %20 = phi i32 [ -1, %4 ], [ %27, %26 ]
   %21 = add nsw i32 %20, %5
-  %22 = tail call i32 @air.clamp.s.i32(i32 %21, i32 0, i32 %8) #24
+  %22 = tail call i32 @air.clamp.s.i32(i32 %21, i32 0, i32 %8) #25
   %23 = icmp eq i32 %20, 0
   %24 = select fast i1 %23, float 2.000000e+00, float 1.000000e+00
   %25 = mul i32 %22, %10
@@ -310,63 +310,63 @@ define void @binomial3x3(<4 x float> addrspace(1)* nocapture noundef readonly "a
 26:                                               ; preds = %29
   %27 = add nsw i32 %20, 1
   %28 = icmp eq i32 %27, 2
-  br i1 %28, label %12, label %18, !llvm.loop !253
+  br i1 %28, label %12, label %18, !llvm.loop !264
 
 29:                                               ; preds = %18, %29
   %30 = phi <4 x float> [ %19, %18 ], [ %44, %29 ]
   %31 = phi i32 [ -1, %18 ], [ %45, %29 ]
   %32 = add nsw i32 %31, %9
-  %33 = tail call i32 @air.clamp.s.i32(i32 %32, i32 0, i32 %11) #24
+  %33 = tail call i32 @air.clamp.s.i32(i32 %32, i32 0, i32 %11) #25
   %34 = icmp eq i32 %31, 0
   %35 = select fast i1 %34, float 2.000000e+00, float 1.000000e+00
   %36 = fmul fast float %35, %24
   %37 = add i32 %33, %25
   %38 = zext i32 %37 to i64
   %39 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %0, i64 %38
-  %40 = load <4 x float>, <4 x float> addrspace(1)* %39, align 16, !tbaa !186, !alias.scope !254, !noalias !255
+  %40 = load <4 x float>, <4 x float> addrspace(1)* %39, align 16, !tbaa !197, !alias.scope !265, !noalias !266
   %41 = insertelement <4 x float> poison, float %36, i64 0
   %42 = shufflevector <4 x float> %41, <4 x float> poison, <4 x i32> zeroinitializer
   %43 = fmul fast <4 x float> %42, %40
   %44 = fadd fast <4 x float> %43, %30
   %45 = add nsw i32 %31, 1
   %46 = icmp eq i32 %45, 2
-  br i1 %46, label %26, label %29, !llvm.loop !256
+  br i1 %46, label %26, label %29, !llvm.loop !267
 }
 
 ; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
 define void @row_cells(float addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, float addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %2, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %3, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %4, <2 x i32> noundef %5) local_unnamed_addr #5 {
   %7 = extractelement <2 x i32> %5, i64 0
   %8 = extractelement <2 x i32> %5, i64 1
-  %9 = load i32, i32 addrspace(2)* %2, align 4, !tbaa !204, !alias.scope !257, !noalias !260
+  %9 = load i32, i32 addrspace(2)* %2, align 4, !tbaa !215, !alias.scope !268, !noalias !271
   %10 = icmp slt i32 %7, %9
-  %11 = load i32, i32 addrspace(2)* %3, align 4, !alias.scope !265, !noalias !266
+  %11 = load i32, i32 addrspace(2)* %3, align 4, !alias.scope !276, !noalias !277
   %12 = icmp slt i32 %8, %11
   %13 = select i1 %10, i1 %12, i1 false
   br i1 %13, label %14, label %34
 
 14:                                               ; preds = %6
-  %15 = load i32, i32 addrspace(2)* %4, align 4, !tbaa !204, !alias.scope !267, !noalias !268
+  %15 = load i32, i32 addrspace(2)* %4, align 4, !tbaa !215, !alias.scope !278, !noalias !279
   %16 = mul nsw i32 %15, %8
   %17 = add nsw i32 %16, %7
   %18 = sext i32 %17 to i64
   %19 = getelementptr inbounds float, float addrspace(1)* %0, i64 %18
-  %20 = load float, float addrspace(1)* %19, align 4, !tbaa !211, !alias.scope !269, !noalias !270
+  %20 = load float, float addrspace(1)* %19, align 4, !tbaa !222, !alias.scope !280, !noalias !281
   %21 = mul nsw i32 %9, %8
   %22 = add nsw i32 %21, %7
   %23 = mul nsw i32 %22, 3
   %24 = sext i32 %23 to i64
   %25 = getelementptr inbounds float, float addrspace(1)* %1, i64 %24
-  store float %20, float addrspace(1)* %25, align 4, !tbaa !211, !alias.scope !271, !noalias !272
+  store float %20, float addrspace(1)* %25, align 4, !tbaa !222, !alias.scope !282, !noalias !283
   %26 = fmul fast float %20, 2.000000e+00
   %27 = add nsw i32 %23, 1
   %28 = sext i32 %27 to i64
   %29 = getelementptr inbounds float, float addrspace(1)* %1, i64 %28
-  store float %26, float addrspace(1)* %29, align 4, !tbaa !211, !alias.scope !271, !noalias !272
+  store float %26, float addrspace(1)* %29, align 4, !tbaa !222, !alias.scope !282, !noalias !283
   %30 = fadd fast float %20, 1.000000e+00
   %31 = add nsw i32 %23, 2
   %32 = sext i32 %31 to i64
   %33 = getelementptr inbounds float, float addrspace(1)* %1, i64 %32
-  store float %30, float addrspace(1)* %33, align 4, !tbaa !211, !alias.scope !271, !noalias !272
+  store float %30, float addrspace(1)* %33, align 4, !tbaa !222, !alias.scope !282, !noalias !283
   br label %34
 
 34:                                               ; preds = %6, %14
@@ -377,36 +377,36 @@ define void @row_cells(float addrspace(1)* nocapture noundef readonly "air-buffe
 define void @row_cells_uint(float addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, float addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %2, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %3, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %4, <2 x i32> noundef %5) local_unnamed_addr #5 {
   %7 = extractelement <2 x i32> %5, i64 0
   %8 = extractelement <2 x i32> %5, i64 1
-  %9 = load i32, i32 addrspace(2)* %2, align 4, !tbaa !204, !alias.scope !273, !noalias !276
+  %9 = load i32, i32 addrspace(2)* %2, align 4, !tbaa !215, !alias.scope !284, !noalias !287
   %10 = icmp ult i32 %7, %9
-  %11 = load i32, i32 addrspace(2)* %3, align 4, !alias.scope !281, !noalias !282
+  %11 = load i32, i32 addrspace(2)* %3, align 4, !alias.scope !292, !noalias !293
   %12 = icmp ult i32 %8, %11
   %13 = select i1 %10, i1 %12, i1 false
   br i1 %13, label %14, label %34
 
 14:                                               ; preds = %6
-  %15 = load i32, i32 addrspace(2)* %4, align 4, !tbaa !204, !alias.scope !283, !noalias !284
+  %15 = load i32, i32 addrspace(2)* %4, align 4, !tbaa !215, !alias.scope !294, !noalias !295
   %16 = mul i32 %15, %8
   %17 = add i32 %16, %7
   %18 = zext i32 %17 to i64
   %19 = getelementptr inbounds float, float addrspace(1)* %0, i64 %18
-  %20 = load float, float addrspace(1)* %19, align 4, !tbaa !211, !alias.scope !285, !noalias !286
+  %20 = load float, float addrspace(1)* %19, align 4, !tbaa !222, !alias.scope !296, !noalias !297
   %21 = mul i32 %9, %8
   %22 = add i32 %21, %7
   %23 = mul i32 %22, 3
   %24 = zext i32 %23 to i64
   %25 = getelementptr inbounds float, float addrspace(1)* %1, i64 %24
-  store float %20, float addrspace(1)* %25, align 4, !tbaa !211, !alias.scope !287, !noalias !288
+  store float %20, float addrspace(1)* %25, align 4, !tbaa !222, !alias.scope !298, !noalias !299
   %26 = fmul fast float %20, 2.000000e+00
   %27 = add i32 %23, 1
   %28 = zext i32 %27 to i64
   %29 = getelementptr inbounds float, float addrspace(1)* %1, i64 %28
-  store float %26, float addrspace(1)* %29, align 4, !tbaa !211, !alias.scope !287, !noalias !288
+  store float %26, float addrspace(1)* %29, align 4, !tbaa !222, !alias.scope !298, !noalias !299
   %30 = fadd fast float %20, 1.000000e+00
   %31 = add i32 %23, 2
   %32 = zext i32 %31 to i64
   %33 = getelementptr inbounds float, float addrspace(1)* %1, i64 %32
-  store float %30, float addrspace(1)* %33, align 4, !tbaa !211, !alias.scope !287, !noalias !288
+  store float %30, float addrspace(1)* %33, align 4, !tbaa !222, !alias.scope !298, !noalias !299
   br label %34
 
 34:                                               ; preds = %6, %14
@@ -425,8 +425,8 @@ define void @row_barrier(i32 addrspace(1)* nocapture noundef "air-buffer-no-alia
   %12 = add i32 %11, 1
   %13 = zext i32 %9 to i64
   %14 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %13
-  store i32 %12, i32 addrspace(1)* %14, align 4, !tbaa !204, !alias.scope !289, !noalias !292
-  tail call void @air.wg.barrier(i32 1, i32 1) #25
+  store i32 %12, i32 addrspace(1)* %14, align 4, !tbaa !215, !alias.scope !300, !noalias !303
+  tail call void @air.wg.barrier(i32 1, i32 1) #26
   %15 = xor i32 %5, 1
   %16 = extractelement <2 x i32> %3, i64 1
   %17 = icmp ult i32 %15, %16
@@ -438,8 +438,8 @@ define void @row_barrier(i32 addrspace(1)* nocapture noundef "air-buffer-no-alia
   %21 = add i32 %20, %8
   %22 = zext i32 %21 to i64
   %23 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %22
-  %24 = load i32, i32 addrspace(1)* %23, align 4, !tbaa !204, !alias.scope !289, !noalias !292
-  store i32 %24, i32 addrspace(1)* %19, align 4, !tbaa !204, !alias.scope !292, !noalias !289
+  %24 = load i32, i32 addrspace(1)* %23, align 4, !tbaa !215, !alias.scope !300, !noalias !303
+  store i32 %24, i32 addrspace(1)* %19, align 4, !tbaa !215, !alias.scope !303, !noalias !300
   br label %25
 
 25:                                               ; preds = %18, %4
@@ -450,11 +450,11 @@ define void @row_barrier(i32 addrspace(1)* nocapture noundef "air-buffer-no-alia
 define void @lcg_step(i32 addrspace(1)* nocapture noundef "air-buffer-no-alias" %0, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #0 {
   %4 = zext i32 %2 to i64
   %5 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %4
-  %6 = load i32, i32 addrspace(1)* %5, align 4, !tbaa !204, !alias.scope !294, !noalias !297
+  %6 = load i32, i32 addrspace(1)* %5, align 4, !tbaa !215, !alias.scope !305, !noalias !308
   %7 = mul i32 %6, 1664525
-  %8 = load i32, i32 addrspace(2)* %1, align 4, !tbaa !204, !alias.scope !297, !noalias !294
+  %8 = load i32, i32 addrspace(2)* %1, align 4, !tbaa !215, !alias.scope !308, !noalias !305
   %9 = add i32 %7, %8
-  store i32 %9, i32 addrspace(1)* %5, align 4, !tbaa !204, !alias.scope !294, !noalias !297
+  store i32 %9, i32 addrspace(1)* %5, align 4, !tbaa !215, !alias.scope !305, !noalias !308
   ret void
 }
 
@@ -465,7 +465,7 @@ define void @narrow_mix(i32 addrspace(1)* nocapture noundef writeonly "air-buffe
   %6 = xor i16 %4, 23130
   %7 = trunc i32 %2 to i8
   %8 = lshr i32 %2, 3
-  %9 = load i32, i32 addrspace(2)* %1, align 4, !tbaa !204, !alias.scope !299, !noalias !302
+  %9 = load i32, i32 addrspace(2)* %1, align 4, !tbaa !215, !alias.scope !310, !noalias !313
   %10 = icmp eq i32 %9, 0
   br i1 %10, label %11, label %27
 
@@ -485,7 +485,7 @@ define void @narrow_mix(i32 addrspace(1)* nocapture noundef writeonly "air-buffe
   %24 = xor i32 %21, %23
   %25 = zext i32 %2 to i64
   %26 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %25
-  store i32 %24, i32 addrspace(1)* %26, align 4, !tbaa !204, !alias.scope !302, !noalias !299
+  store i32 %24, i32 addrspace(1)* %26, align 4, !tbaa !215, !alias.scope !313, !noalias !310
   ret void
 
 27:                                               ; preds = %3, %27
@@ -510,55 +510,55 @@ define void @narrow_mix(i32 addrspace(1)* nocapture noundef writeonly "air-buffe
   %46 = add nsw i32 %45, %42
   %47 = add nuw i32 %28, 1
   %48 = icmp eq i32 %47, %9
-  br i1 %48, label %11, label %27, !llvm.loop !304
+  br i1 %48, label %11, label %27, !llvm.loop !315
 }
 
 ; Function Attrs: mustprogress nounwind willreturn
 define void @texels_in(<4 x float> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %1, %struct._texture_2d_t addrspace(1)* %2, <2 x i32> noundef %3) local_unnamed_addr #8 {
   %5 = extractelement <2 x i32> %3, i64 1
-  %6 = load i32, i32 addrspace(2)* %1, align 4, !tbaa !204, !alias.scope !305, !noalias !308
+  %6 = load i32, i32 addrspace(2)* %1, align 4, !tbaa !215, !alias.scope !316, !noalias !319
   %7 = mul i32 %6, %5
   %8 = extractelement <2 x i32> %3, i64 0
   %9 = add i32 %7, %8
   %10 = zext i32 %9 to i64
   %11 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %0, i64 %10
-  %12 = load <4 x float>, <4 x float> addrspace(1)* %11, align 16, !tbaa !186, !alias.scope !311, !noalias !312
-  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %2, <2 x i32> %3, <4 x float> %12, i32 0, i32 2) #26, !alias.scope !313, !noalias !314
+  %12 = load <4 x float>, <4 x float> addrspace(1)* %11, align 16, !tbaa !197, !alias.scope !322, !noalias !323
+  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %2, <2 x i32> %3, <4 x float> %12, i32 0, i32 2) #27, !alias.scope !324, !noalias !325
   ret void
 }
 
 ; Function Attrs: mustprogress nofree nounwind willreturn
 define void @texels_out(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %2, <2 x i32> noundef %3) local_unnamed_addr #9 {
-  %5 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #27
-  %6 = tail call { <4 x float>, i8 } @air.read_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* %5, <2 x i32> %3, <2 x i32> zeroinitializer, i32 0, i32 1) #28
+  %5 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #28
+  %6 = tail call { <4 x float>, i8 } @air.read_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* %5, <2 x i32> %3, <2 x i32> zeroinitializer, i32 0, i32 1) #29
   %7 = extractvalue { <4 x float>, i8 } %6, 0
   %8 = extractelement <2 x i32> %3, i64 1
-  %9 = load i32, i32 addrspace(2)* %2, align 4, !tbaa !204, !alias.scope !315, !noalias !318
+  %9 = load i32, i32 addrspace(2)* %2, align 4, !tbaa !215, !alias.scope !326, !noalias !329
   %10 = mul i32 %9, %8
   %11 = extractelement <2 x i32> %3, i64 0
   %12 = add i32 %10, %11
   %13 = zext i32 %12 to i64
   %14 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %1, i64 %13
-  store <4 x float> %7, <4 x float> addrspace(1)* %14, align 16, !tbaa !186, !alias.scope !321, !noalias !322
+  store <4 x float> %7, <4 x float> addrspace(1)* %14, align 16, !tbaa !197, !alias.scope !332, !noalias !333
   ret void
 }
 
 ; Function Attrs: mustprogress nounwind willreturn
 define void @rw_in_place(%struct._texture_2d_t addrspace(1)* %0, <2 x i32> noundef %1) local_unnamed_addr #8 {
-  %3 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #27
-  %4 = tail call { <4 x float>, i8 } @air.read_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* %3, <2 x i32> %1, <2 x i32> zeroinitializer, i32 0, i32 3) #28
+  %3 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #28
+  %4 = tail call { <4 x float>, i8 } @air.read_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* %3, <2 x i32> %1, <2 x i32> zeroinitializer, i32 0, i32 3) #29
   %5 = extractvalue { <4 x float>, i8 } %4, 0
   %6 = fmul fast <4 x float> %5, <float 5.000000e-01, float 5.000000e-01, float 5.000000e-01, float 5.000000e-01>
   %7 = fadd fast <4 x float> %6, <float 2.500000e-01, float 2.500000e-01, float 2.500000e-01, float 2.500000e-01>
-  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %0, <2 x i32> %1, <4 x float> %7, i32 0, i32 3) #26, !alias.scope !323
+  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %0, <2 x i32> %1, <4 x float> %7, i32 0, i32 3) #27, !alias.scope !334
   ret void
 }
 
 ; Function Attrs: convergent mustprogress nounwind
 define void @rw_tile_blur(%struct._texture_2d_t addrspace(1)* %0, %struct._texture_2d_t addrspace(1)* %1, <2 x i32> noundef %2, <2 x i32> noundef %3, <2 x i32> noundef %4) local_unnamed_addr #10 {
-  %6 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, i32 0) #28, !alias.scope !326
+  %6 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, i32 0) #29, !alias.scope !337
   %7 = insertelement <2 x i32> undef, i32 %6, i64 0
-  %8 = tail call i32 @air.get_height_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, i32 0) #28, !alias.scope !326
+  %8 = tail call i32 @air.get_height_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, i32 0) #29, !alias.scope !337
   %9 = insertelement <2 x i32> %7, i32 %8, i64 1
   %10 = add <2 x i32> %9, <i32 -1, i32 -1>
   %11 = shl <2 x i32> %4, <i32 4, i32 4>
@@ -571,7 +571,7 @@ define void @rw_tile_blur(%struct._texture_2d_t addrspace(1)* %0, %struct._textu
   br i1 %17, label %19, label %18
 
 18:                                               ; preds = %19, %5
-  tail call void @air.wg.barrier(i32 2, i32 1) #25
+  tail call void @air.wg.barrier(i32 2, i32 1) #26
   br label %38
 
 19:                                               ; preds = %5, %19
@@ -584,23 +584,23 @@ define void @rw_tile_blur(%struct._texture_2d_t addrspace(1)* %0, %struct._textu
   %26 = zext i16 %25 to i32
   %27 = insertelement <2 x i32> %24, i32 %26, i64 1
   %28 = add <2 x i32> %12, %27
-  %29 = tail call <2 x i32> @air.clamp.s.v2i32(<2 x i32> %28, <2 x i32> zeroinitializer, <2 x i32> %10) #24
-  %30 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #27
-  %31 = tail call { <4 x float>, i8 } @air.read_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* %30, <2 x i32> %29, <2 x i32> zeroinitializer, i32 0, i32 3) #28
+  %29 = tail call <2 x i32> @air.clamp.s.v2i32(<2 x i32> %28, <2 x i32> zeroinitializer, <2 x i32> %10) #25
+  %30 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #28
+  %31 = tail call { <4 x float>, i8 } @air.read_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* %30, <2 x i32> %29, <2 x i32> zeroinitializer, i32 0, i32 3) #29
   %32 = extractvalue { <4 x float>, i8 } %31, 0
   %33 = zext i16 %25 to i64
   %34 = zext i16 %22 to i64
   %35 = getelementptr inbounds [18 x [18 x <4 x float>]], [18 x [18 x <4 x float>]] addrspace(3)* @_ZZ12rw_tile_blurN5metal9texture2dIfLNS_6accessE3ELNS_16memory_coherenceE0EvEES3_Dv2_jS4_S4_E4tile, i64 0, i64 %33, i64 %34
-  store <4 x float> %32, <4 x float> addrspace(3)* %35, align 16, !tbaa !186
+  store <4 x float> %32, <4 x float> addrspace(3)* %35, align 16, !tbaa !197
   %36 = add nuw nsw i32 %20, 256
   %37 = icmp ult i32 %20, 68
-  br i1 %37, label %19, label %18, !llvm.loop !329
+  br i1 %37, label %19, label %18, !llvm.loop !340
 
 38:                                               ; preds = %18, %48
   %39 = phi i32 [ 0, %18 ], [ %49, %48 ]
   %40 = phi <4 x float> [ zeroinitializer, %18 ], [ %66, %48 ]
   %41 = add nsw i32 %39, -1
-  %42 = tail call i32 @air.abs.s.i32(i32 %41) #24
+  %42 = tail call i32 @air.abs.s.i32(i32 %41) #25
   %43 = sub nsw i32 2, %42
   %44 = add i32 %39, %13
   %45 = zext i32 %44 to i64
@@ -608,52 +608,84 @@ define void @rw_tile_blur(%struct._texture_2d_t addrspace(1)* %0, %struct._textu
 
 46:                                               ; preds = %48
   %47 = fmul fast <4 x float> %66, <float 6.250000e-02, float 6.250000e-02, float 6.250000e-02, float 6.250000e-02>
-  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %1, <2 x i32> %2, <4 x float> %47, i32 0, i32 3) #26, !alias.scope !326
+  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %1, <2 x i32> %2, <4 x float> %47, i32 0, i32 3) #27, !alias.scope !337
   ret void
 
 48:                                               ; preds = %51
   %49 = add nuw nsw i32 %39, 1
   %50 = icmp eq i32 %49, 3
-  br i1 %50, label %46, label %38, !llvm.loop !330
+  br i1 %50, label %46, label %38, !llvm.loop !341
 
 51:                                               ; preds = %38, %51
   %52 = phi i32 [ 0, %38 ], [ %67, %51 ]
   %53 = phi <4 x float> [ %40, %38 ], [ %66, %51 ]
   %54 = add nsw i32 %52, -1
-  %55 = tail call i32 @air.abs.s.i32(i32 %54) #24
+  %55 = tail call i32 @air.abs.s.i32(i32 %54) #25
   %56 = sub nsw i32 2, %55
   %57 = mul nsw i32 %56, %43
-  %58 = tail call fast float @air.convert.f.f32.s.i32(i32 %57) #24
+  %58 = tail call fast float @air.convert.f.f32.s.i32(i32 %57) #25
   %59 = add i32 %52, %15
   %60 = zext i32 %59 to i64
   %61 = getelementptr inbounds [18 x [18 x <4 x float>]], [18 x [18 x <4 x float>]] addrspace(3)* @_ZZ12rw_tile_blurN5metal9texture2dIfLNS_6accessE3ELNS_16memory_coherenceE0EvEES3_Dv2_jS4_S4_E4tile, i64 0, i64 %45, i64 %60
-  %62 = load <4 x float>, <4 x float> addrspace(3)* %61, align 16, !tbaa !186
+  %62 = load <4 x float>, <4 x float> addrspace(3)* %61, align 16, !tbaa !197
   %63 = insertelement <4 x float> poison, float %58, i64 0
   %64 = shufflevector <4 x float> %63, <4 x float> poison, <4 x i32> zeroinitializer
   %65 = fmul fast <4 x float> %64, %62
   %66 = fadd fast <4 x float> %65, %53
   %67 = add nuw nsw i32 %52, 1
   %68 = icmp eq i32 %67, 3
-  br i1 %68, label %48, label %51, !llvm.loop !331
+  br i1 %68, label %48, label %51, !llvm.loop !342
 }
 
 ; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
 declare float @air.convert.f.f32.s.i32(i32) local_unnamed_addr #2
 
+; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
+define <4 x float> @rw_fullscreen(i32 noundef %0) local_unnamed_addr #11 {
+  %2 = shl i32 %0, 1
+  %3 = and i32 %2, 2
+  %4 = tail call fast float @air.convert.f.f32.u.i32(i32 %3) #25
+  %5 = insertelement <2 x float> undef, float %4, i64 0
+  %6 = and i32 %0, 2
+  %7 = tail call fast float @air.convert.f.f32.u.i32(i32 %6) #25
+  %8 = insertelement <2 x float> %5, float %7, i64 1
+  %9 = fmul fast <2 x float> %8, <float 2.000000e+00, float 2.000000e+00>
+  %10 = fadd fast <2 x float> %9, <float -1.000000e+00, float -1.000000e+00>
+  %11 = shufflevector <2 x float> %10, <2 x float> poison, <4 x i32> <i32 0, i32 1, i32 undef, i32 undef>
+  %12 = shufflevector <4 x float> %11, <4 x float> <float poison, float poison, float 0.000000e+00, float 1.000000e+00>, <4 x i32> <i32 0, i32 1, i32 6, i32 7>
+  ret <4 x float> %12
+}
+
+; Function Attrs: mustprogress nounwind willreturn
+define <4 x float> @rw_fragment(<4 x float> noundef %0, %struct._texture_2d_t addrspace(1)* %1) local_unnamed_addr #8 {
+  %3 = shufflevector <4 x float> %0, <4 x float> poison, <2 x i32> <i32 0, i32 1>
+  %4 = tail call <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float> %3) #25
+  %5 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #28
+  %6 = tail call { <4 x float>, i8 } @air.read_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, %struct._sampler_t addrspace(2)* %5, <2 x i32> %4, <2 x i32> zeroinitializer, i32 0, i32 3) #29
+  %7 = extractvalue { <4 x float>, i8 } %6, 0
+  %8 = fmul fast <4 x float> %7, <float 5.000000e-01, float 5.000000e-01, float 5.000000e-01, float 5.000000e-01>
+  %9 = fadd fast <4 x float> %8, <float 2.500000e-01, float 2.500000e-01, float 2.500000e-01, float 2.500000e-01>
+  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %1, <2 x i32> %4, <4 x float> %9, i32 0, i32 3) #27, !alias.scope !343
+  ret <4 x float> %7
+}
+
+; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
+declare <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float>) local_unnamed_addr #2
+
 ; Function Attrs: convergent mustprogress nounwind willreturn
-define void @sample_down(%struct._texture_2d_t addrspace(1)* %0, %struct._texture_2d_t addrspace(1)* %1, %struct._sampler_t addrspace(2)* nocapture readonly %2, <2 x i32> noundef %3) local_unnamed_addr #11 {
-  %5 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #28, !alias.scope !332, !noalias !335
-  %6 = tail call fast float @air.convert.f.f32.u.i32(i32 %5) #24
+define void @sample_down(%struct._texture_2d_t addrspace(1)* %0, %struct._texture_2d_t addrspace(1)* %1, %struct._sampler_t addrspace(2)* nocapture readonly %2, <2 x i32> noundef %3) local_unnamed_addr #12 {
+  %5 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #29, !alias.scope !346, !noalias !349
+  %6 = tail call fast float @air.convert.f.f32.u.i32(i32 %5) #25
   %7 = insertelement <2 x float> undef, float %6, i64 0
-  %8 = tail call i32 @air.get_height_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #28, !alias.scope !332, !noalias !335
-  %9 = tail call fast float @air.convert.f.f32.u.i32(i32 %8) #24
+  %8 = tail call i32 @air.get_height_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #29, !alias.scope !346, !noalias !349
+  %9 = tail call fast float @air.convert.f.f32.u.i32(i32 %8) #25
   %10 = insertelement <2 x float> %7, float %9, i64 1
-  %11 = tail call fast <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32> %3) #24
+  %11 = tail call fast <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32> %3) #25
   %12 = fadd fast <2 x float> %11, <float 5.000000e-01, float 5.000000e-01>
   %13 = fdiv fast <2 x float> %12, %10
-  %14 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* nocapture readonly %2, <2 x float> %13, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.000000e+00, float 0.000000e+00, i32 0) #29, !alias.scope !337
+  %14 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* nocapture readonly %2, <2 x float> %13, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.000000e+00, float 0.000000e+00, i32 0) #30, !alias.scope !351
   %15 = extractvalue { <4 x float>, i8 } %14, 0
-  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %1, <2 x i32> %3, <4 x float> %15, i32 0, i32 2) #26, !alias.scope !332, !noalias !335
+  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %1, <2 x i32> %3, <4 x float> %15, i32 0, i32 2) #27, !alias.scope !346, !noalias !349
   ret void
 }
 
@@ -661,36 +693,36 @@ define void @sample_down(%struct._texture_2d_t addrspace(1)* %0, %struct._textur
 declare <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32>) local_unnamed_addr #2
 
 ; Function Attrs: convergent mustprogress nounwind willreturn
-define void @sample_up(%struct._texture_2d_t addrspace(1)* %0, %struct._texture_2d_t addrspace(1)* %1, <2 x i32> noundef %2) local_unnamed_addr #11 {
-  %4 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #28, !alias.scope !338
-  %5 = tail call fast float @air.convert.f.f32.u.i32(i32 %4) #24
+define void @sample_up(%struct._texture_2d_t addrspace(1)* %0, %struct._texture_2d_t addrspace(1)* %1, <2 x i32> noundef %2) local_unnamed_addr #12 {
+  %4 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #29, !alias.scope !352
+  %5 = tail call fast float @air.convert.f.f32.u.i32(i32 %4) #25
   %6 = insertelement <2 x float> undef, float %5, i64 0
-  %7 = tail call i32 @air.get_height_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #28, !alias.scope !338
-  %8 = tail call fast float @air.convert.f.f32.u.i32(i32 %7) #24
+  %7 = tail call i32 @air.get_height_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #29, !alias.scope !352
+  %8 = tail call fast float @air.convert.f.f32.u.i32(i32 %7) #25
   %9 = insertelement <2 x float> %6, float %8, i64 1
-  %10 = tail call fast <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32> %2) #24
+  %10 = tail call fast <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32> %2) #25
   %11 = fadd fast <2 x float> %10, <float 5.000000e-01, float 5.000000e-01>
   %12 = fdiv fast <2 x float> %11, %9
-  %13 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* nocapture readonly bitcast ([2 x i64] addrspace(2)* @__air_sampler_state to %struct._sampler_t addrspace(2)*), <2 x float> %12, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.000000e+00, float 0.000000e+00, i32 0) #29
+  %13 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* nocapture readonly bitcast ([2 x i64] addrspace(2)* @__air_sampler_state to %struct._sampler_t addrspace(2)*), <2 x float> %12, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.000000e+00, float 0.000000e+00, i32 0) #30
   %14 = extractvalue { <4 x float>, i8 } %13, 0
-  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %1, <2 x i32> %2, <4 x float> %14, i32 0, i32 2) #26, !alias.scope !338
+  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %1, <2 x i32> %2, <4 x float> %14, i32 0, i32 2) #27, !alias.scope !352
   ret void
 }
 
 ; Function Attrs: convergent mustprogress nounwind willreturn
-define void @sample_down_layers(%struct._texture_2d_t addrspace(1)* %0, %struct._texture_2d_t addrspace(1)* %1, %struct._sampler_t addrspace(2)* nocapture readonly %2, <3 x i32> noundef %3) local_unnamed_addr #11 {
-  %5 = tail call i32 @air.get_height_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, i32 0) #28, !alias.scope !341, !noalias !344
+define void @sample_down_layers(%struct._texture_2d_t addrspace(1)* %0, %struct._texture_2d_t addrspace(1)* %1, %struct._sampler_t addrspace(2)* nocapture readonly %2, <3 x i32> noundef %3) local_unnamed_addr #12 {
+  %5 = tail call i32 @air.get_height_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, i32 0) #29, !alias.scope !355, !noalias !358
   %6 = lshr i32 %5, 1
-  %7 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #28, !alias.scope !341, !noalias !344
-  %8 = tail call fast float @air.convert.f.f32.u.i32(i32 %7) #24
+  %7 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #29, !alias.scope !355, !noalias !358
+  %8 = tail call fast float @air.convert.f.f32.u.i32(i32 %7) #25
   %9 = insertelement <2 x float> undef, float %8, i64 0
-  %10 = tail call fast float @air.convert.f.f32.u.i32(i32 %6) #24
+  %10 = tail call fast float @air.convert.f.f32.u.i32(i32 %6) #25
   %11 = insertelement <2 x float> %9, float %10, i64 1
   %12 = shufflevector <3 x i32> %3, <3 x i32> poison, <2 x i32> <i32 0, i32 1>
-  %13 = tail call fast <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32> %12) #24
+  %13 = tail call fast <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32> %12) #25
   %14 = fadd fast <2 x float> %13, <float 5.000000e-01, float 5.000000e-01>
   %15 = fdiv fast <2 x float> %14, %11
-  %16 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* nocapture readonly %2, <2 x float> %15, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.000000e+00, float 0.000000e+00, i32 0) #29, !alias.scope !346
+  %16 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* nocapture readonly %2, <2 x float> %15, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.000000e+00, float 0.000000e+00, i32 0) #30, !alias.scope !360
   %17 = extractvalue { <4 x float>, i8 } %16, 0
   %18 = extractelement <3 x i32> %3, i64 0
   %19 = insertelement <2 x i32> undef, i32 %18, i64 0
@@ -699,17 +731,17 @@ define void @sample_down_layers(%struct._texture_2d_t addrspace(1)* %0, %struct.
   %22 = mul i32 %6, %21
   %23 = add i32 %22, %20
   %24 = insertelement <2 x i32> %19, i32 %23, i64 1
-  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %1, <2 x i32> %24, <4 x float> %17, i32 0, i32 2) #26, !alias.scope !341, !noalias !344
+  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %1, <2 x i32> %24, <4 x float> %17, i32 0, i32 2) #27, !alias.scope !355, !noalias !358
   ret void
 }
 
 ; Function Attrs: convergent mustprogress nounwind willreturn
-define void @sample_down_distinct(%struct._texture_2d_t addrspace(1)* %0, %struct._texture_2d_t addrspace(1)* %1, %struct._sampler_t addrspace(2)* nocapture readonly %2, <3 x i32> noundef %3) local_unnamed_addr #11 {
-  %5 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #28, !alias.scope !347, !noalias !350
-  %6 = tail call fast float @air.convert.f.f32.u.i32(i32 %5) #24
+define void @sample_down_distinct(%struct._texture_2d_t addrspace(1)* %0, %struct._texture_2d_t addrspace(1)* %1, %struct._sampler_t addrspace(2)* nocapture readonly %2, <3 x i32> noundef %3) local_unnamed_addr #12 {
+  %5 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #29, !alias.scope !361, !noalias !364
+  %6 = tail call fast float @air.convert.f.f32.u.i32(i32 %5) #25
   %7 = insertelement <2 x float> undef, float %6, i64 0
-  %8 = tail call i32 @air.get_height_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #28, !alias.scope !347, !noalias !350
-  %9 = tail call fast float @air.convert.f.f32.u.i32(i32 %8) #24
+  %8 = tail call i32 @air.get_height_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #29, !alias.scope !361, !noalias !364
+  %9 = tail call fast float @air.convert.f.f32.u.i32(i32 %8) #25
   %10 = insertelement <2 x float> %7, float %9, i64 1
   %11 = extractelement <3 x i32> %3, i64 0
   %12 = insertelement <2 x i32> undef, i32 %11, i64 0
@@ -718,12 +750,12 @@ define void @sample_down_distinct(%struct._texture_2d_t addrspace(1)* %0, %struc
   %15 = mul i32 %5, %14
   %16 = add i32 %15, %13
   %17 = insertelement <2 x i32> %12, i32 %16, i64 1
-  %18 = tail call fast <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32> %17) #24
+  %18 = tail call fast <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32> %17) #25
   %19 = fadd fast <2 x float> %18, <float 5.000000e-01, float 5.000000e-01>
   %20 = fdiv fast <2 x float> %19, %10
-  %21 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* nocapture readonly %2, <2 x float> %20, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.000000e+00, float 0.000000e+00, i32 0) #29, !alias.scope !352
+  %21 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* nocapture readonly %2, <2 x float> %20, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.000000e+00, float 0.000000e+00, i32 0) #30, !alias.scope !366
   %22 = extractvalue { <4 x float>, i8 } %21, 0
-  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %1, <2 x i32> %17, <4 x float> %22, i32 0, i32 2) #26, !alias.scope !347, !noalias !350
+  tail call void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture %1, <2 x i32> %17, <4 x float> %22, i32 0, i32 2) #27, !alias.scope !361, !noalias !364
   ret void
 }
 
@@ -731,97 +763,97 @@ define void @sample_down_distinct(%struct._texture_2d_t addrspace(1)* %0, %struc
 define void @wide_bindings(i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %3, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %4, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %5, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %6, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %7, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %8, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %9, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %10, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %11, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %12, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %13, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %14, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %15, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %16, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %17, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %18, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %19, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %20, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %21, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %22, i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %23, i32 noundef %24) local_unnamed_addr #0 {
   %26 = zext i32 %24 to i64
   %27 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %26
-  %28 = load i32, i32 addrspace(1)* %27, align 4, !tbaa !204, !alias.scope !353, !noalias !356
+  %28 = load i32, i32 addrspace(1)* %27, align 4, !tbaa !215, !alias.scope !367, !noalias !370
   %29 = mul i32 %28, 3
   %30 = getelementptr inbounds i32, i32 addrspace(1)* %1, i64 %26
-  %31 = load i32, i32 addrspace(1)* %30, align 4, !tbaa !204, !alias.scope !380, !noalias !381
+  %31 = load i32, i32 addrspace(1)* %30, align 4, !tbaa !215, !alias.scope !394, !noalias !395
   %32 = add i32 %29, %31
   %33 = mul i32 %32, 3
   %34 = getelementptr inbounds i32, i32 addrspace(1)* %2, i64 %26
-  %35 = load i32, i32 addrspace(1)* %34, align 4, !tbaa !204, !alias.scope !382, !noalias !383
+  %35 = load i32, i32 addrspace(1)* %34, align 4, !tbaa !215, !alias.scope !396, !noalias !397
   %36 = add i32 %33, %35
   %37 = mul i32 %36, 3
   %38 = getelementptr inbounds i32, i32 addrspace(1)* %3, i64 %26
-  %39 = load i32, i32 addrspace(1)* %38, align 4, !tbaa !204, !alias.scope !384, !noalias !385
+  %39 = load i32, i32 addrspace(1)* %38, align 4, !tbaa !215, !alias.scope !398, !noalias !399
   %40 = add i32 %37, %39
   %41 = mul i32 %40, 3
   %42 = getelementptr inbounds i32, i32 addrspace(1)* %4, i64 %26
-  %43 = load i32, i32 addrspace(1)* %42, align 4, !tbaa !204, !alias.scope !386, !noalias !387
+  %43 = load i32, i32 addrspace(1)* %42, align 4, !tbaa !215, !alias.scope !400, !noalias !401
   %44 = add i32 %41, %43
   %45 = mul i32 %44, 3
   %46 = getelementptr inbounds i32, i32 addrspace(1)* %5, i64 %26
-  %47 = load i32, i32 addrspace(1)* %46, align 4, !tbaa !204, !alias.scope !388, !noalias !389
+  %47 = load i32, i32 addrspace(1)* %46, align 4, !tbaa !215, !alias.scope !402, !noalias !403
   %48 = add i32 %45, %47
   %49 = mul i32 %48, 3
   %50 = getelementptr inbounds i32, i32 addrspace(1)* %6, i64 %26
-  %51 = load i32, i32 addrspace(1)* %50, align 4, !tbaa !204, !alias.scope !390, !noalias !391
+  %51 = load i32, i32 addrspace(1)* %50, align 4, !tbaa !215, !alias.scope !404, !noalias !405
   %52 = add i32 %49, %51
   %53 = mul i32 %52, 3
   %54 = getelementptr inbounds i32, i32 addrspace(1)* %7, i64 %26
-  %55 = load i32, i32 addrspace(1)* %54, align 4, !tbaa !204, !alias.scope !392, !noalias !393
+  %55 = load i32, i32 addrspace(1)* %54, align 4, !tbaa !215, !alias.scope !406, !noalias !407
   %56 = add i32 %53, %55
   %57 = mul i32 %56, 3
   %58 = getelementptr inbounds i32, i32 addrspace(1)* %8, i64 %26
-  %59 = load i32, i32 addrspace(1)* %58, align 4, !tbaa !204, !alias.scope !394, !noalias !395
+  %59 = load i32, i32 addrspace(1)* %58, align 4, !tbaa !215, !alias.scope !408, !noalias !409
   %60 = add i32 %57, %59
   %61 = mul i32 %60, 3
   %62 = getelementptr inbounds i32, i32 addrspace(1)* %9, i64 %26
-  %63 = load i32, i32 addrspace(1)* %62, align 4, !tbaa !204, !alias.scope !396, !noalias !397
+  %63 = load i32, i32 addrspace(1)* %62, align 4, !tbaa !215, !alias.scope !410, !noalias !411
   %64 = add i32 %61, %63
   %65 = mul i32 %64, 3
   %66 = getelementptr inbounds i32, i32 addrspace(1)* %10, i64 %26
-  %67 = load i32, i32 addrspace(1)* %66, align 4, !tbaa !204, !alias.scope !398, !noalias !399
+  %67 = load i32, i32 addrspace(1)* %66, align 4, !tbaa !215, !alias.scope !412, !noalias !413
   %68 = add i32 %65, %67
   %69 = mul i32 %68, 3
   %70 = getelementptr inbounds i32, i32 addrspace(1)* %11, i64 %26
-  %71 = load i32, i32 addrspace(1)* %70, align 4, !tbaa !204, !alias.scope !400, !noalias !401
+  %71 = load i32, i32 addrspace(1)* %70, align 4, !tbaa !215, !alias.scope !414, !noalias !415
   %72 = add i32 %69, %71
   %73 = mul i32 %72, 3
   %74 = getelementptr inbounds i32, i32 addrspace(1)* %12, i64 %26
-  %75 = load i32, i32 addrspace(1)* %74, align 4, !tbaa !204, !alias.scope !402, !noalias !403
+  %75 = load i32, i32 addrspace(1)* %74, align 4, !tbaa !215, !alias.scope !416, !noalias !417
   %76 = add i32 %73, %75
   %77 = mul i32 %76, 3
   %78 = getelementptr inbounds i32, i32 addrspace(1)* %13, i64 %26
-  %79 = load i32, i32 addrspace(1)* %78, align 4, !tbaa !204, !alias.scope !404, !noalias !405
+  %79 = load i32, i32 addrspace(1)* %78, align 4, !tbaa !215, !alias.scope !418, !noalias !419
   %80 = add i32 %77, %79
   %81 = mul i32 %80, 3
   %82 = getelementptr inbounds i32, i32 addrspace(1)* %14, i64 %26
-  %83 = load i32, i32 addrspace(1)* %82, align 4, !tbaa !204, !alias.scope !406, !noalias !407
+  %83 = load i32, i32 addrspace(1)* %82, align 4, !tbaa !215, !alias.scope !420, !noalias !421
   %84 = add i32 %81, %83
   %85 = mul i32 %84, 3
   %86 = getelementptr inbounds i32, i32 addrspace(1)* %15, i64 %26
-  %87 = load i32, i32 addrspace(1)* %86, align 4, !tbaa !204, !alias.scope !408, !noalias !409
+  %87 = load i32, i32 addrspace(1)* %86, align 4, !tbaa !215, !alias.scope !422, !noalias !423
   %88 = add i32 %85, %87
   %89 = mul i32 %88, 3
   %90 = getelementptr inbounds i32, i32 addrspace(1)* %16, i64 %26
-  %91 = load i32, i32 addrspace(1)* %90, align 4, !tbaa !204, !alias.scope !410, !noalias !411
+  %91 = load i32, i32 addrspace(1)* %90, align 4, !tbaa !215, !alias.scope !424, !noalias !425
   %92 = add i32 %89, %91
   %93 = mul i32 %92, 3
   %94 = getelementptr inbounds i32, i32 addrspace(1)* %17, i64 %26
-  %95 = load i32, i32 addrspace(1)* %94, align 4, !tbaa !204, !alias.scope !412, !noalias !413
+  %95 = load i32, i32 addrspace(1)* %94, align 4, !tbaa !215, !alias.scope !426, !noalias !427
   %96 = add i32 %93, %95
   %97 = mul i32 %96, 3
   %98 = getelementptr inbounds i32, i32 addrspace(1)* %18, i64 %26
-  %99 = load i32, i32 addrspace(1)* %98, align 4, !tbaa !204, !alias.scope !414, !noalias !415
+  %99 = load i32, i32 addrspace(1)* %98, align 4, !tbaa !215, !alias.scope !428, !noalias !429
   %100 = add i32 %97, %99
   %101 = mul i32 %100, 3
   %102 = getelementptr inbounds i32, i32 addrspace(1)* %19, i64 %26
-  %103 = load i32, i32 addrspace(1)* %102, align 4, !tbaa !204, !alias.scope !416, !noalias !417
+  %103 = load i32, i32 addrspace(1)* %102, align 4, !tbaa !215, !alias.scope !430, !noalias !431
   %104 = add i32 %101, %103
   %105 = mul i32 %104, 3
   %106 = getelementptr inbounds i32, i32 addrspace(1)* %20, i64 %26
-  %107 = load i32, i32 addrspace(1)* %106, align 4, !tbaa !204, !alias.scope !418, !noalias !419
+  %107 = load i32, i32 addrspace(1)* %106, align 4, !tbaa !215, !alias.scope !432, !noalias !433
   %108 = add i32 %105, %107
   %109 = mul i32 %108, 3
   %110 = getelementptr inbounds i32, i32 addrspace(1)* %21, i64 %26
-  %111 = load i32, i32 addrspace(1)* %110, align 4, !tbaa !204, !alias.scope !420, !noalias !421
+  %111 = load i32, i32 addrspace(1)* %110, align 4, !tbaa !215, !alias.scope !434, !noalias !435
   %112 = add i32 %109, %111
   %113 = mul i32 %112, 3
   %114 = getelementptr inbounds i32, i32 addrspace(1)* %22, i64 %26
-  %115 = load i32, i32 addrspace(1)* %114, align 4, !tbaa !204, !alias.scope !422, !noalias !423
+  %115 = load i32, i32 addrspace(1)* %114, align 4, !tbaa !215, !alias.scope !436, !noalias !437
   %116 = add i32 %113, %115
   %117 = getelementptr inbounds i32, i32 addrspace(1)* %23, i64 %26
-  store i32 %116, i32 addrspace(1)* %117, align 4, !tbaa !204, !alias.scope !424, !noalias !425
+  store i32 %116, i32 addrspace(1)* %117, align 4, !tbaa !215, !alias.scope !438, !noalias !439
   ret void
 }
 
@@ -831,33 +863,33 @@ define void @wave_store(i32 addrspace(1)* nocapture noundef writeonly "air-buffe
   %5 = mul i32 %4, 5600
   %6 = extractelement <2 x i32> %2, i64 0
   %7 = add i32 %5, %6
-  %8 = load i32, i32 addrspace(2)* %1, align 4, !tbaa !204, !alias.scope !426, !noalias !429
+  %8 = load i32, i32 addrspace(2)* %1, align 4, !tbaa !215, !alias.scope !440, !noalias !443
   %9 = add i32 %8, %7
   %10 = zext i32 %7 to i64
   %11 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %10
-  store i32 %9, i32 addrspace(1)* %11, align 4, !tbaa !204, !alias.scope !429, !noalias !426
+  store i32 %9, i32 addrspace(1)* %11, align 4, !tbaa !215, !alias.scope !443, !noalias !440
   ret void
 }
 
 ; Function Attrs: mustprogress nofree nosync nounwind
-define void @signed_zero_products(<4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #12 {
+define void @signed_zero_products(<4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #13 {
   %4 = and i32 %2, 63
-  %5 = tail call float @air.convert.f.f32.u.i32(i32 %4) #24
+  %5 = tail call float @air.convert.f.f32.u.i32(i32 %4) #25
   %6 = lshr i32 %2, 6
   %7 = and i32 %6, 63
-  %8 = tail call float @air.convert.f.f32.u.i32(i32 %7) #24
+  %8 = tail call float @air.convert.f.f32.u.i32(i32 %7) #25
   %9 = fneg fast float %8
   %10 = insertelement <4 x float> <float poison, float poison, float 5.000000e-01, float -2.500000e-01>, float %5, i64 0
   %11 = insertelement <4 x float> %10, float %9, i64 1
-  %12 = load i32, i32 addrspace(2)* %1, align 4, !tbaa !204, !alias.scope !431, !noalias !434
+  %12 = load i32, i32 addrspace(2)* %1, align 4, !tbaa !215, !alias.scope !445, !noalias !448
   %13 = icmp eq i32 %12, 0
   br i1 %13, label %21, label %14
 
 14:                                               ; preds = %3
-  %15 = load float, float addrspace(2)* @_ZL13positive_zero, align 4, !tbaa !211
+  %15 = load float, float addrspace(2)* @_ZL13positive_zero, align 4, !tbaa !222
   %16 = insertelement <4 x float> poison, float %15, i64 0
   %17 = shufflevector <4 x float> %16, <4 x float> poison, <4 x i32> zeroinitializer
-  %18 = load float, float addrspace(2)* @_ZL13negative_zero, align 4, !tbaa !211
+  %18 = load float, float addrspace(2)* @_ZL13negative_zero, align 4, !tbaa !222
   %19 = insertelement <4 x float> poison, float %18, i64 0
   %20 = shufflevector <4 x float> %19, <4 x float> poison, <4 x i32> zeroinitializer
   br label %27
@@ -868,7 +900,7 @@ define void @signed_zero_products(<4 x float> addrspace(1)* nocapture noundef wr
   %24 = fadd <4 x float> %22, %23
   %25 = zext i32 %2 to i64
   %26 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %0, i64 %25
-  store <4 x float> %24, <4 x float> addrspace(1)* %26, align 16, !tbaa !186, !alias.scope !434, !noalias !431
+  store <4 x float> %24, <4 x float> addrspace(1)* %26, align 16, !tbaa !197, !alias.scope !448, !noalias !445
   ret void
 
 27:                                               ; preds = %14, %27
@@ -879,17 +911,17 @@ define void @signed_zero_products(<4 x float> addrspace(1)* nocapture noundef wr
   %32 = fmul <4 x float> %20, %28
   %33 = fadd <4 x float> %29, %31
   %34 = fsub <4 x float> %33, %32
-  %35 = tail call fast <4 x float> @air.fma.v4f32(<4 x float> %28, <4 x float> <float 9.687500e-01, float 9.687500e-01, float 9.687500e-01, float 9.687500e-01>, <4 x float> <float 3.125000e-02, float 3.125000e-02, float 3.125000e-02, float 3.125000e-02>) #24
+  %35 = tail call fast <4 x float> @air.fma.v4f32(<4 x float> %28, <4 x float> <float 9.687500e-01, float 9.687500e-01, float 9.687500e-01, float 9.687500e-01>, <4 x float> <float 3.125000e-02, float 3.125000e-02, float 3.125000e-02, float 3.125000e-02>) #25
   %36 = add nuw i32 %30, 1
   %37 = icmp eq i32 %36, %12
-  br i1 %37, label %21, label %27, !llvm.loop !436
+  br i1 %37, label %21, label %27, !llvm.loop !450
 }
 
 ; Function Attrs: convergent mustprogress nounwind
-define void @vote_loop(i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, <2 x i32> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 noundef %2, i32 noundef %3) local_unnamed_addr #13 {
+define void @vote_loop(i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, <2 x i32> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 noundef %2, i32 noundef %3) local_unnamed_addr #14 {
   %5 = zext i32 %2 to i64
   %6 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %5
-  %7 = load i32, i32 addrspace(1)* %6, align 4, !tbaa !204, !alias.scope !437, !noalias !440
+  %7 = load i32, i32 addrspace(1)* %6, align 4, !tbaa !215, !alias.scope !451, !noalias !454
   %8 = icmp eq i32 %7, 0
   br i1 %8, label %9, label %14
 
@@ -898,7 +930,7 @@ define void @vote_loop(i32 addrspace(1)* nocapture noundef readonly "air-buffer-
   %11 = insertelement <2 x i32> undef, i32 %10, i64 0
   %12 = insertelement <2 x i32> %11, i32 %3, i64 1
   %13 = getelementptr inbounds <2 x i32>, <2 x i32> addrspace(1)* %1, i64 %5
-  store <2 x i32> %12, <2 x i32> addrspace(1)* %13, align 8, !tbaa !186, !alias.scope !440, !noalias !437
+  store <2 x i32> %12, <2 x i32> addrspace(1)* %13, align 8, !tbaa !197, !alias.scope !454, !noalias !451
   ret void
 
 14:                                               ; preds = %4, %14
@@ -906,21 +938,21 @@ define void @vote_loop(i32 addrspace(1)* nocapture noundef readonly "air-buffer-
   %16 = phi i32 [ %18, %14 ], [ %2, %4 ]
   %17 = mul i32 %16, 1664525
   %18 = add i32 %17, 1013904223
-  tail call void @air.simdgroup.barrier(i32 0, i32 4) #25
+  tail call void @air.simdgroup.barrier(i32 0, i32 4) #26
   %19 = add nuw i32 %15, 1
   %20 = icmp eq i32 %19, %7
-  br i1 %20, label %9, label %14, !llvm.loop !442
+  br i1 %20, label %9, label %14, !llvm.loop !456
 }
 
 ; Function Attrs: convergent mustprogress nounwind
-define void @group_sums(i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 addrspace(3)* nocapture noundef "air-buffer-no-alias" %2, i32 noundef %3, i32 noundef %4, i32 noundef %5, i32 noundef %6) local_unnamed_addr #13 {
+define void @group_sums(i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 addrspace(3)* nocapture noundef "air-buffer-no-alias" %2, i32 noundef %3, i32 noundef %4, i32 noundef %5, i32 noundef %6) local_unnamed_addr #14 {
   %8 = zext i32 %6 to i64
   %9 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %8
-  %10 = load i32, i32 addrspace(1)* %9, align 4, !tbaa !204, !alias.scope !443, !noalias !446
+  %10 = load i32, i32 addrspace(1)* %9, align 4, !tbaa !215, !alias.scope !457, !noalias !460
   %11 = zext i32 %3 to i64
   %12 = getelementptr inbounds i32, i32 addrspace(3)* %2, i64 %11
-  store i32 %10, i32 addrspace(3)* %12, align 4, !tbaa !204, !alias.scope !449, !noalias !450
-  tail call void @air.wg.barrier(i32 2, i32 1) #25
+  store i32 %10, i32 addrspace(3)* %12, align 4, !tbaa !215, !alias.scope !463, !noalias !464
+  tail call void @air.wg.barrier(i32 2, i32 1) #26
   %13 = icmp ult i32 %4, 2
   br i1 %13, label %14, label %16
 
@@ -938,22 +970,22 @@ define void @group_sums(i32 addrspace(1)* nocapture noundef readonly "air-buffer
   %21 = add i32 %18, %3
   %22 = zext i32 %21 to i64
   %23 = getelementptr inbounds i32, i32 addrspace(3)* %2, i64 %22
-  %24 = load i32, i32 addrspace(3)* %23, align 4, !tbaa !204, !alias.scope !449, !noalias !450
-  %25 = load i32, i32 addrspace(3)* %12, align 4, !tbaa !204, !alias.scope !449, !noalias !450
+  %24 = load i32, i32 addrspace(3)* %23, align 4, !tbaa !215, !alias.scope !463, !noalias !464
+  %25 = load i32, i32 addrspace(3)* %12, align 4, !tbaa !215, !alias.scope !463, !noalias !464
   %26 = add i32 %25, %24
-  store i32 %26, i32 addrspace(3)* %12, align 4, !tbaa !204, !alias.scope !449, !noalias !450
+  store i32 %26, i32 addrspace(3)* %12, align 4, !tbaa !215, !alias.scope !463, !noalias !464
   br label %27
 
 27:                                               ; preds = %20, %16
-  tail call void @air.wg.barrier(i32 2, i32 1) #25
+  tail call void @air.wg.barrier(i32 2, i32 1) #26
   %28 = icmp ult i32 %17, 4
-  br i1 %28, label %14, label %16, !llvm.loop !451
+  br i1 %28, label %14, label %16, !llvm.loop !465
 
 29:                                               ; preds = %14
   %30 = zext i32 %5 to i64
   %31 = getelementptr inbounds i32, i32 addrspace(1)* %1, i64 %30
-  %32 = load i32, i32 addrspace(3)* %2, align 4, !tbaa !204, !alias.scope !449, !noalias !450
-  store i32 %32, i32 addrspace(1)* %31, align 4, !tbaa !204, !alias.scope !452, !noalias !453
+  %32 = load i32, i32 addrspace(3)* %2, align 4, !tbaa !215, !alias.scope !463, !noalias !464
+  store i32 %32, i32 addrspace(1)* %31, align 4, !tbaa !215, !alias.scope !466, !noalias !467
   br label %33
 
 33:                                               ; preds = %29, %14
@@ -961,13 +993,13 @@ define void @group_sums(i32 addrspace(1)* nocapture noundef readonly "air-buffer
 }
 
 ; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind
-define void @constant_reads(<4 x i32> addrspace(2)* nocapture noundef readonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #14 {
+define void @constant_reads(<4 x i32> addrspace(2)* nocapture noundef readonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #15 {
   br label %7
 
 4:                                                ; preds = %7
   %5 = zext i32 %2 to i64
   %6 = getelementptr inbounds i32, i32 addrspace(1)* %1, i64 %5
-  store i32 %23, i32 addrspace(1)* %6, align 4, !tbaa !204, !alias.scope !454, !noalias !457
+  store i32 %23, i32 addrspace(1)* %6, align 4, !tbaa !215, !alias.scope !468, !noalias !471
   ret void
 
 7:                                                ; preds = %3, %7
@@ -978,7 +1010,7 @@ define void @constant_reads(<4 x i32> addrspace(2)* nocapture noundef readonly "
   %12 = and i32 %11, 4095
   %13 = zext i32 %12 to i64
   %14 = getelementptr inbounds <4 x i32>, <4 x i32> addrspace(2)* %0, i64 %13
-  %15 = load <4 x i32>, <4 x i32> addrspace(2)* %14, align 16, !tbaa !186, !alias.scope !457, !noalias !454
+  %15 = load <4 x i32>, <4 x i32> addrspace(2)* %14, align 16, !tbaa !197, !alias.scope !471, !noalias !468
   %16 = extractelement <4 x i32> %15, i64 0
   %17 = xor i32 %16, %8
   %18 = extractelement <4 x i32> %15, i64 1
@@ -989,12 +1021,12 @@ define void @constant_reads(<4 x i32> addrspace(2)* nocapture noundef readonly "
   %23 = add i32 %19, %22
   %24 = add nuw nsw i32 %9, 1
   %25 = icmp eq i32 %24, 64
-  br i1 %25, label %4, label %7, !llvm.loop !459
+  br i1 %25, label %4, label %7, !llvm.loop !473
 }
 
 ; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
-define void @row_tail(<4 x float> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, float addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, <2 x i32> addrspace(2)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #15 {
-  %5 = load <2 x i32>, <2 x i32> addrspace(2)* %2, align 8, !alias.scope !460, !noalias !463
+define void @row_tail(<4 x float> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, float addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, <2 x i32> addrspace(2)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #16 {
+  %5 = load <2 x i32>, <2 x i32> addrspace(2)* %2, align 8, !alias.scope !474, !noalias !477
   %6 = extractelement <2 x i32> %5, i64 0
   %7 = extractelement <2 x i32> %5, i64 1
   %8 = urem i32 %3, %7
@@ -1006,13 +1038,13 @@ define void @row_tail(<4 x float> addrspace(1)* nocapture noundef readonly "air-
   %12 = udiv i32 %3, %7
   %13 = zext i32 %3 to i64
   %14 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %0, i64 %13
-  %15 = load <4 x float>, <4 x float> addrspace(1)* %14, align 16, !tbaa !186, !alias.scope !466, !noalias !467
+  %15 = load <4 x float>, <4 x float> addrspace(1)* %14, align 16, !tbaa !197, !alias.scope !480, !noalias !481
   %16 = mul i32 %12, %6
   %17 = add i32 %16, %9
   %18 = extractelement <4 x float> %15, i64 0
   %19 = zext i32 %17 to i64
   %20 = getelementptr inbounds float, float addrspace(1)* %1, i64 %19
-  store float %18, float addrspace(1)* %20, align 4, !tbaa !211, !alias.scope !468, !noalias !469
+  store float %18, float addrspace(1)* %20, align 4, !tbaa !222, !alias.scope !482, !noalias !483
   %21 = or i32 %9, 3
   %22 = icmp ult i32 %21, %6
   br i1 %22, label %23, label %36
@@ -1022,17 +1054,17 @@ define void @row_tail(<4 x float> addrspace(1)* nocapture noundef readonly "air-
   %25 = add i32 %17, 1
   %26 = zext i32 %25 to i64
   %27 = getelementptr inbounds float, float addrspace(1)* %1, i64 %26
-  store float %24, float addrspace(1)* %27, align 4, !tbaa !211, !alias.scope !468, !noalias !469
+  store float %24, float addrspace(1)* %27, align 4, !tbaa !222, !alias.scope !482, !noalias !483
   %28 = extractelement <4 x float> %15, i64 2
   %29 = add i32 %17, 2
   %30 = zext i32 %29 to i64
   %31 = getelementptr inbounds float, float addrspace(1)* %1, i64 %30
-  store float %28, float addrspace(1)* %31, align 4, !tbaa !211, !alias.scope !468, !noalias !469
+  store float %28, float addrspace(1)* %31, align 4, !tbaa !222, !alias.scope !482, !noalias !483
   %32 = extractelement <4 x float> %15, i64 3
   %33 = add i32 %17, 3
   %34 = zext i32 %33 to i64
   %35 = getelementptr inbounds float, float addrspace(1)* %1, i64 %34
-  store float %32, float addrspace(1)* %35, align 4, !tbaa !211, !alias.scope !468, !noalias !469
+  store float %32, float addrspace(1)* %35, align 4, !tbaa !222, !alias.scope !482, !noalias !483
   br label %56
 
 36:                                               ; preds = %11
@@ -1045,12 +1077,12 @@ define void @row_tail(<4 x float> addrspace(1)* nocapture noundef readonly "air-
   %41 = add i32 %17, 1
   %42 = zext i32 %41 to i64
   %43 = getelementptr inbounds float, float addrspace(1)* %1, i64 %42
-  store float %40, float addrspace(1)* %43, align 4, !tbaa !211, !alias.scope !468, !noalias !469
+  store float %40, float addrspace(1)* %43, align 4, !tbaa !222, !alias.scope !482, !noalias !483
   %44 = extractelement <4 x float> %15, i64 2
   %45 = add i32 %17, 2
   %46 = zext i32 %45 to i64
   %47 = getelementptr inbounds float, float addrspace(1)* %1, i64 %46
-  store float %44, float addrspace(1)* %47, align 4, !tbaa !211, !alias.scope !468, !noalias !469
+  store float %44, float addrspace(1)* %47, align 4, !tbaa !222, !alias.scope !482, !noalias !483
   br label %56
 
 48:                                               ; preds = %36
@@ -1063,7 +1095,7 @@ define void @row_tail(<4 x float> addrspace(1)* nocapture noundef readonly "air-
   %53 = zext i32 %52 to i64
   %54 = getelementptr inbounds float, float addrspace(1)* %1, i64 %53
   %55 = extractelement <4 x float> %15, i64 1
-  store float %55, float addrspace(1)* %54, align 4, !tbaa !211, !alias.scope !468, !noalias !469
+  store float %55, float addrspace(1)* %54, align 4, !tbaa !222, !alias.scope !482, !noalias !483
   br label %56
 
 56:                                               ; preds = %23, %48, %51, %39, %4
@@ -1071,21 +1103,21 @@ define void @row_tail(<4 x float> addrspace(1)* nocapture noundef readonly "air-
 }
 
 ; Function Attrs: mustprogress nounwind willreturn
-define void @texel_buffer_write(%struct._texture_buffer_1d_t addrspace(1)* %0, i32 noundef %1) local_unnamed_addr #16 {
+define void @texel_buffer_write(%struct._texture_buffer_1d_t addrspace(1)* %0, i32 noundef %1) local_unnamed_addr #17 {
   %3 = mul i32 %1, -1640531535
   %4 = lshr i32 %3, 24
-  %5 = tail call float @air.convert.f.f32.u.i32(i32 %4) #24
+  %5 = tail call float @air.convert.f.f32.u.i32(i32 %4) #25
   %6 = fmul float %5, 0x3F70101020000000
   %7 = insertelement <4 x float> poison, float %6, i64 0
   %8 = shufflevector <4 x float> %7, <4 x float> poison, <4 x i32> zeroinitializer
-  tail call void @air.write_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture %0, i32 %1, <4 x float> %8, i32 2) #26, !alias.scope !470
+  tail call void @air.write_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture %0, i32 %1, <4 x float> %8, i32 2) #27, !alias.scope !484
   ret void
 }
 
 ; Function Attrs: mustprogress nofree nounwind
-define void @texel_buffer_sum16(%struct._texture_buffer_1d_t addrspace(1)* %0, float addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #17 {
+define void @texel_buffer_sum16(%struct._texture_buffer_1d_t addrspace(1)* %0, float addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #18 {
   %4 = shl i32 %2, 4
-  %5 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #27
+  %5 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #28
   br label %16
 
 6:                                                ; preds = %16
@@ -1098,30 +1130,30 @@ define void @texel_buffer_sum16(%struct._texture_buffer_1d_t addrspace(1)* %0, f
   %13 = fadd float %12, %11
   %14 = zext i32 %2 to i64
   %15 = getelementptr inbounds float, float addrspace(1)* %1, i64 %14
-  store float %13, float addrspace(1)* %15, align 4, !tbaa !211, !alias.scope !473, !noalias !476
+  store float %13, float addrspace(1)* %15, align 4, !tbaa !222, !alias.scope !487, !noalias !490
   ret void
 
 16:                                               ; preds = %3, %16
   %17 = phi i32 [ 0, %3 ], [ %23, %16 ]
   %18 = phi <4 x float> [ zeroinitializer, %3 ], [ %22, %16 ]
   %19 = add nuw nsw i32 %17, %4
-  %20 = tail call { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* %5, i32 %19, i32 1) #28
+  %20 = tail call { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %0, %struct._sampler_t addrspace(2)* %5, i32 %19, i32 1) #29
   %21 = extractvalue { <4 x float>, i8 } %20, 0
   %22 = fadd <4 x float> %18, %21
   %23 = add nuw nsw i32 %17, 1
   %24 = icmp eq i32 %23, 16
-  br i1 %24, label %6, label %16, !llvm.loop !478
+  br i1 %24, label %6, label %16, !llvm.loop !492
 }
 
 ; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
 define void @long2_offset(<2 x i64> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, <2 x i64> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, <2 x i64> addrspace(2)* nocapture noundef readonly align 16 dereferenceable(16) "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds <2 x i64>, <2 x i64> addrspace(1)* %0, i64 %5
-  %7 = load <2 x i64>, <2 x i64> addrspace(1)* %6, align 16, !tbaa !186, !alias.scope !479, !noalias !482
-  %8 = load <2 x i64>, <2 x i64> addrspace(2)* %2, align 16, !tbaa !186, !alias.scope !485, !noalias !486
+  %7 = load <2 x i64>, <2 x i64> addrspace(1)* %6, align 16, !tbaa !197, !alias.scope !493, !noalias !496
+  %8 = load <2 x i64>, <2 x i64> addrspace(2)* %2, align 16, !tbaa !197, !alias.scope !499, !noalias !500
   %9 = add <2 x i64> %8, %7
   %10 = getelementptr inbounds <2 x i64>, <2 x i64> addrspace(1)* %1, i64 %5
-  store <2 x i64> %9, <2 x i64> addrspace(1)* %10, align 16, !tbaa !186, !alias.scope !487, !noalias !488
+  store <2 x i64> %9, <2 x i64> addrspace(1)* %10, align 16, !tbaa !197, !alias.scope !501, !noalias !502
   ret void
 }
 
@@ -1129,28 +1161,28 @@ define void @long2_offset(<2 x i64> addrspace(1)* nocapture noundef readonly "ai
 define void @long_offset(i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i64 addrspace(2)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !489, !alias.scope !491, !noalias !494
-  %8 = load i64, i64 addrspace(2)* %2, align 8, !tbaa !489, !alias.scope !497, !noalias !498
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !503, !alias.scope !505, !noalias !508
+  %8 = load i64, i64 addrspace(2)* %2, align 8, !tbaa !503, !alias.scope !511, !noalias !512
   %9 = add i64 %8, %7
   %10 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  store i64 %9, i64 addrspace(1)* %10, align 8, !tbaa !489, !alias.scope !499, !noalias !500
+  store i64 %9, i64 addrspace(1)* %10, align 8, !tbaa !503, !alias.scope !513, !noalias !514
   ret void
 }
 
 ; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
-define void @long2_as_float4(<2 x i64> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, <2 x i64> addrspace(2)* nocapture noundef readonly align 16 dereferenceable(16) "air-buffer-no-alias" %2, float addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %3, i32 noundef %4) local_unnamed_addr #15 {
+define void @long2_as_float4(<2 x i64> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, <2 x i64> addrspace(2)* nocapture noundef readonly align 16 dereferenceable(16) "air-buffer-no-alias" %2, float addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %3, i32 noundef %4) local_unnamed_addr #16 {
   %6 = zext i32 %4 to i64
   %7 = getelementptr inbounds <2 x i64>, <2 x i64> addrspace(1)* %0, i64 %6
-  %8 = load <2 x i64>, <2 x i64> addrspace(1)* %7, align 16, !tbaa !186, !alias.scope !501, !noalias !504
-  %9 = load <2 x i64>, <2 x i64> addrspace(2)* %2, align 16, !tbaa !186, !alias.scope !508, !noalias !509
+  %8 = load <2 x i64>, <2 x i64> addrspace(1)* %7, align 16, !tbaa !197, !alias.scope !515, !noalias !518
+  %9 = load <2 x i64>, <2 x i64> addrspace(2)* %2, align 16, !tbaa !197, !alias.scope !522, !noalias !523
   %10 = add <2 x i64> %9, %8
   %11 = bitcast <2 x i64> %10 to <4 x float>
-  %12 = load float, float addrspace(2)* %3, align 4, !tbaa !211, !alias.scope !510, !noalias !511
+  %12 = load float, float addrspace(2)* %3, align 4, !tbaa !222, !alias.scope !524, !noalias !525
   %13 = insertelement <4 x float> poison, float %12, i64 0
   %14 = shufflevector <4 x float> %13, <4 x float> poison, <4 x i32> zeroinitializer
   %15 = fmul <4 x float> %14, %11
   %16 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %1, i64 %6
-  store <4 x float> %15, <4 x float> addrspace(1)* %16, align 16, !tbaa !186, !alias.scope !512, !noalias !513
+  store <4 x float> %15, <4 x float> addrspace(1)* %16, align 16, !tbaa !197, !alias.scope !526, !noalias !527
   ret void
 }
 
@@ -1158,7 +1190,7 @@ define void @long2_as_float4(<2 x i64> addrspace(1)* nocapture noundef readonly 
 declare float @air.fma.f32(float, float, float) local_unnamed_addr #2
 
 ; Function Attrs: convergent mustprogress nounwind willreturn
-declare void @air.wg.barrier(i32, i32) local_unnamed_addr #18
+declare void @air.wg.barrier(i32, i32) local_unnamed_addr #19
 
 ; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
 declare i32 @air.min.u.i32(i32, i32) local_unnamed_addr #2
@@ -1176,50 +1208,50 @@ declare i32 @air.abs.s.i32(i32) local_unnamed_addr #2
 declare <4 x float> @air.fma.v4f32(<4 x float>, <4 x float>, <4 x float>) local_unnamed_addr #2
 
 ; Function Attrs: convergent mustprogress nounwind willreturn
-declare void @air.simdgroup.barrier(i32, i32) local_unnamed_addr #18
+declare void @air.simdgroup.barrier(i32, i32) local_unnamed_addr #19
 
 ; Function Attrs: convergent mustprogress nounwind willreturn
-declare float @air.simd_sum.f32(float) local_unnamed_addr #18
+declare float @air.simd_sum.f32(float) local_unnamed_addr #19
 
 ; Function Attrs: convergent mustprogress nounwind willreturn
-declare float @air.simd_prefix_inclusive_sum.f32(float) local_unnamed_addr #18
+declare float @air.simd_prefix_inclusive_sum.f32(float) local_unnamed_addr #19
 
 ; Function Attrs: convergent mustprogress nounwind willreturn
-declare float @air.simd_prefix_exclusive_sum.f32(float) local_unnamed_addr #18
+declare float @air.simd_prefix_exclusive_sum.f32(float) local_unnamed_addr #19
 
 ; Function Attrs: convergent mustprogress nounwind willreturn
-declare i32 @air.simd_sum.u.i32(i32) local_unnamed_addr #18
+declare i32 @air.simd_sum.u.i32(i32) local_unnamed_addr #19
 
 ; Function Attrs: argmemonly mustprogress nounwind willreturn
-declare void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture, <2 x i32>, <4 x float>, i32, i32) local_unnamed_addr #19
+declare void @air.write_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture, <2 x i32>, <4 x float>, i32, i32) local_unnamed_addr #20
 
 ; Function Attrs: inaccessiblememonly mustprogress nofree nounwind readonly willreturn
-declare %struct._sampler_t addrspace(2)* @air.get_read_sampler() local_unnamed_addr #20
+declare %struct._sampler_t addrspace(2)* @air.get_read_sampler() local_unnamed_addr #21
 
 ; Function Attrs: argmemonly mustprogress nofree nounwind readonly willreturn
-declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)*, <2 x i32>, <2 x i32>, i32, i32) local_unnamed_addr #21
+declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)*, <2 x i32>, <2 x i32>, i32, i32) local_unnamed_addr #22
 
 ; Function Attrs: argmemonly mustprogress nofree nounwind readonly willreturn
-declare i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly, i32) local_unnamed_addr #21
+declare i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly, i32) local_unnamed_addr #22
 
 ; Function Attrs: argmemonly mustprogress nofree nounwind readonly willreturn
-declare i32 @air.get_height_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly, i32) local_unnamed_addr #21
+declare i32 @air.get_height_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly, i32) local_unnamed_addr #22
 
 ; Function Attrs: argmemonly convergent mustprogress nofree nounwind readonly willreturn
-declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)* nocapture readonly, <2 x float>, i1, <2 x i32>, i1, float, float, i32) local_unnamed_addr #22
+declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)* nocapture readonly, <2 x float>, i1, <2 x i32>, i1, float, float, i32) local_unnamed_addr #23
 
 ; Function Attrs: argmemonly mustprogress nounwind willreturn
-declare void @air.write_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture, i32, <4 x float>, i32) local_unnamed_addr #19
+declare void @air.write_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture, i32, <4 x float>, i32) local_unnamed_addr #20
 
 ; Function Attrs: argmemonly mustprogress nofree nounwind readonly willreturn
-declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)*, i32, i32) local_unnamed_addr #21
+declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)*, i32, i32) local_unnamed_addr #22
 
 ; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn writeonly
-define internal void @_GLOBAL__sub_I__() #23 section "air.static_init" {
-  %1 = load float, float addrspace(2)* @_Z13positive_zero.MTL_FC_INIT_0_f, align 4, !tbaa !211
-  store float %1, float addrspace(2)* @_ZL13positive_zero, align 4, !tbaa !211
-  %2 = load float, float addrspace(2)* @_Z13negative_zero.MTL_FC_INIT_1_f, align 4, !tbaa !211
-  store float %2, float addrspace(2)* @_ZL13negative_zero, align 4, !tbaa !211
+define internal void @_GLOBAL__sub_I__() #24 section "air.static_init" {
+  %1 = load float, float addrspace(2)* @_Z13positive_zero.MTL_FC_INIT_0_f, align 4, !tbaa !222
+  store float %1, float addrspace(2)* @_ZL13positive_zero, align 4, !tbaa !222
+  %2 = load float, float addrspace(2)* @_Z13negative_zero.MTL_FC_INIT_1_f, align 4, !tbaa !222
+  store float %2, float addrspace(2)* @_ZL13negative_zero, align 4, !tbaa !222
   ret void
 }
 
@@ -1234,34 +1266,37 @@ attributes #7 = { argmemonly mustprogress nofree norecurse nosync nounwind "appr
 attributes #8 = { mustprogress nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #9 = { mustprogress nofree nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #10 = { convergent mustprogress nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #11 = { convergent mustprogress nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #12 = { mustprogress nofree nosync nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="false" }
-attributes #13 = { convergent mustprogress nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="false" }
-attributes #14 = { argmemonly mustprogress nofree norecurse nosync nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="false" }
-attributes #15 = { argmemonly mustprogress nofree norecurse nosync nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="false" }
-attributes #16 = { mustprogress nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="false" }
-attributes #17 = { mustprogress nofree nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="false" }
-attributes #18 = { convergent mustprogress nounwind willreturn }
-attributes #19 = { argmemonly mustprogress nounwind willreturn }
-attributes #20 = { inaccessiblememonly mustprogress nofree nounwind readonly willreturn }
-attributes #21 = { argmemonly mustprogress nofree nounwind readonly willreturn }
-attributes #22 = { argmemonly convergent mustprogress nofree nounwind readonly willreturn }
-attributes #23 = { mustprogress nofree norecurse nosync nounwind willreturn writeonly "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #24 = { nounwind readnone willreturn }
-attributes #25 = { convergent nounwind willreturn }
-attributes #26 = { argmemonly nounwind willreturn }
-attributes #27 = { inaccessiblememonly nounwind readonly willreturn }
-attributes #28 = { argmemonly nounwind readonly willreturn }
-attributes #29 = { argmemonly convergent nounwind readonly willreturn }
+attributes #11 = { mustprogress nofree nosync nounwind readnone willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #12 = { convergent mustprogress nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #13 = { mustprogress nofree nosync nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="false" }
+attributes #14 = { convergent mustprogress nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="false" }
+attributes #15 = { argmemonly mustprogress nofree norecurse nosync nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="false" }
+attributes #16 = { argmemonly mustprogress nofree norecurse nosync nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="false" }
+attributes #17 = { mustprogress nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="false" }
+attributes #18 = { mustprogress nofree nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="false" }
+attributes #19 = { convergent mustprogress nounwind willreturn }
+attributes #20 = { argmemonly mustprogress nounwind willreturn }
+attributes #21 = { inaccessiblememonly mustprogress nofree nounwind readonly willreturn }
+attributes #22 = { argmemonly mustprogress nofree nounwind readonly willreturn }
+attributes #23 = { argmemonly convergent mustprogress nofree nounwind readonly willreturn }
+attributes #24 = { mustprogress nofree norecurse nosync nounwind willreturn writeonly "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #25 = { nounwind readnone willreturn }
+attributes #26 = { convergent nounwind willreturn }
+attributes #27 = { argmemonly nounwind willreturn }
+attributes #28 = { inaccessiblememonly nounwind readonly willreturn }
+attributes #29 = { argmemonly nounwind readonly willreturn }
+attributes #30 = { argmemonly convergent nounwind readonly willreturn }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
 !air.kernel = !{!9, !15, !21, !25, !31, !32, !37, !47, !51, !57, !62, !68, !72, !75, !79, !84, !88, !94, !99, !101, !104, !105, !132, !135, !138, !142, !150, !153, !155, !159, !163, !168, !173}
-!air.compile_options = !{!177, !178, !179}
-!air.function_constants = !{!180, !181}
-!air.sampler_states = !{!182}
-!llvm.ident = !{!183}
-!air.version = !{!184}
-!air.language_version = !{!185}
+!air.vertex = !{!177}
+!air.fragment = !{!182}
+!air.compile_options = !{!188, !189, !190}
+!air.function_constants = !{!191, !192}
+!air.sampler_states = !{!193}
+!llvm.ident = !{!194}
+!air.version = !{!195}
+!air.language_version = !{!196}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -1440,340 +1475,354 @@ attributes #29 = { argmemonly convergent nounwind readonly willreturn }
 !174 = !{!165, !18, !167, !175, !176}
 !175 = !{i32 3, !"air.buffer", !"air.buffer_size", i32 4, !"air.location_index", i32 3, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"float", !"air.arg_name", !"scale"}
 !176 = !{i32 4, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"index"}
-!177 = !{!"air.compile.denorms_disable"}
-!178 = !{!"air.compile.fast_math_enable"}
-!179 = !{!"air.compile.framebuffer_fetch_enable"}
-!180 = !{float addrspace(2)* @_Z13positive_zero.MTL_FC_INIT_0_f, !"float", !"positive_zero", i32 0}
-!181 = !{float addrspace(2)* @_Z13negative_zero.MTL_FC_INIT_1_f, !"float", !"negative_zero", i32 1}
-!182 = !{!"air.sampler_state", [2 x i64] addrspace(2)* @__air_sampler_state}
-!183 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
-!184 = !{i32 2, i32 8, i32 0}
-!185 = !{!"Metal", i32 4, i32 0, i32 0}
-!186 = !{!187, !187, i64 0}
-!187 = !{!"omnipotent char", !188, i64 0}
-!188 = !{!"Simple C++ TBAA"}
-!189 = !{!190}
-!190 = distinct !{!190, !191, !"air-alias-scope-arg(0)"}
-!191 = distinct !{!191, !"air-alias-scopes(copy_words)"}
-!192 = !{!193}
-!193 = distinct !{!193, !191, !"air-alias-scope-arg(1)"}
-!194 = !{!195}
-!195 = distinct !{!195, !196, !"air-alias-scope-arg(0)"}
-!196 = distinct !{!196, !"air-alias-scopes(scale_offset)"}
-!197 = !{!198, !199}
-!198 = distinct !{!198, !196, !"air-alias-scope-arg(1)"}
-!199 = distinct !{!199, !196, !"air-alias-scope-arg(2)"}
-!200 = !{!199}
-!201 = !{!195, !198}
-!202 = !{!198}
-!203 = !{!195, !199}
-!204 = !{!205, !205, i64 0}
-!205 = !{!"int", !187, i64 0}
-!206 = !{!207}
-!207 = distinct !{!207, !208, !"air-alias-scope-arg(1)"}
-!208 = distinct !{!208, !"air-alias-scopes(fma_chains)"}
-!209 = !{!210}
-!210 = distinct !{!210, !208, !"air-alias-scope-arg(0)"}
-!211 = !{!212, !212, i64 0}
-!212 = !{!"float", !187, i64 0}
-!213 = distinct !{!213, !214}
-!214 = !{!"llvm.loop.mustprogress"}
-!215 = !{!216}
-!216 = distinct !{!216, !217, !"air-alias-scope-arg(1)"}
-!217 = distinct !{!217, !"air-alias-scopes(simd_fsum)"}
-!218 = !{!219}
-!219 = distinct !{!219, !217, !"air-alias-scope-arg(0)"}
-!220 = distinct !{!220, !214}
-!221 = !{!222}
-!222 = distinct !{!222, !223, !"air-alias-scope-arg(1)"}
-!223 = distinct !{!223, !"air-alias-scopes(simd_fscan)"}
-!224 = !{!225}
-!225 = distinct !{!225, !223, !"air-alias-scope-arg(0)"}
-!226 = distinct !{!226, !214}
-!227 = !{!228}
-!228 = distinct !{!228, !229, !"air-alias-scope-arg(0)"}
-!229 = distinct !{!229, !"air-alias-scopes(block_scan)"}
-!230 = !{!231}
-!231 = distinct !{!231, !229, !"air-alias-scope-arg(1)"}
-!232 = distinct !{!232, !214}
-!233 = !{!234}
-!234 = distinct !{!234, !235, !"air-alias-scope-arg(2)"}
-!235 = distinct !{!235, !"air-alias-scopes(reduce_sum)"}
-!236 = !{!237, !238}
-!237 = distinct !{!237, !235, !"air-alias-scope-arg(0)"}
-!238 = distinct !{!238, !235, !"air-alias-scope-arg(1)"}
-!239 = !{!237}
-!240 = !{!238, !234}
-!241 = distinct !{!241, !214}
-!242 = distinct !{!242, !214}
-!243 = !{!238}
-!244 = !{!237, !234}
-!245 = !{!246}
-!246 = distinct !{!246, !247, !"air-alias-scope-arg(2)"}
-!247 = distinct !{!247, !"air-alias-scopes(binomial3x3)"}
-!248 = !{!249, !250}
-!249 = distinct !{!249, !247, !"air-alias-scope-arg(0)"}
-!250 = distinct !{!250, !247, !"air-alias-scope-arg(1)"}
-!251 = !{!250}
-!252 = !{!249, !246}
-!253 = distinct !{!253, !214}
+!177 = !{<4 x float> (i32)* @rw_fullscreen, !178, !180}
+!178 = !{!179}
+!179 = !{!"air.position", !"air.arg_type_name", !"float4"}
+!180 = !{!181}
+!181 = !{i32 0, !"air.vertex_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"vid"}
+!182 = !{<4 x float> (<4 x float>, %struct._texture_2d_t addrspace(1)*)* @rw_fragment, !183, !185}
+!183 = !{!184}
+!184 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4"}
+!185 = !{!186, !187}
+!186 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"position"}
+!187 = !{i32 1, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<float, read_write>", !"air.arg_name", !"image"}
+!188 = !{!"air.compile.denorms_disable"}
+!189 = !{!"air.compile.fast_math_enable"}
+!190 = !{!"air.compile.framebuffer_fetch_enable"}
+!191 = !{float addrspace(2)* @_Z13positive_zero.MTL_FC_INIT_0_f, !"float", !"positive_zero", i32 0}
+!192 = !{float addrspace(2)* @_Z13negative_zero.MTL_FC_INIT_1_f, !"float", !"negative_zero", i32 1}
+!193 = !{!"air.sampler_state", [2 x i64] addrspace(2)* @__air_sampler_state}
+!194 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
+!195 = !{i32 2, i32 8, i32 0}
+!196 = !{!"Metal", i32 4, i32 0, i32 0}
+!197 = !{!198, !198, i64 0}
+!198 = !{!"omnipotent char", !199, i64 0}
+!199 = !{!"Simple C++ TBAA"}
+!200 = !{!201}
+!201 = distinct !{!201, !202, !"air-alias-scope-arg(0)"}
+!202 = distinct !{!202, !"air-alias-scopes(copy_words)"}
+!203 = !{!204}
+!204 = distinct !{!204, !202, !"air-alias-scope-arg(1)"}
+!205 = !{!206}
+!206 = distinct !{!206, !207, !"air-alias-scope-arg(0)"}
+!207 = distinct !{!207, !"air-alias-scopes(scale_offset)"}
+!208 = !{!209, !210}
+!209 = distinct !{!209, !207, !"air-alias-scope-arg(1)"}
+!210 = distinct !{!210, !207, !"air-alias-scope-arg(2)"}
+!211 = !{!210}
+!212 = !{!206, !209}
+!213 = !{!209}
+!214 = !{!206, !210}
+!215 = !{!216, !216, i64 0}
+!216 = !{!"int", !198, i64 0}
+!217 = !{!218}
+!218 = distinct !{!218, !219, !"air-alias-scope-arg(1)"}
+!219 = distinct !{!219, !"air-alias-scopes(fma_chains)"}
+!220 = !{!221}
+!221 = distinct !{!221, !219, !"air-alias-scope-arg(0)"}
+!222 = !{!223, !223, i64 0}
+!223 = !{!"float", !198, i64 0}
+!224 = distinct !{!224, !225}
+!225 = !{!"llvm.loop.mustprogress"}
+!226 = !{!227}
+!227 = distinct !{!227, !228, !"air-alias-scope-arg(1)"}
+!228 = distinct !{!228, !"air-alias-scopes(simd_fsum)"}
+!229 = !{!230}
+!230 = distinct !{!230, !228, !"air-alias-scope-arg(0)"}
+!231 = distinct !{!231, !225}
+!232 = !{!233}
+!233 = distinct !{!233, !234, !"air-alias-scope-arg(1)"}
+!234 = distinct !{!234, !"air-alias-scopes(simd_fscan)"}
+!235 = !{!236}
+!236 = distinct !{!236, !234, !"air-alias-scope-arg(0)"}
+!237 = distinct !{!237, !225}
+!238 = !{!239}
+!239 = distinct !{!239, !240, !"air-alias-scope-arg(0)"}
+!240 = distinct !{!240, !"air-alias-scopes(block_scan)"}
+!241 = !{!242}
+!242 = distinct !{!242, !240, !"air-alias-scope-arg(1)"}
+!243 = distinct !{!243, !225}
+!244 = !{!245}
+!245 = distinct !{!245, !246, !"air-alias-scope-arg(2)"}
+!246 = distinct !{!246, !"air-alias-scopes(reduce_sum)"}
+!247 = !{!248, !249}
+!248 = distinct !{!248, !246, !"air-alias-scope-arg(0)"}
+!249 = distinct !{!249, !246, !"air-alias-scope-arg(1)"}
+!250 = !{!248}
+!251 = !{!249, !245}
+!252 = distinct !{!252, !225}
+!253 = distinct !{!253, !225}
 !254 = !{!249}
-!255 = !{!250, !246}
-!256 = distinct !{!256, !214}
-!257 = !{!258}
-!258 = distinct !{!258, !259, !"air-alias-scope-arg(2)"}
-!259 = distinct !{!259, !"air-alias-scopes(row_cells)"}
-!260 = !{!261, !262, !263, !264}
-!261 = distinct !{!261, !259, !"air-alias-scope-arg(0)"}
-!262 = distinct !{!262, !259, !"air-alias-scope-arg(1)"}
-!263 = distinct !{!263, !259, !"air-alias-scope-arg(3)"}
-!264 = distinct !{!264, !259, !"air-alias-scope-arg(4)"}
-!265 = !{!263}
-!266 = !{!261, !262, !258, !264}
-!267 = !{!264}
-!268 = !{!261, !262, !258, !263}
-!269 = !{!261}
-!270 = !{!262, !258, !263, !264}
-!271 = !{!262}
-!272 = !{!261, !258, !263, !264}
-!273 = !{!274}
-!274 = distinct !{!274, !275, !"air-alias-scope-arg(2)"}
-!275 = distinct !{!275, !"air-alias-scopes(row_cells_uint)"}
-!276 = !{!277, !278, !279, !280}
-!277 = distinct !{!277, !275, !"air-alias-scope-arg(0)"}
-!278 = distinct !{!278, !275, !"air-alias-scope-arg(1)"}
-!279 = distinct !{!279, !275, !"air-alias-scope-arg(3)"}
-!280 = distinct !{!280, !275, !"air-alias-scope-arg(4)"}
-!281 = !{!279}
-!282 = !{!277, !278, !274, !280}
-!283 = !{!280}
-!284 = !{!277, !278, !274, !279}
-!285 = !{!277}
-!286 = !{!278, !274, !279, !280}
-!287 = !{!278}
-!288 = !{!277, !274, !279, !280}
-!289 = !{!290}
-!290 = distinct !{!290, !291, !"air-alias-scope-arg(0)"}
-!291 = distinct !{!291, !"air-alias-scopes(row_barrier)"}
-!292 = !{!293}
-!293 = distinct !{!293, !291, !"air-alias-scope-arg(1)"}
-!294 = !{!295}
-!295 = distinct !{!295, !296, !"air-alias-scope-arg(0)"}
-!296 = distinct !{!296, !"air-alias-scopes(lcg_step)"}
-!297 = !{!298}
-!298 = distinct !{!298, !296, !"air-alias-scope-arg(1)"}
-!299 = !{!300}
-!300 = distinct !{!300, !301, !"air-alias-scope-arg(1)"}
-!301 = distinct !{!301, !"air-alias-scopes(narrow_mix)"}
-!302 = !{!303}
-!303 = distinct !{!303, !301, !"air-alias-scope-arg(0)"}
-!304 = distinct !{!304, !214}
+!255 = !{!248, !245}
+!256 = !{!257}
+!257 = distinct !{!257, !258, !"air-alias-scope-arg(2)"}
+!258 = distinct !{!258, !"air-alias-scopes(binomial3x3)"}
+!259 = !{!260, !261}
+!260 = distinct !{!260, !258, !"air-alias-scope-arg(0)"}
+!261 = distinct !{!261, !258, !"air-alias-scope-arg(1)"}
+!262 = !{!261}
+!263 = !{!260, !257}
+!264 = distinct !{!264, !225}
+!265 = !{!260}
+!266 = !{!261, !257}
+!267 = distinct !{!267, !225}
+!268 = !{!269}
+!269 = distinct !{!269, !270, !"air-alias-scope-arg(2)"}
+!270 = distinct !{!270, !"air-alias-scopes(row_cells)"}
+!271 = !{!272, !273, !274, !275}
+!272 = distinct !{!272, !270, !"air-alias-scope-arg(0)"}
+!273 = distinct !{!273, !270, !"air-alias-scope-arg(1)"}
+!274 = distinct !{!274, !270, !"air-alias-scope-arg(3)"}
+!275 = distinct !{!275, !270, !"air-alias-scope-arg(4)"}
+!276 = !{!274}
+!277 = !{!272, !273, !269, !275}
+!278 = !{!275}
+!279 = !{!272, !273, !269, !274}
+!280 = !{!272}
+!281 = !{!273, !269, !274, !275}
+!282 = !{!273}
+!283 = !{!272, !269, !274, !275}
+!284 = !{!285}
+!285 = distinct !{!285, !286, !"air-alias-scope-arg(2)"}
+!286 = distinct !{!286, !"air-alias-scopes(row_cells_uint)"}
+!287 = !{!288, !289, !290, !291}
+!288 = distinct !{!288, !286, !"air-alias-scope-arg(0)"}
+!289 = distinct !{!289, !286, !"air-alias-scope-arg(1)"}
+!290 = distinct !{!290, !286, !"air-alias-scope-arg(3)"}
+!291 = distinct !{!291, !286, !"air-alias-scope-arg(4)"}
+!292 = !{!290}
+!293 = !{!288, !289, !285, !291}
+!294 = !{!291}
+!295 = !{!288, !289, !285, !290}
+!296 = !{!288}
+!297 = !{!289, !285, !290, !291}
+!298 = !{!289}
+!299 = !{!288, !285, !290, !291}
+!300 = !{!301}
+!301 = distinct !{!301, !302, !"air-alias-scope-arg(0)"}
+!302 = distinct !{!302, !"air-alias-scopes(row_barrier)"}
+!303 = !{!304}
+!304 = distinct !{!304, !302, !"air-alias-scope-arg(1)"}
 !305 = !{!306}
-!306 = distinct !{!306, !307, !"air-alias-scope-arg(1)"}
-!307 = distinct !{!307, !"air-alias-scopes(texels_in)"}
-!308 = !{!309, !310}
-!309 = distinct !{!309, !307, !"air-alias-scope-arg(0)"}
-!310 = distinct !{!310, !307, !"air-alias-scope-textures"}
-!311 = !{!309}
-!312 = !{!306, !310}
-!313 = !{!310}
-!314 = !{!309, !306}
-!315 = !{!316}
-!316 = distinct !{!316, !317, !"air-alias-scope-arg(2)"}
-!317 = distinct !{!317, !"air-alias-scopes(texels_out)"}
-!318 = !{!319, !320}
-!319 = distinct !{!319, !317, !"air-alias-scope-textures"}
-!320 = distinct !{!320, !317, !"air-alias-scope-arg(1)"}
-!321 = !{!320}
-!322 = !{!319, !316}
-!323 = !{!324}
-!324 = distinct !{!324, !325, !"air-alias-scope-textures"}
-!325 = distinct !{!325, !"air-alias-scopes(rw_in_place)"}
+!306 = distinct !{!306, !307, !"air-alias-scope-arg(0)"}
+!307 = distinct !{!307, !"air-alias-scopes(lcg_step)"}
+!308 = !{!309}
+!309 = distinct !{!309, !307, !"air-alias-scope-arg(1)"}
+!310 = !{!311}
+!311 = distinct !{!311, !312, !"air-alias-scope-arg(1)"}
+!312 = distinct !{!312, !"air-alias-scopes(narrow_mix)"}
+!313 = !{!314}
+!314 = distinct !{!314, !312, !"air-alias-scope-arg(0)"}
+!315 = distinct !{!315, !225}
+!316 = !{!317}
+!317 = distinct !{!317, !318, !"air-alias-scope-arg(1)"}
+!318 = distinct !{!318, !"air-alias-scopes(texels_in)"}
+!319 = !{!320, !321}
+!320 = distinct !{!320, !318, !"air-alias-scope-arg(0)"}
+!321 = distinct !{!321, !318, !"air-alias-scope-textures"}
+!322 = !{!320}
+!323 = !{!317, !321}
+!324 = !{!321}
+!325 = !{!320, !317}
 !326 = !{!327}
-!327 = distinct !{!327, !328, !"air-alias-scope-textures"}
-!328 = distinct !{!328, !"air-alias-scopes(rw_tile_blur)"}
-!329 = distinct !{!329, !214}
-!330 = distinct !{!330, !214}
-!331 = distinct !{!331, !214}
-!332 = !{!333}
-!333 = distinct !{!333, !334, !"air-alias-scope-textures"}
-!334 = distinct !{!334, !"air-alias-scopes(sample_down)"}
-!335 = !{!336}
-!336 = distinct !{!336, !334, !"air-alias-scope-samplers"}
-!337 = !{!333, !336}
-!338 = !{!339}
-!339 = distinct !{!339, !340, !"air-alias-scope-textures"}
-!340 = distinct !{!340, !"air-alias-scopes(sample_up)"}
-!341 = !{!342}
-!342 = distinct !{!342, !343, !"air-alias-scope-textures"}
-!343 = distinct !{!343, !"air-alias-scopes(sample_down_layers)"}
-!344 = !{!345}
-!345 = distinct !{!345, !343, !"air-alias-scope-samplers"}
-!346 = !{!342, !345}
-!347 = !{!348}
-!348 = distinct !{!348, !349, !"air-alias-scope-textures"}
-!349 = distinct !{!349, !"air-alias-scopes(sample_down_distinct)"}
-!350 = !{!351}
-!351 = distinct !{!351, !349, !"air-alias-scope-samplers"}
-!352 = !{!348, !351}
-!353 = !{!354}
-!354 = distinct !{!354, !355, !"air-alias-scope-arg(0)"}
-!355 = distinct !{!355, !"air-alias-scopes(wide_bindings)"}
-!356 = !{!357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!357 = distinct !{!357, !355, !"air-alias-scope-arg(1)"}
-!358 = distinct !{!358, !355, !"air-alias-scope-arg(2)"}
-!359 = distinct !{!359, !355, !"air-alias-scope-arg(3)"}
-!360 = distinct !{!360, !355, !"air-alias-scope-arg(4)"}
-!361 = distinct !{!361, !355, !"air-alias-scope-arg(5)"}
-!362 = distinct !{!362, !355, !"air-alias-scope-arg(6)"}
-!363 = distinct !{!363, !355, !"air-alias-scope-arg(7)"}
-!364 = distinct !{!364, !355, !"air-alias-scope-arg(8)"}
-!365 = distinct !{!365, !355, !"air-alias-scope-arg(9)"}
-!366 = distinct !{!366, !355, !"air-alias-scope-arg(10)"}
-!367 = distinct !{!367, !355, !"air-alias-scope-arg(11)"}
-!368 = distinct !{!368, !355, !"air-alias-scope-arg(12)"}
-!369 = distinct !{!369, !355, !"air-alias-scope-arg(13)"}
-!370 = distinct !{!370, !355, !"air-alias-scope-arg(14)"}
-!371 = distinct !{!371, !355, !"air-alias-scope-arg(15)"}
-!372 = distinct !{!372, !355, !"air-alias-scope-arg(16)"}
-!373 = distinct !{!373, !355, !"air-alias-scope-arg(17)"}
-!374 = distinct !{!374, !355, !"air-alias-scope-arg(18)"}
-!375 = distinct !{!375, !355, !"air-alias-scope-arg(19)"}
-!376 = distinct !{!376, !355, !"air-alias-scope-arg(20)"}
-!377 = distinct !{!377, !355, !"air-alias-scope-arg(21)"}
-!378 = distinct !{!378, !355, !"air-alias-scope-arg(22)"}
-!379 = distinct !{!379, !355, !"air-alias-scope-arg(23)"}
-!380 = !{!357}
-!381 = !{!354, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!382 = !{!358}
-!383 = !{!354, !357, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!384 = !{!359}
-!385 = !{!354, !357, !358, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!386 = !{!360}
-!387 = !{!354, !357, !358, !359, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!388 = !{!361}
-!389 = !{!354, !357, !358, !359, !360, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!390 = !{!362}
-!391 = !{!354, !357, !358, !359, !360, !361, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!392 = !{!363}
-!393 = !{!354, !357, !358, !359, !360, !361, !362, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!394 = !{!364}
-!395 = !{!354, !357, !358, !359, !360, !361, !362, !363, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!396 = !{!365}
-!397 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!398 = !{!366}
-!399 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!400 = !{!367}
-!401 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!402 = !{!368}
-!403 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!404 = !{!369}
-!405 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !370, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!406 = !{!370}
-!407 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !371, !372, !373, !374, !375, !376, !377, !378, !379}
-!408 = !{!371}
-!409 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !372, !373, !374, !375, !376, !377, !378, !379}
-!410 = !{!372}
-!411 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !373, !374, !375, !376, !377, !378, !379}
-!412 = !{!373}
-!413 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !374, !375, !376, !377, !378, !379}
-!414 = !{!374}
-!415 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !375, !376, !377, !378, !379}
-!416 = !{!375}
-!417 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !376, !377, !378, !379}
-!418 = !{!376}
-!419 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !377, !378, !379}
-!420 = !{!377}
-!421 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !378, !379}
-!422 = !{!378}
-!423 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !379}
-!424 = !{!379}
-!425 = !{!354, !357, !358, !359, !360, !361, !362, !363, !364, !365, !366, !367, !368, !369, !370, !371, !372, !373, !374, !375, !376, !377, !378}
-!426 = !{!427}
-!427 = distinct !{!427, !428, !"air-alias-scope-arg(1)"}
-!428 = distinct !{!428, !"air-alias-scopes(wave_store)"}
-!429 = !{!430}
-!430 = distinct !{!430, !428, !"air-alias-scope-arg(0)"}
-!431 = !{!432}
-!432 = distinct !{!432, !433, !"air-alias-scope-arg(1)"}
-!433 = distinct !{!433, !"air-alias-scopes(signed_zero_products)"}
-!434 = !{!435}
-!435 = distinct !{!435, !433, !"air-alias-scope-arg(0)"}
-!436 = distinct !{!436, !214}
-!437 = !{!438}
-!438 = distinct !{!438, !439, !"air-alias-scope-arg(0)"}
-!439 = distinct !{!439, !"air-alias-scopes(vote_loop)"}
+!327 = distinct !{!327, !328, !"air-alias-scope-arg(2)"}
+!328 = distinct !{!328, !"air-alias-scopes(texels_out)"}
+!329 = !{!330, !331}
+!330 = distinct !{!330, !328, !"air-alias-scope-textures"}
+!331 = distinct !{!331, !328, !"air-alias-scope-arg(1)"}
+!332 = !{!331}
+!333 = !{!330, !327}
+!334 = !{!335}
+!335 = distinct !{!335, !336, !"air-alias-scope-textures"}
+!336 = distinct !{!336, !"air-alias-scopes(rw_in_place)"}
+!337 = !{!338}
+!338 = distinct !{!338, !339, !"air-alias-scope-textures"}
+!339 = distinct !{!339, !"air-alias-scopes(rw_tile_blur)"}
+!340 = distinct !{!340, !225}
+!341 = distinct !{!341, !225}
+!342 = distinct !{!342, !225}
+!343 = !{!344}
+!344 = distinct !{!344, !345, !"air-alias-scope-textures"}
+!345 = distinct !{!345, !"air-alias-scopes(rw_fragment)"}
+!346 = !{!347}
+!347 = distinct !{!347, !348, !"air-alias-scope-textures"}
+!348 = distinct !{!348, !"air-alias-scopes(sample_down)"}
+!349 = !{!350}
+!350 = distinct !{!350, !348, !"air-alias-scope-samplers"}
+!351 = !{!347, !350}
+!352 = !{!353}
+!353 = distinct !{!353, !354, !"air-alias-scope-textures"}
+!354 = distinct !{!354, !"air-alias-scopes(sample_up)"}
+!355 = !{!356}
+!356 = distinct !{!356, !357, !"air-alias-scope-textures"}
+!357 = distinct !{!357, !"air-alias-scopes(sample_down_layers)"}
+!358 = !{!359}
+!359 = distinct !{!359, !357, !"air-alias-scope-samplers"}
+!360 = !{!356, !359}
+!361 = !{!362}
+!362 = distinct !{!362, !363, !"air-alias-scope-textures"}
+!363 = distinct !{!363, !"air-alias-scopes(sample_down_distinct)"}
+!364 = !{!365}
+!365 = distinct !{!365, !363, !"air-alias-scope-samplers"}
+!366 = !{!362, !365}
+!367 = !{!368}
+!368 = distinct !{!368, !369, !"air-alias-scope-arg(0)"}
+!369 = distinct !{!369, !"air-alias-scopes(wide_bindings)"}
+!370 = !{!371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!371 = distinct !{!371, !369, !"air-alias-scope-arg(1)"}
+!372 = distinct !{!372, !369, !"air-alias-scope-arg(2)"}
+!373 = distinct !{!373, !369, !"air-alias-scope-arg(3)"}
+!374 = distinct !{!374, !369, !"air-alias-scope-arg(4)"}
+!375 = distinct !{!375, !369, !"air-alias-scope-arg(5)"}
+!376 = distinct !{!376, !369, !"air-alias-scope-arg(6)"}
+!377 = distinct !{!377, !369, !"air-alias-scope-arg(7)"}
+!378 = distinct !{!378, !369, !"air-alias-scope-arg(8)"}
+!379 = distinct !{!379, !369, !"air-alias-scope-arg(9)"}
+!380 = distinct !{!380, !369, !"air-alias-scope-arg(10)"}
+!381 = distinct !{!381, !369, !"air-alias-scope-arg(11)"}
+!382 = distinct !{!382, !369, !"air-alias-scope-arg(12)"}
+!383 = distinct !{!383, !369, !"air-alias-scope-arg(13)"}
+!384 = distinct !{!384, !369, !"air-alias-scope-arg(14)"}
+!385 = distinct !{!385, !369, !"air-alias-scope-arg(15)"}
+!386 = distinct !{!386, !369, !"air-alias-scope-arg(16)"}
+!387 = distinct !{!387, !369, !"air-alias-scope-arg(17)"}
+!388 = distinct !{!388, !369, !"air-alias-scope-arg(18)"}
+!389 = distinct !{!389, !369, !"air-alias-scope-arg(19)"}
+!390 = distinct !{!390, !369, !"air-alias-scope-arg(20)"}
+!391 = distinct !{!391, !369, !"air-alias-scope-arg(21)"}
+!392 = distinct !{!392, !369, !"air-alias-scope-arg(22)"}
+!393 = distinct !{!393, !369, !"air-alias-scope-arg(23)"}
+!394 = !{!371}
+!395 = !{!368, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!396 = !{!372}
+!397 = !{!368, !371, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!398 = !{!373}
+!399 = !{!368, !371, !372, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!400 = !{!374}
+!401 = !{!368, !371, !372, !373, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!402 = !{!375}
+!403 = !{!368, !371, !372, !373, !374, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!404 = !{!376}
+!405 = !{!368, !371, !372, !373, !374, !375, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!406 = !{!377}
+!407 = !{!368, !371, !372, !373, !374, !375, !376, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!408 = !{!378}
+!409 = !{!368, !371, !372, !373, !374, !375, !376, !377, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!410 = !{!379}
+!411 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!412 = !{!380}
+!413 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!414 = !{!381}
+!415 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!416 = !{!382}
+!417 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!418 = !{!383}
+!419 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !384, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!420 = !{!384}
+!421 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !385, !386, !387, !388, !389, !390, !391, !392, !393}
+!422 = !{!385}
+!423 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !386, !387, !388, !389, !390, !391, !392, !393}
+!424 = !{!386}
+!425 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !387, !388, !389, !390, !391, !392, !393}
+!426 = !{!387}
+!427 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !388, !389, !390, !391, !392, !393}
+!428 = !{!388}
+!429 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !389, !390, !391, !392, !393}
+!430 = !{!389}
+!431 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !390, !391, !392, !393}
+!432 = !{!390}
+!433 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !391, !392, !393}
+!434 = !{!391}
+!435 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !392, !393}
+!436 = !{!392}
+!437 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !393}
+!438 = !{!393}
+!439 = !{!368, !371, !372, !373, !374, !375, !376, !377, !378, !379, !380, !381, !382, !383, !384, !385, !386, !387, !388, !389, !390, !391, !392}
 !440 = !{!441}
-!441 = distinct !{!441, !439, !"air-alias-scope-arg(1)"}
-!442 = distinct !{!442, !214}
+!441 = distinct !{!441, !442, !"air-alias-scope-arg(1)"}
+!442 = distinct !{!442, !"air-alias-scopes(wave_store)"}
 !443 = !{!444}
-!444 = distinct !{!444, !445, !"air-alias-scope-arg(0)"}
-!445 = distinct !{!445, !"air-alias-scopes(group_sums)"}
-!446 = !{!447, !448}
-!447 = distinct !{!447, !445, !"air-alias-scope-arg(1)"}
-!448 = distinct !{!448, !445, !"air-alias-scope-arg(2)"}
-!449 = !{!448}
-!450 = !{!444, !447}
-!451 = distinct !{!451, !214}
-!452 = !{!447}
-!453 = !{!444, !448}
+!444 = distinct !{!444, !442, !"air-alias-scope-arg(0)"}
+!445 = !{!446}
+!446 = distinct !{!446, !447, !"air-alias-scope-arg(1)"}
+!447 = distinct !{!447, !"air-alias-scopes(signed_zero_products)"}
+!448 = !{!449}
+!449 = distinct !{!449, !447, !"air-alias-scope-arg(0)"}
+!450 = distinct !{!450, !225}
+!451 = !{!452}
+!452 = distinct !{!452, !453, !"air-alias-scope-arg(0)"}
+!453 = distinct !{!453, !"air-alias-scopes(vote_loop)"}
 !454 = !{!455}
-!455 = distinct !{!455, !456, !"air-alias-scope-arg(1)"}
-!456 = distinct !{!456, !"air-alias-scopes(constant_reads)"}
+!455 = distinct !{!455, !453, !"air-alias-scope-arg(1)"}
+!456 = distinct !{!456, !225}
 !457 = !{!458}
-!458 = distinct !{!458, !456, !"air-alias-scope-arg(0)"}
-!459 = distinct !{!459, !214}
-!460 = !{!461}
-!461 = distinct !{!461, !462, !"air-alias-scope-arg(2)"}
-!462 = distinct !{!462, !"air-alias-scopes(row_tail)"}
-!463 = !{!464, !465}
-!464 = distinct !{!464, !462, !"air-alias-scope-arg(0)"}
-!465 = distinct !{!465, !462, !"air-alias-scope-arg(1)"}
-!466 = !{!464}
-!467 = !{!465, !461}
-!468 = !{!465}
-!469 = !{!464, !461}
-!470 = !{!471}
-!471 = distinct !{!471, !472, !"air-alias-scope-textures"}
-!472 = distinct !{!472, !"air-alias-scopes(texel_buffer_write)"}
-!473 = !{!474}
-!474 = distinct !{!474, !475, !"air-alias-scope-arg(1)"}
-!475 = distinct !{!475, !"air-alias-scopes(texel_buffer_sum16)"}
-!476 = !{!477}
-!477 = distinct !{!477, !475, !"air-alias-scope-textures"}
-!478 = distinct !{!478, !214}
-!479 = !{!480}
-!480 = distinct !{!480, !481, !"air-alias-scope-arg(0)"}
-!481 = distinct !{!481, !"air-alias-scopes(long2_offset)"}
-!482 = !{!483, !484}
-!483 = distinct !{!483, !481, !"air-alias-scope-arg(1)"}
-!484 = distinct !{!484, !481, !"air-alias-scope-arg(2)"}
-!485 = !{!484}
-!486 = !{!480, !483}
-!487 = !{!483}
-!488 = !{!480, !484}
-!489 = !{!490, !490, i64 0}
-!490 = !{!"long", !187, i64 0}
-!491 = !{!492}
-!492 = distinct !{!492, !493, !"air-alias-scope-arg(0)"}
-!493 = distinct !{!493, !"air-alias-scopes(long_offset)"}
-!494 = !{!495, !496}
-!495 = distinct !{!495, !493, !"air-alias-scope-arg(1)"}
-!496 = distinct !{!496, !493, !"air-alias-scope-arg(2)"}
-!497 = !{!496}
-!498 = !{!492, !495}
-!499 = !{!495}
-!500 = !{!492, !496}
-!501 = !{!502}
-!502 = distinct !{!502, !503, !"air-alias-scope-arg(0)"}
-!503 = distinct !{!503, !"air-alias-scopes(long2_as_float4)"}
-!504 = !{!505, !506, !507}
-!505 = distinct !{!505, !503, !"air-alias-scope-arg(1)"}
-!506 = distinct !{!506, !503, !"air-alias-scope-arg(2)"}
-!507 = distinct !{!507, !503, !"air-alias-scope-arg(3)"}
-!508 = !{!506}
-!509 = !{!502, !505, !507}
-!510 = !{!507}
-!511 = !{!502, !505, !506}
-!512 = !{!505}
-!513 = !{!502, !506, !507}
+!458 = distinct !{!458, !459, !"air-alias-scope-arg(0)"}
+!459 = distinct !{!459, !"air-alias-scopes(group_sums)"}
+!460 = !{!461, !462}
+!461 = distinct !{!461, !459, !"air-alias-scope-arg(1)"}
+!462 = distinct !{!462, !459, !"air-alias-scope-arg(2)"}
+!463 = !{!462}
+!464 = !{!458, !461}
+!465 = distinct !{!465, !225}
+!466 = !{!461}
+!467 = !{!458, !462}
+!468 = !{!469}
+!469 = distinct !{!469, !470, !"air-alias-scope-arg(1)"}
+!470 = distinct !{!470, !"air-alias-scopes(constant_reads)"}
+!471 = !{!472}
+!472 = distinct !{!472, !470, !"air-alias-scope-arg(0)"}
+!473 = distinct !{!473, !225}
+!474 = !{!475}
+!475 = distinct !{!475, !476, !"air-alias-scope-arg(2)"}
+!476 = distinct !{!476, !"air-alias-scopes(row_tail)"}
+!477 = !{!478, !479}
+!478 = distinct !{!478, !476, !"air-alias-scope-arg(0)"}
+!479 = distinct !{!479, !476, !"air-alias-scope-arg(1)"}
+!480 = !{!478}
+!481 = !{!479, !475}
+!482 = !{!479}
+!483 = !{!478, !475}
+!484 = !{!485}
+!485 = distinct !{!485, !486, !"air-alias-scope-textures"}
+!486 = distinct !{!486, !"air-alias-scopes(texel_buffer_write)"}
+!487 = !{!488}
+!488 = distinct !{!488, !489, !"air-alias-scope-arg(1)"}
+!489 = distinct !{!489, !"air-alias-scopes(texel_buffer_sum16)"}
+!490 = !{!491}
+!491 = distinct !{!491, !489, !"air-alias-scope-textures"}
+!492 = distinct !{!492, !225}
+!493 = !{!494}
+!494 = distinct !{!494, !495, !"air-alias-scope-arg(0)"}
+!495 = distinct !{!495, !"air-alias-scopes(long2_offset)"}
+!496 = !{!497, !498}
+!497 = distinct !{!497, !495, !"air-alias-scope-arg(1)"}
+!498 = distinct !{!498, !495, !"air-alias-scope-arg(2)"}
+!499 = !{!498}
+!500 = !{!494, !497}
+!501 = !{!497}
+!502 = !{!494, !498}
+!503 = !{!504, !504, i64 0}
+!504 = !{!"long", !198, i64 0}
+!505 = !{!506}
+!506 = distinct !{!506, !507, !"air-alias-scope-arg(0)"}
+!507 = distinct !{!507, !"air-alias-scopes(long_offset)"}
+!508 = !{!509, !510}
+!509 = distinct !{!509, !507, !"air-alias-scope-arg(1)"}
+!510 = distinct !{!510, !507, !"air-alias-scope-arg(2)"}
+!511 = !{!510}
+!512 = !{!506, !509}
+!513 = !{!509}
+!514 = !{!506, !510}
+!515 = !{!516}
+!516 = distinct !{!516, !517, !"air-alias-scope-arg(0)"}
+!517 = distinct !{!517, !"air-alias-scopes(long2_as_float4)"}
+!518 = !{!519, !520, !521}
+!519 = distinct !{!519, !517, !"air-alias-scope-arg(1)"}
+!520 = distinct !{!520, !517, !"air-alias-scope-arg(2)"}
+!521 = distinct !{!521, !517, !"air-alias-scope-arg(3)"}
+!522 = !{!520}
+!523 = !{!516, !519, !521}
+!524 = !{!521}
+!525 = !{!516, !519, !520}
+!526 = !{!519}
+!527 = !{!516, !520, !521}

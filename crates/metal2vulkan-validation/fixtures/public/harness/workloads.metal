@@ -1,5 +1,5 @@
-// Owned fixture: the kernels of the harness's authored workloads (crates/metal2vulkan-harness),
-// each standing for a class of compute work: bandwidth-bound, ALU-bound, threadgroup memory with
+// Owned fixture: the functions of the harness's authored workloads (crates/metal2vulkan-harness),
+// each standing for a class of work: bandwidth-bound, ALU-bound, threadgroup memory with
 // barriers, SIMD reductions, 2D image-like indexing, many tiny dispatches in a chain, narrow
 // integer arithmetic, sampling through a runtime sampler, through a constexpr one and over a grid
 // more than one deep, products by a constant zero of either sign, many buffers bound for each of
@@ -7,10 +7,11 @@
 // constants, rows of floats written four at a time into a Shared buffer with their tail guarded,
 // and a grid's cells indexed by row, with the control the harness's tests hold beside it, 64-bit
 // integer leaves read, added to and written, as integers and as their words' floats, read-write
-// textures read and written in place and through a threadgroup tile; and one kernel the new
-// runtime's device tests run against Metal's reading of it (row_barrier). Written from scratch for
-// it; `scripts/regen-air-fixtures/regen-air-fixtures.sh --dir harness` compiles it. The harness
-// holds a CPU reference of every workload's result. No translator sweep reads this directory.
+// textures read and written in place, through a threadgroup tile and by a fragment function over a
+// fullscreen triangle; and one kernel the new runtime's device tests run against Metal's reading of
+// it (row_barrier). Written from scratch for it; `scripts/regen-air-fixtures/regen-air-fixtures.sh
+// --dir harness` compiles it. The harness holds a CPU reference of every workload's result. No
+// translator sweep reads this directory.
 #include <metal_stdlib>
 using namespace metal;
 
@@ -306,6 +307,23 @@ kernel void rw_tile_blur(texture2d<float, access::read_write> source [[texture(0
         }
     }
     destination.write(sum * 0.0625f, position);
+}
+
+// A fullscreen triangle with no vertex buffer: vertex `vid` at (-1, -1), (3, -1) and (-1, 3).
+vertex float4 rw_fullscreen(uint vid [[vertex_id]]) {
+    float2 at = float2(float((vid << 1) & 2), float(vid & 2)) * 2.0f - 1.0f;
+    return float4(at, 0.0f, 1.0f);
+}
+
+// A read-write texture read and written in place by a fragment function: each fragment reads the
+// texel at its pixel, writes it back mapped by the affine step rw_in_place takes, and returns the
+// texel it read, one texture read, one texture write and one colour a fragment.
+fragment float4 rw_fragment(float4 position [[position]],
+                            texture2d<float, access::read_write> image [[texture(0)]]) {
+    uint2 at = uint2(position.xy);
+    float4 texel = image.read(at);
+    image.write(texel * 0.5f + 0.25f, at);
+    return texel;
 }
 
 // Sampling through a runtime sampler (`setSamplerState:atIndex:`, linear, clamped to the edge): a
