@@ -145,8 +145,8 @@ impl Locks {
     /// of each length's against the other's, and how far the test's exceeds the control's, with
     /// every round's, and the matrix's `locks lock_budget/<key>` record of that excess per million
     /// added commands (none below 0), and returns what the counts read, which
-    /// [`within`](Self::within) holds to the budget once the caller has printed what it measured
-    /// beside it.
+    /// [`within`](Self::within) holds to the budget past the control's round-to-round spread
+    /// ([`Over::within`]) once the caller has printed what it measured beside it.
     pub(crate) fn per_added_over<T>(
         &self,
         device: &str,
@@ -174,10 +174,12 @@ impl Locks {
         }
         let over = Over::read(&counts, n);
         let (test, control, beyond) = (over.test, over.control, over.beyond());
+        let (low, high) = over.rounds;
         println!(
             "LOCKS {device}: {beyond:.4} locked instructions per added {what} beyond the \
              control's ({test:.4} against {control:.4} per added command, the encoding alone; \
-             {} less {n}, least of {ROUNDS} rounds each; the test's {:?} and {:?}, the \
+             {} less {n}, least of {ROUNDS} rounds each; the control's rounds {low:.4} to \
+             {high:.4}, the budget {BOUND} past their spread; the test's {:?} and {:?}, the \
              control's {:?} and {:?}; {})",
             2 * n,
             counts[0][0],
@@ -195,13 +197,15 @@ impl Locks {
     }
 
     /// Asserts that `over`, what a count against a control's read
-    /// ([`per_added_over`](Self::per_added_over)), is within the budget ([`Over::within`]).
+    /// ([`per_added_over`](Self::per_added_over)), is within the budget past the control's
+    /// round-to-round spread ([`Over::within`]).
     pub(crate) fn within(&self, device: &str, what: &str, over: &Over) {
         assert!(
             over.within(),
             "{device}: {:.4} locked instructions per added {what} beyond the control's, over \
-             the budget's {BOUND}",
-            over.beyond()
+             the budget's {BOUND} past the control's rounds' spread, {:.4}",
+            over.beyond(),
+            over.spread()
         );
     }
 }

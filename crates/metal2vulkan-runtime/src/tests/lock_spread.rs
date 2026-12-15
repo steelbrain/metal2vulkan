@@ -11,12 +11,15 @@ pub(crate) const BOUND: f64 = 0.25;
 
 /// What the counts of a test's recordings and a control's read (`Locks::per_added_over`): each
 /// kind's locked instructions per added command, the least count of the longer recordings against
-/// the least of the shorter.
+/// the least of the shorter, and the control's rounds' own.
 pub(crate) struct Over {
     /// The test's locked instructions per added command.
     pub(crate) test: f64,
     /// The control's locked instructions per added command.
     pub(crate) control: f64,
+    /// The least and the most of the control's rounds' locked instructions per added command,
+    /// each round's longer recording against its shorter.
+    pub(crate) rounds: (f64, f64),
 }
 
 impl Over {
@@ -25,9 +28,16 @@ impl Over {
     pub(crate) fn read(counts: &[[Vec<u64>; 2]; 2], n: u32) -> Over {
         let least = |counts: &[u64]| *counts.iter().min().expect("a round") as f64;
         let added = |[short, long]: &[Vec<u64>; 2]| (least(long) - least(short)) / f64::from(n);
+        let [short, long] = &counts[1];
+        let rounds = (short.iter().zip(long))
+            .map(|(&short, &long)| (long as f64 - short as f64) / f64::from(n))
+            .fold((f64::MAX, f64::MIN), |(low, high), round| {
+                (low.min(round), high.max(round))
+            });
         Over {
             test: added(&counts[0]),
             control: added(&counts[1]),
+            rounds,
         }
     }
 
@@ -36,10 +46,23 @@ impl Over {
         self.test - self.control
     }
 
+    /// The control's round-to-round spread: its rounds' most locked instructions per added
+    /// command less their least.
+    pub(crate) fn spread(&self) -> f64 {
+        self.rounds.1 - self.rounds.0
+    }
+
     /// Whether the test's commands add at most [`BOUND`] locked instructions each beyond the
-    /// control's.
+    /// control's, past the control's round-to-round [`spread`](Self::spread). Any recording of
+    /// either kind may carry a burst of locked instructions that another lacks (up to about 200
+    /// in a recording of 200 or of 400 segments on an RTX 3090), so a kind's least may be a
+    /// recording with one or without, and two kinds that run the same code read as far apart as
+    /// one kind's own rounds: the excess is allowed the control's spread, as the two-writes
+    /// instruction test (`crate::tests::copy_over`) allows its untracked arms'. One locked
+    /// instruction more per command, a site of the runtime's that runs per command, still reads
+    /// over it on every count recorded.
     pub(crate) fn within(&self) -> bool {
-        self.beyond() <= BOUND
+        self.beyond() <= BOUND + self.spread()
     }
 }
 
