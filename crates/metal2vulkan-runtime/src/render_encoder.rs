@@ -769,14 +769,12 @@ fn write_buffer_address(bytes: &mut [u8], at: usize, table: &Tables, slot: u32, 
 
 /// What a draw of `draws` reaches through its slots with `tables` bound and through the
 /// `use_resource` declarations `declared`, as the copies over buffers read it (`crate::over`), in
-/// order: its buffers where `buffers`, then its textures, each at a slot of `rows` (bit `i` of a
-/// table's slot `i`, [`rows_slots`]) as [`Reached::Rows`], then the declared textures and, where
+/// order: its buffers where `buffers`, then its textures, then the declared textures and, where
 /// `buffers`, buffers; with `written`, those it writes alone.
 fn slots<'a>(
     draws: &'a Draws,
     tables: &'a [Tables; TABLES],
     declared: &'a [Declared],
-    rows: [u128; TABLES],
     buffers: bool,
     written: bool,
 ) -> impl Iterator<Item = (Reached<'a>, Access)> + 'a {
@@ -799,11 +797,7 @@ fn slots<'a>(
         })
         .chain(
             (draws.textures.iter().filter(kept)).filter_map(move |&(table, slot, access)| {
-                let texture = tables[table].texture(slot)?;
-                match holds(rows[table], slot) {
-                    true => Some((Reached::Rows(texture), access)),
-                    false => Some((Reached::Texture(texture), access)),
-                }
+                Some((Reached::Texture(tables[table].texture(slot)?), access))
             }),
         )
         .chain(declared)
@@ -856,6 +850,29 @@ fn rows_slots(
 /// Whether bit `slot` of `slots` is set: none past its 128.
 fn holds(slots: u128, slot: u32) -> bool {
     slots.checked_shr(slot).is_some_and(|bits| bits & 1 == 1)
+}
+
+/// `reached`, of a draw of `draws` with `tables` bound, as [`Reached::Rows`] where it is a texture
+/// bound at a slot of `rows` ([`rows_slots`]), which leaves out any texture the draw also reaches
+/// through its image: every slot of such a texture is one of `rows`.
+fn rows_reached<'a>(
+    reached: Reached<'a>,
+    draws: &Draws,
+    tables: &[Tables; TABLES],
+    rows: &[u128; TABLES],
+) -> Reached<'a> {
+    let Reached::Texture(texture) = reached else {
+        return reached;
+    };
+    let id = texture.id();
+    let at_rows = (draws.rows.iter()).any(|&(table, slot, ..)| {
+        holds(rows[table], slot)
+            && (tables[table].texture(slot)).is_some_and(|bound| bound.id() == id)
+    });
+    match at_rows {
+        true => Reached::Rows(texture),
+        false => reached,
+    }
 }
 
 /// What a draw draws.
@@ -5673,15 +5690,21 @@ impl RenderCommandEncoder {
                 let vertex = (vertex_reads.clone())
                     .filter(|_| buffers)
                     .map(|buffer| (Reached::Buffer(buffer.span()), Access::Read));
-                // The slots whose copies in count in `Metrics::over_copies_draw_rows`, worked out
-                // only while a texture over a buffer in an image of its own is bound.
+                let reached = slots(draws, tables, &self.declared.each, buffers, false);
+                // Its textures at the slots whose copies in count in
+                // `Metrics::over_copies_draw_rows`, worked out only while a texture over a buffer
+                // in an image of its own is bound; any other draw's reach is as it was.
                 let copied = tables.iter().any(|tables| tables.copied > 0);
-                let rows = match !commands && copied && !draws.rows.is_empty() {
-                    true => rows_slots(draws, tables, &self.pass, &self.declared.each),
-                    false => [0; TABLES],
-                };
-                let reached = slots(draws, tables, &self.declared.each, rows, buffers, false);
-                building.overs_owed(reached.chain(vertex), unbound)
+                match !commands && copied && !draws.rows.is_empty() {
+                    true => {
+                        let rows = rows_slots(draws, tables, &self.pass, &self.declared.each);
+                        let reached = reached.map(|(reached, access)| {
+                            (rows_reached(reached, draws, tables, &rows), access)
+                        });
+                        building.overs_owed(reached.chain(vertex), unbound)
+                    }
+                    false => building.overs_owed(reached.chain(vertex), unbound),
+                }
             }
         };
         let mut backs = Vec::new();
@@ -5787,14 +5810,7 @@ impl RenderCommandEncoder {
         (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends")
             .overs_after(
-                slots(
-                    draws,
-                    &self.tables,
-                    &self.declared.each,
-                    [0; TABLES],
-                    true,
-                    true,
-                ),
+                slots(draws, &self.tables, &self.declared.each, true, true),
                 draws.writes_unbound || (commands && draws.writes_memory),
             );
     }
