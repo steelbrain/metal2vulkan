@@ -1,7 +1,7 @@
 // What the x86 Macs' Metal answers for a texture's rows off the device's linear texture alignment,
 // and when a texture made by a buffer's tiled form takes the buffer's bytes.
 //
-// Nine groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
+// Ten groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
 // Metal ends ends its process alone, and its END line says how, with the step it was at and
 // Metal's words from its standard error; after the first case whose command buffer ends in an
 // error, whose child times out or whose Metal words name a GPU fault, no further case runs, and
@@ -93,13 +93,17 @@
 //                     the buffer, a wait on a shared event, the first use (o_c_waitfirst: the wait
 //                     first); committed; about 200 ms later the buffer as the CPU sees it and C
 //                     written by the CPU; then the event signalled; then a later read.
+//   tiledmanaged  The tiled form over a Managed buffer and, as the control, over a Shared one,
+//            each with a Managed and with a Shared descriptor, on both devices, in the tiled
+//            shapes: made (its storage mode) or nil, and where made, the tiled group's reads
+//            with `didModifyData` as the call.
 //
 // buftex, devtex, tiledmake and tiledpriv run twice, with Metal's API validation off
 // (MTL_DEBUG_LAYER removed from the child's environment) and on (MTL_DEBUG_LAYER=1); the case
 // line's `layer` says whether the device the child made is the validation layer's (its class is
 // an MTLDebug one), and the END line's `banner` whether Metal printed its validation banner.
-// align, tiled and tiledorder run with it off, tiledx with it off but for p4 and p8, which run
-// both, and tiledtake with it off but for q1priv, which runs both.
+// align, tiled, tiledorder and tiledmanaged run with it off, tiledx with it off but for p4 and
+// p8, which run both, and tiledtake with it off but for q1priv, which runs both.
 //
 // The devices are told apart by their flags alone, never by a name: `5300M` is the one neither
 // low-power nor removable, `UHD630` the low-power one. A device line says whether the name holds
@@ -113,7 +117,7 @@
 // Run (with no group named it runs every group, about 400 processes):
 //
 //   ./linear_texture_pitches [align] [buftex] [devtex] [tiled] [tiledmake] [tiledpriv] [tiledx]
-//       [tiledtake] [tiledorder]
+//       [tiledtake] [tiledorder] [tiledmanaged]
 //
 // **What it answered** (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1,
 // 25G241; one run of the first four groups, 283 cases, none timed out, every command buffer
@@ -2060,7 +2064,7 @@ static int rows_for(uint32_t align, uint32_t *rows) {
 
 static const char *const kGroups[] = {"align",     "buftex",    "devtex", "tiled",
                                       "tiledmake", "tiledpriv", "tiledx", "tiledtake",
-                                      "tiledorder"};
+                                      "tiledorder", "tiledmanaged"};
 enum { kGroupCount = sizeof kGroups / sizeof kGroups[0] };
 static int gWanted[kGroupCount];
 
@@ -2087,7 +2091,7 @@ static int choose_groups(int argc, char **argv) {
         }
         if (!known) {
             printf("unknown group %s (align buftex devtex tiled tiledmake tiledpriv tiledx "
-                   "tiledtake tiledorder)\n",
+                   "tiledtake tiledorder tiledmanaged)\n",
                    argv[a]);
             return 0;
         }
@@ -2376,6 +2380,38 @@ static int parent(int argc, char **argv) {
                 snprintf(what, sizeof what, "tiledorder %s dev=%s fmt=%s pitch=%u", to_kinds[k],
                          kLabels[d], kFormats[i].name, pitch);
                 run_case(what, 0, argv);
+            }
+        }
+    }
+    // tiledmanaged: the tiled form over a Managed buffer and over a Shared one, each with a
+    // Managed and with a Shared descriptor; both devices, the two tiled shapes, validation off.
+    const char *tm_modes[] = {"managed", "shared"};
+    for (int d = 0; d < 2 && wants("tiledmanaged"); d++) {
+        for (unsigned s = 0; s < 2 && found[d]; s++) {
+            int i = shapes[s].format;
+            uint32_t align = gAlign[d][i];
+            uint32_t pitch =
+                shapes[s].aligned ? (kRowBytes + align - 1) / align * align : kRowBytes;
+            snprintf(a[1], 32, "%u", pitch);
+            for (unsigned b = 0; b < 2; b++) {
+                for (unsigned e = 0; e < 2; e++) {
+                    char *argv[] = {gSelf,
+                                    "--child",
+                                    "tiled",
+                                    (char *)kLabels[d],
+                                    (char *)tm_modes[b],
+                                    (char *)tm_modes[e],
+                                    "tiled",
+                                    (char *)kFormats[i].name,
+                                    a[1],
+                                    "moddata",
+                                    NULL};
+                    char what[160];
+                    snprintf(what, sizeof what,
+                             "tiledmanaged dev=%s storage=%s desc=%s fmt=%s pitch=%u", kLabels[d],
+                             tm_modes[b], tm_modes[e], kFormats[i].name, pitch);
+                    run_case(what, 0, argv);
+                }
             }
         }
     }
