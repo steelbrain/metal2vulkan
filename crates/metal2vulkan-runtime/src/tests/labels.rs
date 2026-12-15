@@ -1033,6 +1033,7 @@ labels! {
     TextureFactsPastCap = "texture_facts_past_cap",
     TextureFactsSweep = "texture_facts_sweep",
     TextureRows = "texture_rows",
+    TextureRowsDrawCopies = "texture_rows_draw_copies",
     TextureViews = "texture_views",
     TextureViewsOfCubes = "texture_views_of_cubes",
     TiledAtRun = "tiled_at_run",

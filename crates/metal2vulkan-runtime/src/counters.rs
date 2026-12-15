@@ -1268,6 +1268,7 @@ struct Atomics {
     private_makes_by_len: [[AtomicU64; 2]; MAKE_LENS_MIB.len() + 2],
     managed_bytes_captured: AtomicU64,
     over_copies_captured: AtomicU64,
+    over_copies_draw_rows: AtomicU64,
     held_releases: AtomicU64,
     held_release_bytes: AtomicU64,
     held_release_starts: AtomicU64,
@@ -3087,6 +3088,7 @@ impl Counters {
             }),
             managed_bytes_captured: a.managed_bytes_captured.load(Relaxed),
             over_copies_captured: a.over_copies_captured.load(Relaxed),
+            over_copies_draw_rows: a.over_copies_draw_rows.load(Relaxed),
             held_releases: a.held_releases.load(Relaxed),
             held_release_bytes: a.held_release_bytes.load(Relaxed),
             held_release_starts: a.held_release_starts.load(Relaxed),
@@ -4650,6 +4652,20 @@ pub struct Metrics {
     /// them, whether or not a command buffer of the submission that takes the copy-in uses the
     /// texture. No Metal counterpart: Metal reads such a texture in place.
     pub over_copies_captured: u64,
+    /// Of [`over_copies`](Self::over_copies), the copies into a texture's image that draws take
+    /// where they reach the texture only at slots its rows would serve as they serve a kernel's
+    /// slot: slots whose functions read, write or size it as a plain 2D texture and never sample
+    /// it (`TextureSlot::rows`), for a use whose memory the rows take (the texture's rows are
+    /// read only over device-local memory or on a device with unified memory, and never written
+    /// over a Managed buffer's device copy), the texture not bound at another slot of the draw
+    /// that reaches its image, not an attachment of the draw's pass and not declared through
+    /// `use_resource`. Counted for a copy in at such a draw (the image stale after a write of
+    /// the buffer), and for a copy in the upload that leads a submission where every use of the
+    /// texture in each command buffer that leans on it was such a draw's. A draw of an indirect
+    /// command buffer's commands counts none. A render pipeline's functions are not lowered for
+    /// rows, so the draws take these copies. No Metal counterpart: Metal reads such a texture in
+    /// place.
+    pub over_copies_draw_rows: u64,
     /// Releases of a texture or a block while an upload not yet submitted held it: a texture
     /// whose last handle and last command buffer were gone, or a block given back, while a call's
     /// upload (a copy, a zero fill, a move home, an acquire of another API's writes) still held

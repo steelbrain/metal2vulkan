@@ -1733,6 +1733,7 @@ field	metal2vulkan-runtime::Metrics.over_copies_captured	pub over_copies_capture
 field	metal2vulkan-runtime::Metrics.over_copies_dedicated	pub over_copies_dedicated: u64
 field	metal2vulkan-runtime::Metrics.over_copies_dma_buf	pub over_copies_dma_buf: u64
 field	metal2vulkan-runtime::Metrics.over_copies_dma_bufs	pub over_copies_dma_bufs: u64
+field	metal2vulkan-runtime::Metrics.over_copies_draw_rows	pub over_copies_draw_rows: u64
 field	metal2vulkan-runtime::Metrics.over_copies_host_memory	pub over_copies_host_memory: u64
 field	metal2vulkan-runtime::Metrics.over_copies_host_memory_restore	pub over_copies_host_memory_restore: u64
 field	metal2vulkan-runtime::Metrics.over_copies_image_memory	pub over_copies_image_memory: u64
