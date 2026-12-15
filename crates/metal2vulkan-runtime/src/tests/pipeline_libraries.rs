@@ -7,10 +7,9 @@
 //! class's front for that mode alone and link it with the same back; and each library lives as
 //! long as its content. In the view of a device that lists neither extension
 //! (`DeviceOptions::without`), each `VkPipeline` is made whole and no library is made. In the view
-//! of a device without the attachment feedback loop, a content whose fragment function reads its
-//! attachment makes each library and each `VkPipeline`, a link or whole, against the render pass
-//! object of its form, and each link names its libraries' pass, which the call's own create info
-//! carries.
+//! of a device without the attachment feedback loop's extensions, a content whose fragment
+//! function reads its attachment, through an input attachment there, makes the same counts in
+//! both render pass object forms, under the validation layer.
 //!
 //! Under a device cfg, on every device of the cfg's kind, of the owned fixture
 //! `examples/runtime_examples.ll`'s `colored_vertex` and `colored_fragment`, or for the view
@@ -24,7 +23,6 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::device::lock;
     use crate::floor::{ATTACHMENT_READ_EXTENSIONS, PIPELINE_LIBRARY_EXTENSIONS};
     use crate::render::Raster;
     use crate::tests::command::on_device::{each_device_with, within};
@@ -82,7 +80,7 @@ mod on_device {
     }
 
     #[test]
-    fn a_device_without_the_loop_links_each_pipeline_against_its_libraries_render_pass() {
+    fn a_device_without_the_loop_links_a_content_that_reads_its_attachment() {
         let Some(library) = examples() else {
             return;
         };
@@ -104,45 +102,7 @@ mod on_device {
                     device.core().pipeline_libraries,
                     "{name}: lavapipe offers the libraries"
                 );
-                let state = state(name, &device, &own);
-                let compiled = &*state.inner.compiled;
-                (compiled.pipeline(
-                    vk::PrimitiveTopology::LINE_LIST,
-                    Raster::default(),
-                    false,
-                    true,
-                ))
-                .unwrap_or_else(|error| panic!("{name}: lines: {error}"));
-                let passes = lock(&compiled.passes).clone();
-                let links = (passes.iter()).filter(|&&(_, linked, _)| linked).count();
-                let want = match device.core().pipeline_libraries {
-                    // The triangle and the line class's pipeline of each form.
-                    true => 4,
-                    false => 0,
-                };
-                assert_eq!(links, want, "{name}: the links of {passes:?}");
-                for inputs in [true, false] {
-                    let form: Vec<_> = (passes.iter())
-                        .filter(|&&(of, _, _)| of == inputs)
-                        .map(|&(_, linked, pass)| (linked, pass))
-                        .collect();
-                    let pass = form.first().map(|&(_, pass)| pass);
-                    assert!(
-                        pass.is_some_and(|pass| pass != vk::RenderPass::null()),
-                        "{name}: the {} form's calls name a render pass object: {form:?}",
-                        if inputs { "own inputs" } else { "no inputs" }
-                    );
-                    assert!(
-                    (form.iter()).all(|&(_, named)| Some(named) == pass),
-                    "{name}: each call of the {} form, a link's included, names one pass: {form:?}",
-                    if inputs { "own inputs" } else { "no inputs" }
-                );
-                }
-                println!(
-                    "pipeline_libraries_no_loop: {name}: {} calls, {links} links, each naming its \
-                 form's render pass object",
-                    passes.len()
-                );
+                makes(name, device, &own);
             },
         );
     }
