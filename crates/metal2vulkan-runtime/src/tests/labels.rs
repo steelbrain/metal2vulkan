@@ -922,6 +922,7 @@ labels! {
     ScheduledRefusals = "scheduled_refusals",
     SecondQuiesce = "second_quiesce",
     SeededBeforeTheBody = "seeded_before_the_body",
+    SegmentEncodeInstructions = "segment_encode_instructions",
     SetPools = "set_pools",
     SetPoolsLoop = "set_pools_loop",
     SetPoolsThreads = "set_pools_threads",
