@@ -492,10 +492,8 @@ fn run(
         let res = resources(plan, p, out, state);
         let (o, imgs) = run_with_images(m, &cfg, res, images(plan, storage))
             .unwrap_or_else(|e| panic!("{stem}: {state:?}: {e:?}"));
-        let words: Vec<u32> = o.buffers[1]
-            .chunks_exact(4)
-            .map(|w| u32::from_le_bytes(w.try_into().expect("a word")))
-            .collect();
+        let (words, _) = o.buffers[1].as_chunks::<4>();
+        let words: Vec<u32> = words.iter().map(|w| u32::from_le_bytes(*w)).collect();
         runs.push((words, imgs));
     }
     assert!(runs[0] == runs[1], "{stem}: scheduling orders disagree");
