@@ -112,9 +112,9 @@
 //            `means-of-` the one it holds within 2, `zero` or `other`. A getBytes level is also
 //            compared with the level as read 3 read it (`as-read`).
 //   tiledint  The levels past the first of a tiled texture of two and of three levels in formats
-//            the runtime makes no such levels for: RGBA8Uint and R32Uint (integer formats), and
-//            RGB9E5Float (the runtime blits each level from the one above, and Vulkan does not
-//            require a device to blit into `E5B9G9R9_UFLOAT_PACK32`). Over a Shared buffer with a
+//            no linear filter makes levels of: RGBA8Uint and R32Uint (integer formats), and
+//            RGB9E5Float (which Vulkan does not require a device to blit into,
+//            `E5B9G9R9_UFLOAT_PACK32`). Over a Shared buffer with a
 //            Managed descriptor, at the format's aligned row, ShaderRead: A in the buffer at the
 //            make; B written by the CPU before any GPU use; read 1 (the first use); C written and
 //            `didModifyData`; read 2. A read is a blit of every level into a buffer, the blits in
@@ -326,6 +326,24 @@
 //     most 29 of 192 texels within 2 of A's chain). So `getBytes:` of a level past the first
 //     reads the buffer's bytes too, not the level the GPU reads, at a place in the buffer this
 //     group does not measure.
+//
+// **What tiledint answered** (the same two devices and macOS; one run of tiledint, 24 cases, none
+// timed out, every command buffer completed). Every texture is made, of the levels asked, as a
+// Shared one at the row of 256 bytes (the alignment both devices state for the three formats), and
+// every row below holds at two and at three levels, with Metal's validation layer off and on
+// alike:
+//
+//   * Level 0 holds B at read 1 and C at read 2, every texel, on both devices in every format.
+//   * RGBA8Uint and R32Uint on the 5300M: every texel of every level past the first is the
+//     bottom-right texel of the 2x2 of the level above (`pick-BR`, 48 of 48 at level 1, 12 of 12
+//     at level 2), at both reads: the levels are made again at the call's take.
+//   * RGBA8Uint and R32Uint on the UHD 630: every texel is the 2x2 mean of the level above with
+//     each component rounded half up (`box-round`, 48 of 48 and 12 of 12; rounded down, 3 and 1
+//     texels in RGBA8Uint, 27 and 8 in R32Uint), at both reads.
+//   * RGB9E5Float on the 5300M: every level past the first is zero at both reads.
+//   * RGB9E5Float on the UHD 630: the levels past the first are none of the classes (the largest
+//     deviation from the 2x2 mean of a colour 1834.09 and 2954.12 at level 1, 387.38 and 542.50 at
+//     level 2, in units of the texel's last mantissa place), nor the level as read 1 read it.
 //
 // On an Apple M3 Max under macOS 27.0.1 (this x86_64 binary under Rosetta) both alignments are 16
 // for every format, so every row here is taken, and its buffers do not answer the tiled form.
