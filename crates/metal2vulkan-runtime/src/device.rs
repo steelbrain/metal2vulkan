@@ -455,6 +455,13 @@ pub(crate) struct Core {
     /// (`texture::explicit_image`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) plane_layout_refused: AtomicBool,
+    /// For the device tests: the driver makes each explicit `DRM_FORMAT_MOD_LINEAR` image of a
+    /// texture over a dma-buf and lays its plane at a pitch of its own, 256 bytes past the one
+    /// asked, as AMDVLK 2025.Q2.1 lays a plane whose asked pitch is not its own (it reads the
+    /// plane's offset alone): the plane layout read from the made image answers that pitch. It
+    /// exists in device test builds alone, and so does its read (`texture::explicit_image`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) plane_layout_moved: AtomicBool,
     /// For the device tests: the process has no fd to spare for a duplicate of a dma-buf's fd,
     /// so each duplicate the runtime makes of one, the block's at its import and a texture's for
     /// its own import (`import::duplicate`), is refused while it is set. It exists in device test
@@ -1259,6 +1266,8 @@ impl Device {
             linear_dma_buf_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             plane_layout_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            plane_layout_moved: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
             dma_buf_dups_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]

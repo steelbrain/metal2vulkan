@@ -471,10 +471,20 @@ mod on_device {
         });
     }
 
-    /// Whether the device makes an explicit `DRM_FORMAT_MOD_LINEAR` image of `shape` for the
-    /// dma-buf's handle, its one plane at `offset` with rows `pitch` apart, as a sampled
-    /// texture's: `false` where it answers `VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`.
-    fn takes_layout(name: &str, device: &Device, shape: Shape, offset: u64, pitch: u64) -> bool {
+    /// The driver's answer to an explicit `DRM_FORMAT_MOD_LINEAR` image of `shape` for the
+    /// dma-buf's handle, its one plane asked at `offset` with rows `pitch` apart, as a sampled
+    /// texture's: the place and pitch it lays that plane at (`VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT`,
+    /// `vkGetImageSubresourceLayout`), or `None` where it answers
+    /// `VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`. A driver that validates the plane
+    /// lays it where asked or refuses it; AMDVLK 2025.Q2.1 takes the asked place alone and lays
+    /// the rows at a pitch of its own.
+    fn drivers_answer(
+        name: &str,
+        device: &Device,
+        shape: Shape,
+        offset: u64,
+        pitch: u64,
+    ) -> Option<(u64, u64)> {
         let core = device.core();
         let planes = [vk::SubresourceLayout {
             offset,
@@ -508,28 +518,48 @@ mod on_device {
         // SAFETY: the device's queries offer the modifier's image for the handle ([`route`]).
         match unsafe { core.device.create_image(&info, None) } {
             Ok(image) => {
+                let plane = vk::ImageSubresource {
+                    aspect_mask: vk::ImageAspectFlags::MEMORY_PLANE_0_EXT,
+                    mip_level: 0,
+                    array_layer: 0,
+                };
+                // SAFETY: the image is the device's, of the modifier tiling, of one plane.
+                let laid = unsafe { core.device.get_image_subresource_layout(image, plane) };
                 // SAFETY: nothing holds the image, bound to nothing.
                 unsafe { core.device.destroy_image(image, None) };
-                true
+                Some((laid.offset, laid.row_pitch))
             }
-            Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT) => false,
+            Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT) => None,
             Err(result) => panic!("{name}: vkCreateImage: {result:?}"),
         }
     }
 
+    /// The device tests' stand-in a place of the plane layout test runs under.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Stand {
+        /// None: the driver answers for itself.
+        Off,
+        /// The driver refuses the plane (`Core::plane_layout_refused`).
+        Refused,
+        /// The driver makes the image and lays its plane at a pitch of its own
+        /// (`Core::plane_layout_moved`).
+        Moved,
+    }
+
     /// Where the device's queries give a texture over a dma-buf its explicit modifier image
     /// ([`Route::Explicit`]), in either arm ([`ARMS`]), a texture whose plane the driver refuses
-    /// at its place or pitch (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`, asked here
-    /// of the device, or answered by the device tests' stand-in for a driver that refuses it,
-    /// `Core::plane_layout_refused`), or whose plane ends past the dma-buf (its place plus its
-    /// height of rows at its pitch) though its last row ends within it, is the counted copy under
-    /// `OverCause::PlaneLayout`, its copies counted in `Metrics::over_copies_plane_layout`; one
-    /// the driver takes within the dma-buf is in place. Asked: an `A8Unorm` 96x24 at its tight
-    /// row of 96 bytes, at its row rounded up to the linear alignment answer 64 bytes into the
-    /// dma-buf, at a pitch of 512 bytes at the dma-buf's first byte, under the stand-in and then
-    /// without it, and at that pitch where its plane ends 256 bytes past the dma-buf; the last
-    /// two places and pitches are multiples of 256 bytes, as RADV takes a plane. Its texels read
-    /// exact either way.
+    /// at its place or pitch (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), or makes
+    /// but lays at another place or pitch (its plane's subresource layout read from the image),
+    /// each asked here of the device or answered by the device tests' stand-ins ([`Stand`]), or
+    /// whose plane ends past the dma-buf (its place plus its height of rows at its pitch) though
+    /// its last row ends within it, is the counted copy under `OverCause::PlaneLayout`, its copies
+    /// counted in `Metrics::over_copies_plane_layout`; one the driver takes and lays where asked
+    /// within the dma-buf is in place. Asked: an `A8Unorm` 96x24 at its tight row of 96 bytes, at
+    /// its row rounded up to the linear alignment answer 64 bytes into the dma-buf, at a pitch of
+    /// 512 bytes at the dma-buf's first byte, under each stand-in and then without them, and at
+    /// that pitch where its plane ends 256 bytes past the dma-buf; the last three places and
+    /// pitches are multiples of 256 bytes, as RADV takes a plane. Its texels read exact either
+    /// way.
     #[test]
     fn a_texture_over_a_dma_buf_off_its_drivers_plane_layout_is_copied_under_its_cause() {
         each_device(Label::DmaBufModifierPlaneLayout, |name, _, device| {
@@ -547,11 +577,12 @@ mod on_device {
             let past = len - PAST_PITCH * rows + 256;
             let first = IndexClass::Texture.range().start;
             let places = [
-                (0, shape.row(), false),
-                (64, rounded, false),
-                (0, PAST_PITCH, true),
-                (0, PAST_PITCH, false),
-                (past, PAST_PITCH, false),
+                (0, shape.row(), Stand::Off),
+                (64, rounded, Stand::Off),
+                (0, PAST_PITCH, Stand::Refused),
+                (0, PAST_PITCH, Stand::Moved),
+                (0, PAST_PITCH, Stand::Off),
+                (past, PAST_PITCH, Stand::Off),
             ];
             let count = u32::try_from(2 * places.len()).expect("a count");
             (device.grant_indices(IndexClass::Texture, first, count)).expect("a grant");
@@ -574,22 +605,30 @@ mod on_device {
                 let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
                 let queue = device.new_command_queue(4).expect("a queue");
                 let counters = device.counters();
-                for (offset, pitch, forced) in places {
-                    let taken_by_driver = takes_layout(name, &device, shape, offset, pitch);
+                for (offset, pitch, stand) in places {
+                    let answer = drivers_answer(name, &device, shape, offset, pitch);
+                    let taken_by_driver = answer == Some((offset, pitch));
+                    let said = match answer {
+                        Some((at, laid_pitch)) => format!("laid at {at}, pitch {laid_pitch}"),
+                        None => "refused".into(),
+                    };
                     let ends_past = offset + rows * pitch > len;
                     let before = counters.metrics();
-                    (device.core().plane_layout_refused).store(forced, Ordering::Relaxed);
+                    let core = device.core();
+                    (core.plane_layout_refused).store(stand == Stand::Refused, Ordering::Relaxed);
+                    (core.plane_layout_moved).store(stand == Stand::Moved, Ordering::Relaxed);
                     let made = buffer.new_texture(&shape.descriptor(), Some(index), offset, pitch);
-                    (device.core().plane_layout_refused).store(false, Ordering::Relaxed);
+                    (core.plane_layout_refused).store(false, Ordering::Relaxed);
+                    (core.plane_layout_moved).store(false, Ordering::Relaxed);
                     let texture = made.unwrap_or_else(|error| {
                         panic!("{name}: a texture over the dma-buf: {error}")
                     });
                     index += 1;
-                    let in_place = taken_by_driver && !ends_past && !forced;
+                    let in_place = taken_by_driver && !ends_past && stand == Stand::Off;
                     let taken = form(&texture);
                     let what = format!(
                         "{name}: {arm}: A8Unorm 96x24 at {offset}, pitch {pitch}, the stand-in \
-                         refuses the plane: {forced}"
+                         {stand:?}"
                     );
                     let want = match in_place {
                         true => "in place",
@@ -597,13 +636,14 @@ mod on_device {
                     };
                     assert_eq!(
                         taken, want,
-                        "{what}: the driver takes the plane: {taken_by_driver}; it ends past the \
-                         dma-buf: {ends_past}"
+                        "{what}: the driver's answer: {said}; it ends past the dma-buf: \
+                         {ends_past}"
                     );
                     let got = read(name, &device, &queue, &texture, shape);
                     assert!(
                         got == texels(shape, offset, pitch, 0),
-                        "{what}: the blit read the CPU's texels"
+                        "{what}: {taken}, the driver's answer: {said}: the blit read the CPU's \
+                         texels"
                     );
                     let after = counters.metrics();
                     let counted = after.over_copies_plane_layout - before.over_copies_plane_layout;
@@ -614,9 +654,9 @@ mod on_device {
                         }
                     }
                     println!(
-                        "{test}: {what}: route {routed:?}, the driver takes the plane: \
-                         {taken_by_driver}, it ends past the dma-buf: {ends_past}; {taken}, \
-                         {counted} copies under PlaneLayout"
+                        "{test}: {what}: route {routed:?}, the driver's answer: {said}, it \
+                         ends past the dma-buf: {ends_past}; {taken}, {counted} copies under \
+                         PlaneLayout"
                     );
                 }
                 refusing(&device, false);
