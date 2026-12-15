@@ -1116,12 +1116,12 @@ struct Atomics {
     finished: [AtomicU64; 2],
     /// Each [`Library`]'s makes, at its index: their count, total and longest nanoseconds, and
     /// the makes that found it made.
-    libraries: [[AtomicU64; 4]; LIBRARIES],
+    library_makes: [[AtomicU64; 4]; LIBRARIES],
     /// The links' total and longest nanoseconds ([`Metrics::pipeline_link_nanos`]).
-    links: [AtomicU64; 2],
+    link_times: [AtomicU64; 2],
     /// The render contents' makes: their count, total and longest nanoseconds
     /// ([`Metrics::render_content_makes`]).
-    render_contents: [AtomicU64; 3],
+    content_makes: [AtomicU64; 3],
     /// [`Metrics::failed_finishes`].
     failed_finishes: AtomicU64,
     /// [`Counters::variant_makes`].
@@ -2626,10 +2626,10 @@ impl Counters {
         let word_pipelines = (a.word_pipelines_made.each_ref()).map(|n| n.load(Relaxed));
         let finished = (a.finished.each_ref()).map(|n| n.load(Relaxed));
         let library =
-            |part: Library| (a.libraries[part as usize].each_ref()).map(|n| n.load(Relaxed));
+            |part: Library| (a.library_makes[part as usize].each_ref()).map(|n| n.load(Relaxed));
         let [front, back] = [Library::Front, Library::Back].map(library);
-        let links = (a.links.each_ref()).map(|n| n.load(Relaxed));
-        let contents = (a.render_contents.each_ref()).map(|n| n.load(Relaxed));
+        let links = (a.link_times.each_ref()).map(|n| n.load(Relaxed));
+        let contents = (a.content_makes.each_ref()).map(|n| n.load(Relaxed));
         let part = |part: Part| {
             let [count, bytes, total, _, over_1, over_5, over_20] = &a.parts[part as usize];
             let longest =
