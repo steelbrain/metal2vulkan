@@ -206,6 +206,7 @@ mod cooperative;
 mod emit;
 pub(crate) mod extended_unorm;
 pub(crate) mod planes;
+mod rows;
 mod slice;
 mod slot;
 mod status;
@@ -604,6 +605,9 @@ pub enum TextureStrategy {
     /// Under the identity domains, a texture buffer slot's read, write or width query, whose
     /// texture may be held as words (`words`).
     Words(Box<words::Words>),
+    /// Under `LoweringInputs::texture_rows`, a plain 2D texture's read, write or width or height
+    /// query, whose texture may be rows of its buffer (`rows`).
+    Rows(Box<rows::Rows>),
 }
 
 /// An operation on the absent handle, alone or as a switch-at-use's arm. Metal gives a read through
@@ -687,6 +691,7 @@ impl Switch {
         let hoisted = matches!(self.prelude, Prelude::Gradients(_));
         let first = self.arms.first().map(|(_, s)| match s {
             TextureStrategy::Words(w) => &w.native,
+            TextureStrategy::Rows(r) => &r.native,
             s => s,
         });
         Cow::Borrowed(match first {
@@ -803,6 +808,7 @@ impl TextureStrategy {
             TextureStrategy::ExtendedSample(e) => e.name(),
             TextureStrategy::AbsentArgument(_) => AbsentArgument::NAME,
             TextureStrategy::Words(w) => w.name(),
+            TextureStrategy::Rows(r) => r.name(),
         })
     }
 
@@ -850,6 +856,7 @@ impl TextureStrategy {
             TextureStrategy::Words(w) => {
                 w.native.base_words() + words::SITE_WORDS + w.through_words()
             }
+            TextureStrategy::Rows(r) => r.native.base_words() + rows::SITE_WORDS,
         }
     }
 }
@@ -884,6 +891,8 @@ pub struct TexturePlan {
     pub heap_uses: u32,
     /// The texture buffers held as words the function's accesses reach (`words`).
     pub words: words::WordsPlan,
+    /// The textures that are rows of their buffers the function's accesses reach (`rows`).
+    pub rows: rows::RowsPlan,
 }
 
 impl TexturePlan {
@@ -906,7 +915,7 @@ pub(crate) fn volatile_texel(plan: &Plan, image: &ImageRef) -> bool {
 }
 
 /// Whether `plan` decorates its volatile images `Volatile`: under `GLSL450`.
-fn volatile_decorated(plan: &Plan) -> bool {
+pub(super) fn volatile_decorated(plan: &Plan) -> bool {
     plan.families.memory_model.model == crate::lower::sync::barrier::BarrierModel::Glsl450
 }
 
@@ -923,6 +932,8 @@ pub struct Declared {
     pub planes: Option<GlobalId>,
     /// The arrays and routines of the texture buffers held as words (`words`).
     pub words: words::WordsDecl,
+    /// The arrays of the textures that are rows of their buffers (`rows`).
+    pub rows: rows::RowsDecl,
     /// The input attachment of each color the function reads in place, by color
     /// (`FragmentPlan::inputs`, `fragment::input`).
     pub inputs: BTreeMap<u32, GlobalId>,
@@ -1038,6 +1049,27 @@ pub fn declare(
         };
         let operands = (coherence, volatile && !volatile_decorated(plan));
         d.words = words::declare(mb, w, &mut d.heap, &mut array, operands)?;
+    }
+    // The textures that are rows of their buffers: the texel-buffer arrays of their classes,
+    // shared with the texture buffers', volatile where a storage texture buffer slot is.
+    let r = &plan.families.texture.rows;
+    if !(r.uniform.is_empty() && r.storage.is_empty()) {
+        let volatile = plan.families.texture.slots.values().any(|s| {
+            s.volatile
+                && s.decl.is_some_and(|d| {
+                    d.dim == crate::spirv::ir::Dim::Buffer
+                        && d.usage == crate::spirv::ir::ImageUsage::Storage
+                })
+        });
+        let stage = plan.stage;
+        let mut array = |mb: &mut ModuleBuilder, class, decl| {
+            let g = heap_array(mb, stage, class, decl)?;
+            if volatile && volatile_decorated(plan) {
+                mb.volatile(g)?;
+            }
+            Ok(g)
+        };
+        d.rows = rows::declare(mb, r, &mut d.heap, &mut array, volatile)?;
     }
     Ok(d)
 }
@@ -1861,7 +1893,8 @@ fn select_image(
     }
     let s = select_image_op(cx, (at, inst), t, ops, (image, texel), m)?;
     let s = device_coherent(cx, t, s)?;
-    words::wrap(cx, (image, shape.dim), texel.map(|(_, c)| c), s)
+    let s = words::wrap(cx, (image, shape.dim), texel.map(|(_, c)| c), s)?;
+    rows::wrap(cx, (image, shape), texel.map(|(_, c)| c), s)
 }
 
 /// `s`, the strategy of `t`, with the coherence of a read or write of a texture of MSL's
@@ -2011,6 +2044,7 @@ fn select_read(
     }
     if let Some(t) = through {
         select_through(cx, image, texel, t)?;
+        mark(cx, image, |u| u.through = true);
     }
     let (storage, write_only) = image_access(cx, image)?;
     if write_only {

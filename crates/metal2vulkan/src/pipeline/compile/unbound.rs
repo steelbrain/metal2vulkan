@@ -1,6 +1,7 @@
 //! What a function reads and writes through anything but its bound slots, decided from the
 //! specialized entry's AIR and its memory plan: `StageInterface::reads_unbound_resources`,
-//! `StageInterface::writes_unbound_resources` and `StageInterface::unbound_storage_textures`.
+//! `StageInterface::writes_unbound_resources`, `StageInterface::unbound_storage_textures` and
+//! `StageInterface::handle_image_writes`.
 //!
 //! A bound slot is what the encoder sets: a buffer, texture or sampler argument, an element of a
 //! buffer-table argument, and the words of an argument buffer bound at a buffer index. An access
@@ -29,6 +30,11 @@
 //! not declare `access::sample` or `access::read` (one that declares no access counts). An
 //! intersection and a call the entry cannot see into are storage accesses too; an indirect
 //! command buffer's operations and the other ray tracing operations touch no texture.
+//!
+//! Of the writes through such a texture, those only the texture's image serves, never its rows
+//! (`StageInterface::handle_image_writes`), are an atomic, an imageblock slice write, and a write
+//! of a texture that is not a plain 2D one (an array, multisampled, depth, 3D, cube or texture
+//! buffer texture). An intersection and a call the entry cannot see into count too.
 //!
 //! What the function reaches beyond its bound slots, for any use
 //! (`StageInterface::reaches_unbound_handles`), is wider than its accesses: an operation of any
@@ -59,7 +65,7 @@ use crate::memory::provenance::{HandleClass, Repr, Root};
 
 /// What a function reads and writes through anything but its bound slots (see the module).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Unbound {
+pub(crate) struct Unbound {
     pub(super) reads: bool,
     pub(super) writes: bool,
     /// Some access through such a texture reaches it through its storage image.
@@ -67,6 +73,10 @@ pub(super) struct Unbound {
     /// Some operation takes a resource's handle or a buffer pointer that may come from something
     /// other than a bound slot, for any use (see the module).
     pub(super) handles: bool,
+    /// Some write through such a texture reaches it through its image alone, never its rows: a
+    /// texture atomic, an imageblock slice write, or a write of a texture that is not a plain 2D
+    /// one (`StageInterface::handle_image_writes`).
+    pub(crate) image_writes: bool,
 }
 
 impl Unbound {
@@ -75,6 +85,7 @@ impl Unbound {
         writes: true,
         storage_textures: true,
         handles: true,
+        image_writes: true,
     };
 
     fn add(&mut self, reads: bool, writes: bool) {
@@ -84,7 +95,7 @@ impl Unbound {
 }
 
 /// What entry `e` reads and writes through anything but its bound slots (see the module).
-pub(super) fn unbound(e: &air::Entry, memory: &MemoryPlan) -> Unbound {
+pub(crate) fn unbound(e: &air::Entry, memory: &MemoryPlan) -> Unbound {
     let Some(body) = e.module.func(e.func).and_then(|f| f.body.as_ref()) else {
         return Unbound::default();
     };
@@ -188,6 +199,19 @@ pub(super) fn unbound(e: &air::Entry, memory: &MemoryPlan) -> Unbound {
                             let storage_read = matches!(t.op, TexOp::Read | TexOp::BlockRead)
                                 && !matches!(t.access, Some(Access::Sample | Access::Read));
                             out.storage_textures |= handle && (writes || storage_read);
+                            // A write of a plain 2D texture may reach its rows; any other texture
+                            // write, and an atomic, reaches the image alone.
+                            let image = &t.image;
+                            let plain = image.dim == crate::air::intrinsics::ImageDim::D2
+                                && !image.array
+                                && !image.ms
+                                && !image.depth;
+                            out.image_writes |= handle
+                                && match t.op {
+                                    TexOp::Write => !plain,
+                                    TexOp::WriteImageblockSlice | TexOp::Atomic(_) => true,
+                                    _ => false,
+                                };
                         }
                         AirIntrinsic::IndirectCommand(_)
                         | AirIntrinsic::AccelerationStructure(_) => {

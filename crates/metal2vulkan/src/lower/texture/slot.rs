@@ -77,6 +77,8 @@ pub struct Uses {
     /// An integer texel's write reads the widths of the bound texture's channels
     /// (`IntRange::SlotWord`): the slot's storage choice declares no format.
     pub int_channels: bool,
+    /// Read through a sampler (Metal 4.1 `read(sampler s, ...)`, `super::Through`).
+    pub through: bool,
 }
 
 /// The `OpTypeImage` a slot is declared as, and the conversion a storage image's class needs.
@@ -176,7 +178,7 @@ pub struct SlotPlan {
     /// its word names a format held as its planes, its `float` 2D sampled reads and samples read
     /// Metal's texels from both planes (`super::planes`).
     pub two_plane: bool,
-    /// The slot may be rows of its buffer (`TextureSlot::rows`).
+    /// The slot is rows-capable (`TextureSlot::rows`), set by [`finish`] ([`rows_capable`]).
     pub rows: bool,
 }
 
@@ -1318,6 +1320,23 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if !volatile_arrays.is_empty() {
         crate::lower::sync::memory_model::volatile_images(cx);
     }
+    // Which slots are rows-capable, now that each one's uses and declaration are whole; under
+    // `LoweringInputs::texture_rows` each pushes its rows (`PushField::TextureRows`).
+    let capable: Vec<u32> = (cx.families.texture.slots.iter())
+        .filter(|(index, s)| rows_capable(cx, **index, s))
+        .map(|(index, _)| *index)
+        .collect();
+    for index in capable {
+        let Some(s) = cx.families.texture.slots.get_mut(&index) else {
+            continue;
+        };
+        s.rows = true;
+        if cx.inputs.texture_rows {
+            push.push(PushField::TextureRows(s.slot));
+            let (texel, uses) = (s.texel, (s.uses.read, s.uses.write, s.storage()));
+            super::rows::plan_slot(&mut cx.families.texture.rows, texel, uses);
+        }
+    }
     cx.facts.extend(facts);
     cx.push.extend(push);
     // A slot's texture is the element of the set-1 array of its declaration's class
@@ -1327,6 +1346,42 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         cx.push.insert(PushField::SlotGuestBase(s.slot));
     }
     Ok(())
+}
+
+/// Whether slot `s` (at `index`), its uses and declaration whole, is rows-capable
+/// (`TextureSlot::rows`): a plain 2D slot that is read, written or queried, never sampled,
+/// gathered, compared, updated by an atomic, read through a sampler, offset by a sampler's rule,
+/// or accessed at a level other than the constant 0 through level views, whose texels keep their
+/// own form (its declaration's class `Identity`, with no extended range, RGBX channel, level
+/// views, 4:2:2 decode, two planes or in-place read), of a `float`, `int` or `uint` texel class
+/// where it has one; and a storage slot the device reads and writes without a format as it does
+/// (`DeviceProfile::accesses_without_format`), as its rows are a storage texel buffer declared
+/// without one.
+fn rows_capable(cx: &SelectCx<'_>, index: u32, s: &SlotPlan) -> bool {
+    let u = &s.uses;
+    let plain = s.shape.is_some_and(|shape| {
+        shape.dim == ImageDim::D2 && !shape.array && !shape.ms && !shape.depth
+    });
+    let accessed = u.read || u.write || u.query;
+    let image_only = u.sample
+        || u.compare
+        || u.atomic
+        || u.level_views
+        || u.dynamic_level
+        || u.faces
+        || u.through
+        || s.offset_base;
+    let own_form = s.decl.is_some_and(|d| {
+        d.class == StorageImageClass::Identity
+            && d.extended.is_none()
+            && !d.x_channel
+            && d.level_views.is_none()
+    }) && !s.chroma
+        && !s.two_plane
+        && !cx.families.texture.in_place.contains_key(&index);
+    let texel = !matches!(s.texel, Some(TexelClass::Uint64));
+    let arrays = super::rows::arrays_held(cx.profile, (s.storage(), false), (u.read, u.write));
+    plain && accessed && !image_only && own_form && texel && arrays
 }
 
 impl SlotPlan {

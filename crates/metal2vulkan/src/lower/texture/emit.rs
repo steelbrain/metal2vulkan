@@ -85,6 +85,7 @@ pub(super) fn value(
             return Ok(null_value(cx, fb, &a.value)?.first().copied());
         }
         TextureStrategy::Words(w) => return super::words::emit(cx, fb, w),
+        TextureStrategy::Rows(r) => return super::rows::emit(cx, fb, r),
     }))
 }
 
@@ -246,7 +247,7 @@ fn define(cx: &mut EmitCx<'_>, at: InstId, x: SValue) -> BResult<()> {
     }
 }
 
-fn u32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
+pub(super) fn u32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
     fb.module().ty(SType::Int {
         width: 32,
         signed: false,
@@ -298,7 +299,7 @@ fn split_words(fb: &mut FunctionBuilder<'_>, v: SValue) -> BResult<SValue> {
 }
 
 /// A vector of `n` elements of `elem`, or `elem` itself for `n = 1`.
-fn vec(fb: &mut FunctionBuilder<'_>, elem: TypeId, n: u8) -> BResult<TypeId> {
+pub(super) fn vec(fb: &mut FunctionBuilder<'_>, elem: TypeId, n: u8) -> BResult<TypeId> {
     if n == 1 {
         Ok(elem)
     } else {
@@ -323,7 +324,7 @@ fn splat(fb: &mut FunctionBuilder<'_>, elem: TypeId, n: u8, bits: u64) -> BResul
     fb.module().const_value(c)
 }
 
-fn u32s(fb: &mut FunctionBuilder<'_>, n: u8, v: u32) -> BResult<SValue> {
+pub(super) fn u32s(fb: &mut FunctionBuilder<'_>, n: u8, v: u32) -> BResult<SValue> {
     let u = u32_ty(fb)?;
     splat(fb, u, n, u64::from(v))
 }
@@ -889,7 +890,7 @@ fn srgb_codes(fb: &mut FunctionBuilder<'_>, form: TexelForm, x: SValue) -> BResu
 /// The held AIR texel of image texel `x` (a `vec4` of the image's sampled type), read as one
 /// texel: a `half` one rounded to nearest even, a `float` one where the read takes `float`; an
 /// 8-bit sRGB format's codes decoded by the device's transfer (`SrgbEncode`, [`srgb_texel`]).
-fn from_image(
+pub(super) fn from_image(
     fb: &mut FunctionBuilder<'_>,
     decl: &ImageDecl,
     form: TexelForm,
@@ -1008,7 +1009,7 @@ pub fn held_texel(
 /// write: each lane clamped to `[-2^(bits-1), 2^(bits-1) - 1]` in a signed image and to
 /// `[0, 2^bits - 1]` in an unsigned one. A slot's word holds `32 - bits` in each channel's byte,
 /// so the bounds are a shift of the 32-bit ones.
-fn saturated(
+pub(super) fn saturated(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     decl: &ImageDecl,
@@ -2309,7 +2310,7 @@ fn query_value(
 /// of 2D, 3D, cube, cube array, 2D array, and depth textures, sampled and `read` and
 /// `read_write`, of one level and of partial and full chains, at levels 0 to 1025 and up to
 /// 2^32 - 1, and a two-plane 3D texture's (whose depth is `⌈w / 4⌉`, [`planes_volume`]).
-fn level_extent(fb: &mut FunctionBuilder<'_>, e: SValue, l: SValue) -> BResult<SValue> {
+pub(super) fn level_extent(fb: &mut FunctionBuilder<'_>, e: SValue, l: SValue) -> BResult<SValue> {
     let low = u32s(fb, 1, 255)?;
     let l = fb.binary(BinOp::BitwiseAnd, l, low)?;
     let last = u32s(fb, 1, 31)?;
