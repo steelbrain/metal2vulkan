@@ -25,11 +25,16 @@
 //! - **Nothing back.** A GPU write into the texture stays in its image.
 //!
 //! Each fill is one `vkCmdCopyBufferToImage` of the texture's whole first level from the buffer's
-//! own bytes, and, of a texture of more levels, one `vkCmdBlitImage` a level past the first with
+//! own bytes, and, of a texture of more levels, the levels past the first, made at every take as
+//! Metal makes them then ([`Lower`]): of a filterable format, one `vkCmdBlitImage` a level with
 //! the linear filter, from the level above, as `BlitCommandEncoder::generate_mipmaps` makes them
-//! and under its static note, as Metal makes them at the take (each a 2x2 mean of the level above,
-//! within 1, on the same probe). The image moves from the undefined layout as the fill writes
-//! every level whole, between a barrier before, one after each level and one after ([`record`]).
+//! and under its static note (Metal's each a 2x2 mean of the level above, within 1, on the same
+//! probe); of an integer format, one `vkCmdBlitImage` a level with the nearest filter, the device's
+//! pick of a texel of each 2x2, where Metal's is the GPU's own (a pick on one GPU, a rounded mean
+//! on another); of `RGB9E5Float`, whose levels Metal leaves to the GPU too, one
+//! `vkCmdClearColorImage` of every level past the first to zero. The image moves from the
+//! undefined layout as the fill writes every level whole, between a barrier before, one after each
+//! blitted level and one after ([`record`]).
 //! It is counted in `Metrics::tiled_fills`, its first level's bytes in `Metrics::tiled_fill_bytes`
 //! and `Metrics::bytes_copied`. Where the device's Shared memory is not
 //! host-coherent, the submission's flush of the Shared memory its command buffers reach covers the
@@ -45,10 +50,49 @@ use crate::error::Error;
 use crate::record::{end_own, memory_barrier, next_own, Reach, Recorder};
 use crate::texture::{TextureInner, TextureObject};
 use ash::vk;
+use metal2vulkan::metal::format as formats;
+use metal2vulkan::metal::PixelFormat;
+use metal2vulkan::pipeline::SampledType;
 use std::sync::Arc;
 
+/// How a tiled texture's take makes its levels past the first, by its pixel format alone, on every
+/// device ([`Lower::of`]); `Buffer::new_tiled_texture` checks at the make that the device's format
+/// query offers what it records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lower {
+    /// Each from the one above by a blit with the linear filter, the device's, as
+    /// `BlitCommandEncoder::generate_mipmaps` makes them (`PrecisionNote::DeviceFilteredMipmaps`).
+    Filtered,
+    /// Each from the one above by a blit with the nearest filter: of a level half the size of the
+    /// one above, the texel nearest each sample (`PrecisionNote::GpuDefinedTiledLevels`).
+    Picked,
+    /// Each cleared to zero (`PrecisionNote::GpuDefinedTiledLevels`).
+    Zeroed,
+}
+
+impl Lower {
+    /// How a tiled texture of `pixel_format` makes its levels past the first: an integer format's
+    /// are picked, as no filter averages integers in a blit; `RGB9E5Float`'s are zero; every other
+    /// format's filtered.
+    pub(crate) fn of(pixel_format: PixelFormat) -> Lower {
+        match formats::sampled_type(pixel_format) {
+            _ if pixel_format == PixelFormat::RGB9E5Float => Lower::Zeroed,
+            Some(SampledType::Uint | SampledType::Sint | SampledType::Uint64) => Lower::Picked,
+            _ => Lower::Filtered,
+        }
+    }
+
+    /// The filter of the blit that makes a level from the one above.
+    fn filter(self) -> vk::Filter {
+        match self {
+            Lower::Picked => vk::Filter::NEAREST,
+            Lower::Filtered | Lower::Zeroed => vk::Filter::LINEAR,
+        }
+    }
+}
+
 /// A tiled texture's fill: the copy of its buffer's bytes into its image's first level, whole,
-/// and, of a texture of more levels, each level past the first made from the one above it.
+/// and, of a texture of more levels, each level past the first made at the take ([`Lower`]).
 #[derive(Clone, Copy)]
 pub(crate) struct Fill {
     pub(crate) image: vk::Image,
@@ -67,11 +111,22 @@ pub(crate) struct Fill {
     /// The first level's width and height, and the image's levels.
     pub(crate) extent: [u32; 2],
     pub(crate) levels: u32,
+    /// How the levels past the first are made.
+    pub(crate) lower: Lower,
     /// The first level's texels' bytes, which the copy takes from the buffer.
     pub(crate) bytes: u64,
 }
 
 impl Fill {
+    /// The levels the copy and the blits make, each from the one above: every level, or of a
+    /// texture whose levels past the first are cleared, the first alone.
+    fn chained(&self) -> u32 {
+        match self.lower {
+            Lower::Zeroed => 1,
+            Lower::Filtered | Lower::Picked => self.levels,
+        }
+    }
+
     /// A barrier of its image's `levels`, from `old` to `new`.
     fn barrier(
         &self,
@@ -121,17 +176,18 @@ impl Fill {
 }
 
 /// Records `fills` into `command`, after every earlier command and before every later one: each
-/// image's first level copied from its buffer, then each level past it made from the one above by
-/// one `vkCmdBlitImage` with the linear filter, as `BlitCommandEncoder::generate_mipmaps` makes
-/// them, every fill's level at a time, between a barrier before, one after each level and one
-/// after, all counted in `cause`, one of the barrier causes; each fill counted
-/// ([`Counters::tiled_filled`]). Nothing where `fills` is empty.
+/// image's first level copied from its buffer, and its levels past the first cleared to zero where
+/// they are [`Lower::Zeroed`]; then each level past the first of every other made from the one
+/// above by one `vkCmdBlitImage` with its filter ([`Lower`]), every fill's level at a time,
+/// between a barrier before, one after each blitted level and one after, all counted in `cause`,
+/// one of the barrier causes; each fill counted ([`Counters::tiled_filled`]). Nothing where
+/// `fills` is empty.
 ///
 /// # Safety
 ///
 /// `command` is recording outside any render pass, and it or what it leads keeps each image and
-/// buffer until it retires; each image's format filters linearly in blits where it has more than
-/// one level, as its make checked.
+/// buffer until it retires; where an image has more than one level, its format takes the blits of
+/// its [`Lower`] (with the linear filter, a filterable one), as its make checked.
 pub(crate) unsafe fn record(
     device: &ash::Device,
     command: vk::CommandBuffer,
@@ -144,14 +200,14 @@ pub(crate) unsafe fn record(
     if fills.is_empty() {
         return;
     }
-    let levels = fills.iter().map(|fill| fill.levels).max().unwrap_or(1);
+    let levels = fills.iter().map(Fill::chained).max().unwrap_or(1);
     // Every level is written whole, so each moves from the undefined layout.
     let away: Vec<_> = (fills.iter())
         .map(|fill| {
             fill.barrier(0..fill.levels, vk::ImageLayout::UNDEFINED, fill.into_layout)
                 .src_stage_mask(S::ALL_COMMANDS)
                 .src_access_mask(A::MEMORY_WRITE)
-                .dst_stage_mask(S::COPY | S::BLIT)
+                .dst_stage_mask(S::COPY | S::BLIT | S::CLEAR)
                 .dst_access_mask(A::TRANSFER_WRITE)
         })
         .collect();
@@ -178,11 +234,22 @@ pub(crate) unsafe fn record(
                 &[fill.region],
             );
             counters.tiled_filled(fill.bytes);
+            if fill.chained() < fill.levels {
+                let zero = vk::ClearColorValue::default();
+                let past = [vk::ImageSubresourceRange {
+                    aspect_mask: fill.aspects,
+                    base_mip_level: 1,
+                    level_count: fill.levels - 1,
+                    base_array_layer: 0,
+                    layer_count: 1,
+                }];
+                device.cmd_clear_color_image(command, fill.image, fill.into_layout, &zero, &past);
+            }
         }
         for level in 1..levels {
             // The level above, written, is read to make this one.
             let above: Vec<_> = (fills.iter())
-                .filter(|fill| level < fill.levels)
+                .filter(|fill| level < fill.chained())
                 .map(|fill| {
                     fill.barrier(level - 1..level, fill.into_layout, fill.from_layout)
                         .src_stage_mask(S::COPY | S::BLIT)
@@ -197,7 +264,7 @@ pub(crate) unsafe fn record(
             );
             barriers += 1;
             moved += home_moves(&above);
-            for fill in fills.iter().filter(|fill| level < fill.levels) {
+            for fill in fills.iter().filter(|fill| level < fill.chained()) {
                 device.cmd_blit_image(
                     command,
                     fill.image,
@@ -205,15 +272,15 @@ pub(crate) unsafe fn record(
                     fill.image,
                     fill.into_layout,
                     &[fill.blit(level)],
-                    vk::Filter::LINEAR,
+                    fill.lower.filter(),
                 );
             }
         }
-        // Home: every level read from the layout it was read in, the last from the one it was
-        // written in, its writes visible to every later command.
+        // Home: every level read from the layout it was read in, the last blitted and every
+        // cleared one from the one it was written in, its writes visible to every later command.
         let back: Vec<_> = (fills.iter())
             .flat_map(|fill| {
-                let last = fill.levels - 1;
+                let last = fill.chained() - 1;
                 let read = (last > 0).then(|| {
                     fill.barrier(0..last, fill.from_layout, fill.home)
                         .src_stage_mask(S::BLIT)
@@ -223,7 +290,7 @@ pub(crate) unsafe fn record(
                 });
                 let written = fill
                     .barrier(last..fill.levels, fill.into_layout, fill.home)
-                    .src_stage_mask(S::COPY | S::BLIT)
+                    .src_stage_mask(S::COPY | S::BLIT | S::CLEAR)
                     .src_access_mask(A::TRANSFER_WRITE)
                     .dst_stage_mask(S::ALL_COMMANDS)
                     .dst_access_mask(A::MEMORY_READ | A::MEMORY_WRITE);

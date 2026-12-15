@@ -2204,6 +2204,25 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
     UndefinedFetchInHelpers,
+    /// The levels past the first of a tiled texture (`newTiledTextureWithDescriptor:offset:`
+    /// `bytesPerRow:`, a form of Metal's buffer that is not in its public headers) of an integer
+    /// format or of `RGB9E5Float`, which Metal makes at each take from the first, each GPU its own
+    /// way, as the conformance crate's probe `linear_texture_pitches.m` records them (its
+    /// `tiledint` group, `RGBA8Uint` and `R32Uint` textures of two and three levels, macOS
+    /// 26.7.1): an AMD Radeon Pro 5300M makes an integer format's each texel the bottom-right one
+    /// of the 2x2 of the level above under it, and an Intel UHD Graphics 630 their mean, rounded
+    /// half up; the 5300M leaves `RGB9E5Float`'s zero, and the UHD 630 makes texels that are
+    /// neither zero nor within a unit of the last mantissa place of the 2x2's mean. No answer is
+    /// Metal's for every guest. `metal2vulkan-runtime` makes an integer format's by one
+    /// `vkCmdBlitImage` a level with `VK_FILTER_NEAREST`, the device's pick of the texel nearest
+    /// each sample (at a level half the size of the one above, Vulkan's sample falls on the
+    /// corner the 2x2's four texels share, so which of them a device picks is its own), and
+    /// `RGB9E5Float`'s zero. Static per operation: no pipeline stage records it;
+    /// `metal2vulkan-runtime`'s buffer carries it (`Buffer::TILED_LEVELS_NOTE`).
+    ///
+    /// Validation derives no tolerance from it: a difference is noted, the GPU's own answer,
+    /// which the note explains.
+    GpuDefinedTiledLevels,
 }
 
 impl PrecisionNote {
@@ -2348,6 +2367,7 @@ impl PrecisionNote {
             PrecisionNote::UndefinedFetchInHelpers => {
                 "metal2vulkan-degrade-undefined-fetch-in-helpers"
             }
+            PrecisionNote::GpuDefinedTiledLevels => "metal2vulkan-degrade-gpu-defined-tiled-levels",
         }
     }
 }

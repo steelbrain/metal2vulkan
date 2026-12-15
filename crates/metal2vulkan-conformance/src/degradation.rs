@@ -182,6 +182,8 @@ pub enum Degradation {
     ExtendedRangeFetch,
     /// [`PrecisionNote::UndefinedFetchInHelpers`].
     UndefinedFetchInHelpers,
+    /// [`PrecisionNote::GpuDefinedTiledLevels`].
+    GpuDefinedTiledLevels,
 }
 
 impl Degradation {
@@ -272,6 +274,7 @@ impl Degradation {
         Degradation::PlaneSampleConversion,
         Degradation::ExtendedRangeFetch,
         Degradation::UndefinedFetchInHelpers,
+        Degradation::GpuDefinedTiledLevels,
     ];
 
     /// The kind's code, `metal2vulkan-degrade-<kind>`: its precision note's, which the translator
@@ -370,6 +373,7 @@ impl Degradation {
             Degradation::PlaneSampleConversion => PrecisionNote::PlaneSampleConversion,
             Degradation::ExtendedRangeFetch => PrecisionNote::ExtendedRangeFetch,
             Degradation::UndefinedFetchInHelpers => PrecisionNote::UndefinedFetchInHelpers,
+            Degradation::GpuDefinedTiledLevels => PrecisionNote::GpuDefinedTiledLevels,
         }
     }
 
@@ -463,6 +467,7 @@ impl Degradation {
             PrecisionNote::PlaneSampleConversion => Degradation::PlaneSampleConversion,
             PrecisionNote::ExtendedRangeFetch => Degradation::ExtendedRangeFetch,
             PrecisionNote::UndefinedFetchInHelpers => Degradation::UndefinedFetchInHelpers,
+            PrecisionNote::GpuDefinedTiledLevels => Degradation::GpuDefinedTiledLevels,
         }
     }
 }

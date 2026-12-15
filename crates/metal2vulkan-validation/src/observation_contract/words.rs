@@ -331,6 +331,7 @@ pub fn reach(note: PrecisionNote) -> Reach {
         | N::DeviceDepthBias
         | N::DepthDenormals
         | N::DeviceFilteredMipmaps
+        | N::GpuDefinedTiledLevels
         | N::DeviceRoundedResolve
         | N::SharedExponentKept
         | N::DeviceLineRasterization

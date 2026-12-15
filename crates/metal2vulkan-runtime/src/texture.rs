@@ -3498,24 +3498,34 @@ fn check_over(
 }
 
 /// The checks of a tiled texture ([`Buffer::new_tiled_texture`]) of `d`, of more than one level,
-/// whose levels past the first the device makes from the first, by the linear filter of its
-/// blits, as [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps)
-/// makes them (`crate::tiled`).
+/// whose take makes the levels past the first as its pixel format's [`Lower`](crate::tiled::Lower)
+/// says (`crate::tiled`): of an integer format by its blits with the nearest filter, of
+/// `RGB9E5Float` by a clear, which needs only what the copy into the first level needs, and of any
+/// other by its blits with the linear filter, as
+/// [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps) makes them.
 ///
-/// Err: [`Gap::MipmapFilter`] for a format `generate_mipmaps` refuses
+/// Err: [`Gap::MipmapFilter`] for a format of neither kind that `generate_mipmaps` refuses
 /// ([`Refusal::MipmapFormat`]: Metal's answer for a tiled texture's levels of one is not recorded),
-/// and where the device's blits do not filter the image's format.
+/// and where the device's blits do not take the image's format with the filter.
 fn tiled_levels(core: &Core, d: &TextureDescriptor, plan: &Plan) -> Result<(), Error> {
-    // The blits filter the image's own format, so an image of a word's format a pass renders it
-    // through (`Plan::image_format`), or a format held through a conversion, would be filtered as
-    // other values.
+    // The blits move the image's own format, so an image of a word's format a pass renders it
+    // through (`Plan::image_format`), or a format held through a conversion, would be filtered or
+    // picked as other values.
+    use crate::tiled::Lower;
     use vk::FormatFeatureFlags2 as F;
-    let filters = F::BLIT_SRC | F::BLIT_DST | F::SAMPLED_IMAGE_FILTER_LINEAR;
+    let blits = match Lower::of(d.pixel_format) {
+        Lower::Zeroed => return Ok(()),
+        Lower::Picked => F::BLIT_SRC | F::BLIT_DST,
+        Lower::Filtered if crate::blit::mipmapped(d.pixel_format) => {
+            F::BLIT_SRC | F::BLIT_DST | F::SAMPLED_IMAGE_FILTER_LINEAR
+        }
+        Lower::Filtered => F::empty(),
+    };
     let (_, optimal) = core.format_features(plan.image_format());
-    if !crate::blit::mipmapped(d.pixel_format)
+    if blits.is_empty()
         || plan.image_format() != plan.format
         || !crate::blit::filtered(plan.emulation)
-        || !optimal.contains(filters)
+        || !optimal.contains(blits)
     {
         let pixel_format = d.pixel_format;
         return Err(Error::Unsupported(Gap::MipmapFilter { pixel_format }));
@@ -9311,6 +9321,7 @@ pub(crate) trait TextureObject {
             region,
             extent: [d.width, d.height],
             levels: d.mipmap_level_count,
+            lower: crate::tiled::Lower::of(d.pixel_format),
             bytes: u64::from(d.width) * u64::from(d.height) * u64::from(unit.bytes),
         })
     }
@@ -9441,6 +9452,13 @@ impl Drop for Fenced<'_> {
 }
 
 impl Buffer {
+    /// No Metal counterpart: the static note of
+    /// [`new_tiled_texture`](Self::new_tiled_texture)'s levels past the first of an integer format
+    /// or of `RGB9E5Float`, which each of Metal's GPUs makes its own way: here the device's nearest
+    /// blit of each from the one above, or of `RGB9E5Float` zero. Decided by the pixel format
+    /// alone, on every device.
+    pub const TILED_LEVELS_NOTE: PrecisionNote = PrecisionNote::GpuDefinedTiledLevels;
+
     /// `newTextureWithDescriptor:offset:bytesPerRow:`, at `index` as for
     /// [`Device::new_texture`]: a texture whose texels are the buffer's bytes from `offset`,
     /// rows `bytes_per_row` apart, with the buffer's storage mode whatever the descriptor's. Its
@@ -9716,24 +9734,32 @@ impl Buffer {
     /// pass into the texture, while Metal itself runs it.
     ///
     /// The buffer's rows hold the texture's first level. A texture of more levels has each level
-    /// past the first made from the one above it at every take, at the first use and again after
-    /// each call, as Metal makes them then (the same probe: each a 2x2 mean of the level above,
-    /// within 1). Here each is one `vkCmdBlitImage` with the linear filter, recorded with the
-    /// take, as [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps)
-    /// makes them: the device's filter, under that call's static note
+    /// past the first made at every take, at the first use and again after each call, as Metal
+    /// makes them then (the same probe), recorded with the take. Of a filterable format Metal makes
+    /// each a 2x2 mean of the level above, within 1; here each is one `vkCmdBlitImage` with the
+    /// linear filter, as
+    /// [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps) makes
+    /// them: the device's filter, under that call's static note
     /// ([`BlitCommandEncoder::GENERATE_MIPMAPS_NOTE`](crate::BlitCommandEncoder::GENERATE_MIPMAPS_NOTE)).
-    /// [`Texture::get_bytes`] and [`Texture::replace_region`] of a level past the first reach the
-    /// image's level, as a plain texture's do, not the buffer; the next take makes it again.
-    /// Before the first take such a level holds no defined bytes; Metal's answer there is not
-    /// recorded.
+    /// Of an integer format each GPU makes them its own way (an AMD Radeon Pro 5300M picks the
+    /// bottom-right texel of each 2x2 of the level above, an Intel UHD Graphics 630 takes their
+    /// mean rounded half up); here each is one `vkCmdBlitImage` with the nearest filter, the
+    /// device's pick of one of the four. Of `RGB9E5Float` the 5300M leaves them zero and the UHD
+    /// 630 makes texels that are neither zero nor a mean; here each is cleared to zero. Both under
+    /// [`TILED_LEVELS_NOTE`](Self::TILED_LEVELS_NOTE). [`Texture::get_bytes`] and
+    /// [`Texture::replace_region`] of a level past the first reach the image's level, as a plain
+    /// texture's do, not the buffer; the next take makes it again. Before the first take such a
+    /// level holds no defined bytes; Metal's answer there is not recorded.
     ///
     /// Err: as [`Buffer::new_texture`] for the descriptor, the index and the layout of the first
     /// level; [`Refusal::TiledTextureNotShared`] over a Private buffer or a Managed buffer with a
     /// device copy, where Metal answers nil; [`Gap::TextureOverBuffer`] for a texture other than
     /// 2D of one sample and slice, or of a format of other than one color texel an element; of
-    /// more than one level, [`Gap::MipmapFilter`] for a format
+    /// more than one level, [`Gap::MipmapFilter`] for a format other than an integer one and
+    /// `RGB9E5Float` that
     /// [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps)
-    /// refuses, an integer one among them, or one the device's blits do not filter.
+    /// refuses or the device's blits do not filter, and for an integer format the device's blits
+    /// do not take.
     pub fn new_tiled_texture(
         &self,
         descriptor: &TextureDescriptor,

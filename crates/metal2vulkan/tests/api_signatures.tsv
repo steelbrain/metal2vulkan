@@ -43,6 +43,7 @@ assoc-const	metal2vulkan-air::ir::FloatPredicate::ALL	pub const ALL: [FloatPredi
 assoc-const	metal2vulkan-air::ir::IntPredicate::ALL	pub const ALL: [IntPredicate; 10]
 assoc-const	metal2vulkan-air::metal::DataType::ALL	pub const ALL: [DataType; 17]
 assoc-const	metal2vulkan-runtime::BlitCommandEncoder::GENERATE_MIPMAPS_NOTE	pub const GENERATE_MIPMAPS_NOTE: PrecisionNote
+assoc-const	metal2vulkan-runtime::Buffer::TILED_LEVELS_NOTE	pub const TILED_LEVELS_NOTE: PrecisionNote
 assoc-const	metal2vulkan-runtime::FunctionHandle::NULL_WORD	pub const NULL_WORD: u32
 assoc-const	metal2vulkan-runtime::FunctionHandle::RESERVED_WORD	pub const RESERVED_WORD: u32
 assoc-const	metal2vulkan-runtime::IndirectCommandType::CONCURRENT_DISPATCH	pub const CONCURRENT_DISPATCH: IndirectCommandType
@@ -230,6 +231,7 @@ assoc-const-value	metal2vulkan-air::ir::FloatPredicate::ALL	[FloatPredicate::Fal
 assoc-const-value	metal2vulkan-air::ir::IntPredicate::ALL	[IntPredicate::Eq, IntPredicate::Ne, IntPredicate::Ugt, IntPredicate::Uge, IntPredicate::Ult, IntPredicate::Ule, IntPredicate::Sgt, IntPredicate::Sge, IntPredicate::Slt, IntPredicate::Sle]
 assoc-const-value	metal2vulkan-air::metal::DataType::ALL	[DataType::Float32, DataType::Float16, DataType::BFloat16, DataType::Int2, DataType::Int4, DataType::Int8, DataType::Int16, DataType::Int32, DataType::UInt2, DataType::UInt4, DataType::UInt8, DataType::UInt16, DataType::UInt32, DataType::Fp4E2M1, DataType::Fp8E4M3, DataType::Fp8E5M2, DataType::Fp8UE8M0]
 assoc-const-value	metal2vulkan-runtime::BlitCommandEncoder::GENERATE_MIPMAPS_NOTE	PrecisionNote::DeviceFilteredMipmaps
+assoc-const-value	metal2vulkan-runtime::Buffer::TILED_LEVELS_NOTE	PrecisionNote::GpuDefinedTiledLevels
 assoc-const-value	metal2vulkan-runtime::FunctionHandle::NULL_WORD	0
 assoc-const-value	metal2vulkan-runtime::FunctionHandle::RESERVED_WORD	1
 assoc-const-value	metal2vulkan-runtime::IndirectCommandType::CONCURRENT_DISPATCH	IndirectCommandType(1 <<5)
@@ -9019,6 +9021,7 @@ variant	metal2vulkan-runtime::PrecisionNote::FastMathRewrites	FastMathRewrites
 variant	metal2vulkan-runtime::PrecisionNote::Fp8Value	Fp8Value
 variant	metal2vulkan-runtime::PrecisionNote::FragmentSimdgroupGrouping	FragmentSimdgroupGrouping
 variant	metal2vulkan-runtime::PrecisionNote::FunctionStorageAssumed	FunctionStorageAssumed
+variant	metal2vulkan-runtime::PrecisionNote::GpuDefinedTiledLevels	GpuDefinedTiledLevels
 variant	metal2vulkan-runtime::PrecisionNote::GradFromBias	GradFromBias
 variant	metal2vulkan-runtime::PrecisionNote::HalfOutputFastMathBlend	HalfOutputFastMathBlend
 variant	metal2vulkan-runtime::PrecisionNote::HalfOutputPrecision	HalfOutputPrecision
@@ -10509,6 +10512,7 @@ variant	metal2vulkan::pipeline::PrecisionNote::FastMathRewrites	FastMathRewrites
 variant	metal2vulkan::pipeline::PrecisionNote::Fp8Value	Fp8Value
 variant	metal2vulkan::pipeline::PrecisionNote::FragmentSimdgroupGrouping	FragmentSimdgroupGrouping
 variant	metal2vulkan::pipeline::PrecisionNote::FunctionStorageAssumed	FunctionStorageAssumed
+variant	metal2vulkan::pipeline::PrecisionNote::GpuDefinedTiledLevels	GpuDefinedTiledLevels
 variant	metal2vulkan::pipeline::PrecisionNote::GradFromBias	GradFromBias
 variant	metal2vulkan::pipeline::PrecisionNote::HalfOutputFastMathBlend	HalfOutputFastMathBlend
 variant	metal2vulkan::pipeline::PrecisionNote::HalfOutputPrecision	HalfOutputPrecision

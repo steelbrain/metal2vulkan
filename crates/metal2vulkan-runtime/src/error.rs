@@ -1577,8 +1577,10 @@ pub enum Gap {
     /// word's unsigned integer format. Also
     /// [`Buffer::new_tiled_texture`](crate::Buffer::new_tiled_texture) of more than one level,
     /// whose levels past the first are made by the same blits, of such an image or of a format
-    /// `generate_mipmaps` refuses ([`Refusal::MipmapFormat`]), for whose levels Metal's answer is
-    /// not recorded.
+    /// other than an integer one and `RGB9E5Float` that `generate_mipmaps` refuses
+    /// ([`Refusal::MipmapFormat`]), for whose levels Metal's answer is not recorded; and of an
+    /// integer format whose levels are made by blits with the nearest filter, where the format
+    /// query lacks blits from or to the image's format, or its image is held as above.
     ///
     /// Basis: ours (the device's format query; the levels are the device's blit chain alone).
     MipmapFilter {

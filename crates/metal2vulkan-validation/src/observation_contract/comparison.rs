@@ -423,6 +423,7 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::DeviceDepthBias
         | N::DepthDenormals
         | N::DeviceFilteredMipmaps
+        | N::GpuDefinedTiledLevels
         | N::DeviceRoundedResolve
         | N::CompressedTexelDecode
         | N::SharedExponentKept
