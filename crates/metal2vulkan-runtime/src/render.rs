@@ -3126,13 +3126,20 @@ impl RenderCompiled {
     /// The `VkPipeline` linked from `libraries`, a front and a back of the form (`inputs`), with
     /// no link-time optimization: a fast link where the device answers
     /// `graphicsPipelineLibraryFastLinking`, which the form requires
-    /// (`floor::Capabilities::pipeline_libraries`).
+    /// (`floor::Capabilities::pipeline_libraries`). On a device without the feedback loop it
+    /// names the render pass object and subpass its libraries were made against, the environment
+    /// it is used in: a link that names none reads as dynamic rendering with no colour
+    /// attachment, which a fragment shader that reads an input attachment does not fit
+    /// (`VUID-VkGraphicsPipelineCreateInfo-renderPass-09652`).
     fn link(&self, libraries: &[vk::Pipeline], inputs: bool) -> Result<vk::Pipeline, Error> {
         let core = &self.core;
         let mut linked = vk::PipelineLibraryCreateInfoKHR::default().libraries(libraries);
-        let info = vk::GraphicsPipelineCreateInfo::default()
+        let mut info = vk::GraphicsPipelineCreateInfo::default()
             .push_next(&mut linked)
             .layout(self.layout(inputs));
+        if let (Some(pass), _) = self.form(inputs) {
+            info = info.render_pass(pass.handle()).subpass(0);
+        }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         lock(&self.handed).push(vk::ShaderStageFlags::empty());
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
