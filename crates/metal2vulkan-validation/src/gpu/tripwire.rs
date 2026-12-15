@@ -295,13 +295,7 @@ mod tests {
     /// tripwire either side writes stops the other.
     #[test]
     fn the_scripts_read_the_crates_tripwires() {
-        // The test process's CARGO_MANIFEST_DIR where it holds this crate (an archive run
-        // elsewhere remaps it to the workspace it runs in), else the directory it was built in.
-        let root = std::env::var_os("CARGO_MANIFEST_DIR")
-            .map(PathBuf::from)
-            .filter(|dir| dir.join("src/gpu/tripwire.rs").is_file())
-            .unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())
-            .join("../..");
+        let root = metal2vulkan_devtools::workspace_dir();
         for script in ["scripts/rerecord-venue", "scripts/device-lane/device-lane"] {
             let text = std::fs::read_to_string(root.join(script)).unwrap();
             for path in [
