@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1537 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9459 |
+| ledger rows (a case whose gap is recorded) | 9455 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -8389,10 +8389,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
-| `buffer-textures-made` | The runtime's storage mode of a texture over a buffer (its README: a resource's `storageMode` is this crate's, a texture's descriptor states it): the texture ta… |
-| `buffer-textures-made` | The runtime's storage mode of a texture over a buffer (its README: a resource's `storageMode` is this crate's, a texture's descriptor states it): the texture ta… |
-| `buffer-textures-made` | The runtime's storage mode of a texture over a buffer (its README: a resource's `storageMode` is this crate's, a texture's descriptor states it): the texture ta… |
-| `buffer-textures-made` | The runtime's storage mode of a texture over a buffer (its README: a resource's `storageMode` is this crate's, a texture's descriptor states it): the texture ta… |
 | `buffer-textures-made` | refused: Metal's documented alignment (`minimumTextureBufferAlignmentForPixelFormat:`, `Refusal::TextureBufferAlignment`): a texture buffer's offset is a multip… |
 | `buffer-textures-made` | refused: Metal's documented alignment (`minimumTextureBufferAlignmentForPixelFormat:`, `Refusal::TextureBufferAlignment`): a texture buffer's offset is a multip… |
 | `buffer-textures-made` | refused: Metal's documented alignment (`minimumTextureBufferAlignmentForPixelFormat:`, `Refusal::TextureBufferAlignment`): a texture buffer's offset is a multip… |

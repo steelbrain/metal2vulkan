@@ -3770,8 +3770,7 @@ impl fmt::Display for Gap {
             ),
             Gap::MipmapFilter { pixel_format } => write!(
                 f,
-                "mipmaps of a {pixel_format:?} texture, whose image this device's blits do not \
-                 filter, or of a tiled texture of a format without mipmaps"
+                "mipmaps of a {pixel_format:?} texture, whose image this device's blits do not filter"
             ),
             Gap::TextureBytes {
                 pixel_format,
