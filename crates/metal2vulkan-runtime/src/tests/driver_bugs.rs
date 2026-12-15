@@ -36,13 +36,15 @@ fn the_pipeline_library_row_applies_to_amdvlk_alone() {
         );
         for driver in [vk::DriverId::MESA_RADV, vk::DriverId::AMD_PROPRIETARY] {
             let bugs = applying_to(driver, version);
-            assert!(bugs.is_empty(), "{driver:?} at {version:#x}: {bugs:?}");
+            let id = driver.as_raw();
+            assert!(bugs.is_empty(), "driver ID {id} at {version:#x}: {bugs:?}");
         }
         for driver in (0..=64).map(vk::DriverId::from_raw) {
             let bugs = applying_to(driver, version);
+            let id = driver.as_raw();
             assert!(
                 driver == amdvlk || bugs.is_empty(),
-                "{driver:?} at {version:#x}: {bugs:?}"
+                "driver ID {id} at {version:#x}: {bugs:?}"
             );
         }
     }
@@ -79,9 +81,10 @@ fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {
             &[]
         };
         assert_eq!(
-            capabilities.driver_bugs, want,
-            "{name}: driver {:?} at {version:#x}",
-            driver.driver_id
+            capabilities.driver_bugs,
+            want,
+            "{name}: driver ID {} at {version:#x}",
+            driver.driver_id.as_raw()
         );
         assert!(
             !(amdvlk && capabilities.pipeline_libraries),
