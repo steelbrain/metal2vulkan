@@ -1,7 +1,7 @@
 // What the x86 Macs' Metal answers for a texture's rows off the device's linear texture alignment,
 // and when a texture made by a buffer's tiled form takes the buffer's bytes.
 //
-// Ten groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
+// Eleven groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
 // Metal ends ends its process alone, and its END line says how, with the step it was at and
 // Metal's words from its standard error; after the first case whose command buffer ends in an
 // error, whose child times out or whose Metal words name a GPU fault, no further case runs, and
@@ -97,13 +97,27 @@
 //            each with a Managed and with a Shared descriptor, on both devices, in the tiled
 //            shapes: made (its storage mode) or nil, and where made, the tiled group's reads
 //            with `didModifyData` as the call.
+//   tiledlevels  The levels past the first of a tiled texture of two levels (v2) and of three
+//            (v3), over a Shared buffer with a Managed descriptor, in the same shapes, in the
+//            conformance case's contents (`solid`: one BGRA8Unorm texel over every byte, as the
+//            conformance crate's `tiled_textures::Content`, of which A8Unorm takes the first
+//            byte) and in the patterns (`pattern`). A in the buffer at the make; B written by the
+//            CPU before any GPU use; read 1 (the first use); C written; read 2; `didModifyData`;
+//            read 3; A written; then `getBytes:` of every level. Only the call is a call: the
+//            CPU's writes make none. A read is a blit of every level, the blits in one command
+//            buffer. Each level is compared with the 2x2-mean chains of A, B and C (`exact`: the
+//            texels equal in every byte; `near`: within 2, below level 0) and with the 2x2 mean
+//            of the level above it as read (`above`: within 1; `maxdev`: the largest difference
+//            of a byte), and named by `word`: the content whose chain it holds exactly,
+//            `means-of-` the one it holds within 2, `zero` or `other`. A getBytes level is also
+//            compared with the level as read 3 read it (`as-read`).
 //
 // buftex, devtex, tiledmake and tiledpriv run twice, with Metal's API validation off
 // (MTL_DEBUG_LAYER removed from the child's environment) and on (MTL_DEBUG_LAYER=1); the case
 // line's `layer` says whether the device the child made is the validation layer's (its class is
 // an MTLDebug one), and the END line's `banner` whether Metal printed its validation banner.
-// align, tiled, tiledorder and tiledmanaged run with it off, tiledx with it off but for p4 and
-// p8, which run both, and tiledtake with it off but for q1priv, which runs both.
+// align, tiled, tiledorder, tiledmanaged and tiledlevels run with it off, tiledx with it off but
+// for p4 and p8, which run both, and tiledtake with it off but for q1priv, which runs both.
 //
 // The devices are told apart by their flags alone, never by a name: `5300M` is the one neither
 // low-power nor removable, `UHD630` the low-power one. A device line says whether the name holds
@@ -117,7 +131,7 @@
 // Run (with no group named it runs every group, about 400 processes):
 //
 //   ./linear_texture_pitches [align] [buftex] [devtex] [tiled] [tiledmake] [tiledpriv] [tiledx]
-//       [tiledtake] [tiledorder] [tiledmanaged]
+//       [tiledtake] [tiledorder] [tiledmanaged] [tiledlevels]
 //
 // **What it answered** (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1,
 // 25G241; one run of the first four groups, 283 cases, none timed out, every command buffer
@@ -271,6 +285,25 @@
 //     descriptor's.
 //   * Every texture made reads as the tiled group's copy: A at read 1, still A after the CPU's
 //     write of B with no call, and B after `didModifyData`, the UHD 630's Managed ones included.
+//
+// **What tiledlevels answered** (the same two devices and macOS; one run of align and
+// tiledlevels, 18 cases, none timed out, every command buffer completed). Every row below holds on
+// both devices, in both shapes, in every texel:
+//
+//   * Read 1 (the first use, B written after the make): every level holds B, the solid contents
+//     exactly, and the patterns' lower levels the means of B within 2, each within 1 of the 2x2
+//     mean of the level above it. The lower levels are made at the first use, from the bytes
+//     taken then.
+//   * Read 2 (C written with no call): every level still holds B: no level is made again.
+//   * Read 3 (after `didModifyData`): every level holds C (the patterns' lower levels the means
+//     of C), each within 1 of the mean of the level above: the call takes level 0 again and
+//     makes every lower level from it.
+//   * getBytes, after A written with no call: every level of the solid contents is A, none the C
+//     the reads hold (`as-read` 0). With the patterns level 0 is A, the buffer's bytes, and the
+//     lower levels are no mean of A, B, C or the level above (BGRA8Unorm: no texel; A8Unorm: at
+//     most 29 of 192 texels within 2 of A's chain). So `getBytes:` of a level past the first
+//     reads the buffer's bytes too, not the level the GPU reads, at a place in the buffer this
+//     group does not measure.
 //
 // On an Apple M3 Max under macOS 27.0.1 (this x86_64 binary under Rosetta) both alignments are 16
 // for every format, so every row here is taken, and its buffers do not answer the tiled form.
@@ -1627,10 +1660,187 @@ static void tiled_order(Gpu *g, const Format *f, id<MTLTexture> t, id<MTLBuffer>
     read_both(g, f, t, pitch, "3-later");
 }
 
-/// One tiledx, tiledtake or tiledorder case: `kind` p2, p4blit, p4kernel, p5before, p5after, p7,
-/// p8rt, p9bare, p9used, p6l2, p6l3, q1priv, q2rtfirst, q3run, q3commit, q4dmd, q4rr, q5make,
-/// o_a_same, o_a_apart, o_b_encfirst, o_b_callfirst, o_c_midwait or o_c_waitfirst, over a Shared
-/// buffer holding A, with a Managed descriptor (q1priv: a Private one).
+// ---------------------------------------------------------------------------------------------
+// tiledlevels: what the levels past the first hold at the first use, after a CPU write with no
+// call and after `didModifyData`, in the conformance case's contents and in the patterns.
+
+/// The byte at offset `i` of content `tag` (A, B or C): the pattern, or (`solid`) the conformance
+/// case's content, one BGRA8Unorm texel over every byte (`tiled_textures::Content`), of which
+/// A8Unorm takes the first byte.
+static uint8_t content_byte(const Format *f, uint32_t i, unsigned tag, int solid) {
+    static const uint8_t texels[3][4] = {
+        {0x11, 0x22, 0x33, 0xff}, {0x44, 0x55, 0x66, 0xff}, {0x77, 0x88, 0x99, 0xff}};
+    if (!solid) {
+        return pattern_byte(f, i, tag);
+    }
+    return texels[tag - TagA][f->bpp == 4 ? i % 4 : 0];
+}
+
+static void fill_content(const Format *f, uint8_t *bytes, uint32_t length, unsigned tag,
+                         int solid) {
+    for (uint32_t i = 0; i < length; i++) {
+        bytes[i] = content_byte(f, i, tag, solid);
+    }
+}
+
+/// The levels as last read or got, packed rows, and the 2x2-mean chains of A, B and C.
+static int gLevel[kChainLevels][kRowBytes * kRows];
+static int gChain[3][kChainLevels][kRowBytes * kRows];
+static const char *const kContentNames[] = {"A", "B", "C"};
+
+static void make_chains(const Format *f, uint32_t pitch, int solid) {
+    static uint8_t bytes[kBufferLength];
+    for (unsigned c = 0; c < 3; c++) {
+        fill_content(f, bytes, kBufferLength, TagA + c, solid);
+        mean_chain(f, bytes, pitch, gChain[c]);
+    }
+}
+
+/// Level `l` of `got` against the chains: texels equal to each in every byte (`exact`) and, below
+/// level 0, within 2 (`near`); against the 2x2 mean of `up`, the level above as `got` holds it,
+/// where it is given (`above`, within 1, and `maxdev`, the largest difference of a byte); and the
+/// word: the content whose chain it holds exactly, `means-of-` the one it holds within 2, `zero`
+/// where every byte is zero, or `other`.
+static void level_line(const Format *f, uint32_t l, const int *got, const int *up,
+                       const char *what) {
+    uint32_t w = width_of(f) >> l, h = kRows >> l, n = w * h, bpp = f->bpp;
+    uint32_t exact[3], near[3];
+    for (unsigned c = 0; c < 3; c++) {
+        exact[c] = texels_near(f, l, got, gChain[c][l], 0);
+        near[c] = texels_near(f, l, got, gChain[c][l], 2);
+    }
+    char word[16] = "other";
+    int zero = 1;
+    for (uint32_t i = 0; i < n * bpp; i++) {
+        zero &= got[i] == 0;
+    }
+    if (zero) {
+        snprintf(word, sizeof word, "zero");
+    }
+    for (int c = 2; c >= 0; c--) {
+        if (l > 0 && near[c] == n) {
+            snprintf(word, sizeof word, "means-of-%s", kContentNames[c]);
+        }
+    }
+    for (int c = 2; c >= 0; c--) {
+        if (exact[c] == n) {
+            snprintf(word, sizeof word, "%s", kContentNames[c]);
+        }
+    }
+    char tail[96] = "";
+    if (l > 0) {
+        static int above[kRowBytes * kRows];
+        uint32_t up_row = (w * 2) * bpp;
+        int maxdev = 0;
+        for (uint32_t y = 0; y < h; y++) {
+            for (uint32_t x = 0; x < w; x++) {
+                for (uint32_t k = 0; k < bpp; k++) {
+                    uint32_t o = 2 * y * up_row, c = 2 * x * bpp + k;
+                    uint32_t i = y * w * bpp + x * bpp + k;
+                    above[i] = (up[o + c] + up[o + c + bpp] + up[o + up_row + c] +
+                                up[o + up_row + c + bpp] + 2) /
+                               4;
+                    int dev = abs(got[i] - above[i]);
+                    maxdev = dev > maxdev ? dev : maxdev;
+                }
+            }
+        }
+        snprintf(tail, sizeof tail, " near A=%u B=%u C=%u above=%u maxdev=%d", near[0], near[1],
+                 near[2], texels_near(f, l, got, above, 1), maxdev);
+    }
+    printf("%s %u %ux%u word=%s exact A=%u B=%u C=%u%s of %u\n", what, l, w, h, word, exact[0],
+           exact[1], exact[2], tail, n);
+}
+
+/// Every level by a blit, the blits in one command buffer, each level against the chains.
+static void read_level_words(Gpu *g, const Format *f, id<MTLTexture> t, const char *name) {
+    uint32_t bpp = f->bpp, levels = (uint32_t)t.mipmapLevelCount, part = kReadPitch * kRows;
+    levels = levels < kChainLevels ? levels : kChainLevels;
+    step(name);
+    id<MTLBuffer> out = [g->device newBufferWithLength:part * kChainLevels
+                                               options:MTLResourceStorageModeShared];
+    memset(out.contents, 0xee, part * kChainLevels);
+    id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+    id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
+    for (uint32_t l = 0; l < levels; l++) {
+        [be copyFromTexture:t
+                     sourceSlice:0
+                     sourceLevel:l
+                    sourceOrigin:MTLOriginMake(0, 0, 0)
+                      sourceSize:MTLSizeMake(width_of(f) >> l, kRows >> l, 1)
+                        toBuffer:out
+               destinationOffset:l * part
+          destinationBytesPerRow:kReadPitch
+        destinationBytesPerImage:part];
+    }
+    [be endEncoding];
+    Read done = {0};
+    if (!finish(cb, &done)) {
+        printf("LEVELS %s cb-error(%ld)\n", name, done.cb_error);
+        return;
+    }
+    printf("LEVELS %s\n", name);
+    for (uint32_t l = 0; l < levels; l++) {
+        const uint8_t *b = (const uint8_t *)out.contents + l * part;
+        uint32_t w = width_of(f) >> l, h = kRows >> l;
+        for (uint32_t y = 0; y < h; y++) {
+            for (uint32_t i = 0; i < w * bpp; i++) {
+                gLevel[l][y * w * bpp + i] = b[y * kReadPitch + i];
+            }
+        }
+        level_line(f, l, gLevel[l], l ? gLevel[l - 1] : NULL, "LEVEL");
+    }
+}
+
+/// `getBytes:` of every level, each against the chains and against the level as last read
+/// (`as-read`, texels equal in every byte).
+static void get_level_words(const Format *f, id<MTLTexture> t, const char *name) {
+    uint32_t bpp = f->bpp, levels = (uint32_t)t.mipmapLevelCount;
+    levels = levels < kChainLevels ? levels : kChainLevels;
+    printf("GETBYTES %s\n", name);
+    static uint8_t bytes[kRowBytes * kRows];
+    static int got[kChainLevels][kRowBytes * kRows];
+    for (uint32_t l = 0; l < levels; l++) {
+        uint32_t w = width_of(f) >> l, h = kRows >> l;
+        char label[32];
+        snprintf(label, sizeof label, "%s-level%u", name, l);
+        step(label);
+        memset(bytes, 0xee, sizeof bytes);
+        [t getBytes:bytes
+            bytesPerRow:w * bpp
+             fromRegion:MTLRegionMake2D(0, 0, w, h)
+            mipmapLevel:l];
+        for (uint32_t i = 0; i < w * h * bpp; i++) {
+            got[l][i] = bytes[i];
+        }
+        level_line(f, l, got[l], l ? got[l - 1] : NULL, "GOT");
+        printf("GOT %u as-read=%u of %u\n", l, texels_near(f, l, got[l], gLevel[l], 0), w * h);
+    }
+}
+
+/// A tiledlevels case over `buffer` holding A: B written before any GPU use; read 1; C written;
+/// read 2; `didModifyData`; read 3; A written; getBytes. No write makes a call.
+static void tiled_levels(Gpu *g, const Format *f, id<MTLTexture> t, id<MTLBuffer> buffer,
+                         uint32_t pitch, int solid) {
+    make_chains(f, pitch, solid);
+    fill_content(f, buffer.contents, kBufferLength, TagB, solid);
+    printf("CPU wrote B after the make, no call, before any GPU use\n");
+    read_level_words(g, f, t, "1-first-use");
+    fill_content(f, buffer.contents, kBufferLength, TagC, solid);
+    printf("CPU wrote C, no call\n");
+    read_level_words(g, f, t, "2-after-C");
+    did_modify_data(t);
+    read_level_words(g, f, t, "3-after-didModifyData");
+    fill_content(f, buffer.contents, kBufferLength, TagA, solid);
+    printf("CPU wrote A, no call\n");
+    get_level_words(f, t, "4-after-A");
+}
+
+/// One tiledx, tiledtake, tiledorder or tiledlevels case: `kind` p2, p4blit, p4kernel, p5before,
+/// p5after, p7, p8rt, p9bare, p9used, p6l2, p6l3, q1priv, q2rtfirst, q3run, q3commit, q4dmd,
+/// q4rr, q5make, o_a_same, o_a_apart, o_b_encfirst, o_b_callfirst, o_c_midwait, o_c_waitfirst,
+/// v2solid, v3solid, v2pattern or v3pattern, over a Shared buffer holding A (the v*solid kinds:
+/// the solid A), with a Managed descriptor (q1priv: a Private one).
 static int child_tx(const char *kind, const char *label, const Format *f, uint32_t pitch) {
     Gpu g;
     if (!gpu_open(label, &g)) {
@@ -1638,7 +1848,8 @@ static int child_tx(const char *kind, const char *label, const Format *f, uint32
     }
     id<MTLBuffer> buffer = [g.device newBufferWithLength:kBufferLength
                                                  options:MTLResourceStorageModeShared];
-    fill(f, buffer.contents, kBufferLength, TagA);
+    int levels_kind = kind[0] == 'v', solid = levels_kind && strstr(kind, "solid") != NULL;
+    fill_content(f, buffer.contents, kBufferLength, TagA, solid);
     int private_desc = !strcmp(kind, "q1priv");
     printf("TX kind=%s dev=%s layer=%s storage=shared desc=%s fmt=%s w=%u h=%u pitch=%u\n", kind,
            label, layer_of(g.device), private_desc ? "private" : "managed", f->name, width_of(f),
@@ -1653,6 +1864,8 @@ static int child_tx(const char *kind, const char *label, const Format *f, uint32
         levels = (NSUInteger)(kind[3] - '0');
     } else if (!strncmp(kind, "q4", 2) || !strcmp(kind, "q5make")) {
         levels = kChainLevels;
+    } else if (levels_kind) {
+        levels = (NSUInteger)(kind[1] - '0');
     }
     id<MTLTexture> t = make_tiled(buffer, f, pitch, usage, levels,
                                   private_desc ? MTLStorageModePrivate : MTLStorageModeManaged);
@@ -1764,6 +1977,8 @@ static int child_tx(const char *kind, const char *label, const Format *f, uint32
         read_chains(&g, f, t, buffer, pitch, "1-first-use");
     } else if (!strncmp(kind, "o_", 2)) {
         tiled_order(&g, f, t, buffer, pitch, kind);
+    } else if (levels_kind) {
+        tiled_levels(&g, f, t, buffer, pitch, solid);
     }
     return 0;
 }
@@ -2075,9 +2290,9 @@ static int rows_for(uint32_t align, uint32_t *rows) {
     return n;
 }
 
-static const char *const kGroups[] = {"align",     "buftex",    "devtex", "tiled",
-                                      "tiledmake", "tiledpriv", "tiledx", "tiledtake",
-                                      "tiledorder", "tiledmanaged"};
+static const char *const kGroups[] = {"align",      "buftex",       "devtex",     "tiled",
+                                      "tiledmake",  "tiledpriv",    "tiledx",     "tiledtake",
+                                      "tiledorder", "tiledmanaged", "tiledlevels"};
 enum { kGroupCount = sizeof kGroups / sizeof kGroups[0] };
 static int gWanted[kGroupCount];
 
@@ -2104,7 +2319,7 @@ static int choose_groups(int argc, char **argv) {
         }
         if (!known) {
             printf("unknown group %s (align buftex devtex tiled tiledmake tiledpriv tiledx "
-                   "tiledtake tiledorder tiledmanaged)\n",
+                   "tiledtake tiledorder tiledmanaged tiledlevels)\n",
                    argv[a]);
             return 0;
         }
@@ -2425,6 +2640,32 @@ static int parent(int argc, char **argv) {
                              tm_modes[b], tm_modes[e], kFormats[i].name, pitch);
                     run_case(what, 0, argv);
                 }
+            }
+        }
+    }
+    // tiledlevels: a tiled texture of two and of three levels, in the conformance case's solid
+    // contents and in the patterns; both devices, the two tiled shapes, validation off.
+    const char *tl_kinds[] = {"v2solid", "v3solid", "v2pattern", "v3pattern"};
+    for (int d = 0; d < 2 && wants("tiledlevels"); d++) {
+        for (unsigned s = 0; s < 2 && found[d]; s++) {
+            int i = shapes[s].format;
+            uint32_t align = gAlign[d][i];
+            uint32_t pitch =
+                shapes[s].aligned ? (kRowBytes + align - 1) / align * align : kRowBytes;
+            snprintf(a[1], 32, "%u", pitch);
+            for (unsigned k = 0; k < sizeof tl_kinds / sizeof tl_kinds[0]; k++) {
+                char *argv[] = {gSelf,
+                                "--child",
+                                "tx",
+                                (char *)tl_kinds[k],
+                                (char *)kLabels[d],
+                                (char *)kFormats[i].name,
+                                a[1],
+                                NULL};
+                char what[160];
+                snprintf(what, sizeof what, "tiledlevels %s dev=%s fmt=%s pitch=%u", tl_kinds[k],
+                         kLabels[d], kFormats[i].name, pitch);
+                run_case(what, 0, argv);
             }
         }
     }
