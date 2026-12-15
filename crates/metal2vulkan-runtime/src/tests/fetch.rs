@@ -9,17 +9,19 @@
 //! again around it. Every form is counted.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::each_device;
+    use crate::floor::ATTACHMENT_READ_EXTENSIONS;
+    use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, read, readable, run, state, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        BufferLayout, ClearColor, CommandQueue, Device, DrawKind, Error, ExportHandle,
-        FunctionDescriptor, Gap, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
+        BufferLayout, ClearColor, CommandQueue, Device, DeviceOptions, DrawKind, Error,
+        ExportHandle, FunctionDescriptor, Gap, IndexClass, Instance, Library, LoadAction,
+        MemoryClass, PixelFormat,
         PlaneSpec, PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor,
         StageSource, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
         TextureType, TextureUsage,
@@ -361,8 +363,44 @@ mod on_device {
         });
     }
 
+    /// Whether `device`'s physical device lists `VK_EXT_rasterization_order_attachment_access` and
+    /// reports its colour feature, read apart from the runtime's floor check: where it does and
+    /// the device lacks the attachment feedback loop, the runtime orders an input attachment read
+    /// within a draw (`floor::Capabilities::raster_order`).
+    pub(crate) fn offers_raster_order(instance: &Instance, device: &Device) -> bool {
+        use ash::vk;
+
+        let physical = device.core().physical;
+        // SAFETY: `physical` is a physical device of this instance.
+        let extensions = unsafe {
+            instance
+                .vk()
+                .enumerate_device_extension_properties(physical)
+        }
+        .expect("the device extensions");
+        let extension = ash::ext::rasterization_order_attachment_access::NAME;
+        if !(extensions.iter()).any(|p| p.extension_name_as_c_str() == Ok(extension)) {
+            return false;
+        }
+        let mut order = vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT::default();
+        let mut query = vk::PhysicalDeviceFeatures2::default().push_next(&mut order);
+        // SAFETY: the device lists the extension, and the structures live through the call.
+        unsafe {
+            instance
+                .vk()
+                .get_physical_device_features2(physical, &mut query)
+        };
+        order.rasterization_order_color_attachment_access == vk::TRUE
+    }
+
     /// Each instance covers the whole target. No barrier separates the instances of a draw,
     /// so only the ordered input attachment lets every instance see the preceding one's write.
+    /// In the view of a device without the attachment feedback loop's extensions
+    /// (`DeviceOptions::without`), where the fetch reads in place through an input attachment:
+    /// the runtime orders it within a draw on a device that offers raster order, and on no
+    /// other ([`offers_raster_order`]). Lavapipe offers it, so under `m2v_cpu_icd` the test
+    /// asserts that it runs; elsewhere a device without it, or whose target takes no input
+    /// attachment usage, skips visibly.
     #[test]
     fn ordered_input_attachments_fetch_earlier_instances_of_the_same_draw() {
         let Some(d) = fetching(
@@ -372,38 +410,28 @@ mod on_device {
         ) else {
             return;
         };
-        each_device(Label::FetchOrdered, |name, instance, device| {
-            use ash::vk;
-
-            if device.core().feedback_loop {
-                return;
-            }
-            // Check support independently of the runtime's enable chain.
-            let physical = device.core().physical;
-            // SAFETY: `physical` belongs to this instance.
-            let extensions = unsafe {
-                instance
-                    .vk()
-                    .enumerate_device_extension_properties(physical)
-            }
-            .expect("the device extensions");
-            let extension = ash::ext::rasterization_order_attachment_access::NAME;
-            if !extensions
-                .iter()
-                .any(|p| p.extension_name_as_c_str() == Ok(extension))
-            {
-                return;
-            }
-            let mut order =
-                vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT::default();
-            let mut query = vk::PhysicalDeviceFeatures2::default().push_next(&mut order);
-            // SAFETY: the device lists the extension and the structure lives through the call.
-            unsafe {
-                instance
-                    .vk()
-                    .get_physical_device_features2(physical, &mut query)
-            };
-            if order.rasterization_order_color_attachment_access != vk::TRUE {
+        let options = || DeviceOptions {
+            without: ATTACHMENT_READ_EXTENSIONS,
+            ..DeviceOptions::default()
+        };
+        each_device_with(Label::FetchOrdered, options, |name, instance, device| {
+            assert!(
+                !device.core().feedback_loop,
+                "{name}: the view without the loop's extensions has the loop"
+            );
+            let offered = offers_raster_order(instance, &device);
+            assert_eq!(
+                device.core().raster_order,
+                offered,
+                "{name}: raster order where the device offers it, and nowhere else"
+            );
+            #[cfg(m2v_cpu_icd)]
+            assert!(offered, "{name}: lavapipe offers raster order");
+            if !offered {
+                println!(
+                    "SKIPPED: {name}: offers no raster order \
+                     (VK_EXT_rasterization_order_attachment_access with its colour feature)"
+                );
                 return;
             }
             device
@@ -411,6 +439,9 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let color = readable(&device, PixelFormat::RGBA32Uint, 1, 4096);
             if !color.takes_input() {
+                println!(
+                    "SKIPPED: {name}: an RGBA32Uint target takes no input attachment usage"
+                );
                 return;
             }
             let state = state(name, &device, &d);

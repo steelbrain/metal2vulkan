@@ -732,15 +732,17 @@ pub struct DeviceOptions {
     /// both. The Vulkan device, its memory types and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) two_copies: bool,
-    /// For the device tests: the view of a device that lists none of these extensions. Device
-    /// creation enables none of them, as on a device that does not list them, and every answer
-    /// that reads them is that device's: without the floor's calibration extensions
-    /// (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`) the completion thread pairs the clocks at
-    /// completions, without `VK_EXT_shader_stencil_export` a `[[stencil]]` output is drawn by
-    /// bits, and without any of the attachment feedback loop's
+    /// For the device tests: the view of a device that lists none of these extensions. The
+    /// floor's check decides as on such a device (`floor::check_without`), so device creation
+    /// enables none of them and every answer that reads them is that device's: without the
+    /// floor's calibration extensions (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`) the completion
+    /// thread pairs the clocks at completions, without `VK_EXT_shader_stencil_export` a
+    /// `[[stencil]]` output is drawn by bits, and without any of the attachment feedback loop's
     /// (`floor::ATTACHMENT_READ_EXTENSIONS`) the device has neither the loop nor a tile image's
-    /// colour read, and renders every pass through a render pass object. Empty, the floor's query
-    /// decides. The Vulkan device and every other answer are the same.
+    /// colour read, renders every pass through a render pass object, and orders an input
+    /// attachment read within a draw where it lists the raster-order extension and reports its
+    /// colour feature (`floor::Capabilities::raster_order`). Empty, the floor's query decides.
+    /// The Vulkan device and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) without: &'static [&'static std::ffi::CStr],
     /// For the device tests: the physical device's queue families as the device's making reads
@@ -794,7 +796,11 @@ impl Device {
         let instance = physical.instance().clone();
         let vk_instance = instance.vk();
         let raw = physical.raw();
+        #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
         let capabilities = physical.check().map_err(Error::BelowFloor)?;
+        // The view of a device that lists none of `options.without` (`DeviceOptions::without`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let capabilities = (physical.check_without(options.without)).map_err(Error::BelowFloor)?;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let capabilities = match options.memory {
             Some(view) => {
@@ -803,34 +809,6 @@ impl Device {
                 capabilities
             }
             None => capabilities,
-        };
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let capabilities = {
-            let mut capabilities = capabilities;
-            (capabilities.extensions).retain(|name| !options.without.contains(name));
-            capabilities.pipeline_libraries &= (floor::PIPELINE_LIBRARY_EXTENSIONS.iter())
-                .all(|name| capabilities.extensions.contains(name));
-            capabilities.feedback_loop &= (floor::ATTACHMENT_READ_EXTENSIONS.iter())
-                .all(|name| capabilities.extensions.contains(name));
-            // A tile image's colour read takes the loop.
-            let tile_image = capabilities.tile_image_color_read && capabilities.feedback_loop;
-            capabilities.tile_image_color_read = tile_image;
-            (capabilities.extensions)
-                .retain(|name| tile_image || !floor::TILE_IMAGE_EXTENSIONS.contains(name));
-            // Nor the features of either, as the floor's check enables none without its
-            // extensions: the translator is told of none.
-            let features = &mut capabilities.features;
-            if !capabilities.feedback_loop {
-                for feature in floor::ATTACHMENT_READS {
-                    *(feature.field)(features) = vk::FALSE;
-                }
-            }
-            if !tile_image {
-                for feature in floor::TILE_IMAGE {
-                    *(feature.field)(features) = vk::FALSE;
-                }
-            }
-            capabilities
         };
         // SAFETY: `raw` is the instance's, which was made at the floor's version.
         let description = unsafe { description(vk_instance, raw, &capabilities) }?;

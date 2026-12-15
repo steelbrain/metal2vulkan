@@ -574,11 +574,10 @@ pub(crate) struct RenderCompiled {
     /// content handed the driver, in the calls' order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) handed: Mutex<Vec<vk::ShaderStageFlags>>,
-    /// For the device tests: of each `vkCreateGraphicsPipelines` call of the content, in the
-    /// calls' order, its form (the own inputs form where true), whether it linked libraries, and
-    /// the render pass object its create info named, null for dynamic rendering.
+    /// For the device tests: each `vkCreateGraphicsPipelines` call of the content, in the calls'
+    /// order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) passes: Mutex<Vec<(bool, bool, vk::RenderPass)>>,
+    pub(crate) passes: Mutex<Vec<PipelineCall>>,
     /// What the content was made for beside its descriptor: the colours its fragment function
     /// fetches through 2D array views, the buffer slots it holds to 4, and the texture slots it
     /// declares as their bound textures' storage aliases, as
@@ -973,6 +972,26 @@ thread_local! {
     /// [`Main`] in flight, for a test that ends that make once a call waits for it.
     pub(crate) static WAITING: std::cell::RefCell<Option<std::sync::mpsc::Sender<()>>> =
         const { std::cell::RefCell::new(None) };
+}
+
+/// For the device tests: one `vkCreateGraphicsPipelines` call of a content
+/// ([`RenderCompiled::passes`]).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PipelineCall {
+    /// Of the own inputs form, else of the no inputs form.
+    pub(crate) inputs: bool,
+    /// It linked libraries.
+    pub(crate) linked: bool,
+    /// The render pass object its create info named, null for dynamic rendering.
+    pub(crate) pass: vk::RenderPass,
+    /// That render pass object's subpass orders input attachment reads within a draw
+    /// (`render_pass::Object::ordered`); false for dynamic rendering.
+    pub(crate) ordered: bool,
+    /// Its colour blend state takes
+    /// `VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT`; false
+    /// for a link, which sets no state.
+    pub(crate) ordered_blend: bool,
 }
 
 /// For the device tests: the meeting of the two forms' makes of one make of both
@@ -3178,7 +3197,13 @@ impl RenderCompiled {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         lock(&self.handed).push(vk::ShaderStageFlags::empty());
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        lock(&self.passes).push((inputs, true, info.render_pass));
+        lock(&self.passes).push(PipelineCall {
+            inputs,
+            linked: true,
+            pass: info.render_pass,
+            ordered: self.form(inputs).0.is_some_and(|pass| pass.ordered),
+            ordered_blend: false,
+        });
         let began = host_time();
         let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
             // SAFETY: the libraries are the content's, live, of one form, its layout and render
@@ -3398,7 +3423,15 @@ impl RenderCompiled {
             (stages.iter()).fold(vk::ShaderStageFlags::empty(), |all, info| all | info.stage),
         );
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        lock(&self.passes).push((inputs, false, info.render_pass));
+        lock(&self.passes).push(PipelineCall {
+            inputs,
+            linked: false,
+            pass: info.render_pass,
+            ordered: pass.is_some_and(|pass| pass.ordered),
+            ordered_blend: (blend.flags).contains(
+                vk::PipelineColorBlendStateCreateFlags::RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXT,
+            ),
+        });
         if subset.is_empty() {
             return made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
                 // SAFETY: the modules, the layout and the cache are the device's; each module

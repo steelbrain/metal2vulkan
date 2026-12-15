@@ -1574,6 +1574,26 @@ pub(crate) unsafe fn check(
     decide(&unsafe { query(entry, instance, physical) })
 }
 
+/// [`check`], for the device tests: the answer of the device as one that lists none of `without`
+/// would have it (`DeviceOptions::without`), every decision that reads a listing made without
+/// them.
+///
+/// # Safety
+///
+/// As [`check`].
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) unsafe fn check_without(
+    entry: &ash::Entry,
+    instance: &ash::Instance,
+    physical: vk::PhysicalDevice,
+    without: &[&CStr],
+) -> Result<Capabilities, BelowFloor> {
+    // SAFETY: the caller's contract.
+    let mut queried = unsafe { query(entry, instance, physical) };
+    (queried.extensions).retain(|name| !without.contains(&name.as_c_str()));
+    decide(&queried)
+}
+
 /// Reads what [`decide`] needs. A device below Vulkan 1.3 gets its version read alone.
 ///
 /// # Safety

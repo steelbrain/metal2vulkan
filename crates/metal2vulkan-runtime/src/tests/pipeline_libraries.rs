@@ -13,15 +13,21 @@
 //! function reads its attachment, through an input attachment there, makes the same counts in
 //! both render pass object forms, under the validation layer. Every `vkCreateGraphicsPipelines`
 //! call of such a content, a link's included, names its form's render pass object on a device
-//! without the loop and none on a device with it.
+//! without the loop and none on a device with it. In that view, on a device that offers raster
+//! order (`floor::Capabilities::raster_order`), the own inputs form's render pass object orders
+//! input attachment reads within a draw and the no inputs form's does not, and of the calls that
+//! set state only the own inputs form's of a content that reads input attachments take the blend
+//! flag that orders them: a content of `colored_fragment`, which reads none, takes none in the
+//! same ordered subpass.
 //!
 //! Under a device cfg, on every device of the cfg's kind, of the owned fixture
 //! `examples/runtime_examples.ll`'s `colored_vertex` and `colored_fragment`, or for the view
-//! without the loop its `own_pixel_fragment`, which reads its attachment, its descriptor naming no
-//! class. On a device without the attachment feedback loop each make makes the pipeline of
-//! both render pass object forms (`RenderCompiled::make_formed`), each of its own libraries, so
-//! twice as many are made. Lavapipe offers the libraries, so under `m2v_cpu_icd` the test asserts
-//! that its own form links them.
+//! without the loop its `own_pixel_fragment`, which reads its attachment (for raster order, both),
+//! its descriptor naming no class. On a device without the attachment feedback loop each make
+//! makes the pipeline of both render pass object forms (`RenderCompiled::make_formed`), each of
+//! its own libraries, so twice as many are made. Lavapipe offers the libraries and raster order,
+//! so under `m2v_cpu_icd` the tests assert that its own form links them and that its view without
+//! the loop orders.
 //!
 //! `llvm-as` assembles the fixture; without it a device test skips visibly.
 
@@ -29,9 +35,10 @@
 mod on_device {
     use crate::device::lock;
     use crate::floor::{ATTACHMENT_READ_EXTENSIONS, PIPELINE_LIBRARY_EXTENSIONS};
-    use crate::render::Raster;
+    use crate::render::{PipelineCall, Raster};
     use crate::tests::command::on_device::{each_device_with, within};
     use crate::tests::draw::on_device::{descriptor, examples, forms, state};
+    use crate::tests::fetch::on_device::offers_raster_order;
     use crate::tests::labels::Label;
     use crate::{Device, DeviceOptions, Gauges, Metrics, PixelFormat, RenderPipelineDescriptor};
     use ash::vk;
@@ -211,6 +218,106 @@ mod on_device {
         );
     }
 
+    #[test]
+    fn a_device_without_the_loop_orders_the_reads_of_the_pipelines_that_read_input_attachments() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
+        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let options = || DeviceOptions {
+            without: ATTACHMENT_READ_EXTENSIONS,
+            ..DeviceOptions::default()
+        };
+        each_device_with(
+            Label::PipelineLibrariesNoLoopOrder,
+            options,
+            |name, instance, device| {
+                assert!(
+                    !device.core().feedback_loop,
+                    "{name}: the view without the loop's extensions has the loop"
+                );
+                assert_eq!(
+                    device.core().raster_order,
+                    offers_raster_order(instance, &device),
+                    "{name}: raster order where the device offers it, and nowhere else"
+                );
+                #[cfg(m2v_cpu_icd)]
+                assert!(
+                    device.core().raster_order,
+                    "{name}: lavapipe offers raster order"
+                );
+                orders(name, &device, &own, &plain);
+            },
+        );
+    }
+
+    /// The subpass order and the colour blend flags each `vkCreateGraphicsPipelines` call
+    /// (`RenderCompiled::passes`) names, of a state of `own`, whose fragment function reads its
+    /// attachment through an input attachment, and of one of `plain`, which reads none, on
+    /// `device`, a device without the feedback loop: the own inputs form's calls of both name
+    /// one render pass object, whose subpass orders input attachment reads within a draw where
+    /// the device does (`floor::Capabilities::raster_order`), and the no inputs form's calls
+    /// one whose subpass does not; a call of `own`'s own inputs form that sets state takes the
+    /// blend flag that orders its reads where its subpass orders them, and no other call takes
+    /// it: not `plain`'s in that same ordered subpass, which reads no input attachment, nor a
+    /// link, which sets no state.
+    fn orders(
+        name: &str,
+        device: &Device,
+        own: &RenderPipelineDescriptor,
+        plain: &RenderPipelineDescriptor,
+    ) {
+        let ordered = device.core().raster_order;
+        let reading = state(name, device, own);
+        let other = state(name, device, plain);
+        let reading = lock(&reading.inner.compiled.passes).clone();
+        let other = lock(&other.inner.compiled.passes).clone();
+        let own_pass = |calls: &[PipelineCall]| {
+            let passes: Vec<_> = (calls.iter())
+                .filter(|call| call.inputs)
+                .map(|call| call.pass)
+                .collect();
+            assert!(
+                !passes.is_empty() && passes.iter().all(|&pass| pass == passes[0]),
+                "{name}: one own inputs render pass object: {calls:?}"
+            );
+            passes[0]
+        };
+        assert_eq!(
+            own_pass(&reading),
+            own_pass(&other),
+            "{name}: the two contents' own inputs form names one render pass object"
+        );
+        for (calls, reads) in [(&reading, true), (&other, false)] {
+            assert!(
+                calls.iter().any(|call| !call.inputs),
+                "{name}: the no inputs form made: {calls:?}"
+            );
+            for call in calls.iter() {
+                assert_eq!(
+                    call.ordered,
+                    call.inputs && ordered,
+                    "{name}: the subpass order of {call:?}"
+                );
+                assert_eq!(
+                    call.ordered_blend,
+                    reads && call.inputs && ordered && !call.linked,
+                    "{name}: the blend flag of {call:?} (reads input attachments: {reads})"
+                );
+            }
+        }
+        let flagged = (reading.iter().chain(&other))
+            .filter(|call| call.ordered_blend)
+            .count();
+        println!(
+            "pipeline_libraries_no_loop_order: {name}: raster order {ordered}, {} calls of a \
+             reading content and {} of one reading none, {flagged} with the blend flag",
+            reading.len(),
+            other.len(),
+        );
+    }
+
     /// The render pass object each `vkCreateGraphicsPipelines` call's create info names
     /// (`RenderCompiled::passes`), of a state of `own` on `device` with its triangle and line
     /// classes made: on a device without the feedback loop, every call of a form, a library's, a
@@ -228,7 +335,7 @@ mod on_device {
         ))
         .unwrap_or_else(|error| panic!("{name}: lines: {error}"));
         let passes = lock(&compiled.passes).clone();
-        let links = (passes.iter()).filter(|&&(_, linked, _)| linked).count() as u64;
+        let links = (passes.iter()).filter(|call| call.linked).count() as u64;
         let want = match device.core().pipeline_libraries {
             true => 2 * forms(device),
             false => 0,
@@ -237,8 +344,8 @@ mod on_device {
         let looped = device.core().feedback_loop;
         for inputs in [true, false] {
             let form: Vec<_> = (passes.iter())
-                .filter(|&&(of, _, _)| of == inputs)
-                .map(|&(_, linked, pass)| (linked, pass))
+                .filter(|call| call.inputs == inputs)
+                .map(|call| (call.linked, call.pass))
                 .collect();
             let pass = match looped {
                 true => Some(vk::RenderPass::null()),
