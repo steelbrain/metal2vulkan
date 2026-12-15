@@ -6545,12 +6545,12 @@ cache is answered compile-required on both.
   measured on an Intel device. On the CPU, on an RTX 3090 (NVIDIA 620.85.02), a command buffer
   segment that binds and draws a fast-linked `VkPipeline` retires about 305 to 350 more user-space
   instructions on the encoding thread than one that draws the same content's pipeline made whole
-  (`tests::draw`'s plane segment lock test, its `PLANE-SEGMENT-ENCODE` line per added segment: the
-  RTX 3090, job m3-max-101848 against job m3-max-101730). The libraries' feature enabled with
-  every pipeline made whole measured 45 more than the feature off, within what one run resolves.
-  Its share of a frame is a bound, not a measured frame figure: over the recorded stream that card
-  plays, 312 encoders a frame, at most about 109,000 instructions a frame, which at one
-  instruction a nanosecond is about 0.06% of the frame's 195 ms of wall time.
+  (`tests::draw`'s plane segment lock test, its `PLANE-SEGMENT-ENCODE` line per added segment, one
+  run of each form on that card under Linux). The libraries' feature enabled with every pipeline
+  made whole measured 45 more than the feature off, within what one run resolves. Its share of a
+  frame is a bound, not a measured frame figure: over the recorded stream that card plays, 312
+  encoders a frame, at most about 109,000 instructions a frame, which at one instruction a
+  nanosecond is about 0.06% of the frame's 195 ms of wall time.
 - A render content's first make, whole or as libraries, compiles every stage of the content, so a
   cold make pays the content's whole compile. A recorded session's heaviest content, a fragment
   function of about 30,800 SPIR-V instructions, takes 1,408 ms of driver time cold on an RTX 3090
