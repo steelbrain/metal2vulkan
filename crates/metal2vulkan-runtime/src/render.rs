@@ -574,6 +574,11 @@ pub(crate) struct RenderCompiled {
     /// content handed the driver, in the calls' order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) handed: Mutex<Vec<vk::ShaderStageFlags>>,
+    /// For the device tests: of each `vkCreateGraphicsPipelines` call of the content, in the
+    /// calls' order, its form (the own inputs form where true), whether it linked libraries, and
+    /// the render pass object its create info named, null for dynamic rendering.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) passes: Mutex<Vec<(bool, bool, vk::RenderPass)>>,
     /// What the content was made for beside its descriptor: the colours its fragment function
     /// fetches through 2D array views, the buffer slots it holds to 4, and the texture slots it
     /// declares as their bound textures' storage aliases, as
@@ -2591,6 +2596,8 @@ impl RenderCompiled {
             meeting: Meeting::default(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             handed: Mutex::default(),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            passes: Mutex::default(),
         })
     }
 
@@ -3119,15 +3126,26 @@ impl RenderCompiled {
     /// The `VkPipeline` linked from `libraries`, a front and a back of the form (`inputs`), with
     /// no link-time optimization: a fast link where the device answers
     /// `graphicsPipelineLibraryFastLinking`, which the form requires
-    /// (`floor::Capabilities::pipeline_libraries`).
+    /// (`floor::Capabilities::pipeline_libraries`). On a device without the feedback loop it
+    /// names the render pass object and subpass its libraries were made against, the environment
+    /// it is used in. A link sets no state subset of its own, so the matching rules of a
+    /// pipeline that sets one (`VUID-VkGraphicsPipelineCreateInfo-renderpass-06624`, `-06625`) do
+    /// not bind it; named, its create is valid also where
+    /// `VUID-VkGraphicsPipelineCreateInfo-renderPass-09652` is read to bind a link with a null
+    /// render pass whose libraries' fragment shader reads an input attachment.
     fn link(&self, libraries: &[vk::Pipeline], inputs: bool) -> Result<vk::Pipeline, Error> {
         let core = &self.core;
         let mut linked = vk::PipelineLibraryCreateInfoKHR::default().libraries(libraries);
-        let info = vk::GraphicsPipelineCreateInfo::default()
+        let mut info = vk::GraphicsPipelineCreateInfo::default()
             .push_next(&mut linked)
             .layout(self.layout(inputs));
+        if let (Some(pass), _) = self.form(inputs) {
+            info = info.render_pass(pass.handle()).subpass(0);
+        }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         lock(&self.handed).push(vk::ShaderStageFlags::empty());
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        lock(&self.passes).push((inputs, true, info.render_pass));
         let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
             // SAFETY: the libraries are the content's, live, of one form, its layout and render
             // pass, and together hold every state subset once.
@@ -3336,6 +3354,8 @@ impl RenderCompiled {
         lock(&self.handed).push(
             (stages.iter()).fold(vk::ShaderStageFlags::empty(), |all, info| all | info.stage),
         );
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        lock(&self.passes).push((inputs, false, info.render_pass));
         if subset.is_empty() {
             return made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
                 // SAFETY: the modules, the layout and the cache are the device's; each module

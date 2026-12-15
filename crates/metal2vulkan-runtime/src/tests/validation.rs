@@ -64,11 +64,15 @@ static OPEN: AtomicBool = AtomicBool::new(false);
 /// fragment shader's input attachments of a pipeline linked from graphics pipeline libraries
 /// against dynamic rendering's colour attachments even where the libraries were made against a
 /// render pass object, so it reports the link of every content that reads an input attachment
-/// with `colorAttachmentCount` 0 (`layers/core_checks/cc_shader_interface.cpp` at
-/// `vulkan-sdk-1.4.363.0`). Upstream fixed it in Vulkan-ValidationLayers 65fdd1182a5c ("layers:
-/// Fix 09652 false positive"), which neither 1.4.363 SDK release holds. The runtime reads input
-/// attachments only on a device without the attachment feedback loop, where every pass renders
-/// through a render pass object, so none of its pipelines meets the VUID's own case.
+/// with `colorAttachmentCount` 0, a render pass object's link included
+/// (`layers/core_checks/cc_shader_interface.cpp` at `vulkan-sdk-1.4.363.0`: the block for a
+/// pipeline that owns neither its fragment output nor its fragment shader state checks no
+/// `UsesDynamicRendering()`). Upstream fixed it in Vulkan-ValidationLayers 65fdd1182a5c ("layers:
+/// Fix 09652 false positive"), which neither `vulkan-sdk-1.4.363.0` nor `vulkan-sdk-1.4.363.1`
+/// holds. The runtime reads input attachments only on a device without the attachment feedback
+/// loop, where every pass renders through a render pass object and every pipeline's create info,
+/// a link's included (`RenderCompiled::link`), names one, so none of its pipelines meets the
+/// VUID's own case.
 const FALSE_POSITIVES: &[(&str, u32)] =
     &[("VUID-VkGraphicsPipelineCreateInfo-renderPass-09652", 363)];
 

@@ -807,6 +807,8 @@ labels! {
     PassReachScissor = "pass_reach_scissor",
     PipelineLibraries = "pipeline_libraries",
     PipelineLibrariesNoLoop = "pipeline_libraries_no_loop",
+    PipelineLibrariesNoLoopPasses = "pipeline_libraries_no_loop_passes",
+    PipelineLibrariesPasses = "pipeline_libraries_passes",
     PipelineLibrariesWhole = "pipeline_libraries_whole",
     PixelInterlock = "pixel_interlock",
     PlacedOff16 = "placed_off_16",

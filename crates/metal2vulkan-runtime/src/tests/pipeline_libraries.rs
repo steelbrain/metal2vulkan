@@ -9,7 +9,9 @@
 //! (`DeviceOptions::without`), each `VkPipeline` is made whole and no library is made. In the view
 //! of a device without the attachment feedback loop's extensions, a content whose fragment
 //! function reads its attachment, through an input attachment there, makes the same counts in
-//! both render pass object forms, under the validation layer.
+//! both render pass object forms, under the validation layer. Every `vkCreateGraphicsPipelines`
+//! call of such a content, a link's included, names its form's render pass object on a device
+//! without the loop and none on a device with it.
 //!
 //! Under a device cfg, on every device of the cfg's kind, of the owned fixture
 //! `examples/runtime_examples.ll`'s `colored_vertex` and `colored_fragment`, or for the view
@@ -23,6 +25,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::device::lock;
     use crate::floor::{ATTACHMENT_READ_EXTENSIONS, PIPELINE_LIBRARY_EXTENSIONS};
     use crate::render::Raster;
     use crate::tests::command::on_device::{each_device_with, within};
@@ -104,6 +107,94 @@ mod on_device {
                 );
                 makes(name, device, &own);
             },
+        );
+    }
+
+    #[test]
+    fn every_device_names_its_form_s_render_pass_at_each_pipeline_and_link() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
+        each_device_with(
+            Label::PipelineLibrariesPasses,
+            DeviceOptions::default,
+            |name, _, device| names(name, &device, &own),
+        );
+    }
+
+    #[test]
+    fn a_device_without_the_loop_names_its_form_s_render_pass_at_each_pipeline_and_link() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
+        let options = || DeviceOptions {
+            without: ATTACHMENT_READ_EXTENSIONS,
+            ..DeviceOptions::default()
+        };
+        each_device_with(
+            Label::PipelineLibrariesNoLoopPasses,
+            options,
+            |name, _, device| {
+                assert!(
+                    !device.core().feedback_loop,
+                    "{name}: the view without the loop's extensions has the loop"
+                );
+                names(name, &device, &own);
+            },
+        );
+    }
+
+    /// The render pass object each `vkCreateGraphicsPipelines` call's create info names
+    /// (`RenderCompiled::passes`), of a state of `own` on `device` with its triangle and line
+    /// classes made: on a device without the feedback loop, every call of a form, a library's, a
+    /// link's or a whole pipeline's, names that form's one render pass object; on a device with
+    /// it, every call names none (dynamic rendering). A device with graphics pipeline libraries
+    /// links the two classes' pipelines of each form.
+    fn names(name: &str, device: &Device, own: &RenderPipelineDescriptor) {
+        let state = state(name, device, own);
+        let compiled = &*state.inner.compiled;
+        (compiled.pipeline(
+            vk::PrimitiveTopology::LINE_LIST,
+            Raster::default(),
+            false,
+            true,
+        ))
+        .unwrap_or_else(|error| panic!("{name}: lines: {error}"));
+        let passes = lock(&compiled.passes).clone();
+        let links = (passes.iter()).filter(|&&(_, linked, _)| linked).count() as u64;
+        let want = match device.core().pipeline_libraries {
+            true => 2 * forms(device),
+            false => 0,
+        };
+        assert_eq!(links, want, "{name}: the links of {passes:?}");
+        let looped = device.core().feedback_loop;
+        for inputs in [true, false] {
+            let form: Vec<_> = (passes.iter())
+                .filter(|&&(of, _, _)| of == inputs)
+                .map(|&(_, linked, pass)| (linked, pass))
+                .collect();
+            let pass = match looped {
+                true => Some(vk::RenderPass::null()),
+                false => form.first().map(|&(_, pass)| pass),
+            };
+            assert!(
+                looped || pass.is_some_and(|pass| pass != vk::RenderPass::null()),
+                "{name}: the form's calls (own inputs {inputs}) name a render pass object: {form:?}"
+            );
+            assert!(
+                (form.iter()).all(|&(_, named)| Some(named) == pass),
+                "{name}: each call of the form (own inputs {inputs}) names {pass:?}: {form:?}"
+            );
+        }
+        println!(
+            "pipeline_libraries_passes: {name}: {} calls, {links} links, each naming {}",
+            passes.len(),
+            match looped {
+                true => "no render pass object",
+                false => "its form's render pass object",
+            }
         );
     }
 
