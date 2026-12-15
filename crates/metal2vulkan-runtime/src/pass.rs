@@ -1007,8 +1007,8 @@ pub(crate) struct Pass {
     /// the colour formats a render pipeline state's content renders into the pass with
     /// (`RenderCompiled::renders_into`, at each set of a state), one slice made at
     /// [`check`](Self::check) and again where [`floats`](Self::floats) puts a target's image of
-    /// floats in its place.
-    pub(crate) formats: Vec<vk::Format>,
+    /// floats in its place. Held in the pass, as each render encoder makes its pass.
+    pub(crate) formats: Formats,
     /// The depth attachment and the stencil attachment: one view of one image where both are set
     /// (`Pass::check`), each with its own load, store and clear.
     pub(crate) depth: Option<Target>,
@@ -1223,7 +1223,7 @@ impl Pass {
             t.layout = rendered_in(t.attachment.home);
             y.floats = Some(floats);
         }
-        self.formats = formats(&self.colors, &self.planes);
+        self.formats = Formats::of(&self.colors, &self.planes);
         self.input_layouts(device.core().feedback_loop);
         Ok(())
     }
@@ -1567,7 +1567,7 @@ impl Pass {
             }
         }
         let planes = planes(&colors, d)?;
-        let formats = formats(&colors, &planes);
+        let formats = Formats::of(&colors, &planes);
         let boxes_draws = (colors.iter().flatten())
             .filter_map(|t| t.ycbcr.as_deref())
             .any(|y| y.converted.is_some() && y.load);
@@ -1818,14 +1818,40 @@ fn resolve(
     })
 }
 
-/// The colour formats of a pass of `colors` and `planes` ([`Pass::formats`]): each colour's by
-/// index, `UNDEFINED` for an absent one, then each plane's.
-fn formats(colors: &[Option<Target>], planes: &[Target]) -> Vec<vk::Format> {
-    let format = |t: &Target| t.attachment.format;
-    let colors = colors
-        .iter()
-        .map(|t| t.as_ref().map_or(vk::Format::UNDEFINED, format));
-    colors.chain(planes.iter().map(format)).collect()
+/// The most colour formats a pass holds ([`Formats`]): one for each of Metal's colour
+/// attachments, and one for each one's second plane.
+const MAX_FORMATS: usize = 2 * MAX_COLOR_ATTACHMENTS;
+
+/// The colour formats of a pass ([`Pass::formats`]), held inline: each colour attachment's by
+/// index, `UNDEFINED` for an absent one, then each second plane's.
+pub(crate) struct Formats {
+    formats: [vk::Format; MAX_FORMATS],
+    len: usize,
+}
+
+impl Formats {
+    /// The formats of a pass of `colors`, at most [`MAX_COLOR_ATTACHMENTS`], and `planes`, at
+    /// most one for each colour.
+    fn of(colors: &[Option<Target>], planes: &[Target]) -> Formats {
+        let format = |t: &Target| t.attachment.format;
+        let colors = colors
+            .iter()
+            .map(|t| t.as_ref().map_or(vk::Format::UNDEFINED, format));
+        let mut formats = Formats {
+            formats: [vk::Format::UNDEFINED; MAX_FORMATS],
+            len: 0,
+        };
+        for held in colors.chain(planes.iter().map(format)) {
+            formats.formats[formats.len] = held;
+            formats.len += 1;
+        }
+        formats
+    }
+
+    /// The formats, in order.
+    pub(crate) fn as_slice(&self) -> &[vk::Format] {
+        &self.formats[..self.len]
+    }
 }
 
 /// The second planes of `colors`, the color attachments of `d` ([`Pass::planes`]): each
