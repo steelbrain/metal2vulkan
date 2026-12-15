@@ -6293,9 +6293,9 @@ cache is answered compile-required on both.
   (`Metrics::first_use_waits`, `first_use_line_waits`, `first_use_point_waits`). A draw on
   another thread that needs the same `VkPipeline` while that make is in flight waits for it, a
   first-use wait counted at the same place; one that needs another of the content's `VkPipeline`s
-  makes or takes its own and waits for no make but its own. Of the two replay
-  streams' 537 render contents drawn, 527 draw only triangles and 2 lines and triangles; a content
-  drawn only as lines (8 of them) makes a triangle `VkPipeline` it never uses. A draw under the
+  makes or takes its own and waits for no make but its own. Most render contents in the replay
+  streams draw only triangles, and a few draw lines and triangles; a content drawn only as lines
+  makes a triangle `VkPipeline` it never uses. A draw under the
   depth clip mode `Clamp` or the triangle fill mode `Lines` takes its class's `VkPipeline` for that
   state, which the content's first such draw makes and waits for (`first_use_raster_waits`). The
   fill mode is a triangle's alone, in Metal and in Vulkan, so a draw of lines or points takes the
