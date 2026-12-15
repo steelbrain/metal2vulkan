@@ -529,6 +529,13 @@ pub(crate) mod on_device {
     fn every_device_carries_each_form_of_surface() {
         each_device(Label::Surface, |name, instance, device| {
             let counters = device.counters();
+            let freed = || {
+                let gauges = counters.gauges();
+                gauges.surface_imports == 0
+                    && gauges.exports == 0
+                    && gauges.export_bytes == 0
+                    && gauges.surface_buffers == 0
+            };
             let physical = (devices_of_the_cfgs_kind(instance).into_iter())
                 .map(|(_, physical)| physical)
                 .find(|physical| physical.raw() == device.raw().physical_device)
@@ -584,6 +591,10 @@ pub(crate) mod on_device {
                         planes: &specs,
                         modifiers: &[],
                     };
+                    // The block-maker thread frees the export after the surface drops. Let
+                    // it finish before sampling the gauges so the previous surface's bytes
+                    // cannot disappear between the two reads around new_exported_surface.
+                    within("the previous surface's free", freed);
                     let (before, gauges) = (counters.metrics(), counters.gauges());
                     let began = Instant::now();
                     let (surface, export) = (device.new_exported_surface(&spec))
@@ -900,13 +911,7 @@ pub(crate) mod on_device {
                 }
             }
             drop(queue);
-            within("the surfaces' frees", || {
-                let gauges = counters.gauges();
-                gauges.surface_imports == 0
-                    && gauges.exports == 0
-                    && gauges.export_bytes == 0
-                    && gauges.surface_buffers == 0
-            });
+            within("the surfaces' frees", freed);
         });
     }
 
