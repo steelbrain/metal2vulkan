@@ -1721,11 +1721,10 @@ impl Counters {
         if nanos > a.longest_unsubmitted_nanos.fetch_max(nanos, Relaxed) {
             let mut record = (a.longest_unsubmitted.lock()).unwrap_or_else(PoisonError::into_inner);
             if nanos > record.nanos {
-                let _ = submit_nanos;
                 *record = LongestWait {
                     nanos,
                     committed,
-                    submits: 0,
+                    submits: (a.submit_call_nanos.load(Relaxed)).saturating_sub(submit_nanos),
                 };
             }
         }
