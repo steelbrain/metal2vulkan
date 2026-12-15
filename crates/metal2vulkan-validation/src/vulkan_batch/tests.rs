@@ -533,7 +533,7 @@ fn gpu_config(scratch: &Path, executor: PathBuf, timeout: Duration) -> BatchConf
     BatchConfig {
         device: BatchDevice::Gpu(TripwirePaths {
             current: scratch.join("gpu-state/hang"),
-            legacy: scratch.join("legacy-hang"),
+            legacy: vec![scratch.join("legacy-hang")],
         }),
         jobs: 1,
         ..config(scratch, executor, timeout)
@@ -1347,7 +1347,7 @@ fn an_out_directory_resumes_only_its_own_build() {
     let other_device = BatchConfig {
         device: BatchDevice::Gpu(TripwirePaths {
             current: scratch.path().join("hang"),
-            legacy: scratch.path().join("legacy"),
+            legacy: vec![scratch.path().join("legacy")],
         }),
         ..config.clone()
     };

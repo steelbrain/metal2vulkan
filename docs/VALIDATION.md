@@ -246,8 +246,11 @@ CARGO_TARGET_DIR=target/gpuhazards RUSTFLAGS='--cfg m2v_gpu --cfg m2v_gpu_hazard
   by default; `--gpu-wait-timeout SECONDS` raises it for one command). A test fails if an
   unbounded wait appears elsewhere.
 - **The hang tripwire.** When a wait times out, or a submission ends with a device fault, the
-  process writes `~/.cache/m2v-gpu/hang` (JSON: what ran, on what, when), frees nothing and exits
-  with status 86. While the file exists every GPU open is refused; a CPU device never checks it.
+  process writes `~/.local/state/m2v-gpu/hang` (`$XDG_STATE_HOME/m2v-gpu/hang` where that is an
+  absolute path; JSON: what ran, on what, when), frees nothing and exits with status 86. While the
+  file exists every GPU open is refused, as it is while one exists at `~/.cache/m2v-gpu/hang` or
+  `/tmp/m2v-gpu.hang`, its older locations; a CPU device never checks it.
+  `scripts/rerecord-venue` and `scripts/device-lane/device-lane` read the same three paths.
 - **If a hang is suspected** (the tripwire, a device-lost, a display blink, an unresponsive UI):
   stop launching GPU work; read the tripwire; check for other GPU users on the host
   (`pgrep -fl '[c]argo'`), since another workload may fault the GPU on purpose; check the system
