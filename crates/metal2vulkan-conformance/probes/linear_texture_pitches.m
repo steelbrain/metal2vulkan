@@ -23,21 +23,25 @@
 //   tiled    A one-level texture made by the buffer's tiled form,
 //            `newTiledTextureWithDescriptor:offset:bytesPerRow:` (SPI, reached by its selector
 //            after `respondsToSelector:`), and by the public form as the control, over a Shared
-//            or Managed buffer (the descriptor of the buffer's mode): BGRA8Unorm at the aligned
-//            row and A8Unorm at a row of 96 bytes. Bytes A are in the buffer before the make
-//            (a Managed buffer's sent by `didModifyRange:`). Read 1; the CPU writes bytes B over
-//            the whole buffer with no call; read 2; then one of `didModifyRange:` of the whole
-//            buffer (Managed only), the texture's `didModifyData` (SPI) or a `replaceRegion:` of
-//            row 0 with bytes C; read 3. Each read is a kernel's `sample()`, then a blit, and
-//            counts the texels that hold A, B, C or none of them. After `replaceRegion:` the
-//            buffer's row 0 as the CPU sees it is counted the same way.
+//            or Managed buffer (the descriptor of the buffer's mode; and, for the tiled form over
+//            a Shared buffer, a Managed descriptor, the mode the validation layer asks of the
+//            tiled form): BGRA8Unorm at the aligned row and A8Unorm at a row of 96 bytes. Bytes A
+//            are in the buffer before the make (a Managed buffer's sent by `didModifyRange:`).
+//            Read 1; the CPU writes bytes B over the whole buffer with no call; read 2; then one
+//            of `didModifyRange:` of the whole buffer (Managed only), the texture's
+//            `didModifyData` (SPI) or a `replaceRegion:` of row 0 with bytes C; read 3. Each read
+//            is a kernel's `sample()`, then a blit, and counts the texels that hold A, B, C or
+//            none of them. After `replaceRegion:` the buffer's row 0 as the CPU sees it is
+//            counted the same way.
 //   tiledmake  Whether the tiled form takes the bytes at the make or at the first use: over a
-//            Shared buffer, the two tiled shapes above, bytes A, the make, bytes B written by the
-//            CPU before any GPU use and with no call, then reads 1 and 2 as above (A: taken at the
-//            make; B: at the first use). The control calls `didModifyData` after B's write.
-//   tiledpriv  The tiled form over a Private buffer, the two tiled shapes, and the public form
-//            (BGRA8Unorm, aligned row) as the control: the buffer filled with bytes A by a blit
-//            from a Shared buffer, then the make (Private descriptor) and, where made, read 1.
+//            Shared buffer, with a Shared and with a Managed descriptor, the two tiled shapes
+//            above, bytes A, the make, bytes B written by the CPU before any GPU use and with no
+//            call, then reads 1 and 2 as above (A: taken at the make; B: at the first use). The
+//            control calls `didModifyData` after B's write.
+//   tiledpriv  The tiled form over a Private buffer, the two tiled shapes with a Private and with
+//            a Managed descriptor, and the public form (BGRA8Unorm, aligned row, Private
+//            descriptor) as the control: the buffer filled with bytes A by a blit from a Shared
+//            buffer, then the make and, where it is made, read 1.
 //
 // buftex, devtex, tiledmake and tiledpriv run twice, with Metal's API validation off
 // (MTL_DEBUG_LAYER removed from the child's environment) and on (MTL_DEBUG_LAYER=1); the case
@@ -465,6 +469,12 @@ static MTLTextureDescriptor *descriptor(const Format *f, MTLStorageMode mode) {
     return d;
 }
 
+static MTLStorageMode storage_named(const char *name) {
+    return !strcmp(name, "managed")   ? MTLStorageModeManaged
+           : !strcmp(name, "private") ? MTLStorageModePrivate
+                                      : MTLStorageModeShared;
+}
+
 static int child_align(const char *label) {
     id<MTLDevice> d = pick(label);
     if (!d) {
@@ -588,8 +598,8 @@ static void tiled_read(Gpu *g, const Format *f, id<MTLTexture> t, uint32_t pitch
     printf("READ %d sample: %s | blit: %s\n", n, s, b);
 }
 
-static int child_tiled(const char *label, const char *storage, const char *form, const Format *f,
-                       uint32_t pitch, const char *call) {
+static int child_tiled(const char *label, const char *storage, const char *desc, const char *form,
+                       const Format *f, uint32_t pitch, const char *call) {
     Gpu g;
     if (!gpu_open(label, &g)) {
         return 1;
@@ -602,10 +612,11 @@ static int child_tiled(const char *label, const char *storage, const char *form,
     if (managed) {
         [buffer didModifyRange:NSMakeRange(0, kBufferLength)];
     }
-    printf("TILED dev=%s layer=%s storage=%s form=%s fmt=%s w=%u h=%u pitch=%u call=%s\n", label,
-           layer_of(g.device), storage, form, f->name, width_of(f), kRows, pitch, call);
-    MTLTextureDescriptor *d =
-        descriptor(f, managed ? MTLStorageModeManaged : MTLStorageModeShared);
+    printf("TILED dev=%s layer=%s storage=%s desc=%s form=%s fmt=%s w=%u h=%u pitch=%u "
+           "call=%s\n",
+           label, layer_of(g.device), storage, desc, form, f->name, width_of(f), kRows, pitch,
+           call);
+    MTLTextureDescriptor *d = descriptor(f, storage_named(desc));
     id<MTLTexture> t = nil;
     step("make");
     if (!strcmp(form, "tiled")) {
@@ -671,7 +682,8 @@ static int child_tiled(const char *label, const char *storage, const char *form,
 
 /// The tiled form's make against its first use: bytes A, the make, bytes B written with no GPU use
 /// between and no call (or `didModifyData`, the control), then two reads.
-static int child_tiledmake(const char *label, const Format *f, uint32_t pitch, const char *call) {
+static int child_tiledmake(const char *label, const char *desc, const Format *f, uint32_t pitch,
+                           const char *call) {
     Gpu g;
     if (!gpu_open(label, &g)) {
         return 1;
@@ -679,8 +691,8 @@ static int child_tiledmake(const char *label, const Format *f, uint32_t pitch, c
     id<MTLBuffer> buffer = [g.device newBufferWithLength:kBufferLength
                                                  options:MTLResourceStorageModeShared];
     fill(f, buffer.contents, kBufferLength, 1);
-    printf("TILEDMAKE dev=%s layer=%s storage=shared fmt=%s w=%u h=%u pitch=%u call=%s\n", label,
-           layer_of(g.device), f->name, width_of(f), kRows, pitch, call);
+    printf("TILEDMAKE dev=%s layer=%s storage=shared desc=%s fmt=%s w=%u h=%u pitch=%u call=%s\n",
+           label, layer_of(g.device), desc, f->name, width_of(f), kRows, pitch, call);
     SEL sel = NSSelectorFromString(@"newTiledTextureWithDescriptor:offset:bytesPerRow:");
     if (![buffer respondsToSelector:sel]) {
         printf("RESULT tiled_form=not-answered\n");
@@ -689,8 +701,8 @@ static int child_tiledmake(const char *label, const Format *f, uint32_t pitch, c
     step("make");
     typedef id __attribute__((ns_returns_retained)) (*NewTiled)(id, SEL, id, NSUInteger,
                                                                 NSUInteger);
-    id<MTLTexture> t = ((NewTiled)objc_msgSend)(
-        buffer, sel, descriptor(f, MTLStorageModeShared), 0, pitch);
+    id<MTLTexture> t =
+        ((NewTiled)objc_msgSend)(buffer, sel, descriptor(f, storage_named(desc)), 0, pitch);
     if (!t) {
         printf("RESULT made=nil\n");
         return 0;
@@ -717,7 +729,8 @@ static int child_tiledmake(const char *label, const Format *f, uint32_t pitch, c
 
 /// A texture over a Private buffer, by the tiled form or the public one: the buffer filled with
 /// bytes A by a blit from a Shared one, then the make and, where it is made, a read.
-static int child_tiledpriv(const char *label, const char *form, const Format *f, uint32_t pitch) {
+static int child_tiledpriv(const char *label, const char *form, const char *desc, const Format *f,
+                           uint32_t pitch) {
     Gpu g;
     if (!gpu_open(label, &g)) {
         return 1;
@@ -727,8 +740,8 @@ static int child_tiledpriv(const char *label, const char *form, const Format *f,
     id<MTLBuffer> staging = [g.device newBufferWithLength:kBufferLength
                                                   options:MTLResourceStorageModeShared];
     fill(f, staging.contents, kBufferLength, 1);
-    printf("TILEDPRIV dev=%s layer=%s storage=private form=%s fmt=%s w=%u h=%u pitch=%u\n", label,
-           layer_of(g.device), form, f->name, width_of(f), kRows, pitch);
+    printf("TILEDPRIV dev=%s layer=%s storage=private desc=%s form=%s fmt=%s w=%u h=%u pitch=%u\n",
+           label, layer_of(g.device), desc, form, f->name, width_of(f), kRows, pitch);
     step("blit-fill");
     Read filled = {0};
     id<MTLCommandBuffer> cb = [g.queue commandBuffer];
@@ -741,7 +754,7 @@ static int child_tiledpriv(const char *label, const char *form, const Format *f,
     [be endEncoding];
     finish(cb, &filled);
     printf("FILL cb=%s\n", filled.ok ? "ok" : "error");
-    MTLTextureDescriptor *d = descriptor(f, MTLStorageModePrivate);
+    MTLTextureDescriptor *d = descriptor(f, storage_named(desc));
     id<MTLTexture> t = nil;
     step("make");
     if (!strcmp(form, "tiled")) {
@@ -780,15 +793,17 @@ static int child(int argc, char **argv) {
     if (argc >= 6 && !strcmp(argv[1], "devtex") && format_named(argv[3])) {
         return child_devtex(argv[2], format_named(argv[3]), (uint32_t)atoi(argv[4]), argv[5]);
     }
-    if (argc >= 8 && !strcmp(argv[1], "tiled") && format_named(argv[5])) {
-        return child_tiled(argv[2], argv[3], argv[4], format_named(argv[5]),
-                           (uint32_t)atoi(argv[6]), argv[7]);
+    if (argc >= 9 && !strcmp(argv[1], "tiled") && format_named(argv[6])) {
+        return child_tiled(argv[2], argv[3], argv[4], argv[5], format_named(argv[6]),
+                           (uint32_t)atoi(argv[7]), argv[8]);
     }
-    if (argc >= 6 && !strcmp(argv[1], "tiledmake") && format_named(argv[3])) {
-        return child_tiledmake(argv[2], format_named(argv[3]), (uint32_t)atoi(argv[4]), argv[5]);
+    if (argc >= 7 && !strcmp(argv[1], "tiledmake") && format_named(argv[4])) {
+        return child_tiledmake(argv[2], argv[3], format_named(argv[4]), (uint32_t)atoi(argv[5]),
+                               argv[6]);
     }
-    if (argc >= 6 && !strcmp(argv[1], "tiledpriv") && format_named(argv[4])) {
-        return child_tiledpriv(argv[2], argv[3], format_named(argv[4]), (uint32_t)atoi(argv[5]));
+    if (argc >= 7 && !strcmp(argv[1], "tiledpriv") && format_named(argv[5])) {
+        return child_tiledpriv(argv[2], argv[3], argv[4], format_named(argv[5]),
+                               (uint32_t)atoi(argv[6]));
     }
     printf("BADCASE\n");
     return 2;
@@ -1180,11 +1195,18 @@ static int parent(int argc, char **argv) {
             }
         }
     }
-    // The tiled form's copy: the 5300M over Shared and Managed buffers, the UHD 630 over Shared.
+    // The tiled form's copy: the 5300M over Shared and Managed buffers, the UHD 630 over Shared,
+    // each with the descriptor of the buffer's mode; and over a Shared buffer with a Managed
+    // descriptor (the mode the validation layer asks of the tiled form), the tiled shapes alone.
     const struct {
         int device;
         const char *storage;
-    } places[] = {{0, "shared"}, {0, "managed"}, {1, "shared"}};
+        const char *desc;
+    } places[] = {{0, "shared", "shared"},
+                  {0, "managed", "managed"},
+                  {1, "shared", "shared"},
+                  {0, "shared", "managed"},
+                  {1, "shared", "managed"}};
     const struct {
         const char *form;
         int format;
@@ -1193,7 +1215,8 @@ static int parent(int argc, char **argv) {
     for (unsigned p = 0; p < sizeof places / sizeof places[0] && wants("tiled"); p++) {
         for (unsigned s = 0; s < sizeof shapes / sizeof shapes[0]; s++) {
             int d = places[p].device, i = shapes[s].format;
-            if (!found[d]) {
+            if (!found[d] ||
+                (strcmp(places[p].storage, places[p].desc) && strcmp(shapes[s].form, "tiled"))) {
                 continue;
             }
             uint32_t align = gAlign[d][i];
@@ -1207,6 +1230,7 @@ static int parent(int argc, char **argv) {
                                 "tiled",
                                 (char *)kLabels[d],
                                 (char *)places[p].storage,
+                                (char *)places[p].desc,
                                 (char *)shapes[s].form,
                                 (char *)kFormats[i].name,
                                 a[1],
@@ -1214,8 +1238,9 @@ static int parent(int argc, char **argv) {
                                 NULL};
                 char what[160];
                 snprintf(what, sizeof what,
-                         "tiled dev=%s storage=%s form=%s fmt=%s pitch=%u call=%s", kLabels[d],
-                         places[p].storage, shapes[s].form, kFormats[i].name, pitch, calls[k]);
+                         "tiled dev=%s storage=%s desc=%s form=%s fmt=%s pitch=%u call=%s",
+                         kLabels[d], places[p].storage, places[p].desc, shapes[s].form,
+                         kFormats[i].name, pitch, calls[k]);
                 run_case(what, 0, argv);
             }
         }
@@ -1232,19 +1257,41 @@ static int parent(int argc, char **argv) {
                 snprintf(a[1], 32, "%u", pitch);
                 char what[160];
                 const char *calls[] = {"none", "moddata"};
+                const char *descs[] = {"shared", "managed"};
                 int tiled = !strcmp(shapes[s].form, "tiled");
-                for (unsigned k = 0; k < 2 && wants("tiledmake") && tiled; k++) {
-                    char *argv[] = {gSelf,     "--child", "tiledmake", (char *)kLabels[d],
-                                    (char *)kFormats[i].name, a[1], (char *)calls[k], NULL};
-                    snprintf(what, sizeof what, "tiledmake dev=%s fmt=%s pitch=%u call=%s",
-                             kLabels[d], kFormats[i].name, pitch, calls[k]);
-                    run_case(what, validation, argv);
+                for (unsigned e = 0; e < 2 && wants("tiledmake") && tiled; e++) {
+                    for (unsigned k = 0; k < 2; k++) {
+                        char *argv[] = {gSelf,
+                                        "--child",
+                                        "tiledmake",
+                                        (char *)kLabels[d],
+                                        (char *)descs[e],
+                                        (char *)kFormats[i].name,
+                                        a[1],
+                                        (char *)calls[k],
+                                        NULL};
+                        snprintf(what, sizeof what,
+                                 "tiledmake dev=%s desc=%s fmt=%s pitch=%u call=%s", kLabels[d],
+                                 descs[e], kFormats[i].name, pitch, calls[k]);
+                        run_case(what, validation, argv);
+                    }
                 }
-                if (wants("tiledpriv")) {
-                    char *argv[] = {gSelf,     "--child", "tiledpriv", (char *)kLabels[d],
-                                    (char *)shapes[s].form, (char *)kFormats[i].name, a[1], NULL};
-                    snprintf(what, sizeof what, "tiledpriv dev=%s form=%s fmt=%s pitch=%u",
-                             kLabels[d], shapes[s].form, kFormats[i].name, pitch);
+                // Over a Private buffer: the tiled shapes with a Private and a Managed descriptor,
+                // the public form with a Private one.
+                const char *private_descs[] = {"private", "managed"};
+                for (unsigned e = 0; e < (tiled ? 2u : 1u) && wants("tiledpriv"); e++) {
+                    char *argv[] = {gSelf,
+                                    "--child",
+                                    "tiledpriv",
+                                    (char *)kLabels[d],
+                                    (char *)shapes[s].form,
+                                    (char *)private_descs[e],
+                                    (char *)kFormats[i].name,
+                                    a[1],
+                                    NULL};
+                    snprintf(what, sizeof what, "tiledpriv dev=%s form=%s desc=%s fmt=%s pitch=%u",
+                             kLabels[d], shapes[s].form, private_descs[e], kFormats[i].name,
+                             pitch);
                     run_case(what, validation, argv);
                 }
             }
