@@ -32,8 +32,8 @@
 //!   instruction budget, `crate::tests::budget`), and takes no fill.
 //! - Over a Private buffer, and over a Managed buffer with a device copy, the make is
 //!   `Refusal::TiledTextureNotShared`, naming the buffer's storage mode, as Metal answers nil there
-//!   (over a Managed buffer, on the AMD GPU). With unified memory a Managed buffer is the runtime's
-//!   Shared buffer, and the make is not held.
+//!   (over a Managed buffer, on the AMD GPU). With unified memory a Managed buffer is its bytes,
+//!   and the tiled texture is made over it, as the Intel GPU makes one.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -560,8 +560,9 @@ mod on_device {
     /// with their commits: keeping a tiled texture that owes no fill, against keeping a plain
     /// Shared texture of its descriptor, within a tenth, the least of four alternating rounds of
     /// each. The submit thread's take of what each noted texture owes is not in the count, which is
-    /// the calling thread's. Printed, and held, in an optimised build where the kernel offers the
-    /// counter (Linux; `crate::tests::budget`).
+    /// the calling thread's: no budget of the runtime's tests counts the submit thread. Printed,
+    /// and held, in an optimised build where the kernel offers the counter (Linux;
+    /// `crate::tests::budget`).
     #[test]
     fn every_device_keeps_a_tiled_texture_owing_nothing_at_no_cost() {
         const ROUNDS: usize = 4;
@@ -677,8 +678,8 @@ mod on_device {
             let managed =
                 (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, LEN))
                     .unwrap_or_else(|e| panic!("{name}: {e}"));
-            // With unified memory a Managed buffer is its bytes, as a Shared buffer is, and the
-            // runtime answers for it as for one; Metal's answer there is not probed.
+            // With unified memory a Managed buffer is its bytes, as a Shared buffer is, and Metal
+            // makes the tiled texture over it (the UHD 630).
             match device.has_unified_memory() {
                 false => refused(
                     name,
@@ -687,9 +688,13 @@ mod on_device {
                     StorageMode::Managed,
                     &mut misses,
                 ),
-                true => println!(
-                    "tiled_not_shared: {name}: unified memory, a Managed buffer taken as Shared"
-                ),
+                true => {
+                    if let Err(error) = managed.new_tiled_texture(&descriptor(), None, 0, ROW) {
+                        misses.push(format!(
+                            "a Managed buffer with unified memory: {error}, where Metal makes one"
+                        ));
+                    }
+                }
             }
             assert!(misses.is_empty(), "{name}: {misses:#?}");
             drop((private, managed));

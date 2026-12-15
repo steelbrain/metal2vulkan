@@ -2847,8 +2847,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   Metal's public headers. Metal's answers here are those the conformance crate's probe
   `linear_texture_pitches.m` records on an Intel Mac (an AMD Radeon Pro 5300M and an Intel UHD
   Graphics 630, macOS 26.7.1). It takes the rows `Buffer::new_texture` takes, over a Shared
-  buffer alone (`Refusal::TiledTextureNotShared` over a Private buffer, or a Managed buffer with a
-  device copy), of a 2D texture of one level, sample and slice (`Gap::TextureOverBuffer`
+  buffer, or a Managed buffer with unified memory, as Metal makes one over a Managed buffer on the
+  UHD 630 (`Refusal::TiledTextureNotShared` over a Private buffer, or a Managed buffer with a
+  device copy, where Metal answers nil: the 5300M), of a 2D texture of one level, sample and slice (`Gap::TextureOverBuffer`
   otherwise). Its texels are a copy, in an optimal image of its own placed as
   `Device::new_texture` places one. It owes a fill from the buffer from its make, and again from
   each `Texture::did_modify_data` and `Texture::replace_region` (which writes the region into the
@@ -3449,10 +3450,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - A texture over a buffer other than 2D of one level, sample and slice, or of a depth, stencil
   or compressed format, is not made (`Gap::TextureOverBuffer`). A tiled texture of more than one
   level is among them, where Metal makes one and generates its levels past the first.
-- With unified memory a Managed buffer is its bytes, as a Shared buffer is, and
-  `Buffer::new_tiled_texture` makes a tiled texture over it as over a Shared buffer. Metal answers
-  nil over a Managed buffer on the 5300M, which keeps a device copy; its answer with unified
-  memory is not probed.
+- With unified memory a Managed buffer is its bytes, as a Shared buffer is, and a tiled texture
+  over it (`Buffer::new_tiled_texture`) reports the Shared storage mode, where Metal's, which the
+  UHD 630 (integrated) makes over a Managed buffer, reports Managed: a texture Metal makes over a
+  buffer takes the buffer's storage mode.
 - A texture over a buffer that shaders write through a view of another format the device stores,
   whose own format it does not store (`PixelFormatView` with `ShaderWrite`, or an 8-bit sRGB
   texture with `ShaderWrite` through its unorm sibling), is copied between the buffer and an image
