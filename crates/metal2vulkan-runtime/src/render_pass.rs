@@ -317,7 +317,10 @@ impl Shape {
 pub(crate) struct Object {
     core: Arc<Core>,
     pass: vk::RenderPass,
-    /// The subpass orders input attachment reads. Its pipelines need the matching blend flag.
+    /// The subpass orders colour input attachment reads within a draw
+    /// (`VK_SUBPASS_DESCRIPTION_RASTERIZATION_ORDER_ATTACHMENT_COLOR_ACCESS_BIT_EXT`): a pipeline
+    /// made against it that reads input attachments takes the blend flag that orders its reads
+    /// (`RenderCompiled::create`), and one that reads none takes none.
     pub(crate) ordered: bool,
 }
 

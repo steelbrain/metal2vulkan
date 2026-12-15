@@ -3389,11 +3389,22 @@ impl RenderCompiled {
         let mut info = vk::GraphicsPipelineCreateInfo::default();
         // Against the render pass object of its formats where the device renders through them, else
         // for dynamic rendering of its formats.
-        let (pass, _) = self.form(inputs);
+        let (pass, reads_inputs) = self.form(inputs);
         info = match pass {
             Some(pass) => {
-                // Match the chosen subpass even for draws that read no attachment.
-                if pass.ordered {
+                // A pipeline that reads input attachments, in a subpass that orders their reads
+                // within a draw (`render_pass::Object::ordered`), takes the blend flag that orders
+                // its reads after the colour writes of every earlier fragment at its pixel, its own
+                // draw's included. Any other takes none, in an ordered subpass too: the flag needs
+                // the subpass's flag (`VUID-VkGraphicsPipelineCreateInfo-renderPass-09527`), the
+                // feature
+                // (`VUID-VkPipelineColorBlendStateCreateInfo-rasterizationOrderColorAttachmentAccess-06465`)
+                // and a render pass object (`VUID-VkGraphicsPipelineCreateInfo-flags-06482`), but
+                // the subpass's flag needs no pipeline's (the subpass "supports pipelines created
+                // with" it); and the second scope of the flag's dependency is the input attachment
+                // reads of its own pipeline's fragments, so a pipeline that reads none gains
+                // nothing by it.
+                if pass.ordered && reads_inputs {
                     blend = blend.flags(
                         vk::PipelineColorBlendStateCreateFlags::RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXT,
                     );

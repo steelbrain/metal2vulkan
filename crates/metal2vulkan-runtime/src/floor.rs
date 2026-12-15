@@ -259,8 +259,9 @@ const _: () = {
 /// (`Capabilities::feedback_loop`), lists it and reports that feature, and not otherwise
 /// (`Capabilities::raster_order`): the own inputs subpass of a render pass object, which reads a
 /// pass's colours as its input attachments, takes its colour flag, and so do that subpass's
-/// pipelines. A device without it orders such a read after earlier draws alone
-/// (`PrecisionNote::UnorderedFetchWithinDraw`, on every such read).
+/// pipelines that read input attachments, and no other pipeline. A device without it orders such
+/// a read after earlier draws alone (`PrecisionNote::UnorderedFetchWithinDraw`, on every such
+/// read).
 pub const RASTER_ORDER_EXTENSIONS: &[&CStr] =
     &[ash::ext::rasterization_order_attachment_access::NAME];
 
