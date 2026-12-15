@@ -57,6 +57,7 @@ mod render;
 mod state_facts;
 mod states;
 mod tables;
+mod tiled_textures;
 mod work;
 
 /// How long a wait for a command buffer waits before the side records that it never returned.
@@ -2104,6 +2105,14 @@ impl Side for RtSide<'_> {
         libraries: crate::managed_naming::Libraries,
     ) -> Answer<Vec<u8>> {
         self.managed_naming_run(way, libraries)
+    }
+
+    fn tiled_texture(
+        &mut self,
+        row: crate::tiled_textures::Row,
+        examples: Option<Handle>,
+    ) -> Answer<Vec<(&'static str, crate::tiled_textures::Seen)>> {
+        self.tiled_texture_run(row, examples)
     }
 
     fn empty_command_buffers(&mut self) -> Answer<EmptyCommandBuffers> {

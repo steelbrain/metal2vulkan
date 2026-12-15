@@ -39,8 +39,8 @@ Its limits, measured rather than asserted:
 | share of the reachable exercised | 87% |
 | of those exercised, no case reaching it loosens anything | 348 |
 | of those exercised, a case reaching it loosens some site | 222 |
-| case modules | 215 |
-| committed recordings | 1537 |
+| case modules | 216 |
+| committed recordings | 1553 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
 | ledger rows (a case whose gap is recorded) | 9455 |
@@ -507,29 +507,29 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 215 |
-| committed recordings | 1537 |
+| case modules | 216 |
+| committed recordings | 1553 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1079 |
+| cases running a committed shader fixture | 1080 |
 | cases whose Metal answer is `metal_run` | 1445 |
-| cases whose Metal answer is `carried` | 88 |
+| cases whose Metal answer is `carried` | 104 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 25 |
 | tolerances in all | 30 |
 | modules declaring a notice (loosening no value) | 60 |
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
 | justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression`, `metal_validation` |
-| modules forbidding a re-record | 9 |
-| `Side` methods (the suite's whole device vocabulary) | 139 |
+| modules forbidding a re-record | 10 |
+| `Side` methods (the suite's whole device vocabulary) | 140 |
 | `Side` methods the Metal leg reaches an SDK item through | 131 |
 | SDK items a case's Metal leg reaches, median | 57 |
 | the same, least and most | 0 and 214 |
 | Metal call sites in the leg | 1825 |
 | distinct selectors the leg sends | 665 |
 | of those, resolved to an item of the coverage map | 658 |
-| oracles the recordings name | `apple-m3-max` ×1537 |
+| oracles the recordings name | `apple-m3-max` ×1553 |
 
 ## By family
 
@@ -726,6 +726,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `tile_pipeline_descriptors` | 3 | 3 | every field | 31 |
 | `tile_pipeline_reflection` | 1 | 1 | every field | 77 |
 | `tile_threadgroups` | 8 | 8 | every field | 49 |
+| `tiled_textures` | 16 | 0 | every field | 0 |
 | `topology_classes` | 2 | 2 | every field | 117 |
 | `two_plane_copies` | 3 | 1 | every field | 43 |
 | `two_plane_heap_blits` | 1 | 1 | every field | 41 |

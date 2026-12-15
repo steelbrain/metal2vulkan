@@ -3006,12 +3006,15 @@ fn a_carried_answer_taken_on_another_chip_names_it() {
     //   buffer's named range to its second copy, which the oracle, keeping one copy, cannot give.
     // - `sample-positions-8x-*`: the 5300M's resolved texels of the sample positions family's pass
     //   at 8 samples, which the oracle, rendering no 8 samples, cannot give.
-    const KNOWN: [&str; 5] = [
+    // - `tiled-texture-*`: the 5300M's and the UHD 630's answers for a texture of a buffer's tiled
+    //   form, whose selector the oracle's buffers do not answer.
+    const KNOWN: [&str; 6] = [
         "texture-fills-",
         crate::cases::compute_threadgroups::PAST_METALS_LIMIT,
         "sample-positions-fewer-",
         "managed-named-",
         "sample-positions-8x-",
+        "tiled-texture-",
     ];
     for family in KNOWN {
         assert!(

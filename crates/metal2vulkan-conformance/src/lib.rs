@@ -103,6 +103,7 @@ pub mod texture;
 pub mod texture_query;
 pub mod texture_views;
 pub mod tile_descriptors;
+pub mod tiled_textures;
 pub mod times;
 pub mod transcript;
 pub mod validated;

@@ -834,6 +834,15 @@ impl<S: Side, W: Watcher> Side for Watching<S, W> {
         self.inner.managed_naming(way, libraries)
     }
 
+    fn tiled_texture(
+        &mut self,
+        row: crate::tiled_textures::Row,
+        examples: Option<Handle>,
+    ) -> Answer<Vec<(&'static str, crate::tiled_textures::Seen)>> {
+        let _span = self.watch("tiled_texture");
+        self.inner.tiled_texture(row, examples)
+    }
+
     fn sparse_tile_size_in_bytes(&mut self, page: crate::sparse_query::QueryPage) -> Answer<u64> {
         let _span = self.watch("sparse_tile_size_in_bytes");
         self.inner.sparse_tile_size_in_bytes(page)

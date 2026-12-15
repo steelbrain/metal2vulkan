@@ -2214,6 +2214,22 @@ pub trait Side {
         Err(Failure::unavailable("managed_naming"))
     }
 
+    /// The sequence of [`crate::tiled_textures`]'s `row`: a texture of a buffer's tiled form
+    /// (`newTiledTextureWithDescriptor:offset:bytesPerRow:`, not in Metal's public headers), and
+    /// the uses, writes and calls around it the row names, its kernel `invert_texels` of `examples`
+    /// where the row writes by one ([`crate::tiled_textures::Row::kernel`]). Answers each site
+    /// the row emits and what it held, in order ([`crate::tiled_textures::Row::metal`]). A side
+    /// whose device keeps the other number of copies of a Managed buffer than an over-Managed row
+    /// asks about answers that row with the venue's gap.
+    fn tiled_texture(
+        &mut self,
+        row: crate::tiled_textures::Row,
+        examples: Option<Handle>,
+    ) -> Answer<Vec<(&'static str, crate::tiled_textures::Seen)>> {
+        let _ = (row, examples);
+        Err(Failure::unavailable("tiled_texture"))
+    }
+
     /// A command queue's limit on uncompleted command buffers, by the probe both sides run
     /// ([`crate::queue_slots`]): the queue is made with `max` as its
     /// `maxCommandBufferCount` (`newCommandQueue` where `max` is `None`), and at most `cap` command

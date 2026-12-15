@@ -224,6 +224,7 @@ pub mod threadgroup_start;
 pub mod tile_pipeline_descriptors;
 pub mod tile_pipeline_reflection;
 pub mod tile_threadgroups;
+pub mod tiled_textures;
 pub mod topology_classes;
 pub mod two_plane_copies;
 pub mod two_plane_heap_blits;
@@ -640,6 +641,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(command_buffer_errors::all());
     cases.extend(empty_command_buffers::all());
     cases.extend(managed_naming::all());
+    cases.extend(tiled_textures::all());
     cases.extend(fresh_contents::all());
     cases.extend(sample_positions::all());
     cases.extend(
