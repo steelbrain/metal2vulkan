@@ -59,7 +59,7 @@
 
 use crate::arrays::BINDINGS;
 use crate::cache;
-use crate::counters::{FirstUse, Gauge, Metric, VariantMake, VariantStart};
+use crate::counters::{FirstUse, Gauge, Metric, TranslatorCall, VariantMake, VariantStart};
 use crate::device::{lock, Core};
 use crate::encoder::{
     decide, imageblock_checked, size_checked, threadgroup_memory, Dispatch, Lengths, Module, Sizes,
@@ -1316,7 +1316,7 @@ impl Compiled {
         let compiled = |function: CompiledFunction| {
             let mut compiled = descriptor.clone();
             compiled.kernel = StageSource::Compiled(function);
-            translating(&core, || {
+            translating(&core, TranslatorCall::Kernel, || {
                 translator.compile_compute_pipeline(&compiled, &budget)
             })
         };
@@ -1355,7 +1355,7 @@ impl Compiled {
                         index,
                     })
                     .collect();
-                let plain = translating(&core, || {
+                let plain = translating(&core, TranslatorCall::Kernel, || {
                     translator.kernel_inputs_read(function, &inputs, &budget, entries)
                 })
                 .map_err(Error::translation)?;
@@ -1379,7 +1379,7 @@ impl Compiled {
                 } else if core.caches.observed(&variant_key) {
                     Found::Unlowered
                 } else {
-                    let observes = translating(&core, || {
+                    let observes = translating(&core, TranslatorCall::Kernel, || {
                         translator.kernel_observes_partition(function, &inputs, &budget, entries)
                     })
                     .map_err(Error::translation);
@@ -1445,7 +1445,7 @@ impl Compiled {
             }
             // A kernel the consumer compiled: the variant it was compiled under.
             StageSource::Compiled(function) => {
-                let pipeline = translating(&core, || {
+                let pipeline = translating(&core, TranslatorCall::Kernel, || {
                     translator.compile_compute_pipeline(descriptor, &budget)
                 })
                 .map_err(Error::translation)?;
@@ -1709,7 +1709,14 @@ fn link_variant(
                 core.counters.count(Metric::TranslationsLoaded);
                 return Err(Lowered::Refused(why));
             }
-            match lower(core, function, inputs, &budget, &core.entries) {
+            match lower(
+                core,
+                function,
+                inputs,
+                &budget,
+                &core.entries,
+                TranslatorCall::Kernel,
+            ) {
                 Ok(compiled) => compiled,
                 Err(TranslationError::Unsupported(refused)) => {
                     let why = VariantRefusal::of(&refused);
@@ -1722,7 +1729,7 @@ fn link_variant(
     };
     let mut descriptor = descriptor.clone();
     descriptor.kernel = StageSource::Compiled(compiled.clone());
-    match translating(core, || {
+    match translating(core, TranslatorCall::Kernel, || {
         translator.compile_compute_pipeline(&descriptor, &budget)
     }) {
         Ok(pipeline) => Ok((compiled, pipeline)),
@@ -1777,13 +1784,14 @@ pub(crate) fn loaded(core: &Core, key: &Hash256) -> Option<CompiledFunction> {
 }
 
 /// The kernel `function` lowered under `inputs`: the lowering a device kept in the cache directory
-/// ([`kept`]), or one made now and kept.
+/// ([`kept`]), or one made now for `of` ([`translating`]) and kept.
 pub(crate) fn lower(
     core: &Core,
     function: &FunctionDescriptor,
     inputs: &LoweringInputs,
     budget: &Budget,
     entries: &StageEntries,
+    of: TranslatorCall,
 ) -> Result<CompiledFunction, TranslationError> {
     if let Some(kept) = kept(core, function, inputs) {
         return Ok(kept);
@@ -1791,7 +1799,7 @@ pub(crate) fn lower(
     let translator = &core.translator;
     let key = translator.function_compile_key(function, inputs);
     core.counters.count(Metric::Translations);
-    let lowered = translating(core, || {
+    let lowered = translating(core, of, || {
         translator.compile_function_from_entries(function, inputs, budget, entries)
     });
     core.note_entries();
@@ -1800,13 +1808,16 @@ pub(crate) fn lower(
     Ok(lowered)
 }
 
-/// `call`, a call into the translator, its time counted ([`Metrics::translation_nanos`]).
+/// `call`, a call into the translator made for `of`, its time counted
+/// ([`Metrics::translation_nanos`], and by `of` the render contents' and the fragment lowerings'
+/// fields).
 ///
 /// [`Metrics::translation_nanos`]: crate::Metrics::translation_nanos
-pub(crate) fn translating<T>(core: &Core, call: impl FnOnce() -> T) -> T {
+pub(crate) fn translating<T>(core: &Core, of: TranslatorCall, call: impl FnOnce() -> T) -> T {
     let began = host_time();
     let answer = call();
-    core.counters.translation(host_time().saturating_sub(began));
+    core.counters
+        .translation(host_time().saturating_sub(began), of);
     answer
 }
 

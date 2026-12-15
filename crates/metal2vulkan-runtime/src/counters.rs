@@ -158,6 +158,21 @@ pub(crate) enum LibraryPart {
     Back,
 }
 
+/// What a call into the translator is made for ([`Counters::translation`]): each adds to
+/// [`Metrics::translation_nanos`], a render content's to
+/// [`Metrics::render_translation_nanos`] too, and its fragment function's lowering to
+/// [`Metrics::fragment_lowerings`] as well.
+#[derive(Clone, Copy)]
+pub(crate) enum TranslatorCall {
+    /// A compute pipeline state's, or its kernel's.
+    Kernel,
+    /// A render or mesh descriptor's for a content: its variant key, its vertex function's
+    /// lowering, its compile.
+    Render,
+    /// A render descriptor's fragment function lowered for a content.
+    FragmentLowering,
+}
+
 /// The number of [`LibraryPart`] parts.
 const LIBRARIES: usize = LibraryPart::Back as usize + 1;
 
@@ -1858,9 +1873,21 @@ impl Counters {
             .fetch_add(nanos, Relaxed);
     }
 
-    /// A call into the translator that took `nanos` nanoseconds ([`Metrics::translation_nanos`]).
-    pub(crate) fn translation(&self, nanos: u64) {
-        self.atomics.translation_nanos.fetch_add(nanos, Relaxed);
+    /// A call into the translator for `call` that took `nanos` nanoseconds
+    /// ([`Metrics::translation_nanos`], and by `call` [`Metrics::render_translation_nanos`] and
+    /// [`Metrics::fragment_lowerings`]).
+    pub(crate) fn translation(&self, nanos: u64, call: TranslatorCall) {
+        let a = &self.atomics;
+        a.translation_nanos.fetch_add(nanos, Relaxed);
+        if let TranslatorCall::Kernel = call {
+            return;
+        }
+        a.render_translation_nanos.fetch_add(nanos, Relaxed);
+        if let TranslatorCall::FragmentLowering = call {
+            let [lowered, total] = &a.fragment_lowerings;
+            lowered.fetch_add(1, Relaxed);
+            total.fetch_add(nanos, Relaxed);
+        }
     }
 
     /// A submission that waited `nanos` nanoseconds for the runtime's queue lock before its

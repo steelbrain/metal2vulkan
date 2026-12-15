@@ -101,7 +101,7 @@
 //! (`crate::mesh_draw`), and only they ([`Refusal::MeshDraw`] for a draw of primitives or patches).
 
 use crate::cache::{self, Lowerings};
-use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric};
+use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric, TranslatorCall};
 use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
 use crate::encoder::BUFFER_SLOTS;
@@ -2184,7 +2184,8 @@ fn lower_stages(
     if let (StageSource::Function(function), Some(inputs)) =
         (&descriptor.vertex, &keys.vertex_inputs)
     {
-        let function = lower(core, function, inputs, budget, entries);
+        let of = TranslatorCall::Render;
+        let function = lower(core, function, inputs, budget, entries, of);
         let function = function.map_err(Error::translation)?;
         lowerings.vertex = Some(*function.key().digest());
         lowered.vertex = StageSource::Compiled(function);
@@ -2194,7 +2195,8 @@ fn lower_stages(
     if let (Some(StageSource::Function(function)), Some(inputs)) =
         (&descriptor.fragment, &keys.fragment_inputs)
     {
-        let function = lower(core, function, inputs, budget, entries);
+        let of = TranslatorCall::FragmentLowering;
+        let function = lower(core, function, inputs, budget, entries, of);
         let function = function.map_err(Error::translation)?;
         lowerings.fragment = Some(*function.key().digest());
         lowered.fragment = Some(StageSource::Compiled(function));
@@ -2226,7 +2228,7 @@ fn lowered_content(
     variant.depth_range_fold = fold;
     variant.input_attachments = inputs && !core.feedback_loop;
     variant.tile_image_attachments = core.tile_image_color_read;
-    let mut keys = translating(core, || {
+    let mut keys = translating(core, TranslatorCall::Render, || {
         (core.translator).render_variant_key(descriptor, &variant, budget, entries)
     })
     .map_err(Error::translation)?;
@@ -2361,13 +2363,17 @@ impl RenderCompiled {
         bare: impl FnOnce() -> Result<RenderPipelineDescriptor, Error>,
     ) -> Result<RenderCompiled, Error> {
         let translator = &core.translator;
-        let pipeline = translating(core, || translator.compile_render_pipeline(lowered, budget))
-            .map_err(Error::translation)?;
+        let of = TranslatorCall::Render;
+        let pipeline = translating(core, of, || {
+            translator.compile_render_pipeline(lowered, budget)
+        })
+        .map_err(Error::translation)?;
         let bare = match !core.feedback_loop && reads_input_attachments(&pipeline.layout.sets) {
             true => {
                 let bare = bare()?;
-                let compiled =
-                    translating(core, || translator.compile_render_pipeline(&bare, budget));
+                let compiled = translating(core, of, || {
+                    translator.compile_render_pipeline(&bare, budget)
+                });
                 Some(compiled.map_err(Error::translation)?)
             }
             false => None,
@@ -2409,7 +2415,8 @@ impl RenderCompiled {
         budget: &Budget,
     ) -> Result<RenderCompiled, Error> {
         let translator = &core.translator;
-        let pipeline = translating(core, || translator.compile_mesh_pipeline(d, budget))
+        let of = TranslatorCall::Render;
+        let pipeline = translating(core, of, || translator.compile_mesh_pipeline(d, budget))
             .map_err(Error::translation)?;
         let mesh = MeshThreads::of(&pipeline, d, &translator.profile().limits().mesh)?;
         let content = Content {

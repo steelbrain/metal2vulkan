@@ -1,8 +1,10 @@
 //! The parts of render pipeline makes, without a device: each library made adds to its part's
 //! count, time and longest alone, each library found to its part's found alone, each link's time
-//! to the links' total and longest, and each render content's make to the contents'.
+//! to the links' total and longest, and each render content's make to the contents'; each
+//! translator call to the device's translation time, and by what it is made for to the render
+//! contents' and the fragment lowerings'.
 
-use crate::counters::{Counters, LibraryPart};
+use crate::counters::{Counters, LibraryPart, TranslatorCall};
 
 /// Each part adds to its own fields alone, the longest each one's own; the counts the device keeps
 /// by kind (`libraries_made`, `pipelines_linked`) take their own calls.
@@ -50,4 +52,25 @@ fn each_make_part_adds_to_its_own_count_and_time() {
         (1, 13_000, 13_000)
     );
     assert_eq!((m.libraries_made, m.pipelines_linked), (0, 0));
+}
+
+/// A kernel's call adds to the device's translation time alone; a render content's call to the
+/// render contents' time as well, and a fragment lowering to the fragment lowerings' count and
+/// time besides.
+#[test]
+fn a_translator_call_adds_to_the_times_of_what_it_is_made_for() {
+    let counters = Counters::new();
+    counters.translation(2_000, TranslatorCall::Kernel);
+    counters.translation(3_000, TranslatorCall::Render);
+    counters.translation(5_000, TranslatorCall::FragmentLowering);
+    counters.translation(7_000, TranslatorCall::FragmentLowering);
+    let m = counters.metrics();
+    assert_eq!(
+        (m.translation_nanos, m.render_translation_nanos),
+        (17_000, 15_000)
+    );
+    assert_eq!(
+        (m.fragment_lowerings, m.fragment_lowering_nanos),
+        (2, 12_000)
+    );
 }

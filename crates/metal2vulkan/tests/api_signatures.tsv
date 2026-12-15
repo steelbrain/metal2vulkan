@@ -1663,6 +1663,8 @@ field	metal2vulkan-runtime::Metrics.first_use_variant_waits	pub first_use_varian
 field	metal2vulkan-runtime::Metrics.first_use_wait_max_nanos	pub first_use_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.first_use_wait_nanos	pub first_use_wait_nanos: u64
 field	metal2vulkan-runtime::Metrics.first_use_waits	pub first_use_waits: u64
+field	metal2vulkan-runtime::Metrics.fragment_lowering_nanos	pub fragment_lowering_nanos: u64
+field	metal2vulkan-runtime::Metrics.fragment_lowerings	pub fragment_lowerings: u64
 field	metal2vulkan-runtime::Metrics.front_libraries_found	pub front_libraries_found: u64
 field	metal2vulkan-runtime::Metrics.front_libraries_made	pub front_libraries_made: u64
 field	metal2vulkan-runtime::Metrics.front_library_max_nanos	pub front_library_max_nanos: u64
@@ -1815,6 +1817,7 @@ field	metal2vulkan-runtime::Metrics.render_content_makes	pub render_content_make
 field	metal2vulkan-runtime::Metrics.render_makes_past_kernel_bound	pub render_makes_past_kernel_bound: u64
 field	metal2vulkan-runtime::Metrics.render_records_read	pub render_records_read: u64
 field	metal2vulkan-runtime::Metrics.render_records_stale	pub render_records_stale: u64
+field	metal2vulkan-runtime::Metrics.render_translation_nanos	pub render_translation_nanos: u64
 field	metal2vulkan-runtime::Metrics.render_weight_past_kernel_bound_max	pub render_weight_past_kernel_bound_max: u64
 field	metal2vulkan-runtime::Metrics.rendering_interrupts	pub rendering_interrupts: u64
 field	metal2vulkan-runtime::Metrics.renderings_before_first_draw	pub renderings_before_first_draw: u64
