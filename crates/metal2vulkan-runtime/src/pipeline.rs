@@ -1819,16 +1819,26 @@ pub(crate) fn made_through_cache(
     call: &'static str,
     create: impl FnOnce(vk::PipelineCache) -> Result<Vec<vk::Pipeline>, (Vec<vk::Pipeline>, vk::Result)>,
 ) -> Result<vk::Pipeline, Error> {
+    let pipeline = created_through_cache(core, call, create)?;
+    core.counters.count(Metric::PipelinesCreated);
+    core.counters.rise(Gauge::Pipelines);
+    Ok(pipeline)
+}
+
+/// As [`made_through_cache`], counting only its call's time: for a graphics pipeline library,
+/// which its caller counts as one.
+pub(crate) fn created_through_cache(
+    core: &Core,
+    call: &'static str,
+    create: impl FnOnce(vk::PipelineCache) -> Result<Vec<vk::Pipeline>, (Vec<vk::Pipeline>, vk::Result)>,
+) -> Result<vk::Pipeline, Error> {
     let creation = cache::creation(core);
     let began = host_time();
     let made = create(creation.handle());
     core.counters
         .pipeline_creation(host_time().saturating_sub(began));
     drop(creation);
-    let pipeline = made.map_err(|(_, result)| Error::Vulkan { call, result })?[0];
-    core.counters.count(Metric::PipelinesCreated);
-    core.counters.rise(Gauge::Pipelines);
-    Ok(pipeline)
+    Ok(made.map_err(|(_, result)| Error::Vulkan { call, result })?[0])
 }
 
 /// Whether `error` is a refusal of a kernel past the stage bound: a make that only the consumer's

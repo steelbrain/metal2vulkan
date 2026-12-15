@@ -78,12 +78,11 @@ pub(super) fn half_tree(g: &GroupPlan) -> bool {
 
 /// Whether `g` is a simdgroup sum, product, prefix sum or prefix product, which the subgroup tiers
 /// compute as a tree of shuffles over the lanes that take part ([`tree_fold`], [`tree_scan`]), with
-/// ordinary arithmetic, and never by the device's subgroup arithmetic. A subgroup addition in a
-/// loop nest can keep a device from ever finishing the dispatch: on the RTX 5080 Laptop (NVIDIA
-/// 615.71.09) an `f32` `Reduce`, an `f32` `InclusiveScan` and an integer `Reduce` of the same
-/// operand, each the only change to one kernel, never finished (jobs m3-max-91197, m3-max-91207,
-/// m3-max-91210), where its `FMax` `Reduce` (m3-max-91206) and the shuffles (m3-max-91203,
-/// m3-max-91208) completed. A product and a prefix form take the same form as a sum.
+/// ordinary arithmetic, and never by the device's subgroup arithmetic: that is slower than the
+/// tree on every NVIDIA card measured and faster on the AMD and Intel cards measured, no Vulkan
+/// query tells them apart, and no form is taken at a loss on one card for a gain on another (the
+/// runtime README's known gaps hold the figures). A product and a prefix form take the same form
+/// as a sum.
 pub(super) fn shuffle_tree(g: &GroupPlan) -> bool {
     g.scope == GroupScope::Simdgroup
         && (matches!(g.op, GroupOp::Sum | GroupOp::Product) || scan(g.op))

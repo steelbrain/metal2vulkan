@@ -54,6 +54,28 @@ const MOST_TOOLS: u32 = 64;
 /// Whether a guard's instance is alive in this process.
 static OPEN: AtomicBool = AtomicBool::new(false);
 
+/// The layer's messages of valid usage: each id, with the last version of the layer that reports
+/// it so, where the next does not. A version is the layer's tool version
+/// (`vkGetPhysicalDeviceToolProperties`), the Vulkan header version it was built with: 363 for
+/// the layer of 1.4.363. The guard counts none of them from a layer at or below that version
+/// ([`counted`]).
+///
+/// `VUID-VkGraphicsPipelineCreateInfo-renderPass-09652`, through 1.4.363: the layer checks the
+/// fragment shader's input attachments of a pipeline linked from graphics pipeline libraries
+/// against dynamic rendering's colour attachments even where the libraries were made against a
+/// render pass object, so it reports the link of every content that reads an input attachment
+/// with `colorAttachmentCount` 0, a render pass object's link included
+/// (`layers/core_checks/cc_shader_interface.cpp` at `vulkan-sdk-1.4.363.0`: the block for a
+/// pipeline that owns neither its fragment output nor its fragment shader state checks no
+/// `UsesDynamicRendering()`). Upstream fixed it in Vulkan-ValidationLayers 65fdd1182a5c ("layers:
+/// Fix 09652 false positive"), which neither `vulkan-sdk-1.4.363.0` nor `vulkan-sdk-1.4.363.1`
+/// holds. The runtime reads input attachments only on a device without the attachment feedback
+/// loop, where every pass renders through a render pass object and every pipeline's create info,
+/// a link's included (`RenderCompiled::link`), names one, so none of its pipelines meets the
+/// VUID's own case.
+const FALSE_POSITIVES: &[(&str, u32)] =
+    &[("VUID-VkGraphicsPipelineCreateInfo-renderPass-09652", 363)];
+
 /// The log of the test process `pid`: the layer writes each error and warning it reports there.
 pub(crate) fn log_of(pid: u32) -> PathBuf {
     std::env::temp_dir().join(format!("m2v-validation-{pid}.log"))
@@ -117,14 +139,18 @@ pub(crate) fn instance(extensions: &[&CStr]) -> Validated {
         test: test.clone(),
         log: log_of(std::process::id()),
         expected: Vec::new(),
+        layer: None,
     };
     // The guard first: a failed check below drops it, which lets the next test of the process
     // open its own.
-    let validated = Validated { instance, watch };
+    let mut validated = Validated { instance, watch };
     let devices = devices_of_the_cfgs_kind(&validated);
     assert!(!devices.is_empty(), "{test}: no device of this cfg's kind");
     for (name, physical) in &devices {
         let tool = validation_tool(&validated, name, physical.raw());
+        // The tool's version is its last word.
+        let version = (tool.as_deref()).and_then(|tool| tool.rsplit(' ').next()?.parse().ok());
+        validated.watch.layer = validated.watch.layer.or(version);
         if unvalidated {
             assert!(
                 tool.is_none(),
@@ -301,6 +327,8 @@ pub(crate) struct Watch {
     log: PathBuf,
     /// The message ids the log holds, where a test makes invalid calls on purpose.
     expected: Vec<String>,
+    /// The layer's tool version, read from the instance's first device that lists the layer.
+    layer: Option<u32>,
 }
 
 impl Drop for Watch {
@@ -321,6 +349,17 @@ impl Drop for Watch {
         let ids = message_ids(&text);
         for line in text.lines().filter(|line| !line.trim().is_empty()) {
             println!("M2V-VALIDATION {}: {line}", self.test);
+        }
+        let all = ids.len();
+        let ids = counted(ids, self.layer);
+        if ids.len() < all {
+            println!(
+                "M2V-VALIDATION {}: {} of the messages above are the layer's of valid usage at \
+                 its version {:?} (FALSE_POSITIVES), not counted",
+                self.test,
+                all - ids.len(),
+                self.layer
+            );
         }
         if thread::panicking() {
             return;
@@ -355,6 +394,31 @@ fn message_ids(text: &str) -> Vec<String> {
         }
     }
     ids
+}
+
+/// The ids of `ids` that are not a message of valid usage ([`FALSE_POSITIVES`]) of the layer at
+/// version `layer`; all of them where the version is unknown.
+fn counted(ids: Vec<String>, layer: Option<u32>) -> Vec<String> {
+    let valid = |id: &str| {
+        (FALSE_POSITIVES.iter()).any(|&(of, last)| of == id && layer.is_some_and(|at| at <= last))
+    };
+    ids.into_iter().filter(|id| !valid(id)).collect()
+}
+
+/// A message of valid usage is not counted from a layer at or below the last version that
+/// reports it, and is from a later one or one of no known version; every other id is.
+#[test]
+fn a_layer_s_message_of_valid_usage_is_not_counted_through_its_last_version() {
+    let ids = || {
+        vec![
+            "VUID-VkGraphicsPipelineCreateInfo-renderPass-09652".to_string(),
+            "VUID-x".to_string(),
+        ]
+    };
+    assert_eq!(counted(ids(), Some(363)), ["VUID-x"]);
+    assert_eq!(counted(ids(), Some(341)), ["VUID-x"]);
+    assert_eq!(counted(ids(), Some(364)), ids());
+    assert_eq!(counted(ids(), None), ids());
 }
 
 /// A log's messages are counted by their first lines, and text that begins none is one more.

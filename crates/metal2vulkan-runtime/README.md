@@ -267,7 +267,9 @@ for the bound ones and those that kept the set written last (`buffer_sets_writte
 multisample texture's samples, each the runtime's own draw or dispatch (`sample_copies`, Blit
 encoders below); the render pipeline states made whose fragment module interpolates an input at
 a sample (`sample_interpolating_states`), counted where a state's compiled content is made, once
-a content, from the translator's pipeline; the executions of indirect command buffers' commands,
+a content, from the translator's pipeline; the render contents' `VkPipeline`s linked from graphics
+pipeline libraries and the libraries made (`pipelines_linked`, `libraries_made`, with the live
+libraries in `gauges().libraries`, Render pipeline states below); the executions of indirect command buffers' commands,
 each `execute_commands_in_buffer` or `execute_commands_in_buffer_with_range` call that answered
 `Ok` (`indirect_executions`), and the commands their ranges named, a range the CPU gives by its
 length and a range a buffer holds by the indirect command buffer's size, the most it runs
@@ -1010,7 +1012,8 @@ those imports, and reads 2.36 and 2.25 GiB against 3.66 and 3.69 GiB, about 1.4 
 A texture over a buffer in a dma-buf's one import (`import_dma_buf`) is in place, as over a
 Shared block of the runtime's own (Textures), on a device that offers a linear image for a
 dma-buf import without asking a dedicated allocation. Of the devices run, that is lavapipe alone;
-the others' are in Known gaps of memory blocks. Its image is the device's linear image made for
+the Radeon 780M and the RX 7900 XTX (RADV) take the explicit image below, and the others are in
+Known gaps of memory blocks. Its image is the device's linear image made for
 the dma-buf (`VkExternalMemoryImageCreateInfo`), bound in the import's memory at the texture's
 place, in the import's memory type. It needs three things. First, the external image query
 (`vkGetPhysicalDeviceImageFormatProperties2` with `VkPhysicalDeviceExternalImageFormatInfo` for the
@@ -1042,6 +1045,46 @@ the barrier because an acquire of the image alone would leave undefined "the con
 of another resource which aliases memory that is bound to" it. From then on, the image stays in the
 general layout, a host-accessible alias of the buffer, as in place over a Shared block. A second
 texture over the same bytes acquires them again at its own move home.
+
+Where the device makes no such linear image for the texture (the external image query refuses the
+dma-buf handle with linear tiling, answers it dedicated-only, or falls short of the texture's
+extent, or the linear tiling lacks a feature the texture's uses need), the texture is in place as
+an explicit `DRM_FORMAT_MOD_LINEAR` image on an import of its own of the same dma-buf. That takes
+four things more. First, the device enables `VK_EXT_image_drm_format_modifier`. Second, its
+modifier list for each format the image takes (`VkDrmFormatModifierPropertiesList2EXT`) holds
+`DRM_FORMAT_MOD_LINEAR` with one memory plane, whose tiling features keep each use the texture's
+optimal tiling holds. Third, the external image query for the dma-buf with that modifier
+(`VkPhysicalDeviceImageDrmFormatModifierInfoEXT`) answers the handle importable and compatible at
+the texture's extent; an answer of dedicated-only is no bar, since the image always has an import
+of its own. The block holds a duplicate of the dma-buf's fd: `import_dma_buf` keeps one while the
+block lives on a device that enables both that extension and `VK_EXT_queue_family_foreign`, so
+each such block holds one more open fd of the process, closed when its import is freed after its
+last texture. The image's one plane is the texture's place in the dma-buf, its rows
+`bytes_per_row` apart (`VkImageDrmFormatModifierExplicitCreateInfoEXT`). A plane that ends past the
+dma-buf (its place plus its height of rows at that pitch), though the texture's last row ends
+within it, is the counted copy (`over_copies_plane_layout`) before the image is made. The driver
+judges the layout when the image is made, and one it refuses
+(`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) is the counted copy too. The texture's
+import takes a duplicate of the block's fd, of the
+dma-buf's whole length, dedicated to the image (`VkMemoryDedicatedAllocateInfo`), into the block's
+memory type where the fd's query (`vkGetMemoryFdPropertiesKHR`) and the image's memory
+requirements both take it, else the first type both take, and the image is bound at its start.
+That import is one allocation, counted in `Gauges::blocks` and `Gauges::over_imports`, and its
+pages count in no bytes gauge, since the dma-buf's one import counts them in
+`Gauges::import_bytes`. The over-imports are bounded at half the device's
+`maxMemoryAllocationCount`, a share of the limit that leaves the other half to the runtime's own
+blocks, and a texture past that bound is the counted copy under `OverCause::Allocations`. Where
+that half is live in `Gauges::over_imports`, where the device's live allocations have reached its
+`maxMemoryAllocationCount`, or where the process has no fd to spare for the duplicate (the
+block's, where its import found none, or the texture's own), no such import is made, and the
+texture is the counted copy (`over_copies_allocations`). Where the import fails, the duplicate is
+closed only where its number still names the dma-buf, as `import_dma_buf` closes the fd it was
+given. The image is made undefined and moves home as the linear one does, by
+one acquire from the foreign queue family of the image and of the buffer's range of its rows,
+counted in `Metrics::external_acquires`, and the texture counts in
+`Metrics::textures_in_place_over_imports`. A CPU write to the dma-buf's pages after a use reaches
+the next use with no copy, as through the linear image. The texture's import is freed with the
+texture. Its cost is in Known gaps of memory blocks.
 
 A texture over a buffer in host memory's import (`import_host_memory`) is in place too on an
 integrated or CPU device (`Device::has_unified_memory`, Vulkan's device type), where the external
@@ -1660,20 +1703,29 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   likewise one memory the CPU and the device both use (`MTLStorageModeShared`), on a discrete Mac
   too; a program that wants a kernel's reads at the card's own speed keeps its data Private or
   Managed, there and here.
-- On the Radeon 780M (RADV of Mesa 26.2.6) a texture over a buffer in a dma-buf's one import is
-  the counted copy (`over_copies_dma_buf`). The external image query refuses the dma-buf handle
-  with `LINEAR` tiling (`VK_ERROR_FORMAT_NOT_SUPPORTED`) for RGBA8Unorm and RGBA8Uint, for every
-  usage asked: sampled, sampled and storage, either with both copies, and mutable with the sRGB
-  view. The same linear image without the handle is offered, with the `LINEAR` features equal to
-  the optimal ones, and takes the program's own pitch: 7,680 bytes at 1920 wide, 9,984 at 2448
-  wide (rows padded to 256) and 4,096 at 1024 wide, at an alignment of 256 and with no dedicated
-  allocation. With `DRM_FORMAT_MOD_LINEAR` tiling the query offers the dma-buf image for every one
-  of those usages, importable and not dedicated-only; an image made with the program's pitch in its
-  explicit plane layout takes that pitch, and its memory requirements require a dedicated
-  allocation. An import of its own for each such texture, dedicated to its image, was not tried and
-  is not built. The copies it could remove are 3.54 GB of the 40.49 GB a guest's run of the same
-  compute benchmark copies over its imports, under 5% of each workload's time (above), so it stays a
-  known gap. The runtime asks the `LINEAR` tiling alone.
+- On the Radeon 780M and the RX 7900 XTX (RADV of Mesa 26.3.2) a texture over a buffer in a
+  dma-buf's one import is in place as an explicit `DRM_FORMAT_MOD_LINEAR` image on an import of its
+  own (Imported blocks): the external image query offers no `LINEAR` image for the dma-buf handle
+  that binds in the import (on the 780M it answers `VK_ERROR_FORMAT_NOT_SUPPORTED`), and the
+  modifier's image requires a dedicated allocation.
+  That form costs three things. First, each such texture's making imports the dma-buf once more,
+  dedicated to its image. On the 780M of Phoenix (1002:15bf) and of Hawk Point (1002:1900), at the
+  median of 5 rounds, an `A8Unorm` 96x24 took 28.7 and 28.6 µs to make, against 6.7 and 7.1 µs for
+  the counted copy's texture, and a `BGRA8Unorm` 1024x1024 took 50.2 and 48.9 µs, against 9.9 and
+  9.7 µs. Each use then cost what a Private texture of the runtime's own costs, within 2% in wall
+  and GPU time, where each use of the counted copy cost 1.2 to 1.5 times that; by wall time the
+  form was ahead after 2.3 and 2.8 uses of the `A8Unorm` texture and 1.6 and 1.1 of the
+  `BGRA8Unorm` one. Each such texture also holds one of the device's allocations while it lives
+  (`Gauges::over_imports`); such textures take at most half the device's allocation count
+  (`maxMemoryAllocationCount`, 4,294,967,295 on both 780Ms), and past it, or where the process has
+  no fd to spare, a texture is the counted copy (`over_copies_allocations`). Second, each
+  block over a dma-buf holds one duplicate of its fd while it lives, on every device that enables
+  the modifier and foreign queue family extensions, whether or not a texture over it takes the
+  explicit image. Third, a texture whose place the driver does not take as the image's plane, or
+  whose plane ends past the dma-buf, stays the counted copy (`over_copies_plane_layout`): on that
+  driver an `A8Unorm` 96x24 at its tight
+  pitch of 96 bytes, and one at a pitch of 256 at an offset of 64, are refused, where a pitch of
+  256 at an offset of 0 or 4,608 is taken.
 - On the Iris Xe of RPL-P (ANV, Mesa 26.2.6, the i915 kernel driver) a udmabuf's query offers types
   0 to 6, the first device-local only, and the buffer lists 0 to 2, all of one heap: the dma-buf
   rule takes type 1, device-local, host-visible and host-coherent. There the GPU read 65,536 bytes
@@ -1841,8 +1893,40 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   `BGRA8Unorm` 1024x1024 (4 MiB) on the RX 7900 XTX (RADV, Mesa 26.3.2), and 25.6 µs and 2132.2 µs
   on the RTX 3090 (NVIDIA 620.85.02): the GPU time of the runtime's own command buffers, which
   carry the copies, over 64 uses of one texture, each a command buffer of one dispatch that samples
-  every texel, divided by 64, at the median of 5 rounds. In
-  place (Imported blocks) it costs one pair of counted copies in its life, where Metal copies
+  every texel, divided by 64, at the median of 5 rounds.
+
+  No size and no usage puts such a texture in place on a discrete device. Four cards were measured
+  with textures over imports of their own: `RGBA8Unorm` at each power of two of bytes from 1 KiB to
+  4 MiB and `A8Unorm` at 16 and 64 KiB, in place (a measurement build that took them so) and as the
+  counted copy. Each was used 1 and 16 times, a use being a command buffer, committed and waited for,
+  of one dispatch that samples every texel (`r1`), of sixteen (`r16`), or of one dispatch that writes
+  every texel followed by the host's read of them (`w`). A texture's cost was the GPU time of its
+  uses' command buffers and of the runtime's own, which carry the copies and the in-place texture's
+  restore pair, at the median of 5 rounds, without the validation layer.
+  - Read alone, in place costs more at every size on the RX 7900 XTX (RADV, Mesa 26.3.2) under
+    repeated reads: with `r16`, each use from the second on took 76.7 µs in place against 68.9
+    copied at 1 KiB, and 103.3 against 64.0 at 16 KiB. Each of its sixteen dispatches reads host
+    memory across the device's link, where the copy's reads are local. The NVIDIA cards gain in
+    place up to a size, and that gain is given up for the XTX's loss. Counting every workload from
+    the second use on, the gain runs up to 64 KiB on the RTX 2080 (NVIDIA 620.85.02; at 16 KiB with
+    `r1`, 63.0 µs for two uses in place against 83.9 copied) and up to 16 KiB on the RTX 3090
+    (620.85.02; 93.9 against 105.4) and on the RTX 5080 Laptop GPU (615.71.09; 39.3 against 44.1).
+  - Written (`w`, sixteen uses), in place costs less on the XTX at every size (11411 µs against
+    20937 at 4 MiB), but more past a size on each NVIDIA card: from 512 KiB on the RTX 2080 (6868.6
+    against 6796.7), from 2 MiB on the RTX 3090 (36293 against 35843) and from 128 KiB on the RTX 5080
+    Laptop GPU (742.6 against 389.1).
+  - A make that ran the restore pair on such a device would wait for the frames in flight. Each
+    frame ran a card's dispatches over a 2048 by 2048 Private texture (their count doubled until one
+    frame took 3 ms of GPU time), made a 64 by 64 `RGBA8Unorm` texture over host memory and sampled
+    it once, with two frames in flight. Over 195 frames, the make took a median of 1740 µs against 48
+    copied on the RX 7900 XTX, 3653 against 102 on the RTX 2080 and 6773 against 47 on the RTX 5080
+    Laptop GPU. Each frame's wall time grew by 8.7, 17.6 and 14.2%. Leaving the pair to the texture's
+    first use kept the make at the copy's (47, 64 and 40 µs), but would let that submission revert
+    a host write landing between its save and its write-back.
+
+  The RX 550 was not run.
+
+  In place (Imported blocks) it costs one pair of counted copies in its life, where Metal copies
   nothing: the save and the write-back of the bytes bound under its image around its move out of
   the undefined layout, the layout Vulkan makes such an image start in
   (`VUID-vkBindImageMemory-memory-02989`, `VUID-VkImageCreateInfo-pNext-01443`) and lets that move
@@ -1918,13 +2002,16 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   blocks). Documented Metal asks for no call before a CPU write to a Shared buffer reaches a texture
   over it, so the runtime has no call to hold a copy for.
 - A texture over a buffer in a dma-buf's one import is the counted copy too on a device that
-  offers no linear image for a dma-buf import without a dedicated allocation (Imported blocks).
-  On the Radeon 780M (RADV) the external image query refuses the dma-buf handle with linear
-  tiling, and each image of a DRM format modifier it offers asks a dedicated allocation, which
-  cannot be bound in the buffer's import: "If image requires a dedicated allocation (as reported
-  by vkGetImageMemoryRequirements2 in VkMemoryDedicatedRequirements::requiresDedicatedAllocation
-  for image), memory must have been created with VkMemoryDedicatedAllocateInfo::image equal to
-  image" (`VUID-vkBindImageMemory-image-01445`). On the RTX 3090 (NVIDIA) the runtime imports no
+  offers no linear image for a dma-buf import without a dedicated allocation and no explicit
+  `DRM_FORMAT_MOD_LINEAR` image for it, where the driver refuses that image's plane, and where
+  the device's allocations are spent (Imported blocks). On the Radeon 780M (RADV) the external
+  image query refuses the dma-buf handle with linear tiling, and each image of a DRM format
+  modifier it offers requires a dedicated allocation, which cannot be bound in the buffer's import:
+  "If image requires a dedicated allocation (as reported by vkGetImageMemoryRequirements2 in
+  VkMemoryDedicatedRequirements::requiresDedicatedAllocation for image), memory must have been
+  created with VkMemoryDedicatedAllocateInfo::image equal to image"
+  (`VUID-vkBindImageMemory-image-01445`); such a texture takes the explicit image on an import of
+  its own instead (above). On the RTX 3090 (NVIDIA) the runtime imports no
   guest dma-buf: the first type the fd's query offers there is neither a coherent type nor device
   memory (Imported blocks), so its pages take the host-memory import above. On the Iris Xe (ANV)
   a dma-buf is imported into type 1, and a texture over a buffer in that import is in place, its
@@ -2585,8 +2672,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   image is extended for its views' storage (`_view_storage`), then the linear image as made: its
   row pitch or
   start (`_pitch`), a render target's reach (`_render_reach`), the place off its memory
-  alignment (`_alignment`) and its other memory requirements (`_image_memory`), each with its
-  `over_copy_bytes_` field. A texture in place over host memory's import counts its one restore
+  alignment (`_alignment`) and its other memory requirements (`_image_memory`), and of an explicit
+  `DRM_FORMAT_MOD_LINEAR` image over a dma-buf (Imported blocks) the plane its driver refuses or
+  that ends past the dma-buf (`_plane_layout`) and its own import past half the device's
+  allocation count, past that count, or with no fd to spare (`_allocations`), each
+  with its `over_copy_bytes_` field. A texture in place over host memory's import counts its one restore
   pair in `over_copies_host_memory_restore` (Imported blocks), its kind under
   `OverCause::HostMemoryRestore`. `Counters::over_copy_kinds(from)` names each kind of copied texture
   once, at its first copy (an `OverCopyKind`: its `OverCause`, pixel format, width, height and
@@ -2693,14 +2783,17 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - `Buffer::texture_copy_cause(descriptor, offset, bytes_per_row)` answers, with no texture made,
   whether `Buffer::new_texture` of the same arguments over the buffer makes the texture in place:
   `None` where it does, else the `OverCause` its copies count under. It takes `new_texture`'s own
-  checks and makes the linear image `new_texture` would bind, reads its layout and memory
-  requirements and destroys it, never bound, so the answer is the form `new_texture` makes, for the
-  life of the buffer's block. `HostMemory`, `DmaBuf`, `DmaBufs`, `Dedicated`, `Surface`, `Linear`,
+  checks and makes the image `new_texture` would bind (its linear image, or over a dma-buf the
+  explicit `DRM_FORMAT_MOD_LINEAR` one), reads its layout and memory requirements and destroys it,
+  never bound, so the answer is the form `new_texture` makes, for the life of the buffer's block,
+  `Allocations` excepted. `HostMemory`, `DmaBuf`, `DmaBufs`, `Dedicated`, `Surface`, `Linear`,
   `LinearFeatures` and `ViewStorage` come from the device's queries of the descriptor alone (pixel
   format, usage and size) and the kind of memory the buffer's bytes lie in: each holds for every
   buffer of that kind of memory at every place, so a caller may keep it per descriptor and kind of
-  memory and import no further buffer to ask. `Spilled`, `Pitch`, `Alignment`, `RenderReach` and
-  `ImageMemory` depend on the buffer and its place. A texture at offset 32 with rows 3648 bytes
+  memory and import no further buffer to ask. `Spilled`, `Pitch`, `Alignment`, `RenderReach`,
+  `ImageMemory` and `PlaneLayout` depend on the buffer and its place, and `Allocations` on the
+  device's live allocations and textures' own imports of dma-bufs when it is asked, and on the
+  process's spare fds when it is asked or when the buffer's block was imported. A texture at offset 32 with rows 3648 bytes
   apart (`R8Unorm` 3648 wide, or `RGBA8Unorm`, `BGRA8Unorm` or `R32Uint` 912 wide) is in place on
   the Iris Xe (ANV, Mesa 26.2.6), which lays those rows at 3648 and aligns their memory to the
   texel. The RTX 3090 (NVIDIA 620.70.06) and the RX 7900 XTX (RADV, Mesa 26.2.6) lay them at 3712
@@ -3617,9 +3710,14 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   bursts, and with the view first they counted both. A test program ran a colour render target's
   placement and vacating in both orders; a displacing placement, a placement of a texture shaders
   only write and a displacing texture buffer's placement follow the same rule and were not run in
-  it. The order is a workaround, held by the test
-  `every_device_writes_an_index_s_views_before_its_nulls_in_its_call` (`tests::arrays`), until the
-  driver is fixed.
+  it. A dispatch's write of a set of set 0 ([Bound kernel buffers](#bound-kernel-buffers)), also
+  one call, writes the bindings that name a buffer, storage or uniform, before the null ones, as
+  the same precaution: the fault was measured only on set 1, an update-after-bind sampled-image
+  binding, and set 0's buffers, in a set not updated after bind, were not run in the program. The
+  order is a workaround, held by the tests
+  `every_device_writes_an_index_s_views_before_its_nulls_in_its_call` (`tests::arrays`) and
+  `every_device_writes_a_set_s_buffers_before_its_nulls` with its uniform-view twin
+  (`tests::bind_order`), until the driver is fixed.
 
 ## Sampler states
 
@@ -5478,9 +5576,10 @@ cache is answered compile-required on both.
   carries the translator's `Unsupported{Imageblocks}` with `ImageblockCause::Missing`. What Metal
   computes from such a constant is undefined (docs/API.md, "Function constants").
 - A simdgroup sum, product, prefix sum or prefix product is a tree of shuffles with ordinary
-  arithmetic on every device, never the device's subgroup arithmetic: a kernel with a subgroup
-  addition inside a loop nest never finished on an RTX 5080 Laptop (NVIDIA 615.71.09), where the
-  same kernel with the tree did, and no Vulkan query tells such a device apart. In each of five
+  arithmetic on every device, never the device's subgroup arithmetic, which is slower than the tree
+  on every NVIDIA card measured (an RTX 3090, an RTX 2080 and an RTX 5080 Laptop GPU) and faster on
+  the AMD and Intel cards measured; no Vulkan query tells them apart, and no form is taken at a loss
+  on one card for a gain on another. In each of five
   rounds a lane reads the partial of the other block of its aligned lanes and combines it with its
   own, each `float` round an operation of its own. Where every lane of the SIMD group takes part it
   reads the lane across the block: in rounds one and two by a quad swap where the stage takes quad
@@ -5802,7 +5901,8 @@ cache is answered compile-required on both.
   is made at the consumer's `prepare_dispatch` call or at the dispatch, a render content's line or point class, unless its
   descriptor names that class, at its first draw of it (one `VkPipeline` for every class needs
   `dynamicPrimitiveTopologyUnrestricted`, which the floor does not require, and no second form is
-  chosen by it), and its `VkPipeline` under the depth clip mode `Clamp` or the triangle fill mode
+  chosen by it; on a device with graphics pipeline libraries that make is the class's front
+  library, which compiles the vertex stage alone, and a link, Render pipeline states), and its `VkPipeline` under the depth clip mode `Clamp` or the triangle fill mode
   `Lines` at its first draw under it (Known gaps of
   render pipeline states). Each such make at a dispatch or a draw is a first-use wait, and on a
   cold cache it compiles in that call, where Metal changes these with no compile: on a cold play,
@@ -6193,13 +6293,34 @@ cache is answered compile-required on both.
   (`Metrics::first_use_waits`, `first_use_line_waits`, `first_use_point_waits`). A draw on
   another thread that needs the same `VkPipeline` while that make is in flight waits for it, a
   first-use wait counted at the same place; one that needs another of the content's `VkPipeline`s
-  makes or takes its own and waits for no make but its own. Of the two replay
-  streams' 537 render contents drawn, 527 draw only triangles and 2 lines and triangles; a content
-  drawn only as lines (8 of them) makes a triangle `VkPipeline` it never uses. A draw under the
+  makes or takes its own and waits for no make but its own. Most render contents in the replay
+  streams draw only triangles, and a few draw lines and triangles; a content drawn only as lines
+  makes a triangle `VkPipeline` it never uses. A draw under the
   depth clip mode `Clamp` or the triangle fill mode `Lines` takes its class's `VkPipeline` for that
   state, which the content's first such draw makes and waits for (`first_use_raster_waits`). The
   fill mode is a triangle's alone, in Metal and in Vulkan, so a draw of lines or points takes the
   clip mode alone, and a triangle's edges under `Lines` are drawn by Bresenham's rule as lines are.
+- How each `VkPipeline` is made is one query's choice (Floor, Pipeline libraries). On a device
+  with graphics pipeline libraries, each of a content's `VkPipeline`s, the triangle class's
+  included, is a link of two libraries with no link-time optimization
+  (`Metrics::pipelines_linked`): a front, the vertex input interface and the pre-rasterization
+  shaders, for each class, depth clip mode and fill mode; and a back, the fragment shader and the
+  fragment output interface, for each sample positions. A content without a fragment function
+  holds its fragment shader state in its front, as Vulkan makes no fragment shader library
+  without a stage, and its back holds the output alone. Each library is made by the first make
+  that takes it (`Metrics::libraries_made`), a make that meets another thread's make of it in
+  flight waits for that one, and each lives as long as its content (`Gauges::libraries`, at most
+  68 a content), freed after every `VkPipeline` linked from it. So a content's first draw of lines
+  or of points, or under `Clamp` or `Lines`, makes that front, which compiles the vertex stage
+  alone, and a link, and compiles the fragment stage no more. Each library holds a stage with the
+  state it meets, the vertex stage with its vertex input and the fragment stage with its
+  attachments, since a stage compiled without its neighbour state's runs extra code at each draw;
+  what the form gives up is what a whole compile learns across the vertex and fragment stages
+  (Known gaps of render pipeline states). A failed make of a library or a link answers the draw
+  or the `finish_pipeline` call as a failed whole make does, and keeps the libraries made before
+  it. Words twins (Textures) and the no inputs form (Render encoders) take the same form with
+  libraries of their own. Elsewhere each `VkPipeline` is made whole, with its own compile of every
+  stage.
 - A point is as wide as the `PointSize` the vertex module writes: the function's `[[point_size]]`,
   stored as Metal's largest point, 511 pixels, where it is past it, which the device draws through
   `largePoints` (Floor) and clamps to its `pointSizeRange` (`PrecisionNote::DevicePointSize` where
@@ -6374,21 +6495,32 @@ cache is answered compile-required on both.
   clamp's, clamped to the viewport's range. Metal stores a negative NaN there as 0, below a range
   above 0; the translator's `LoweringInputs::depth_clamp_range` variant, which stores it as Metal
   does, is not drawn.
-- On a driver that keeps the topology class in a pipeline (dynamicPrimitiveTopologyUnrestricted
-  false; RADV), a render pipeline state's first draw in a second topology class compiles a second
-  pipeline in full when the driver's cache is cold, and that draw waits for it. On a 780M, a guest
-  session's start made 4 such pipelines, all of the line class, in 1,171 to 1,205 ms in all: one
-  heavy state's took 1,166 to 1,198 ms and each of the other three under 10 ms. On a Hawk Point
-  Radeon 780M (1002:1900, RADV of Mesa 26.2.6) with a cold cache, a guest's first login made one
-  line-class pipeline in 1,078.7 ms while a second draw of the same state waited about 1,040 ms
-  for that make, and the guest was shown one present about 1.09 s late. None is made once the
-  driver's cache holds it. A driver without the restriction serves it from its cache (0.1 ms on
-  ANV). Making each content as graphics pipeline libraries, each `VkPipeline` a fast link of
-  them, avoids it but costs GPU time: on that 780M (RADV, Mesa 26.2.6), the first 551 frames of a
-  recorded guest graphics benchmark drawn so wait 86 ms in all at first uses instead of 389 ms,
-  and take 4.25% more GPU time on that stream. Every device makes whole pipelines.
-- Each render content is one whole `VkPipeline`, compiled with no shared library parts, so a cold
-  make pays the content's whole compile. A recorded session's heaviest content, a fragment
+- On a device without graphics pipeline libraries (Pipeline libraries, under Floor), a render
+  pipeline state's first draw in a second topology class makes that class's `VkPipeline` whole.
+  Where the driver keeps the topology class in a pipeline (`dynamicPrimitiveTopologyUnrestricted`
+  false; RADV) and its cache is cold, that compiles every stage of the content again, and the draw
+  waits for it. None is made once the driver's cache holds it, and a driver without the restriction
+  serves it from its cache (0.1 ms on ANV). With the libraries, that draw makes the class's front,
+  which compiles the vertex stage alone, and a link (Render pipeline states). Over a recorded
+  stream with every cache cold, the line class's first-use waits come to 5.5 ms in all on an
+  RX 7900 XTX (RADV, Mesa 26.3.2), against 278 ms with whole pipelines on the same card, the two
+  forms alternated; over another, 6.1 ms against 303 ms on a Radeon 780M (1002:15bf, RADV, Mesa
+  26.3.2). On that 780M the runtime's own heavy test content (`tests::line_first_draw_cost`, a
+  fragment function of 320 texture samples) waits 0.46 to 0.48 ms at its first draw of lines,
+  against 73.5 to 75.9 ms made whole.
+- A content made as graphics pipeline libraries gives up what a whole compile learns across the
+  vertex and fragment stages. A whole compile can drop a vertex output the fragment function never
+  reads and compile each stage for the other; libraries compiled apart and linked without
+  link-time optimization do neither. Over recorded streams, alternated with whole pipelines, the
+  frames' Metal command buffers run longer on the GPU on both AMD cards, past the whole form's
+  spread between its two plays (`Metrics::gpu_run_nanos`, summed over the frames): 0.20% on the
+  RX 7900 XTX (spread 0.16%), and over the same stream 0.70% on a Radeon 780M (1002:15bf, spread
+  0.61%), 0.26% over a lighter one (spread 0.04%). On an RTX 3090 (NVIDIA 620.85.02) they run
+  1.02% shorter over the same stream as the XTX. The pipelines take 16.6% less creation time on
+  the XTX, 12.9% and 22.6% less on the 780M over the two streams, and 1.5% less on the 3090. Not
+  measured on an Intel device.
+- A render content's first make, whole or as libraries, compiles every stage of the content, so a
+  cold make pays the content's whole compile. A recorded session's heaviest content, a fragment
   function of about 30,800 SPIR-V instructions, takes 1,408 ms of driver time cold on an RTX 3090
   (NVIDIA 620.70.06), and 1,335 ms on a second RTX 3090. Made without depth bias's enable and the
   feedback loop's enable as dynamic state, its time changes by under 1%. It is paid once per cold
@@ -8120,6 +8252,8 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_KHR_maintenance5` | device, with indirect command buffers | the preprocess buffers' usage flag (`VkBufferUsageFlags2CreateInfoKHR`), through `maintenance5`, enabled with the extension above alone |
 | `VK_KHR_fragment_shader_barycentric` | device, where reported | a fragment function's `[[barycentric_coord]]`, through the barycentric feature below; `Device::extensions` names it only where that feature is enabled |
 | `VK_EXT_mesh_shader` | device, with the mesh stages | Metal's object and mesh functions, as task and mesh shaders, through the mesh-stage features below (Mesh stages, below); `Device::extensions` names it only with all three |
+| `VK_KHR_pipeline_library` | device, with pipeline libraries | pipeline libraries, which the extension below requires (Pipeline libraries, below) |
+| `VK_EXT_graphics_pipeline_library` | device, with pipeline libraries | every render content's `VkPipeline`s as fast links of the content's graphics pipeline libraries, through the pipeline-library feature below (Pipeline libraries, below); `Device::extensions` names both only with the feature and both properties |
 
 ### Features
 
@@ -8427,7 +8561,9 @@ has them, else in its use's layout, with the moves between; Image layouts, below
 device without the attachment feedback loop reads attachments through a copy, the one form left
 there, which is a known gap (Known gaps of render encoders), and a kernel reaches its buffers through storage
 buffers of set 0 where the device answers that form's query and at their addresses elsewhere
-(Bound kernel buffers below). `floor::Capabilities` holds each answer the floor
+(Bound kernel buffers below), and a render content's `VkPipeline`s are fast links of a front and
+a back library where the device answers that form's query and whole elsewhere (Pipeline
+libraries below). `floor::Capabilities` holds each answer the floor
 reads, and the features and extensions to enable: the floor's, and each optional one the device
 has.
 
@@ -8519,6 +8655,28 @@ the band past the pass's smaller attachment).
 | Unified-layout feature | Structure | Used for |
 |---|---|---|
 | `unifiedImageLayouts` | `VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR` | the general layout as every image's home |
+
+### Pipeline libraries
+
+Where the device lists `VK_KHR_pipeline_library` and `VK_EXT_graphics_pipeline_library`, reports
+the feature below, and answers `graphicsPipelineLibraryFastLinking` and
+`graphicsPipelineLibraryIndependentInterpolationDecoration`
+(`VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT`), device creation enables both extensions
+and the feature, and none of them otherwise (`floor::PIPELINE_LIBRARY_EXTENSIONS`,
+`floor::Capabilities::pipeline_libraries`). That answer chooses the form of every render content's
+`VkPipeline`s (Render pipeline states): with it, a content is made as two graphics pipeline
+libraries for each `VkPipeline`, a front (the vertex input interface and the pre-rasterization
+shaders) and a back (the fragment shader and the fragment output interface), and each
+`VkPipeline` is a link of a front and a back with no link-time optimization; without it, each is
+made whole. Fast linking is what makes a link cheap ("comparable in cost to recording a command
+in a command buffer"), and independent interpolation decorations let a vertex function's outputs
+and a fragment function's inputs carry their decorations apart, as the translator states them. It
+is not part of the floor: a device without it keeps the whole form. The translator is told of
+neither extension nor the feature.
+
+| Pipeline-library feature | Structure | Used for |
+|---|---|---|
+| `graphicsPipelineLibrary` | `VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT` | every render content's `VkPipeline`s as fast links of its libraries |
 
 ### Bound kernel buffers
 

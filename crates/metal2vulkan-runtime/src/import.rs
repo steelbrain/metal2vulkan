@@ -588,7 +588,14 @@ impl Device {
     /// (`vkAllocateMemory`'s [`Error::Vulkan`]) the runtime closes it only where it still names the
     /// same file: Vulkan leaves it the caller's, but a driver may close it itself, and the number
     /// may name another file since. After a failure past the import (binding its buffer), the
-    /// import is freed, and the fd with it.
+    /// import is freed, and the fd with it. On a device that enables
+    /// `VK_EXT_image_drm_format_modifier` and `VK_EXT_queue_family_foreign`, the block also keeps
+    /// a duplicate of `fd` while it lives, from which a texture over a buffer in it that the
+    /// device's linear image does not take makes its own import
+    /// ([`Buffer::new_texture`](crate::Buffer::new_texture)): one more open fd of the process for
+    /// each such block, closed when the block's import is freed.
+    /// Where the process has no fd to spare for it, the block keeps none, and such textures are
+    /// the counted copy ([`OverCause::Allocations`](crate::OverCause::Allocations)).
     ///
     /// The block lives until its last handle and its last buffer, command buffer or upload are
     /// gone. The block-maker thread then frees its memory, which ends the import, and runs
@@ -623,7 +630,7 @@ impl Device {
         len: u64,
         release: Option<Box<dyn FnOnce() + Send>>,
     ) -> Result<(Block, u32), Error> {
-        use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+        use std::os::fd::{AsFd, AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
         let core = self.core();
         let handle = ImportHandle::DmaBuf;
         if core.closed() {
@@ -650,6 +657,14 @@ impl Device {
         )
         .map_err(Error::Limit)?;
         check_size(handle, len, &needs)?;
+        // On a device that may lay a texture over the import as an explicit
+        // `DRM_FORMAT_MOD_LINEAR` image, the block's own duplicate of the fd, from which each such
+        // texture's own import is made (`memory::Block::dma_buf`); where the process has no fd to
+        // spare, none, and such textures are the counted copy.
+        let explicit = core.exports.foreign && core.exports.modifiers;
+        let duplicate = explicit
+            .then(|| self::duplicate(core, fd.as_fd()))
+            .flatten();
         let identity = identity(fd.as_raw_fd());
         let raw = fd.into_raw_fd();
         let mut import = vk::ImportMemoryFdInfoKHR::default()
@@ -668,7 +683,12 @@ impl Device {
             memory_type: index,
         };
         match unsafe { memory::import(core, &info, handle.vk(), None, own) } {
-            Ok(memory) => Ok((claim(core, memory, release), index)),
+            Ok(memory) => {
+                let info = memory.info();
+                let block = memory::Block::imported(memory, Arc::clone(core), release)
+                    .holding_dma_buf(duplicate);
+                Ok((Block::claim(core, info, block), index))
+            }
             Err(ImportFailed::Before(error)) => {
                 // Nothing was imported, so the fd is still ours: closed, where it is still the
                 // dma-buf.
@@ -1128,9 +1148,26 @@ fn claim(core: &Arc<Core>, memory: memory::Memory, release: Option<Release>) -> 
     Block::claim(core, info, block)
 }
 
+/// A duplicate of the dma-buf fd `fd`, the runtime's own: a block's, from which a texture over it
+/// as an explicit `DRM_FORMAT_MOD_LINEAR` image makes its own import (`memory::Block::dma_buf`),
+/// or such a texture's, which its import takes. `None` where the process has no fd to spare, or
+/// under the device tests' stand-in for that (`Core::dma_buf_dups_refused`).
+#[cfg(unix)]
+pub(crate) fn duplicate(
+    core: &Core,
+    fd: std::os::fd::BorrowedFd<'_>,
+) -> Option<std::os::fd::OwnedFd> {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if (core.dma_buf_dups_refused).load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    let _ = core;
+    fd.try_clone_to_owned().ok()
+}
+
 /// The file `fd` names, by its device and inode; `None` where it names none.
 #[cfg(unix)]
-fn identity(fd: std::os::fd::RawFd) -> Option<(libc::dev_t, libc::ino_t)> {
+pub(crate) fn identity(fd: std::os::fd::RawFd) -> Option<(libc::dev_t, libc::ino_t)> {
     let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
     // SAFETY: `stat` is written by the call where it succeeds, and read only then.
     match unsafe { libc::fstat(fd, stat.as_mut_ptr()) } {

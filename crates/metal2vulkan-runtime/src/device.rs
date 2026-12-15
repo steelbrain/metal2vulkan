@@ -308,6 +308,10 @@ pub(crate) struct Core {
     /// Without the loop, every pass renders through a render pass object (`crate::render_pass`):
     /// the render pass objects the device keeps.
     pub(crate) render_passes: crate::render_pass::RenderPasses,
+    /// Device creation enabled graphics pipeline libraries
+    /// (`floor::Capabilities::pipeline_libraries`): every render content is made as libraries,
+    /// each of its `VkPipeline`s a fast link of them (`crate::render`).
+    pub(crate) pipeline_libraries: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
     pub(crate) fault: Option<ash::ext::device_fault::Device>,
@@ -437,6 +441,37 @@ pub(crate) struct Core {
     /// ([`Core::format_features`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) linear_attachments_dropped: AtomicBool,
+    /// For the device tests: the external image query refuses a linear image made for a
+    /// dma-buf, as RADV's does, so a texture over a dma-buf's import takes the explicit
+    /// `DRM_FORMAT_MOD_LINEAR` image where the device offers that one. It exists in device test
+    /// builds alone, and so does its read (`texture::linear_extent`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) linear_dma_buf_refused: AtomicBool,
+    /// For the device tests: the driver refuses the plane of each explicit
+    /// `DRM_FORMAT_MOD_LINEAR` image of a texture over a dma-buf
+    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), as RADV does a plane whose place
+    /// or pitch is no multiple of 256 bytes: the image the driver makes is destroyed and that
+    /// error answered in its place. It exists in device test builds alone, and so does its read
+    /// (`texture::explicit_image`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) plane_layout_refused: AtomicBool,
+    /// For the device tests: the process has no fd to spare for a duplicate of a dma-buf's fd,
+    /// so each duplicate the runtime makes of one, the block's at its import and a texture's for
+    /// its own import (`import::duplicate`), is refused while it is set. It exists in device test
+    /// builds alone, and so does its read.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+    pub(crate) dma_buf_dups_refused: AtomicBool,
+    /// For the device tests: a driver that fails a texture's own import of a dma-buf with
+    /// `VK_ERROR_INVALID_EXTERNAL_HANDLE`, the fd it was given left open, while it is set. It
+    /// exists in device test builds alone, and so does its read (`texture::over_allocate`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+    pub(crate) over_import_refused: AtomicBool,
+    /// For the device tests: a driver that fails a texture's own import of a dma-buf with
+    /// `VK_ERROR_INVALID_EXTERNAL_HANDLE` after closing the fd it was given, whose number another
+    /// file (`/dev/null`) then takes, while it is set. It exists in device test builds alone, and
+    /// so does its read (`texture::over_allocate`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+    pub(crate) over_import_fd_reused: AtomicBool,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
@@ -681,9 +716,11 @@ pub struct DeviceOptions {
     /// creation enables none of them, as on a device that does not list them, and every answer
     /// that reads them is that device's: without the floor's calibration extensions
     /// (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`) the completion thread pairs the clocks at
-    /// completions, and without `VK_EXT_shader_stencil_export` a `[[stencil]]` output is drawn
-    /// by bits. Empty, the floor's query decides. The Vulkan device and every other answer are
-    /// the same.
+    /// completions, without `VK_EXT_shader_stencil_export` a `[[stencil]]` output is drawn by
+    /// bits, and without any of the attachment feedback loop's
+    /// (`floor::ATTACHMENT_READ_EXTENSIONS`) the device has neither the loop nor a tile image's
+    /// colour read, and renders every pass through a render pass object. Empty, the floor's query
+    /// decides. The Vulkan device and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) without: &'static [&'static std::ffi::CStr],
     /// For the device tests: the physical device's queue families as the device's making reads
@@ -751,6 +788,28 @@ impl Device {
         let capabilities = {
             let mut capabilities = capabilities;
             (capabilities.extensions).retain(|name| !options.without.contains(name));
+            capabilities.pipeline_libraries &= (floor::PIPELINE_LIBRARY_EXTENSIONS.iter())
+                .all(|name| capabilities.extensions.contains(name));
+            capabilities.feedback_loop &= (floor::ATTACHMENT_READ_EXTENSIONS.iter())
+                .all(|name| capabilities.extensions.contains(name));
+            // A tile image's colour read takes the loop.
+            let tile_image = capabilities.tile_image_color_read && capabilities.feedback_loop;
+            capabilities.tile_image_color_read = tile_image;
+            (capabilities.extensions)
+                .retain(|name| tile_image || !floor::TILE_IMAGE_EXTENSIONS.contains(name));
+            // Nor the features of either, as the floor's check enables none without its
+            // extensions: the translator is told of none.
+            let features = &mut capabilities.features;
+            if !capabilities.feedback_loop {
+                for feature in floor::ATTACHMENT_READS {
+                    *(feature.field)(features) = vk::FALSE;
+                }
+            }
+            if !tile_image {
+                for feature in floor::TILE_IMAGE {
+                    *(feature.field)(features) = vk::FALSE;
+                }
+            }
             capabilities
         };
         // SAFETY: `raw` is the instance's, which was made at the floor's version.
@@ -814,6 +873,7 @@ impl Device {
             mut mesh,
             mut tile_image,
             mut unified_layouts,
+            mut graphics_pipeline_library,
         } = enabled_features;
         // `sparseBinding` for imports over several dma-bufs (`Device::import_dma_bufs`), only where
         // the device's queries offer that import: it changes no other path, as only that import
@@ -903,6 +963,9 @@ impl Device {
         }
         if enabled(ash::ext::mesh_shader::NAME) {
             features = features.push_next(&mut mesh);
+        }
+        if capabilities.pipeline_libraries {
+            features = features.push_next(&mut graphics_pipeline_library);
         }
         // SAFETY: as for the floor check.
         let listed = unsafe { vk_instance.enumerate_device_extension_properties(raw) }
@@ -1143,6 +1206,7 @@ impl Device {
             unified_layouts: capabilities.unified_layouts,
             raster_order: capabilities.raster_order,
             render_passes,
+            pipeline_libraries: capabilities.pipeline_libraries,
             fault,
             mesh,
             indirect,
@@ -1191,6 +1255,16 @@ impl Device {
             linear_atomics_dropped: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_attachments_dropped: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            linear_dma_buf_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            plane_layout_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+            dma_buf_dups_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+            over_import_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+            over_import_fd_reused: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             calibration_lateness: std::sync::atomic::AtomicU64::new(0),

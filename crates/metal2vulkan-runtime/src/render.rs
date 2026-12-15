@@ -52,6 +52,18 @@
 //! [`RenderPipelineState::finish_pipeline`] call makes them after, on a thread of its own, or else
 //! the first draw that needs each, which waits for it ([`Main`]).
 //!
+//! How a `VkPipeline` is made is one Vulkan query's choice (`floor::Capabilities::pipeline_libraries`:
+//! `VK_EXT_graphics_pipeline_library` with `graphicsPipelineLibrary`, fast linking and
+//! independent interpolation decorations). With it, each of a content's `VkPipeline`s, the
+//! triangle class's included, is a link of two graphics pipeline libraries, never a link-time
+//! optimized one: a front, the vertex input interface with the pre-rasterization shaders, for its
+//! class and raster state, and a back, the fragment shader with the fragment output interface
+//! ([`Part`]), each made by the first make that takes it and kept with the content ([`Parts`]). So
+//! a first draw of another class compiles the vertex stage alone, and the fragment stage once a
+//! content. Without it, each `VkPipeline` is made whole, and that draw compiles the content again
+//! wherever the driver keeps the class in a pipeline (`dynamicPrimitiveTopologyUnrestricted`
+//! false).
+//!
 //! A point's size is the `PointSize` the vertex module writes: the function's `[[point_size]]`,
 //! at most Metal's 511 pixels, or 1.0 for a function without one, which the device draws with
 //! `largePoints` (Floor), clamped to its `pointSizeRange` (`PrecisionNote::DevicePointSize` where
@@ -100,9 +112,9 @@ use crate::hazard::Access;
 use crate::kernel_map::{Aliases, Chroma, KernelKey, Memo};
 use crate::pass::Pass;
 use crate::pipeline::{
-    access, loaded, lower, made_through_cache, number_samplers, of_the_device,
-    reads_input_attachments, reads_second_planes, slot_usage, texture_access, translating,
-    FieldValue, Numbered,
+    access, created_through_cache, loaded, lower, made_through_cache, number_samplers,
+    of_the_device, reads_input_attachments, reads_second_planes, slot_usage, texture_access,
+    translating, FieldValue, Numbered,
 };
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
@@ -498,6 +510,10 @@ pub(crate) struct RenderCompiled {
     fixed: Fixed,
     /// The content's `VkPipeline`s of [`stages`](Self::stages).
     cells: Cells,
+    /// The graphics pipeline libraries every `VkPipeline` of the content links, its words twin's
+    /// and its no inputs form's included, on a device with them (`Core::pipeline_libraries`);
+    /// none elsewhere.
+    parts: Parts,
     /// The line or the point class's list topology, where the descriptor names that class
     /// (`inputPrimitiveTopology`): its `VkPipeline` at the default raster state is a main one too
     /// ([`Cells::named`]).
@@ -554,6 +570,15 @@ pub(crate) struct RenderCompiled {
     /// ([`RenderCompiled::make_formed`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) meeting: Meeting,
+    /// For the device tests: the shader stages each `vkCreateGraphicsPipelines` call of the
+    /// content handed the driver, in the calls' order.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) handed: Mutex<Vec<vk::ShaderStageFlags>>,
+    /// For the device tests: of each `vkCreateGraphicsPipelines` call of the content, in the
+    /// calls' order, its form (the own inputs form where true), whether it linked libraries, and
+    /// the render pass object its create info named, null for dynamic rendering.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) passes: Mutex<Vec<(bool, bool, vk::RenderPass)>>,
     /// What the content was made for beside its descriptor: the colours its fragment function
     /// fetches through 2D array views, the buffer slots it holds to 4, and the texture slots it
     /// declares as their bound textures' storage aliases, as
@@ -771,6 +796,71 @@ impl Cells {
     }
 }
 
+/// One of a render content's graphics pipeline libraries (`Core::pipeline_libraries`), by what
+/// its make bakes: the key of its cell in [`Parts`]. Each `VkPipeline` of the content links one
+/// front and one back, each made by the first make that takes it. A stage compiled without its
+/// neighbour state's (the vertex input without the vertex stage, the attachments without the
+/// fragment stage) runs extra code at each draw, so each library holds a stage with the state it
+/// meets: what one gives up is what a whole `VkPipeline`'s compile learns across its vertex and
+/// fragment stages.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// The vertex input interface and the pre-rasterization shaders, of the plain or the words
+    /// twin's modules (`words`) of the own inputs form or of the no inputs form (`inputs`), for
+    /// the class of `topology` under `raster`'s depth clip and fill modes. A mesh content takes
+    /// no vertex input interface. A content without a fragment function takes its fragment
+    /// shader state here, as Vulkan makes no fragment shader library without a stage
+    /// (`VUID-VkGraphicsPipelineCreateInfo-flags-06644`), with the multisample state of whether
+    /// the pass sets sample positions (`raster.positions`), which that state takes as the
+    /// fragment output interface does (`VUID-VkGraphicsPipelineCreateInfo-pLibraries-06635`);
+    /// any other content's front takes no positions.
+    Front {
+        words: bool,
+        inputs: bool,
+        topology: vk::PrimitiveTopology,
+        raster: Raster,
+    },
+    /// The fragment shader and the fragment output interface, of the plain or the words twin's
+    /// fragment module (`words`) of the form (`inputs`), for whether the pass sets sample
+    /// positions; of a content without a fragment function the output interface alone, which
+    /// takes no module (`words` false).
+    Back {
+        words: bool,
+        inputs: bool,
+        positions: bool,
+    },
+}
+
+/// A render content's graphics pipeline libraries, each in its [`Main`] cell by its [`Part`],
+/// shared by every `VkPipeline` of the content that links it and freed with the content after
+/// them. At most 68: a front for each module set (the plain modules and the words twin's) and
+/// form at each class's raster states (four of the triangle or patch class, two of the line and of
+/// the point class), and, without a fragment function, for each positions (64 there, 32
+/// elsewhere), and a back for each module set, form and positions (8; 4 without a fragment
+/// function). The lock is held only to find or enter a cell, never across a make, as in
+/// [`Cells::later_cell`].
+#[derive(Default)]
+struct Parts(Mutex<Vec<(Part, Arc<Main>)>>);
+
+impl Parts {
+    /// The cell of `part`, entered empty where there is none.
+    fn cell(&self, part: Part) -> Arc<Main> {
+        let mut parts = lock(&self.0);
+        if let Some((_, cell)) = (parts.iter()).find(|&&(p, _)| p == part) {
+            return Arc::clone(cell);
+        }
+        let cell = Arc::new(Main::default());
+        parts.push((part, Arc::clone(&cell)));
+        cell
+    }
+
+    /// Every library made: a cell whose make failed holds none.
+    fn made(&mut self) -> Vec<vk::Pipeline> {
+        let parts = self.0.get_mut().unwrap_or_else(|e| e.into_inner());
+        (parts.iter()).filter_map(|(_, cell)| cell.get()).collect()
+    }
+}
+
 /// A render content's words twin: each stage's module specialized with
 /// `SpecKey::TexelBufferWords` true, whose `VkPipeline`s a draw that binds a texture buffer held
 /// as words where a function reaches it runs, each made in the same make as the plain one of its
@@ -982,6 +1072,20 @@ impl Main {
             return Ok(pipeline);
         }
         let began = host_time();
+        let pipeline = self.waited(make)?;
+        counters.first_use_wait(site, host_time().saturating_sub(began));
+        Ok(pipeline)
+    }
+
+    /// As [`pipeline`](Self::pipeline), counting no wait: a library's cell ([`Parts`]), whose
+    /// make is part of the make of a pipeline's cell, which counts it.
+    fn waited(
+        &self,
+        make: impl FnOnce() -> Result<vk::Pipeline, Error>,
+    ) -> Result<vk::Pipeline, Error> {
+        if let Some(pipeline) = self.get() {
+            return Ok(pipeline);
+        }
         let mut making = lock(&self.making);
         while *making {
             #[cfg(test)]
@@ -998,12 +1102,10 @@ impl Main {
             *making = true;
         }
         drop(making);
-        let pipeline = match made {
-            Some(pipeline) => pipeline,
-            None => self.make(make)?,
-        };
-        counters.first_use_wait(site, host_time().saturating_sub(began));
-        Ok(pipeline)
+        match made {
+            Some(pipeline) => Ok(pipeline),
+            None => self.make(make),
+        }
     }
 
     /// Runs `make`, the cell marked as being made by the caller, and keeps what it made.
@@ -2467,6 +2569,7 @@ impl RenderCompiled {
             stages,
             fixed,
             cells: Cells::default(),
+            parts: Parts::default(),
             named,
             words,
             bare,
@@ -2491,6 +2594,10 @@ impl RenderCompiled {
             twin: OnceLock::new(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             meeting: Meeting::default(),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            handed: Mutex::default(),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            passes: Mutex::default(),
         })
     }
 
@@ -2746,7 +2853,7 @@ impl RenderCompiled {
         raster: Raster,
         inputs: bool,
     ) -> Result<vk::Pipeline, Error> {
-        let plain = self.make(self.stages_of(inputs, false), class, raster, inputs)?;
+        let plain = self.make(false, class, raster, inputs)?;
         let (_, Some(cells)) = self.cells_of(inputs) else {
             return Ok(plain);
         };
@@ -2839,15 +2946,14 @@ impl RenderCompiled {
     /// the pass's colour attachments', by index, an absent one where the pass has none, and its
     /// second planes' the pass's (`Pass::planes`), its depth and stencil formats the pass's depth
     /// and stencil attachments', or none without one, and its raster sample count the
-    /// attachments'.
+    /// attachments'. Its colours and second planes are one slice of the pass's
+    /// (`Pass::formats`), compared whole, as each set of a state asks.
     pub(crate) fn renders_into(&self, pass: &Pass) -> bool {
         let fixed = &self.fixed;
         let format = |t: Option<&crate::pass::Target>| {
             t.map_or(vk::Format::UNDEFINED, |t| t.attachment.format)
         };
-        let formats = (pass.colors.iter().map(|t| format(t.as_ref())))
-            .chain(pass.planes.iter().map(|t| t.attachment.format));
-        fixed.colors.iter().copied().eq(formats)
+        fixed.colors == pass.formats
             && fixed.depth == format(pass.depth.as_ref())
             && fixed.stencil == format(pass.stencil.as_ref())
             && fixed.samples == pass.samples
@@ -2912,7 +3018,7 @@ impl RenderCompiled {
         inputs: bool,
     ) -> Result<vk::Pipeline, Error> {
         let began = host_time();
-        let made = self.make(self.stages_of(inputs, true), class, raster, inputs)?;
+        let made = self.make(true, class, raster, inputs)?;
         self.core
             .counters
             .word_pipeline(host_time().saturating_sub(began));
@@ -2920,25 +3026,182 @@ impl RenderCompiled {
         Ok(made)
     }
 
-    /// A `VkPipeline` of the content for draws of the class of `topology`, a list topology, under
+    /// A `VkPipeline` of the content's plain or words twin's modules (`words`) of the own inputs
+    /// form where `inputs`, else of the no inputs form ([`stages_of`](Self::stages_of)), for
+    /// draws of the class of `topology`, a list topology, under `raster`. On a device with
+    /// graphics pipeline libraries (`Core::pipeline_libraries`) it is a link of the content's
+    /// front and back libraries of what it takes ([`Part`]), with no link-time optimization,
+    /// counted ([`Metrics::pipelines_linked`](crate::Metrics::pipelines_linked)): each library
+    /// is made by the first make that takes it, and waited for where another thread's make of it
+    /// is in flight, and one made before the other's make or the link failed is kept for the
+    /// next make. So the first draw of another class makes that class's front, which compiles the
+    /// vertex stage alone, and a link. Elsewhere it is one whole `VkPipeline`.
+    fn make(
+        &self,
+        words: bool,
+        topology: vk::PrimitiveTopology,
+        raster: Raster,
+        inputs: bool,
+    ) -> Result<vk::Pipeline, Error> {
+        use vk::GraphicsPipelineLibraryFlagsEXT as L;
+        let stages = self.stages_of(inputs, words);
+        if !self.core.pipeline_libraries {
+            return self.create(stages, topology, raster, inputs, L::empty());
+        }
+        let fragment = self.fragment();
+        let front = Part::Front {
+            words,
+            inputs,
+            topology,
+            raster: Raster {
+                positions: raster.positions && !fragment,
+                ..raster
+            },
+        };
+        let back = Part::Back {
+            words: words && fragment,
+            inputs,
+            positions: raster.positions,
+        };
+        let mut libraries = [vk::Pipeline::null(); 2];
+        for (library, part) in libraries.iter_mut().zip([front, back]) {
+            *library = (self.parts.cell(part)).waited(|| self.library(part))?;
+        }
+        self.link(&libraries, inputs)
+    }
+
+    /// Whether the content has a fragment function's stage.
+    fn fragment(&self) -> bool {
+        (self.stages.iter()).any(|stage| stage.stage == vk::ShaderStageFlags::FRAGMENT)
+    }
+
+    /// The library of `part`, counted made and live
+    /// ([`Metrics::libraries_made`](crate::Metrics::libraries_made),
+    /// [`Gauges::libraries`](crate::Gauges::libraries)).
+    fn library(&self, part: Part) -> Result<vk::Pipeline, Error> {
+        use vk::GraphicsPipelineLibraryFlagsEXT as L;
+        let fragment = self.fragment();
+        let (words, inputs, topology, raster, subset) = match part {
+            Part::Front {
+                words,
+                inputs,
+                topology,
+                raster,
+            } => {
+                let input = match self.mesh {
+                    Some(_) => L::empty(),
+                    None => L::VERTEX_INPUT_INTERFACE,
+                };
+                let shaders = match fragment {
+                    true => L::PRE_RASTERIZATION_SHADERS,
+                    false => L::PRE_RASTERIZATION_SHADERS | L::FRAGMENT_SHADER,
+                };
+                (words, inputs, topology, raster, input | shaders)
+            }
+            Part::Back {
+                words,
+                inputs,
+                positions,
+            } => {
+                let subset = match fragment {
+                    true => L::FRAGMENT_SHADER | L::FRAGMENT_OUTPUT_INTERFACE,
+                    false => L::FRAGMENT_OUTPUT_INTERFACE,
+                };
+                let raster = Raster {
+                    positions,
+                    ..Raster::default()
+                };
+                // A back takes no input assembly: the class is any.
+                let class = vk::PrimitiveTopology::TRIANGLE_LIST;
+                (words, inputs, class, raster, subset)
+            }
+        };
+        let stages = self.stages_of(inputs, words);
+        let library = self.create(stages, topology, raster, inputs, subset)?;
+        self.core.counters.count(Metric::LibrariesMade);
+        self.core.counters.rise(Gauge::Libraries);
+        Ok(library)
+    }
+
+    /// The `VkPipeline` linked from `libraries`, a front and a back of the form (`inputs`), with
+    /// no link-time optimization: a fast link where the device answers
+    /// `graphicsPipelineLibraryFastLinking`, which the form requires
+    /// (`floor::Capabilities::pipeline_libraries`). On a device without the feedback loop it
+    /// names the render pass object and subpass its libraries were made against, the environment
+    /// it is used in. A link sets no state subset of its own, so the matching rules of a
+    /// pipeline that sets one (`VUID-VkGraphicsPipelineCreateInfo-renderpass-06624`, `-06625`) do
+    /// not bind it; named, its create is valid also where
+    /// `VUID-VkGraphicsPipelineCreateInfo-renderPass-09652` is read to bind a link with a null
+    /// render pass whose libraries' fragment shader reads an input attachment.
+    fn link(&self, libraries: &[vk::Pipeline], inputs: bool) -> Result<vk::Pipeline, Error> {
+        let core = &self.core;
+        let mut linked = vk::PipelineLibraryCreateInfoKHR::default().libraries(libraries);
+        let mut info = vk::GraphicsPipelineCreateInfo::default()
+            .push_next(&mut linked)
+            .layout(self.layout(inputs));
+        if let (Some(pass), _) = self.form(inputs) {
+            info = info.render_pass(pass.handle()).subpass(0);
+        }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        lock(&self.handed).push(vk::ShaderStageFlags::empty());
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        lock(&self.passes).push((inputs, true, info.render_pass));
+        let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
+            // SAFETY: the libraries are the content's, live, of one form, its layout and render
+            // pass, and together hold every state subset once.
+            unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
+        })?;
+        core.counters.count(Metric::PipelinesLinked);
+        Ok(pipeline)
+    }
+
+    /// The render pass object a `VkPipeline` of the own inputs form (`inputs`) or of the no inputs
+    /// form is made against, `None` for dynamic rendering, and whether its layout reads input
+    /// attachments.
+    fn form(&self, inputs: bool) -> (Option<&Arc<crate::render_pass::Object>>, bool) {
+        match (&self.bare, inputs) {
+            (Some(bare), false) => (Some(&bare.pass), false),
+            _ => (self.pass.as_ref(), self.draws.inputs),
+        }
+    }
+
+    /// The pipeline layout of a `VkPipeline` of the form (`inputs`).
+    fn layout(&self, inputs: bool) -> vk::PipelineLayout {
+        let (_, reads_inputs) = self.form(inputs);
+        self.core.pipeline_layout((self.draws.planes, reads_inputs))
+    }
+
+    /// A `VkPipeline` of `stages` for draws of the class of `topology`, a list topology, under
     /// `raster`, made through the device's pipeline data, rendering dynamically into the
     /// descriptor's attachment formats, or, on a device without the feedback loop, against the
-    /// render pass object of the own inputs form where `inputs`, else of the no inputs form. A
-    /// draw sets its own topology within the class as dynamic state. A patch list takes the
-    /// translator's control points per patch.
-    fn make(
+    /// render pass object of the own inputs form where `inputs`, else of the no inputs form:
+    /// whole where `subset` is empty, counted as made, and otherwise the library of `subset`, of
+    /// the stages it takes, with every state the content's `VkPipeline`s take, each library
+    /// reading its own subset's. A draw sets its own topology within the class as dynamic state.
+    /// A patch list takes the translator's control points per patch.
+    fn create(
         &self,
         stages: &[Module],
         topology: vk::PrimitiveTopology,
         raster: Raster,
         inputs: bool,
+        subset: vk::GraphicsPipelineLibraryFlagsEXT,
     ) -> Result<vk::Pipeline, Error> {
+        use vk::GraphicsPipelineLibraryFlagsEXT as L;
         let core = &self.core;
         let fixed = &self.fixed;
         // A stage at the subgroup size the translator pins, as a kernel's is: one it pins none for
         // runs at the device's own size.
         let mut subgroups = subgroup_sizes(stages);
-        let stages = stage_infos(stages, &mut subgroups);
+        // A library takes the stages of its subset alone.
+        let stages: Vec<_> = (stage_infos(stages, &mut subgroups).into_iter())
+            .filter(|info| {
+                let fragment = info.stage == vk::ShaderStageFlags::FRAGMENT;
+                subset.is_empty()
+                    || fragment && subset.contains(L::FRAGMENT_SHADER)
+                    || !fragment && subset.contains(L::PRE_RASTERIZATION_SHADERS)
+            })
+            .collect();
         let mut divided = vk::PipelineVertexInputDivisorStateCreateInfoKHR::default()
             .vertex_binding_divisors(&fixed.divisors);
         let mut vertex_input = vk::PipelineVertexInputStateCreateInfo::default()
@@ -3066,10 +3329,7 @@ impl RenderCompiled {
         let mut info = vk::GraphicsPipelineCreateInfo::default();
         // Against the render pass object of its formats where the device renders through them, else
         // for dynamic rendering of its formats.
-        let (pass, reads_inputs) = match (&self.bare, inputs) {
-            (Some(bare), false) => (Some(&bare.pass), false),
-            _ => (self.pass.as_ref(), self.draws.inputs),
-        };
+        let (pass, _) = self.form(inputs);
         info = match pass {
             Some(pass) => {
                 // Match the chosen subpass even for draws that read no attachment.
@@ -3090,7 +3350,7 @@ impl RenderCompiled {
             .depth_stencil_state(&depth_stencil)
             .color_blend_state(&blend)
             .dynamic_state(&dynamic_states)
-            .layout(core.pipeline_layout((self.draws.planes, reads_inputs)));
+            .layout(self.layout(inputs));
         // A mesh pipeline takes neither: Vulkan ignores both for one with a mesh stage.
         if !mesh {
             info = (info.vertex_input_state(&vertex_input)).input_assembly_state(&input_assembly);
@@ -3098,10 +3358,25 @@ impl RenderCompiled {
         if topology == vk::PrimitiveTopology::PATCH_LIST {
             info = info.tessellation_state(&tessellation);
         }
-        made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
-            // SAFETY: the modules, the layout and the cache are the device's; each module holds
-            // its constants fixed; the formats are the attachments' the translator maps for the
-            // device, for the features device creation enabled.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        lock(&self.handed).push(
+            (stages.iter()).fold(vk::ShaderStageFlags::empty(), |all, info| all | info.stage),
+        );
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        lock(&self.passes).push((inputs, false, info.render_pass));
+        if subset.is_empty() {
+            return made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
+                // SAFETY: the modules, the layout and the cache are the device's; each module
+                // holds its constants fixed; the formats are the attachments' the translator maps
+                // for the device, for the features device creation enabled.
+                unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
+            });
+        }
+        let mut library = vk::GraphicsPipelineLibraryCreateInfoEXT::default().flags(subset);
+        let info = (info.flags(vk::PipelineCreateFlags::LIBRARY_KHR)).push_next(&mut library);
+        created_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
+            // SAFETY: as for a whole pipeline; device creation enabled graphics pipeline
+            // libraries (`Core::pipeline_libraries`), whose subset this is.
             unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
         })
     }
@@ -3677,6 +3952,12 @@ impl Drop for RenderCompiled {
                 release(&self.core, plain);
                 release(&self.core, twin);
             }
+        }
+        // The libraries after every pipeline linked from them: the reaper frees in order
+        // (Vulkan: "The application must maintain the lifetime of a pipeline library based on
+        // the pipelines that link with it").
+        for library in self.parts.made() {
+            (self.core.reaper).give(Job::Free(Free::Library(library)));
         }
     }
 }

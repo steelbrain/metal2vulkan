@@ -285,6 +285,20 @@ pub const BARYCENTRIC_EXTENSIONS: &[&CStr] = &[ash::khr::fragment_shader_barycen
 /// `Unsupported{MeshShading}`, naming what the device lacks).
 pub const MESH_EXTENSIONS: &[&CStr] = &[ash::ext::mesh_shader::NAME];
 
+/// The device extensions of graphics pipeline libraries (`VK_KHR_pipeline_library`, and
+/// `VK_EXT_graphics_pipeline_library`, which requires it): device creation enables both, with
+/// `graphicsPipelineLibrary`, where the device lists both, reports the feature and answers
+/// `graphicsPipelineLibraryFastLinking` and
+/// `graphicsPipelineLibraryIndependentInterpolationDecoration`
+/// (`VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT`), and neither otherwise
+/// ([`Capabilities::pipeline_libraries`]). With them every render content's `VkPipeline` is a fast
+/// link of the content's libraries; without them it is one whole `VkPipeline`, as each is made
+/// there.
+pub const PIPELINE_LIBRARY_EXTENSIONS: &[&CStr] = &[
+    ash::khr::pipeline_library::NAME,
+    ash::ext::graphics_pipeline_library::NAME,
+];
+
 /// The device extensions of Metal's indirect command buffers of draws
 /// (`VK_EXT_device_generated_commands`) and of the one structure its preprocess memory takes
 /// beside it (`VkBufferUsageFlags2CreateInfoKHR`, for `VK_BUFFER_USAGE_2_PREPROCESS_BUFFER_BIT_EXT`),
@@ -606,6 +620,10 @@ pub struct Features {
     /// ([`UNIFIED_LAYOUT_EXTENSIONS`]): read where the device lists it, and `unifiedImageLayouts`
     /// enabled where [`Capabilities::unified_layouts`] holds; never `unifiedImageLayoutsVideo`.
     pub unified_layouts: UnifiedImageLayoutsFeatures,
+    /// `VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT`, of
+    /// `VK_EXT_graphics_pipeline_library`: read where the device lists it, and
+    /// `graphicsPipelineLibrary` enabled with [`PIPELINE_LIBRARY_EXTENSIONS`] alone.
+    pub graphics_pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT<'static>,
 }
 
 /// One feature: the Vulkan structure that reports it, its member as ash spells it, the member, and
@@ -701,6 +719,9 @@ macro_rules! feature {
     };
     (@structure unified_layouts) => {
         "VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR"
+    };
+    (@structure graphics_pipeline_library) => {
+        "VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT"
     };
     (@translator) => {
         None
@@ -1077,6 +1098,14 @@ pub(crate) const MESH_STAGES: &[Feature] = &[
     feature!(core.multi_draw_indirect => MultiDrawIndirect),
 ];
 
+/// The feature of graphics pipeline libraries ([`PIPELINE_LIBRARY_EXTENSIONS`]): enabled with
+/// both extensions where the device lists them, reports it and answers both properties
+/// [`Capabilities::pipeline_libraries`] reads, and neither otherwise. That answer chooses the
+/// form of every render content's `VkPipeline`s. The translator does not name it.
+pub(crate) const PIPELINE_LIBRARIES: &[Feature] = &[feature!(
+    graphics_pipeline_library.graphics_pipeline_library
+)];
+
 /// The features of [`INDIRECT_COMMANDS`]: enabled together where the device offers indirect
 /// command buffers ([`IndirectCommandLimits`]), and neither otherwise. The translator is told of
 /// neither `maintenance5` nor `VK_KHR_maintenance5`: told, it would hold `A8Unorm` in `A8_UNORM`
@@ -1114,6 +1143,7 @@ pub(crate) const ENABLED: &[&[Feature]] = &[
     MESH_STAGES,
     TILE_IMAGE,
     UNIFIED_LAYOUTS,
+    PIPELINE_LIBRARIES,
 ];
 
 /// Each feature of a table device creation enables ([`ENABLED`]) that the translator names, with
@@ -1135,6 +1165,7 @@ pub(crate) fn creation_extensions() -> impl Iterator<Item = &'static CStr> {
         .chain(MESH_EXTENSIONS)
         .chain(TILE_IMAGE_EXTENSIONS)
         .chain(UNIFIED_LAYOUT_EXTENSIONS)
+        .chain(PIPELINE_LIBRARY_EXTENSIONS)
         .copied()
 }
 
@@ -1205,6 +1236,9 @@ pub(crate) struct Queried {
     /// `VkPhysicalDeviceShaderTileImagePropertiesEXT`, read where the device lists
     /// `VK_EXT_shader_tile_image`.
     pub(crate) tile_image: vk::PhysicalDeviceShaderTileImagePropertiesEXT<'static>,
+    /// The graphics pipeline libraries' properties, read where the device lists
+    /// `VK_EXT_graphics_pipeline_library`.
+    pub(crate) pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT<'static>,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.
@@ -1381,6 +1415,13 @@ pub struct Capabilities {
     /// drawable moves to the present layout, and an image's first use moves it from the undefined
     /// layout.
     pub unified_layouts: bool,
+    /// The device lists [`PIPELINE_LIBRARY_EXTENSIONS`], reports `graphicsPipelineLibrary`, and
+    /// answers `graphicsPipelineLibraryFastLinking` and
+    /// `graphicsPipelineLibraryIndependentInterpolationDecoration`: device creation enables both
+    /// extensions and the feature, and every render content is made as graphics pipeline
+    /// libraries, each of its `VkPipeline`s a link of them without link-time optimization. Where
+    /// it is false, each of a content's `VkPipeline`s is made whole.
+    pub pipeline_libraries: bool,
     /// The device lacks the feedback loop and reports both [`RASTER_ORDER_EXTENSIONS`] and
     /// `rasterizationOrderColorAttachmentAccess`. An in-place input attachment read then sees
     /// colour writes from earlier primitives of the same draw at its pixel.
@@ -1391,9 +1432,10 @@ pub struct Capabilities {
     /// [`feedback_loop`](Self::feedback_loop) holds, the colour ordering feature where
     /// [`raster_order`](Self::raster_order) holds, the border-swizzle ones where the device reports
     /// both, the barycentric one where the device lists its extension and reports it, the
-    /// mesh stages' three where the device lists `VK_EXT_mesh_shader` and reports all three, and
+    /// mesh stages' three where the device lists `VK_EXT_mesh_shader` and reports all three,
     /// the tile image's colour read where [`tile_image_color_read`](Self::tile_image_color_read)
-    /// holds, and unified image layouts where [`unified_layouts`](Self::unified_layouts) holds.
+    /// holds, unified image layouts where [`unified_layouts`](Self::unified_layouts) holds, and
+    /// the pipeline-library one where [`pipeline_libraries`](Self::pipeline_libraries) holds.
     pub features: Features,
     /// The device extensions device creation enables: [`DEVICE_EXTENSIONS`], then each of
     /// [`OPTIONAL_EXTENSIONS`] the device lists, then [`ATTACHMENT_READ_EXTENSIONS`] where
@@ -1406,7 +1448,9 @@ pub struct Capabilities {
     /// lists it and reports its three features (`taskShader`, `meshShader` and
     /// `multiDrawIndirect`), then [`TILE_IMAGE_EXTENSIONS`] where
     /// [`tile_image_color_read`](Self::tile_image_color_read) holds, then
-    /// [`UNIFIED_LAYOUT_EXTENSIONS`] where [`unified_layouts`](Self::unified_layouts) holds.
+    /// [`UNIFIED_LAYOUT_EXTENSIONS`] where [`unified_layouts`](Self::unified_layouts) holds, then
+    /// [`PIPELINE_LIBRARY_EXTENSIONS`] where [`pipeline_libraries`](Self::pipeline_libraries)
+    /// holds.
     pub extensions: Vec<&'static CStr>,
     /// The first queue family with graphics and compute, whose timestamps the floor checked.
     pub queue_family: u32,
@@ -1443,6 +1487,7 @@ impl std::fmt::Debug for Capabilities {
             .field("attachment_reads", &self.attachment_reads)
             .field("feedback_loop", &self.feedback_loop)
             .field("unified_layouts", &self.unified_layouts)
+            .field("pipeline_libraries", &self.pipeline_libraries)
             .field("raster_order", &self.raster_order)
             .field("extensions", &self.extensions)
             .field("queue_family", &self.queue_family)
@@ -1516,6 +1561,7 @@ unsafe fn query(
             time_domains: Default::default(),
             generated_commands: crate::dgc::DgcProperties::default(),
             tile_image: vk::PhysicalDeviceShaderTileImagePropertiesEXT::default(),
+            pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default(),
         };
         if version < VERSION {
             return queried;
@@ -1532,6 +1578,8 @@ unsafe fn query(
             (queried.extensions.iter()).any(|name| name.as_c_str() == crate::dgc::NAME);
         let tile_image_listed = (queried.extensions.iter())
             .any(|name| name.as_c_str() == ash::ext::shader_tile_image::NAME);
+        let library_listed = (queried.extensions.iter())
+            .any(|name| name.as_c_str() == ash::ext::graphics_pipeline_library::NAME);
         let mut properties =
             vk::PhysicalDeviceProperties2::default().push_next(&mut queried.vulkan12);
         if generated_listed {
@@ -1540,11 +1588,15 @@ unsafe fn query(
         if tile_image_listed {
             properties = properties.push_next(&mut queried.tile_image);
         }
+        if library_listed {
+            properties = properties.push_next(&mut queried.pipeline_library);
+        }
         instance.get_physical_device_properties2(physical, &mut properties);
         queried.limits = properties.properties.limits;
         queried.vulkan12.p_next = std::ptr::null_mut();
         queried.generated_commands.p_next = std::ptr::null_mut();
         queried.tile_image.p_next = std::ptr::null_mut();
+        queried.pipeline_library.p_next = std::ptr::null_mut();
         // An extension's feature structure may be read only from a device that lists the
         // extension; on another, its features stay false.
         let listed = |extension: &CStr| {
@@ -1608,6 +1660,7 @@ unsafe fn query(
             mesh,
             tile_image,
             unified_layouts,
+            graphics_pipeline_library,
         } = &mut queried.features;
         let mut features = vk::PhysicalDeviceFeatures2::default()
             .push_next(&mut *vulkan11)
@@ -1685,6 +1738,9 @@ unsafe fn query(
         if unified_layouts_listed {
             features = features.push_next(&mut *unified_layouts);
         }
+        if library_listed {
+            features = features.push_next(&mut *graphics_pipeline_library);
+        }
         instance.get_physical_device_features2(physical, &mut features);
         *core = features.features;
         vulkan11.p_next = std::ptr::null_mut();
@@ -1714,6 +1770,7 @@ unsafe fn query(
         mesh.p_next = std::ptr::null_mut();
         tile_image.p_next = std::ptr::null_mut();
         unified_layouts.p_next = std::ptr::null_mut();
+        graphics_pipeline_library.p_next = std::ptr::null_mut();
 
         queried.families = instance.get_physical_device_queue_family_properties(physical);
         queried.memory = instance.get_physical_device_memory_properties(physical);
@@ -1895,6 +1952,16 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             *(feature.field)(&mut features) = vk::TRUE;
         }
     }
+    let library = &device.pipeline_library;
+    let pipeline_libraries = PIPELINE_LIBRARY_EXTENSIONS.iter().all(|&name| listed(name))
+        && (PIPELINE_LIBRARIES.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE)
+        && library.graphics_pipeline_library_fast_linking == vk::TRUE
+        && library.graphics_pipeline_library_independent_interpolation_decoration == vk::TRUE;
+    if pipeline_libraries {
+        for feature in PIPELINE_LIBRARIES {
+            *(feature.field)(&mut features) = vk::TRUE;
+        }
+    }
     Ok(Capabilities {
         float16: features.vulkan12.shader_float16 == vk::TRUE,
         storage_read_without_format: features.core.shader_storage_image_read_without_format
@@ -1913,6 +1980,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         feedback_loop,
         tile_image_color_read,
         unified_layouts,
+        pipeline_libraries,
         raster_order,
         features,
         extensions: DEVICE_EXTENSIONS
@@ -1938,6 +2006,11 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
                     .filter(|_| tile_image_color_read),
             )
             .chain(UNIFIED_LAYOUT_EXTENSIONS.iter().filter(|_| unified_layouts))
+            .chain(
+                PIPELINE_LIBRARY_EXTENSIONS
+                    .iter()
+                    .filter(|_| pipeline_libraries),
+            )
             .copied()
             .chain(
                 CALIBRATED_TIMESTAMP_EXTENSIONS

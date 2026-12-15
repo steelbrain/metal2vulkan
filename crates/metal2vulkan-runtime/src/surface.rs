@@ -753,6 +753,21 @@ impl Query<'_> {
     }
 }
 
+/// The tiling features of `DRM_FORMAT_MOD_LINEAR` that `core`'s device lists for `format` with
+/// one memory plane (`VkDrmFormatModifierPropertiesList2EXT`), the features of a texture over a
+/// dma-buf's buffer as an explicit image of that modifier (`crate::texture`'s `check_over`);
+/// `None` where it lists no such entry. Asked where the device enabled the modifier extension.
+pub(crate) fn mod_linear_features(
+    core: &Core,
+    format: vk::Format,
+) -> Option<vk::FormatFeatureFlags2> {
+    let query = Query::new(core, ExportHandle::DmaBuf);
+    (query.modifiers(format).into_iter())
+        .find(|entry| entry.drm_format_modifier == MOD_LINEAR)
+        .filter(|entry| entry.drm_format_modifier_plane_count == 1)
+        .map(|entry| entry.drm_format_modifier_tiling_features)
+}
+
 /// A format's features in the two tilings a plane's image in place takes ([`InPlaceTiling`]): its
 /// `LINEAR` tiling's (`VkFormatProperties3::linearTilingFeatures`), and its
 /// `DRM_FORMAT_MOD_LINEAR` modifier's (`drmFormatModifierTilingFeatures`; none where the device

@@ -275,6 +275,7 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
             ("textures", gauges.textures),
             ("samplers", gauges.samplers),
             ("pipelines", gauges.pipelines),
+            ("libraries", gauges.libraries),
             ("command_buffers", gauges.command_buffers),
             ("descriptor_slots", gauges.descriptor_slots),
             ("blocks", gauges.blocks),
@@ -710,6 +711,10 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
         // Unified image layouts', where the device reports its feature.
         if unified {
             expected.extend(floor::UNIFIED_LAYOUT_EXTENSIONS);
+        }
+        // The pipeline libraries' pair, where device creation took it.
+        if device.core().pipeline_libraries {
+            expected.extend(floor::PIPELINE_LIBRARY_EXTENSIONS);
         }
         // The clock calibration's: the first of the floor's calibration extensions the device
         // lists whose time domains, by that extension's own query, hold both of the floor's.

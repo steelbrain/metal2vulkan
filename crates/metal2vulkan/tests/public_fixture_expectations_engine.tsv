@@ -2633,6 +2633,14 @@ engine/round_signed_zeros.air.ll	round_signed_zeros	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/round_signed_zeros.ll	round_signed_zeros	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/row_lockstep_tree.air.ll	row_lockstep_tree	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/row_lockstep_tree.ll	row_lockstep_tree	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.air.ll	rows_attend	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.air.ll	rows_attend_max	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.air.ll	fixed_loop_sum	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.air.ll	lone_sum	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.ll	rows_attend	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.ll	rows_attend_max	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.ll	fixed_loop_sum	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.ll	lone_sum	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/rrp_mirror_clamp.air.ll	rrp_mc_sample	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/rrp_mirror_clamp.air.ll	rrp_mc_gather	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/rrp_mirror_clamp.air.ll	rrp_mc_compare	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok

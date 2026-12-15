@@ -259,6 +259,10 @@ pub(crate) enum Metric {
     OtherBarriers,
     /// [`Metrics::pipelines_created`].
     PipelinesCreated,
+    /// [`Metrics::pipelines_linked`].
+    PipelinesLinked,
+    /// [`Metrics::libraries_made`].
+    LibrariesMade,
     /// [`Metrics::blocks_made`].
     BlocksMade,
     /// [`Metrics::dispatches_without_effects`].
@@ -485,6 +489,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::SubmitBarriers,
     Metric::OtherBarriers,
     Metric::PipelinesCreated,
+    Metric::PipelinesLinked,
+    Metric::LibrariesMade,
     Metric::BlocksMade,
     Metric::DispatchesWithoutEffects,
     Metric::PrivateArenaDispatches,
@@ -672,6 +678,8 @@ pub(crate) enum Gauge {
     KernelVariants,
     /// [`Gauges::word_pipelines`].
     WordPipelines,
+    /// [`Gauges::libraries`].
+    Libraries,
     /// [`Gauges::word_texture_buffers`].
     WordTextureBuffers,
     /// [`Gauges::chroma_textures`].
@@ -760,6 +768,8 @@ pub(crate) enum Gauge {
     SurfaceImports,
     /// [`Gauges::surface_buffers`].
     SurfaceBuffers,
+    /// [`Gauges::over_imports`].
+    OverImports,
     /// [`Gauges::texture_block_bytes`].
     TextureBlockBytes,
     /// [`Gauges::texture_block_held_bytes`].
@@ -895,10 +905,22 @@ pub enum OverCause {
     Alignment,
     /// The linear image's other memory requirements ([`Metrics::over_copies_image_memory`]).
     ImageMemory,
+    /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose one plane, at the texture's place
+    /// in the dma-buf and at its `bytes_per_row`, the driver refuses
+    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), or ends past the dma-buf (its
+    /// place plus its height of rows at that pitch) ([`Metrics::over_copies_plane_layout`]).
+    PlaneLayout,
+    /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose own import of the dma-buf would
+    /// pass half the device's `maxMemoryAllocationCount` in such imports
+    /// ([`Gauges::over_imports`](crate::Gauges::over_imports)) or its `maxMemoryAllocationCount`
+    /// of live allocations, or finds no fd to spare for its duplicate of the dma-buf's fd (its
+    /// own, or the block's, which a block whose import found none holds none of)
+    /// ([`Metrics::over_copies_allocations`]).
+    Allocations,
 }
 
 /// The number of [`OverCause`]s.
-const OVER_CAUSES: usize = OverCause::ImageMemory as usize + 1;
+const OVER_CAUSES: usize = OverCause::Allocations as usize + 1;
 
 /// The kinds of counted copy [`Counters::over_copy_kinds`] keeps: the first this many copied.
 pub(crate) const OVER_COPY_KINDS: usize = 256;
@@ -1019,6 +1041,8 @@ struct Atomics {
     managed_over_release_copies: AtomicU64,
     cache_bytes_written: AtomicU64,
     pipelines_created: AtomicU64,
+    pipelines_linked: AtomicU64,
+    libraries_made: AtomicU64,
     first_use_waits: AtomicU64,
     first_use_wait_nanos: AtomicU64,
     first_use_wait_max_nanos: AtomicU64,
@@ -1231,6 +1255,7 @@ struct Atomics {
     kernels: AtomicU64,
     kernel_variants: AtomicU64,
     word_pipelines: AtomicU64,
+    libraries: AtomicU64,
     word_texture_buffers: AtomicU64,
     chroma_textures: AtomicU64,
     two_plane_textures: AtomicU64,
@@ -1290,6 +1315,7 @@ struct Atomics {
     exports: AtomicU64,
     surface_imports: AtomicU64,
     surface_buffers: AtomicU64,
+    over_imports: AtomicU64,
     texture_block_bytes: AtomicU64,
     texture_block_held_bytes: AtomicU64,
     texture_block_sparse_bytes: AtomicU64,
@@ -1408,6 +1434,8 @@ impl Counters {
             Metric::SubmitBarriers => &a.submit_barriers,
             Metric::OtherBarriers => &a.other_barriers,
             Metric::PipelinesCreated => &a.pipelines_created,
+            Metric::PipelinesLinked => &a.pipelines_linked,
+            Metric::LibrariesMade => &a.libraries_made,
             Metric::BlocksMade => &a.blocks_made,
             Metric::DispatchesWithoutEffects => &a.dispatches_without_effects,
             Metric::PrivateArenaDispatches => &a.private_arena_dispatches,
@@ -2410,6 +2438,7 @@ impl Counters {
             Gauge::Kernels => &a.kernels,
             Gauge::KernelVariants => &a.kernel_variants,
             Gauge::WordPipelines => &a.word_pipelines,
+            Gauge::Libraries => &a.libraries,
             Gauge::WordTextureBuffers => &a.word_texture_buffers,
             Gauge::ChromaTextures => &a.chroma_textures,
             Gauge::TwoPlaneTextures => &a.two_plane_textures,
@@ -2454,6 +2483,7 @@ impl Counters {
             Gauge::Exports => &a.exports,
             Gauge::SurfaceImports => &a.surface_imports,
             Gauge::SurfaceBuffers => &a.surface_buffers,
+            Gauge::OverImports => &a.over_imports,
             Gauge::TextureBlockBytes => &a.texture_block_bytes,
             Gauge::TextureBlockHeldBytes => &a.texture_block_held_bytes,
             Gauge::TextureBlockSparseBytes => &a.texture_block_sparse_bytes,
@@ -2637,6 +2667,8 @@ impl Counters {
             managed_over_releases: a.managed_over_releases.load(Relaxed),
             managed_over_release_copies: a.managed_over_release_copies.load(Relaxed),
             pipelines_created: a.pipelines_created.load(Relaxed),
+            pipelines_linked: a.pipelines_linked.load(Relaxed),
+            libraries_made: a.libraries_made.load(Relaxed),
             first_use_waits: a.first_use_waits.load(Relaxed),
             first_use_wait_nanos: a.first_use_wait_nanos.load(Relaxed),
             first_use_wait_max_nanos: a.first_use_wait_max_nanos.load(Relaxed),
@@ -2761,6 +2793,10 @@ impl Counters {
             over_copy_bytes_alignment: over(OverCause::Alignment)[1],
             over_copies_image_memory: over(OverCause::ImageMemory)[0],
             over_copy_bytes_image_memory: over(OverCause::ImageMemory)[1],
+            over_copies_plane_layout: over(OverCause::PlaneLayout)[0],
+            over_copy_bytes_plane_layout: over(OverCause::PlaneLayout)[1],
+            over_copies_allocations: over(OverCause::Allocations)[0],
+            over_copy_bytes_allocations: over(OverCause::Allocations)[1],
             over_copies_unkept_kind: unkept_kinds,
             over_copies_unkept_kind_host_memory: unkept(OverCause::HostMemory),
             over_copies_unkept_kind_host_memory_restore: unkept(OverCause::HostMemoryRestore),
@@ -2776,6 +2812,8 @@ impl Counters {
             over_copies_unkept_kind_render_reach: unkept(OverCause::RenderReach),
             over_copies_unkept_kind_alignment: unkept(OverCause::Alignment),
             over_copies_unkept_kind_image_memory: unkept(OverCause::ImageMemory),
+            over_copies_unkept_kind_plane_layout: unkept(OverCause::PlaneLayout),
+            over_copies_unkept_kind_allocations: unkept(OverCause::Allocations),
             attachment_read_copies: a.attachment_read_copies.load(Relaxed),
             attachment_read_copy_bytes: a.attachment_read_copy_bytes.load(Relaxed),
             attachment_read_copy_bytes_own_pixel: a
@@ -2969,6 +3007,7 @@ impl Counters {
             kernels: a.kernels.load(Relaxed),
             kernel_variants: a.kernel_variants.load(Relaxed),
             word_pipelines: a.word_pipelines.load(Relaxed),
+            libraries: a.libraries.load(Relaxed),
             word_texture_buffers: a.word_texture_buffers.load(Relaxed),
             chroma_textures: a.chroma_textures.load(Relaxed),
             two_plane_textures: a.two_plane_textures.load(Relaxed),
@@ -3020,6 +3059,7 @@ impl Counters {
             exports: a.exports.load(Relaxed),
             surface_imports: a.surface_imports.load(Relaxed),
             surface_buffers: a.surface_buffers.load(Relaxed),
+            over_imports: a.over_imports.load(Relaxed),
             texture_block_bytes: a.texture_block_bytes.load(Relaxed),
             texture_block_held_bytes: a.texture_block_held_bytes.load(Relaxed),
             texture_block_sparse_bytes: a.texture_block_sparse_bytes.load(Relaxed),
@@ -3423,6 +3463,19 @@ pub struct Metrics {
     /// ([`first_use_waits`](Self::first_use_waits)). A state of a content the device holds makes
     /// none, a call still inside the driver is not counted yet, and one that failed is not counted.
     pub pipelines_created: u64,
+    /// No Metal counterpart: of the [`pipelines_created`](Self::pipelines_created), the render
+    /// contents' `VkPipeline`s linked from graphics pipeline libraries
+    /// ([`libraries_made`](Self::libraries_made)), each with no link-time optimization: every
+    /// render content's `VkPipeline` on a device with the libraries
+    /// (`floor::Capabilities::pipeline_libraries`), none elsewhere.
+    pub pipelines_linked: u64,
+    /// No Metal counterpart: graphics pipeline libraries made, each a front (a render content's
+    /// vertex input interface and pre-rasterization shaders for one topology class under one depth
+    /// clip and fill mode) or a back (its fragment shader and fragment output interface) that the
+    /// content's linked `VkPipeline`s share ([`Gauges::libraries`]). Not counted in
+    /// [`pipelines_created`](Self::pipelines_created); each make's time is in
+    /// [`pipeline_creation_nanos`](Self::pipeline_creation_nanos).
+    pub libraries_made: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the `vkCreateComputePipelines` and
     /// `vkCreateGraphicsPipelines` calls took, from each call to its return, in total, those that
     /// failed among them: the driver's side of a pipeline's make. Calls on several threads at once
@@ -4140,6 +4193,21 @@ pub struct Metrics {
     pub over_copies_image_memory: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_image_memory: u64,
+    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a dma-buf's one import
+    /// whose explicit `DRM_FORMAT_MOD_LINEAR` image the driver refuses at the texture's place in the
+    /// dma-buf or its `bytes_per_row` (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`).
+    pub over_copies_plane_layout: u64,
+    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
+    pub over_copy_bytes_plane_layout: u64,
+    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a dma-buf's one
+    /// import whose explicit `DRM_FORMAT_MOD_LINEAR` image would take its own import of the
+    /// dma-buf past half the device's `maxMemoryAllocationCount` in such imports
+    /// ([`Gauges::over_imports`](crate::Gauges::over_imports)) or its `maxMemoryAllocationCount`
+    /// of live allocations ([`Gauges::blocks`](crate::Gauges::blocks)), or with no fd to spare
+    /// for its duplicate of the dma-buf's fd ([`OverCause::Allocations`]).
+    pub over_copies_allocations: u64,
+    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
+    pub over_copy_bytes_allocations: u64,
     /// Of [`over_copies`](Self::over_copies), those of a kind
     /// [`Counters::over_copy_kinds`] does not name: first copied once it held its 256 kinds. Not
     /// 0 says the kinds are full and the copies are not all named; the
@@ -4187,6 +4255,12 @@ pub struct Metrics {
     /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
     /// [`OverCause::ImageMemory`]: they count in [`over_copies_image_memory`](Self::over_copies_image_memory) too.
     pub over_copies_unkept_kind_image_memory: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::PlaneLayout`]: they count in [`over_copies_plane_layout`](Self::over_copies_plane_layout) too.
+    pub over_copies_unkept_kind_plane_layout: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::Allocations`]: they count in [`over_copies_allocations`](Self::over_copies_allocations) too.
+    pub over_copies_unkept_kind_allocations: u64,
     /// Idle allocations freed: by the block-maker thread one at a time, each once it had been idle,
     /// holding no live block, for 250 ms and for 1,024 of the device's events (its takes of blocks,
     /// its copies' spans of the staging regions and its command buffers committed), or once the
@@ -4996,6 +5070,10 @@ pub struct Gauges {
     /// [`kernel_variants`](Self::kernel_variants)' kernels' variants and in a render content's
     /// pipelines. Only a device that holds some format's texture buffer as words makes them.
     pub word_pipelines: u64,
+    /// No Metal counterpart: graphics pipeline libraries live
+    /// ([`Metrics::libraries_made`]): each held by its render content, as long as the content, and
+    /// freed after the `VkPipeline`s linked from it. 0 on a device without the libraries.
+    pub libraries: u64,
     /// Texture buffers held as words (`metal2vulkan::metal::format::texel_buffer_form` of each
     /// one's format and usage): while any lives, a draw or dispatch of a stage that reaches a
     /// texture buffer through a handle runs its words twin
@@ -5229,6 +5307,14 @@ pub struct Gauges {
     /// import of the dma-buf, which is also one of [`surface_imports`](Self::surface_imports) and
     /// of [`blocks`](Self::blocks). A copy form's buffer is its block's, and not counted here.
     pub surface_buffers: u64,
+    /// Textures' own imports of the dma-buf their buffer lies in, not yet freed: each texture over
+    /// a buffer in a dma-buf's one import (`Device::import_dma_buf`, on Unix) in place as an
+    /// explicit `DRM_FORMAT_MOD_LINEAR` image, on its own dedicated import of the dma-buf. Each is
+    /// also one of [`blocks`](Self::blocks); their pages are the dma-buf's, counted once, in
+    /// [`import_bytes`](Self::import_bytes), and in no other bytes gauge. At most half the
+    /// device's `maxMemoryAllocationCount`: a texture past it is the counted copy
+    /// ([`OverCause::Allocations`]).
+    pub over_imports: u64,
     /// Bytes of textures' places in texture blocks: each placed texture's image size. Those
     /// blocks are Private blocks, counted in [`private_placed_bytes`](Self::private_placed_bytes)
     /// whole.

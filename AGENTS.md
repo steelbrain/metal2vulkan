@@ -59,7 +59,7 @@ order, and a lower one never overrides a higher one.
    its identity, environment and policy-switch items for `metal2vulkan-runtime`, where the
    driver-bug table is `src/driver_bugs.rs`, made with its first row. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for the twenty below only. A second form chosen by anything else is not allowed.
+   second form, for the twenty-one below only. A second form chosen by anything else is not allowed.
    Each form's mechanics, its figures and the known gaps it records are in the runtime README's
    sections its row links; its row carries its ruling date.
 
@@ -84,6 +84,7 @@ order, and a lower one never overrides a higher one.
    | Clock calibration (ruled 12-10) | `VK_KHR_calibrated_timestamps` or `VK_EXT_calibrated_timestamps`, the KHR first, whose time domains hold both the device's domain and the host clock's (`floor::TIME_DOMAINS`) | [Chosen by a query](crates/metal2vulkan-runtime/README.md#chosen-by-a-query), [Queues, command buffers and events](crates/metal2vulkan-runtime/README.md#queues-command-buffers-and-events) |
    | Coherent colour reads (ruled 12-11) | with the attachment feedback loop, `VK_EXT_shader_tile_image` with `shaderTileImageColorReadAccess` and `shaderTileImageCoherentReadAccelerated` | [Attachment reads](crates/metal2vulkan-runtime/README.md#attachment-reads), [Render encoders](crates/metal2vulkan-runtime/README.md#render-encoders) |
    | Home layouts (ruled 12-14) | `VK_KHR_unified_image_layouts` with `unifiedImageLayouts` | [Image layouts](crates/metal2vulkan-runtime/README.md#image-layouts) |
+   | Render pipelines as a front and a back library, each `VkPipeline` a fast link of the two (ruled 12-14) | `VK_KHR_pipeline_library` and `VK_EXT_graphics_pipeline_library` with `graphicsPipelineLibrary`, `graphicsPipelineLibraryFastLinking` and `graphicsPipelineLibraryIndependentInterpolationDecoration` | [Pipeline libraries](crates/metal2vulkan-runtime/README.md#pipeline-libraries), [Render pipeline states](crates/metal2vulkan-runtime/README.md#render-pipeline-states) |
    | Shared memory's host coherence | the host-coherent flag of the memory type Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one first | [Shared memory's coherence](crates/metal2vulkan-runtime/README.md#shared-memorys-coherence) |
 
 3. **Native-like speed.** Structure decides speed: driver-owned memory, optimal images in real
@@ -122,6 +123,12 @@ operation that cannot run at all may fail or end anything.
 There is no calibration. Where no single form wins on every device, take the form that is best on
 the slowest GPU and record the loss on the others as a known gap.
 
+**No card pays for another.** A change that makes any measured card slower, outside the runs'
+spread, does not land for a gain on another card: keep the form that loses on no card, or decide by
+a Vulkan query. Taking the form that is best on the slowest GPU is for a new mechanism with no
+earlier form to keep. Where an earlier form exists, a trade between cards is the owner's, put to him
+with every card's row before it lands.
+
 **Fixed bounds.** A bound fixed in the source, the same on every device, is allowed where a
 measurement shows the same crossover on every card measured. That is not calibration: no device gets
 a value of its own. The runtime's README names the measurement and its cards beside the bound's
@@ -146,7 +153,8 @@ other identity key.
 - a check that runs beside the program's work, device-start self-checks included;
 - a ledger row.
 
-**Time box.** A single-vendor investigation gets a time box, then rung 4.
+**Thresholds.** No performance lane below 5% on a guest-visible workload. A single-vendor
+investigation gets a time box, then rung 4.
 
 **Copies.** Nothing is copied that Metal would not copy. A copy is never the answer to a design
 question: it is allowed only as the last form on a device that has no other, and it is reported
