@@ -7,6 +7,8 @@
 //!   format and for `A8Unorm` held in `R8_UNORM`; an integer channel's is truncated toward zero
 //!   and saturated to its width, NaN 0; a format only a shader clears (extended range, bfloat)
 //!   has none.
+//! - A pass holds its colour formats in order, inline up to Metal's eight colour attachments, in
+//!   an allocation of their own past them.
 //! - A pass over images that render as linear colour attachments alone (surface planes,
 //!   `crate::tests::linear_planes`) renders them in place where every colour attachment is one and
 //!   nothing else is set; a resolve into one, one beside a depth or stencil attachment, and one
@@ -30,10 +32,27 @@
 //!   rectangle set, the scissor is Metal's area.
 
 use crate::error::{Error, Gap, RenderPassKind};
-use crate::pass::{clear_color, ops};
+use crate::pass::{clear_color, ops, Formats, MAX_COLOR_ATTACHMENTS};
 use crate::{ClearColor, LoadAction, PixelFormat, StoreAction};
 use ash::vk;
 use metal2vulkan::metal::format::FormatEmulation;
+
+/// A pass holds its colour formats in order, inline up to Metal's eight colour attachments and,
+/// past them (which only second planes reach), in an allocation of their own.
+#[test]
+fn a_pass_holds_its_colour_formats_inline_up_to_eight() {
+    let formats = |n: usize| (0..n).map(|k| vk::Format::from_raw(37 + k as i32));
+    for n in [0, 1, MAX_COLOR_ATTACHMENTS, MAX_COLOR_ATTACHMENTS + 1, 16] {
+        let held = Formats::held(formats(n));
+        assert_eq!(
+            held.as_slice(),
+            formats(n).collect::<Vec<_>>(),
+            "{n} formats"
+        );
+        let inline = matches!(held, Formats::Inline { .. });
+        assert_eq!(inline, n <= MAX_COLOR_ATTACHMENTS, "{n} formats");
+    }
+}
 
 /// Each load action is Vulkan's of the same name, and every store action but
 /// `CustomSampleDepthStore`, a gap, stores.
