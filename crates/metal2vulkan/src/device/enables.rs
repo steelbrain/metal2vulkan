@@ -406,8 +406,10 @@ fn facts(ext: VkExtension) -> ExtensionFacts {
         E::ExtShaderImageAtomicInt64 => fact(false, None, &[]),
         // Described, never enabled: the core reads none of its properties.
         E::ExtSampleLocations => fact(false, None, &[]),
-        // Described, never enabled: a framebuffer fetch is ordered between draws alone on every
-        // device (`lower::fragment::fetch`), so the core reads none of its features.
+        // Described, never enabled by the core: a framebuffer fetch lowers alike with or without
+        // it (`lower::fragment::fetch`), so the core reads none of its features. A consumer may
+        // enable it for its own subpass and pipeline flags, which order an input attachment read
+        // within a draw (the runtime does, on a device without the attachment feedback loop).
         E::ExtRasterizationOrderAttachmentAccess => fact(false, None, &[]),
         E::KhrDynamicRendering => fact(false, Some(3), &[]),
         // Object and mesh functions. `VK_KHR_spirv_1_4` is core at the 1.2 floor.
