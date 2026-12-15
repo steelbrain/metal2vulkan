@@ -15,7 +15,7 @@ A valid SPIR-V module proves neither. Choose the smallest route that proves the 
 | A behavior-preserving translator change | The gate, and unchanged golden output hashes |
 | An intentional change of output | A synthetic regression test, the reviewed golden drift (and a `SEMANTICS_VERSION` bump), and the affected authored cases rerun on Metal and Vulkan |
 | A corpus-wide support or performance claim | A resumable indexed `corpus-triage` audit, with its completion, read and time summaries |
-| A runtime instruction budget (CPU instructions an encoder call retires) | `scripts/instruction-budgets` on Linux, an optimised build's figures, on lavapipe in the lavapipe image and on a card per vendor ("The instruction budgets" below) |
+| A runtime instruction budget (CPU instructions an encoder call retires) | `scripts/instruction-budgets` on Linux, an optimised build's figures, on lavapipe in the lavapipe image on an AMD Zen 4 and on a card per vendor ("The instruction budgets" below) |
 
 Validation lives in the unpublished crate `crates/metal2vulkan-validation`. Paths below are
 relative to it unless they start with `crates/`, `docs/` or `scripts/`. Each tool's `--help` lists
@@ -140,9 +140,15 @@ suites measure none of them; a refused counter prints the same word with the ref
 alone: on lavapipe under `--cfg m2v_cpu_icd`, in the lavapipe image, and on a Linux card under
 `--cfg m2v_gpu` with the node's `M2V_LOCK_EVENT` named for the lock tests. On lavapipe a count
 holds lavapipe's code, the Vulkan loader's and the validation layer's beside the runtime's, so a
-host's own packages would move it. So lavapipe's bars are the image's counts, of the packages its
-pin names (`scripts/lavapipe-image/pin`), and the gate runs there, over an archive of a release
-build made on the host:
+host's own packages would move it, and code that glibc chooses by the CPU. So lavapipe's bars are
+counts in the lavapipe image, of the packages its pin names (`scripts/lavapipe-image/pin`), in
+the environment `lavapipe-image budgets` sets and prints (one llvmpipe thread, 128-bit vectors,
+and glibc's string functions held to their forms without AVX-512 and to fixed thresholds through
+`GLIBC_TUNABLES`), on an AMD Zen 4 CPU. In that environment the counts still differ between CPU
+families: an Intel Core Ultra 9 275HX read a commit's capture of 16 Managed buffers 233
+instructions above an AMD Ryzen 7 8745H. So `budgets` runs on an AMD Zen 4 alone, and refuses
+another CPU (`lavapipe-image budgets-cpu` says which it is). The gate runs there, over an archive
+of a release build made on the host:
 
 ```sh
 RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd cargo nextest archive --release \
@@ -158,8 +164,8 @@ runs as the user, so the host's `perf_event_paranoid`, at 2 or below, decides wh
 measure none of the budgets. CI's device tests run an unoptimised build, so they print
 `INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` for every instruction budget and hold none
 of them. The budgets are held by `scripts/instruction-budgets` in the lab's checks of each commit
-that lands on `development`: on lavapipe in the image, and on each Linux GPU in the round (the
-matrix's `budgets` suite).
+that lands on `development`: on lavapipe in the image on an AMD Zen 4, and on each Linux GPU in
+the round (the matrix's `budgets` suite).
 
 Lint the gated code without running it, in its own target directory:
 

@@ -79,8 +79,9 @@ tests with `--release` and fails unless each one measured. On a Linux card:
 RUSTFLAGS='--cfg m2v_gpu' CARGO_TARGET_DIR=target/gpucfg scripts/instruction-budgets
 ```
 
-On lavapipe the bars are counts of the lavapipe image's packages (below), so the script runs there,
-over an archive of a release build (docs/VALIDATION.md, "The instruction budgets"):
+On lavapipe the bars are counts of the lavapipe image's packages (below) on an AMD Zen 4 CPU, so
+the script runs there, on such a CPU alone, over an archive of a release build
+(docs/VALIDATION.md, "The instruction budgets"):
 
 ```sh
 RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd cargo nextest archive --release \
