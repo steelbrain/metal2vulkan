@@ -5319,16 +5319,21 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 
     /// The most user-space instructions an added segment's encoding may retire on the encoding
     /// thread, of the least of [`CHILDREN`](crate::tests::budget::CHILDREN) processes' counts
-    /// ([`segment_encode_child`]), in an optimised build: lavapipe (Mesa 26.3.2) retired 15 754 to
-    /// 15 774 with each pass's colour formats held in the pass, and 16 042 to 16 452 with them in
-    /// an allocation of their own, made and freed at each render encoder, three runs of each. The
-    /// bar lies between the two, so an allocation that comes back to each segment fails it. One
-    /// process's count takes one of a few values and keeps it through its rounds: lavapipe (LLVM
-    /// 23.1.7) read 15 658, 15 682, 15 796 and once 16 093 from one build in different processes,
-    /// at a fixed environment padding with address randomization off as well (jobs m3-max-101948
-    /// and m3-max-101963), so what holds the bar is the least over processes. No card measured
-    /// it, so it holds where the device's type is a CPU's (lavapipe's) alone.
-    const SEGMENT_INSTRUCTIONS: u64 = 15_900;
+    /// ([`segment_encode_child`]), in an optimised build: lavapipe's 16 123 in the lavapipe image
+    /// (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), the least of four processes' 16 123,
+    /// 16 411, 16 133 and 16 133, measured at the runtime of 3c13d71e93, plus a tenth, rounded up.
+    /// One process's count takes one of a few values and keeps it through its rounds: lavapipe
+    /// (LLVM 23.1.7) read 15 658, 15 682, 15 796 and once 16 093 from one build in different
+    /// processes, at a fixed environment padding with address randomization off as well, so what
+    /// holds the bar is the least over processes. That spread is as wide as what an allocation
+    /// made and freed at each render encoder costs a segment: on lavapipe (Mesa 26.3.2) a segment
+    /// retired 15 754 to 15 774 with each pass's colour formats held in the pass and 16 042 to
+    /// 16 452 with them in an allocation of their own. So the bar does not tell such an
+    /// allocation apart; the formats held inline are held by `tests::pass`'s
+    /// `every_device_holds_a_pass_s_colour_formats_inline_up_to_eight_attachments`, which counts
+    /// nothing. No card measured it, so it holds where the device's type is a CPU's (lavapipe's)
+    /// alone.
+    const SEGMENT_INSTRUCTIONS: u64 = 17_736;
 
     /// The variable that names the device a [`segment_encode_child`] measures on.
     const SEGMENT_DEVICE: &str = "M2V_TEST_DEVICE";
@@ -5479,15 +5484,16 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// The most user-space instructions a draw of [`HELD_ENCODERS`] encoders of [`HELD_DRAWS`]
     /// draws may retire on the encoding thread, each encoder's open, setters and end included, on
     /// a device opened without the validation layer, in an optimised build, every encoder setting
-    /// the same values: lavapipe's 14 806 on Mesa 26.2.4, measured at the runtime of
-    /// development's 70fe19a5d1, plus a tenth. No card measured it: an RTX 5080 Laptop GPU, an
-    /// RTX 3090, an RTX 2080, an Iris Xe, a Radeon 780M, an RX 7900 XTX and an RX 550 have no count
-    /// of it, so it holds where the device's type is a CPU's (lavapipe's) alone.
-    const HELD_STATE_INSTRUCTIONS: u64 = 16_286;
+    /// the same values: lavapipe's 15 988 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits,
+    /// on an AMD Zen 4), measured at the runtime of 3c13d71e93, plus a tenth, rounded up. No card
+    /// measured it: an RTX 5080 Laptop GPU, an RTX 3090, an RTX 2080, an Iris Xe, a Radeon 780M,
+    /// an RX 7900 XTX and an RX 550 have no count of it, so it holds where the device's type is a
+    /// CPU's (lavapipe's) alone.
+    const HELD_STATE_INSTRUCTIONS: u64 = 17_587;
 
-    /// The same, the encoders setting cull `Back` and `None` in turn: lavapipe's 14 800 on
-    /// Mesa 26.2.4 at the same runtime, plus a tenth, measured on no card.
-    const HELD_STATE_ALTERNATING_INSTRUCTIONS: u64 = 16_280;
+    /// The same, the encoders setting cull `Back` and `None` in turn: lavapipe's 16 013 in the
+    /// lavapipe image at the same runtime, plus a tenth, rounded up, measured on no card.
+    const HELD_STATE_ALTERNATING_INSTRUCTIONS: u64 = 17_615;
 
     /// The user-space instructions a draw retires on the encoding thread in work shaped as the
     /// middle of the recorded streams ([`HELD_ENCODERS`]): 32 command buffers of 3 render encoders

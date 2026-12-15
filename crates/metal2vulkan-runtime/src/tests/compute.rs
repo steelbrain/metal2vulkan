@@ -823,8 +823,9 @@ entry:
     /// a tenth (`copy_over`'s bound of a draw past kept textures). The rest measured fewer: an RTX
     /// 3090 6 156 and an RTX 2080 at most 5 721 (NVIDIA 620.70.06), an Iris Xe 4 404 (ANV on Mesa
     /// 26.2.6), a Radeon 780M, an RX 7900 XTX and an RX 550 3 625 each (RADV on Mesa 26.2.6) and
-    /// lavapipe 3 155 (Mesa 26.2.4). It is the bar on the work every dispatch pays whatever its
-    /// slots, which the difference the next two hold cancels.
+    /// lavapipe 3 040 (in the lavapipe image: llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4).
+    /// It is the bar on the work every dispatch pays whatever its slots, which the difference the
+    /// next two hold cancels.
     const DISPATCH_INSTRUCTIONS: u64 = 6_816;
 
     /// The most user-space instructions a dispatch of four textures and eight buffers may retire
@@ -837,8 +838,9 @@ entry:
     const BOUND_SLOTS_INSTRUCTIONS: u64 = 2_027;
 
     /// The same on a device that reaches a kernel's buffers at their addresses, in an optimised
-    /// build: lavapipe's 1 423 on Mesa 26.2.4 (3 155 less 1 732), plus a tenth.
-    const ADDRESS_SLOTS_INSTRUCTIONS: u64 = 1_565;
+    /// build: lavapipe's 1 347 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD
+    /// Zen 4; 3 040 less 1 693), measured at the runtime of 3c13d71e93, plus a tenth, rounded up.
+    const ADDRESS_SLOTS_INSTRUCTIONS: u64 = 1_482;
 
     /// The user-space instructions a dispatch retires on the encoding thread, 512 dispatches in
     /// one encoder after its slots are set once, of a kernel of four textures and eight buffers and
@@ -1003,10 +1005,11 @@ entry:
     /// The most user-space instructions a dispatch of [`LCG_STEP`] with its own `set_bytes` of
     /// the four-byte increment before it may retire on the encoding thread, the call's and the
     /// dispatch's together, on a device that reaches a kernel's buffers at their addresses, opened
-    /// without the validation layer, in an optimised build: lavapipe's 2 523 on Mesa 26.2.4,
-    /// measured at the runtime of d899f5bd24, plus a tenth. The cards measured each bind a
-    /// kernel's buffers, the form [`BOUND_SET_BYTES_INSTRUCTIONS`] holds.
-    const ADDRESS_SET_BYTES_INSTRUCTIONS: u64 = 2_775;
+    /// without the validation layer, in an optimised build: lavapipe's 2 551 in the lavapipe
+    /// image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), measured at the runtime of
+    /// 3c13d71e93, plus a tenth, rounded up. The cards measured each bind a kernel's buffers, the
+    /// form [`BOUND_SET_BYTES_INSTRUCTIONS`] holds.
+    const ADDRESS_SET_BYTES_INSTRUCTIONS: u64 = 2_807;
 
     /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`):
     /// the most measured, an Iris Xe's 14 955 (ANV on Mesa 26.2.6, Linux), measured at the runtime

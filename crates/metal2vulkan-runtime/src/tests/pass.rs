@@ -8,7 +8,8 @@
 //!   and saturated to its width, NaN 0; a format only a shader clears (extended range, bfloat)
 //!   has none.
 //! - A pass holds its colour formats in order, inline up to Metal's eight colour attachments, in
-//!   an allocation of their own past them.
+//!   an allocation of their own past them; under a device cfg, a pass of one to eight colour
+//!   attachments, checked and readied as a render encoder begins it, holds them inline.
 //! - A pass over images that render as linear colour attachments alone (surface planes,
 //!   `crate::tests::linear_planes`) renders them in place where every colour attachment is one and
 //!   nothing else is set; a resolve into one, one beside a depth or stencil attachment, and one
@@ -275,6 +276,62 @@ mod on_device {
         command_buffer.commit().expect("a commit");
         finished(name, command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}");
+    }
+
+    /// A pass of one to eight colour attachments, checked and readied as a render encoder begins
+    /// it (`Pass::check`, then `Pass::floats`), holds its colour formats inline, each attachment's
+    /// in order, so beginning a segment's render pass allocates nothing for them. This holds the
+    /// allocation a pass once made and freed at each render encoder for its formats out of every
+    /// build; the segment-encode instruction budget, whose processes' counts spread as far as that
+    /// allocation costs, no longer tells the two apart.
+    #[test]
+    fn every_device_holds_a_pass_s_colour_formats_inline_up_to_eight_attachments() {
+        use crate::pass::{Formats, Pass};
+        use crate::tests::draw::on_device::target;
+        let formats = [
+            PixelFormat::RGBA8Unorm,
+            PixelFormat::BGRA8Unorm,
+            PixelFormat::R8Unorm,
+            PixelFormat::RG8Unorm,
+            PixelFormat::RGBA16Float,
+            PixelFormat::R32Float,
+            PixelFormat::RGBA8Uint,
+            PixelFormat::R16Float,
+        ];
+        each_device(Label::RenderPassFormatsInline, |name, _, device| {
+            let targets: Vec<Texture> = (formats.iter())
+                .map(|&format| target(&device, format, TextureUsage::RENDER_TARGET))
+                .collect();
+            for count in 1..=targets.len() {
+                let mut d = RenderPassDescriptor::default();
+                for (attachment, texture) in d.color_attachments.iter_mut().zip(&targets[..count]) {
+                    attachment.texture = Some(texture.clone());
+                    attachment.load_action = LoadAction::Clear;
+                }
+                let mut pass = (Pass::check(device.core(), &d))
+                    .unwrap_or_else(|error| panic!("{name}: {count} attachments: {error}"));
+                (pass.floats(&device))
+                    .unwrap_or_else(|error| panic!("{name}: {count} attachments: {error}"));
+                // ash's vk::Format has no Debug here, so the formats are compared as raw values.
+                let held: Vec<i32> = pass.formats.as_slice().iter().map(|f| f.as_raw()).collect();
+                let each: Vec<i32> = (pass.colors.iter())
+                    .map(|t| t.as_ref().map_or(0, |t| t.attachment.format.as_raw()))
+                    .collect();
+                assert_eq!(held, each, "{name}: {count} attachments' formats, in order");
+                let inline = matches!(pass.formats, Formats::Inline { .. });
+                assert!(
+                    inline && held.len() == count,
+                    "{name}: a pass of {count} colour attachments holds {} formats, {}",
+                    held.len(),
+                    if inline {
+                        "inline"
+                    } else {
+                        "in an allocation of their own"
+                    }
+                );
+            }
+            println!("{name}: passes of 1 to 8 colour attachments hold their formats inline");
+        });
     }
 
     /// Clears and stores land, loads keep, the area cuts, a slice of an array is its own; a pass

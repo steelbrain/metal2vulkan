@@ -52,7 +52,7 @@
 //!     dispatch within a tenth of those of a command buffer that keeps none, the textures alive in
 //!     both, measured in an optimised build where the kernel offers the counter (Linux);
 //!   - a draw and a dispatch that each write two buffers, bind no texture and meet no texture
-//!     over a buffer cost, while one such texture lives over a block of its own, at most 348
+//!     over a buffer cost, while one such texture lives over a block of its own, at most 346
 //!     user-space instructions more than while none lives, the same draw and dispatch in both,
 //!     measured the same way on a device opened without the validation layer.
 //!
@@ -1824,14 +1824,14 @@ entry:
 
     /// The most user-space instructions a draw or a dispatch that writes two buffers may retire
     /// while a texture over a buffer in an image of its own lives past what the same command
-    /// retires while none lives: the most measured, lavapipe's 316 for the dispatch (299 for the
-    /// draw) on Mesa 26.2.4, at 256-bit and at 128-bit vectors alike, plus a tenth, rounded up.
-    /// The work it holds is the runtime's own, the walk of the command's written slots and each
+    /// retires while none lives: lavapipe's 314 for the dispatch (310 for the draw) in the lavapipe
+    /// image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), measured at the runtime of
+    /// 3c13d71e93, plus a tenth, rounded up. The work it holds is the runtime's own, the walk of the command's written slots and each
     /// written span recorded for the segment (`over::Overs::after`): both arms make the same
     /// Vulkan calls, though a driver's own instructions on the encoding thread for them may differ
     /// between two arms that are alike (the RTX 5080 Laptop's two untracked dispatch arms under
     /// 615.71.09: 8,651 and 8,564), which the test allows as the untracked arms' spread.
-    const TRACKED_TWO_WRITES_INSTRUCTIONS: u64 = 348;
+    const TRACKED_TWO_WRITES_INSTRUCTIONS: u64 = 346;
 
     /// The user-space instructions a draw and a dispatch retire on the encoding thread, each
     /// writing two buffers ([`TWO_WRITES`]), binding no texture and meeting no texture over a
