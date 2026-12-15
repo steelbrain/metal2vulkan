@@ -6542,7 +6542,14 @@ cache is answered compile-required on both.
   0.61%), 0.26% over a lighter one (spread 0.04%). On an RTX 3090 (NVIDIA 620.85.02) they run
   1.02% shorter over the same stream as the XTX. The pipelines take 16.6% less creation time on
   the XTX, 12.9% and 22.6% less on the 780M over the two streams, and 1.5% less on the 3090. Not
-  measured on an Intel device.
+  measured on an Intel device. On the CPU, on an RTX 3090 (NVIDIA 620.85.02), a command buffer
+  segment that binds and draws a fast-linked `VkPipeline` retires about 305 to 350 more user-space
+  instructions on the encoding thread than one that draws the same content's pipeline made whole
+  (`tests::draw`'s plane segment lock test, its `PLANE-SEGMENT-ENCODE` line per added segment, one
+  run of each form). The libraries' feature enabled with every pipeline made whole measured 45
+  more than the feature off, within what one run resolves. Over the recorded stream that card's
+  round plays, 312 encoders a frame, that is at most about 109,000 instructions a frame: about
+  0.06% of a frame's 195 ms of wall time, even at one instruction a nanosecond.
 - A render content's first make, whole or as libraries, compiles every stage of the content, so a
   cold make pays the content's whole compile. A recorded session's heaviest content, a fragment
   function of about 30,800 SPIR-V instructions, takes 1,408 ms of driver time cold on an RTX 3090
