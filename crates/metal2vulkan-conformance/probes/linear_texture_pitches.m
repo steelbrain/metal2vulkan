@@ -3,7 +3,9 @@
 //
 // Seven groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
 // Metal ends ends its process alone, and its END line says how, with the step it was at and
-// Metal's words from its standard error):
+// Metal's words from its standard error; after the first case whose command buffer ends in an
+// error, whose child times out or whose Metal words name a GPU fault, no further case runs, and
+// DONE counts the cases skipped):
 //
 //   align    `minimumLinearTextureAlignmentForPixelFormat:` and
 //            `minimumTextureBufferAlignmentForPixelFormat:` for A8Unorm, RG8Unorm, BGRA8Unorm,
@@ -1334,6 +1336,9 @@ static int child(int argc, char **argv) {
 
 static char gSelf[4096];
 static int gCases, gEnded, gTimeouts;
+/// The case after which nothing more runs: the first whose command buffer ended in an error, whose
+/// child timed out or whose Metal words name a GPU fault (0 while none has).
+static int gStopAt, gSkipped;
 
 /// The environment of a child: this one's without MTL_DEBUG_LAYER*, with MTL_DEBUG_LAYER=1 for a
 /// case run under validation.
@@ -1477,6 +1482,10 @@ static void metal_words(const char *err, char *out, size_t cap) {
 
 /// Runs one case and prints the child's lines, then an END line.
 static void run_case(const char *what, int validation, char *const *argv) {
+    if (gStopAt) {
+        gSkipped++;
+        return;
+    }
     int id = ++gCases;
     printf("CASE %d %s val=%s\n", id, what, validation ? "on" : "off");
     fflush(stdout);
@@ -1517,6 +1526,12 @@ static void run_case(const char *what, int validation, char *const *argv) {
     const char *banner = strstr(c.err, "Metal API Validation Enabled") ? "yes" : "no";
     printf("END %d status=%s step=%s banner=%s%s%s%s\n", id, status, ok ? "done" : last, banner,
            words[0] ? " metal=\"" : "", words, words[0] ? "\"" : "");
+    if (strstr(c.out, "cb-error(") || strstr(c.out, "cb=error") || c.timed_out ||
+        strstr(c.err, "IOAF") ||
+        strstr(c.err, "GPU Restart") || strstr(c.err, "PageFault")) {
+        gStopAt = id;
+        printf("STOP after case %d: a GPU error or a timeout; no further case runs\n", id);
+    }
     fflush(stdout);
 }
 
@@ -1851,8 +1866,8 @@ static int parent(int argc, char **argv) {
             }
         }
     }
-    printf("DONE cases=%d abnormal=%d timeouts=%d seconds=%ld\n", gCases, gEnded, gTimeouts,
-           (long)(time(NULL) - start));
+    printf("DONE cases=%d abnormal=%d timeouts=%d stopped-at=%d skipped=%d seconds=%ld\n", gCases,
+           gEnded, gTimeouts, gStopAt, gSkipped, (long)(time(NULL) - start));
     return 0;
 }
 
