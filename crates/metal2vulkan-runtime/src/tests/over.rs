@@ -10,7 +10,8 @@
 //! buffer, and a blit's write to the texture reaches the host in the buffer. Over a Managed buffer
 //! the image is the bytes shaders reach, which `replace_region` changes. Rows past the buffer,
 //! closer than a row or off a texel, and an offset off a texel, are refused; a 3D texture or one
-//! of two levels over a buffer is the gap; and every gauge reads zero after teardown. A render
+//! of two levels over a buffer is the gap; a texture of a compressed, depth or stencil format over
+//! a buffer is refused at every make over one, naming its class; and every gauge reads zero after teardown. A render
 //! target over a buffer whose subresource the device advertises past its own rows is copied (on
 //! lavapipe one of 3 rows; one of 4 stays in place), its copies counted, and a pass that clears
 //! it leaves every byte but its texels as the host wrote them; a sampled texture over the same
@@ -23,9 +24,9 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, ClearColor, Error, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat, Refusal,
-        Region, RenderPassDescriptor, StorageMode, StoreAction, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage,
+        Buffer, BufferTextureClass, ClearColor, Error, Gap, IndexClass, LoadAction, MemoryClass,
+        PixelFormat, Refusal, Region, RenderPassDescriptor, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use std::thread;
     use std::time::{Duration, Instant};
@@ -463,5 +464,107 @@ mod on_device {
             }
             drop(queue);
         });
+    }
+
+    /// Each of `formats`, all of `class`, over a Shared buffer on every device: a 2D texture of
+    /// one level at a pitch of whole texels, through `new_texture`, `new_texture_in_place`,
+    /// `new_tiled_texture` and `texture_copy_cause`, and a texture buffer of the format through
+    /// `new_texture`, each refused with the format and `class`.
+    fn refused_over_a_buffer(label: Label, class: BufferTextureClass, formats: &[PixelFormat]) {
+        const SIDE: u32 = 16;
+        const PITCH: u64 = 1024;
+        each_device(label, |name, _, device| {
+            let block = (device.take_block(MemoryClass::Shared, AT + LEN))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffer = (device.new_buffer(block.id, AT, LEN, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            for &pixel_format in formats {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pixel_format, SIDE, SIDE);
+                d.usage = TextureUsage::SHADER_READ;
+                let mut texel_buffer = d;
+                texel_buffer.texture_type = TextureType::TextureBuffer;
+                texel_buffer.height = 1;
+                let answers = [
+                    (
+                        "new_texture",
+                        buffer.new_texture(&d, Some(1), 0, PITCH).map(drop),
+                    ),
+                    (
+                        "new_texture_in_place",
+                        buffer.new_texture_in_place(&d, Some(1), 0, PITCH).map(drop),
+                    ),
+                    (
+                        "new_tiled_texture",
+                        buffer.new_tiled_texture(&d, Some(1), 0, PITCH).map(drop),
+                    ),
+                    (
+                        "texture_copy_cause",
+                        buffer.texture_copy_cause(&d, 0, PITCH).map(drop),
+                    ),
+                    (
+                        "a texture buffer",
+                        buffer
+                            .new_texture(&texel_buffer, Some(1), 0, PITCH)
+                            .map(drop),
+                    ),
+                ];
+                let want = Refusal::BufferTextureFormat {
+                    pixel_format,
+                    class,
+                };
+                for (call, answer) in answers {
+                    match answer {
+                        Err(Error::Refused(refusal)) if refusal == want => {}
+                        other => panic!("{name}: {pixel_format:?}: {call}: {other:?}"),
+                    }
+                }
+            }
+            println!("over format: {name}: {formats:?} refused as {class:?} at every make");
+            drop(buffer);
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    #[test]
+    fn a_compressed_texture_over_a_buffer_is_refused() {
+        refused_over_a_buffer(
+            Label::OverFormatCompressed,
+            BufferTextureClass::Compressed,
+            &[
+                PixelFormat::BC1RGBA,
+                PixelFormat::BC7RGBAUnorm,
+                PixelFormat::ETC2RGB8,
+                PixelFormat::EACR11Unorm,
+                PixelFormat::ASTC4x4LDR,
+                PixelFormat::PVRTCRGBA4BPP,
+            ],
+        );
+    }
+
+    #[test]
+    fn a_depth_texture_over_a_buffer_is_refused() {
+        refused_over_a_buffer(
+            Label::OverFormatDepth,
+            BufferTextureClass::Depth,
+            &[
+                PixelFormat::Depth16Unorm,
+                PixelFormat::Depth32Float,
+                PixelFormat::Depth24UnormStencil8,
+                PixelFormat::Depth32FloatStencil8,
+            ],
+        );
+    }
+
+    #[test]
+    fn a_stencil_texture_over_a_buffer_is_refused() {
+        refused_over_a_buffer(
+            Label::OverFormatStencil,
+            BufferTextureClass::Stencil,
+            &[
+                PixelFormat::Stencil8,
+                PixelFormat::X32Stencil8,
+                PixelFormat::X24Stencil8,
+            ],
+        );
     }
 }

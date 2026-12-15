@@ -675,6 +675,7 @@ enum	metal2vulkan-air::tensor_ops::OperandIndex	#[derive(Clone, Copy, Debug, Par
 enum	metal2vulkan-air::tensor_ops::TensorSpace	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum TensorSpace
 enum	metal2vulkan-runtime::BlitOption	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub enum BlitOption
 enum	metal2vulkan-runtime::BoundState	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum BoundState
+enum	metal2vulkan-runtime::BufferTextureClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum BufferTextureClass
 enum	metal2vulkan-runtime::ChromaPairsGap	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ChromaPairsGap
 enum	metal2vulkan-runtime::ChromaPairsRule	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ChromaPairsRule
 enum	metal2vulkan-runtime::CommandBufferError	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum CommandBufferError
@@ -8784,6 +8785,9 @@ variant	metal2vulkan-runtime::BlitOption::None	None
 variant	metal2vulkan-runtime::BlitOption::StencilFromDepthStencil	StencilFromDepthStencil
 variant	metal2vulkan-runtime::BoundState::Compute	Compute(u64)
 variant	metal2vulkan-runtime::BoundState::Render	Render(u64)
+variant	metal2vulkan-runtime::BufferTextureClass::Compressed	Compressed
+variant	metal2vulkan-runtime::BufferTextureClass::Depth	Depth
+variant	metal2vulkan-runtime::BufferTextureClass::Stencil	Stencil
 variant	metal2vulkan-runtime::ChromaPairsGap::CloseRows	CloseRows
 variant	metal2vulkan-runtime::ChromaPairsGap::CompiledFunction	CompiledFunction
 variant	metal2vulkan-runtime::ChromaPairsGap::RenderTarget	RenderTarget
@@ -9083,6 +9087,7 @@ variant	metal2vulkan-runtime::Refusal::BufferCopyRange	BufferCopyRange { offset:
 variant	metal2vulkan-runtime::Refusal::BufferIndex	BufferIndex { index: u32 }
 variant	metal2vulkan-runtime::Refusal::BufferOffsetAlignment	BufferOffsetAlignment { index: u32, offset: u64, alignment: u64 }
 variant	metal2vulkan-runtime::Refusal::BufferPastBlock	BufferPastBlock { offset: u64, length: u64, block_len: u64 }
+variant	metal2vulkan-runtime::Refusal::BufferTextureFormat	BufferTextureFormat { pixel_format: PixelFormat, class: BufferTextureClass }
 variant	metal2vulkan-runtime::Refusal::BufferTextureLayout	BufferTextureLayout { offset: u64, bytes_per_row: u64, len: u64 }
 variant	metal2vulkan-runtime::Refusal::BufferTooLong	BufferTooLong { length: u64, max: u64 }
 variant	metal2vulkan-runtime::Refusal::ChromaPairs	ChromaPairs { pixel_format: PixelFormat, rule: ChromaPairsRule }

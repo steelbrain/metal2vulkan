@@ -962,6 +962,32 @@ pub enum Refusal {
         /// The buffer's length.
         len: u64,
     },
+    /// A texture over a buffer of a compressed, depth or stencil pixel format, `class` naming
+    /// which: [`Buffer::new_texture`](crate::Buffer::new_texture) and its in-place and fenced
+    /// forms, a texture buffer's descriptor among them,
+    /// [`Buffer::new_tiled_texture`](crate::Buffer::new_tiled_texture), and
+    /// [`Buffer::texture_copy_cause`](crate::Buffer::texture_copy_cause). Refused at the make on
+    /// every device, decided by the format alone, ahead of the call's other checks. A format of
+    /// both depth and stencil is of the depth class.
+    ///
+    /// Basis: metal-documented (Apple's page for `makeTexture(descriptor:offset:bytesPerRow:)`,
+    /// as fetched on 2026-12-15: its table of the descriptor values a linear texture takes gives
+    /// the pixel format as "Any ordinary or packed color MTLPixelFormat, except
+    /// MTLPixelFormat.gbgr422 and MTLPixelFormat.bgrg422"; the SDK header's comment on
+    /// `newTextureWithDescriptor:offset:bytesPerRow:` names no format. For the tiled form, which
+    /// is not in Metal's public headers, measured on an AMD Radeon Pro 5300M and an Intel UHD
+    /// Graphics 630, macOS 26.7.1, `probes/linear_texture_pitches.m`'s `tiledfmt` in the
+    /// conformance crate: Metal's API validation ends the make of `BC1_RGBA`, `Depth32Float`,
+    /// `Depth16Unorm` and `Stencil8` over a Shared buffer with "Textures with compressed pixel
+    /// formats cannot be created from a buffer and must be created as a standalone texture.", and
+    /// the same with "depth" and "stencil"; with the validation layer off, Metal makes the
+    /// `BC1_RGBA` texture, and the depth and stencil ones of a Private descriptor).
+    BufferTextureFormat {
+        /// The texture's pixel format.
+        pixel_format: PixelFormat,
+        /// Its class.
+        class: BufferTextureClass,
+    },
     /// A texture over a buffer asked of
     /// [`Buffer::new_texture_in_place`](crate::Buffer::new_texture_in_place) that
     /// [`Buffer::new_texture`](crate::Buffer::new_texture) would make as the counted copy, an
@@ -1657,7 +1683,9 @@ pub enum Gap {
     /// format, where the buffer's own place in its memory is not. Of `RGB10A8_2P_XR10`, a format
     /// with a second plane of its own, a texture over one buffer that shaders read or a pass
     /// renders, and a texture over a surface's two planes
-    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) that shaders write.
+    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) that shaders write. A
+    /// compressed, depth or stencil format is Metal's refusal ahead of this
+    /// ([`Refusal::BufferTextureFormat`]).
     ///
     /// Basis: ours (the in-place linear image and the copy form take one 2D color image, and a
     /// texture buffer's view the texel-buffer offset alignment of Vulkan 1.3).
@@ -2500,6 +2528,19 @@ pub enum TextureViewKind {
     /// second plane of its own levels and slices
     /// ([`Texture::new_texture_view`](crate::Texture::new_texture_view)).
     SecondPlane,
+}
+
+/// The class of pixel format Metal makes no texture over a buffer of
+/// ([`Refusal::BufferTextureFormat`]), as Metal's API validation names it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BufferTextureClass {
+    /// A block-compressed format: BC, ETC2, EAC, ASTC or PVRTC.
+    Compressed,
+    /// A format with a depth aspect, one with a stencil aspect too among them.
+    Depth,
+    /// A format with a stencil aspect alone: `Stencil8`, `X32_Stencil8` and `X24_Stencil8`.
+    Stencil,
 }
 
 /// Which of Metal's rules for a `GBGR422` or `BGRG422` texture a descriptor or a view breaks
@@ -3532,6 +3573,14 @@ impl fmt::Display for Refusal {
             } => write!(
                 f,
                 "a texture at offset {offset}, rows {bytes_per_row} bytes apart, does not lie in whole texels inside a buffer of {len} bytes"
+            ),
+            Refusal::BufferTextureFormat {
+                pixel_format,
+                class,
+            } => write!(
+                f,
+                "a texture of {pixel_format:?} over a buffer is of the {class:?} class, which Metal \
+                 makes only as a texture of its own"
             ),
             Refusal::TextureBufferAlignment {
                 pixel_format,

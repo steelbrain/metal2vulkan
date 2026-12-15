@@ -2586,7 +2586,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `newTextureWithDescriptor:offset:bytesPerRow:`: a texture whose texels are the buffer's bytes
   from `offset`, rows `bytes_per_row` apart, of the buffer's storage mode. Any pitch of whole texels at least a row long is taken; rows closer than a row or not a
   whole number of texels apart, an offset that is not a whole number of texels, or texels past
-  the buffer are refused (`Refusal::BufferTextureLayout`). Its image is the device's own linear
+  the buffer are refused (`Refusal::BufferTextureLayout`). A compressed, depth or stencil format,
+  a texture buffer's too, is refused ahead of every other check, its class named
+  (`Refusal::BufferTextureFormat`), as Apple's page for the call takes a colour format alone.
+  Its image is the device's own linear
   image, bound at the texture's place in the bytes shaders reach (a Managed buffer's device copy,
   where it has one), made preinitialized so its move home keeps the bytes (in a dma-buf's import,
   made undefined for the dma-buf and acquired from the general layout by its move home: Imported
@@ -2851,7 +2854,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   buffer, or a Managed buffer with unified memory, as Metal makes one over a Managed buffer on the
   UHD 630 (`Refusal::TiledTextureNotShared` over a Private buffer, or a Managed buffer with a
   device copy, where Metal answers nil: the 5300M), of a 2D texture of one sample and slice and
-  any number of levels (`Gap::TextureOverBuffer` otherwise). The buffer's rows hold its first
+  any number of levels (`Gap::TextureOverBuffer` otherwise), of a colour format
+  (`Refusal::BufferTextureFormat` for a compressed, depth or stencil one, whose make Metal's API
+  validation ends on both devices). The buffer's rows hold its first
   level. Each level past the first is made at every take, recorded with it: of a filterable
   format from the one above by one `vkCmdBlitImage` with the linear filter, under the static note
   `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE`, where Metal's are a 2x2 mean of the level above,
@@ -3460,9 +3465,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   move resets an image, what the texture held where that write does not reach is lost.
 - A texture's memory is device-local; where the device has none left, the call fails
   (`Error::Vulkan`).
-- A texture over a buffer other than 2D of one level, sample and slice, or of a depth, stencil
-  or compressed format, is not made (`Gap::TextureOverBuffer`). A tiled texture is made of any
-  number of levels (Textures).
+- A texture over a buffer other than 2D of one level, sample and slice is not made
+  (`Gap::TextureOverBuffer`). A tiled texture is made of any number of levels (Textures).
 - A tiled texture's levels past the first of an integer format are the bottom-right texel of
   each 2x2 of the level above, the device's nearest blit from a source region a texel in, whose
   every sample lies strictly inside that texel, within the rounding errors Vulkan allows a blit's

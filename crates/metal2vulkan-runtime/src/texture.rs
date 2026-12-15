@@ -45,9 +45,9 @@ use crate::counters::{
 };
 use crate::device::{lock, Core, Device};
 use crate::error::{
-    ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit, Refusal, RenderPassKind,
-    StorageElementCase, TextureBacking, TextureBytesCause, TextureFormatCause, TextureViewKind,
-    TwoPlaneGap, YCbCrPlanesGap,
+    BufferTextureClass, ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit, Refusal,
+    RenderPassKind, StorageElementCase, TextureBacking, TextureBytesCause, TextureFormatCause,
+    TextureViewKind, TwoPlaneGap, YCbCrPlanesGap,
 };
 use crate::handed::Aliases;
 use crate::hazard::HeapId;
@@ -9567,7 +9567,9 @@ impl Buffer {
     /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer),
     /// [`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)).
     ///
-    /// Err: as [`Device::new_texture`]; [`Refusal::BufferTextureLayout`] for rows that are not a
+    /// Err: [`Refusal::BufferTextureFormat`] first, for a compressed, depth or stencil format, of
+    /// a texture buffer too, as Apple's page for the call takes a colour format alone; as
+    /// [`Device::new_texture`]; [`Refusal::BufferTextureLayout`] for rows that are not a
     /// whole number of texels apart or are closer than a row, an offset that is not a whole
     /// number of texels, or texels past the buffer; [`Gap::TextureOverBuffer`] for a texture
     /// other than 2D of one level, sample and slice, or of a format of other than one color texel
@@ -9753,8 +9755,11 @@ impl Buffer {
     /// texture's do, not the buffer; the next take makes it again. Before the first take such a
     /// level holds no defined bytes; Metal's answer there is not recorded.
     ///
-    /// Err: as [`Buffer::new_texture`] for the descriptor, the index and the layout of the first
-    /// level; [`Refusal::TiledTextureNotShared`] over a Private buffer or a Managed buffer with a
+    /// Err: [`Refusal::BufferTextureFormat`] first, for a compressed, depth or stencil format,
+    /// whose make Metal's API validation ends (the same probe: `BC1_RGBA`, `Depth32Float`,
+    /// `Depth16Unorm` and `Stencil8` over a Shared buffer); as [`Buffer::new_texture`] for the
+    /// descriptor, the index and the layout of the first level;
+    /// [`Refusal::TiledTextureNotShared`] over a Private buffer or a Managed buffer with a
     /// device copy, where Metal answers nil; [`Gap::TextureOverBuffer`] for a texture other than
     /// 2D of one sample and slice, or of a format of other than one color texel an element; of
     /// more than one level, [`Gap::MipmapFilter`] for a format other than an integer one and
@@ -9769,6 +9774,7 @@ impl Buffer {
         offset: u64,
         bytes_per_row: u64,
     ) -> Result<Texture, Error> {
+        over_format(descriptor)?;
         let d = self.over_descriptor(descriptor);
         // Metal makes one over a Shared buffer, and over a Managed one with unified memory, whose
         // bytes the GPU reads as a Shared buffer's.
@@ -10105,6 +10111,7 @@ impl Buffer {
         offset: u64,
         bytes_per_row: u64,
     ) -> Result<Option<OverCause>, Error> {
+        over_format(descriptor)?;
         let d = self.over_descriptor(descriptor);
         if d.texture_type == TextureType::TextureBuffer {
             return Ok(None);
@@ -10147,6 +10154,7 @@ impl Buffer {
         unplaced: Unplaced,
         fence: Option<&mut dyn RestoreFence>,
     ) -> Result<Texture, Error> {
+        over_format(descriptor)?;
         let d = self.over_descriptor(descriptor);
         if d.texture_type == TextureType::TextureBuffer {
             let usage = texel_shape(&d)?;
@@ -10169,6 +10177,29 @@ impl Buffer {
         };
         d
     }
+}
+
+/// Metal's refusal of a texture over a buffer of `descriptor`'s pixel format where it is a
+/// compressed, depth or stencil one ([`Refusal::BufferTextureFormat`]): decided by the format
+/// alone, the same on every device. A block extent makes it compressed; else a depth aspect makes
+/// it depth, a format of both aspects included, and a stencil aspect alone stencil.
+fn over_format(descriptor: &TextureDescriptor) -> Result<(), Error> {
+    let pixel_format = descriptor.pixel_format;
+    let aspects = formats::aspects(pixel_format).map(vk::ImageAspectFlags::from);
+    let has = |aspect| aspects.is_some_and(|aspects| aspects.contains(aspect));
+    let class = if formats::block_extent(pixel_format).is_some() {
+        BufferTextureClass::Compressed
+    } else if has(vk::ImageAspectFlags::DEPTH) {
+        BufferTextureClass::Depth
+    } else if has(vk::ImageAspectFlags::STENCIL) {
+        BufferTextureClass::Stencil
+    } else {
+        return Ok(());
+    };
+    Err(Error::Refused(Refusal::BufferTextureFormat {
+        pixel_format,
+        class,
+    }))
 }
 
 /// What a texture buffer's offset and width take on the device: Vulkan 1.3's texel-buffer

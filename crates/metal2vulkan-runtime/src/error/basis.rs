@@ -75,6 +75,7 @@ impl Refusal {
             Refusal::TextureCopyMismatch { .. } => RefusalBasis::MetalDocumented,
             Refusal::AliasingCopy { .. } => RefusalBasis::MetalMeasured,
             Refusal::BufferTextureLayout { .. } => RefusalBasis::Ours,
+            Refusal::BufferTextureFormat { .. } => RefusalBasis::MetalDocumented,
             Refusal::TextureNotInPlace { .. } => RefusalBasis::Ours,
             Refusal::TiledTextureNotShared { .. } => RefusalBasis::MetalMeasured,
             Refusal::RestoreFenceRefused { .. } => RefusalBasis::Ours,
