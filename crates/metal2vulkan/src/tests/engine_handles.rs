@@ -825,7 +825,6 @@ fn a_heap_class_read_and_written_through_two_members_is_volatile() {
     for (stem, p, volatile, model) in volatile_profiles() {
         let (plan, m) = typed_module(&bc, "heap_rw", &p).expect("heap_rw");
         assert_eq!(plan.families.memory_model.model, model, "{stem}");
-        assert!(!plan.families.memory_model.device_scope, "{stem}");
         let vulkan = model == BarrierModel::Vulkan;
         let texels: Vec<_> = (m.blocks().iter().flat_map(|b| b.insts.iter()))
             .filter_map(|n| match &n.inst {
@@ -833,6 +832,8 @@ fn a_heap_class_read_and_written_through_two_members_is_volatile() {
                 _ => None,
             })
             .collect();
+        // The separate output buffer can require device scope. Check the image accesses
+        // themselves for any added availability or visibility scope.
         assert!(texels.len() >= 2, "{stem}");
         assert!(
             texels.iter().all(|t| t.volatile() == vulkan
