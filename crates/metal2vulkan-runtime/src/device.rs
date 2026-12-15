@@ -794,6 +794,19 @@ impl Device {
             capabilities.tile_image_color_read = tile_image;
             (capabilities.extensions)
                 .retain(|name| tile_image || !floor::TILE_IMAGE_EXTENSIONS.contains(name));
+            // Nor the features of either, as the floor's check enables none without its
+            // extensions: the translator is told of none.
+            let features = &mut capabilities.features;
+            if !capabilities.feedback_loop {
+                for feature in floor::ATTACHMENT_READS {
+                    *(feature.field)(features) = vk::FALSE;
+                }
+            }
+            if !tile_image {
+                for feature in floor::TILE_IMAGE {
+                    *(feature.field)(features) = vk::FALSE;
+                }
+            }
             capabilities
         };
         // SAFETY: `raw` is the instance's, which was made at the floor's version.
