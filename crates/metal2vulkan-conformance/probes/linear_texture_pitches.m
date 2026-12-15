@@ -1,7 +1,7 @@
 // What the x86 Macs' Metal answers for a texture's rows off the device's linear texture alignment,
 // and when a texture made by a buffer's tiled form takes the buffer's bytes.
 //
-// Six groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
+// Seven groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
 // Metal ends ends its process alone, and its END line says how, with the step it was at and
 // Metal's words from its standard error):
 //
@@ -42,12 +42,33 @@
 //            a Managed descriptor, and the public form (BGRA8Unorm, aligned row, Private
 //            descriptor) as the control: the buffer filled with bytes A by a blit from a Shared
 //            buffer, then the make and, where it is made, read 1.
+//   tiledx   The tiled form in the shape validation takes (a Shared buffer holding A, a Managed
+//            descriptor), BGRA8Unorm at the aligned row and A8Unorm at a row of 96 bytes:
+//            p4blit, p4kernel, p8rt  read 1 (the first use); a GPU write of the whole texture
+//                     (G by a blit from a buffer; K by a kernel's write(), usage ShaderWrite; R by
+//                     a render pass, usage RenderTarget, that clears it and draws a triangle over
+//                     it, each texel's colour from a buffer); the buffer as the CPU sees it after
+//                     waitUntilCompleted; read 2; `didModifyData`; read 3; the buffer again.
+//            p2       read 1; B written with `didModifyData`; read 2; D written with no call;
+//                     read 3.
+//            p5before, p5after  `getBytes:` of the texture before its first use, or after read 1
+//                     and a CPU write of B with no call, against the buffer's bytes then.
+//            p7       a blit of G into the buffer after the make and before the first use, then
+//                     read 1.
+//            p9bare, p9used  B written with no call, then the first use: a kernel's sample() of
+//                     the texture reached only through an argument buffer, without and with
+//                     `useResource:`; then a read with the texture bound directly.
+//            p6l2, p6l3  two or three levels: each level read by a blit, matched against the
+//                     buffer's bytes (the start and row that match the most texels) and against
+//                     the 2x2 mean of the level above it (within 1).
+//            Reads count the texels holding A, B, C, D, G, K or R, every byte zero (`zero`), a
+//            sample the kernel never stored (`unwritten`), or none of these (`other`).
 //
 // buftex, devtex, tiledmake and tiledpriv run twice, with Metal's API validation off
 // (MTL_DEBUG_LAYER removed from the child's environment) and on (MTL_DEBUG_LAYER=1); the case
 // line's `layer` says whether the device the child made is the validation layer's (its class is
 // an MTLDebug one), and the END line's `banner` whether Metal printed its validation banner.
-// align and tiled run with it off.
+// align and tiled run with it off, and tiledx with it off but for p4 and p8, which run both.
 //
 // The devices are told apart by their flags alone, never by a name: `5300M` is the one neither
 // low-power nor removable, `UHD630` the low-power one. A device line says whether the name holds
@@ -58,9 +79,9 @@
 //   xcrun clang -arch x86_64 -mmacosx-version-min=13.0 -O1 -fobjc-arc -Wall -Werror \
 //       -framework Metal -framework Foundation -o linear_texture_pitches linear_texture_pitches.m
 //
-// Run (with no group named it runs every group, about 310 processes):
+// Run (with no group named it runs every group, about 370 processes):
 //
-//   ./linear_texture_pitches [align] [buftex] [devtex] [tiled] [tiledmake] [tiledpriv]
+//   ./linear_texture_pitches [align] [buftex] [devtex] [tiled] [tiledmake] [tiledpriv] [tiledx]
 //
 // **What it answered** (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1,
 // 25G241; one run of the first four groups, 283 cases, none timed out, every command buffer
@@ -189,6 +210,33 @@ static NSString *const kSource =
      "    if (g.x >= w || g.y >= h) return;\n"
      "    constexpr sampler s(coord::normalized, filter::nearest, address::clamp_to_edge);\n"
      "    o[g.y * w + g.x] = t.sample(s, (float2(g) + 0.5f) / float2(w, h), level(0));\n"
+     "}\n"
+     "kernel void write_all(texture2d<float, access::write> t [[texture(0)]],\n"
+     "                      constant float4 *v [[buffer(0)]],\n"
+     "                      uint2 g [[thread_position_in_grid]]) {\n"
+     "    uint w = t.get_width(), h = t.get_height();\n"
+     "    if (g.x >= w || g.y >= h) return;\n"
+     "    t.write(v[g.y * w + g.x], g);\n"
+     "}\n"
+     "struct Held { texture2d<float> t [[id(0)]]; };\n"
+     "kernel void sample_held(constant Held &held [[buffer(1)]],\n"
+     "                        device float4 *o [[buffer(0)]],\n"
+     "                        uint2 g [[thread_position_in_grid]]) {\n"
+     "    texture2d<float> t = held.t;\n"
+     "    uint w = t.get_width(), h = t.get_height();\n"
+     "    if (g.x >= w || g.y >= h) return;\n"
+     "    constexpr sampler s(coord::normalized, filter::nearest, address::clamp_to_edge);\n"
+     "    o[g.y * w + g.x] = t.sample(s, (float2(g) + 0.5f) / float2(w, h), level(0));\n"
+     "}\n"
+     "struct Out { float4 p [[position]]; };\n"
+     "vertex Out full_tri(uint vid [[vertex_id]]) {\n"
+     "    float2 xy = float2((vid << 1) & 2, vid & 2);\n"
+     "    Out o; o.p = float4(xy * 2.0f - 1.0f, 0.0f, 1.0f); return o;\n"
+     "}\n"
+     "fragment float4 paint(Out in [[stage_in]], constant float4 *v [[buffer(0)]],\n"
+     "                      constant uint &w [[buffer(1)]]) {\n"
+     "    uint2 g = uint2(in.p.xy);\n"
+     "    return v[g.y * w + g.x];\n"
      "}\n";
 
 static const Format *format_named(const char *name) {
@@ -210,8 +258,9 @@ static uint32_t mix(uint32_t i) {
 }
 
 /// The byte at buffer offset `i` of pattern `tag`: 0 is the plain pattern, unique enough to its
-/// offset that a read at another row or offset shows; 1 to 3 are A to C, whose tag no other
-/// pattern's byte (or half's exponent) shares. RGBA16Float's halves are all finite and normal.
+/// offset that a read at another row or offset shows; 1 to 7 are A, B, C, D and the GPU's writes
+/// G (a blit), K (a kernel) and R (a render pass), whose tag no other pattern's byte (or half's
+/// exponent) shares. RGBA16Float's halves are all finite and normal.
 static uint8_t pattern_byte(const Format *f, uint32_t i, unsigned tag) {
     if (f->kind == KindRGBA16F) {
         uint32_t h = mix(i / 2 + tag * 0x100000u);
@@ -220,7 +269,7 @@ static uint8_t pattern_byte(const Format *f, uint32_t i, unsigned tag) {
         return (i & 1) ? (uint8_t)(word >> 8) : (uint8_t)word;
     }
     uint32_t h = mix(i);
-    return tag ? (uint8_t)((tag << 6) | (h & 0x3f)) : (uint8_t)h;
+    return tag ? (uint8_t)((tag << 5) | (h & 0x1f)) : (uint8_t)h;
 }
 
 static void fill(const Format *f, uint8_t *bytes, uint32_t length, unsigned tag) {
@@ -337,24 +386,43 @@ static void describe(const Format *f, const Read *r, uint32_t off, uint32_t pitc
     snprintf(out, length, "none(%u/%u)", at, all);
 }
 
-/// `A=n B=n C=n other=n` for a read in the tiled case.
+static const char *const kTagNames[] = {"other", "A", "B", "C", "D", "G", "K", "R", "zero",
+                                         "unwritten"};
+enum { TagA = 1, TagB, TagC, TagD, TagG, TagK, TagR, TagZero, TagUnwritten };
+
+/// The texels of a read by pattern, `A=n B=n ...` (only those that occur): A to R, `zero` (every
+/// byte 0), `unwritten` (a sample the kernel never stored) and `other`.
 static void tally(const Format *f, const Read *r, uint32_t off, uint32_t pitch, char *out,
                   size_t length) {
     if (!r->ok) {
         snprintf(out, length, "cb-error(%ld)", r->cb_error);
         return;
     }
-    uint32_t counts[4] = {0, 0, 0, 0};
+    uint32_t counts[10] = {0};
     for (uint32_t y = 0; y < kRows; y++) {
         for (uint32_t x = 0; x < width_of(f); x++) {
-            unsigned which = 0;
-            for (unsigned tag = 1; tag <= 3 && !which; tag++) {
+            const int *got = &r->bytes[(y * width_of(f) + x) * f->bpp];
+            int zero = 1, unwritten = 0;
+            for (unsigned b = 0; b < f->bpp; b++) {
+                zero &= got[b] == 0;
+                unwritten |= got[b] == -2;
+            }
+            unsigned which = unwritten ? TagUnwritten : zero ? TagZero : 0;
+            for (unsigned tag = TagA; tag <= TagR && !which; tag++) {
                 which = texel_is(f, r, x, y, off, pitch, tag) ? tag : 0;
             }
             counts[which]++;
         }
     }
-    snprintf(out, length, "A=%u B=%u C=%u other=%u", counts[1], counts[2], counts[3], counts[0]);
+    size_t n = 0;
+    out[0] = 0;
+    for (unsigned i = 1; i <= 10; i++) {
+        unsigned k = i % 10;
+        if (counts[k] && n < length) {
+            n += (size_t)snprintf(out + n, length - n, "%s%s=%u", n ? " " : "", kTagNames[k],
+                                  counts[k]);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -403,6 +471,7 @@ static const char *layer_of(id<MTLDevice> d) {
 typedef struct {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
+    id<MTLLibrary> library;
     id<MTLComputePipelineState> sampler;
 } Gpu;
 
@@ -415,8 +484,8 @@ static int gpu_open(const char *label, Gpu *g) {
     g->queue = [g->device newCommandQueue];
     step("compile");
     NSError *error = nil;
-    id<MTLLibrary> library = [g->device newLibraryWithSource:kSource options:nil error:&error];
-    id<MTLFunction> fn = [library newFunctionWithName:@"sample_all"];
+    g->library = [g->device newLibraryWithSource:kSource options:nil error:&error];
+    id<MTLFunction> fn = [g->library newFunctionWithName:@"sample_all"];
     g->sampler = fn ? [g->device newComputePipelineStateWithFunction:fn error:&error] : nil;
     if (!g->sampler) {
         printf("NOPIPELINE\n");
@@ -431,6 +500,22 @@ static int finish(id<MTLCommandBuffer> cb, Read *r) {
     r->ok = cb.status == MTLCommandBufferStatusCompleted;
     r->cb_error = cb.error ? (long)cb.error.code : 0;
     return r->ok;
+}
+
+/// Samples as bytes; a texel whose four floats are still the 0xff fill was never stored (-2).
+static void decode_sampled(const Format *f, const float *c, uint32_t texels, Read *r) {
+    for (uint32_t i = 0; i < texels; i++) {
+        uint32_t bits[4];
+        memcpy(bits, &c[4 * i], sizeof bits);
+        if (bits[0] == 0xffffffffu && bits[1] == 0xffffffffu && bits[2] == 0xffffffffu &&
+            bits[3] == 0xffffffffu) {
+            for (unsigned b = 0; b < f->bpp; b++) {
+                r->bytes[i * f->bpp + b] = -2;
+            }
+            continue;
+        }
+        sampled_bytes(f, &c[4 * i], &r->bytes[i * f->bpp]);
+    }
 }
 
 /// A kernel's `sample()` of every texel.
@@ -450,10 +535,7 @@ static void read_sampled(Gpu *g, const Format *f, id<MTLTexture> t, Read *r) {
     if (!finish(cb, r)) {
         return;
     }
-    const float *c = out.contents;
-    for (uint32_t i = 0; i < w * kRows; i++) {
-        sampled_bytes(f, &c[4 * i], &r->bytes[i * f->bpp]);
-    }
+    decode_sampled(f, out.contents, w * kRows, r);
 }
 
 /// A blit of every texel into a buffer at a row of 256 bytes.
@@ -806,6 +888,415 @@ static int child_tiledpriv(const char *label, const char *form, const char *desc
     return 0;
 }
 
+// ---------------------------------------------------------------------------------------------
+// tiledx: the tiled form's valid shape (a Shared buffer, a Managed descriptor) under GPU writes,
+// CPU reads, writes after didModifyData, a blit into the buffer, an argument buffer and levels.
+
+/// The texels of a byte image laid at `pitch` (the buffer as the CPU sees it, or getBytes).
+static void read_bytes(const Format *f, const uint8_t *base, uint32_t pitch, Read *r) {
+    r->ok = 1;
+    r->cb_error = 0;
+    uint32_t row = width_of(f) * f->bpp;
+    for (uint32_t y = 0; y < kRows; y++) {
+        for (uint32_t i = 0; i < row; i++) {
+            r->bytes[y * row + i] = base[y * pitch + i];
+        }
+    }
+}
+
+/// The colour whose store writes a texel's bytes (the inverse of sampled_bytes; 8-bit formats).
+static void texel_color(const Format *f, const uint8_t *b, float *c) {
+    c[0] = c[1] = c[2] = 0.0f;
+    c[3] = 1.0f;
+    switch (f->kind) {
+    case KindA8:
+        c[3] = b[0] / 255.0f;
+        break;
+    case KindRG8:
+        c[0] = b[0] / 255.0f;
+        c[1] = b[1] / 255.0f;
+        break;
+    case KindRGBA8:
+        for (int k = 0; k < 4; k++) {
+            c[k] = b[k] / 255.0f;
+        }
+        break;
+    case KindBGRA8:
+        c[0] = b[2] / 255.0f;
+        c[1] = b[1] / 255.0f;
+        c[2] = b[0] / 255.0f;
+        c[3] = b[3] / 255.0f;
+        break;
+    case KindRGBA16F:
+        break;
+    }
+}
+
+/// The colours of pattern `tag` at each texel of a texture laid over a buffer at `pitch`.
+static id<MTLBuffer> pattern_colors(Gpu *g, const Format *f, uint32_t pitch, unsigned tag) {
+    uint32_t w = width_of(f);
+    id<MTLBuffer> v = [g->device newBufferWithLength:w * kRows * 16
+                                             options:MTLResourceStorageModeShared];
+    float *c = v.contents;
+    for (uint32_t y = 0; y < kRows; y++) {
+        for (uint32_t x = 0; x < w; x++) {
+            uint8_t b[8];
+            for (unsigned k = 0; k < f->bpp; k++) {
+                b[k] = pattern_byte(f, y * pitch + x * f->bpp + k, tag);
+            }
+            texel_color(f, b, &c[4 * (y * w + x)]);
+        }
+    }
+    return v;
+}
+
+static id<MTLTexture> make_tiled(id<MTLBuffer> buffer, const Format *f, uint32_t pitch,
+                                 MTLTextureUsage usage, NSUInteger levels) {
+    MTLTextureDescriptor *d = descriptor(f, MTLStorageModeManaged);
+    d.usage = usage;
+    d.mipmapLevelCount = levels;
+    SEL sel = NSSelectorFromString(@"newTiledTextureWithDescriptor:offset:bytesPerRow:");
+    if (![buffer respondsToSelector:sel]) {
+        printf("RESULT tiled_form=not-answered\n");
+        return nil;
+    }
+    step("make");
+    typedef id __attribute__((ns_returns_retained)) (*NewTiled)(id, SEL, id, NSUInteger,
+                                                                NSUInteger);
+    id<MTLTexture> t = ((NewTiled)objc_msgSend)(buffer, sel, d, 0, pitch);
+    if (!t) {
+        printf("RESULT made=nil usage=%lu levels=%lu\n", (unsigned long)usage,
+               (unsigned long)levels);
+        return nil;
+    }
+    printf("MADE storageMode=%lu usage=%lu buffer=%s bufferBytesPerRow=%lu levels=%lu\n",
+           (unsigned long)t.storageMode, (unsigned long)t.usage, t.buffer ? "yes" : "no",
+           (unsigned long)t.bufferBytesPerRow, (unsigned long)t.mipmapLevelCount);
+    return t;
+}
+
+static void read_both(Gpu *g, const Format *f, id<MTLTexture> t, uint32_t pitch,
+                      const char *name) {
+    step(name);
+    Read sampled, blitted;
+    char s[160], b[160];
+    read_sampled(g, f, t, &sampled);
+    read_blitted(g, f, t, &blitted);
+    tally(f, &sampled, 0, pitch, s, sizeof s);
+    tally(f, &blitted, 0, pitch, b, sizeof b);
+    printf("READ %s sample: %s | blit: %s\n", name, s, b);
+}
+
+static void show_bytes(const char *what, const Format *f, const uint8_t *base, uint32_t pitch) {
+    Read r;
+    char s[160];
+    read_bytes(f, base, pitch, &r);
+    tally(f, &r, 0, pitch, s, sizeof s);
+    printf("%s %s\n", what, s);
+}
+
+static void did_modify_data(id<MTLTexture> t) {
+    SEL sel = NSSelectorFromString(@"didModifyData");
+    if (![t respondsToSelector:sel]) {
+        printf("CALL didModifyData not-answered\n");
+        return;
+    }
+    ((void (*)(id, SEL))objc_msgSend)(t, sel);
+    printf("CALL didModifyData\n");
+}
+
+/// A GPU write of the whole texture: G by a blit from a buffer, K by a kernel's write(), or R
+/// by a render pass that clears it and draws one triangle over it, a texel's colour each.
+static void gpu_write(Gpu *g, const Format *f, id<MTLTexture> t, uint32_t pitch,
+                      const char *how) {
+    step(how);
+    uint32_t w = width_of(f);
+    Read done = {0};
+    id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+    if (!strcmp(how, "blit")) {
+        id<MTLBuffer> source = [g->device newBufferWithLength:kBufferLength
+                                                      options:MTLResourceStorageModeShared];
+        fill(f, source.contents, kBufferLength, TagG);
+        id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
+        [be copyFromBuffer:source
+                   sourceOffset:0
+              sourceBytesPerRow:pitch
+            sourceBytesPerImage:pitch * kRows
+                     sourceSize:MTLSizeMake(w, kRows, 1)
+                      toTexture:t
+               destinationSlice:0
+               destinationLevel:0
+              destinationOrigin:MTLOriginMake(0, 0, 0)];
+        [be endEncoding];
+    } else if (!strcmp(how, "kernel")) {
+        NSError *error = nil;
+        id<MTLFunction> fn = [g->library newFunctionWithName:@"write_all"];
+        id<MTLComputePipelineState> ps = [g->device newComputePipelineStateWithFunction:fn
+                                                                                  error:&error];
+        if (!ps) {
+            printf("WRITE kernel pipeline=nil\n");
+            return;
+        }
+        id<MTLComputeCommandEncoder> ce = [cb computeCommandEncoder];
+        [ce setComputePipelineState:ps];
+        [ce setTexture:t atIndex:0];
+        [ce setBuffer:pattern_colors(g, f, pitch, TagK) offset:0 atIndex:0];
+        [ce dispatchThreadgroups:MTLSizeMake((w + 7) / 8, (kRows + 7) / 8, 1)
+            threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+        [ce endEncoding];
+    } else {
+        MTLRenderPipelineDescriptor *rp = [MTLRenderPipelineDescriptor new];
+        rp.vertexFunction = [g->library newFunctionWithName:@"full_tri"];
+        rp.fragmentFunction = [g->library newFunctionWithName:@"paint"];
+        rp.colorAttachments[0].pixelFormat = f->format;
+        NSError *error = nil;
+        id<MTLRenderPipelineState> ps = [g->device newRenderPipelineStateWithDescriptor:rp
+                                                                                  error:&error];
+        if (!ps) {
+            printf("WRITE render pipeline=nil error=%ld\n", (long)error.code);
+            return;
+        }
+        MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+        pass.colorAttachments[0].texture = t;
+        pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+        id<MTLRenderCommandEncoder> re = [cb renderCommandEncoderWithDescriptor:pass];
+        [re setRenderPipelineState:ps];
+        [re setFragmentBuffer:pattern_colors(g, f, pitch, TagR) offset:0 atIndex:0];
+        [re setFragmentBytes:&w length:sizeof w atIndex:1];
+        [re drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+        [re endEncoding];
+    }
+    finish(cb, &done);
+    printf("WRITE %s cb=%s\n", how, done.ok ? "ok" : "error");
+}
+
+/// A kernel's sample() of a texture reached only through an argument buffer, with or without
+/// useResource:.
+static void read_held(Gpu *g, const Format *f, id<MTLTexture> t, uint32_t pitch, int used) {
+    step(used ? "held-used" : "held-bare");
+    NSError *error = nil;
+    id<MTLFunction> fn = [g->library newFunctionWithName:@"sample_held"];
+    id<MTLComputePipelineState> ps = [g->device newComputePipelineStateWithFunction:fn
+                                                                              error:&error];
+    if (!ps) {
+        printf("READ held pipeline=nil\n");
+        return;
+    }
+    id<MTLArgumentEncoder> encoder = [fn newArgumentEncoderWithBufferIndex:1];
+    id<MTLBuffer> args = [g->device newBufferWithLength:encoder.encodedLength
+                                                options:MTLResourceStorageModeShared];
+    [encoder setArgumentBuffer:args offset:0];
+    [encoder setTexture:t atIndex:0];
+    uint32_t w = width_of(f);
+    id<MTLBuffer> out = [g->device newBufferWithLength:w * kRows * 16
+                                               options:MTLResourceStorageModeShared];
+    memset(out.contents, 0xff, w * kRows * 16);
+    id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+    id<MTLComputeCommandEncoder> ce = [cb computeCommandEncoder];
+    [ce setComputePipelineState:ps];
+    [ce setBuffer:out offset:0 atIndex:0];
+    [ce setBuffer:args offset:0 atIndex:1];
+    if (used) {
+        [ce useResource:t usage:MTLResourceUsageRead];
+    }
+    [ce dispatchThreadgroups:MTLSizeMake((w + 7) / 8, (kRows + 7) / 8, 1)
+        threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+    [ce endEncoding];
+    Read r = {0};
+    if (finish(cb, &r)) {
+        decode_sampled(f, out.contents, w * kRows, &r);
+    }
+    char s[160];
+    tally(f, &r, 0, pitch, s, sizeof s);
+    printf("READ held-%s sample: %s\n", used ? "used" : "bare", s);
+}
+
+/// Each level by a blit: the buffer's bytes (pattern A) it matches best, by start and row, and
+/// how many texels are within 1 of the 2x2 mean of the level above it.
+static void read_levels(Gpu *g, const Format *f, id<MTLTexture> t, uint32_t pitch) {
+    uint32_t bpp = f->bpp, w0 = width_of(f);
+    static uint8_t level[4][kReadPitch * kRows];
+    uint32_t ws[4], hs[4], starts_pitch = 0, starts_tight = 0, starts_half = 0;
+    for (NSUInteger l = 0; l < t.mipmapLevelCount && l < 4; l++) {
+        uint32_t w = w0 >> l ? w0 >> l : 1, h = kRows >> l ? kRows >> l : 1;
+        ws[l] = w;
+        hs[l] = h;
+        char name[16];
+        snprintf(name, sizeof name, "level%lu", (unsigned long)l);
+        step(name);
+        id<MTLBuffer> out = [g->device newBufferWithLength:kReadPitch * kRows
+                                                   options:MTLResourceStorageModeShared];
+        memset(out.contents, 0xee, kReadPitch * kRows);
+        id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+        id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
+        [be copyFromTexture:t
+                     sourceSlice:0
+                     sourceLevel:l
+                    sourceOrigin:MTLOriginMake(0, 0, 0)
+                      sourceSize:MTLSizeMake(w, h, 1)
+                        toBuffer:out
+               destinationOffset:0
+          destinationBytesPerRow:kReadPitch
+        destinationBytesPerImage:kReadPitch * kRows];
+        [be endEncoding];
+        Read done = {0};
+        if (!finish(cb, &done)) {
+            printf("LEVEL %lu cb-error(%ld)\n", (unsigned long)l, done.cb_error);
+            return;
+        }
+        memcpy(level[l], out.contents, kReadPitch * kRows);
+        // The buffer's bytes: starts after the levels above at each of three rows, rows the
+        // level's own pitch, the pitch halved per level, or packed.
+        const uint32_t starts[] = {0, starts_pitch, starts_tight, starts_half};
+        const uint32_t rows[] = {pitch, pitch >> l, w * bpp};
+        uint32_t best = 0, best_start = 0, best_row = 0;
+        for (unsigned a = 0; a < 4; a++) {
+            for (unsigned b = 0; b < 3; b++) {
+                uint32_t n = 0;
+                for (uint32_t y = 0; y < h; y++) {
+                    for (uint32_t x = 0; x < w; x++) {
+                        int same = 1;
+                        for (uint32_t k = 0; k < bpp; k++) {
+                            same &= level[l][y * kReadPitch + x * bpp + k] ==
+                                    pattern_byte(f, starts[a] + y * rows[b] + x * bpp + k, TagA);
+                        }
+                        n += (uint32_t)same;
+                    }
+                }
+                if (n > best) {
+                    best = n;
+                    best_start = starts[a];
+                    best_row = rows[b];
+                }
+            }
+        }
+        uint32_t near = 0;
+        if (l > 0) {
+            for (uint32_t y = 0; y < h; y++) {
+                for (uint32_t x = 0; x < w; x++) {
+                    int within = 1;
+                    for (uint32_t k = 0; k < bpp; k++) {
+                        const uint8_t *up = level[l - 1];
+                        uint32_t r = kReadPitch, c = (2 * x) * bpp + k, o = (2 * y) * r;
+                        int mean = (up[o + c] + up[o + c + bpp] + up[o + r + c] +
+                                    up[o + r + c + bpp] + 2) / 4;
+                        int got = level[l][y * kReadPitch + x * bpp + k];
+                        within &= abs(got - mean) <= 1;
+                    }
+                    near += (uint32_t)within;
+                }
+            }
+        }
+        printf("LEVEL %lu %ux%u buffer-best(start=%u,row=%u) %u/%u | mean-of-level-above+-1 "
+               "%u/%u\n",
+               (unsigned long)l, w, h, best_start, best_row, best, w * h, near, l ? w * h : 0);
+        starts_pitch += pitch * h;
+        starts_tight += w * bpp * h;
+        starts_half += (pitch >> l) * h;
+    }
+}
+
+/// One tiledx case: `kind` p2, p4blit, p4kernel, p5before, p5after, p7, p8rt, p9bare, p9used,
+/// p6l2 or p6l3, over a Shared buffer holding A, with a Managed descriptor.
+static int child_tx(const char *kind, const char *label, const Format *f, uint32_t pitch) {
+    Gpu g;
+    if (!gpu_open(label, &g)) {
+        return 1;
+    }
+    id<MTLBuffer> buffer = [g.device newBufferWithLength:kBufferLength
+                                                 options:MTLResourceStorageModeShared];
+    fill(f, buffer.contents, kBufferLength, TagA);
+    printf("TX kind=%s dev=%s layer=%s storage=shared desc=managed fmt=%s w=%u h=%u pitch=%u\n",
+           kind, label, layer_of(g.device), f->name, width_of(f), kRows, pitch);
+    MTLTextureUsage usage = MTLTextureUsageShaderRead;
+    NSUInteger levels = 1;
+    if (!strcmp(kind, "p4kernel")) {
+        usage |= MTLTextureUsageShaderWrite;
+    } else if (!strcmp(kind, "p8rt")) {
+        usage |= MTLTextureUsageRenderTarget;
+    } else if (!strncmp(kind, "p6l", 3)) {
+        levels = (NSUInteger)(kind[3] - '0');
+    }
+    id<MTLTexture> t = make_tiled(buffer, f, pitch, usage, levels);
+    if (!t) {
+        return 0;
+    }
+    uint32_t row = width_of(f) * f->bpp;
+    if (!strcmp(kind, "p2")) {
+        read_both(&g, f, t, pitch, "1-first-use");
+        fill(f, buffer.contents, kBufferLength, TagB);
+        did_modify_data(t);
+        read_both(&g, f, t, pitch, "2-after-B-and-didModifyData");
+        fill(f, buffer.contents, kBufferLength, TagD);
+        printf("CPU wrote D, no call\n");
+        read_both(&g, f, t, pitch, "3-after-D");
+    } else if (!strcmp(kind, "p4blit") || !strcmp(kind, "p4kernel") || !strcmp(kind, "p8rt")) {
+        read_both(&g, f, t, pitch, "1-first-use");
+        gpu_write(&g, f, t, pitch,
+                  !strcmp(kind, "p4blit") ? "blit" : !strcmp(kind, "p4kernel") ? "kernel"
+                                                                                : "render");
+        show_bytes("BUFFER after-write (CPU):", f, buffer.contents, pitch);
+        read_both(&g, f, t, pitch, "2-after-write");
+        did_modify_data(t);
+        read_both(&g, f, t, pitch, "3-after-didModifyData");
+        show_bytes("BUFFER after-didModifyData (CPU):", f, buffer.contents, pitch);
+    } else if (!strcmp(kind, "p5before") || !strcmp(kind, "p5after")) {
+        if (!strcmp(kind, "p5after")) {
+            read_both(&g, f, t, pitch, "1-first-use");
+            fill(f, buffer.contents, kBufferLength, TagB);
+            printf("CPU wrote B, no call\n");
+        }
+        uint8_t *bytes = calloc(1, row * kRows);
+        step("getBytes");
+        [t getBytes:bytes
+            bytesPerRow:row
+             fromRegion:MTLRegionMake2D(0, 0, width_of(f), kRows)
+            mipmapLevel:0];
+        Read got;
+        got.ok = 1;
+        got.cb_error = 0;
+        for (uint32_t i = 0; i < row * kRows; i++) {
+            got.bytes[i] = bytes[i];
+        }
+        free(bytes);
+        char s[160];
+        tally(f, &got, 0, pitch, s, sizeof s);
+        printf("GETBYTES %s %s\n", kind + 2, s);
+        show_bytes("BUFFER now (CPU):", f, buffer.contents, pitch);
+        if (!strcmp(kind, "p5after")) {
+            read_both(&g, f, t, pitch, "2-after-getBytes");
+        }
+    } else if (!strcmp(kind, "p7")) {
+        id<MTLBuffer> source = [g.device newBufferWithLength:kBufferLength
+                                                     options:MTLResourceStorageModeShared];
+        fill(f, source.contents, kBufferLength, TagG);
+        step("blit-into-buffer");
+        Read done = {0};
+        id<MTLCommandBuffer> cb = [g.queue commandBuffer];
+        id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
+        [be copyFromBuffer:source
+                 sourceOffset:0
+                     toBuffer:buffer
+            destinationOffset:0
+                         size:kBufferLength];
+        [be endEncoding];
+        finish(cb, &done);
+        printf("WRITE blit-into-buffer cb=%s\n", done.ok ? "ok" : "error");
+        show_bytes("BUFFER after-blit (CPU):", f, buffer.contents, pitch);
+        read_both(&g, f, t, pitch, "1-first-use");
+    } else if (!strcmp(kind, "p9bare") || !strcmp(kind, "p9used")) {
+        fill(f, buffer.contents, kBufferLength, TagB);
+        printf("CPU wrote B, no call\n");
+        read_held(&g, f, t, pitch, !strcmp(kind, "p9used"));
+        read_both(&g, f, t, pitch, "2-direct");
+    } else if (!strncmp(kind, "p6l", 3)) {
+        read_levels(&g, f, t, pitch);
+    }
+    return 0;
+}
+
 static int child(int argc, char **argv) {
     catch_fatal_signals();
     alarm(kChildSeconds);
@@ -830,6 +1321,9 @@ static int child(int argc, char **argv) {
     if (argc >= 7 && !strcmp(argv[1], "tiledpriv") && format_named(argv[5])) {
         return child_tiledpriv(argv[2], argv[3], argv[4], format_named(argv[5]),
                                (uint32_t)atoi(argv[6]));
+    }
+    if (argc >= 6 && !strcmp(argv[1], "tx") && format_named(argv[4])) {
+        return child_tx(argv[2], argv[3], format_named(argv[4]), (uint32_t)atoi(argv[5]));
     }
     printf("BADCASE\n");
     return 2;
@@ -1097,12 +1591,13 @@ static int rows_for(uint32_t align, uint32_t *rows) {
     return n;
 }
 
-static const char *const kGroups[] = {"align",  "buftex",    "devtex",
-                                      "tiled", "tiledmake", "tiledpriv"};
-static int gWanted[6];
+static const char *const kGroups[] = {"align",     "buftex",    "devtex", "tiled",
+                                      "tiledmake", "tiledpriv", "tiledx"};
+enum { kGroupCount = sizeof kGroups / sizeof kGroups[0] };
+static int gWanted[kGroupCount];
 
 static int wants(const char *group) {
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < kGroupCount; i++) {
         if (!strcmp(kGroups[i], group)) {
             return gWanted[i];
         }
@@ -1112,18 +1607,19 @@ static int wants(const char *group) {
 
 /// The groups named on the command line, or every group where none is.
 static int choose_groups(int argc, char **argv) {
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < kGroupCount; i++) {
         gWanted[i] = argc < 2;
     }
     for (int a = 1; a < argc; a++) {
         int known = 0;
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < kGroupCount; i++) {
             if (!strcmp(argv[a], kGroups[i])) {
                 gWanted[i] = known = 1;
             }
         }
         if (!known) {
-            printf("unknown group %s (align buftex devtex tiled tiledmake tiledpriv)\n", argv[a]);
+            printf("unknown group %s (align buftex devtex tiled tiledmake tiledpriv tiledx)\n",
+                   argv[a]);
             return 0;
         }
     }
@@ -1142,7 +1638,7 @@ static int parent(int argc, char **argv) {
     }
     time_t start = time(NULL);
     printf("PROBE linear_texture_pitches 2 groups:");
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < kGroupCount; i++) {
         printf("%s%s", gWanted[i] ? " " : "", gWanted[i] ? kGroups[i] : "");
     }
     printf("\n");
@@ -1318,6 +1814,38 @@ static int parent(int argc, char **argv) {
                     snprintf(what, sizeof what, "tiledpriv dev=%s form=%s desc=%s fmt=%s pitch=%u",
                              kLabels[d], shapes[s].form, private_descs[e], kFormats[i].name,
                              pitch);
+                    run_case(what, validation, argv);
+                }
+            }
+        }
+    }
+    // tiledx: the tiled form's valid shape (a Shared buffer, a Managed descriptor), both devices,
+    // the two tiled shapes; the GPU writes (p4, p8) also under validation.
+    const char *tx_kinds[] = {"p4blit",  "p4kernel", "p8rt",   "p2",   "p5before", "p5after",
+                              "p7",      "p9bare",   "p9used", "p6l2", "p6l3"};
+    for (int validation = 0; validation < 2 && wants("tiledx"); validation++) {
+        for (int d = 0; d < 2; d++) {
+            for (unsigned s = 0; s < 2 && found[d]; s++) {
+                int i = shapes[s].format;
+                uint32_t align = gAlign[d][i];
+                uint32_t pitch =
+                    shapes[s].aligned ? (kRowBytes + align - 1) / align * align : kRowBytes;
+                snprintf(a[1], 32, "%u", pitch);
+                for (unsigned k = 0; k < sizeof tx_kinds / sizeof tx_kinds[0]; k++) {
+                    if (validation && k > 2) {
+                        break;
+                    }
+                    char *argv[] = {gSelf,
+                                    "--child",
+                                    "tx",
+                                    (char *)tx_kinds[k],
+                                    (char *)kLabels[d],
+                                    (char *)kFormats[i].name,
+                                    a[1],
+                                    NULL};
+                    char what[160];
+                    snprintf(what, sizeof what, "tiledx %s dev=%s fmt=%s pitch=%u", tx_kinds[k],
+                             kLabels[d], kFormats[i].name, pitch);
                     run_case(what, validation, argv);
                 }
             }
