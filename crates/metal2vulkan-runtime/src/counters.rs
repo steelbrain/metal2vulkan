@@ -1703,7 +1703,15 @@ impl Counters {
     /// scheduled then ([`Metrics::longest_unsubmitted_nanos`]).
     pub(crate) fn unsubmitted_for(&self, committed: u64, now: u64) {
         let nanos = now.saturating_sub(committed);
-        (self.atomics.longest_unsubmitted_nanos).fetch_max(nanos, Relaxed);
+        let a = &self.atomics;
+        // As a part's longest call ([`Counters::timed`]): only a wait past the longest so far
+        // takes the lock, and the record keeps the longer of two that pass it at once.
+        if nanos > a.longest_unsubmitted_nanos.fetch_max(nanos, Relaxed) {
+            let mut record = (a.longest_unsubmitted.lock()).unwrap_or_else(PoisonError::into_inner);
+            if nanos > record.0 {
+                *record = (nanos, committed);
+            }
+        }
     }
 
     /// A look of the reaper's at the pipeline cache skipped
@@ -2591,6 +2599,8 @@ impl Counters {
         ]
         .map(first_use);
         let made_ahead = (a.made_ahead.each_ref()).map(|n| n.load(Relaxed));
+        // The longest wait and its commit's time, one record's, so the two are of one wait.
+        let unsubmitted = *(a.longest_unsubmitted.lock()).unwrap_or_else(PoisonError::into_inner);
         let word_pipelines = (a.word_pipelines_made.each_ref()).map(|n| n.load(Relaxed));
         let finished = (a.finished.each_ref()).map(|n| n.load(Relaxed));
         let part = |part: Part| {
@@ -2809,10 +2819,8 @@ impl Counters {
             synchronizations: a.synchronizations.load(Relaxed),
             commit_lock_wait_nanos: a.commit_lock_wait_nanos.load(Relaxed),
             commit_lock_wait_max_nanos: a.commit_lock_wait_max_nanos.load(Relaxed),
-            longest_unsubmitted_nanos: a.longest_unsubmitted_nanos.load(Relaxed),
-            longest_unsubmitted_at: (a.longest_unsubmitted.lock())
-                .unwrap_or_else(PoisonError::into_inner)
-                .1,
+            longest_unsubmitted_nanos: unsubmitted.0,
+            longest_unsubmitted_at: unsubmitted.1,
             over_copies: a.over_copies.load(Relaxed),
             over_copy_bytes: a.over_copy_bytes.load(Relaxed),
             over_copies_imported: a.over_copies_imported.load(Relaxed),
