@@ -1,8 +1,9 @@
 //! `lower::sync::memory_model`: the module's memory-model choice and LLVM `fence` instructions.
 //!
 //! - **The choice.** A profile with `vulkanMemoryModel` and its device scope uses the Vulkan
-//!   model for a decoded `*_coherent` access ([`coherent_access`]) or a kernel with volatile
-//!   images ([`volatile_images`]). The default is `GLSL450`. The family's
+//!   model for a decoded `*_coherent` access ([`coherent_access`]) or a kernel, vertex function
+//!   or fragment function outside an interlock with volatile images ([`volatile_images`]). The
+//!   default is `GLSL450`. The family's
 //!   [`MemoryModelPlan::model`] also determines the barrier and fence semantics in
 //!   `sync::barrier::memory_model` (`MakeAvailable` and `MakeVisible` only under `Vulkan`).
 //! - **Coherent accesses without the Vulkan model** ([`coherent_access`]). On a profile without
@@ -151,14 +152,25 @@ pub fn require_vulkan(cx: &mut SelectCx<'_>) {
     note_device_scope(cx);
 }
 
-/// Select the Vulkan memory model for a kernel with a volatile image array where the profile has
-/// `vulkanMemoryModel` and `vulkanMemoryModelDeviceScope`: each read and write of the array then
-/// carries `VolatileTexel` and each image atomic `Volatile` semantics, in place of the `Volatile`
-/// decoration, which that model bans. Both features are asked for because the kernel may hold
-/// device-scope atomics beside the images; selecting the model adds no device-scope operation.
-/// Other stages, interlocked fragment functions among them, keep their model.
+/// Select the Vulkan memory model for a kernel, a vertex function or a fragment function outside
+/// an interlock with a volatile image array where the profile has `vulkanMemoryModel` and
+/// `vulkanMemoryModelDeviceScope`: each read and write of the array then carries `VolatileTexel`
+/// and each image atomic `Volatile` semantics, in place of the `Volatile` decoration, which that
+/// model bans. Both features are asked for because the function may hold device-scope atomics
+/// beside the images; selecting the model adds no device-scope operation. Two kinds keep their
+/// model, and with it the decoration (the runtime's known gaps of render pipeline states): an
+/// interlocked fragment function, whose every shared access the Vulkan model makes available and
+/// visible at `Device` scope ([`coherence`]) where `GLSL450` decorates its resources `Coherent`,
+/// and an object or mesh function, whose payload words the Vulkan model makes `Workgroup` atomics
+/// (`memory::arena::ArenaMem`). Neither form change is measured. `fragment::finish` has decided
+/// the interlock before the texture family finishes and calls this.
 pub fn volatile_images(cx: &mut SelectCx<'_>) {
-    if cx.stage == Stage::Kernel && vulkan_model(cx.profile) {
+    let stage = match cx.stage {
+        Stage::Kernel | Stage::Vertex => true,
+        Stage::Fragment => !interlocked(&cx.families),
+        Stage::Object | Stage::Mesh => false,
+    };
+    if stage && vulkan_model(cx.profile) {
         cx.families.memory_model.model = BarrierModel::Vulkan;
     }
 }

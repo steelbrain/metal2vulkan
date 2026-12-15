@@ -1048,6 +1048,123 @@ fn a_volatile_image_kernel_s_barrier_and_shared_accesses_follow_its_memory_model
     }
 }
 
+/// A vertex and a fragment function that each read a `read_write` texture slot and write it back
+/// at the same coordinate: the vertex function at `(vid, 0)`, the fragment function at its pixel.
+const RENDER_RW: &str = r#"define <4 x float> @rw_vertex(i32 %vid, ptr addrspace(1) %img) {
+  %c = insertelement <2 x i32> zeroinitializer, i32 %vid, i64 0
+  %smp = call ptr addrspace(2) @air.get_read_sampler()
+  %t = call { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1) %img, ptr addrspace(2) %smp, <2 x i32> %c, <2 x i32> zeroinitializer, i32 0, i32 3)
+  %v = extractvalue { <4 x float>, i8 } %t, 0
+  %w = fadd <4 x float> %v, <float 1.0, float 1.0, float 1.0, float 1.0>
+  call void @air.write_texture_2d.v4f32(ptr addrspace(1) %img, <2 x i32> %c, <4 x float> %w, i32 0, i32 3)
+  ret <4 x float> %v
+}
+define <4 x float> @rw_pixel(<4 x float> %pos, ptr addrspace(1) %img) {
+  %xy = shufflevector <4 x float> %pos, <4 x float> poison, <2 x i32> <i32 0, i32 1>
+  %c = fptoui <2 x float> %xy to <2 x i32>
+  %smp = call ptr addrspace(2) @air.get_read_sampler()
+  %t = call { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1) %img, ptr addrspace(2) %smp, <2 x i32> %c, <2 x i32> zeroinitializer, i32 0, i32 3)
+  %v = extractvalue { <4 x float>, i8 } %t, 0
+  %w = fadd <4 x float> %v, <float 1.0, float 1.0, float 1.0, float 1.0>
+  call void @air.write_texture_2d.v4f32(ptr addrspace(1) %img, <2 x i32> %c, <4 x float> %w, i32 0, i32 3)
+  ret <4 x float> %v
+}
+declare ptr addrspace(2) @air.get_read_sampler()
+declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
+declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float>, i32, i32)
+!air.vertex = !{!0}
+!air.fragment = !{!5}
+!air.version = !{!9}
+!air.language_version = !{!10}
+!0 = !{ptr @rw_vertex, !1, !2}
+!1 = !{!11}
+!2 = !{!3, !4}
+!3 = !{i32 0, !"air.vertex_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"vid"}
+!4 = !{i32 1, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<float, read_write>", !"air.arg_name", !"img"}
+!5 = !{ptr @rw_pixel, !6, !7}
+!6 = !{!12}
+!7 = !{!8, !4}
+!8 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"pos"}
+!9 = !{i32 2, i32 8, i32 0}
+!10 = !{!"Metal", i32 4, i32 0, i32 0}
+!11 = !{!"air.position", !"air.arg_type_name", !"float4"}
+!12 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4"}
+"#;
+
+/// A vertex function and a fragment function outside an interlock whose texture slot is volatile
+/// ([`RENDER_RW`]) take the Vulkan memory model where the device has it and its device scope, as a
+/// kernel does: each image read and write carries `VolatileTexel` and nothing is decorated
+/// `Volatile`; without either feature they keep `GLSL450` and the decoration. An interlocked
+/// fragment function (`engine/fragment_rog`'s `rog_texture`, a `read_write` texture in a raster
+/// order group) keeps `GLSL450` on every profile, a known gap of the runtime's render pipeline
+/// states: its volatile slot's array is decorated `Volatile`. Each module passes L3.
+#[test]
+fn render_functions_with_volatile_images_take_the_vulkan_model_outside_an_interlock() {
+    use crate::spirv::ir::Inst;
+    let Some(bc) = assemble("render_rw", RENDER_RW) else {
+        return;
+    };
+    let rog = match llvm_assemble(&engine_dir().join("fragment_rog.ll")) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected fragment_rog: {why}"),
+    };
+    for (stem, p, volatile, model) in volatile_profiles() {
+        for (bc, entry, interlocked) in [
+            (&bc, "rw_vertex", false),
+            (&bc, "rw_pixel", false),
+            (&rog, "rog_texture", true),
+        ] {
+            let what = format!("{stem}: {entry}");
+            let (plan, m) = typed_module(bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(
+                plan.families.fragment.interlock.is_some(),
+                interlocked,
+                "{what}"
+            );
+            let slots = &plan.families.texture.slots;
+            assert!(!slots.is_empty(), "{what}");
+            let held = slots.values().any(|s| s.volatile);
+            // The interlocked function's slot is checked as the others are where the device
+            // leaves it robustness; its model is `GLSL450` whatever the slot.
+            if !interlocked {
+                assert_eq!(held, volatile, "{what}");
+            }
+            let want = if interlocked {
+                BarrierModel::Glsl450
+            } else {
+                model
+            };
+            assert_eq!(plan.families.memory_model.model, want, "{what}");
+            let vulkan = want == BarrierModel::Vulkan;
+            let texels: Vec<_> = (m.blocks().iter().flat_map(|b| b.insts.iter()))
+                .filter_map(|n| match &n.inst {
+                    Inst::ImageRead { mem, .. } | Inst::ImageWrite { mem, .. } => Some(*mem),
+                    _ => None,
+                })
+                .collect();
+            assert!(texels.len() >= 2, "{what}");
+            assert!(
+                texels.iter().all(|t| t.volatile() == (held && vulkan)),
+                "{what}: {texels:?}"
+            );
+            let a = ok(bc, entry, &p);
+            let w = &a.module.words;
+            let decorated: Vec<u32> = insts(w)
+                .iter()
+                .filter(|(op, at)| *op == OP_DECORATE && w[at + 2] == DECORATION_VOLATILE)
+                .map(|(_, at)| w[at + 1])
+                .collect();
+            let arrays = image_arrays(&a);
+            assert!(decorated.iter().all(|id| arrays.contains(id)), "{what}");
+            assert_eq!(!decorated.is_empty(), held && !vulkan, "{what}");
+        }
+    }
+}
+
 /// The `Volatile` decoration, and the instructions of a variable's type chain.
 const DECORATION_VOLATILE: u32 = 21;
 const OP_VARIABLE: u16 = 59;

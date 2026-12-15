@@ -6647,6 +6647,18 @@ cache is answered compile-required on both.
   writes every one. Vulkan requires those writes, and no Vulkan query tells such a driver apart,
   so rt emits the mode on every device. The device test `tests::lost_writes` accepts exactly this
   outcome there and prints it.
+- A kernel, a vertex function or a fragment function outside an interlock whose texture array is
+  volatile (a read through it may meet an out-of-bounds write the device's robustness discards)
+  takes the Vulkan memory model, every device having `vulkanMemoryModel` and its device scope
+  (Features, under Floor): each read and write of the array carries `VolatileTexel`, and no variable
+  is decorated `Volatile`. A mobile GPU's driver was reported to fault in pipeline creation for
+  kernels whose module decorates such an array `Volatile`; the Vulkan form is expected to avoid the
+  fault; not verified, we have no such GPU and the contributor's run was on another. Two kinds of
+  function keep the `GLSL450` model, and with it the decoration, on every device: a fragment
+  function in an interlock (a raster order group), whose every shared access the Vulkan model makes
+  available and visible at `Device` scope where `GLSL450` decorates its resources `Coherent`, and an
+  object or mesh function, whose payload words the Vulkan model makes `Workgroup` atomics. Neither
+  form change is measured, so on such a driver those functions may still meet the fault.
 
 ## Render encoders
 
