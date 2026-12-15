@@ -1361,8 +1361,9 @@ impl Compiled {
                 .map_err(Error::translation)?;
                 let source = (function, plain.clone());
                 let inputs = plain.kernel_variant(KernelVariant::PartialThreadgroups);
+                let of = TranslatorCall::Kernel;
                 let lower =
-                    |inputs: &LoweringInputs| lower(&core, function, inputs, &budget, entries);
+                    |inputs: &LoweringInputs| lower(&core, function, inputs, &budget, entries, of);
                 // The partial-threadgroups variant: what the cache directory holds, else lowered
                 // where the kernel does not observe its partition; where the translator answers
                 // that it observes it, it is lowered below, before the plain module the state
