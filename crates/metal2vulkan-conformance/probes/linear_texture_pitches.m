@@ -1,9 +1,9 @@
 // What the x86 Macs' Metal answers for a texture's rows off the device's linear texture alignment,
 // and when a texture made by a buffer's tiled form takes the buffer's bytes.
 //
-// Four questions, each case in a process of its own (`posix_spawn` of this binary; a case Metal
-// ends ends its process alone, and its END line says how, with the step it was at and Metal's
-// words from its standard error):
+// Six groups of cases, each case in a process of its own (`posix_spawn` of this binary; a case
+// Metal ends ends its process alone, and its END line says how, with the step it was at and
+// Metal's words from its standard error):
 //
 //   align    `minimumLinearTextureAlignmentForPixelFormat:` and
 //            `minimumTextureBufferAlignmentForPixelFormat:` for A8Unorm, RG8Unorm, BGRA8Unorm,
@@ -31,11 +31,19 @@
 //            row 0 with bytes C; read 3. Each read is a kernel's `sample()`, then a blit, and
 //            counts the texels that hold A, B, C or none of them. After `replaceRegion:` the
 //            buffer's row 0 as the CPU sees it is counted the same way.
+//   tiledmake  Whether the tiled form takes the bytes at the make or at the first use: over a
+//            Shared buffer, the two tiled shapes above, bytes A, the make, bytes B written by the
+//            CPU before any GPU use and with no call, then reads 1 and 2 as above (A: taken at the
+//            make; B: at the first use). The control calls `didModifyData` after B's write.
+//   tiledpriv  The tiled form over a Private buffer, the two tiled shapes, and the public form
+//            (BGRA8Unorm, aligned row) as the control: the buffer filled with bytes A by a blit
+//            from a Shared buffer, then the make (Private descriptor) and, where made, read 1.
 //
-// buftex and devtex run twice, with Metal's API validation off (MTL_DEBUG_LAYER removed from the
-// child's environment) and on (MTL_DEBUG_LAYER=1); the case line's `layer` says whether the
-// device the child made is the validation layer's (its class is an MTLDebug one), and the END
-// line's `banner` whether Metal printed its validation banner. align and tiled run with it off.
+// buftex, devtex, tiledmake and tiledpriv run twice, with Metal's API validation off
+// (MTL_DEBUG_LAYER removed from the child's environment) and on (MTL_DEBUG_LAYER=1); the case
+// line's `layer` says whether the device the child made is the validation layer's (its class is
+// an MTLDebug one), and the END line's `banner` whether Metal printed its validation banner.
+// align and tiled run with it off.
 //
 // The devices are told apart by their flags alone, never by a name: `5300M` is the one neither
 // low-power nor removable, `UHD630` the low-power one. A device line says whether the name holds
@@ -46,12 +54,13 @@
 //   xcrun clang -arch x86_64 -mmacosx-version-min=13.0 -O1 -fobjc-arc -Wall -Werror \
 //       -framework Metal -framework Foundation -o linear_texture_pitches linear_texture_pitches.m
 //
-// Run (it runs every case, about 280 processes):
+// Run (with no group named it runs every group, about 310 processes):
 //
-//   ./linear_texture_pitches
+//   ./linear_texture_pitches [align] [buftex] [devtex] [tiled] [tiledmake] [tiledpriv]
 //
 // **What it answered** (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1,
-// 25G241; one run of 283 cases, none timed out, every command buffer completed):
+// 25G241; one run of the first four groups, 283 cases, none timed out, every command buffer
+// completed):
 //
 //   * align: `minimumLinearTextureAlignmentForPixelFormat:` is 256 on both devices for all five
 //     formats; `minimumTextureBufferAlignmentForPixelFormat:` is the texel's size on both (A8 1,
@@ -660,6 +669,104 @@ static int child_tiled(const char *label, const char *storage, const char *form,
     return 0;
 }
 
+/// The tiled form's make against its first use: bytes A, the make, bytes B written with no GPU use
+/// between and no call (or `didModifyData`, the control), then two reads.
+static int child_tiledmake(const char *label, const Format *f, uint32_t pitch, const char *call) {
+    Gpu g;
+    if (!gpu_open(label, &g)) {
+        return 1;
+    }
+    id<MTLBuffer> buffer = [g.device newBufferWithLength:kBufferLength
+                                                 options:MTLResourceStorageModeShared];
+    fill(f, buffer.contents, kBufferLength, 1);
+    printf("TILEDMAKE dev=%s layer=%s storage=shared fmt=%s w=%u h=%u pitch=%u call=%s\n", label,
+           layer_of(g.device), f->name, width_of(f), kRows, pitch, call);
+    SEL sel = NSSelectorFromString(@"newTiledTextureWithDescriptor:offset:bytesPerRow:");
+    if (![buffer respondsToSelector:sel]) {
+        printf("RESULT tiled_form=not-answered\n");
+        return 0;
+    }
+    step("make");
+    typedef id __attribute__((ns_returns_retained)) (*NewTiled)(id, SEL, id, NSUInteger,
+                                                                NSUInteger);
+    id<MTLTexture> t = ((NewTiled)objc_msgSend)(
+        buffer, sel, descriptor(f, MTLStorageModeShared), 0, pitch);
+    if (!t) {
+        printf("RESULT made=nil\n");
+        return 0;
+    }
+    printf("MADE storageMode=%lu buffer=%s bufferBytesPerRow=%lu levels=%lu\n",
+           (unsigned long)t.storageMode, t.buffer ? "yes" : "no",
+           (unsigned long)t.bufferBytesPerRow, (unsigned long)t.mipmapLevelCount);
+    step("cpu-write-B");
+    fill(f, buffer.contents, kBufferLength, 2);
+    if (!strcmp(call, "moddata")) {
+        step("moddata");
+        SEL modified = NSSelectorFromString(@"didModifyData");
+        if ([t respondsToSelector:modified]) {
+            ((void (*)(id, SEL))objc_msgSend)(t, modified);
+            printf("CALL didModifyData\n");
+        } else {
+            printf("CALL didModifyData not-answered\n");
+        }
+    }
+    tiled_read(&g, f, t, pitch, 1);
+    tiled_read(&g, f, t, pitch, 2);
+    return 0;
+}
+
+/// A texture over a Private buffer, by the tiled form or the public one: the buffer filled with
+/// bytes A by a blit from a Shared one, then the make and, where it is made, a read.
+static int child_tiledpriv(const char *label, const char *form, const Format *f, uint32_t pitch) {
+    Gpu g;
+    if (!gpu_open(label, &g)) {
+        return 1;
+    }
+    id<MTLBuffer> buffer = [g.device newBufferWithLength:kBufferLength
+                                                 options:MTLResourceStorageModePrivate];
+    id<MTLBuffer> staging = [g.device newBufferWithLength:kBufferLength
+                                                  options:MTLResourceStorageModeShared];
+    fill(f, staging.contents, kBufferLength, 1);
+    printf("TILEDPRIV dev=%s layer=%s storage=private form=%s fmt=%s w=%u h=%u pitch=%u\n", label,
+           layer_of(g.device), form, f->name, width_of(f), kRows, pitch);
+    step("blit-fill");
+    Read filled = {0};
+    id<MTLCommandBuffer> cb = [g.queue commandBuffer];
+    id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
+    [be copyFromBuffer:staging
+             sourceOffset:0
+                 toBuffer:buffer
+        destinationOffset:0
+                     size:kBufferLength];
+    [be endEncoding];
+    finish(cb, &filled);
+    printf("FILL cb=%s\n", filled.ok ? "ok" : "error");
+    MTLTextureDescriptor *d = descriptor(f, MTLStorageModePrivate);
+    id<MTLTexture> t = nil;
+    step("make");
+    if (!strcmp(form, "tiled")) {
+        SEL sel = NSSelectorFromString(@"newTiledTextureWithDescriptor:offset:bytesPerRow:");
+        if (![buffer respondsToSelector:sel]) {
+            printf("RESULT tiled_form=not-answered\n");
+            return 0;
+        }
+        typedef id __attribute__((ns_returns_retained)) (*NewTiled)(id, SEL, id, NSUInteger,
+                                                                    NSUInteger);
+        t = ((NewTiled)objc_msgSend)(buffer, sel, d, 0, pitch);
+    } else {
+        t = [buffer newTextureWithDescriptor:d offset:0 bytesPerRow:pitch];
+    }
+    if (!t) {
+        printf("RESULT made=nil\n");
+        return 0;
+    }
+    printf("MADE storageMode=%lu buffer=%s bufferBytesPerRow=%lu levels=%lu\n",
+           (unsigned long)t.storageMode, t.buffer ? "yes" : "no",
+           (unsigned long)t.bufferBytesPerRow, (unsigned long)t.mipmapLevelCount);
+    tiled_read(&g, f, t, pitch, 1);
+    return 0;
+}
+
 static int child(int argc, char **argv) {
     catch_fatal_signals();
     alarm(kChildSeconds);
@@ -676,6 +783,12 @@ static int child(int argc, char **argv) {
     if (argc >= 8 && !strcmp(argv[1], "tiled") && format_named(argv[5])) {
         return child_tiled(argv[2], argv[3], argv[4], format_named(argv[5]),
                            (uint32_t)atoi(argv[6]), argv[7]);
+    }
+    if (argc >= 6 && !strcmp(argv[1], "tiledmake") && format_named(argv[3])) {
+        return child_tiledmake(argv[2], format_named(argv[3]), (uint32_t)atoi(argv[4]), argv[5]);
+    }
+    if (argc >= 6 && !strcmp(argv[1], "tiledpriv") && format_named(argv[4])) {
+        return child_tiledpriv(argv[2], argv[3], format_named(argv[4]), (uint32_t)atoi(argv[5]));
     }
     printf("BADCASE\n");
     return 2;
@@ -943,15 +1056,55 @@ static int rows_for(uint32_t align, uint32_t *rows) {
     return n;
 }
 
-static int parent(void) {
+static const char *const kGroups[] = {"align",  "buftex",    "devtex",
+                                      "tiled", "tiledmake", "tiledpriv"};
+static int gWanted[6];
+
+static int wants(const char *group) {
+    for (int i = 0; i < 6; i++) {
+        if (!strcmp(kGroups[i], group)) {
+            return gWanted[i];
+        }
+    }
+    return 0;
+}
+
+/// The groups named on the command line, or every group where none is.
+static int choose_groups(int argc, char **argv) {
+    for (int i = 0; i < 6; i++) {
+        gWanted[i] = argc < 2;
+    }
+    for (int a = 1; a < argc; a++) {
+        int known = 0;
+        for (int i = 0; i < 6; i++) {
+            if (!strcmp(argv[a], kGroups[i])) {
+                gWanted[i] = known = 1;
+            }
+        }
+        if (!known) {
+            printf("unknown group %s (align buftex devtex tiled tiledmake tiledpriv)\n", argv[a]);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int parent(int argc, char **argv) {
     alarm(kParentSeconds);
+    if (!choose_groups(argc, argv)) {
+        return 2;
+    }
     uint32_t size = sizeof gSelf;
     if (_NSGetExecutablePath(gSelf, &size) != 0) {
         printf("no executable path\n");
         return 1;
     }
     time_t start = time(NULL);
-    printf("PROBE linear_texture_pitches 1\n");
+    printf("PROBE linear_texture_pitches 2 groups:");
+    for (int i = 0; i < 6; i++) {
+        printf("%s%s", gWanted[i] ? " " : "", gWanted[i] ? kGroups[i] : "");
+    }
+    printf("\n");
     // The devices, by their flags; held for the whole run so the discrete GPU stays powered.
     NSArray<id<MTLDevice>> *all = MTLCopyAllDevices();
     int found[2] = {0, 0};
@@ -981,12 +1134,12 @@ static int parent(void) {
     fflush(stdout);
     default_alignments();
     for (int d = 0; d < 2; d++) {
-        if (found[d]) {
+        if (found[d] && wants("align")) {
             run_align(d);
         }
     }
     char a[8][32];
-    for (int validation = 0; validation < 2; validation++) {
+    for (int validation = 0; validation < 2 && wants("buftex"); validation++) {
         for (int d = 0; d < 2; d++) {
             for (int i = 0; i < kFormatCount && found[d]; i++) {
                 uint32_t rows[5];
@@ -1007,7 +1160,7 @@ static int parent(void) {
             }
         }
     }
-    for (int validation = 0; validation < 2; validation++) {
+    for (int validation = 0; validation < 2 && wants("devtex"); validation++) {
         for (int d = 0; d < 2; d++) {
             for (int i = 0; i < kFormatCount && found[d]; i++) {
                 uint32_t rows[5];
@@ -1037,7 +1190,7 @@ static int parent(void) {
         int format;
         int aligned;
     } shapes[] = {{"tiled", 2, 1}, {"tiled", 0, 0}, {"public", 2, 1}};
-    for (unsigned p = 0; p < sizeof places / sizeof places[0]; p++) {
+    for (unsigned p = 0; p < sizeof places / sizeof places[0] && wants("tiled"); p++) {
         for (unsigned s = 0; s < sizeof shapes / sizeof shapes[0]; s++) {
             int d = places[p].device, i = shapes[s].format;
             if (!found[d]) {
@@ -1067,6 +1220,36 @@ static int parent(void) {
             }
         }
     }
+    // The tiled form's make against its first use, over a Shared buffer, and the tiled and public
+    // forms over a Private buffer: both devices, validation off and on.
+    for (int validation = 0; validation < 2; validation++) {
+        for (int d = 0; d < 2; d++) {
+            for (unsigned s = 0; s < sizeof shapes / sizeof shapes[0] && found[d]; s++) {
+                int i = shapes[s].format;
+                uint32_t align = gAlign[d][i];
+                uint32_t pitch =
+                    shapes[s].aligned ? (kRowBytes + align - 1) / align * align : kRowBytes;
+                snprintf(a[1], 32, "%u", pitch);
+                char what[160];
+                const char *calls[] = {"none", "moddata"};
+                int tiled = !strcmp(shapes[s].form, "tiled");
+                for (unsigned k = 0; k < 2 && wants("tiledmake") && tiled; k++) {
+                    char *argv[] = {gSelf,     "--child", "tiledmake", (char *)kLabels[d],
+                                    (char *)kFormats[i].name, a[1], (char *)calls[k], NULL};
+                    snprintf(what, sizeof what, "tiledmake dev=%s fmt=%s pitch=%u call=%s",
+                             kLabels[d], kFormats[i].name, pitch, calls[k]);
+                    run_case(what, validation, argv);
+                }
+                if (wants("tiledpriv")) {
+                    char *argv[] = {gSelf,     "--child", "tiledpriv", (char *)kLabels[d],
+                                    (char *)shapes[s].form, (char *)kFormats[i].name, a[1], NULL};
+                    snprintf(what, sizeof what, "tiledpriv dev=%s form=%s fmt=%s pitch=%u",
+                             kLabels[d], shapes[s].form, kFormats[i].name, pitch);
+                    run_case(what, validation, argv);
+                }
+            }
+        }
+    }
     printf("DONE cases=%d abnormal=%d timeouts=%d seconds=%ld\n", gCases, gEnded, gTimeouts,
            (long)(time(NULL) - start));
     return 0;
@@ -1078,6 +1261,6 @@ int main(int argc, char **argv) {
         if (argc >= 2 && !strcmp(argv[1], "--child")) {
             return child(argc - 1, argv + 1);
         }
-        return parent();
+        return parent(argc, argv);
     }
 }
