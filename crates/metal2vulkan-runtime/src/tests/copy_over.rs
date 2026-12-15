@@ -12,8 +12,9 @@
 //! - Over a Managed buffer's device copy, where the device keeps one (and, on a device that keeps
 //!   none, through the two-copy view, `command::on_device::each_device_in_both_forms`), only at
 //!   Metal's Managed events: 100 command buffers using the texture copy it in once; a didModifyRange over part of
-//!   its range copies it again once, and one outside it not at all; a kernel that writes the
-//!   buffer owes one copy in the next submission, one that only reads it none; a texture written
+//!   its range copies it again once, and one outside it not at all, each copy in the commit's
+//!   copy-in (`Metrics::over_copies_captured`); a kernel that writes the buffer owes one copy in
+//!   the next submission, not the copy-in's, one that only reads it none; a texture written
 //!   and then read through its buffer by a blit shows the written texels; a synchronize of the
 //!   texture or of its buffer after a blit or a kernel wrote the texture puts its texels in the
 //!   consumer's bytes, in place and in an image of its own, the texture's leaving the host's
@@ -188,6 +189,11 @@ pub(crate) mod on_device {
 
     fn copies(device: &Device) -> u64 {
         device.counters().metrics().over_copies
+    }
+
+    /// Of [`copies`], those the commits' copy-ins made (`Metrics::over_copies_captured`).
+    fn captured(device: &Device) -> u64 {
+        device.counters().metrics().over_copies_captured
     }
 
     fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
@@ -418,18 +424,29 @@ pub(crate) mod on_device {
             // What the device copy holds.
             let mut side = bytes.clone();
             let texture = over(&buffer);
-            let used = |what: &str, expected: u64| {
-                let before = copies(&device);
+            // A use's copies, and of them the capture's.
+            let used = |what: &str, expected: u64, by_capture: u64| {
+                let (before, taken) = (copies(&device), captured(&device));
                 run(name, &queue, |cb| blit(cb, &texture, &scratch));
                 assert_eq!(copies(&device) - before, expected, "{name}: {what}");
+                assert_eq!(
+                    captured(&device) - taken,
+                    by_capture,
+                    "{name}: {what}: the capture's"
+                );
             };
 
-            // 100 command buffers with no event: one copy in.
-            let before = copies(&device);
+            // 100 command buffers with no event: one copy in, the first commit's capture's.
+            let (before, taken) = (copies(&device), captured(&device));
             for _ in 0..100 {
                 run(name, &queue, |cb| blit(cb, &texture, &scratch));
             }
             assert_eq!(copies(&device) - before, 1, "{name}: 100 uses");
+            assert_eq!(
+                captured(&device) - taken,
+                1,
+                "{name}: 100 uses: the capture's"
+            );
             assert!(
                 image(name, &scratch) == rows(&side, 0, pitch),
                 "{name}: first copy"
@@ -440,7 +457,7 @@ pub(crate) mod on_device {
             write(&buffer, &bytes);
             (buffer.did_modify_range(pitch, 16)).unwrap_or_else(|e| panic!("{name}: {e}"));
             side[pitch as usize..pitch as usize + 16].fill(0xEE);
-            used("a modify over the range", 1);
+            used("a modify over the range", 1, 1);
             assert!(
                 image(name, &scratch) == rows(&side, 0, pitch),
                 "{name}: modified"
@@ -449,7 +466,7 @@ pub(crate) mod on_device {
             write(&buffer, &bytes);
             (buffer.did_modify_range(LEN - 64, 64)).unwrap_or_else(|e| panic!("{name}: {e}"));
             side[LEN as usize - 64..].fill(0x11);
-            used("a modify outside the range", 0);
+            used("a modify outside the range", 0, 0);
 
             // A kernel that writes the buffer owes a copy; one that only reads it, none.
             let state = step(&device);
@@ -467,7 +484,7 @@ pub(crate) mod on_device {
                     .wrapping_add(1)
                     .to_le_bytes();
             }
-            used("a kernel's write", 1);
+            used("a kernel's write", 1, 0);
             assert!(
                 image(name, &scratch) == rows(&side, 0, pitch),
                 "{name}: kernel's write"
@@ -489,7 +506,7 @@ pub(crate) mod on_device {
                 });
             };
             read(name, &buffer);
-            used("a kernel's read", 0);
+            used("a kernel's read", 0, 0);
 
             // A texture written, then its buffer read by a blit: the written texels.
             let written = plain(name, &device, &texels(0x21));

@@ -1267,6 +1267,7 @@ struct Atomics {
     idle_reuses_by_age: [AtomicU64; REUSE_AGES_MS.len() + 1],
     private_makes_by_len: [[AtomicU64; 2]; MAKE_LENS_MIB.len() + 2],
     managed_bytes_captured: AtomicU64,
+    over_copies_captured: AtomicU64,
     held_releases: AtomicU64,
     held_release_bytes: AtomicU64,
     held_release_starts: AtomicU64,
@@ -3083,6 +3084,7 @@ impl Counters {
                 }
             }),
             managed_bytes_captured: a.managed_bytes_captured.load(Relaxed),
+            over_copies_captured: a.over_copies_captured.load(Relaxed),
             held_releases: a.held_releases.load(Relaxed),
             held_release_bytes: a.held_release_bytes.load(Relaxed),
             held_release_starts: a.held_release_starts.load(Relaxed),
@@ -4640,6 +4642,12 @@ pub struct Metrics {
     /// on a device whose Managed buffers have device copies
     /// ([`Buffer::did_modify_range`](crate::Buffer::did_modify_range)).
     pub managed_bytes_captured: u64,
+    /// Of [`over_copies`](Self::over_copies), those the commits' copy-ins make
+    /// ([`managed_bytes_captured`](Self::managed_bytes_captured)): after a copy-in's copies into
+    /// a device copy, one into the image of its own of each live texture over a range that meets
+    /// them, whether or not a command buffer of the submission that takes the copy-in uses the
+    /// texture. No Metal counterpart: Metal reads such a texture in place.
+    pub over_copies_captured: u64,
     /// Releases of a texture or a block while an upload not yet submitted held it: a texture
     /// whose last handle and last command buffer were gone, or a block given back, while a call's
     /// upload (a copy, a zero fill, a move home, an acquire of another API's writes) still held
