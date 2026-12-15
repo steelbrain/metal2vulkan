@@ -2723,9 +2723,12 @@ impl WorkState {
                 group.reached.push(buffer.clone());
             }
         }
+        // A copy two segments lean on counts as a draw's at rows slots where both used it so
+        // alone (`OverCopy::draw_rows`).
         for copy in segment.overs.leaning() {
-            if !group.overs.iter().any(|kept| kept.image == copy.image) {
-                group.overs.push(copy);
+            match group.overs.iter_mut().find(|kept| kept.image == copy.image) {
+                Some(kept) => kept.draw_rows &= copy.draw_rows,
+                None => group.overs.push(copy),
             }
         }
         if !segment.handed.is_empty() {

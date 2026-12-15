@@ -2467,6 +2467,13 @@ impl Counters {
         a.over_copies_captured.fetch_add(overs, Relaxed);
     }
 
+    /// One more copy into a texture's image that a draw at slots its rows would serve takes, or
+    /// a leading copy only such draws lean on ([`Metrics::over_copies_draw_rows`]), which
+    /// [`over_copied`](Self::over_copied) counted as it was recorded.
+    pub(crate) fn over_copied_draw_rows(&self) {
+        self.atomics.over_copies_draw_rows.fetch_add(1, Relaxed);
+    }
+
     /// One more release of `bytes` while an upload not yet submitted held it
     /// ([`Metrics::held_releases`], [`Metrics::held_release_bytes`]), and one that would start a
     /// send where `starts` ([`Metrics::held_release_starts`]).

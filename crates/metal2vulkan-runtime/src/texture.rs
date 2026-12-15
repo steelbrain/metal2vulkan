@@ -9457,6 +9457,7 @@ pub(crate) trait TextureObject {
             class: device_copy.is_none().then_some(block.memory.class),
             imported: device_copy.is_none() && block.memory.imported(),
             on_events: device_copy.is_none() && block.memory.host_unwritten(),
+            draw_rows: false,
             kind: OverCopyKind {
                 cause,
                 pixel_format: d.pixel_format,
@@ -10892,6 +10893,11 @@ pub(crate) struct OverCopy {
     /// (`crate::memory::Memory::host_unwritten`), whose copies in wait for an event that changes
     /// them (`crate::over::PrivateOvers`).
     pub(crate) on_events: bool,
+    /// A copy in a draw at slots the texture's rows would serve takes, or a leading copy where
+    /// every use of the texture in the segments that lean on it was such a draw's
+    /// (`crate::over::Reached::Rows`), counted in `Metrics::over_copies_draw_rows`: false in the
+    /// texture's own copy, which [`copied_over`](TextureObject::copied_over) answers.
+    pub(crate) draw_rows: bool,
     /// Why the texture is not in place (the pair of [`Metrics`](crate::Metrics) its copies count
     /// in too), and its pixel format, size and usage: the kind its copies name
     /// ([`Counters::over_copy_kinds`]).

@@ -363,6 +363,12 @@ pub(crate) struct Draws {
     /// `read_write` slot it reads), with its function, which takes no swizzle: a swizzled texture
     /// bound there is `Gap::SwizzledReadWrite`.
     pub(crate) storage_reads: Vec<(usize, u32)>,
+    /// Each texture slot a function may reach as rows of its texture's buffer
+    /// (`TextureSlot::rows`), with its function, its access and whether it reaches its texture's
+    /// storage element (`TextureSlot::storage`): the slots whose copies in count in
+    /// `Metrics::over_copies_draw_rows` (`crate::render_encoder`'s `rows_slots`). A render
+    /// pipeline's functions are not lowered for rows, so a draw reaches the texture's image there.
+    pub(crate) rows: Vec<(usize, u32, Access, bool)>,
     /// Each texture slot whose storage image a function declares without a format, with its
     /// function (`crate::pipeline::Interface`'s `formatless`).
     pub(crate) formatless: Vec<(usize, u32)>,
@@ -1670,6 +1676,7 @@ fn draws(
     let mut texel_buffers = Vec::new();
     let mut usages = Vec::new();
     let mut storage_reads = Vec::new();
+    let mut rows = Vec::new();
     let mut formatless = Vec::new();
     for (slot, used) in &translated.slots {
         let at = table(slot.stage)?;
@@ -1687,6 +1694,10 @@ fn draws(
                 }
                 if texture.storage && texture.access.read {
                     storage_reads.push((at, slot.index));
+                }
+                if texture.rows && slot.index < u128::BITS {
+                    let access = texture_access(texture.access);
+                    rows.push((at, slot.index, access, texture.storage));
                 }
                 if texture.storage && !texture.declared_format {
                     formatless.push((at, slot.index));
@@ -1940,6 +1951,7 @@ fn draws(
         texel_buffers,
         usages,
         storage_reads,
+        rows,
         formatless,
         own_pixel,
         fetched,
