@@ -259,6 +259,19 @@
 // use, after the event wait that opens it and ahead of its own commands, GPU writes included. A
 // later read holds the bytes taken then.
 //
+// **What tiledmanaged answered** (the same two devices and macOS; one run of align and
+// tiledmanaged, 18 cases, none timed out, every command buffer completed):
+//
+//   * Over a Managed buffer the tiled form answers nil on the 5300M, with a Managed and with a
+//     Shared descriptor, in both shapes. On the UHD 630 it makes the texture with either
+//     descriptor, in both shapes, as a Managed one (storageMode 1, `buffer` the buffer,
+//     `bufferBytesPerRow` as asked, one level).
+//   * Over a Shared buffer it makes the texture on both devices with either descriptor, as a
+//     Shared one (storageMode 0). Where made, the storage mode is the buffer's, not the
+//     descriptor's.
+//   * Every texture made reads as the tiled group's copy: A at read 1, still A after the CPU's
+//     write of B with no call, and B after `didModifyData`, the UHD 630's Managed ones included.
+//
 // On an Apple M3 Max under macOS 27.0.1 (this x86_64 binary under Rosetta) both alignments are 16
 // for every format, so every row here is taken, and its buffers do not answer the tiled form.
 // Under validation the M3's checks are the ones above; a make that passes them ends in an
