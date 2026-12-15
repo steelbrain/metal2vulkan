@@ -866,6 +866,188 @@ fn a_heap_class_read_and_written_through_two_members_is_volatile() {
     }
 }
 
+/// [`HEAP_RW`]'s two members beside a threadgroup arena and a device buffer: the texel read through
+/// `a` is stored to the arena and to the buffer, a `mem_device | mem_threadgroup` barrier follows,
+/// and the arena's next word and the buffer's neighbour are read back, summed, written through `b`
+/// and stored to the buffer.
+const VOLATILE_ARENA: &str = r#"%struct.T = type { ptr addrspace(1) }
+%struct.R = type { %struct.T, %struct.T }
+@arena = internal addrspace(3) global [64 x float] undef, align 4
+define void @volatile_arena(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid, i32 %lid) {
+  %pa = getelementptr inbounds %struct.R, ptr addrspace(2) %r, i64 0, i32 0, i32 0
+  %a = load ptr addrspace(1), ptr addrspace(2) %pa, align 8
+  %pb = getelementptr inbounds %struct.R, ptr addrspace(2) %r, i64 0, i32 1, i32 0
+  %b = load ptr addrspace(1), ptr addrspace(2) %pb, align 8
+  %c = insertelement <2 x i32> zeroinitializer, i32 %gid, i64 0
+  %smp = call ptr addrspace(2) @air.get_read_sampler()
+  %t = call { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1) %a, ptr addrspace(2) %smp, <2 x i32> %c, <2 x i32> zeroinitializer, i32 0, i32 3)
+  %v = extractvalue { <4 x float>, i8 } %t, 0
+  %x = extractelement <4 x float> %v, i64 0
+  %slot = and i32 %lid, 63
+  %e = getelementptr inbounds [64 x float], ptr addrspace(3) @arena, i32 0, i32 %slot
+  store float %x, ptr addrspace(3) %e, align 4
+  %o = getelementptr inbounds float, ptr addrspace(1) %out, i32 %gid
+  store float %x, ptr addrspace(1) %o, align 4
+  call void @air.wg.barrier(i32 3, i32 1)
+  %next = add i32 %lid, 1
+  %nslot = and i32 %next, 63
+  %f = getelementptr inbounds [64 x float], ptr addrspace(3) @arena, i32 0, i32 %nslot
+  %y = load float, ptr addrspace(3) %f, align 4
+  %ngid = xor i32 %gid, 1
+  %p = getelementptr inbounds float, ptr addrspace(1) %out, i32 %ngid
+  %q = load float, ptr addrspace(1) %p, align 4
+  %s = fadd float %y, %q
+  %w = insertelement <4 x float> zeroinitializer, float %s, i64 0
+  call void @air.write_texture_2d.v4f32(ptr addrspace(1) %b, <2 x i32> %c, <4 x float> %w, i32 0, i32 3)
+  %n = add i32 %gid, 4096
+  %o2 = getelementptr inbounds float, ptr addrspace(1) %out, i32 %n
+  store float %s, ptr addrspace(1) %o2, align 4
+  ret void
+}
+declare ptr addrspace(2) @air.get_read_sampler()
+declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
+declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float>, i32, i32)
+declare void @air.wg.barrier(i32, i32)
+!air.kernel = !{!0}
+!air.version = !{!9}
+!air.language_version = !{!10}
+!0 = !{ptr @volatile_arena, !1, !2}
+!1 = !{}
+!2 = !{!3, !7, !8, !11}
+!3 = !{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 16, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !4, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"R", !"air.arg_name", !"r"}
+!4 = !{i32 0, i32 8, i32 0, !"texture2d<float, read_write>", !"a", !"air.indirect_argument", !5, i32 8, i32 8, i32 0, !"texture2d<float, read_write>", !"b", !"air.indirect_argument", !6}
+!5 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<float, read_write>", !"air.arg_name", !"a"}
+!6 = !{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<float, read_write>", !"air.arg_name", !"b"}
+!7 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"float", !"air.arg_name", !"out"}
+!8 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}
+!9 = !{i32 2, i32 8, i32 0}
+!10 = !{!"Metal", i32 4, i32 0, i32 0}
+!11 = !{i32 3, !"air.thread_position_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"lid"}
+"#;
+
+/// `MakeAvailable` and `MakeVisible`: memory semantics bits.
+const SEMANTICS_MADE: u32 = 0x2000 | 0x4000;
+/// `UniformMemory` and `WorkgroupMemory`: memory semantics bits.
+const SEMANTICS_DEVICE_AND_THREADGROUP: u32 = 0x40 | 0x100;
+/// `MakePointerAvailable`, `MakePointerVisible` and `NonPrivatePointer`: memory operand bits.
+const ACCESS_MADE: u32 = 0x8 | 0x10;
+const ACCESS_NON_PRIVATE: u32 = 0x20;
+
+/// A kernel whose texture array is volatile, beside a threadgroup arena, a
+/// `mem_device | mem_threadgroup` barrier and buffer stores ([`VOLATILE_ARENA`]). Where it takes
+/// the Vulkan memory model (`sync::memory_model::volatile_images`), the barrier's semantics add
+/// `MakeAvailable` and `MakeVisible` and every load and store through a `StorageBuffer`,
+/// `PhysicalStorageBuffer` or `Workgroup` pointer carries `NonPrivatePointer`; under `GLSL450` the
+/// barrier and those accesses carry neither. The module passes L3 every way.
+#[test]
+fn a_volatile_image_kernel_s_barrier_and_shared_accesses_follow_its_memory_model() {
+    use crate::spirv_binary::{parse_bytes, Operand};
+    use crate::spv::{MemoryModel, Op, StorageClass};
+    use std::collections::BTreeMap;
+    let Some(bc) = assemble("volatile_arena", VOLATILE_ARENA) else {
+        return;
+    };
+    for (stem, p, volatile, model) in volatile_profiles() {
+        let vulkan = model == BarrierModel::Vulkan;
+        let a = ok(&bc, "volatile_arena", &p);
+        let bytes: Vec<u8> = (a.module.words.iter())
+            .flat_map(|w| w.to_le_bytes())
+            .collect();
+        let module = parse_bytes(&bytes).expect("parse");
+        let (mut constants, mut classes, mut types) =
+            (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+        let mut declared = None;
+        for i in &module.instructions {
+            match (i.opcode, i.result_id, i.operands.as_slice()) {
+                (Op::Constant, Some(id), [Operand::Word(v)]) => {
+                    constants.insert(id, *v);
+                }
+                (Op::TypePointer, Some(id), [Operand::Word(class), ..]) => {
+                    classes.insert(id, *class);
+                }
+                (Op::MemoryModel, None, [_, Operand::Word(m)]) => declared = Some(*m),
+                _ => {}
+            }
+            if let (Some(ty), Some(id)) = (i.result_type, i.result_id) {
+                types.insert(id, ty);
+            }
+        }
+        let want = if vulkan {
+            MemoryModel::Vulkan
+        } else {
+            MemoryModel::GLSL450
+        };
+        assert_eq!(declared, Some(want as u32), "{stem}");
+        let shared = [
+            StorageClass::StorageBuffer,
+            StorageClass::PhysicalStorageBuffer,
+            StorageClass::Workgroup,
+        ]
+        .map(|c| c as u32);
+        let mut barriers = 0;
+        // Loads and stores through shared memory, by opcode and storage class.
+        let mut accesses: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+        for i in &module.instructions {
+            match (i.opcode, i.operands.as_slice()) {
+                (Op::ControlBarrier, [_, _, Operand::IdMemorySemantics(sem)]) => {
+                    let sem = constants[sem];
+                    if sem & SEMANTICS_DEVICE_AND_THREADGROUP == SEMANTICS_DEVICE_AND_THREADGROUP {
+                        barriers += 1;
+                        let made = if vulkan { SEMANTICS_MADE } else { 0 };
+                        assert_eq!(sem & SEMANTICS_MADE, made, "{stem}: barrier {sem:#x}");
+                    }
+                }
+                (Op::Load | Op::Store, [Operand::IdRef(ptr), rest @ ..]) => {
+                    let class = classes[&types[ptr]];
+                    if !shared.contains(&class) {
+                        continue;
+                    }
+                    *accesses.entry((i.opcode as u32, class)).or_default() += 1;
+                    let rest = if i.opcode == Op::Store {
+                        &rest[1..]
+                    } else {
+                        rest
+                    };
+                    let mask = match rest.first() {
+                        Some(Operand::Word(mask)) => *mask,
+                        _ => 0,
+                    };
+                    let non_private = if vulkan { ACCESS_NON_PRIVATE } else { 0 };
+                    assert_eq!(
+                        mask & ACCESS_NON_PRIVATE,
+                        non_private,
+                        "{stem}: op {} through class {class}: {mask:#x}",
+                        i.opcode as u32
+                    );
+                    if !vulkan {
+                        assert_eq!(mask & ACCESS_MADE, 0, "{stem}: {mask:#x}");
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(barriers, 1, "{stem}: the device and threadgroup barrier");
+        let workgroup = StorageClass::Workgroup as u32;
+        let at = |op: Op, among: &[u32]| -> usize {
+            (among.iter())
+                .map(|c| accesses.get(&(op as u32, *c)).copied().unwrap_or(0))
+                .sum()
+        };
+        assert!(at(Op::Store, &[workgroup]) >= 1, "{stem}: {accesses:?}");
+        assert!(at(Op::Load, &[workgroup]) >= 1, "{stem}: {accesses:?}");
+        let buffers = &shared[..2];
+        assert!(at(Op::Store, buffers) >= 2, "{stem}: {accesses:?}");
+        assert!(at(Op::Load, buffers) >= 1, "{stem}: {accesses:?}");
+        let heap = &typed_module(&bc, "volatile_arena", &p)
+            .expect("volatile_arena")
+            .0
+            .families
+            .texture
+            .heap;
+        assert!(heap.values().all(|h| h.volatile == volatile), "{stem}");
+    }
+}
+
 /// The `Volatile` decoration, and the instructions of a variable's type chain.
 const DECORATION_VOLATILE: u32 = 21;
 const OP_VARIABLE: u16 = 59;
