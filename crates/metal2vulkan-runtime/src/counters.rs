@@ -1058,6 +1058,10 @@ struct Atomics {
     submit_call_max_nanos: AtomicU64,
     pipeline_creation_nanos: AtomicU64,
     translation_nanos: AtomicU64,
+    render_translation_nanos: AtomicU64,
+    /// The render descriptors' fragment functions lowered: their count and total nanoseconds
+    /// ([`Metrics::fragment_lowerings`]).
+    fragment_lowerings: [AtomicU64; 2],
     submit_calls_over_100_ms: AtomicU64,
     queue_lock_wait_nanos: AtomicU64,
     queue_lock_wait_max_nanos: AtomicU64,
@@ -2666,6 +2670,7 @@ impl Counters {
         let [front, back] = [LibraryPart::Front, LibraryPart::Back].map(library);
         let links = (a.link_times.each_ref()).map(|n| n.load(Relaxed));
         let contents = (a.content_makes.each_ref()).map(|n| n.load(Relaxed));
+        let fragment_lowerings = (a.fragment_lowerings.each_ref()).map(|n| n.load(Relaxed));
         let part = |part: Part| {
             let [count, bytes, total, _, over_1, over_5, over_20] = &a.parts[part as usize];
             let longest =
@@ -2737,6 +2742,9 @@ impl Counters {
             submit_call_max_nanos: a.submit_call_max_nanos.load(Relaxed),
             pipeline_creation_nanos: a.pipeline_creation_nanos.load(Relaxed),
             translation_nanos: a.translation_nanos.load(Relaxed),
+            render_translation_nanos: a.render_translation_nanos.load(Relaxed),
+            fragment_lowerings: fragment_lowerings[0],
+            fragment_lowering_nanos: fragment_lowerings[1],
             submit_calls_over_100_ms: a.submit_calls_over_100_ms.load(Relaxed),
             queue_lock_wait_nanos: a.queue_lock_wait_nanos.load(Relaxed),
             queue_lock_wait_max_nanos: a.queue_lock_wait_max_nanos.load(Relaxed),
@@ -4002,6 +4010,22 @@ pub struct Metrics {
     /// taken from the cache directory. Calls on several threads at once each count their own
     /// time.
     pub translation_nanos: u64,
+    /// Of the [`translation_nanos`](Self::translation_nanos), the calls made for render
+    /// contents: a render or mesh descriptor's variant key, its functions' lowerings and its
+    /// compile, and a depth range twin's. The difference of two reads around a render pipeline
+    /// state's creation is its translation, apart from compute states' translator calls on other
+    /// threads; calls of several render makes at once each count their own time.
+    pub render_translation_nanos: u64,
+    /// No Metal counterpart: of the [`translations`](Self::translations), the fragment functions
+    /// of render pipeline descriptors lowered for a content (a state's, one made at encode, a no
+    /// inputs form's second translation or a depth range twin's), each counted where the
+    /// translator lowered it, and not where the cache directory held its lowering. A mesh
+    /// descriptor's compile, which lowers its stages within one call, counts none.
+    pub fragment_lowerings: u64,
+    /// The nanoseconds of [`host_time`](crate::host_time) the
+    /// [`fragment_lowerings`](Self::fragment_lowerings) took in the translator, in total, also
+    /// counted in [`render_translation_nanos`](Self::render_translation_nanos).
+    pub fragment_lowering_nanos: u64,
     /// Render contents a state took by their record in the cache directory
     /// ([`DeviceOptions::pipeline_cache_dir`]): the keys of the content's lowerings, kept under the
     /// translator's key of its descriptor, which reads no function, so the state read the

@@ -5,7 +5,8 @@
 //! interface), and links them; its first draw of lines, its first draw of points, its first draw
 //! under the depth clip mode `Clamp` and its first draw of lines under `Clamp` each make that
 //! class's front for that mode alone and link it with the same back, found made; each library
-//! and link is counted by its part with its time, and the state's content as one make; and each
+//! and link is counted by its part with its time, and the state's content as one make, its
+//! fragment function's lowering within its render translation, none past its creation; and each
 //! library lives as long as its content. In the view of a device that lists neither extension
 //! (`DeviceOptions::without`), each `VkPipeline` is made whole and no library is made. In the view
 //! of a device without the attachment feedback loop's extensions, a content whose fragment
@@ -87,6 +88,24 @@ mod on_device {
             );
             assert!(longest <= total, "{name}: the longest of the {what}");
         }
+    }
+
+    /// The translation of a state's creation, of `metrics` read after it on a device of its own:
+    /// its fragment function lowered at least once, each with a time, within the render
+    /// contents' translator time, which is within the device's.
+    fn lowered(name: &str, metrics: &Metrics) {
+        let m = metrics;
+        assert!(m.fragment_lowerings >= 1, "{name}: the fragment lowered");
+        assert!(
+            0 < m.fragment_lowering_nanos
+                && m.fragment_lowering_nanos <= m.render_translation_nanos
+                && m.render_translation_nanos <= m.translation_nanos,
+            "{name}: the fragment's lowering {} ns within the render translation {} ns within all \
+             {} ns",
+            m.fragment_lowering_nanos,
+            m.render_translation_nanos,
+            m.translation_nanos
+        );
     }
 
     #[test]
@@ -274,6 +293,8 @@ mod on_device {
         };
         let state = state(name, &device, plain);
         assert_eq!(since(), step(true), "{name}: the finished triangle class");
+        let created = counters.metrics();
+        lowered(name, &created);
         let compiled = &*state.inner.compiled;
         let pipeline = |class, raster| {
             (compiled.pipeline(class, raster, false, true)).unwrap_or_else(|error| {
@@ -317,20 +338,37 @@ mod on_device {
         assert_eq!(since(), want, "{name}: no make past the first");
         let metrics = counters.metrics();
         timed(name, &metrics);
+        let translation = |m: &Metrics| {
+            [
+                m.translation_nanos,
+                m.render_translation_nanos,
+                m.fragment_lowerings,
+                m.fragment_lowering_nanos,
+            ]
+        };
+        assert_eq!(
+            translation(&metrics),
+            translation(&created),
+            "{name}: no translation past the state's creation"
+        );
         let gauges = counters.gauges();
         let live = if linked { 6 * forms } else { 0 };
         assert_eq!(gauges.libraries, live, "{name}: the content's libraries");
         println!(
             "pipeline_libraries: {name}: {} form: pipelines created, linked, libraries made, \
              fronts made and found, backs made and found, contents made {:?}; libraries live {}; \
-             ns fronts {} backs {} links {} contents {}",
+             ns fronts {} backs {} links {} contents {}; fragments lowered {} in {} ns of the \
+             render translation's {} ns",
             if linked { "library" } else { "whole" },
             since(),
             gauges.libraries,
             metrics.front_library_nanos,
             metrics.back_library_nanos,
             metrics.pipeline_link_nanos,
-            metrics.render_content_make_nanos
+            metrics.render_content_make_nanos,
+            metrics.fragment_lowerings,
+            metrics.fragment_lowering_nanos,
+            metrics.render_translation_nanos
         );
         drop(state);
         drop(device);
