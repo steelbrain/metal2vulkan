@@ -103,6 +103,13 @@ pub struct TargetSpec {
     /// set an arbitrary code, so they go in through `replaceRegion:`, which no private texture
     /// takes.
     pub shared: bool,
+    /// Whether the target is of managed storage (`MTLStorageModeManaged`) rather than shared or
+    /// private: a texture of its own memory that keeps a CPU copy beside the GPU's, the storage a
+    /// program names for a render target it also reaches from the CPU.
+    pub managed: bool,
+    /// `MTLTextureUsagePixelFormatView` beside the usages above: the target may be viewed as
+    /// another pixel format of its texel size.
+    pub pixel_format_view: bool,
     /// A **framebuffer-only texture over one plane of an IOSurface**, rather than a texture of its
     /// own memory ([`crate::surface::PlaneSpec`]).
     ///
@@ -392,6 +399,8 @@ impl TargetSpec {
             shader_write: false,
             unknown_usage: false,
             shared: false,
+            managed: false,
+            pixel_format_view: false,
             surface: None,
             over_buffer: None,
             shape: None,
@@ -413,6 +422,8 @@ impl TargetSpec {
             shader_write: false,
             unknown_usage: false,
             shared: false,
+            managed: false,
+            pixel_format_view: false,
             surface: None,
             over_buffer: None,
             shape: None,
@@ -425,6 +436,7 @@ impl TargetSpec {
     pub const fn over_plane(mut self, plane: crate::surface::PlaneSpec) -> Self {
         self.surface = Some(plane);
         self.shared = true;
+        self.managed = false;
         self
     }
 
@@ -435,6 +447,7 @@ impl TargetSpec {
     pub const fn over_buffer(mut self, backing: OverBuffer) -> Self {
         self.over_buffer = Some(backing);
         self.shared = true;
+        self.managed = false;
         self
     }
 
@@ -442,6 +455,22 @@ impl TargetSpec {
     #[must_use]
     pub const fn shared(mut self) -> Self {
         self.shared = true;
+        self.managed = false;
+        self
+    }
+
+    /// The target of managed storage (`MTLStorageModeManaged`), a texture of its own memory.
+    #[must_use]
+    pub const fn managed(mut self) -> Self {
+        self.managed = true;
+        self.shared = false;
+        self
+    }
+
+    /// The target with `MTLTextureUsagePixelFormatView` as well.
+    #[must_use]
+    pub const fn viewed(mut self) -> Self {
+        self.pixel_format_view = true;
         self
     }
 
@@ -490,6 +519,12 @@ impl TargetSpec {
         // bytes it always had, so every recording already committed still reads.
         if self.unknown_usage {
             bytes.extend(b"usage:unknown");
+        }
+        if self.pixel_format_view {
+            bytes.extend(b"usage:pixelFormatView");
+        }
+        if self.managed {
+            bytes.extend(b"storageMode:managed");
         }
         // Written **only where the target has one**, as a pass writes its optional attachments:
         // a target of its own memory then fingerprints to exactly the bytes it always has, so

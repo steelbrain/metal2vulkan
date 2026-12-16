@@ -13,12 +13,16 @@
 //! | `vertex-attachment-reads-load-both-read` | the write, then one draw whose vertex function and fragment function both read the same texels |
 //! | `vertex-attachment-reads-load-read-mask-none` | the first row with the reading pipeline's colour 0 write mask none |
 //! | `vertex-attachment-reads-load-other-level` | a target of two levels whose pass renders level 0, the write, then reads of level 0 and of level 1 |
+//! | `vertex-attachment-reads-load-both-read-rgba8-managed-indexed` | the both row with an `RGBA8Unorm` target of managed storage and shader-read, shader-write, render-target and pixel-format-view usage (`0x17`), read by the vertex function through texture slot 4 and by the fragment function through slot 0, in a draw of 16-bit indices, `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:` |
 //!
-//! Every texture is 32x32 `BGRA8Unorm`. The target (colour 0) has render-target and shader-read
-//! usage and holds `PRE` before the read's pass, from a pass of its own that clears it; the
-//! other-level row's level 1 holds `L1`. Colour 1, and colour 2 in the both row, are cleared to
-//! `OUT0` by the read's pass. The functions are the owned fixture `var_reads`. Each reading draw
-//! draws three instances; instance `k` draws a 4x4 rectangle of colour 1 and each of its vertices
+//! Every texture is 32x32 `BGRA8Unorm` but the managed row's target, which is `RGBA8Unorm`. The
+//! target (colour 0) has render-target and shader-read usage, and shader-write and pixel-format-view
+//! usage too in the managed row, and holds `PRE` before the read's pass, from a pass of its own
+//! that clears it; the other-level row's level 1 holds `L1`. Colour 1, and colour 2 in the two both
+//! rows, are cleared to `OUT0` by the read's pass. The functions are the owned fixture `var_reads`,
+//! and in the managed row `var_slot_reads`, the same functions with the vertex function's read at
+//! texture slot 4. Each reading draw draws three instances, the managed row's from the indices 0
+//! to 5; instance `k` draws a 4x4 rectangle of colour 1 and each of its vertices
 //! reads the target at probe `k`'s texel and level (`Probe`), which the fragment function writes
 //! there, flat. Probe 0 lies at a texel no draw writes, probe 1 inside the first write's
 //! rectangle (`W1`) and probe 2 inside the second write's (`W2`, the two-read rows), or at
@@ -58,7 +62,9 @@ use crate::render::{
     RenderStep, RenderWork, ScissorBox, TargetShape, TargetSpec,
 };
 use crate::transcript::{Digest, Node, Observed, Sites, Value};
-use metal2vulkan::metal::{BarrierScope, ColorWriteMask, PixelFormat, PrimitiveType, RenderStages};
+use metal2vulkan::metal::{
+    BarrierScope, ColorWriteMask, IndexType, PixelFormat, PrimitiveType, RenderStages,
+};
 
 use super::pass_start_reads::{
     color_bytes, corners, texel, texel_rows, DRAWN_WITHOUT_BARRIER, MAC2_BARRIER,
@@ -79,8 +85,27 @@ const PROBE_SAMPLE: &str = "var_probe_sample";
 const SEEN: &str = "var_seen";
 const SEEN_BOTH: &str = "var_seen_both";
 
-/// The format of every texture.
+/// The managed row's owned fixture: `var_reads`' rectangle, solid colour, vertex read and both
+/// reads, the vertex function reading its texture at slot [`SLOT_VERTEX_TEXTURE`].
+const SLOT_FIXTURE: &str = "var_slot_reads";
+const SLOT_RECT: &str = "vsr_rect";
+const SLOT_SOLID: &str = "vsr_solid";
+const SLOT_PROBE_READ: &str = "vsr_probe_read";
+const SLOT_SEEN_BOTH: &str = "vsr_seen_both";
+
+/// The vertex texture slot the managed row's vertex function reads the target through; its
+/// fragment function reads it through slot 0.
+const SLOT_VERTEX_TEXTURE: u32 = 4;
+
+/// The format of every texture but the managed row's target.
 const FORMAT: PixelFormat = PixelFormat::BGRA8Unorm;
+
+/// The managed row's target's format.
+const MANAGED_FORMAT: PixelFormat = PixelFormat::RGBA8Unorm;
+
+/// The managed row's indices, 16 bits each: the six vertices of one rectangle, as `vsr_corner`
+/// takes a vertex id.
+const INDICES: [u16; 6] = [0, 1, 2, 3, 4, 5];
 
 /// Bytes one texel of [`FORMAT`] takes.
 const TEXEL: usize = 4;
@@ -163,6 +188,13 @@ const READER_2: [Option<ColorState>; 2] = [Some(WRITTEN), Some(WRITTEN)];
 const READER_2_MASKED: [Option<ColorState>; 2] = [Some(UNWRITTEN), Some(WRITTEN)];
 const READER_3: [Option<ColorState>; 3] = [Some(WRITTEN), Some(WRITTEN), Some(WRITTEN)];
 
+/// The managed row's pipelines: its `RGBA8Unorm` target at colour 0.
+const MANAGED_WRITTEN: ColorState = ColorState::new(MANAGED_FORMAT);
+const MANAGED_WRITER_3: [Option<ColorState>; 3] =
+    [Some(MANAGED_WRITTEN), Some(UNWRITTEN), Some(UNWRITTEN)];
+const MANAGED_READER_3: [Option<ColorState>; 3] =
+    [Some(MANAGED_WRITTEN), Some(WRITTEN), Some(WRITTEN)];
+
 /// The draw of a write: two triangles of six vertices, one instance.
 const RECT_DRAW: RenderStep = RenderStep::Draw {
     primitive: PrimitiveType::Triangle,
@@ -178,6 +210,23 @@ const PROBE_DRAW: RenderStep = RenderStep::Draw {
     count: 6,
     instances: 3,
 };
+
+/// The managed row's draw of a read: [`PROBE_DRAW`] of [`INDICES`], from `indices`.
+const fn indexed_probe_draw(indices: Handle) -> RenderStep {
+    RenderStep::DrawIndexedInstanced {
+        primitive: PrimitiveType::Triangle,
+        count: INDICES.len() as u32,
+        index_type: IndexType::UInt16,
+        indices,
+        offset: 0,
+        instances: 3,
+    }
+}
+
+/// [`INDICES`]' bytes, as the index buffer holds them.
+fn index_bytes() -> Vec<u8> {
+    INDICES.iter().flat_map(|i| i.to_le_bytes()).collect()
+}
 
 /// The barrier between a write and a read: over the render targets, after the fragment stage,
 /// before the vertex stage.
@@ -199,6 +248,7 @@ enum Shape {
     LoadBothRead,
     LoadReadMaskNone,
     LoadOtherLevel,
+    LoadBothReadManagedIndexed,
 }
 
 /// A row: its case's name and its shape.
@@ -208,7 +258,7 @@ struct Row {
 }
 
 /// Every row.
-const ROWS: [Row; 9] = [
+const ROWS: [Row; 10] = [
     Row {
         case: "vertex-attachment-reads-load-read",
         shape: Shape::LoadRead,
@@ -245,6 +295,10 @@ const ROWS: [Row; 9] = [
         case: "vertex-attachment-reads-load-other-level",
         shape: Shape::LoadOtherLevel,
     },
+    Row {
+        case: "vertex-attachment-reads-load-both-read-rgba8-managed-indexed",
+        shape: Shape::LoadBothReadManagedIndexed,
+    },
 ];
 
 /// Every case of the family.
@@ -263,17 +317,20 @@ pub struct VertexAttachmentRead {
 struct Handles {
     writer: Handle,
     reader: Handle,
-    /// The target, colour 1 and, in the both row, colour 2, each with the buffer it is read into.
+    /// The target, colour 1 and, in the both rows, colour 2, each with the buffer it is read into.
     textures: Vec<(Handle, Handle)>,
+    /// The managed row's index buffer.
+    indices: Option<Handle>,
 }
 
 impl Handles {
     /// Placeholders: the work's shape with no side's handles, for the input fingerprint.
-    fn placeholders(colors: usize) -> Self {
+    fn placeholders(row: &Row) -> Self {
         Self {
             writer: Handle(0),
             reader: Handle(0),
-            textures: vec![(Handle(0), Handle(0)); colors],
+            textures: vec![(Handle(0), Handle(0)); row.colors()],
+            indices: row.indexed().then_some(Handle(0)),
         }
     }
 }
@@ -290,17 +347,75 @@ fn texel_value(rgba: [f64; 4]) -> Value {
 }
 
 impl Row {
+    /// Whether the fragment function reads the target too, into colour 2.
+    fn both(&self) -> bool {
+        matches!(
+            self.shape,
+            Shape::LoadBothRead | Shape::LoadBothReadManagedIndexed
+        )
+    }
+
+    /// Whether the row is the managed row: its own target, its own fixture, its vertex read at
+    /// [`SLOT_VERTEX_TEXTURE`] and its reading draw of [`INDICES`].
+    fn indexed(&self) -> bool {
+        self.shape == Shape::LoadBothReadManagedIndexed
+    }
+
+    /// The row's owned fixture.
+    fn fixture(&self) -> &'static str {
+        match self.indexed() {
+            true => SLOT_FIXTURE,
+            false => FIXTURE,
+        }
+    }
+
+    /// The fixture's functions the row's shaders name, joined.
+    fn entries(&self) -> String {
+        match self.indexed() {
+            true => [SLOT_RECT, SLOT_SOLID, SLOT_PROBE_READ, SLOT_SEEN_BOTH].join("+"),
+            false => [RECT, SOLID, PROBE_READ, PROBE_SAMPLE, SEEN, SEEN_BOTH].join("+"),
+        }
+    }
+
+    /// The target's format.
+    fn format(&self) -> PixelFormat {
+        match self.indexed() {
+            true => MANAGED_FORMAT,
+            false => FORMAT,
+        }
+    }
+
+    /// The bytes of the target's texel of `rgba`, in its format's channel order.
+    fn target_texel(&self, rgba: [f64; 4]) -> [u8; TEXEL] {
+        let [b, g, r, a] = texel(rgba);
+        match self.format() {
+            PixelFormat::RGBA8Unorm => [r, g, b, a],
+            _ => [b, g, r, a],
+        }
+    }
+
+    /// The vertex texture slot the reading draw binds the target at.
+    fn vertex_slot(&self) -> u32 {
+        match self.indexed() {
+            true => SLOT_VERTEX_TEXTURE,
+            false => 0,
+        }
+    }
+
     /// How many colour attachments the read's pass has: the target and colour 1, and colour 2
     /// where the fragment function reads too.
     fn colors(&self) -> usize {
-        match self.shape {
-            Shape::LoadBothRead => 3,
-            _ => 2,
+        match self.both() {
+            true => 3,
+            false => 2,
         }
     }
 
     /// The writes' pipeline.
     fn writer(&self) -> RenderPipelineSpec<'static> {
+        if self.indexed() {
+            return RenderPipelineSpec::new(SLOT_RECT, SLOT_SOLID, &MANAGED_WRITER_3);
+        }
         match self.colors() {
             3 => RenderPipelineSpec::new(RECT, SOLID, &WRITER_3),
             _ => RenderPipelineSpec::new(RECT, SOLID, &WRITER_2),
@@ -313,6 +428,9 @@ impl Row {
             Shape::LoadSample => RenderPipelineSpec::new(PROBE_SAMPLE, SEEN, &READER_2),
             Shape::LoadBothRead => RenderPipelineSpec::new(PROBE_READ, SEEN_BOTH, &READER_3),
             Shape::LoadReadMaskNone => RenderPipelineSpec::new(PROBE_READ, SEEN, &READER_2_MASKED),
+            Shape::LoadBothReadManagedIndexed => {
+                RenderPipelineSpec::new(SLOT_PROBE_READ, SLOT_SEEN_BOTH, &MANAGED_READER_3)
+            }
             _ => RenderPipelineSpec::new(PROBE_READ, SEEN, &READER_2),
         }
     }
@@ -366,8 +484,15 @@ impl Row {
         bytes
     }
 
-    /// The target's spec: shader-read, of [`Row::levels`].
+    /// The target's spec: shader-read, of [`Row::levels`]; in the managed row, of managed
+    /// storage and shader-write and pixel-format-view usage too.
     fn target(&self) -> TargetSpec {
+        if self.indexed() {
+            return (TargetSpec::read(MANAGED_FORMAT, [SIDE; 2]))
+                .written()
+                .viewed()
+                .managed();
+        }
         let spec = TargetSpec::read(FORMAT, [SIDE; 2]);
         match self.levels() {
             1 => spec,
@@ -416,21 +541,24 @@ impl Row {
             if at == 0 {
                 steps.push(RenderStep::VertexTexture {
                     texture: target,
-                    index: 0,
+                    index: self.vertex_slot(),
                 });
             }
             steps.push(RenderStep::FragmentBytes {
                 bytes: color_bytes(RD),
                 index: 0,
             });
-            if self.shape == Shape::LoadBothRead {
+            if self.both() {
                 steps.push(RenderStep::FragmentTexture {
                     texture: target,
                     index: 0,
                 });
             }
             steps.push(RenderStep::Scissor(FULL));
-            steps.push(PROBE_DRAW);
+            steps.push(match h.indices {
+                Some(indices) => indexed_probe_draw(indices),
+                None => PROBE_DRAW,
+            });
             steps
         };
         let mut steps = write(W1, WRITE_1);
@@ -513,7 +641,7 @@ impl Row {
                 },
             ));
         }
-        if self.shape == Shape::LoadBothRead {
+        if self.both() {
             sites.push((
                 format!("own/{}", probe_site(0, 1)),
                 vec![texel_value(PRE), texel_value(W1)],
@@ -578,6 +706,20 @@ impl Case for VertexAttachmentRead {
         RUNS
     }
 
+    /// The managed row's replay prints the runtime's counters across it, which name the form its
+    /// reads took (`Metrics::attachment_loop_reads`, `Metrics::attachment_read_copies`,
+    /// `Metrics::attachment_in_place_reads`, the shadows gauge): a diagnostic, never a site.
+    fn diagnostic(&self, _opened: std::time::Instant) -> Option<Vec<String>> {
+        self.row.indexed().then(|| {
+            vec![format!(
+                "the target: {:?}, managed, usage ShaderRead | ShaderWrite | RenderTarget | \
+                 PixelFormatView (0x17), read through vertex slot {SLOT_VERTEX_TEXTURE} and \
+                 fragment slot 0",
+                MANAGED_FORMAT
+            )]
+        })
+    }
+
     fn allowances(&self) -> Vec<Allowance> {
         self.row
             .loosened()
@@ -593,12 +735,13 @@ impl Case for VertexAttachmentRead {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let fixture = Fixture::new(FIXTURE);
-        let entry = [RECT, SOLID, PROBE_READ, PROBE_SAMPLE, SEEN, SEEN_BOTH].join("+");
+        let name = self.row.fixture();
+        let fixture = Fixture::new(name);
+        let entry = self.row.entries();
         let mut shaders = Vec::new();
         for extension in [RUNTIME_TEXT, METAL_TEXT] {
             shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
+                fixture: format!("{name}{extension}"),
                 entry: entry.clone(),
                 source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
             });
@@ -607,14 +750,15 @@ impl Case for VertexAttachmentRead {
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
-        let fixture = Fixture::new(FIXTURE);
+        let name = self.row.fixture();
+        let fixture = Fixture::new(name);
         let mut inputs = vec![
             Input {
-                name: format!("air:{FIXTURE}"),
+                name: format!("air:{name}"),
                 digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
             },
             Input {
-                name: format!("air-typed:{FIXTURE}"),
+                name: format!("air-typed:{name}"),
                 digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
             },
             Input::bytes("pipeline:writer", &self.row.writer().words()),
@@ -627,7 +771,10 @@ impl Case for VertexAttachmentRead {
                 &TargetSpec::plain(FORMAT, [SIDE; 2]).words(),
             ));
         }
-        let work = self.row.work(&Handles::placeholders(self.row.colors()));
+        if self.row.indexed() {
+            inputs.push(Input::bytes("buffer:indices", &index_bytes()));
+        }
+        let work = self.row.work(&Handles::placeholders(self.row));
         for (at, piece) in work.iter().enumerate() {
             if let RenderWork::Pass(pass) = piece {
                 inputs.push(Input::bytes(format!("pass:{at}"), &pass.words()));
@@ -637,8 +784,9 @@ impl Case for VertexAttachmentRead {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: format!("library:{FIXTURE}"),
+        let name = self.row.fixture();
+        let loaded = Fixture::new(name).loaded().map_err(|why| Abort {
+            at: format!("library:{name}"),
             failure: Failure::named("FixtureNotRead", why),
         })?;
         let library = made(sites, "library", side.library(&loaded.source()))?;
@@ -666,10 +814,15 @@ impl Case for VertexAttachmentRead {
             )?;
             textures.push((texture, into));
         }
+        let indices = match self.row.indexed() {
+            true => Some(made(sites, "buffer:indices", side.buffer(&index_bytes()))?),
+            false => None,
+        };
         let handles = Handles {
             writer,
             reader,
             textures,
+            indices,
         };
         let work = self.row.work(&handles);
         let outcome = call(sites, "render", side.render(&work), |outcome| {
@@ -847,21 +1000,27 @@ mod tests {
         }
     }
 
+    /// The handles of a row's work: the pipelines 1 and 2, the target 10, and the index buffer
+    /// 30 in the managed row.
+    fn numbered(row: &Row) -> Handles {
+        Handles {
+            writer: Handle(1),
+            reader: Handle(2),
+            textures: (0..row.colors() as u32)
+                .map(|at| (Handle(10 + 2 * at), Handle(11 + 2 * at)))
+                .collect(),
+            indices: row.indexed().then_some(Handle(30)),
+        }
+    }
+
     /// Each row makes the two pipelines it draws with, draws with both, and sets the target as the
-    /// vertex function's texture a single time.
+    /// vertex function's texture, at the row's slot, a single time.
     #[test]
     fn every_row_draws_with_the_pipelines_it_makes() {
         for row in &ROWS {
-            let handles = Handles {
-                writer: Handle(1),
-                reader: Handle(2),
-                textures: (0..row.colors() as u32)
-                    .map(|at| (Handle(10 + 2 * at), Handle(11 + 2 * at)))
-                    .collect(),
-            };
             let mut drawn = BTreeSet::new();
             let mut vertex_reads = 0;
-            for work in row.work(&handles) {
+            for work in row.work(&numbered(row)) {
                 let RenderWork::Pass(pass) = work else {
                     continue;
                 };
@@ -872,8 +1031,11 @@ mod tests {
                         }
                         RenderStep::VertexTexture {
                             texture: Handle(10),
-                            index: 0,
-                        } => vertex_reads += 1,
+                            index,
+                        } => {
+                            assert_eq!(*index, row.vertex_slot(), "{}", row.case);
+                            vertex_reads += 1;
+                        }
                         _ => {}
                     }
                 }
@@ -882,6 +1044,58 @@ mod tests {
             // The target is set once per pass, however many draws read it: a second set of the
             // same texture is one Metal's validation names redundant.
             assert_eq!(vertex_reads, 1, "{}", row.case);
+        }
+    }
+
+    /// The managed row asks what its module docs say: an `RGBA8Unorm` (`MTLPixelFormat` 70)
+    /// target of managed storage and shader-read, shader-write, render-target and
+    /// pixel-format-view usage, read through vertex slot 4 and fragment slot 0, by an instanced
+    /// draw of six 16-bit indices from its own index buffer; every other row's target is of none
+    /// of those, so its fingerprint is the one it always had.
+    #[test]
+    fn the_managed_row_reads_its_target_through_two_slots_in_an_indexed_draw() {
+        let row = ROWS
+            .iter()
+            .find(|row| row.indexed())
+            .expect("the managed row");
+        let spec = row.target();
+        assert_eq!(spec.format.as_raw(), 70);
+        assert_eq!(
+            (spec.shader_read, spec.shader_write, spec.pixel_format_view),
+            (true, true, true)
+        );
+        assert!(spec.managed && !spec.shared && !spec.unknown_usage);
+        assert_eq!(index_bytes(), [0, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0]);
+        let mut fragment_reads = 0;
+        let mut indexed_draws = 0;
+        for work in row.work(&numbered(row)) {
+            let RenderWork::Pass(pass) = work else {
+                continue;
+            };
+            for step in &pass.steps {
+                match step {
+                    RenderStep::FragmentTexture {
+                        texture: Handle(10),
+                        index: 0,
+                    } => fragment_reads += 1,
+                    RenderStep::DrawIndexedInstanced {
+                        primitive: PrimitiveType::Triangle,
+                        count: 6,
+                        index_type: IndexType::UInt16,
+                        indices: Handle(30),
+                        offset: 0,
+                        instances: 3,
+                    } => indexed_draws += 1,
+                    RenderStep::Draw { instances: 3, .. } => panic!("a reading draw not indexed"),
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!((fragment_reads, indexed_draws), (1, 1));
+        for other in ROWS.iter().filter(|other| !other.indexed()) {
+            let spec = other.target();
+            assert!(!spec.managed && !spec.pixel_format_view && !spec.shader_write);
+            assert_eq!(other.fixture(), FIXTURE, "{}", other.case);
         }
     }
 
@@ -912,13 +1126,13 @@ mod tests {
             let read_rect =
                 (0..row.reads()).any(|read| (0..3).any(|k| inside(rect(read, k), x, y)));
             if renders(row) && read_rect {
-                texel(RD)
+                row.target_texel(RD)
             } else if inside(WRITE_1, x, y) {
-                texel(W1)
+                row.target_texel(W1)
             } else if row.second().is_some() && inside(WRITE_2, x, y) {
-                texel(W2)
+                row.target_texel(W2)
             } else {
-                texel(base)
+                row.target_texel(base)
             }
         })
     }
@@ -933,7 +1147,7 @@ mod tests {
                 .iter()
                 .map(|&(read, k)| format!("seen/{}", probe_site(read, k))),
         );
-        if row.shape == Shape::LoadBothRead {
+        if row.both() {
             sites.push("own-uniform".to_owned());
             sites.extend(
                 probes
@@ -975,10 +1189,25 @@ mod tests {
         for row in &ROWS {
             let after = target_after(row);
             assert_eq!(after.len(), SIDE as usize * SIDE as usize * TEXEL);
-            assert_eq!(centre(&after, WRITE_1), texel(W1), "{}", row.case);
+            assert_eq!(
+                centre(&after, WRITE_1),
+                row.target_texel(W1),
+                "{}",
+                row.case
+            );
             match renders(row) {
-                true => assert_eq!(centre(&after, rect(0, 0)), texel(RD), "{}", row.case),
-                false => assert_ne!(centre(&after, rect(0, 0)), texel(RD), "{}", row.case),
+                true => assert_eq!(
+                    centre(&after, rect(0, 0)),
+                    row.target_texel(RD),
+                    "{}",
+                    row.case
+                ),
+                false => assert_ne!(
+                    centre(&after, rect(0, 0)),
+                    row.target_texel(RD),
+                    "{}",
+                    row.case
+                ),
             }
         }
     }

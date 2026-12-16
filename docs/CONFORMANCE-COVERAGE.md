@@ -37,8 +37,8 @@ Its limits, measured rather than asserted:
 | of the reachable, exercised by the suite's Metal leg | 570 |
 | of the reachable, not exercised | 82 |
 | share of the reachable exercised | 87% |
-| of those exercised, no case reaching it loosens anything | 347 |
-| of those exercised, a case reaching it loosens some site | 223 |
+| of those exercised, no case reaching it loosens anything | 346 |
+| of those exercised, a case reaching it loosens some site | 224 |
 | case modules | 217 |
 | committed recordings | 1567 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
@@ -734,7 +734,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `two_plane_usages` | 8 | 8 | 1 tolerance(s): `metal_validation` | 123 |
 | `unmatched_varyings` | 1 | 1 | every field | 118 |
 | `vector_word_phases` | 5 | 5 | every field | 23 |
-| `vertex_attachment_reads` | 9 | 9 | 1 tolerance(s): `AcceptedDifference` | 124 |
+| `vertex_attachment_reads` | 9 | 9 | 1 tolerance(s): `AcceptedDifference` | 125 |
 | `vertex_attribute_strides` | 2 | 2 | every field | 108 |
 | `vertex_constant_step` | 1 | 1 | every field | 107 |
 | `vertex_fetch_reach` | 1 | 1 | every field | 107 |
@@ -1375,7 +1375,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `setStencilStoreAction:` | no | — | — |
 | `drawPrimitives:vertexStart:vertexCount:instanceCount:` | yes | `render_draw_forms` | 4 |
 | `drawPrimitives:vertexStart:vertexCount:` | yes | `indirect_ranges`, `nan_integer_conversions`, `render_draw_forms`, `rgb10a2_srgb` | 19 |
-| `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:` | yes | `render_draw_forms` | 4 |
+| `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:` | yes | `render_draw_forms`, `vertex_attachment_reads` | 13 |
 | `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:` | yes | `primitive_type_crossings`, `render_draw_forms` | 5 |
 | `drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:` | yes | `alpha_coverage_pairs`, `blend_interactions`, `blend_sweeps`, `color_write_masks`, `compute_render_chains`, `depth_resolve_pairs`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fetch_ordered`, `frame_chains`, `half_output_blends`, `host_page_writes`, `int_attributes`, `layered_targets`, `line_multisample_coverage`, `padded_blends`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_residency`, `render_state`, `resolve_then_load`, `rotated_planes`, `rotated_targets`, `sample_positions`, `sampler_bind_clamps`, `shader_stencil`, `shared_exponent_draws`, `snorm_tile_store`, `srgb_fetch`, `srgb_storage_fragment_writes`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `topology_classes`, `two_plane_usages`, `unmatched_varyings`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `wide_int_attributes`, `wide_points`, `ycbcr_converted_targets`, `ycbcr_plane_targets` | 437 |
 | `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:` | yes | `render_draw_forms`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_step_rate` | 7 |

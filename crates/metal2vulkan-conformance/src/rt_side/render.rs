@@ -126,12 +126,12 @@ impl RtSide<'_> {
             .ok_or_else(|| Failure::named("NoSuchHandle", format!("sampler {}", handle.0)))
     }
 
-    /// `newTextureWithDescriptor:` of a render target: Shared or Private, multisampled or of the
-    /// shape the spec states, at a texture index where a shader reaches it. A target over a buffer
-    /// is the buffer's `newTextureWithDescriptor:offset:bytesPerRow:` of one level of 2D, whose
-    /// storage is the buffer's. A target over a surface's
-    /// plane is framebuffer-only and rotated, by Apple's private descriptor setters, which the
-    /// runtime has no counterpart of: `setRotation:` where it turns, else `setFramebufferOnly:`.
+    /// `newTextureWithDescriptor:` of a render target: Shared, Managed or Private, multisampled or
+    /// of the shape the spec states, at a texture index where a shader reaches it. A target over a
+    /// buffer is the buffer's `newTextureWithDescriptor:offset:bytesPerRow:` of one level of 2D,
+    /// whose storage is the buffer's. A target over a surface's plane is framebuffer-only and
+    /// rotated, by Apple's private descriptor setters, which the runtime has no counterpart of:
+    /// `setRotation:` where it turns, else `setFramebufferOnly:`.
     pub(super) fn make_target(&mut self, spec: &TargetSpec) -> Answer<Handle> {
         if let Some(plane) = &spec.surface {
             return Err(Failure::unavailable(match plane.rotation {
@@ -152,6 +152,9 @@ impl RtSide<'_> {
         if spec.shader_write {
             usage |= rt::TextureUsage::SHADER_WRITE;
         }
+        if spec.pixel_format_view {
+            usage |= rt::TextureUsage::PIXEL_FORMAT_VIEW;
+        }
         if spec.unknown_usage {
             usage = rt::TextureUsage::empty();
         }
@@ -166,9 +169,10 @@ impl RtSide<'_> {
                 .map_err(of_rt)?;
             return Ok(self.keep_texture(texture));
         }
-        descriptor.storage_mode = match spec.shared {
-            true => rt::StorageMode::Shared,
-            false => rt::StorageMode::Private,
+        descriptor.storage_mode = match (spec.shared, spec.managed) {
+            (true, _) => rt::StorageMode::Shared,
+            (false, true) => rt::StorageMode::Managed,
+            (false, false) => rt::StorageMode::Private,
         };
         // The shape before the samples, so a multisampled array target keeps the array type the
         // shape states.
