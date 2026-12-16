@@ -214,16 +214,27 @@ fn add(outcomes: &mut Vec<Outcome>, transcript: Transcript) {
 }
 
 /// Refuse to record on a host that is not the oracle the suite names: `side`'s macOS release and
-/// build ([`Side::macos_release`]).
+/// build ([`Side::macos_release`]), held by [`check_oracle`].
 #[cfg(target_os = "macos")]
 fn check_host(side: &dyn Side) -> Result<(), RecordError> {
-    use crate::recording::{ORACLE_CHIP, ORACLE_OS_BUILD, ORACLE_OS_VERSION};
     let (version, build) = side.macos_release();
+    check_oracle(&side.venue().device, &version, &build)
+}
+
+/// Refuse a host that is not the oracle the suite names, from what its side answers: its macOS
+/// release and build, with its Metal device's own name (`device`, [`crate::case::Venue::device`])
+/// in the refusal.
+///
+/// A comparison of its own, apart from the side that answers it, so a test holds it on every host
+/// and not only where Metal runs.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn check_oracle(device: &str, version: &str, build: &str) -> Result<(), RecordError> {
+    use crate::recording::{ORACLE_CHIP, ORACLE_OS_BUILD, ORACLE_OS_VERSION};
     if version == ORACLE_OS_VERSION && build == ORACLE_OS_BUILD {
         return Ok(());
     }
     Err(RecordError::HostMoved {
-        found: format!("macOS {version} ({build})"),
+        found: format!("{device} on macOS {version} ({build})"),
         named: format!("{ORACLE_CHIP} on macOS {ORACLE_OS_VERSION} ({ORACLE_OS_BUILD})"),
     })
 }

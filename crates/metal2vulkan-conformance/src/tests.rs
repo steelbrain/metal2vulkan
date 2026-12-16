@@ -2452,12 +2452,14 @@ fn record_mode_counts_the_outcomes_it_saw_with_their_runs() {
 fn record_mode_refuses_a_host_that_is_not_the_oracle() {
     use crate::recording::{ORACLE_CHIP, ORACLE_OS_BUILD, ORACLE_OS_VERSION};
     let case = WordsCase::new("words", 2);
-    let mut moved = StubSide::new(words(&[1, 2])).on_release("26.7.2", "25G332");
+    let mut moved = StubSide::new(words(&[1, 2]))
+        .on(ORACLE_DEVICE)
+        .on_release("26.7.2", "25G332");
     let error = record(&case, &mut moved, 1, Validated::Ran).unwrap_err();
     assert_eq!(
         error,
         RecordError::HostMoved {
-            found: "macOS 26.7.2 (25G332)".to_owned(),
+            found: format!("{ORACLE_DEVICE} on macOS 26.7.2 (25G332)"),
             named: format!("{ORACLE_CHIP} on macOS {ORACLE_OS_VERSION} ({ORACLE_OS_BUILD})"),
         }
     );
@@ -2466,11 +2468,48 @@ fn record_mode_refuses_a_host_that_is_not_the_oracle() {
         "{error}"
     );
     // The oracle's release on another build is moved too: a recording is keyed by both.
-    let mut rebuilt = StubSide::new(words(&[1, 2])).on_release(ORACLE_OS_VERSION, "26A999");
+    let mut rebuilt = StubSide::new(words(&[1, 2]))
+        .on(ORACLE_DEVICE)
+        .on_release(ORACLE_OS_VERSION, "26A999");
     assert!(matches!(
         record(&case, &mut rebuilt, 1, Validated::Ran),
         Err(RecordError::HostMoved { .. })
     ));
+}
+
+/// The oracle's Metal device as Metal names it (`MTLDevice.name`), the chip the suite names
+/// `ORACLE_CHIP`.
+const ORACLE_DEVICE: &str = "Apple M3 Max";
+
+/// Record mode refuses a host whose Metal device is not the oracle's chip, on the oracle's macOS
+/// release and build as on any other: a virtual machine on that release, whose Metal is a
+/// paravirtual device, would otherwise file that device's answers under the oracle's key. The
+/// comparison is held directly (`check_oracle`), so this runs on every host, not only on a Mac.
+#[test]
+fn record_mode_refuses_a_device_that_is_not_the_oracle_chip() {
+    use crate::record::check_oracle;
+    use crate::recording::{ORACLE_CHIP, ORACLE_OS_BUILD, ORACLE_OS_VERSION};
+    let named = format!("{ORACLE_CHIP} on macOS {ORACLE_OS_VERSION} ({ORACLE_OS_BUILD})");
+    let paravirtual = "Apple Paravirtual device";
+    assert_eq!(
+        check_oracle(paravirtual, ORACLE_OS_VERSION, ORACLE_OS_BUILD),
+        Err(RecordError::HostMoved {
+            found: format!("{paravirtual} on macOS {ORACLE_OS_VERSION} ({ORACLE_OS_BUILD})"),
+            named: named.clone(),
+        })
+    );
+    // The oracle's own device on its release and build records; on another build it does not.
+    assert_eq!(
+        check_oracle(ORACLE_DEVICE, ORACLE_OS_VERSION, ORACLE_OS_BUILD),
+        Ok(())
+    );
+    assert_eq!(
+        check_oracle(ORACLE_DEVICE, ORACLE_OS_VERSION, "26A999"),
+        Err(RecordError::HostMoved {
+            found: format!("{ORACLE_DEVICE} on macOS {ORACLE_OS_VERSION} (26A999)"),
+            named,
+        })
+    );
 }
 
 #[test]
