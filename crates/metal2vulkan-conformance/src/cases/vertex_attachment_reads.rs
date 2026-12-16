@@ -377,23 +377,6 @@ impl Row {
         }
     }
 
-    /// The target's format.
-    fn format(&self) -> PixelFormat {
-        match self.indexed() {
-            true => MANAGED_FORMAT,
-            false => FORMAT,
-        }
-    }
-
-    /// The bytes of the target's texel of `rgba`, in its format's channel order.
-    fn target_texel(&self, rgba: [f64; 4]) -> [u8; TEXEL] {
-        let [b, g, r, a] = texel(rgba);
-        match self.format() {
-            PixelFormat::RGBA8Unorm => [r, g, b, a],
-            _ => [b, g, r, a],
-        }
-    }
-
     /// The vertex texture slot the reading draw binds the target at.
     fn vertex_slot(&self) -> u32 {
         match self.indexed() {
@@ -1099,6 +1082,16 @@ mod tests {
         }
     }
 
+    /// The bytes of `row`'s target's texel of `rgba`, in its format's channel order: the managed
+    /// row's target is `RGBA8Unorm`, every other row's `BGRA8Unorm`.
+    fn target_texel(row: &Row, rgba: [f64; 4]) -> [u8; TEXEL] {
+        let [b, g, r, a] = texel(rgba);
+        match row.target().format {
+            PixelFormat::RGBA8Unorm => [r, g, b, a],
+            _ => [b, g, r, a],
+        }
+    }
+
     /// The bytes of a 32x32 texture, tight rows, whose texel `(x, y)` is `at(x, y)`.
     fn image(at: impl Fn(u32, u32) -> [u8; TEXEL]) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(SIDE as usize * SIDE as usize * TEXEL);
@@ -1126,13 +1119,13 @@ mod tests {
             let read_rect =
                 (0..row.reads()).any(|read| (0..3).any(|k| inside(rect(read, k), x, y)));
             if renders(row) && read_rect {
-                row.target_texel(RD)
+                target_texel(row, RD)
             } else if inside(WRITE_1, x, y) {
-                row.target_texel(W1)
+                target_texel(row, W1)
             } else if row.second().is_some() && inside(WRITE_2, x, y) {
-                row.target_texel(W2)
+                target_texel(row, W2)
             } else {
-                row.target_texel(base)
+                target_texel(row, base)
             }
         })
     }
@@ -1191,20 +1184,20 @@ mod tests {
             assert_eq!(after.len(), SIDE as usize * SIDE as usize * TEXEL);
             assert_eq!(
                 centre(&after, WRITE_1),
-                row.target_texel(W1),
+                target_texel(row, W1),
                 "{}",
                 row.case
             );
             match renders(row) {
                 true => assert_eq!(
                     centre(&after, rect(0, 0)),
-                    row.target_texel(RD),
+                    target_texel(row, RD),
                     "{}",
                     row.case
                 ),
                 false => assert_ne!(
                     centre(&after, rect(0, 0)),
-                    row.target_texel(RD),
+                    target_texel(row, RD),
                     "{}",
                     row.case
                 ),
