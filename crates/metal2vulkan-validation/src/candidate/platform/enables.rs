@@ -241,12 +241,14 @@ pub(super) enum Structure {
     ImageRobustness,
     /// `VkPhysicalDevicePipelineRobustnessFeaturesEXT` (`pipelineRobustness`, core from 1.4).
     PipelineRobustness,
+    /// `VkPhysicalDeviceShaderTileImageFeaturesEXT` (`shaderTileImageColorReadAccess`).
+    ShaderTileImage,
     PortabilitySubset,
 }
 
 impl Structure {
     /// Every extension structure, in chain order.
-    const EXTENSIONS: [Structure; 45] = [
+    const EXTENSIONS: [Structure; 46] = [
         Structure::SubgroupSizeControl,
         Structure::Demote,
         Structure::Terminate,
@@ -291,6 +293,7 @@ impl Structure {
         Structure::Robustness2,
         Structure::ImageRobustness,
         Structure::PipelineRobustness,
+        Structure::ShaderTileImage,
         Structure::PortabilitySubset,
     ];
 
@@ -355,6 +358,7 @@ impl Structure {
             Structure::Robustness2 => &[c"VK_EXT_robustness2", c"VK_KHR_robustness2"],
             Structure::ImageRobustness => &[c"VK_EXT_image_robustness"],
             Structure::PipelineRobustness => &[c"VK_EXT_pipeline_robustness"],
+            Structure::ShaderTileImage => &[c"VK_EXT_shader_tile_image"],
             Structure::PortabilitySubset => &[c"VK_KHR_portability_subset"],
         }
     }
@@ -571,6 +575,7 @@ pub(super) struct FeatureChain {
     pub(super) robustness2: vk::PhysicalDeviceRobustness2FeaturesEXT<'static>,
     pub(super) image_robustness: vk::PhysicalDeviceImageRobustnessFeatures<'static>,
     pub(super) pipeline_robustness: vk::PhysicalDevicePipelineRobustnessFeaturesEXT<'static>,
+    pub(super) tile_image: vk::PhysicalDeviceShaderTileImageFeaturesEXT<'static>,
     /// A portable implementation reports here everything it CANNOT do, and the structure
     /// defaults to all-false: enabling `VK_KHR_portability_subset` without chaining it asks for
     /// none of it.
@@ -626,6 +631,7 @@ macro_rules! link_extensions {
             Robustness2 => robustness2,
             ImageRobustness => image_robustness,
             PipelineRobustness => pipeline_robustness,
+            ShaderTileImage => tile_image,
             PortabilitySubset => portability_subset
         )
     };
@@ -693,6 +699,7 @@ impl FeatureChain {
             robustness2,
             image_robustness,
             pipeline_robustness,
+            tile_image,
             portability_subset
         );
     }
@@ -1130,6 +1137,8 @@ members! {
     Robustness2.robustness2.null_descriptor => Some(F::NullDescriptor);
     ImageRobustness.image_robustness.robust_image_access => Some(F::RobustImageAccess);
     PipelineRobustness.pipeline_robustness.pipeline_robustness => Some(F::PipelineRobustness);
+    ShaderTileImage.tile_image.shader_tile_image_color_read_access =>
+        Some(F::ShaderTileImageColorReadAccess);
     PortabilitySubset.portability_subset.constant_alpha_color_blend_factors =>
         Some(F::ConstantAlphaColorBlendFactors);
     PortabilitySubset.portability_subset.vertex_attribute_access_beyond_stride =>
@@ -1317,6 +1326,7 @@ const EXTENSIONS: &[ExtensionName] = {
             c"VK_EXT_pipeline_robustness",
             Some(X::ExtPipelineRobustness),
         ),
+        e(c"VK_EXT_shader_tile_image", Some(X::ExtShaderTileImage)),
         e(c"VK_KHR_dynamic_rendering", Some(X::KhrDynamicRendering)),
         e(c"VK_KHR_portability_subset", Some(X::KhrPortabilitySubset)),
         e(

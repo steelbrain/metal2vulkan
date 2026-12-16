@@ -36,6 +36,7 @@ use crate::error::{
     Unsupported,
 };
 use crate::library::{FunctionArtifact, Library};
+use crate::lower::sync::barrier::BarrierModel;
 use crate::metal::PixelFormat;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::link::LinkTable;
@@ -777,25 +778,77 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
+/// The same image accesses with both memory model features, one or both missing, and with
+/// shader bounds checks. The last two fields say whether the array is volatile and which
+/// memory model the kernel selects.
+fn volatile_profiles() -> [(&'static str, DeviceProfile, bool, BarrierModel); 4] {
+    use crate::pipeline::testing::profile_without;
+    let scope = VkFeature::VulkanMemoryModelDeviceScope;
+    [
+        ("moltenvk-m3", m3(), true, BarrierModel::Vulkan),
+        (
+            "without device scope",
+            profile_without("moltenvk-m3", &[scope]).expect("profile"),
+            true,
+            BarrierModel::Glsl450,
+        ),
+        (
+            "without the memory model",
+            profile_without("moltenvk-m3", &[VkFeature::VulkanMemoryModel, scope])
+                .expect("profile"),
+            true,
+            BarrierModel::Glsl450,
+        ),
+        (
+            "without image robustness",
+            without_robust_images("moltenvk-m3"),
+            false,
+            BarrierModel::Glsl450,
+        ),
+    ]
+}
+
 /// Two `read_write` argument-buffer textures of one heap class are one array, so a read through one
 /// member and a write through the other may meet at one element out of bounds. Where the device is
-/// left both (`robustImageAccess2`), the class's array is `Volatile` and every group of it says so;
-/// where the shader checks reads and guards writes, none is, and the module passes L3 either way.
+/// left both (`robustImageAccess2`), the class's array is volatile and every group of it says so:
+/// on a device with the Vulkan memory model and its device scope the kernel takes that model and
+/// each of its image reads and writes carries `VolatileTexel`
+/// (`sync::memory_model::volatile_images`), and on one without, the array is decorated
+/// `Volatile`. Where the shader checks reads and guards writes, none is, and the module passes L3
+/// every way.
 #[test]
 fn a_heap_class_read_and_written_through_two_members_is_volatile() {
+    use crate::spirv::ir::Inst;
     let Some(bc) = assemble("heap_rw", HEAP_RW) else {
         return;
     };
-    for (p, volatile) in [(m3(), true), (without_robust_images("moltenvk-m3"), false)] {
-        let (plan, _) = typed_module(&bc, "heap_rw", &p).expect("heap_rw");
+    for (stem, p, volatile, model) in volatile_profiles() {
+        let (plan, m) = typed_module(&bc, "heap_rw", &p).expect("heap_rw");
+        assert_eq!(plan.families.memory_model.model, model, "{stem}");
+        let vulkan = model == BarrierModel::Vulkan;
+        let texels: Vec<_> = (m.blocks().iter().flat_map(|b| b.insts.iter()))
+            .filter_map(|n| match &n.inst {
+                Inst::ImageRead { mem, .. } | Inst::ImageWrite { mem, .. } => Some(*mem),
+                _ => None,
+            })
+            .collect();
+        // The separate output buffer can require device scope. Check the image accesses
+        // themselves for any added availability or visibility scope.
+        assert!(texels.len() >= 2, "{stem}");
+        assert!(
+            texels.iter().all(|t| t.volatile() == vulkan
+                && t.non_private() == vulkan
+                && t.made_scope().is_none()),
+            "{stem}: {texels:?}"
+        );
         let heap = &plan.families.texture.heap;
         assert_eq!(heap.len(), 2, "two members, two groups");
         let classes: Vec<_> = heap.values().map(|h| h.class).collect();
         assert!(classes.iter().all(|c| c.is_some() && *c == classes[0]));
         assert!(heap.values().all(|h| h.volatile == volatile), "{volatile}");
         let a = ok(&bc, "heap_rw", &p);
-        // The emitted module says so: the class's one heap array is decorated `Volatile`, and
-        // nothing else is .
+        // The emitted module says so: under `GLSL450` the class's one heap array is decorated
+        // `Volatile`, and nothing else is.
         let w = &a.module.words;
         let volatile_ids: Vec<u32> = insts(w)
             .iter()
@@ -804,8 +857,311 @@ fn a_heap_class_read_and_written_through_two_members_is_volatile() {
             .collect();
         let arrays = image_arrays(&a);
         assert_eq!(arrays.len(), 1, "one class, one array");
-        let want = if volatile { arrays } else { Vec::new() };
-        assert_eq!(volatile_ids, want, "{volatile}");
+        let want = if volatile && !vulkan {
+            arrays
+        } else {
+            Vec::new()
+        };
+        assert_eq!(volatile_ids, want, "{stem}");
+    }
+}
+
+/// [`HEAP_RW`]'s two members beside a threadgroup arena and a device buffer: the texel read through
+/// `a` is stored to the arena and to the buffer, a `mem_device | mem_threadgroup` barrier follows,
+/// and the arena's next word and the buffer's neighbour are read back, summed, written through `b`
+/// and stored to the buffer.
+const VOLATILE_ARENA: &str = r#"%struct.T = type { ptr addrspace(1) }
+%struct.R = type { %struct.T, %struct.T }
+@arena = internal addrspace(3) global [64 x float] undef, align 4
+define void @volatile_arena(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid, i32 %lid) {
+  %pa = getelementptr inbounds %struct.R, ptr addrspace(2) %r, i64 0, i32 0, i32 0
+  %a = load ptr addrspace(1), ptr addrspace(2) %pa, align 8
+  %pb = getelementptr inbounds %struct.R, ptr addrspace(2) %r, i64 0, i32 1, i32 0
+  %b = load ptr addrspace(1), ptr addrspace(2) %pb, align 8
+  %c = insertelement <2 x i32> zeroinitializer, i32 %gid, i64 0
+  %smp = call ptr addrspace(2) @air.get_read_sampler()
+  %t = call { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1) %a, ptr addrspace(2) %smp, <2 x i32> %c, <2 x i32> zeroinitializer, i32 0, i32 3)
+  %v = extractvalue { <4 x float>, i8 } %t, 0
+  %x = extractelement <4 x float> %v, i64 0
+  %slot = and i32 %lid, 63
+  %e = getelementptr inbounds [64 x float], ptr addrspace(3) @arena, i32 0, i32 %slot
+  store float %x, ptr addrspace(3) %e, align 4
+  %o = getelementptr inbounds float, ptr addrspace(1) %out, i32 %gid
+  store float %x, ptr addrspace(1) %o, align 4
+  call void @air.wg.barrier(i32 3, i32 1)
+  %next = add i32 %lid, 1
+  %nslot = and i32 %next, 63
+  %f = getelementptr inbounds [64 x float], ptr addrspace(3) @arena, i32 0, i32 %nslot
+  %y = load float, ptr addrspace(3) %f, align 4
+  %ngid = xor i32 %gid, 1
+  %p = getelementptr inbounds float, ptr addrspace(1) %out, i32 %ngid
+  %q = load float, ptr addrspace(1) %p, align 4
+  %s = fadd float %y, %q
+  %w = insertelement <4 x float> zeroinitializer, float %s, i64 0
+  call void @air.write_texture_2d.v4f32(ptr addrspace(1) %b, <2 x i32> %c, <4 x float> %w, i32 0, i32 3)
+  %n = add i32 %gid, 4096
+  %o2 = getelementptr inbounds float, ptr addrspace(1) %out, i32 %n
+  store float %s, ptr addrspace(1) %o2, align 4
+  ret void
+}
+declare ptr addrspace(2) @air.get_read_sampler()
+declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
+declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float>, i32, i32)
+declare void @air.wg.barrier(i32, i32)
+!air.kernel = !{!0}
+!air.version = !{!9}
+!air.language_version = !{!10}
+!0 = !{ptr @volatile_arena, !1, !2}
+!1 = !{}
+!2 = !{!3, !7, !8, !11}
+!3 = !{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 16, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !4, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"R", !"air.arg_name", !"r"}
+!4 = !{i32 0, i32 8, i32 0, !"texture2d<float, read_write>", !"a", !"air.indirect_argument", !5, i32 8, i32 8, i32 0, !"texture2d<float, read_write>", !"b", !"air.indirect_argument", !6}
+!5 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<float, read_write>", !"air.arg_name", !"a"}
+!6 = !{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<float, read_write>", !"air.arg_name", !"b"}
+!7 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"float", !"air.arg_name", !"out"}
+!8 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}
+!9 = !{i32 2, i32 8, i32 0}
+!10 = !{!"Metal", i32 4, i32 0, i32 0}
+!11 = !{i32 3, !"air.thread_position_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"lid"}
+"#;
+
+/// `MakeAvailable` and `MakeVisible`: memory semantics bits.
+const SEMANTICS_MADE: u32 = 0x2000 | 0x4000;
+/// `UniformMemory` and `WorkgroupMemory`: memory semantics bits.
+const SEMANTICS_DEVICE_AND_THREADGROUP: u32 = 0x40 | 0x100;
+/// `MakePointerAvailable`, `MakePointerVisible` and `NonPrivatePointer`: memory operand bits.
+const ACCESS_MADE: u32 = 0x8 | 0x10;
+const ACCESS_NON_PRIVATE: u32 = 0x20;
+
+/// A kernel whose texture array is volatile, beside a threadgroup arena, a
+/// `mem_device | mem_threadgroup` barrier and buffer stores ([`VOLATILE_ARENA`]). Where it takes
+/// the Vulkan memory model (`sync::memory_model::volatile_images`), the barrier's semantics add
+/// `MakeAvailable` and `MakeVisible` and every load and store through a `StorageBuffer`,
+/// `PhysicalStorageBuffer` or `Workgroup` pointer carries `NonPrivatePointer`; under `GLSL450` the
+/// barrier and those accesses carry neither. The module passes L3 every way.
+#[test]
+fn a_volatile_image_kernel_s_barrier_and_shared_accesses_follow_its_memory_model() {
+    use crate::spirv_binary::{parse_bytes, Operand};
+    use crate::spv::{MemoryModel, Op, StorageClass};
+    use std::collections::BTreeMap;
+    let Some(bc) = assemble("volatile_arena", VOLATILE_ARENA) else {
+        return;
+    };
+    for (stem, p, volatile, model) in volatile_profiles() {
+        let vulkan = model == BarrierModel::Vulkan;
+        let a = ok(&bc, "volatile_arena", &p);
+        let bytes: Vec<u8> = (a.module.words.iter())
+            .flat_map(|w| w.to_le_bytes())
+            .collect();
+        let module = parse_bytes(&bytes).expect("parse");
+        let (mut constants, mut classes, mut types) =
+            (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+        let mut declared = None;
+        for i in &module.instructions {
+            match (i.opcode, i.result_id, i.operands.as_slice()) {
+                (Op::Constant, Some(id), [Operand::Word(v)]) => {
+                    constants.insert(id, *v);
+                }
+                (Op::TypePointer, Some(id), [Operand::Word(class), ..]) => {
+                    classes.insert(id, *class);
+                }
+                (Op::MemoryModel, None, [_, Operand::Word(m)]) => declared = Some(*m),
+                _ => {}
+            }
+            if let (Some(ty), Some(id)) = (i.result_type, i.result_id) {
+                types.insert(id, ty);
+            }
+        }
+        let want = if vulkan {
+            MemoryModel::Vulkan
+        } else {
+            MemoryModel::GLSL450
+        };
+        assert_eq!(declared, Some(want as u32), "{stem}");
+        let shared = [
+            StorageClass::StorageBuffer,
+            StorageClass::PhysicalStorageBuffer,
+            StorageClass::Workgroup,
+        ]
+        .map(|c| c as u32);
+        let mut barriers = 0;
+        // Loads and stores through shared memory, by opcode and storage class.
+        let mut accesses: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+        for i in &module.instructions {
+            match (i.opcode, i.operands.as_slice()) {
+                (Op::ControlBarrier, [_, _, Operand::IdMemorySemantics(sem)]) => {
+                    let sem = constants[sem];
+                    if sem & SEMANTICS_DEVICE_AND_THREADGROUP == SEMANTICS_DEVICE_AND_THREADGROUP {
+                        barriers += 1;
+                        let made = if vulkan { SEMANTICS_MADE } else { 0 };
+                        assert_eq!(sem & SEMANTICS_MADE, made, "{stem}: barrier {sem:#x}");
+                    }
+                }
+                (Op::Load | Op::Store, [Operand::IdRef(ptr), rest @ ..]) => {
+                    let class = classes[&types[ptr]];
+                    if !shared.contains(&class) {
+                        continue;
+                    }
+                    *accesses.entry((i.opcode as u32, class)).or_default() += 1;
+                    let rest = if i.opcode == Op::Store {
+                        &rest[1..]
+                    } else {
+                        rest
+                    };
+                    let mask = match rest.first() {
+                        Some(Operand::Word(mask)) => *mask,
+                        _ => 0,
+                    };
+                    let non_private = if vulkan { ACCESS_NON_PRIVATE } else { 0 };
+                    assert_eq!(
+                        mask & ACCESS_NON_PRIVATE,
+                        non_private,
+                        "{stem}: op {} through class {class}: {mask:#x}",
+                        i.opcode as u32
+                    );
+                    if !vulkan {
+                        assert_eq!(mask & ACCESS_MADE, 0, "{stem}: {mask:#x}");
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(barriers, 1, "{stem}: the device and threadgroup barrier");
+        let workgroup = StorageClass::Workgroup as u32;
+        let at = |op: Op, among: &[u32]| -> usize {
+            (among.iter())
+                .map(|c| accesses.get(&(op as u32, *c)).copied().unwrap_or(0))
+                .sum()
+        };
+        assert!(at(Op::Store, &[workgroup]) >= 1, "{stem}: {accesses:?}");
+        assert!(at(Op::Load, &[workgroup]) >= 1, "{stem}: {accesses:?}");
+        let buffers = &shared[..2];
+        assert!(at(Op::Store, buffers) >= 2, "{stem}: {accesses:?}");
+        assert!(at(Op::Load, buffers) >= 1, "{stem}: {accesses:?}");
+        let heap = &typed_module(&bc, "volatile_arena", &p)
+            .expect("volatile_arena")
+            .0
+            .families
+            .texture
+            .heap;
+        assert!(heap.values().all(|h| h.volatile == volatile), "{stem}");
+    }
+}
+
+/// A vertex and a fragment function that each read a `read_write` texture slot and write it back
+/// at the same coordinate: the vertex function at `(vid, 0)`, the fragment function at its pixel.
+const RENDER_RW: &str = r#"define <4 x float> @rw_vertex(i32 %vid, ptr addrspace(1) %img) {
+  %c = insertelement <2 x i32> zeroinitializer, i32 %vid, i64 0
+  %smp = call ptr addrspace(2) @air.get_read_sampler()
+  %t = call { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1) %img, ptr addrspace(2) %smp, <2 x i32> %c, <2 x i32> zeroinitializer, i32 0, i32 3)
+  %v = extractvalue { <4 x float>, i8 } %t, 0
+  %w = fadd <4 x float> %v, <float 1.0, float 1.0, float 1.0, float 1.0>
+  call void @air.write_texture_2d.v4f32(ptr addrspace(1) %img, <2 x i32> %c, <4 x float> %w, i32 0, i32 3)
+  ret <4 x float> %v
+}
+define <4 x float> @rw_pixel(<4 x float> %pos, ptr addrspace(1) %img) {
+  %xy = shufflevector <4 x float> %pos, <4 x float> poison, <2 x i32> <i32 0, i32 1>
+  %c = fptoui <2 x float> %xy to <2 x i32>
+  %smp = call ptr addrspace(2) @air.get_read_sampler()
+  %t = call { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1) %img, ptr addrspace(2) %smp, <2 x i32> %c, <2 x i32> zeroinitializer, i32 0, i32 3)
+  %v = extractvalue { <4 x float>, i8 } %t, 0
+  %w = fadd <4 x float> %v, <float 1.0, float 1.0, float 1.0, float 1.0>
+  call void @air.write_texture_2d.v4f32(ptr addrspace(1) %img, <2 x i32> %c, <4 x float> %w, i32 0, i32 3)
+  ret <4 x float> %v
+}
+declare ptr addrspace(2) @air.get_read_sampler()
+declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
+declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float>, i32, i32)
+!air.vertex = !{!0}
+!air.fragment = !{!5}
+!air.version = !{!9}
+!air.language_version = !{!10}
+!0 = !{ptr @rw_vertex, !1, !2}
+!1 = !{!11}
+!2 = !{!3, !4}
+!3 = !{i32 0, !"air.vertex_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"vid"}
+!4 = !{i32 1, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<float, read_write>", !"air.arg_name", !"img"}
+!5 = !{ptr @rw_pixel, !6, !7}
+!6 = !{!12}
+!7 = !{!8, !4}
+!8 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"pos"}
+!9 = !{i32 2, i32 8, i32 0}
+!10 = !{!"Metal", i32 4, i32 0, i32 0}
+!11 = !{!"air.position", !"air.arg_type_name", !"float4"}
+!12 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4"}
+"#;
+
+/// A vertex function and a fragment function outside an interlock whose texture slot is volatile
+/// ([`RENDER_RW`]) take the Vulkan memory model where the device has it and its device scope, as a
+/// kernel does: each image read and write carries `VolatileTexel` and nothing is decorated
+/// `Volatile`; without either feature they keep `GLSL450` and the decoration. An interlocked
+/// fragment function (`engine/fragment_rog`'s `rog_texture`, a `read_write` texture in a raster
+/// order group) keeps `GLSL450` on every profile, a known gap of the runtime's render pipeline
+/// states: its volatile slot's array is decorated `Volatile`. Each module passes L3.
+#[test]
+fn render_functions_with_volatile_images_take_the_vulkan_model_outside_an_interlock() {
+    use crate::spirv::ir::Inst;
+    let Some(bc) = assemble("render_rw", RENDER_RW) else {
+        return;
+    };
+    let rog = match llvm_assemble(&engine_dir().join("fragment_rog.ll")) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected fragment_rog: {why}"),
+    };
+    for (stem, p, volatile, model) in volatile_profiles() {
+        for (bc, entry, interlocked) in [
+            (&bc, "rw_vertex", false),
+            (&bc, "rw_pixel", false),
+            (&rog, "rog_texture", true),
+        ] {
+            let what = format!("{stem}: {entry}");
+            let (plan, m) = typed_module(bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(
+                plan.families.fragment.interlock.is_some(),
+                interlocked,
+                "{what}"
+            );
+            let slots = &plan.families.texture.slots;
+            assert!(!slots.is_empty(), "{what}");
+            let held = slots.values().any(|s| s.volatile);
+            // The interlocked function's slot is checked as the others are where the device
+            // leaves it robustness; its model is `GLSL450` whatever the slot.
+            if !interlocked {
+                assert_eq!(held, volatile, "{what}");
+            }
+            let want = if interlocked {
+                BarrierModel::Glsl450
+            } else {
+                model
+            };
+            assert_eq!(plan.families.memory_model.model, want, "{what}");
+            let vulkan = want == BarrierModel::Vulkan;
+            let texels: Vec<_> = (m.blocks().iter().flat_map(|b| b.insts.iter()))
+                .filter_map(|n| match &n.inst {
+                    Inst::ImageRead { mem, .. } | Inst::ImageWrite { mem, .. } => Some(*mem),
+                    _ => None,
+                })
+                .collect();
+            assert!(texels.len() >= 2, "{what}");
+            assert!(
+                texels.iter().all(|t| t.volatile() == (held && vulkan)),
+                "{what}: {texels:?}"
+            );
+            let a = ok(bc, entry, &p);
+            let w = &a.module.words;
+            let decorated: Vec<u32> = insts(w)
+                .iter()
+                .filter(|(op, at)| *op == OP_DECORATE && w[at + 2] == DECORATION_VOLATILE)
+                .map(|(_, at)| w[at + 1])
+                .collect();
+            let arrays = image_arrays(&a);
+            assert!(decorated.iter().all(|id| arrays.contains(id)), "{what}");
+            assert_eq!(!decorated.is_empty(), held && !vulkan, "{what}");
+        }
     }
 }
 
@@ -919,29 +1275,44 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
 /// texture there, so an atomic through one and a read through the other may meet at one element
 /// out of bounds: one heap group's read and atomic, an atomic group beside a read group, and a
 /// slot's atomic beside a heap group's read. Where the device leaves the atomic to robustness
-/// (`robustImageAccess`), every group and slot of that array is volatile and each of its variables
-/// is decorated `Volatile`; where the shader guards the atomic and checks the reads, none is. Each
-/// module passes L3.
+/// (`robustImageAccess`), every group and slot of that array is volatile. Vulkan marks each
+/// read `VolatileTexel` and GLSL450 decorates the variables `Volatile`. Guarded atomics and
+/// checked reads need neither. Each module passes L3.
 #[test]
 fn a_texture_atomic_and_a_read_of_one_storage_array_are_volatile() {
     let Some(bc) = assemble("atomic_beside_read", ATOMIC_BESIDE_READ) else {
         return;
     };
-    for (stem, p, volatile) in [
-        ("moltenvk-m3", m3(), true),
-        (
-            "moltenvk-m3 without image robustness",
-            without_robust_images("moltenvk-m3"),
-            false,
-        ),
-    ] {
+    use crate::spirv::ir::Inst;
+    for (stem, p, volatile, model) in volatile_profiles() {
+        let vulkan = model == BarrierModel::Vulkan;
         for (entry, groups, slots) in [
             ("heap_atomic_beside_read", 2, 0),
             ("heap_read_and_atomic", 1, 0),
             ("slot_atomic_beside_heap_read", 1, 1),
         ] {
             let what = format!("{stem}: {entry}");
-            let (plan, _) = typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let (plan, module) =
+                typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(plan.families.memory_model.model, model, "{what}");
+            let (mut reads, mut atomics) = (0, 0);
+            for n in module.blocks().iter().flat_map(|b| &b.insts) {
+                match &n.inst {
+                    Inst::ImageRead { mem, .. } => {
+                        reads += 1;
+                        assert_eq!(mem.volatile(), vulkan, "{what}: read");
+                    }
+                    Inst::Atomic { sem, .. } => {
+                        atomics += 1;
+                        assert_eq!(sem.sem.volatile, vulkan, "{what}: atomic");
+                    }
+                    _ => {}
+                }
+            }
+            assert!(
+                reads > 0 && atomics > 0,
+                "{what}: {reads} reads, {atomics} atomics"
+            );
             let texture = &plan.families.texture;
             assert_eq!(texture.heap.len(), groups, "{what}: groups");
             assert_eq!(texture.slots.len(), slots, "{what}: slots");
@@ -951,7 +1322,7 @@ fn a_texture_atomic_and_a_read_of_one_storage_array_are_volatile() {
             assert!(flags.iter().all(|&v| v == volatile), "{what}: {flags:?}");
             let a = ok(&bc, entry, &p);
             // The `R32ui` array and the formatless one, each decorated `Volatile` where the
-            // device leaves the atomic to robustness, and nothing else.
+            // device leaves the atomic to robustness under GLSL450, and nothing else.
             let w = &a.module.words;
             let mut decorated: Vec<u32> = insts(w)
                 .iter()
@@ -966,7 +1337,11 @@ fn a_texture_atomic_and_a_read_of_one_storage_array_are_volatile() {
                 2,
                 "{what}: the R32ui array and the formatless one"
             );
-            let want = if volatile { arrays } else { Vec::new() };
+            let want = if volatile && !vulkan {
+                arrays
+            } else {
+                Vec::new()
+            };
             assert_eq!(decorated, want, "{what}");
         }
     }

@@ -472,6 +472,15 @@ impl Unsupported {
         }
     }
 
+    /// The arith family's refusal of the structure `cause` names
+    /// (`Feature::Lowering(LowerFamily::Arith)`, not implemented).
+    pub(crate) fn arith(cause: ArithCause) -> Unsupported {
+        Unsupported {
+            cause: Some(Cause::Arith(cause)),
+            ..Unsupported::not_implemented(Feature::Lowering(LowerFamily::Arith))
+        }
+    }
+
     /// Tessellation's refusal of the structure `cause` names (`Feature::Tessellation`, not
     /// implemented).
     pub(crate) fn tessellation(cause: TessellationCause) -> Unsupported {
@@ -487,6 +496,15 @@ impl Unsupported {
         Unsupported {
             cause: Some(Cause::Imageblocks(cause)),
             ..Unsupported::not_implemented(Feature::Imageblocks)
+        }
+    }
+
+    /// The argument-buffer handle refusal of the structure `cause` names
+    /// (`Feature::ArgumentBufferTextures`, not implemented).
+    pub(crate) fn argument_buffer(cause: ArgumentBufferCause) -> Unsupported {
+        Unsupported {
+            cause: Some(Cause::ArgumentBuffer(cause)),
+            ..Unsupported::not_implemented(Feature::ArgumentBufferTextures)
         }
     }
 
@@ -666,7 +684,7 @@ pub enum Feature {
     /// A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) that the
     /// lowering cannot make, its cause named (`PartialThreadgroupsCause`): a tile function, one
     /// with compute derivatives, a body whose uniform barriers need a vote word that the stage's workgroup memory cannot hold beside its
-    /// static arena, or the input beside `flat_grid`, `folded_groups` or `replay_bindings`. The
+    /// static arena, or the input beside `flat_grid` or `folded_groups`. The
     /// kernel's dispatches keep the plain module's exact split.
     PartialThreadgroups,
     /// An irreducible region containing a convergent instruction.
@@ -976,8 +994,6 @@ pub enum Feature {
     // The runtime's refusals of texture objects and texture commands. Each depends on the Vulkan
     // device or on a Metal measurement, so another device or a later measurement can lift it;
     // what no Vulkan device can ever have is the runtime's Apple-only class instead.
-    /// A texture swizzle whose Metal behavior is not measured.
-    TextureSwizzle,
     /// A stage whose private memory (its `thread` variables and arrays, and the constants it
     /// holds per thread) takes more Function storage a thread than the device holds correctly
     /// (`VkLimit::FunctionStorageBytesPerThread`): its measured value, or on a device not measured
@@ -1114,6 +1130,9 @@ pub enum LowerFamily {
 pub enum Cause {
     /// The access family's refusal (`Feature::Lowering(LowerFamily::Access)`).
     Access(AccessCause),
+    /// The arith family's refusal (`Feature::Lowering(LowerFamily::Arith)`): of an aggregate that
+    /// holds a pointer, or of a value past the family's bounds on an aggregate.
+    Arith(ArithCause),
     /// Tessellation's refusal (`Feature::Tessellation`, [`Needs::NotImplemented`]).
     Tessellation(TessellationCause),
     /// The imageblocks' refusal (`Feature::Imageblocks`, [`Needs::NotImplemented`]).
@@ -1132,12 +1151,16 @@ pub enum Cause {
     /// A fragment input its pipeline's vertex or mesh function does not write at its key and type
     /// (`Feature::UnmatchedVarying`; each cause says which [`Needs`] it comes with).
     UnmatchedVarying(VaryingCause),
+    /// An argument buffer's texture or sampler handle the handle domain does not lower
+    /// (`Feature::ArgumentBufferTextures`; each cause says which [`Needs`] it comes with).
+    ArgumentBuffer(ArgumentBufferCause),
 }
 
 impl fmt::Display for Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Cause::Access(cause) => write!(f, "{cause:?}"),
+            Cause::Arith(cause) => write!(f, "{cause:?}"),
             Cause::Tessellation(cause) => write!(f, "{cause:?}"),
             Cause::Imageblocks(cause) => write!(f, "{cause:?}"),
             Cause::Identity(cause) => write!(f, "{cause:?}"),
@@ -1145,8 +1168,71 @@ impl fmt::Display for Cause {
             Cause::Format(cause) => write!(f, "{cause:?}"),
             Cause::StageIo(cause) => write!(f, "{cause:?}"),
             Cause::UnmatchedVarying(cause) => write!(f, "{cause:?}"),
+            Cause::ArgumentBuffer(cause) => write!(f, "{cause:?}"),
         }
     }
+}
+
+/// The structure an argument buffer's texture or sampler handle met that the handle domain does
+/// not lower (`Feature::ArgumentBufferTextures`): how the handle is merged, defined or used, how the
+/// load that reads it finds its member, or a heap class the translator or the device does not
+/// declare. Each comes with [`Needs::NotImplemented`] but [`ArgumentBufferCause::HeapFeatures`],
+/// which comes with [`Needs::AnyOf`] the capabilities the device lacks. Refusals that meet the same
+/// structure name the same cause, wherever the translator meets it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ArgumentBufferCause {
+    /// A texture or sampler value that merges a handle loaded from an argument buffer with a
+    /// static one: a bound texture or sampler, an element of a handle array, a constexpr sampler.
+    StaticAndHeap,
+    /// A bound texture sampled through a sampler loaded from an argument buffer.
+    HeapSamplerOnSlotTexture,
+    /// The member a handle load reads, or one of the members a merge of members' addresses may
+    /// read, holds no handle of the kind its use takes: a sampler member used as a texture or the
+    /// reverse, a member that holds no handle, or a texture member and a sampler member.
+    MemberKind,
+    /// Textures loaded from argument buffers and merged, or members a merge of members' addresses
+    /// may read, of two accesses: a sampled one and a written or read-write one; or textures
+    /// loaded from one place of a buffer argument that binds no argument buffer whose operations
+    /// state both.
+    MixedAccess,
+    /// A texture loaded from an argument buffer and then made or merged by an instruction the
+    /// heap groups do not follow: an integer that is no member's resource ID made a texture, or
+    /// a value read out of an aggregate member that a load of an aggregate may supply.
+    HandleDefinition,
+    /// A handle loaded from an argument buffer by a load the handle domain does not take: an
+    /// atomic load.
+    MemoryLoadForm,
+    /// The offsets a handle load may read name no one member: unknown, negative, outside every
+    /// member, across members that are no run of single handles of one kind and access, or a
+    /// dynamic index over no array that holds the member; or, in a buffer argument that binds no
+    /// argument buffer, an offset that is not a constant (no Metal record covers a handle read at
+    /// a run-time offset of such a buffer), negative or no multiple of 8, or more than 16 of them.
+    MemberOffset,
+    /// The pointer a handle is loaded through is no buffer pointer whose roots are entry
+    /// parameters' argument buffers: it has a root of another kind (a pointer loaded from memory
+    /// merged with an argument buffer's address), or it is a wide pointer.
+    PointerRoots,
+    /// The pointer a handle is loaded through points into what an argument-buffer member that is
+    /// no nested argument buffer, or a buffer argument that binds no argument buffer, points at (a
+    /// pointer loaded from memory); or a handle loaded from a buffer argument that binds no
+    /// argument buffer reaches an operation whose declaration states no access (an emitter before
+    /// AIR 2.0), so no access of its heap array is known.
+    NotArgumentBuffer,
+    /// The argument buffer a handle is loaded from has no layout (no `air.struct_type_info`).
+    NoLayout,
+    /// A nested argument buffer's address the translator does not trace back to its member's
+    /// load: displaced by more than one dynamic index or by anything but `getelementptr`s and
+    /// casts, read through a merge of argument buffers' members or a run of members, or nested
+    /// past the bound the translator follows.
+    NestedAddress,
+    /// A cube texture loaded from an argument buffer that is read, written or updated atomically
+    /// (by face), or held as a storage texture.
+    HeapCube,
+    /// The device lacks what the heap array of a texture loaded from an argument buffer needs: a
+    /// descriptor-indexing feature (a runtime array, partially bound, indexed non-uniformly,
+    /// updated after bind) or a storage class's access without a format.
+    HeapFeatures,
 }
 
 /// The form a function holds that the identity domains do not lower yet
@@ -1184,6 +1270,38 @@ pub enum IdentityCause {
     /// texture or sampler beyond its resource ID that the function reads (an extended-range or
     /// sRGB-twin form, a bound format's class, a view's parent's base-level size).
     TextureState,
+}
+
+/// The structure the arith family refuses a value for (`Feature::Lowering(LowerFamily::Arith)`,
+/// [`Needs::NotImplemented`]): an aggregate past its size bounds, or, for an aggregate that holds
+/// a pointer, the instruction that supplies it or a member it has no model for. An aggregate that
+/// holds a pointer is never a SPIR-V value: the arith family follows its members through `insertvalue` and
+/// `extractvalue` chains, constants and member-wise `phi`s alone (a `phi` of such aggregates is
+/// one SPIR-V composite of its members), and refuses the instruction that makes one any other way,
+/// or a member read out of one, wherever it meets it first. Refusals that meet the same supplier
+/// name the same cause, wherever the translator meets it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ArithCause {
+    /// A struct, array or vector value (an insertion chain's, a `phi`'s, a `select`'s) nested
+    /// more than 8 levels deep, or of more than 256 scalar leaves (each vector lane counted as
+    /// one): past the bounds of the one composite that holds it. A `phi` of aggregates that hold
+    /// a pointer is held so too.
+    AggregateSize,
+    /// A load of an aggregate that holds a pointer (`load { ptr addrspace(1), float }`), or a
+    /// member read out of one.
+    PointerAggregateLoad,
+    /// An aggregate that holds a pointer that an instruction other than a `select` or a load makes
+    /// (a `freeze`, a call's result), or a member read out of one; or a member of one the arith
+    /// family has no model for: a pointer constant other than null or undefined (a constant
+    /// global's address), a null pointer of no representation (a threadgroup or private one), a
+    /// member of an aggregate holding no pointer read past that aggregate's own value, or a member
+    /// read whole that insertions supply member by member.
+    PointerAggregateOther,
+    /// A member read out of a parameter that is an aggregate holding a pointer.
+    PointerAggregateParameter,
+    /// A `select` of two aggregates that hold a pointer, or a member read out of one.
+    PointerAggregateSelect,
 }
 
 /// The structure an access the translator does not lower yet met
@@ -1292,7 +1410,9 @@ pub enum AccessCause {
     PointerInteger,
     /// A `select` or phi of pointers whose sides the lowering cannot hold in one form: pointers
     /// into different memories or of different shapes, constant data beside a buffer, or a wide
-    /// (64-bit address) pointer beside a static one.
+    /// (64-bit address) pointer beside a static one; and the pointer member of a `phi` of
+    /// aggregates (a struct holding a pointer, merged from two branches) that such pointers reach,
+    /// or only null and undefined ones.
     PointerJoin,
     /// A pointer into a typed private or threadgroup object whose shape walk meets a cycle,
     /// passes its bound, or gathers more strides than it holds.
@@ -1445,8 +1565,9 @@ pub enum FormatCause {
     /// Vulkan blend cannot: the destination alpha, which its alpha plane holds (a source or
     /// destination factor of it, or the saturated source alpha); the source color as a destination
     /// factor, or a factor of Metal's second output, which needs a second output Vulkan takes at
-    /// color attachment 0 alone, with no attachment past it; the destination color, or the blend
-    /// color; or a reverse subtraction of the color.
+    /// color attachment 0 alone, with no attachment past it; the destination color outside a
+    /// multiply (`DestinationColor` and `Zero`, added), or the blend color; or a reverse
+    /// subtraction of the color.
     TwoPlaneBlend,
     /// A fragment function reads an `RGB10A8_2P_XR10` attachment (`[[color(n)]]`) through a 2D
     /// array view (`LoweringInputs::arrayed_fetches`) and may use its alpha lane, which the
@@ -1472,8 +1593,7 @@ pub enum PartialThreadgroupsCause {
     /// Compute derivatives: the quads of a threadgroup whose invocations past the grid return
     /// would be left partial.
     ComputeDerivatives,
-    /// The variant asked beside `LoweringInputs::flat_grid`, `folded_groups` or `replay_bindings`:
-    /// each runs a dispatch other than the direct `dispatchThreads` whose invocations past the
+    /// The variant asked beside `LoweringInputs::flat_grid` or `folded_groups`: each runs a dispatch other than the direct `dispatchThreads` whose invocations past the
     /// grid the variant walks.
     OtherForm,
     /// A tile function (`LoweringInputs::tile_attachments`): its threadgroups are its tile's.
@@ -1635,9 +1755,9 @@ pub enum RuntimeInput {
     /// A fragment function writes a color attachment whose format converts its float output (a
     /// normalized, sRGB or half-float format) and was compiled for other attachments, another
     /// blend state, or another device's conversion: its map of how each such output reaches the
-    /// attachment (`LoweringInputs::color_writes`: which conversion records a note, and a
-    /// half-float channel's rounding under `TextureWriteRoundingMode::NearestEven`) is not the
-    /// pipeline's. It is compiled for the pipeline again.
+    /// attachment (`LoweringInputs::color_writes`: a half-float channel's rounding under
+    /// `TextureWriteRoundingMode::NearestEven`) is not the pipeline's. It is compiled for the
+    /// pipeline again.
     ColorWrites,
     /// A call to a function, or a use of a variable, that the stage's module imports from a
     /// dynamic library (a declaration its `air.dyld_flat_table` names) survived specialization,
@@ -1954,28 +2074,6 @@ pub enum DynamicLibraryProblem {
     /// function constants" (a constant the code does not read is not in its AIR).
     FunctionConstants,
 }
-
-/// Why the view of a texture a heap array may hold cannot be made (`bind::heap`): the storage-read
-/// check of `lower::texture::slot` skips such a member.
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum BindError {
-    /// The view needs something the device cannot do (a format, a view type).
-    Unsupported(Unsupported),
-    /// A view the derivation cannot state; always a bug, never the guest's.
-    Internal(InternalError),
-    /// A bound resource's descriptor is invalid (e.g. a sampler whose LOD clamps are NaN or
-    /// inverted).
-    InvalidDescriptor(DescriptorError),
-}
-
-impl fmt::Display for BindError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self, f)
-    }
-}
-
-impl std::error::Error for BindError {}
 
 #[cfg(test)]
 mod tests;

@@ -9,7 +9,9 @@
 #   tests that probe it), `vulkan-tools` (vulkaninfo), and what the source build below needs
 #   (git, cmake, ninja).
 # - Rust: the dated nightly `rust-toolchain.toml` names, with rustfmt + clippy, as in CI. Keep
-#   RUST_VERSION equal to that file's channel.
+#   RUST_VERSION equal to that file's channel. The targets ci.yml's steps add with
+#   `rustup target add` are added the same way, from RUST_TARGETS, which `scripts/linux-gate` reads
+#   from ci.yml, so ci.yml stays their one list.
 # - cargo-nextest: `taiki-e/install-action` installs the latest in CI; pinned here by
 #   NEXTEST_VERSION and built from crates.io with its lockfile.
 # - VK_LAYER_KHRONOS_profiles (Khronos Vulkan-Profiles; Ubuntu does not package it): built from
@@ -22,7 +24,8 @@
 # - Compile steps run with JOBS jobs: `scripts/linux-gate` passes its --cpus share, because
 #   BuildKit takes no per-build --cpus/--memory.
 #
-# Changing this file changes the image tag `scripts/linux-gate` computes, so the next run rebuilds.
+# Changing this file, or the targets ci.yml's steps add, changes the image tag `scripts/linux-gate`
+# computes, so the next run rebuilds.
 FROM ubuntu:26.04@sha256:da6fc2be547864451aa253836dd926da33623312df4a9a243e35dc877c378a78
 
 ARG RUST_VERSION=nightly-2026-11-03
@@ -82,3 +85,11 @@ RUN set -eux; \
     cd /; rm -rf /tmp/vulkan-profiles; \
     cat /usr/local/share/vulkan/explicit_layer.d/VkLayer_khronos_profiles.json; \
     cat /sys/fs/cgroup/memory.peak || true
+
+# The targets ci.yml's steps add (`rustup target add`; scripts/linux-gate passes them), added as
+# ci.yml adds them. The command container runs offline, where those steps' own `rustup target add`
+# finds them installed. Last, so a change of the list rebuilds this layer alone.
+ARG RUST_TARGETS=
+RUN set -eux; \
+    test -z "${RUST_TARGETS}" || rustup target add --toolchain "${RUST_VERSION}" ${RUST_TARGETS}; \
+    rustup target list --installed --toolchain "${RUST_VERSION}"

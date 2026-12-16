@@ -24,8 +24,7 @@
 //! Either way every source buffer is its device address, which the fetch reads from the slot's own
 //! pushed address (`SlotGuestBase`) plus its displacement, read as signed, checked against the
 //! slot's buffer (`SlotBounds`): outside its buffer a fetch reads zero at the zero range
-//! (`ZeroAddress`). A device-replay variant (`LowerInputs.replay_bindings`) reads its address, as
-//! every other slot's, from its root entry in the replayed command's slot table. Reads are plain:
+//! (`ZeroAddress`). Reads are plain:
 //! a vertex function has no barrier a coherence could order them with.
 
 use crate::error::{Error, StageIoCause, Unsupported};

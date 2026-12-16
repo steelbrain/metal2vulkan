@@ -25,8 +25,170 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// A runtime's counters, cumulative, by name.
-pub type Counters = BTreeMap<&'static str, u64>;
+/// A runtime's gauges by name: what it holds live at one read ([`Backend::live`]).
+pub type Gauges = BTreeMap<&'static str, u64>;
+
+/// The names of a span's counts in the order their values are kept: a backend's counters in the
+/// order its play's first read gave them ([`Backend::counters`]), or the counts the stream fixes
+/// ([`FIXED`]). A report's line joins them to their values in sorted name order.
+#[derive(Default)]
+struct CounterNames {
+    names: Box<[&'static str]>,
+    /// The positions of `names`, in sorted name order.
+    sorted: Box<[usize]>,
+}
+
+impl CounterNames {
+    /// `names`, in their order; Err with a name they hold twice.
+    fn new(names: &[&'static str]) -> Result<CounterNames, &'static str> {
+        let mut sorted: Vec<usize> = (0..names.len()).collect();
+        sorted.sort_unstable_by_key(|&at| names[at]);
+        let twice = sorted
+            .windows(2)
+            .find(|pair| names[pair[0]] == names[pair[1]]);
+        if let Some(pair) = twice {
+            return Err(names[pair[0]]);
+        }
+        Ok(CounterNames {
+            names: names.into(),
+            sorted: sorted.into(),
+        })
+    }
+
+    /// The first position at which `read` differs from these names, its length where it is these
+    /// names with more after them; none where it is these names in their order. Each read of a
+    /// backend gives the same static names, so a name is first compared by its address.
+    fn differs(&self, read: &[&'static str]) -> Option<usize> {
+        let same = |(a, b): (&&str, &&str)| std::ptr::eq(*a, *b) || a == b;
+        match self.names.iter().zip(read).position(|pair| !same(pair)) {
+            Some(at) => Some(at),
+            None => (read.len() != self.names.len()).then(|| read.len().min(self.names.len())),
+        }
+    }
+
+    /// The position of `name`.
+    fn position(&self, name: &str) -> Option<usize> {
+        let at = self.sorted.binary_search_by(|&at| self.names[at].cmp(name));
+        at.ok().map(|at| self.sorted[at])
+    }
+}
+
+/// Counts by name: a backend's counters (their growth over a span of a play), or what the stream
+/// fixed over a span. A play's spans all hold the same names, its first read's, each value at
+/// its name's position; names join values only where they are read out ([`Counters::get`],
+/// [`Counters::iter`]). Two are equal where they hold the same names with the same values.
+#[derive(Clone, Default)]
+pub struct Counters {
+    names: Arc<CounterNames>,
+    /// Each count, at its name's position.
+    values: Vec<u64>,
+}
+
+impl Counters {
+    /// `values`, at the positions of `names`.
+    fn of(names: &Arc<CounterNames>, values: Vec<u64>) -> Counters {
+        Counters {
+            names: Arc::clone(names),
+            values,
+        }
+    }
+
+    /// The count of `name`, where these counts hold it.
+    pub fn get(&self, name: &str) -> Option<&u64> {
+        self.names.position(name).map(|at| &self.values[at])
+    }
+
+    /// Each name with its count, in sorted name order.
+    pub fn iter(&self) -> impl Iterator<Item = (&'static str, u64)> + '_ {
+        (self.names.sorted.iter()).map(|&at| (self.names.names[at], self.values[at]))
+    }
+
+    /// Add `from`'s counts to these, of the same names; counts of no names (a span with nothing
+    /// counted yet, `Counts::default`) take `from`'s.
+    fn add(&mut self, from: &Counters) {
+        if self.names.names.is_empty() {
+            self.clone_from(from);
+            return;
+        }
+        assert!(
+            Arc::ptr_eq(&self.names, &from.names),
+            "counts of other names"
+        );
+        for (count, more) in self.values.iter_mut().zip(&from.values) {
+            *count += more;
+        }
+    }
+}
+
+/// Each name with its count, as a map.
+impl fmt::Debug for Counters {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_map().entries(self.iter()).finish()
+    }
+}
+
+impl PartialEq for Counters {
+    fn eq(&self, other: &Counters) -> bool {
+        self.iter().eq(other.iter())
+    }
+}
+
+impl Eq for Counters {}
+
+impl std::ops::Index<&str> for Counters {
+    type Output = u64;
+
+    fn index(&self, name: &str) -> &u64 {
+        (self.get(name)).unwrap_or_else(|| panic!("no count named {name}"))
+    }
+}
+
+/// Counts of `pairs`' names, in their order: a span's counts as a test writes them. Panics where
+/// a name comes twice.
+impl<const N: usize> From<[(&'static str, u64); N]> for Counters {
+    fn from(pairs: [(&'static str, u64); N]) -> Counters {
+        let names = pairs.map(|(name, _)| name);
+        let names = CounterNames::new(&names).unwrap_or_else(|name| panic!("{name} twice"));
+        Counters {
+            names: Arc::new(names),
+            values: pairs.map(|(_, value)| value).to_vec(),
+        }
+    }
+}
+
+/// One read of a backend's counters ([`Backend::counters`]): each value with its name, in the
+/// order the backend gives them, which is the same at every read of a play. The player keeps one
+/// and reads into it again, so a read allocates nothing once the first has sized it.
+#[derive(Debug, Default)]
+pub struct CounterRead {
+    names: Vec<&'static str>,
+    values: Vec<u64>,
+}
+
+impl CounterRead {
+    /// Counter `name` reads `value`.
+    pub fn push(&mut self, name: &'static str, value: u64) {
+        self.names.push(name);
+        self.values.push(value);
+    }
+
+    /// Each of `counters` reads its value, in order.
+    pub fn extend(&mut self, counters: impl IntoIterator<Item = (&'static str, u64)>) {
+        for (name, value) in counters {
+            self.push(name, value);
+        }
+    }
+
+    /// Each counter with what it read, in the order the backend gave them.
+    pub fn iter(&self) -> impl Iterator<Item = (&'static str, u64)> + '_ {
+        self.names.iter().copied().zip(self.values.iter().copied())
+    }
+
+    fn clear(&mut self) {
+        self.names.clear();
+        self.values.clear();
+    }
+}
 
 /// The frames (counted from 0) at whose end the player reads the runtime's gauges once they hold
 /// still ([`Backend::settled_live`]): a play's loop iterations 100 and 200, between which the
@@ -34,20 +196,60 @@ pub type Counters = BTreeMap<&'static str, u64>;
 /// one equal (`gauge_records`).
 pub const GAUGE_FRAMES: [usize; 2] = [100, 200];
 
-/// The counts the stream fixes, the same on every play of it on any runtime: the calls played,
-/// the command buffers committed, the encoders made, the draws, dispatches and blit commands
-/// their calls issued, the buffer slots their set-buffer calls set (`binds`), the address-looking
-/// words of the bytes it wrote and the 8-byte values at offsets 4 past a
-/// multiple of 8 that lie in a live range, the words of those it moved as noted, and the bytes it
-/// wrote.
-const CALLS: &str = "calls";
-const COMMITS: &str = "commits";
-const ENCODERS: &str = "encoders";
-const DRAWS: &str = "draws";
-const DISPATCHES: &str = "dispatches";
+/// The counts the stream fixes, the same on every play of it on any runtime, by name, each kept
+/// at its position here: the calls played, the command buffers committed, the encoders made, the
+/// draws, dispatches and blit commands their calls issued, the buffer slots their set-buffer
+/// calls set (`binds`), the address-looking words of the bytes it wrote and the 8-byte values at
+/// offsets 4 past a multiple of 8 that lie in a live range, the words of those it moved as noted,
+/// and the bytes it wrote.
+const FIXED: [&str; 19] = [
+    "calls",
+    "commits",
+    "encoders",
+    "draws",
+    "dispatches",
+    "blits",
+    BINDS[0],
+    BINDS[1],
+    BINDS[2],
+    BINDS[3],
+    BINDS[4],
+    BINDS[5],
+    "address_looking_words",
+    "noted_words",
+    "texel_only_words",
+    "misaligned_address_words",
+    "written_bytes",
+    "address_arguments",
+    "relocated_words",
+];
+
+/// The position of `name` in [`FIXED`]; a name it does not hold stops the build.
+const fn fixed(name: &str) -> usize {
+    let name = name.as_bytes();
+    let mut at = 0;
+    while at < FIXED.len() {
+        let held = FIXED[at].as_bytes();
+        let mut byte = 0;
+        while byte < held.len() && byte < name.len() && held[byte] == name[byte] {
+            byte += 1;
+        }
+        if byte == held.len() && byte == name.len() {
+            return at;
+        }
+        at += 1;
+    }
+    panic!("not a count the stream fixes")
+}
+
+const CALLS: usize = fixed("calls");
+const COMMITS: usize = fixed("commits");
+const ENCODERS: usize = fixed("encoders");
+const DRAWS: usize = fixed("draws");
+const DISPATCHES: usize = fixed("dispatches");
 /// An encoder's copies, fills, mipmap generations, synchronizes and indirect command buffer
 /// resets and optimizations (`BLIT_COMMANDS`).
-const BLITS: &str = "blits";
+const BLITS: usize = fixed("blits");
 /// The selectors' starts of the blit commands [`BLITS`] counts.
 const BLIT_COMMANDS: [&str; 6] = [
     "copy",
@@ -57,45 +259,26 @@ const BLIT_COMMANDS: [&str; 6] = [
     "resetCommandsInBuffer",
     "optimize",
 ];
+/// The first of the buffer slots' counts, the six of [`BINDS`] in their order.
+const BOUND: usize = fixed(BINDS[0]);
 /// The 8-byte words at a multiple of 8 from their target's start, in the bytes the player put
 /// into an object with a recorded range and in `set*Bytes` data, whose value lies in a live
 /// recorded range: counted as the stream holds them (`docs/REPLAY-STREAM.md`, section 5).
-const ADDRESS_LOOKING_WORDS: &str = "address_looking_words";
+const ADDRESS_LOOKING_WORDS: usize = fixed("address_looking_words");
 /// Of those, the words whose value lies in the recorded range of a buffer the stream noted escaped
 /// (`m2v.bufferEscaped`), each moved to where the play put that range's object, plus its offset.
-const NOTED_WORDS: &str = "noted_words";
+const NOTED_WORDS: usize = fixed("noted_words");
 /// The words that would be noted but lie in a buffer the stream reaches only as texels, through
 /// textures over it (`read_ahead`'s `texel_only`): no shader loads an address from it, and they
 /// play as recorded.
-const TEXEL_ONLY_WORDS: &str = "texel_only_words";
-const MISALIGNED_WORDS: &str = "misaligned_address_words";
-const WRITTEN_BYTES: &str = "written_bytes";
+const TEXEL_ONLY_WORDS: usize = fixed("texel_only_words");
+const MISALIGNED_WORDS: usize = fixed("misaligned_address_words");
+const WRITTEN_BYTES: usize = fixed("written_bytes");
 /// The address arguments of the calls played.
-const ADDRESS_ARGUMENTS: &str = "address_arguments";
+const ADDRESS_ARGUMENTS: usize = fixed("address_arguments");
 /// The address arguments the address map moved: those in a live range whose object the runtime
 /// made at another address than the recorded one (none where the backend makes each at its own).
-const RELOCATED_WORDS: &str = "relocated_words";
-const FIXED: [&str; 19] = [
-    CALLS,
-    COMMITS,
-    ENCODERS,
-    DRAWS,
-    DISPATCHES,
-    BLITS,
-    BINDS[0],
-    BINDS[1],
-    BINDS[2],
-    BINDS[3],
-    BINDS[4],
-    BINDS[5],
-    ADDRESS_LOOKING_WORDS,
-    NOTED_WORDS,
-    TEXEL_ONLY_WORDS,
-    MISALIGNED_WORDS,
-    WRITTEN_BYTES,
-    ADDRESS_ARGUMENTS,
-    RELOCATED_WORDS,
-];
+const RELOCATED_WORDS: usize = fixed("relocated_words");
 
 /// The host's record of a Private buffer range's bytes around one dispatch
 /// (`docs/REPLAY-STREAM.md`, section 8).
@@ -170,19 +353,21 @@ pub trait Backend {
         call: &Call,
         descriptor: &[Call],
     ) -> Result<(u64, u64), PlayError>;
-    /// The runtime's counters now.
-    fn counters(&mut self) -> Counters;
+    /// The runtime's counters now, cumulative, each pushed with its name into `read`, which is
+    /// empty: the same names in the same order at every read of a play. A read whose names
+    /// differ from the play's first read's stops the play ([`PlayError::Counters`]).
+    fn counters(&mut self, read: &mut CounterRead);
     /// Lines of the backend's own for the report, after the player's.
     fn lines(&self) -> Vec<String>;
     /// The runtime's gauges now: what it holds live, which a frame's end reports as it stands
     /// (`Report::ends`), never as growth.
-    fn live(&mut self) -> Counters;
+    fn live(&mut self) -> Gauges;
 
     /// The runtime's gauges once what its own threads free after the frame's work retired has
     /// gone, which the end of each frame of [`GAUGE_FRAMES`] reports, so that two plays of one
     /// stream read them alike there. A backend whose gauges move on no thread of its own reads
     /// them now.
-    fn settled_live(&mut self) -> Counters {
+    fn settled_live(&mut self) -> Gauges {
         self.live()
     }
 
@@ -265,6 +450,9 @@ pub enum PlayError {
     Invalid(String),
     /// A command buffer's dump could not be written ([`Player::dumping`]).
     Dump(String),
+    /// The backend's counters named one counter twice at the play's first read, or a later read
+    /// named others than the first, or in another order ([`Backend::counters`]).
+    Counters(String),
 }
 
 impl fmt::Display for PlayError {
@@ -275,6 +463,7 @@ impl fmt::Display for PlayError {
             PlayError::Runtime { selector, error } => write!(f, "{selector}: {error}"),
             PlayError::Invalid(why) => write!(f, "invalid stream: {why}"),
             PlayError::Dump(why) => write!(f, "dump: {why}"),
+            PlayError::Counters(why) => write!(f, "counters: {why}"),
         }
     }
 }
@@ -347,7 +536,8 @@ pub struct IdDiffers {
     pub word: Option<u32>,
 }
 
-/// What one span of a play counted.
+/// What one span of a play counted: each of a play's spans of the same names, or of none where
+/// it counted nothing (a frame that completed no group).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     /// Fixed by the stream: the same on every play of it, on any runtime.
@@ -359,8 +549,8 @@ pub struct Counts {
 
 impl Counts {
     fn add(&mut self, from: &Counts) {
-        add(&mut self.stream, &from.stream);
-        add(&mut self.executed, &from.executed);
+        self.stream.add(&from.stream);
+        self.executed.add(&from.executed);
     }
 }
 
@@ -548,7 +738,7 @@ pub struct End {
     /// Linux).
     pub resident_bytes: Option<u64>,
     /// The runtime's gauges then (`Backend::live`).
-    pub live: Counters,
+    pub live: Gauges,
     /// Where the frame's wall time went.
     pub times: Times,
 }
@@ -569,6 +759,9 @@ pub struct Times {
     /// Calls that make or release a buffer, texture, heap or block, and the longest one.
     pub resource: u64,
     pub resource_max: u64,
+    /// Of `resource`, the calls that make a texture (a selector that starts with `newTexture`:
+    /// a device's, a heap's, a buffer's and a view's).
+    pub texture: u64,
     /// Calls that make a library, a function or a pipeline state, and the longest one.
     pub pipeline: u64,
     pub pipeline_max: u64,
@@ -686,7 +879,11 @@ fn timed<B: Backend>(
 ) -> Result<Made, PlayError> {
     let began = std::time::Instant::now();
     let made = backend.call(call);
-    times.add(cost, since(began));
+    let nanos = since(began);
+    times.add(cost, nanos);
+    if cost == Cost::Resource && call.selector.starts_with("newTexture") {
+        times.texture += nanos;
+    }
     made
 }
 
@@ -781,7 +978,8 @@ impl Report {
             let t = &end.times;
             lines.push(format!(
                 "end {at} wall_nanos={} unix_nanos={}{resident} times stream={} write={} read={} wait={} \
-                 resource={} resource_max={} pipeline={} pipeline_max={} other={} upload={} \
+                 resource={} resource_max={} texture={} pipeline={} pipeline_max={} other={} \
+                 upload={} \
                  count={} player={} untimed_waits={} untimed_wait={} gpu_busy={} gpu_longest={} \
                  gpu_longest_cb={} live{live}",
                 end.wall_nanos,
@@ -792,6 +990,7 @@ impl Report {
                 t.wait,
                 t.resource,
                 t.resource_max,
+                t.texture,
                 t.pipeline,
                 t.pipeline_max,
                 t.other,
@@ -1036,9 +1235,16 @@ pub struct Player<'b, B: Backend> {
     position: u64,
     /// The compute dispatches to prepare, read ahead, by the position they are due at.
     prepass: Prepass,
-    baseline: Counters,
-    /// The counts the stream fixes, since the last group.
-    fixed: Counters,
+    /// The names of the backend's counters, from the play's first read (`begin_counts`).
+    names: Arc<CounterNames>,
+    /// The names of the counts the stream fixes ([`FIXED`]).
+    fixed_names: Arc<CounterNames>,
+    /// The last read of the backend's counters, read into again at each read (`read_counters`).
+    read: CounterRead,
+    /// The backend's counters where the group being played began, at the positions of `names`.
+    baseline: Vec<u64>,
+    /// The counts the stream fixes, since the last group, at their positions in [`FIXED`].
+    fixed: [u64; FIXED.len()],
     /// What the live encoders' buffer slots hold, for the binds the stream fixes.
     binds: Binds,
     frame: Counts,
@@ -1099,19 +1305,6 @@ struct Dump {
     stored: HashMap<u64, BTreeMap<u64, BTreeSet<Part>>>,
     /// The listed command buffers that completed and are not yet written out.
     completed: Vec<u64>,
-}
-
-/// `now` past `base`, key by key.
-fn grown(now: &Counters, base: &Counters) -> Counters {
-    let grown = now.iter();
-    let grown = grown.map(|(&k, &v)| (k, v.saturating_sub(base.get(k).copied().unwrap_or(0))));
-    grown.collect()
-}
-
-fn add(into: &mut Counters, from: &Counters) {
-    for (&k, &v) in from {
-        *into.entry(k).or_default() += v;
-    }
 }
 
 /// A call the player makes of its own: `selector` on `receiver` with `args`, making `result`.
@@ -1190,8 +1383,9 @@ pub(super) fn upload(call: &Call) -> Result<Option<Upload>, PlayError> {
 /// The plain Metal call a record of the host's own plumbing stands for
 /// (`docs/REPLAY-STREAM.md`, section 4): a buffer the host made exportable, or whose texture
 /// rows may keep bytes between them, is `newBufferWithLength:options:`; a queue it kept apart,
-/// `newCommandQueue`. None for an exported buffer the host did not make (result 0): the program
-/// then made its buffer by a later call.
+/// `newCommandQueue`, or `newCommandQueueWithMaxCommandBufferCount:` of the count the program
+/// asked for. None for an exported buffer the host did not make (result 0): the program then made
+/// its buffer by a later call.
 fn plain(mut call: Call) -> Option<Call> {
     match &*call.selector {
         "m2v.newBufferOfLengthPaddingUnobserved"
@@ -1204,6 +1398,9 @@ fn plain(mut call: Call) -> Option<Call> {
             call.args.truncate(2);
         }
         "m2v.newCommandQueueUnshared" => call.selector = Arc::from("newCommandQueue"),
+        "m2v.newCommandQueueUnsharedWithMaxCommandBufferCount:" => {
+            call.selector = Arc::from("newCommandQueueWithMaxCommandBufferCount:");
+        }
         _ => {}
     }
     Some(call)
@@ -1260,8 +1457,8 @@ fn states_only_keeps(selector: &str) -> bool {
 
 impl<'b, B: Backend> Player<'b, B> {
     pub fn new(backend: &'b mut B) -> Self {
-        let baseline = backend.counters();
-        let fixed = FIXED.into_iter().map(|key| (key, 0)).collect();
+        let fixed_names =
+            CounterNames::new(&FIXED).expect("each count the stream fixes named once");
         let report = Report::default();
         Player {
             backend,
@@ -1284,8 +1481,11 @@ impl<'b, B: Backend> Player<'b, B> {
             texel_only_live: HashSet::new(),
             position: 0,
             prepass: Prepass::default(),
-            baseline,
-            fixed,
+            names: Arc::default(),
+            fixed_names: Arc::new(fixed_names),
+            read: CounterRead::default(),
+            baseline: Vec::new(),
+            fixed: [0; FIXED.len()],
             binds: Binds::default(),
             frame: Counts::default(),
             frame_began: None,
@@ -1385,25 +1585,23 @@ impl<'b, B: Backend> Player<'b, B> {
 
     /// Play every call of `stream`; the report holds what ran, whether or not it all did.
     pub fn play(mut self, stream: &mut StreamReader) -> (Report, Result<(), PlayError>) {
-        let start = self.baseline.clone();
-        let mut left_out = Counters::new();
-        if stream.flags() & super::FLAG_ANNOUNCED_BYTES_RECORDED != 0 {
-            self.backend.announced_bytes_recorded();
-        }
-        let result = self.read_ahead(stream);
-        let result = result.and_then(|()| self.all(stream, &mut left_out));
-        let ended = result.and_then(|stopped| self.finish(stopped));
-        let ended = ended.and_then(|()| self.dump_completed(&mut left_out));
-        let now = self.backend.counters();
-        let mut executed = grown(&now, &start);
-        for (key, value) in &mut executed {
-            *value = value.saturating_sub(left_out.get(key).copied().unwrap_or(0));
-        }
-        let mut stream = self.fixed.clone();
-        for (_, group) in &self.report.completed {
-            add(&mut stream, &group.stream);
-        }
-        self.report.total = Counts { stream, executed };
+        let ended = match self.begin_counts() {
+            Err(error) => Err(error),
+            Ok(start) => {
+                // What the player's own work counted (`uncounted`), at the positions of `names`.
+                let mut left_out = vec![0; start.len()];
+                if stream.flags() & super::FLAG_ANNOUNCED_BYTES_RECORDED != 0 {
+                    self.backend.announced_bytes_recorded();
+                }
+                // The read-ahead's asks of placement-heap sizes are the player's own work.
+                let ahead = self.uncounted(&mut left_out, |player| player.read_ahead(stream));
+                let result = ahead.and_then(|()| self.all(stream, &mut left_out));
+                let ended = result.and_then(|stopped| self.finish(stopped));
+                let ended = ended.and_then(|()| self.dump_completed(&mut left_out));
+                let total = self.total(&start, &left_out);
+                ended.and(total)
+            }
+        };
         self.report.texture_writes = self.texwrites.counts();
         self.report.managed_reads = self.stale.counts();
         self.report.covered = self.covers.covers;
@@ -1413,11 +1611,7 @@ impl<'b, B: Backend> Player<'b, B> {
 
     /// Play the calls to the stream's end or to the last frame: whether the play stopped after
     /// its last frame (`until_frame`).
-    fn all(
-        &mut self,
-        stream: &mut StreamReader,
-        left_out: &mut Counters,
-    ) -> Result<bool, PlayError> {
+    fn all(&mut self, stream: &mut StreamReader, left_out: &mut [u64]) -> Result<bool, PlayError> {
         loop {
             self.frame_began.get_or_insert_with(std::time::Instant::now);
             let began = std::time::Instant::now();
@@ -1441,11 +1635,12 @@ impl<'b, B: Backend> Player<'b, B> {
                 self.backend.prepare(due);
             }
             self.position += 1;
-            for key in [Some(CALLS), issued].into_iter().flatten() {
-                *self.fixed.entry(key).or_default() += 1;
+            self.fixed[CALLS] += 1;
+            if let Some(issued) = issued {
+                self.fixed[issued] += 1;
             }
-            for (key, count) in BINDS.into_iter().zip(bound) {
-                *self.fixed.entry(key).or_default() += count;
+            for (at, count) in bound.into_iter().enumerate() {
+                self.fixed[BOUND + at] += count;
             }
             self.dump_completed(left_out)?;
             let ended = self.report.frames.len();
@@ -1637,7 +1832,7 @@ impl<'b, B: Backend> Player<'b, B> {
         &mut self,
         stream: &mut StreamReader,
         call: Call,
-        left_out: &mut Counters,
+        left_out: &mut [u64],
     ) -> Result<(), PlayError> {
         // A message to nil does nothing: a call of receiver 0 that makes nothing and names no
         // class (a class's call is `MTLX.selector`, the host's `m2v.selector`).
@@ -1878,7 +2073,7 @@ impl<'b, B: Backend> Player<'b, B> {
     /// the parts of it they stored, and each texture their compute encoders bound, its first
     /// level and slice, read now, covered whole where the cover rule holds any byte of it covered
     /// now.
-    fn dump_completed(&mut self, left_out: &mut Counters) -> Result<(), PlayError> {
+    fn dump_completed(&mut self, left_out: &mut [u64]) -> Result<(), PlayError> {
         let Some(dump) = &mut self.dump else {
             return Ok(());
         };
@@ -1926,7 +2121,7 @@ impl<'b, B: Backend> Player<'b, B> {
     }
 
     /// The count `call` adds once played, where it is an encoder's draw, dispatch or blit command.
-    fn issued(&self, call: &Call) -> Option<&'static str> {
+    fn issued(&self, call: &Call) -> Option<usize> {
         if self.kinds.get(&call.receiver) != Some(&Kind::Encoder) {
             return None;
         }
@@ -1966,7 +2161,7 @@ impl<'b, B: Backend> Player<'b, B> {
         (self.stale).committed(command_buffer, self.report.frames.len() as u64);
         self.committed.push(command_buffer);
         self.run(&own_call("commit", command_buffer, 0, &[]))?;
-        *self.fixed.entry(COMMITS).or_default() += 1;
+        self.fixed[COMMITS] += 1;
         self.drain()
     }
 
@@ -2056,9 +2251,8 @@ impl<'b, B: Backend> Player<'b, B> {
             };
             args.push(arg);
         }
-        *self.fixed.entry(RELOCATED_WORDS).or_default() += relocated;
-        *self.fixed.entry(ADDRESS_ARGUMENTS).or_default() +=
-            args.iter().map(addresses).sum::<u64>();
+        self.fixed[RELOCATED_WORDS] += relocated;
+        self.fixed[ADDRESS_ARGUMENTS] += args.iter().map(addresses).sum::<u64>();
         if sets_bytes(&call.selector) {
             if let Some(Value::Bytes(data)) = args.first_mut() {
                 self.place_words(data, 0, None);
@@ -2137,7 +2331,7 @@ impl<'b, B: Backend> Player<'b, B> {
                 self.place_words(data, at, Some(upload.target));
             }
             (self.covers).written(upload.target, Some((at, data.len() as u64)));
-            *self.fixed.entry(WRITTEN_BYTES).or_default() += data.len() as u64;
+            self.fixed[WRITTEN_BYTES] += data.len() as u64;
         }
         Ok(call)
     }
@@ -2173,7 +2367,7 @@ impl<'b, B: Backend> Player<'b, B> {
             self.outside.insert(object);
         }
         if kind == Kind::Encoder {
-            *self.fixed.entry(ENCODERS).or_default() += 1;
+            self.fixed[ENCODERS] += 1;
         }
         if kind == Kind::CommandBuffer {
             let pending = Pending {
@@ -2259,7 +2453,7 @@ impl<'b, B: Backend> Player<'b, B> {
         if self.addresses.holds(target) {
             self.place_words(&mut data, offset, Some(target));
         }
-        *self.fixed.entry(WRITTEN_BYTES).or_default() += data.len() as u64;
+        self.fixed[WRITTEN_BYTES] += data.len() as u64;
         self.covers
             .written(target, Some((offset, data.len() as u64)));
         self.write_bytes(target, offset, &data)
@@ -2274,8 +2468,8 @@ impl<'b, B: Backend> Player<'b, B> {
     /// are counted apart: no shader loads an address from it.
     fn place_words(&mut self, data: &mut [u8], offset: u64, target: Option<u64>) {
         let (aligned, misaligned) = self.addresses.census(data, offset);
-        *self.fixed.entry(ADDRESS_LOOKING_WORDS).or_default() += aligned;
-        *self.fixed.entry(MISALIGNED_WORDS).or_default() += misaligned;
+        self.fixed[ADDRESS_LOOKING_WORDS] += aligned;
+        self.fixed[MISALIGNED_WORDS] += misaligned;
         if aligned == 0 || self.escaped.is_empty() {
             return;
         }
@@ -2283,11 +2477,11 @@ impl<'b, B: Backend> Player<'b, B> {
         let noted = |object| escaped.contains_key(&object);
         if target.is_some_and(|target| self.texel_only_live.contains(&target)) {
             let kept = self.addresses.count_noted(data, offset, noted);
-            *self.fixed.entry(TEXEL_ONLY_WORDS).or_default() += kept;
+            self.fixed[TEXEL_ONLY_WORDS] += kept;
             return;
         }
         let moved = self.addresses.move_noted(data, offset, noted);
-        *self.fixed.entry(NOTED_WORDS).or_default() += moved;
+        self.fixed[NOTED_WORDS] += moved;
     }
 
     /// `m2v.bufferEscaped`: the program may hold its receiver's address in memory, from then on
@@ -2317,7 +2511,7 @@ impl<'b, B: Backend> Player<'b, B> {
         &mut self,
         object: u64,
         recorded: Option<Hash>,
-        left_out: &mut Counters,
+        left_out: &mut [u64],
     ) -> Result<Vec<u8>, PlayError> {
         let bytes = self.uncounted(left_out, |player| player.read_back(object))?;
         self.report.checks.push(Check {
@@ -2336,14 +2530,21 @@ impl<'b, B: Backend> Player<'b, B> {
     /// counts: out of the group it would fall in, and into `left_out`, which the total leaves out.
     fn uncounted<T>(
         &mut self,
-        left_out: &mut Counters,
+        left_out: &mut [u64],
         work: impl FnOnce(&mut Self) -> Result<T, PlayError>,
     ) -> Result<T, PlayError> {
-        let before = self.counters();
+        self.read_counters()?;
+        let before = self.read.values.clone();
         let done = work(self);
-        let own = grown(&self.counters(), &before);
-        add(left_out, &own);
-        add(&mut self.baseline, &own);
+        self.read_counters()?;
+        let read = (self.read.values.iter()).zip(&before);
+        for ((own, baseline), (now, before)) in
+            left_out.iter_mut().zip(&mut self.baseline).zip(read)
+        {
+            let grown = now.saturating_sub(*before);
+            *own += grown;
+            *baseline += grown;
+        }
         done
     }
 
@@ -2440,11 +2641,51 @@ impl<'b, B: Backend> Player<'b, B> {
     }
 
     /// The runtime's counters now, timed (`Times::count`).
-    fn counters(&mut self) -> Counters {
+    /// The play's first read of the backend's counters, which fixes their names for the play
+    /// (`names`): the baseline the first group's growth is counted from, and the play's total's
+    /// (`total`). Err where it names a counter twice.
+    fn begin_counts(&mut self) -> Result<Vec<u64>, PlayError> {
+        self.backend.counters(&mut self.read);
+        let names = CounterNames::new(&self.read.names).map_err(|name| {
+            PlayError::Counters(format!("{name} named twice at the play's first read"))
+        })?;
+        self.names = Arc::new(names);
+        self.baseline = self.read.values.clone();
+        Ok(self.read.values.clone())
+    }
+
+    /// Read the backend's counters again into `read`, timed (`Times::count`). Err where the read
+    /// names other counters than the play's first, or in another order: a backend whose counters
+    /// change their names mid-play.
+    fn read_counters(&mut self) -> Result<(), PlayError> {
         let began = std::time::Instant::now();
-        let counters = self.backend.counters();
+        self.read.clear();
+        self.backend.counters(&mut self.read);
         self.times.count += since(began);
-        counters
+        let Some(at) = self.names.differs(&self.read.names) else {
+            return Ok(());
+        };
+        let name = |names: &[&str]| names.get(at).map_or("none".to_owned(), |n| n.to_string());
+        Err(PlayError::Counters(format!(
+            "a read named {} at position {at}, where the play's first read named {}",
+            name(&self.read.names),
+            name(&self.names.names)
+        )))
+    }
+
+    /// The play's total: what the stream fixed in all, and how far the backend's counters grew
+    /// from `start`, the play's first read, less what the player's own work counted (`left_out`).
+    fn total(&mut self, start: &[u64], left_out: &[u64]) -> Result<(), PlayError> {
+        self.read_counters()?;
+        let grown = (self.read.values.iter().zip(start).zip(left_out))
+            .map(|((now, start), own)| now.saturating_sub(*start).saturating_sub(*own));
+        let executed = Counters::of(&self.names, grown.collect());
+        let mut stream = Counters::of(&self.fixed_names, self.fixed.to_vec());
+        for (_, group) in &self.report.completed {
+            stream.add(&group.stream);
+        }
+        self.report.total = Counts { stream, executed };
+        Ok(())
     }
 
     /// The bytes of blob `hash` of `stream`, timed (`Times::stream`).
@@ -2542,16 +2783,17 @@ impl<'b, B: Backend> Player<'b, B> {
             dump.completed
                 .extend(ready.iter().filter(|id| named.contains_key(id)));
         }
-        let now = self.counters();
-        let executed = grown(&now, &self.baseline);
+        self.read_counters()?;
+        let grown =
+            (self.read.values.iter().zip(&self.baseline)).map(|(now, at)| now.saturating_sub(*at));
         let group = Counts {
-            stream: self.fixed.clone(),
-            executed,
+            stream: Counters::of(&self.fixed_names, self.fixed.to_vec()),
+            executed: Counters::of(&self.names, grown.collect()),
         };
         self.frame.add(&group);
         self.report.completed.push((ready, group));
-        self.baseline = now;
-        self.fixed.values_mut().for_each(|v| *v = 0);
+        self.baseline.copy_from_slice(&self.read.values);
+        self.fixed = [0; FIXED.len()];
         Ok(())
     }
 }

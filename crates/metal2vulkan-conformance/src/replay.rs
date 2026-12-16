@@ -7,6 +7,7 @@
 use crate::allowance::{Justification, Offered};
 use crate::case::{inputs_node, Case, MetalSource, Side, Venue, INPUTS_SITE};
 use crate::compare::{compare_run, Unfired};
+use crate::diff::{Divergence, DivergenceKind};
 use crate::recording::{self, Answer, Lookup, Recording};
 use crate::transcript::{Node, Sites, Transcript};
 use crate::verdict::Verdict;
@@ -239,7 +240,19 @@ fn verdict_over(
             continue;
         }
         let offered = Offered::new(announced, &answer.validated).on_venue(compression);
-        let found = compare_run(&outcome.transcript, ours, &allowances, offered, stopped);
+        let mut found = compare_run(&outcome.transcript, ours, &allowances, offered, stopped);
+        // A note the case asserts and the run did not announce: a row resting on it must not
+        // cover the run ([`Case::asserted_notices`]).
+        for kind in case.asserted_notices() {
+            if !announced.iter().any(|code| code == kind.code()) {
+                found.divergences.push(Divergence::new(
+                    format!("case/{NOTICES_SITE}"),
+                    DivergenceKind::AssertedNoticeMissing {
+                        code: kind.code().to_owned(),
+                    },
+                ));
+            }
+        }
         let used = Allowances {
             named: found.named,
             unfired: found.unfired.clone(),

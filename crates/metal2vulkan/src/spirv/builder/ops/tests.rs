@@ -2245,6 +2245,71 @@ mod folding {
             .collect()
     }
 
+    /// A 64-bit integer lane stored as two words keeps all 32 bits of each, the low word first.
+    /// Check both lane counts and signednesses, words of unsigned, signed and float lanes, and
+    /// that no bitcast splits a wide lane.
+    #[test]
+    fn integer_lanes_keep_both_words() {
+        let input = [0x0403_0201, 0x8807_0605, 0xffff_ffff, 0x1234_fedc];
+        for lanes in [1u8, 2] {
+            for signed in [false, true] {
+                // The words' lanes: unsigned, signed, float.
+                for words_of in 0..3 {
+                    let count = 2 * lanes;
+                    let m = kernel(&|fb, inp, _| {
+                        let parts: Vec<_> = (0..count)
+                            .map(|i| {
+                                let at = k(fb, u32::from(i));
+                                let p = word(fb, inp, at);
+                                fb.load(p, MemAccess::default()).expect("word")
+                            })
+                            .collect();
+                        let u = uint(fb, 32);
+                        let words = vec(fb.module(), u, count);
+                        let v = fb.composite_construct(words, &parts).expect("words");
+                        let lane = int(fb.module(), 64, signed);
+                        let wide = fb.vec_of(lane, lanes).expect("lanes");
+                        let packed = fb.convert(ConvOp::Bitcast, v, wide).expect("pack");
+                        let w = match words_of {
+                            0 => u,
+                            1 => int(fb.module(), 32, true),
+                            _ => float(fb.module(), 32),
+                        };
+                        let to = vec(fb.module(), w, count);
+                        let split = fb.convert(ConvOp::Bitcast, packed, to).expect("split");
+                        let raw = match words_of {
+                            0 => split,
+                            _ => fb.convert(ConvOp::Bitcast, split, words).expect("bits"),
+                        };
+                        (0..count)
+                            .map(|i| fb.composite_extract(raw, &[u32::from(i)]).expect("word"))
+                            .collect()
+                    });
+                    for node in m.blocks.iter().flat_map(|b| &b.insts) {
+                        if let Inst::Convert {
+                            op: ConvOp::Bitcast,
+                            a,
+                            ..
+                        } = &node.inst
+                        {
+                            let ty = m.values[a.index()].ty;
+                            let elem = match m.types.get(ty).expect("type") {
+                                Type::Vector { elem, .. } => *elem,
+                                _ => ty,
+                            };
+                            assert!(!matches!(
+                                m.types.get(elem),
+                                Ok(Type::Int { width: 64, .. })
+                            ));
+                        }
+                    }
+                    let n = u32::from(count);
+                    assert_eq!(run_kernel(&m, 1, n, &input), input[..usize::from(count)]);
+                }
+            }
+        }
+    }
+
     /// `OpUMulExtended` and `OpSMulExtended` of 64-bit lanes, which the builder emits from the
     /// operands' 32-bit halves (`mul_extended_from_halves`), give the exact 128-bit product, its
     /// low and high words, of every pair of edge operands (0, 1, 2, -1, `i64::MIN`, `i64::MAX`,

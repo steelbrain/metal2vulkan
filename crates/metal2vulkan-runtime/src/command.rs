@@ -12,16 +12,16 @@ use crate::error::{Error, Refusal};
 use crate::event::{Event, EventInner};
 use crate::fault::{Binds, DeviceFault};
 use crate::fence::Fences;
-use crate::handed::Handed;
+use crate::handed::{HandedList, Noted, Taken};
 use crate::hazard::{Access, Hazards};
-use crate::kept::{Handle, Lent, Objects};
-use crate::memory::Block;
+use crate::kept::{Handle, Lent, Objects, Uncounted};
+use crate::memory::{Block, BlockId};
 use crate::over::{self, Overs, Reached};
 use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::render::RenderPipelineState;
-use crate::ring::{Placed, Writes};
+use crate::ring::{Placed, Reserved, Writes};
 use crate::sampler::SamplerState;
 use crate::texture::{Attachment, Image, OverCopy, Texture, TextureInner, TextureObject};
 use crate::times::{self, Pair, Times};
@@ -229,6 +229,10 @@ pub(crate) struct CbState {
     times: Times,
     /// An encoder holds `building`.
     encoding: bool,
+    /// Its commands are ended ([`Building::finish`]) by a commit that failed after their end, at
+    /// a quiesce or at its copy-in's making: no encoder call records into `building`, and a
+    /// commit again submits it as it is.
+    sealed: bool,
     /// From its commit until it retires: its pair of timestamp queries, where it took one.
     stamps: Option<Pair>,
     /// The threads waiting on `changed` ([`CommandBuffer::wait`]): its enqueue and commit wake
@@ -237,6 +241,10 @@ pub(crate) struct CbState {
     /// Its mark in its queue's record for the fault report (`crate::fault::Recent`), from its
     /// commit; 0 for one not written there.
     recent: u64,
+    /// For the device tests: how many of its pair's queries its retirement reset
+    /// ([`CommandBuffer::queries_reset`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    queries_reset: Option<u32>,
 }
 
 impl CbState {
@@ -244,6 +252,9 @@ impl CbState {
     fn open(&mut self) -> Result<&mut Building, Error> {
         if self.encoding {
             return Err(Error::Refused(Refusal::EncoderOpen));
+        }
+        if self.sealed {
+            return Err(Error::Refused(Refusal::Committed));
         }
         self.building
             .as_deref_mut()
@@ -291,6 +302,16 @@ pub(crate) struct Building {
     pub(crate) buffer_lends: usize,
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) last_draw_push: Option<Range<usize>>,
+    /// For the device tests: what the command buffer recorded of the attachment feedback loop's
+    /// enable, its draws and its renderings' ends, in order ([`LoopEvent`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) loop_log: Vec<LoopEvent>,
+    /// A command recorded may read through something other than its bound slots
+    /// ([`CommandBuffer::reads_unbound`]).
+    reads_unbound: bool,
+    /// A command recorded may write through something other than its bound slots
+    /// ([`CommandBuffer::writes_unbound`]).
+    writes_unbound: bool,
     gpu: Gpu,
     handlers: Handlers,
     /// Whether the first command buffer began: the pair was taken, and where one was, the start
@@ -320,6 +341,11 @@ pub(crate) struct Building {
     views: crate::bound::Held,
     /// The graphics pipeline bound in the current segment's command buffer.
     drawn: Option<vk::Pipeline>,
+    /// The attachment feedback loop's enable the current segment's command buffer holds as dynamic
+    /// state (`vkCmdSetAttachmentFeedbackLoopEnableEXT`): `None` before its first set, and after
+    /// a bind of a graphics pipeline that holds it static (the runtime's own), which leaves it
+    /// unset (Vulkan's dynamic state) ([`loop_needed`](Self::loop_needed)).
+    looped: Option<vk::ImageAspectFlags>,
     /// Whether the current segment's command buffer has set 2, the second-plane array, bound at
     /// the compute and at the graphics bind point ([`bind_planes`](Self::bind_planes)).
     planes: [bool; 2],
@@ -342,6 +368,23 @@ pub(crate) struct Building {
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
+}
+
+/// For the device tests: one thing a command buffer recorded that bears on the attachment feedback
+/// loop's enable ([`Building::loop_log`]).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LoopEvent {
+    /// A command buffer of the segments began: it holds no enable.
+    Begin,
+    /// `vkCmdSetAttachmentFeedbackLoopEnableEXT` with these aspects, as their bits
+    /// (`VkImageAspectFlags`), which `Debug` formats where ash's flags have none.
+    Set(u32),
+    /// A draw, with whether it reads an attachment through the loop as the encoder decided, and
+    /// whether the elements its push bytes name hold an attachment in the feedback layout.
+    Draw { decided: bool, named: bool },
+    /// The end of a rendering an encoder began.
+    End,
 }
 
 /// The push constant bytes a command buffer holds, from offset 0, as its pushes left them.
@@ -401,6 +444,9 @@ pub(crate) struct Gpu {
     /// Each heap's block the commands use (`useHeap:`), once: a block released meanwhile is
     /// reused only after the command buffer retires.
     pub(crate) blocks: Vec<Arc<Block>>,
+    /// Each block declared read ([`CommandBuffer::declare_read_block`]), once, kept until the
+    /// command buffer retires: reached, and not written (`crate::coherence`).
+    pub(crate) read_blocks: Vec<Arc<Block>>,
     /// The buffers, textures, sampler states and pipeline states the encoders bound, declared or
     /// copied, once each, kept until the command buffer retires: a buffer's block and device copy
     /// with it, and a texture's and a sampler's elements of set 1 stay theirs while work may read
@@ -408,9 +454,13 @@ pub(crate) struct Gpu {
     pub(crate) kept: Objects,
     /// What the commands wrote into the parameter ring.
     pub(crate) ring: Writes,
-    /// A texture over a Managed buffer's device copy in an image of its own is kept: the submit
-    /// thread looks for the copies in it owes (`crate::over::ManagedOvers`).
-    pub(crate) managed: bool,
+    /// The textures over a Managed buffer's device copy in an image of their own whose images its
+    /// commands use, each once: the submit thread looks for the copies in each owes
+    /// (`crate::over::ManagedOvers`). A kernel's slot that takes a texture's rows uses no image
+    /// (`crate::texture::TexelRows`), so a texture bound for a dispatch is marked at the dispatch that
+    /// uses its image ([`Building::imaged_managed`]); a texture that has no rows, at its
+    /// binding, as every other command's is.
+    pub(crate) managed_imaged: Vec<Arc<TextureInner>>,
     /// It has nothing for the GPU ([`is_empty`](Self::is_empty)) and took a Managed buffer's
     /// copy-in (`crate::capture`), which is then its submission: set by the submit thread as its
     /// group goes. The copy's GPU run is the runtime's own, so its stages count none ([`retire`]).
@@ -519,15 +569,19 @@ pub(crate) struct Segment {
     /// upload that leads its submission takes the copies back owed to them by writes submitted
     /// before it (`crate::over::ManagedOvers`).
     pub(crate) managed_reached: Vec<Arc<BufferInner>>,
-    /// What its commands use of memory another API shares (`crate::handed`): the
+    /// What its commands use of memory another API shares (`crate::handed`), listed at the
+    /// commit from what its encoder calls noted (`Building::list_handed`): the
     /// `vkQueueSubmit2` part that carries it acquires each from the other API's queue family at
     /// its start and releases it to that family at its end, before its signals
     /// (`crate::submit::parts`).
-    pub(crate) handed: Vec<Handed>,
+    pub(crate) handed: HandedList,
     /// The checks at its head and its writes of heap placements with links (`crate::alias`),
     /// where it has any: staged, a command buffer of moves leads it where the checks find one
     /// owed.
     pub(crate) aliased: Option<Box<Aliased>>,
+    /// The tiled textures its command buffer first kept in it: staged, a command buffer of the
+    /// fills those owe leads it, of those no submission took first (`crate::tiled`).
+    pub(crate) fills: Vec<Arc<TextureInner>>,
 }
 
 pub(crate) struct Handlers {
@@ -547,6 +601,9 @@ pub(crate) struct Pending {
     pub(crate) handlers: Handlers,
     /// It took a pair of timestamp queries.
     pub(crate) timed: bool,
+    /// Its submission withdrew it (`submit::withdraw`): its segments were staged, but none of
+    /// their commands went to the GPU.
+    pub(crate) withdrawn: bool,
     /// The host time at its commit ([`host_time`](crate::host_time)).
     pub(crate) committed: u64,
 }
@@ -556,13 +613,15 @@ impl Pending {
     /// first, none where it runs untimed: the start in the first segment with commands, the end
     /// in the last segment, which its commit gave commands unless the command buffer has nothing
     /// for the GPU. A segment is passed once the submit thread stages it into its queue's group,
-    /// which is always submitted: it goes before any later one, and at a loss or a failed
-    /// submission the command buffer ends `DeviceLost`, or `OutOfMemory` where the submission
-    /// withdrew it, whose timestamps are never read. So the
-    /// completion thread reads, with no wait, only queries of a submission it saw complete
-    /// (`readback::timestamps`), which wrote both unless the device cancelled it.
+    /// which goes before any later one. That group's submission sends every segment staged in it
+    /// but where it withdraws a command buffer (`submit::withdraw`), which ends `OutOfMemory`
+    /// with none of its commands sent, its timestamps' writes among them: it wrote none, so its
+    /// retirement resets neither query, as no query a submission did not write is reset
+    /// (`times::reset`). At a loss the command buffer ends `DeviceLost`, its timestamps never
+    /// read. So the completion thread reads, with no wait, only queries of a submission it saw
+    /// complete (`readback::timestamps`), which wrote both unless the device cancelled it.
     pub(crate) fn stamps_written(&self) -> u32 {
-        if !self.timed {
+        if !self.timed || self.withdrawn {
             return 0;
         }
         let segments = &self.gpu.segments;
@@ -596,13 +655,18 @@ impl CommandBuffer {
                         buffer_lends: 0,
                         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                         last_draw_push: None,
+                        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                        loop_log: Vec::new(),
+                        reads_unbound: false,
+                        writes_unbound: false,
                         gpu: Gpu {
                             recorder: None,
                             segments: vec![Segment::default()],
                             blocks: Vec::new(),
+                            read_blocks: Vec::new(),
                             kept,
                             ring: Writes::default(),
-                            managed: false,
+                            managed_imaged: Vec::new(),
                             copy_in_only: false,
                             images: Vec::new(),
                             fences: Fences::default(),
@@ -627,6 +691,7 @@ impl CommandBuffer {
                         bound: None,
                         views: crate::bound::Held::default(),
                         drawn: None,
+                        looped: None,
                         planes: [false; 2],
                         pushed: Pushed::default(),
                         host_written: false,
@@ -638,9 +703,12 @@ impl CommandBuffer {
                     ended: None,
                     times: Times::default(),
                     encoding: false,
+                    sealed: false,
                     stamps: None,
                     waiters: 0,
                     recent: 0,
+                    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                    queries_reset: None,
                 }),
                 changed: Condvar::new(),
             }),
@@ -845,32 +913,111 @@ impl CommandBuffer {
         Ok(())
     }
 
+    /// No Metal counterpart: whether a command recorded so far may read memory through something
+    /// other than its bound slots: a dispatch or a draw of a state whose functions may read
+    /// through an argument buffer, an address, a resource ID or an indirect command buffer, or an
+    /// execution of an indirect command buffer's commands. True once the command buffer is
+    /// committed, and while an encoder is open.
+    pub fn reads_unbound(&self) -> bool {
+        self.state()
+            .building
+            .as_ref()
+            .is_none_or(|building| building.reads_unbound)
+    }
+
+    /// No Metal counterpart: whether a command recorded so far may write memory through something
+    /// other than its bound slots, as [`reads_unbound`](Self::reads_unbound) says for reads. True
+    /// once the command buffer is committed, and while an encoder is open.
+    pub fn writes_unbound(&self) -> bool {
+        self.state()
+            .building
+            .as_ref()
+            .is_none_or(|building| building.writes_unbound)
+    }
+
+    /// No Metal counterpart: whether a command recorded so far may write block `id`, on every
+    /// device, whether or not its Shared memory is host-coherent. A command writes the block of
+    /// each Shared buffer it writes, of the Shared buffer under each texture over one it writes,
+    /// and, on a device with unified memory, which places a Shared heap's textures in its block,
+    /// of the heap under each such texture it writes: as a blit's destination, a binding its
+    /// function's interface writes, a resource declared with `use_resource` for writing, a render
+    /// pass's attachment or resolve target, a visibility result buffer or a synchronize's bytes.
+    /// A block a command names with `use_heap`, of either class, counts as written whole, and
+    /// every block does where a command may write through something other than its bound slots
+    /// ([`writes_unbound`](Self::writes_unbound)). A Private buffer's block, a Managed buffer's
+    /// device copy and a block only read count for nothing. True once the command buffer is
+    /// committed, and while an encoder is open.
+    pub fn wrote_block(&self, id: BlockId) -> bool {
+        let state = self.state();
+        let Some(building) = state.building.as_ref() else {
+            return true;
+        };
+        if building.writes_unbound {
+            return true;
+        }
+        if building.gpu.blocks.iter().any(|b| b.memory.id == id) {
+            return true;
+        }
+        building.gpu.kept.wrote_blocks.contains(&id)
+    }
+
+    /// No Metal counterpart: declares that the command buffer's commands may read block `heap`
+    /// through no binding or declaration that names its bytes, and write none of it. The command
+    /// buffer keeps the block until it retires, as `use_heap` keeps a heap's. On a device whose
+    /// Shared memory is not host-coherent, each submission that carries the command buffer flushes
+    /// the whole block first, where it is Shared memory of the device's own (not an import), and
+    /// its completion flushes and invalidates none of it (the crate's README, Shared memory's
+    /// coherence); on any other device it only keeps the block. Unlike `use_heap`, which counts
+    /// its block as written, it orders no hazard and moves no heap texture an alias's write left
+    /// stale, and it is the command buffer's, made outside any encoder; unlike `use_resource` with
+    /// a read, it names a block, not a resource.
+    ///
+    /// Err: [`Refusal::Committed`]; [`Refusal::EncoderOpen`]; [`Error::NoSuchBlock`].
+    pub fn declare_read_block(&self, heap: BlockId) -> Result<(), Error> {
+        self.building(|building| {
+            let block = building.device.block(heap)?;
+            building.keep_read_block(&block);
+            Ok(())
+        })
+    }
+
     /// `commit`: hands the command buffer to the submit thread and returns. Where nothing is held,
     /// submission follows the device's commit order, and whatever is ready goes in one
     /// `vkQueueSubmit2`. A commit after a loss ends at once with
     /// [`CommandBufferError::DeviceLost`].
     ///
+    /// Its commands end before it takes the device's work lock. A commit refused after their end
+    /// ([`Error::Quiesced`], or what making its copy-in returns) leaves it refusing encoder calls
+    /// as a committed command buffer does, and a commit again submits it as it is.
+    ///
     /// Err: [`Refusal::Committed`]; [`Refusal::InScheduledHandler`] in a scheduled handler;
     /// [`Error::Quiesced`]; [`Error::Vulkan`] where ending the last segment's commands fails.
     pub fn commit(&self) -> Result<(), Error> {
         not_in_scheduled_handler()?;
+        // Out of its state until it is committed or sealed: an encoder call or a second commit
+        // meanwhile is refused as one after the commit is.
+        let (mut building, sealed) = {
+            let mut state = self.state();
+            if state.encoding {
+                return Err(Error::Refused(Refusal::EncoderOpen));
+            }
+            let building = (state.building.take()).ok_or(Error::Refused(Refusal::Committed))?;
+            (building, state.sealed)
+        };
+        // Its commands end here, off the work lock, whose number in the commit order their end
+        // does not take; a sealed one's ended already.
+        if !sealed {
+            building.reach();
+            if let Err(error) = building.finish() {
+                self.state().building = Some(building);
+                return Err(error);
+            }
+            building.list_handed();
+        }
         // The core, not a handle: the command buffer gives its handle up before another thread
         // can complete it, so a handler that drops the consumer's last handle ends the device on
         // the reaper, never in this call.
-        // What it reaches of Shared memory, found here, off the work lock, where the Shared type
-        // is not host-coherent: no command is recorded after it (`crate::coherence`).
-        let core = self.building(|building| {
-            let core = Arc::clone(building.device.core());
-            let gpu = &mut building.gpu;
-            if let Some(held) = &mut gpu.coherence {
-                let reach = Ranges::of(&gpu.kept, &gpu.blocks, &held.writes, held.atom);
-                held.reach = reach.map(Arc::new);
-                if let (Some(reach), Some(coherence)) = (&held.reach, &core.coherence) {
-                    coherence.committed(reach);
-                }
-            }
-            Ok(core)
-        })?;
+        let core = Arc::clone(building.device.core());
         let began = crate::host_time();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (core.work.counting).store(true, std::sync::atomic::Ordering::SeqCst);
@@ -878,29 +1025,28 @@ impl CommandBuffer {
         core.counters
             .commit_lock_wait(crate::host_time().saturating_sub(began));
         if work.closed() {
+            drop(work);
+            self.seal(building);
             return Err(Error::Quiesced);
         }
         // With commands or none, it captures the ranges named and not yet taken of the Managed
         // buffers its encoders name, at its number in the commit order (`crate::capture`). A
         // commit that fails after its capture leaves the copy-in at that number.
-        let mut work = {
-            let mut state = self.state();
-            let kept = &state.open()?.gpu.kept;
-            match work.lost() {
-                true => work,
-                false => core.work.capture(&core, work, &capture::Names::of(kept))?,
+        let mut work = match work.lost() {
+            true => work,
+            false => {
+                let names = capture::Names::of(&building.gpu.kept);
+                match core.work.capture(&core, work, &names) {
+                    Ok(work) => work,
+                    Err(error) => {
+                        self.seal(building);
+                        return Err(error);
+                    }
+                }
             }
         };
         let mut state = self.state();
-        state.open()?;
-        let mut building = state
-            .building
-            .take()
-            .expect("an open command buffer is recording");
-        if let Err(error) = building.finish() {
-            state.building = Some(building);
-            return Err(error);
-        }
+        state.sealed = false;
         (building.device.core().counters).add(&mut building.tally);
         let Building {
             device,
@@ -919,7 +1065,8 @@ impl CommandBuffer {
         let seq = work.seq();
         // What is given back from now waits for this command buffer where it may reach past what
         // it keeps (`crate::memory::Wait`).
-        core.pool.committed(seq, gpu.unbound.is_some());
+        core.pool
+            .committed(seq, gpu.unbound.is_some(), state.times.kernel_start);
         let pending = Pending {
             seq,
             next: 0,
@@ -927,6 +1074,7 @@ impl CommandBuffer {
             gpu,
             handlers,
             timed: stamps.is_some(),
+            withdrawn: false,
             committed: state.times.kernel_start,
         };
         state.status = CommandBufferStatus::Committed;
@@ -958,6 +1106,14 @@ impl CommandBuffer {
         drop(core);
         drop(last);
         Ok(())
+    }
+
+    /// A commit that failed after its commands ended: `building` goes back to its state, sealed
+    /// ([`CbState::sealed`]), for its drop to give back or a commit again to submit.
+    fn seal(&self, building: Box<Building>) {
+        let mut state = self.state();
+        state.building = Some(building);
+        state.sealed = true;
     }
 
     /// `waitUntilScheduled`: returns once the command buffer is scheduled and its scheduled
@@ -1117,15 +1273,26 @@ impl CommandBuffer {
         self.state().times.kernel_end
     }
 
-    /// `GPUStartTime`, in nanoseconds of [`host_time`](crate::host_time) where Metal gives
-    /// seconds: the timestamp written where its first commands began, placed on the host clock by
-    /// the device's last calibration of its clock against the host's
-    /// (`vkGetCalibratedTimestampsEXT`, read as the device starts and again at a completion once
-    /// 100 ms have passed since the last), and never later than the completion the runtime
-    /// observed. 0 until it completes, and for one that ended with an error. One whose segments
-    /// hold no commands, no event wait and no event signal writes no timestamp: its start and end
-    /// are one time, the latest GPU end of its queue's command buffers before it, or its kernel
-    /// end where that is later, as Metal reports for a command buffer that does no work.
+    /// `GPUStartTime`, in nanoseconds of [`host_time`](crate::host_time) where Metal gives seconds:
+    /// the timestamp written where its first commands began, placed on the host clock by the
+    /// device's last pairing of its clock with the host's, never later than the completion the
+    /// runtime observed and never earlier than [`kernel_start_time`](Self::kernel_start_time),
+    /// before which none of its work goes to the GPU. A device with clock calibration pairs by
+    /// reading both clocks together (`vkGetCalibratedTimestampsKHR`, or the EXT's, as the device
+    /// starts and again at a completion once 100 ms have passed since the last). A device without
+    /// it pairs by the completion: the latest end timestamp of the command buffers the runtime saw
+    /// complete together, at the host time it saw them, taken at the first completion and again at
+    /// a completion once 100 ms have passed. Where Metal reports the moment the GPU began, such a
+    /// device reports one later by up to the time the runtime took to see a completion, and two
+    /// command buffers of one queue can be reported overlapping, or a later one starting before an
+    /// earlier one's end, by up to the difference of two completions' latencies (the runtime's
+    /// known gaps). 0 until it completes; for one that ended with an error, its run's times where
+    /// the GPU ran it, as Metal reports them for such a command buffer, and 0 where no timestamp
+    /// was read (the device lost, out of memory, or it ended before its work was submitted). One
+    /// whose segments hold no commands, no event wait and no event signal writes no timestamp:
+    /// where it completed or ended [`InvalidResource`](CommandBufferError::InvalidResource), its
+    /// start and end are one time, the latest GPU end of its queue's command buffers before it, or
+    /// its kernel end where that is later, as Metal reports for a command buffer that does no work.
     pub fn gpu_start_time(&self) -> u64 {
         self.state().times.gpu_start
     }
@@ -1134,15 +1301,26 @@ impl CommandBuffer {
     /// the timestamp written as the last command of its last segment, after the copies back of
     /// the images its commands wrote to their buffers and its end barrier (with the moves of the
     /// drawables it presents), so that from [`gpu_start_time`](Self::gpu_start_time) it spans all
-    /// the GPU work done for it. Placed on the host clock through the device's calibrated
-    /// timestamps as [`gpu_start_time`](Self::gpu_start_time) is, and never later than the
-    /// completion the runtime observed; their difference is the two timestamps' own span. The
-    /// uploads and copy-ins the runtime submits ahead of it are not in it
+    /// the GPU work done for it. Placed on the host clock by the device's last pairing as
+    /// [`gpu_start_time`](Self::gpu_start_time) is, with its differences from Metal's, and never
+    /// later than the completion the runtime observed; their difference is the two timestamps'
+    /// own span on every device, but for a span longer than the host time from
+    /// [`kernel_start_time`](Self::kernel_start_time) to that completion, which no run between
+    /// the two takes on the host's clock: its end is the completion. The uploads and copy-ins the
+    /// runtime submits ahead of it are not in it
     /// ([`Metrics::runtime_command_buffer_gpu_nanos`](crate::Metrics::runtime_command_buffer_gpu_nanos)).
-    /// 0 until it completes, and for one that ended with an error; its start time for one that
-    /// writes no timestamp.
+    /// 0 until it completes; for one that ended with an error, its run's end where the GPU ran
+    /// it, and 0 where no timestamp was read, as [`gpu_start_time`](Self::gpu_start_time); its
+    /// start time for one that writes no timestamp.
     pub fn gpu_end_time(&self) -> u64 {
         self.state().times.gpu_end
+    }
+
+    /// For the device tests: how many of its pair of timestamp queries its retirement reset
+    /// (`times::recycle`); `None` before it retires, or where it took no pair.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn queries_reset(&self) -> Option<u32> {
+        self.state().queries_reset
     }
 
     /// For the device tests: the address of each buffer a commit now would look up among the
@@ -1170,9 +1348,7 @@ impl CommandBuffer {
             f(&building.device.core().device, command);
             for buffer in buffers {
                 building.keep(buffer);
-                if let Some(held) = building.coherence() {
-                    held.wrote(buffer.shared_range(held.atom));
-                }
+                building.wrote_shared_buffer(*buffer);
             }
             Ok(())
         })
@@ -1183,6 +1359,35 @@ impl CommandBuffer {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn holds_coherence_for_test(&self) -> Result<bool, Error> {
         self.building(|building| Ok(building.gpu.coherence.is_some()))
+    }
+
+    /// For the device tests: what it recorded of the attachment feedback loop's enable, its draws
+    /// and its renderings' ends so far, in order.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn loop_log_for_test(&self) -> Vec<LoopEvent> {
+        let state = self.state();
+        let building = (state.building.as_deref()).expect("a command buffer not yet committed");
+        building.loop_log.clone()
+    }
+
+    /// For the device tests: what each of its segments lists so far for its hand-over of memory
+    /// another API shares ([`Segment::handed`]), in order: none before its commit lists them.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn handed_for_test(&self) -> Vec<usize> {
+        let state = self.state();
+        let building = (state.building.as_deref()).expect("a command buffer not yet committed");
+        (building.gpu.segments.iter())
+            .map(|segment| segment.handed.len())
+            .collect()
+    }
+
+    /// For the device tests: the notes its encoder calls made so far of memory another API
+    /// shares, which its commit lists and clears ([`ByKind::handed`](crate::kept::ByKind::handed)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn notes_for_test(&self) -> usize {
+        let state = self.state();
+        let building = (state.building.as_deref()).expect("a command buffer not yet committed");
+        building.gpu.kept.handed.len()
     }
 
     /// For the device tests: the checks of heap placements at the head of each of its segments
@@ -1231,6 +1436,28 @@ impl Building {
         let segments = &mut self.gpu.segments;
         let last = segments.len() - 1;
         &mut segments[last]
+    }
+
+    /// At commit, before its commands end: what it reaches of Shared memory, where the Shared type
+    /// is not host-coherent; no command is recorded after it but its end's (`crate::coherence`).
+    fn reach(&mut self) {
+        let core = self.device.core();
+        let writes_unbound = self.writes_unbound;
+        let gpu = &mut self.gpu;
+        if let Some(held) = &mut gpu.coherence {
+            let reach = Ranges::of(
+                &gpu.kept,
+                &gpu.blocks,
+                &gpu.read_blocks,
+                &held.writes,
+                writes_unbound,
+                held.atom,
+            );
+            held.reach = reach.map(Arc::new);
+            if let (Some(reach), Some(coherence)) = (&held.reach, &core.coherence) {
+                coherence.committed(reach);
+            }
+        }
     }
 
     /// At commit: ends the last segment with the end timestamp as its last command, after the
@@ -1304,9 +1531,12 @@ impl Building {
         self.bound = None;
         self.views.unbound();
         self.drawn = None;
+        self.looped = None;
         self.planes = [false; 2];
         self.pushed = Pushed::default();
         self.vertex.clear();
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.loop_log.push(LoopEvent::Begin);
         Ok(command)
     }
 
@@ -1349,24 +1579,93 @@ impl Building {
                 // completes, and may read after an event the segment signals.
                 let host = self.host_written || !self.last().signals.is_empty();
                 self.host_written = false;
-                record::end(&core.device, command, host, moves, end, &core.counters)
+                let ended = record::end(&core.device, command, host, moves, end, &core.counters);
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                core.segment_ends.fetch_add(1, Ordering::SeqCst);
+                ended
             }
             None => Ok(()),
         }
     }
 
-    /// Starts a new segment after the last one. A segment that signals passes what it hands over
-    /// on: one kept after the signal is kept for the command that splits
-    /// ([`keep_texture`](Self::keep_texture)).
+    /// Starts a new segment after the last one. What it hands over is listed at the commit
+    /// ([`list_handed`](Self::list_handed)).
     fn split(&mut self) -> Result<(), Error> {
         self.close(&[], None)?;
-        let last = self.last();
-        let mut next = Segment::default();
-        if !last.signals.is_empty() {
-            next.handed.clone_from(&last.handed);
-        }
-        self.gpu.segments.push(next);
+        self.gpu.segments.push(Segment::default());
         Ok(())
+    }
+
+    /// Lists what each segment hands over of memory another API shares ([`Segment::handed`])
+    /// from what its encoder calls noted ([`ByKind::handed`](crate::kept::ByKind::handed)), once
+    /// its commands end at its commit, off the work lock. In order: a segment after one that
+    /// signals takes that one's list first, as a resource kept after the signal is kept for the
+    /// command that split; then each resource noted in it, with each living resource that aliases
+    /// its memory (`crate::handed::HandedList`), each surface's set taken once for the commit
+    /// (`crate::handed::Taken`), whatever its segments, and dropped here. The notes go; none is
+    /// read past here. A command buffer that noted none pays one length test.
+    fn list_handed(&mut self) {
+        let Gpu { segments, kept, .. } = &mut self.gpu;
+        if kept.handed.is_empty() {
+            return;
+        }
+        let mut taken = Taken::new();
+        let mut next = 0;
+        for at in 0..segments.len() {
+            let (before, from) = segments.split_at_mut(at);
+            let segment = &mut from[0];
+            if let Some(last) = before.last().filter(|last| !last.signals.is_empty()) {
+                segment.handed.clone_from(&last.handed);
+            }
+            while let Some((noted, _)) = kept.handed.get(next).filter(|(_, of)| *of == at) {
+                segment.handed.keep_noted(noted, &mut taken);
+                next += 1;
+            }
+        }
+        kept.handed.clear();
+    }
+
+    /// Notes `image`, a plane's image in memory another API shares, for the current segment's
+    /// hand-over ([`Segment::handed`]), once a segment: a pointer that takes no count, among the
+    /// recording's notes ([`ByKind::handed`](crate::kept::ByKind::handed)), which the commit
+    /// lists ([`list_handed`](Self::list_handed)). No lock and no count; no allocation once the
+    /// notes' room, which they keep from one recording to the next, holds them.
+    ///
+    /// # Safety
+    ///
+    /// Hold, then note: the command buffer keeps what holds `image` (a texture it keeps) until it
+    /// retires or drops.
+    unsafe fn note_image(&mut self, image: &Arc<Image>) {
+        let segment = self.gpu.segments.len() - 1;
+        let notes = &mut self.gpu.kept.handed;
+        let noted = (notes.iter().rev())
+            .take_while(|(_, at)| *at == segment)
+            .any(|(kept, _)| kept.is_image(image));
+        if !noted {
+            // SAFETY: hold, then note: the caller's; the command buffer keeps what holds `image`
+            // past the note's last use, at its commit, and its retirement or drop clears the note.
+            notes.push((Noted::Image(unsafe { Uncounted::of(image) }), segment));
+        }
+    }
+
+    /// Notes `block`, a block another API shares, for the current segment's hand-over, once a
+    /// segment, as [`note_image`](Self::note_image) does.
+    ///
+    /// # Safety
+    ///
+    /// Hold, then note: the command buffer keeps what holds `block` (a texture or a buffer over
+    /// it, or the block itself, that it keeps) until it retires or drops.
+    unsafe fn note_block(&mut self, block: &Arc<Block>) {
+        let segment = self.gpu.segments.len() - 1;
+        let notes = &mut self.gpu.kept.handed;
+        let noted = (notes.iter().rev())
+            .take_while(|(_, at)| *at == segment)
+            .any(|(kept, _)| kept.is_block(block));
+        if !noted {
+            // SAFETY: hold, then note: the caller's; the command buffer keeps what holds `block`
+            // past the note's last use, at its commit, and its retirement or drop clears the note.
+            notes.push((Noted::Block(unsafe { Uncounted::of(block) }), segment));
+        }
     }
 
     fn wait(&mut self, event: &Arc<EventInner>, value: u64) -> Result<(), Error> {
@@ -1748,15 +2047,58 @@ impl Building {
     /// point; it is bound from now.
     ///
     /// A pipeline whose vertex binding strides are static (`strides` false) leaves every binding
-    /// without a dynamic stride once bound.
-    pub(crate) fn bind_graphics(&mut self, pipeline: vk::Pipeline, strides: bool) -> (bool, bool) {
+    /// without a dynamic stride once bound, and one whose attachment feedback loop's enable is
+    /// static (`looped` false: the runtime's own) leaves the enable unset.
+    pub(crate) fn bind_graphics(
+        &mut self,
+        pipeline: vk::Pipeline,
+        (strides, looped): (bool, bool),
+    ) -> (bool, bool) {
         let first = self.drawn.is_none();
         let needed = self.drawn != Some(pipeline);
         self.drawn = Some(pipeline);
         if needed && !strides {
             self.forget_strides();
         }
+        if needed && !looped {
+            self.looped = None;
+        }
         (needed, first)
+    }
+
+    /// Whether the attachment feedback loop's enable needs recording as `aspects` before a draw in
+    /// the current command buffer: it holds other aspects, or none since its begin or a bind of a
+    /// pipeline that holds the enable static. It holds `aspects` from now. So the enable is
+    /// recorded before the command buffer's first draw (`VUID-vkCmdDraw-None-08877`) and after
+    /// that only where it changes.
+    pub(crate) fn loop_needed(&mut self, aspects: vk::ImageAspectFlags) -> bool {
+        let needed = self.looped != Some(aspects);
+        self.looped = Some(aspects);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if needed {
+            self.loop_log.push(LoopEvent::Set(aspects.as_raw()));
+        }
+        needed
+    }
+
+    /// For the device tests: the attachment feedback loop's enable the current command buffer
+    /// holds.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn loop_held(&self) -> Option<vk::ImageAspectFlags> {
+        self.looped
+    }
+
+    /// Whether the attachment feedback loop's enable needs recording as none before the
+    /// rendering ends: it holds the colour aspect. It holds none from then, so the next rendering
+    /// whose draw reads an attachment through the loop records the colour aspect again, a change,
+    /// as every draw of a rendering that sets it does: a driver that settles a rendering's form at
+    /// a change of the enable sees it in each rendering that reads through the loop.
+    pub(crate) fn loop_ends(&mut self) -> bool {
+        let needed = self.looped == Some(vk::ImageAspectFlags::COLOR)
+            && self.loop_needed(vk::ImageAspectFlags::NONE);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.loop_log.push(LoopEvent::End);
+        needed
     }
 
     /// The runtime's own graphics pipeline `pipeline` is bound in the current command buffer
@@ -1770,6 +2112,7 @@ impl Building {
             self.drawn = Some(pipeline);
         }
         self.forget_strides();
+        self.looped = None;
     }
 
     /// Every vertex binding the command buffer holds, as bound with no dynamic stride.
@@ -1886,6 +2229,13 @@ impl Building {
         self.gpu.ring.write(self.device.core(), bytes)
     }
 
+    /// Takes `len` bytes of the parameter ring that the command buffer writes before it commits
+    /// ([`crate::ring::Writes::reserve`]).
+    pub(crate) fn reserve_ring(&mut self, len: u64) -> Result<Reserved, Error> {
+        self.tally.count(Metric::RingWrites);
+        self.gpu.ring.reserve(self.device.core(), len)
+    }
+
     /// Copies `bytes`, a compute encoder's `set_bytes` copy, into the parameter ring
     /// ([`crate::ring::Writes::write_constant`]), returning where they lie.
     pub(crate) fn write_ring_constant(&mut self, bytes: &[u8]) -> Result<Placed, Error> {
@@ -1900,7 +2250,9 @@ impl Building {
         if self.gpu.kept.buffers.hold(buffer) {
             self.name_managed(BufferObject::object(buffer));
         }
-        self.hand_block(buffer.held().0);
+        // SAFETY: hold, then note: the list keeps `buffer` now, which holds its block, until the
+        // command buffer retires or drops.
+        unsafe { self.hand_block(buffer.held().0) };
     }
 
     /// Lists `buffer`, kept now for the first time by itself or through a texture over it, among
@@ -1912,11 +2264,16 @@ impl Building {
         }
     }
 
-    /// Adds `block` to the current segment's hand-overs where another API shares it
-    /// ([`Segment::handed`]).
-    fn hand_block(&mut self, block: &Arc<Block>) {
+    /// Notes `block` for the current segment's hand-over where another API shares it
+    /// ([`Segment::handed`], [`note_block`](Self::note_block)).
+    ///
+    /// # Safety
+    ///
+    /// As [`note_block`](Self::note_block): hold, then note.
+    unsafe fn hand_block(&mut self, block: &Arc<Block>) {
         if block.memory.handed_family().is_some() {
-            Handed::Block(Arc::clone(block)).keep(&mut self.last().handed);
+            // SAFETY: the caller's.
+            unsafe { self.note_block(block) };
         }
     }
 
@@ -1931,13 +2288,15 @@ impl Building {
         {
             self.buffer_lends += 1;
         }
-        self.hand_block(buffer.held().0);
         // SAFETY: the caller uses the borrow only before the commit, and the lists are cleared
         // only once the command buffer retired.
         let (lent, first) = unsafe { self.gpu.kept.buffers.keep_first(buffer) };
         if first {
             self.name_managed(BufferObject::object(buffer));
         }
+        // SAFETY: hold, then note: the list keeps `buffer` now, which holds its block, until the
+        // command buffer retires or drops.
+        unsafe { self.hand_block(buffer.held().0) };
         lent
     }
 
@@ -1970,10 +2329,70 @@ impl Building {
     /// Keeps `block` until the command buffer retires, handed over by the current segment's
     /// submission part where another API shares it ([`Segment::handed`]).
     pub(crate) fn keep_block(&mut self, block: &Arc<Block>) {
-        self.hand_block(block);
         let blocks = &mut self.gpu.blocks;
         if !blocks.iter().rev().any(|kept| Arc::ptr_eq(kept, block)) {
             blocks.push(Arc::clone(block));
+        }
+        // SAFETY: hold, then note: the command buffer's blocks keep `block` now, until it retires
+        // or drops.
+        unsafe { self.hand_block(block) };
+    }
+
+    /// Keeps `block`, which the commands may read and write none of, until the command buffer
+    /// retires ([`CommandBuffer::declare_read_block`]).
+    pub(crate) fn keep_read_block(&mut self, block: &Arc<Block>) {
+        let blocks = &mut self.gpu.read_blocks;
+        if !blocks.iter().rev().any(|kept| Arc::ptr_eq(kept, block)) {
+            blocks.push(Arc::clone(block));
+        }
+        // SAFETY: hold, then note: the command buffer's read blocks keep `block` now, until it
+        // retires or drops.
+        unsafe { self.hand_block(block) };
+    }
+
+    /// A command recorded may read through something other than its bound slots.
+    pub(crate) fn note_reads_unbound(&mut self) {
+        self.reads_unbound = true;
+    }
+
+    /// A command recorded may write through something other than its bound slots.
+    pub(crate) fn note_writes_unbound(&mut self) {
+        self.writes_unbound = true;
+    }
+
+    /// A command recorded may write Shared memory of `block`; nothing for `None`
+    /// ([`ByKind::wrote_blocks`](crate::kept::ByKind::wrote_blocks)).
+    pub(crate) fn note_wrote_shared(&mut self, block: Option<BlockId>) {
+        if let Some(id) = block {
+            self.gpu.kept.wrote_blocks.insert(id);
+        }
+    }
+
+    /// A command recorded may write `buffer`: where it is Shared, its block
+    /// ([`CommandBuffer::wrote_block`]), and its range where the device's Shared type is not
+    /// host-coherent (`crate::coherence`). A buffer with no Shared block takes nothing: it has no
+    /// such range either.
+    pub(crate) fn wrote_shared_buffer(&mut self, buffer: &impl BufferObject) {
+        let Some(id) = buffer.shared_block() else {
+            return;
+        };
+        self.gpu.kept.wrote_blocks.insert(id);
+        if let Some(held) = self.coherence() {
+            held.wrote(buffer.shared_range(held.atom));
+        }
+    }
+
+    /// A command recorded may write `texture`: where it lies over a Shared buffer or in a Shared
+    /// heap's block, that block ([`CommandBuffer::wrote_block`]), and its range where the device's
+    /// Shared type is not host-coherent (`TextureObject::shared_range`, `crate::coherence`). A
+    /// texture with no Shared block takes nothing: it has no such range either.
+    pub(crate) fn wrote_shared_texture(&mut self, texture: &impl TextureObject) {
+        let Some(id) = texture.shared_block() else {
+            return;
+        };
+        self.gpu.kept.wrote_blocks.insert(id);
+        if let Some(held) = self.coherence() {
+            held.wrote(texture.shared_range(held.atom));
         }
     }
 
@@ -1993,7 +2412,7 @@ impl Building {
     }
 
     /// Keeps `content`, a kernel's variant that a dispatch runs, until the command buffer
-    /// retires: no state holds it (`PipelineInner::variant`).
+    /// retires: its state keeps only its last two (`PipelineInner::variant`).
     pub(crate) fn hold_content(&mut self, content: &Arc<Compiled>) {
         self.gpu.kept.contents.hold(content);
     }
@@ -2026,16 +2445,40 @@ impl Building {
 
     /// Keeps `texture` until the command buffer retires, as Metal's command buffer retains every
     /// object its encoders bind: each object once, a view apart from its parent. What of it lies
-    /// in memory another API shares is kept by the current segment too, whose `vkQueueSubmit2`
-    /// part hands it over ([`Segment::handed`]).
+    /// in memory another API shares is noted for the current segment too, whose `vkQueueSubmit2`
+    /// part hands it over ([`Segment::handed`]), with no count and no lock.
     pub(crate) fn keep_texture(&mut self, texture: &Texture) {
+        self.hold_texture(texture);
+        self.imaged_managed(texture);
+    }
+
+    /// Keeps `texture` as [`keep_texture`](Self::keep_texture) does, but for its image's Managed
+    /// copies in: a texture with rows, bound to a compute encoder's slot, is marked by the
+    /// dispatch that uses its image, a slot that takes its rows using none
+    /// ([`imaged_managed`](Self::imaged_managed)).
+    fn hold_texture(&mut self, texture: &Texture) {
         if self.gpu.kept.textures.hold(texture) {
-            self.gpu.managed |= texture.managed_over().is_some();
+            // A tiled texture takes a fill it owes as the submit thread stages this segment, where
+            // no submission took it first (`crate::tiled`).
+            if texture.tiled() {
+                self.last()
+                    .fills
+                    .push(Arc::clone(TextureObject::object(texture)));
+            }
             if let Some(buffer) = texture.over_buffer() {
                 self.name_managed(buffer);
             }
         }
-        texture.keep_handed(&mut self.last().handed);
+        if let Some(image) = texture.handed_image() {
+            // SAFETY: hold, then note: the list keeps `texture` now, which holds its image, until
+            // the command buffer retires or drops.
+            unsafe { self.note_image(image) };
+        }
+        if let Some(block) = texture.handed_block() {
+            // SAFETY: hold, then note: the list keeps `texture` now, which holds the buffer it
+            // lies over and so its block, until the command buffer retires or drops.
+            unsafe { self.note_block(block) };
+        }
     }
 
     /// Keeps `texture` as [`keep_texture`](Self::keep_texture) does, and lends it for a binding
@@ -2048,6 +2491,35 @@ impl Building {
         self.keep_texture(texture);
         // SAFETY: as `lend_buffer`; the texture is kept now.
         unsafe { self.gpu.kept.textures.keep(texture) }
+    }
+
+    /// Lends `texture` for a compute encoder's slot, as [`lend_texture`](Self::lend_texture)
+    /// does, but for a texture with rows ([`TextureObject::texel_rows`]), which the dispatches that use
+    /// its image mark ([`imaged_managed`](Self::imaged_managed)).
+    ///
+    /// # Safety
+    ///
+    /// As [`lend_buffer`](Self::lend_buffer).
+    pub(crate) unsafe fn lend_slot_texture(&mut self, texture: &Texture) -> Lent<Texture> {
+        self.hold_texture(texture);
+        if texture.texel_rows().is_none() {
+            self.imaged_managed(texture);
+        }
+        // SAFETY: as `lend_buffer`; the texture is kept now.
+        unsafe { self.gpu.kept.textures.keep(texture) }
+    }
+
+    /// A command uses `texture`'s image: where it is over a Managed buffer's device copy in an
+    /// image of its own, the submission that takes the command buffer makes the copy in an event
+    /// owes it (`crate::over::ManagedOvers`), once a command buffer.
+    pub(crate) fn imaged_managed(&mut self, texture: &impl TextureObject) {
+        if texture.managed_over().is_none() {
+            return;
+        }
+        let imaged = &mut self.gpu.managed_imaged;
+        if !imaged.iter().any(|kept| kept.id() == texture.id()) {
+            imaged.push(Arc::clone(texture.object()));
+        }
     }
 
     /// Whether the commands track what they write for textures over a buffer in an image of
@@ -2295,7 +2767,7 @@ impl CbInner {
         // Its kernel start is still the host time at its commit.
         let committed = state.times.kernel_start;
         (self.queue.counters).stage(Stage::CommitToScheduled, now.saturating_sub(committed));
-        (self.queue.counters).unsubmitted_for(now.saturating_sub(committed));
+        (self.queue.counters).unsubmitted_for(committed, now);
         let before = self.queue.last_scheduled.fetch_max(now, Relaxed);
         state.times.kernel_start = state.times.kernel_start.max(before);
         state.times.kernel_end = now;
@@ -2305,6 +2777,14 @@ impl CbInner {
     /// Ended while enqueued and not committed: the commit ends it with `error`.
     pub(crate) fn end_uncommitted(&self, error: CommandBufferError) {
         lock(&self.state).ended = Some(error);
+    }
+
+    /// Its kernel start ([`CommandBuffer::kernel_start_time`]): the host time at its commit, raised
+    /// as it is scheduled to the time its queue's command buffer before it was, before any of its
+    /// work goes to the GPU, so its GPU times are placed no earlier (`Calibration::place`). Final
+    /// before the completion thread learns of its submission.
+    pub(crate) fn kernel_start(&self) -> u64 {
+        lock(&self.state).times.kernel_start
     }
 
     /// Its start and end timestamps, once its submission signalled having recorded both: none
@@ -2355,9 +2835,11 @@ pub(crate) fn run_scheduled(inner: Arc<CbInner>, handlers: Vec<Handler>) {
 }
 
 /// On the completion thread: retires a command buffer that completed (`error` None), with its GPU
-/// times where they were read (`completion`), or ended, recycling its recorder and giving up its
-/// blocks, its pair of timestamp queries with the `written` of them reset, its occlusion queries'
-/// pools, and its place in the queue, then runs its handlers.
+/// times where they were read (`completion`), or ended, giving up its blocks and its place in the
+/// queue, then runs its handlers, then gives back its recorder, its pair of timestamp queries with
+/// the `written` of them reset, its ring chunks, its occlusion queries' pools and its sets; a wait
+/// for its completion returns after that ([`finish`]), before any later command buffer's
+/// handlers.
 pub(crate) fn retire(
     core: &Core,
     inner: Arc<CbInner>,
@@ -2369,6 +2851,7 @@ pub(crate) fn retire(
 ) {
     let Completion {
         gpu_times,
+        gpu_run,
         round,
         spans,
         expects,
@@ -2383,8 +2866,8 @@ pub(crate) fn retire(
     // Its own GPU run, by its timestamps, sets what its queue expects of the next
     // (`QueueInner::expected_run`, which bounds the groups `submit.rs` joins), now or as its
     // submission's last retires (`Completion::expects`).
-    if let (true, Some((start, end))) = (expects, gpu_times) {
-        inner.queue.ran(end.saturating_sub(start));
+    if let (true, Some(run)) = (expects, gpu_run) {
+        inner.queue.ran(run);
     }
     // The GPU's writes to Shared memory are the host's before anything tells it the command buffer
     // completed: its status, a wait for it, its handlers (`crate::coherence`). Settled while it
@@ -2401,10 +2884,19 @@ pub(crate) fn retire(
     core.pool.ended(gpu.unbound.is_some());
     let (stamps, stages) = {
         let mut state = lock(&inner.state);
-        // One with nothing for the GPU, as Metal reports it: its start and end equal, at its
-        // queue's previous command buffer's end or its own kernel end, whichever is later.
+        // One whose timestamps were read has the times they place, as Metal reports the run of a
+        // command buffer that ended with an error after the GPU ran it as well as one that
+        // completed. One with nothing for the GPU that completed, or that ended
+        // `InvalidResource`, an error decided as it was encoded that leaves it to its queue's
+        // order, has the times Metal reports for a command buffer that does no work: its start
+        // and end equal, at its queue's previous command buffer's end or its own kernel end,
+        // whichever is later; Metal reported positive, ordered times for every command buffer
+        // measured to end with an error. Any other that ended with an error with no timestamp
+        // read (`NotRun`, `DeviceLost`, `OutOfMemory`) has GPU times of 0, `MTLCommandBuffer.h`'s
+        // answer for one that "has not started".
+        let placed = matches!(error, None | Some(CommandBufferError::InvalidResource));
         let gpu_times = gpu_times.or_else(|| {
-            (error.is_none() && nothing_for_the_gpu(&gpu.segments)).then(|| {
+            (placed && nothing_for_the_gpu(&gpu.segments)).then(|| {
                 let at = (inner.queue.last_end.load(Relaxed)).max(state.times.kernel_end);
                 (at, at)
             })
@@ -2414,17 +2906,18 @@ pub(crate) fn retire(
             state.times.gpu_end = end;
             inner.queue.last_end.fetch_max(end, Relaxed);
         }
-        // One whose submission was a copy-in it took counts no stages: the copy's GPU run is the
-        // runtime's own (`Metrics::runtime_command_buffer_gpu_nanos`), and its handlers wait for
-        // that run, not for a GPU end of its own.
-        let stages = (gpu_times.filter(|_| error.is_none() && !gpu.copy_in_only))
+        // Its stages are those of the times it reports, an error's included. One whose
+        // submission was a copy-in it took counts no stages: the copy's GPU run is the runtime's
+        // own (`Metrics::runtime_command_buffer_gpu_nanos`), and its handlers wait for that run,
+        // not for a GPU end of its own.
+        let stages = (gpu_times.filter(|_| !gpu.copy_in_only))
             .map(|(start, end)| (state.times.kernel_end, start, end));
         state.status = match error {
             Some(_) => CommandBufferStatus::Error,
             None => CommandBufferStatus::Completed,
         };
         state.error = error;
-        inner.queue.recent.retired(state.recent);
+        inner.queue.recent.retired(state.recent, error);
         inner.changed.notify_all();
         (state.stamps.take(), stages)
     };
@@ -2432,9 +2925,10 @@ pub(crate) fn retire(
         recorder,
         segments,
         blocks,
+        read_blocks,
         mut kept,
         ring,
-        managed: _,
+        managed_imaged,
         copy_in_only: _,
         images,
         fences,
@@ -2447,19 +2941,17 @@ pub(crate) fn retire(
         invalid_resource: _,
         unbound: _,
     } = gpu;
-    if let Some(recorder) = recorder {
-        core.recorders.give_back(core, recorder);
-    }
-    ring.give_back(core);
-    drop((segments, blocks, images, fences, executed, render_passes));
-    queries.give_back(core);
-    sets.give_back(core, &core.buffer_sets);
-    input_sets.give_back(core, &core.input_sets);
+    drop((
+        segments,
+        blocks,
+        read_blocks,
+        managed_imaged,
+        images,
+        fences,
+        executed,
+        render_passes,
+    ));
     kept.clear();
-    if let Some(pair) = stamps {
-        times::reset(&core.device, pair.pool, pair.first, written);
-        core.stamps.give_back(pair);
-    }
     inner.queue.release(kept);
     // Its stages from its scheduling on, by the times it already holds and the host time its
     // handlers begin (`Metrics::scheduled_to_gpu_start` and the two after it): the part of the
@@ -2488,12 +2980,35 @@ pub(crate) fn retire(
         }
         handler(&handle);
     }
+    // What it used goes back once its own handlers returned, so they waited for none of it, and
+    // before a wait for its completion returns, so the waiter's next commit takes it again.
+    if let Some(recorder) = recorder {
+        core.recorders.give_back(core, recorder);
+    }
+    ring.give_back(core);
+    queries.give_back(core);
+    sets.give_back(core, &core.buffer_sets);
+    input_sets.give_back(core, &core.input_sets);
+    if let Some(pair) = stamps {
+        times::recycle(core, pair, written);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            lock(&handle.inner.state).queries_reset = Some(written);
+        }
+    }
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     core.done
         .enter("retiring a command buffer: marking it finished".to_owned());
-    let mut state = lock(&handle.inner.state);
+    finish(&handle.inner);
+}
+
+/// On the completion thread, once the command buffer's handlers returned and what it used went
+/// back: a wait for its completion returns ([`CommandBuffer::wait_until_completed`]), before the
+/// round's later command buffers run their handlers.
+fn finish(inner: &CbInner) {
+    let mut state = lock(&inner.state);
     state.finished = true;
-    handle.inner.changed.notify_all();
+    inner.changed.notify_all();
 }
 
 /// The writes `segments` recorded of textures over a Managed buffer's device copy in an image of

@@ -3,8 +3,9 @@
 //! A candidate's output is judged one 32-bit little-endian word at a time against Metal's
 //! ([`judge`]). An equal word matches. A word that differs is excused only by a note that reaches
 //! it ([`reach`]) and allows its difference ([`super::allowance`]): a bounded note within its bound
-//! makes the word a match; a note with no bound makes it a noted difference; with neither, the word
-//! is a mismatch, and so is the observation.
+//! makes the word a match; a note with no bound makes it a noted difference, unless a note that
+//! holds a word for review reaches the word too (one only recorded whose own answer is that it
+//! holds, [`Allowance::Recorded`]); otherwise the word is a mismatch, and so is the observation.
 //!
 //! What reaches a word is read from the case's AIR ([`OutputWords`]): for each word of the output,
 //! the float lanes it holds ([`WordShape`]) and the operation families whose results feed it
@@ -324,11 +325,13 @@ pub fn reach(note: PrecisionNote) -> Reach {
         | N::CoverageReadsRoundedAlpha
         | N::DeviceAlphaCoverage
         | N::UnorderedFetchWithinDraw
+        | N::UndefinedFetchInHelpers
         | N::NativeLogicOperation
         | N::SnormMinimumKept
         | N::DeviceDepthBias
         | N::DepthDenormals
         | N::DeviceFilteredMipmaps
+        | N::GpuDefinedTiledLevels
         | N::DeviceRoundedResolve
         | N::SharedExponentKept
         | N::DeviceLineRasterization
@@ -375,9 +378,9 @@ pub struct Judgement {
     pub noted: BTreeMap<PrecisionNote, usize>,
     /// The differing words no reaching note excuses.
     pub unexcused: usize,
-    /// For each note whose allowance is only recorded ([`Allowance::Recorded`]), the unexcused
-    /// words it reaches: it excuses none of them, but an answer gap of the note holds them open
-    /// (`c3::AnswerGap::held_by_words`).
+    /// For each note that holds a word for review ([`Allowance::Recorded`] with `holds`), the
+    /// unexcused words it reaches: it excuses none of them, but an answer gap of the note holds
+    /// them open (`c3::AnswerGap::held_by_words`).
     pub recorded: BTreeMap<PrecisionNote, usize>,
     /// The differing words the scan could not follow ([`Family::Unknown`]): every note reaches
     /// them.
@@ -490,7 +493,7 @@ pub fn judge(
                 let recorded = notes
                     .iter()
                     .filter(|recorded| {
-                        allowance(recorded.note) == Allowance::Recorded
+                        allowance(recorded.note) == Allowance::Recorded { holds: true }
                             && reaches(**recorded, facts.fed_by)
                     })
                     .map(|recorded| recorded.note)
@@ -534,7 +537,10 @@ fn bits(bytes: &[u8]) -> u32 {
 
 /// The first excuse a reaching note gives lane `lane` (Metal's bits `metal`, the device's
 /// `device`) of a word `fed_by` feeds: a bounded note within its bound before any note with no
-/// bound.
+/// bound. A reaching note that holds a word for review, by its own answer
+/// ([`Allowance::Recorded`] with `holds`), leaves no excuse but a bound's: a note with no bound
+/// excuses nothing beside it. A recorded note that does not hold one (`DeviceNanEncoding`)
+/// neither excuses a word nor holds one.
 fn excuse(
     notes: &BTreeSet<RecordedNote>,
     reduction: Option<UlpTable>,
@@ -548,6 +554,7 @@ fn excuse(
         Lane::Opaque => None,
     };
     let mut noted = None;
+    let mut for_review = false;
     for recorded in notes {
         let note = recorded.note;
         if !reaches(*recorded, fed_by) {
@@ -578,11 +585,18 @@ fn excuse(
                 noted.get_or_insert(note);
                 false
             }
+            (Allowance::Recorded { holds }, _) => {
+                for_review |= holds;
+                false
+            }
             _ => false,
         };
         if within {
             return Some(Excuse::Bounded(note));
         }
+    }
+    if for_review {
+        return None;
     }
     noted.map(Excuse::Noted)
 }

@@ -1,0 +1,397 @@
+{
+  "format": 1,
+  "case": "ycbcr-plane-reads-420v",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "fpv_swizzled_reads.ll",
+      "entry": "fpv_swz_read",
+      "source_sha256": "b91fae6759b1cb6496c80a57c5628aef675497891efefe9f6cdd5a8a38a6703e"
+    },
+    {
+      "fixture": "fpv_swizzled_reads.air.ll",
+      "entry": "fpv_swz_read",
+      "source_sha256": "18992f6252c2fcdc827256266349a4efc8b5d5428dbb37a6f22218db7a9c8a54"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:kernel",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b91fae6759b1cb6496c80a57c5628aef675497891efefe9f6cdd5a8a38a6703e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:kernel",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "18992f6252c2fcdc827256266349a4efc8b5d5428dbb37a6f22218db7a9c8a54"
+                        }
+                      }
+                    },
+                    {
+                      "name": "conversion",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "96a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ostype:YCBCR84202P",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3361a684d4e86d42959adc9730e36096daa0f67b23dfe8fe1a986c82819e8095"
+                        }
+                      }
+                    },
+                    {
+                      "name": "format:YCBCR84202P",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "518e535b44efdc5dfc3b7c94b639b1fdd9057dc8b73d472bc6841401a56283f1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "surface:YCBCR84202P",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a8d1e9a4a8bece9f06e4f37fbd9ccee4c552414c78d241df6a83ae29d5477647"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6c39d5807547d1112b96e98f3e0d3593d903c5773c1a1924e110029466e5a3cf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:blank",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "087d80f7f182dd44f184aa86ca34488853ebcc04f0c60d5294919a466b463831"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "positions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "surface/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texture/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "output/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "dispatch/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "status/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texels/YCBCR84202P",
+                  "observed": {
+                    "value": {
+                      "bytes": "AACAPwDgHT8AAIA/AACAPwAAgD8AgDU/AACAPwAAgD8AAIA/AOBfPwAgbD8AAIA/AEBWPwCgXj8AQEc/AACAPwCAzz4AQBU/AMBcPwAAgD8AwBc/ACBWPwCAfD8AAIA/AABGPgBA3T4AAAAAAACAPwAAlz0AAAAAAAAAAAAAgD8AgE4/AAAAAADAgT4AAIA/AEAdPwAAAAAAAI49AACAPwCgFz8AAJs+AABWPQAAgD8AQLM+AADCPgAAAAAAAIA/AOBUPwDAnT4AAIA/AACAPwAAgD8AAEQ/AACAPwAAgD8AQAA/AAD+PgDA1T4AAIA/AABEPgDApz4AAME9AACAPwAAAAAAAIA6AAAiPgAAgD8A4DM/AGBJPwDgXz8AAIA/AIA6PgDAwT4AAAAAAACAPwAAgD8AAIA/AMAkPwAAgD8AwOA+AAAAAAAAAAAAAIA/AIBhPwAAsj0AAH4+AACAPwDgST8AANg+AIBTPgAAgD8AgAQ+AAAAAAAAAAAAAIA/AACAPwAgFD8AAIA/AACAPwDgdz8A4CA/AACAPwAAgD8AgEQ/AACAPwBAMj8AAIA/AIDEPgCANT8AAEE+AACAPwAAHD8AgOQ+AACzPgAAgD8AwFE/ACATPwCACj8AAIA/AIDlPgCgDD8AgE8+AACAPwDAzj4AgO8+AACQPAAAgD8AAIA/AAB0PwBgGT8AAIA/AKBbPwCAmT4AAFA9AACAPwDgGz8AAJA9AAAAAAAAgD8AoAM/AAAAAAAAAAAAAIA/AACAPwBA0z4AAIA/AACAPwAAgD8AgGQ/AACAPwAAgD8AAAAAAICwPgCAFz4AAIA/AIBPPwAAgD8AwEk/AACAPwBgXD8AwE8/AADoPgAAgD8AwCs/AIAEPwCAED4AAIA/AACgOwAAJz4AAAAAAACAPwCAKT8AIEo/AAAqPgAAgD8AgDg/AID9PgAAAAAAAIA/AIBAPwAAuj4AAAAAAACAPwCAWj8AAAM/AECBPgAAgD8AAKQ+AACAOgAAAAAAAIA/AACAPwBAij4AAIA/AACAPwAAgD8A4Cw/AACAPwAAgD8AAAAAAACqPQCA3j4AAIA/AEAmPwAAgD8AAIA/AACAPwDgNj8AAIA/AMD3PgAAgD8AAFg9AIDRPgAAAAAAAIA/AAAAAAAAVz4AAAAAAACAPwDgAz8AYCc/AAAAAAAAgD8AwN0+AIAGPgAAAAAAAIA/AACAPwBAdz8AQKg+AACAPwAgLz8AAGU/AIC8PgAAgD8AQCA/AACAPwAgHD8AAIA/AMAuPwAAAAAAoF0/AACAPwAAgD8AwAc/AACAPwAAgD8AICE/AOBLPwAAgD8AAIA/AMD7PgAAgD8AAIA/AACAPwAAAAAAgJI+AAAAAAAAgD8AwL8+AGB7PwAAAAAAAIA/AAB6PQAABj8AAAAAAACAPwAAWj4AgLg+AAAAAAAAgD8AYFg/ACAAPwAAAAAAAIA/AMDLPgCALj4AAAAAAACAPwAA6j4AAHM/AMCQPgAAgD8AgMY+AACAPwCgFj8AAIA/"
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 1152
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 48,
+                        "row_pitch": 192,
+                        "rows": 6,
+                        "image_pitch": 1152,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 4.59",
+      "instrument": 286,
+      "times": {
+        "case": "ycbcr-plane-reads-420v",
+        "calls": 9,
+        "in_calls": 30636585,
+        "on_cpu": 1225167,
+        "blocked": 29412875,
+        "elsewhere": 3491000,
+        "spend": 34170499,
+        "spend_least": 33762459,
+        "spend_most": 37606417,
+        "per_call": [
+          {
+            "call": "buffer",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 7458,
+            "on_cpu": 7625,
+            "blocked": 0,
+            "wall_least": 7292,
+            "wall_most": 9833,
+            "wall_total": 46957,
+            "on_cpu_total": 47625,
+            "blocked_total": 0
+          },
+          {
+            "call": "compute_pipeline",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 106791,
+            "on_cpu": 107083,
+            "blocked": 0,
+            "wall_least": 96250,
+            "wall_most": 844833,
+            "wall_total": 106791,
+            "on_cpu_total": 107083,
+            "blocked_total": 0
+          },
+          {
+            "call": "dispatch_threads",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 135042,
+            "on_cpu": 135208,
+            "blocked": 0,
+            "wall_least": 119458,
+            "wall_most": 236375,
+            "wall_total": 135042,
+            "on_cpu_total": 135208,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 26124917,
+            "on_cpu": 666625,
+            "blocked": 25468126,
+            "wall_least": 25903917,
+            "wall_most": 29817792,
+            "wall_total": 26124917,
+            "on_cpu_total": 666625,
+            "blocked_total": 25468126
+          },
+          {
+            "call": "plane_texture",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 228041,
+            "on_cpu": 228291,
+            "blocked": 0,
+            "wall_least": 214958,
+            "wall_most": 285875,
+            "wall_total": 228041,
+            "on_cpu_total": 228291,
+            "blocked_total": 0
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 4625,
+            "on_cpu": 4792,
+            "blocked": 0,
+            "wall_least": 4250,
+            "wall_most": 7083,
+            "wall_total": 4625,
+            "on_cpu_total": 4792,
+            "blocked_total": 0
+          },
+          {
+            "call": "wait",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 4011333,
+            "on_cpu": 15833,
+            "blocked": 3989958,
+            "wall_least": 3839709,
+            "wall_most": 4111500,
+            "wall_total": 4011333,
+            "on_cpu_total": 15833,
+            "blocked_total": 3989958
+          }
+        ]
+      }
+    }
+  ]
+}

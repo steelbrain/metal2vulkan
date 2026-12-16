@@ -136,18 +136,21 @@ fn a_viewport_is_vulkans_flipped_and_covers_its_own_pixels() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
+    use crate::command::LoopEvent;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, finished, within};
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, ColorAttachmentDescriptor, CommandBuffer, CompareFunction, CullMode,
-        DepthStencilDescriptor, Device, DrawKind, Error, FunctionDescriptor, Gap, IndexBuffer,
-        IndexClass, IndexType, Library, MemoryClass, NumberedSampler, PixelFormat, PrimitiveType,
-        Refusal, RefusalBasis, Region, RenderPassDescriptor, RenderPipelineDescriptor,
-        RenderPipelineState, ScissorRect, StageSource, StencilOperation, StorageMode, Texture,
-        TextureDescriptor, TextureType, TextureUsage, Viewport, VisibilityResultMode,
+        DepthStencilDescriptor, Device, DeviceOptions, DrawKind, Error, FunctionDescriptor, Gap,
+        IndexBuffer, IndexClass, IndexType, Library, MemoryClass, NumberedSampler, PixelFormat,
+        PrimitiveType, Refusal, RefusalBasis, Region, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, ScissorRect, StageSource, StencilOperation,
+        StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
+        VisibilityResultMode,
     };
+    use ash::vk;
     use metal2vulkan::error::Feature;
     use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues};
     use metal2vulkan::metal::{DataType, VertexFormat, VertexStepFunction};
@@ -1124,6 +1127,325 @@ pub(crate) mod on_device {
         });
     }
 
+    /// An exported surface of one 64x64 `RGBA8Unorm` plane in place, of the first handle the
+    /// device exports that takes that form, made ready: `None` where none does.
+    #[cfg(m2v_gpu)]
+    fn plane_in_place(name: &str, device: &Device) -> Option<crate::Surface> {
+        use crate::{ExportHandle, PlaneSpec, SurfaceForm, SurfaceSpec};
+        let mut descriptor =
+            TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
+        descriptor.usage = TextureUsage::SHADER_READ;
+        let planes = [PlaneSpec {
+            descriptor,
+            index: None,
+            rows_below: 0,
+        }];
+        let exports = &device.core().exports;
+        let surface = (ExportHandle::ALL.into_iter())
+            .filter(|&handle| exports.offers(handle) && (!handle.foreign() || exports.foreign))
+            .find_map(|handle| {
+                let spec = SurfaceSpec {
+                    handle,
+                    pitch_multiple: 1,
+                    start_multiple: 1,
+                    planes: &planes,
+                    modifiers: &[],
+                };
+                let (surface, export) = (device.new_exported_surface(&spec))
+                    .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+                (export.form == SurfaceForm::InPlace).then_some(surface)
+            })?;
+        (surface.wait_until_ready())
+            .unwrap_or_else(|error| panic!("{name}: the ready wait: {error}"));
+        Some(surface)
+    }
+
+    /// The lock budget of binds of a plane in memory another API shares (`crate::tests::locks`):
+    /// a recording of 4,000 draws, each with a fragment texture set before it that alternates
+    /// between two views of an exported surface's plane in place, so that every set changes its
+    /// slot and keeps the plane for its segment's hand-over (`crate::handed`), executes no more
+    /// locked instructions than one of 2,000. A device that exports no surface in place says so
+    /// and measures nothing.
+    #[test]
+    #[cfg(m2v_gpu)]
+    fn every_gpu_adds_no_locked_instruction_per_bind_of_a_plane_in_place() {
+        use crate::tests::locks::Locks;
+        let Some(library) = examples() else {
+            return;
+        };
+        let Some(locks) = Locks::open(Label::PlaneBindLocks, "plane_bound_draw") else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        locks.each_device(|name, _, device| {
+            let Some(surface) = plane_in_place(name, &device) else {
+                println!("plane-bind-locks: {name}: no surface exported in place");
+                return;
+            };
+            (device.grant_indices(IndexClass::Texture, 4096, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let plane = &surface.planes()[0];
+            let views = [4096, 4097].map(|index| {
+                (plane.new_texture_view(
+                    PixelFormat::RGBA8Unorm,
+                    TextureType::Type2D,
+                    0..1,
+                    0..1,
+                    Some(index),
+                ))
+                .unwrap_or_else(|error| panic!("{name}: a view: {error}"))
+            });
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let what = ("plane bound draw", "plane_bound_draw");
+            locks.per_added(name, what, 2_000, |count| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                draw(encoder.set_render_pipeline_state(&state));
+                draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                for at in 0..count as usize {
+                    draw(encoder.set_fragment_texture(Some(&views[at % 2]), 0));
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+            });
+            drop(views);
+            drop(surface);
+        });
+    }
+
+    /// The lock budget of a segment's bind of a plane in memory another API shares
+    /// (`crate::tests::locks`): the encoding of a command buffer of 400 segments, each begun by a
+    /// wait for an event at a value it holds and holding a render pass whose fragment texture is
+    /// set to a view of an exported surface's plane in place before its draw, executes no more
+    /// locked instructions per added segment than that of one of 200, beyond a control whose
+    /// segments bind an ordinary texture: the first bind of the plane in each segment takes no
+    /// count and no lock for the segment's hand-over (`crate::handed`), which the commit lists,
+    /// outside the count. Where the thread's instruction counter opens, the instructions of each
+    /// kind's encodings and commits of 200 and 400 segments, the least and the most of the
+    /// rounds, are printed beside it, with the encoding's per added segment beyond the control's,
+    /// and the instructions of a segment's first bind alone, the plane's and the control's (the
+    /// plane's first keep in each segment); the commit's per added segment that binds the plane
+    /// is held to `COMMIT_BOUND`: the commit takes the surface's set once, whatever its segments,
+    /// and lists each segment's hand-over from that. On every device, the takes of the set under
+    /// its lock from a plane-bound command buffer's first encoder call to its completion, the
+    /// least of the rounds, are the same at 200 segments and at 400. Where the command buffer
+    /// bound nothing in memory another API shares, its hand-overs cost the commit one length
+    /// test. A device that exports no surface in place says so and measures nothing.
+    #[test]
+    #[cfg(m2v_gpu)]
+    fn every_gpu_adds_no_locked_instruction_per_segment_s_bind_of_a_plane_in_place() {
+        use crate::tests::locks::Locks;
+        let Some(library) = examples() else {
+            return;
+        };
+        let Some(locks) = Locks::open(Label::PlaneSegmentBindLocks, "plane_segment_bind") else {
+            return;
+        };
+        /// The segments of the shorter recording.
+        const SEGMENTS: u32 = 200;
+        /// The commit's instructions per added segment that binds the plane, at most.
+        const COMMIT_BOUND: f64 = 1000.0;
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        locks.each_device(|name, _, device| {
+            let Some(surface) = plane_in_place(name, &device) else {
+                println!("plane-segment-bind-locks: {name}: no surface exported in place");
+                return;
+            };
+            (device.grant_indices(IndexClass::Texture, 4096, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let plane = (surface.planes()[0].new_texture_view(
+                PixelFormat::RGBA8Unorm,
+                TextureType::Type2D,
+                0..1,
+                0..1,
+                Some(4096),
+            ))
+            .unwrap_or_else(|error| panic!("{name}: a view: {error}"));
+            let mut ordinary =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
+            ordinary.usage = TextureUsage::SHADER_READ;
+            let ordinary = (device.new_texture(&ordinary, Some(4097)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let event = device.new_event().expect("an event");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // The thread's instruction counter, where it opens, and the least and the most
+            // instructions of each kind's encodings and commits, the plane's then the control's,
+            // of 200 segments then 400.
+            let counter = std::cell::RefCell::new(crate::tests::budget::open(name));
+            let mut encodings = [[(u64::MAX, 0); 2]; 2];
+            let mut commits = [[(u64::MAX, 0); 2]; 2];
+            // The set's takes under its lock (`crate::handed::Aliases`), and the least of them
+            // from a plane-bound command buffer's first encoder call to its completion, at 200
+            // segments then 400.
+            let takes = || {
+                let image = surface.planes()[0].held_image();
+                let set = image
+                    .aliases()
+                    .expect("a plane in place in a set of aliases");
+                set.takes.load(std::sync::atomic::Ordering::Relaxed)
+            };
+            let mut taken = [u64::MAX; 2];
+            let least = |of: &mut [[(u64, u64); 2]; 2], control: bool, count: u32, retired: u64| {
+                let (least, most) =
+                    &mut of[usize::from(control)][usize::from(count == 2 * SEGMENTS)];
+                (*least, *most) = ((*least).min(retired), (*most).max(retired));
+            };
+            let encode = |control: bool, count: u32| {
+                let texture = if control { &ordinary } else { &plane };
+                let before = takes();
+                let record = || {
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    for _ in 0..count {
+                        draw(command_buffer.encode_wait_for_event(&event, 0));
+                        let mut encoder = (command_buffer
+                            .render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                        draw(encoder.set_render_pipeline_state(&state));
+                        draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                        draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                        draw(encoder.set_fragment_texture(Some(texture), 0));
+                        draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                        encoder.end_encoding();
+                    }
+                    command_buffer
+                };
+                let command_buffer = match counter.borrow_mut().as_mut() {
+                    Some(counter) => {
+                        let (command_buffer, retired) = (counter.measure(record))
+                            .unwrap_or_else(|error| panic!("{name}: the counter: {error}"));
+                        least(&mut encodings, control, count, retired);
+                        command_buffer
+                    }
+                    None => record(),
+                };
+                (command_buffer, count, before)
+            };
+            let finish =
+                |control: bool, (command_buffer, count, before): (CommandBuffer, u32, u64)| {
+                    let committed = match counter.borrow_mut().as_mut() {
+                        Some(counter) => {
+                            let (committed, retired) = (counter
+                                .measure(|| command_buffer.commit()))
+                            .unwrap_or_else(|error| panic!("{name}: the counter: {error}"));
+                            least(&mut commits, control, count, retired);
+                            committed
+                        }
+                        None => command_buffer.commit(),
+                    };
+                    committed.unwrap_or_else(|error| panic!("{name}: the commit: {error}"));
+                    finished(name, &command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{name}");
+                    if !control {
+                        let least = &mut taken[usize::from(count == 2 * SEGMENTS)];
+                        *least = (*least).min(takes() - before);
+                    }
+                };
+            let what = ("plane bound segment", "plane_segment_bind");
+            let over = locks.per_added_over(name, what, SEGMENTS, encode, finish);
+            // A segment's first bind of a texture alone, on the encoding thread: the least and the
+            // median of the instructions of each of 200 segments' binds, the plane's then the
+            // control's, where the thread's counter opens.
+            let first_binds = |texture: &crate::Texture| -> Option<(u64, u64)> {
+                let mut counter = counter.borrow_mut();
+                let counter = counter.as_mut()?;
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut retired = Vec::with_capacity(SEGMENTS as usize);
+                for _ in 0..SEGMENTS {
+                    draw(command_buffer.encode_wait_for_event(&event, 0));
+                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    draw(encoder.set_render_pipeline_state(&state));
+                    draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    let (bound, count) = (counter
+                        .measure(|| encoder.set_fragment_texture(Some(texture), 0)))
+                    .unwrap_or_else(|error| panic!("{name}: the counter: {error}"));
+                    draw(bound);
+                    retired.push(count);
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    encoder.end_encoding();
+                }
+                (command_buffer.commit()).unwrap_or_else(|error| panic!("{name}: {error}"));
+                finished(name, &command_buffer);
+                retired.sort_unstable();
+                Some((retired[0], retired[retired.len() / 2]))
+            };
+            let binds = [first_binds(&plane), first_binds(&ordinary)];
+            let added = |[(shorter, _), (longer, _)]: [(u64, u64); 2]| {
+                (longer as f64 - shorter as f64) / f64::from(SEGMENTS)
+            };
+            let spread = |[(a, b), (c, d)]: [(u64, u64); 2]| format!("[{a}..{b}, {c}..{d}]");
+            let measured = counter.borrow().is_some();
+            let commit = added(commits[0]);
+            if measured {
+                println!(
+                    "PLANE-SEGMENT-ENCODE {name}: encodings of 200 and 400 segments retired \
+                     {} instructions where each bound a plane in place, {} where each bound an \
+                     ordinary texture (the least and the most of the rounds): {:.1} per added \
+                     segment beyond the control's, of the least",
+                    spread(encodings[0]),
+                    spread(encodings[1]),
+                    added(encodings[0]) - added(encodings[1])
+                );
+                println!(
+                    "PLANE-SEGMENT-COMMIT {name}: commits of 200 and 400 segments retired {} \
+                     instructions where each bound a plane in place, {commit:.1} per added \
+                     segment of the least (at most {COMMIT_BOUND}), {} where each bound an \
+                     ordinary texture (the least and the most of the rounds)",
+                    spread(commits[0]),
+                    spread(commits[1])
+                );
+            }
+            if let [Some((least, median)), Some((control, control_median))] = binds {
+                println!(
+                    "PLANE-FIRST-BIND {name}: a segment's first bind of the plane retired {least} \
+                     instructions (the least of 200 segments; the median {median}), of an \
+                     ordinary texture {control} (the median {control_median}): {} beyond the \
+                     control's, of the least",
+                    least as i64 - control as i64
+                );
+            }
+            println!(
+                "PLANE-SEGMENT-TAKES {name}: the set's takes under its lock from the first \
+                 encoder call of a command buffer of 200 and of 400 plane-bound segments to its \
+                 completion, the least of the rounds: {taken:?}"
+            );
+            locks.within(name, what.0, &over);
+            assert_eq!(
+                taken[0], taken[1],
+                "{name}: the set's takes from a command buffer's first encoder call to its \
+                 completion grow with its segments"
+            );
+            assert!(
+                !measured || commit <= COMMIT_BOUND,
+                "{name}: {commit:.1} instructions per added plane-bound segment at the commit, \
+                 over the budget's {COMMIT_BOUND}"
+            );
+            drop((plane, surface));
+        });
+    }
+
     /// A draw of lines makes the line pipeline once and draws its row.
     #[test]
     fn every_device_makes_its_line_pipeline_at_the_first_draw_of_lines() {
@@ -1881,9 +2203,11 @@ pub(crate) mod on_device {
     /// A pass with a depth attachment (a shader-read `Depth32Float` texture, as a replay stream's)
     /// clears, loads and stores it while its draws, under Metal's default depth-stencil state,
     /// neither test nor write it: a pass is one submission, three barriers (the attachment moves
-    /// from its shader-read home and back) and one pass. A pipeline state's depth format is the
-    /// pass's: a state without one, or one drawn in a pass without a depth attachment, is the
-    /// formats' gap.
+    /// from its shader-read home and back) and one pass; under unified image layouts
+    /// (`floor::Capabilities::unified_layouts`) one barrier, the segment's end: the attachment is
+    /// at home in the general layout, which the pass renders it in, and the pass opens its command
+    /// buffer. A pipeline state's depth format is the pass's: a state without one, or one drawn in
+    /// a pass without a depth attachment, is the formats' gap.
     #[test]
     fn every_device_clears_loads_and_stores_a_depth_attachment_its_draws_do_not_test() {
         let Some(library) = examples() else {
@@ -1926,9 +2250,10 @@ pub(crate) mod on_device {
             // its upload's, which moves the two new images from undefined to their home layouts
             // in one and ends in the other, and one more where it clears a new image the runtime
             // placed between its move and its home.
+            let moves = if device.core().unified_layouts { 0 } else { 2 };
             for (load, first, color_of, barriers) in [
-                (crate::LoadAction::Clear, 3, BLUE, 5),
-                (crate::LoadAction::Load, 6, WHITE, 3),
+                (crate::LoadAction::Clear, 3, BLUE, 3 + moves),
+                (crate::LoadAction::Load, 6, WHITE, 1 + moves),
             ] {
                 settled(&device);
                 let before = counters.metrics();
@@ -3587,20 +3912,30 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 
     /// A draw reads, through a texture, the attachment its own pass renders, as Metal reads a
     /// render target: after a memory barrier, what an earlier draw of the pass rendered, at the
-    /// fragment's own pixel and at another pixel. Through the feedback loop, the rendering is
-    /// ended and begun again around one barrier, and the pass's first such draw moves the image to
-    /// the feedback layout, a barrier of its own. Through a copy, on a device without the loop,
-    /// the pass's first such draw, the pass's first draw, clears the image's shadow to the pass's
-    /// clear colour, and the one after the memory barrier copies what it reads into the shadow,
-    /// each between two barriers of their own, and the memory barrier records nothing. The
-    /// rendering ends and begins again twice through the loop, once through a copy, whose clear
-    /// of the shadow goes before the rendering begins (`Metrics::rendering_interrupts`). In
+    /// fragment's own pixel and at another pixel. Through the feedback loop, the read at the own
+    /// pixel waits on one by-region barrier inside the rendering, and the read at another pixel on
+    /// the rendering ended and begun again around one barrier; the pass's first such draw moves
+    /// the image to the feedback layout, a barrier of its own. Through a copy, on a device without
+    /// the loop, the pass's first such draw, the pass's first draw, clears the image's shadow to
+    /// the pass's clear colour, and the one after the memory barrier copies what it reads into
+    /// the shadow, each between two barriers of their own, and the memory barrier records
+    /// nothing. The rendering ends and begins again through the loop around the move, and around
+    /// the barrier for the read at another pixel, and once through a copy, whose clear of the
+    /// shadow goes before the rendering begins (`Metrics::rendering_interrupts`). In
     /// place, on a device without the loop whose target takes the input usage, the read at the
     /// fragment's own pixel goes through the pass's input attachment: nothing ends the rendering
     /// or is copied, and the memory barrier's one barrier is inside the subpass. The copies,
-    /// their bytes and the live shadows are printed.
+    /// their bytes and the live shadows are printed. Under unified image layouts
+    /// (`floor::Capabilities::unified_layouts`) the target is at home in the general layout, which
+    /// the pass renders it in, so the pass, which opens its command buffer, records no start
+    /// barrier, and its end records a barrier only for the feedback layout's move home: through
+    /// the loop the device's table sees the same two feedback moves as on a device without unified
+    /// layouts, and no move out of home (`crate::counters::home_moves`), which the metric counts
+    /// alike.
     #[test]
     fn every_device_reads_its_attachment_through_a_texture_after_a_memory_barrier() {
+        use crate::tests::layouts::{feedback_moves, home_moves, Recording};
+        let _recording = Recording::start();
         let Some(library) = examples() else {
             return;
         };
@@ -3611,6 +3946,8 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let looped = device.core().feedback_loop;
+            let unified = device.core().unified_layouts;
+            let handle = device.core().device.handle();
             let plain = state(name, &device, &plain);
             let mut buffers = Buffers::new(&device);
             // Three triangles over the whole target, their colors none, blue and green.
@@ -3635,6 +3972,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 let counters = device.counters();
                 settled(&device);
                 let before = counters.metrics();
+                let seen = (home_moves(handle), feedback_moves(handle));
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -3663,11 +4001,15 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 // records ahead of the pass: the one that moves the new shadow home, from
                 // undefined to shader-read-only, where the copies' barriers take it from, and the
                 // upload's end. In place: the pass's two, the memory barrier's inside the subpass,
-                // the segment's end.
-                let barriers = match (looped, in_place) {
-                    (true, _) => 5,
-                    (false, true) => 4,
-                    (false, false) => 9,
+                // the segment's end. Under unified image layouts the pass's start records nothing,
+                // and its end only the feedback layout's move home.
+                let barriers = match (looped, in_place, unified) {
+                    (true, _, false) => 5,
+                    (true, _, true) => 4,
+                    (false, true, false) => 4,
+                    (false, true, true) => 2,
+                    (false, false, false) => 9,
+                    (false, false, true) => 7,
                 };
                 assert_eq!(
                     (
@@ -3694,25 +4036,60 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     .zip(causes(&before))
                     .map(|(after, before)| after - before)
                     .collect();
+                let (start, home) = match unified {
+                    true => (0, u64::from(looped)),
+                    false => (1, 1),
+                };
                 let expected = match (looped, in_place) {
-                    (true, _) => [1, 1, 0, 0, 1, 0, 2],
-                    (false, true) => [1, 1, 0, 0, 1, 0, 1],
-                    (false, false) => [1, 1, 0, 0, 1, 2, 4],
+                    (true, _) => [start, home, 0, 0, 1, 0, 2],
+                    (false, true) => [start, home, 0, 0, 1, 0, 1],
+                    (false, false) => [start, home, 0, 0, 1, 2, 4],
                 };
                 assert_eq!(grown, expected, "{name} {case}: barriers by cause");
+                // The moves the device's table saw: through the loop, the move to the feedback
+                // layout and its move home on both forms; under unified image layouts no other
+                // move of the pass's, and the metric counts what the table saw.
+                let moves = (home_moves(handle) - seen.0, feedback_moves(handle) - seen.1);
+                println!(
+                    "{name} {case}: home moves {}, feedback moves {}, {} layouts",
+                    moves.0,
+                    moves.1,
+                    if unified { "unified" } else { "own" }
+                );
+                assert_eq!(
+                    after.home_moves - before.home_moves,
+                    moves.0,
+                    "{name} {case}: home moves counted, against those recorded"
+                );
+                assert_eq!(
+                    moves.1,
+                    if looped { 2 } else { 0 },
+                    "{name} {case}: feedback moves recorded"
+                );
+                if unified {
+                    assert_eq!(
+                        moves.0, 0,
+                        "{name} {case}: home moves under unified layouts"
+                    );
+                }
+                // The memory barrier's barrier, inside the rendering, by region, before a read at
+                // the fragment's own pixel: in place, and through the loop.
+                let own_pixel = case == "own pixel";
                 assert_eq!(
                     after.in_pass_barriers - before.in_pass_barriers,
-                    u64::from(in_place),
-                    "{name} {case}: barriers inside the subpass"
+                    u64::from(in_place || (looped && own_pixel)),
+                    "{name} {case}: barriers inside the rendering"
                 );
-                // The rendering ended and began again inside the one pass: through the loop,
-                // twice, around the move (the rendering begins before it, for the clear the read
-                // sees) and around the memory barrier's barrier; through a copy, once, around its
-                // copy, the shadow's clear going before the rendering begins. In place, never.
-                let interrupts = match (looped, in_place) {
-                    (_, true) => 0,
-                    (true, false) => 2,
-                    (false, false) => 1,
+                // The rendering ended and began again inside the one pass: through the loop, around
+                // the move (the rendering begins before it, for the clear the read sees), and
+                // around the memory barrier's barrier where the read is not at the fragment's own
+                // pixel; through a copy, once, around its copy, the shadow's clear going before
+                // the rendering begins. In place, never.
+                let interrupts = match (looped, in_place, own_pixel) {
+                    (_, true, _) => 0,
+                    (true, false, true) => 1,
+                    (true, false, false) => 2,
+                    (false, false, _) => 1,
                 };
                 assert_eq!(
                     after.rendering_interrupts - before.rendering_interrupts,
@@ -3778,42 +4155,72 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         });
     }
 
-    /// Where device creation enabled the attachment feedback loop, a render state makes every
-    /// pipeline with the loop's colour flag
-    /// (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`) at its make where one of its
-    /// functions can read a texture, and with no flag where none can: no draw makes a pipeline for
-    /// the loop. In an ordinary pass, a state whose fragment function reads no texture draws with
-    /// its pipeline made with no flag, and one whose fragment function reads a texture, there one
-    /// no attachment of the pass renders, with its pipeline made with the flag. In a pass that
-    /// draws blue over its target, then, after a memory barrier, each pixel read plus green, the
-    /// reading draw makes no pipeline and waits for none (`Metrics::pipelines_created`,
-    /// `Metrics::first_use_waits`), and a second such pass likewise; every pixel reads blue plus
-    /// green each time, and each reading draw counts one in `Metrics::attachment_loop_reads`. A
-    /// device without the loop makes every pipeline with no flag and reads through a copy.
+    /// The attachment feedback loop's enable, as a command buffer recorded it before an encoder's
+    /// commit ([`LoopEvent`]): each enable set and each draw's decision that it reads through the
+    /// loop, in order, with each rendering's end, the command buffer's begins left out.
+    pub(crate) fn loop_events(command_buffer: &CommandBuffer) -> Vec<LoopEvent> {
+        (command_buffer.loop_log_for_test().into_iter())
+            .filter(|event| *event != LoopEvent::Begin)
+            .collect()
+    }
+
+    /// Where device creation enabled the attachment feedback loop, every render pipeline takes
+    /// the loop's enable as dynamic state, and each draw sets it: none for a draw that reads no
+    /// attachment of its pass through the loop, the colour aspect for one that does, recorded
+    /// before the command buffer's first draw and after that only where it changes, and set to
+    /// none before a rendering ends after the colour aspect. No draw makes a pipeline for the
+    /// loop. In an ordinary pass, a state whose fragment function reads a texture no attachment
+    /// renders, and one that reads none, draw with none set. In a pass that draws blue over its
+    /// target, then, after a memory barrier, each pixel read plus green, the reading draw sets the
+    /// colour aspect in the rendering begun again after its move, makes no pipeline and waits for
+    /// none (`Metrics::pipelines_created`, `Metrics::first_use_waits`), and none is set again
+    /// before the pass ends; a second such pass, in a command buffer of its own, likewise. In one
+    /// command buffer of two such passes, the second pass's rendering starts from none, and its
+    /// reading draw sets the colour aspect again; after a further memory barrier, a reading draw
+    /// at its own pixels, which a by-region barrier inside the rendering orders, draws in the same
+    /// rendering with the colour aspect still set. Every pixel reads blue plus green each time,
+    /// and each reading draw counts one in
+    /// `Metrics::attachment_loop_reads`. A device without the loop sets no enable and reads
+    /// through a copy. The validation layer, silent here as in every device test, checks each
+    /// draw's enable against its pipeline (`VUID-vkCmdDraw-None-08877`).
     #[test]
-    fn every_device_flags_a_pipeline_for_the_loop_at_its_make_where_its_fragment_reads_a_texture() {
-        use ash::vk;
+    fn every_device_sets_the_loop_enable_only_for_a_draw_that_reads_through_the_loop() {
         let Some(library) = examples() else {
             return;
         };
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::LoopFlags, |name, _, device| {
+        each_device(Label::LoopEnables, |name, _, device| {
             let looped = device.core().feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let plain = state(name, &device, &plain);
             let reading = state(name, &device, &own);
-            // Each state's pipelines made so far: those with no flag, and those with the loop's.
-            let flags = |state: &RenderPipelineState| {
-                let made = state.inner.compiled.made_flags();
-                let loop_flag = vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT;
-                let flagged = (made.iter()).filter(|f| f.contains(loop_flag)).count();
-                (made.len() - flagged, flagged)
+            let none = vk::ImageAspectFlags::NONE.as_raw();
+            let colour = vk::ImageAspectFlags::COLOR.as_raw();
+            let drew = |decided| LoopEvent::Draw {
+                decided,
+                named: decided,
             };
-            // The reading state's one pipeline takes the loop's flag where the device has the
-            // loop; the plain state's takes none.
-            let made = ((1, 0), if looped { (0, 1) } else { (1, 0) });
+            // What a device without the loop records, of its enables and draws: no enable, and
+            // draws that read through no loop (its renderings end where its copies or in-place
+            // reads end them).
+            let seen = |command_buffer: &CommandBuffer| -> Vec<LoopEvent> {
+                let events = loop_events(command_buffer).into_iter();
+                match looped {
+                    true => events.collect(),
+                    false => (events.filter(|event| *event != LoopEvent::End)).collect(),
+                }
+            };
+            let unlooped = |events: Vec<LoopEvent>| -> Vec<LoopEvent> {
+                match looped {
+                    true => events,
+                    false => (events.into_iter())
+                        .filter(|event| matches!(event, LoopEvent::Draw { .. }))
+                        .map(|_| drew(false))
+                        .collect(),
+                }
+            };
             let mut buffers = Buffers::new(&device);
             // Three triangles over the whole target, their colors none, blue and green.
             let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
@@ -3831,11 +4238,12 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             run(name, &upload);
             let counters = device.counters();
             let blue = texels(|_, _| BLUE);
+            let read_plus_green = texels(|_, _| [0.0, 1.0, 1.0, 1.0]);
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             // An ordinary pass: the reading state over a texture no attachment renders, then blue.
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
             draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
             draw(encoder.set_fragment_texture(Some(&other), 0));
@@ -3844,21 +4252,22 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             draw(encoder.set_render_pipeline_state(&plain));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
+            assert_eq!(
+                seen(&command_buffer),
+                unlooped(vec![
+                    LoopEvent::Set(none),
+                    drew(false),
+                    drew(false),
+                    LoopEvent::End
+                ]),
+                "{name}: the ordinary pass's enables, the loop {looped}"
+            );
             run(name, &command_buffer);
             assert_eq!(read(&color, 4), blue, "{name}: the ordinary pass's blue");
-            assert_eq!(
-                (flags(&plain), flags(&reading)),
-                made,
-                "{name}: each state's pipelines with no flag and with the loop's, after an \
-                 ordinary pass, the loop {looped}"
-            );
-            // Two passes whose reading draw reads the attachment, blue under it.
-            for pass_index in 0..2 {
-                settled(&device);
-                let before = counters.metrics();
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+            // A pass whose reading draw reads the attachment, blue under it: its plain draw sets
+            // none; its reading draw ends the rendering for its move and sets the colour aspect
+            // in the rendering begun again; none is set before the pass's end.
+            let reading_pass = |encoder: &mut RenderCommandEncoder| {
                 draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
                 draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
                 draw(encoder.set_fragment_texture(Some(&color), 0));
@@ -3867,12 +4276,41 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 draw(encoder.memory_barrier());
                 draw(encoder.set_render_pipeline_state(&reading));
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
+            };
+            let one_pass = |first: bool| {
+                let mut events = vec![
+                    LoopEvent::Set(none),
+                    drew(false),
+                    LoopEvent::End,
+                    LoopEvent::Set(colour),
+                    drew(true),
+                    LoopEvent::Set(none),
+                    LoopEvent::End,
+                ];
+                // A later pass of the command buffer holds none from the earlier one's end.
+                if !first {
+                    events.remove(0);
+                }
+                events
+            };
+            for pass_index in 0..2 {
+                settled(&device);
+                let before = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                reading_pass(&mut encoder);
                 encoder.end_encoding();
+                assert_eq!(
+                    seen(&command_buffer),
+                    unlooped(one_pass(true)),
+                    "{name} pass {pass_index}: the enables, the loop {looped}"
+                );
                 run(name, &command_buffer);
                 let after = counters.metrics();
                 assert_eq!(
                     read(&color, 4),
-                    texels(|_, _| [0.0, 1.0, 1.0, 1.0]),
+                    read_plus_green,
                     "{name} pass {pass_index}: every pixel blue read plus green"
                 );
                 assert_eq!(
@@ -3888,34 +4326,66 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     (0, 0),
                     "{name} pass {pass_index}: pipelines made and first-use waits at its draws"
                 );
-                assert_eq!(
-                    (flags(&plain), flags(&reading)),
-                    made,
-                    "{name} pass {pass_index}: each state's pipelines with no flag and with the \
-                     loop's, the loop {looped}"
-                );
             }
+            // Two such passes in one command buffer, the second with a further memory barrier
+            // and reading draw: its rendering starts from none, its first reading draw sets the
+            // colour aspect again, and the reading draw after the barrier, at its own pixels,
+            // draws in the same rendering with the colour aspect still set.
+            settled(&device);
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            for pass_index in 0..2 {
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name} pass {pass_index}: {error}"));
+                reading_pass(&mut encoder);
+                if pass_index == 1 {
+                    draw(encoder.memory_barrier());
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
+                }
+                encoder.end_encoding();
+            }
+            // The second pass's reading draw after the barrier draws before none is set for its
+            // rendering's end, with no end between the two reading draws.
+            let mut want = one_pass(true);
+            let mut second = one_pass(false);
+            second.insert(second.len() - 2, drew(true));
+            want.extend(second);
+            assert_eq!(
+                seen(&command_buffer),
+                unlooped(want),
+                "{name}: one command buffer's two passes' enables, the loop {looped}"
+            );
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            assert_eq!(
+                read(&color, 4),
+                texels(|_, _| [0.0, 1.0, 1.0, 1.0]),
+                "{name}: two passes' pixels blue read plus green"
+            );
+            assert_eq!(
+                after.attachment_loop_reads - before.attachment_loop_reads,
+                3 * u64::from(looped),
+                "{name}: the two passes' reading draws through the loop"
+            );
             match looped {
                 true => println!(
-                    "{name}: the reading state's pipeline made with the loop's flag at its make, \
-                     the plain state's with none; no draw made a pipeline"
+                    "{name}: none set for each draw that reads no attachment, the colour aspect \
+                     for each that reads one through the loop, none again before each rendering \
+                     ends; no draw made a pipeline"
                 ),
-                false => println!("{name}: no feedback loop; every render pipeline with no flag"),
+                false => println!("{name}: no feedback loop; no enable set"),
             }
         });
     }
 
-    /// Where device creation enabled the attachment feedback loop, a state whose vertex function
-    /// reads a texture makes its pipeline with the loop's colour flag at its make, though its
-    /// fragment function reads none: a draw may hand any function that reads a texture the
-    /// attachment its pass renders. Its draw over a texture no attachment of the pass renders
-    /// reads that texture's blue into every pixel. A draw that hands the vertex function the
-    /// attachment its pass renders is refused on every device, `Gap::Draw { AttachmentRead }`:
-    /// only a fragment function reads an attachment of its pass through a texture. A device
-    /// without the loop makes the pipeline with no flag.
+    /// A state whose vertex function reads a texture draws, over a texture no attachment of the
+    /// pass renders, with the attachment feedback loop's enable none, where device creation
+    /// enabled the loop: its draw reads that texture's blue into every pixel. A draw that hands
+    /// the vertex function the attachment its pass renders is refused on every device,
+    /// `Gap::Draw { AttachmentRead }`, before it records anything: only a fragment function reads
+    /// an attachment of its pass through a texture. A device without the loop sets no enable.
     #[test]
-    fn every_device_flags_a_pipeline_for_the_loop_at_its_make_where_its_vertex_reads_a_texture() {
-        use ash::vk;
+    fn every_device_draws_a_vertex_texture_read_with_the_loop_enable_none() {
         let Some(library) = library(&fixtures_dir().join("examples/icb_direct_arguments.ll"))
         else {
             return;
@@ -3928,20 +4398,22 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         let mut d = RenderPipelineDescriptor::new(function("texture_vertex"));
         d.fragment = Some(function("plain_fragment"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device(Label::VertexLoopFlags, |name, _, device| {
+        each_device(Label::VertexLoopEnables, |name, _, device| {
             let looped = device.core().feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let reading = state(name, &device, &d);
-            let made = reading.inner.compiled.made_flags();
-            let loop_flag = vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT;
-            let flagged = (made.iter()).filter(|f| f.contains(loop_flag)).count();
-            assert_eq!(
-                (made.len() - flagged, flagged),
-                if looped { (0, 1) } else { (1, 0) },
-                "{name}: the state's pipelines with no flag and with the loop's at its make, the \
-                 loop {looped}"
-            );
+            // The enables set and the draws' decisions, a device without the loop setting none.
+            let sets = |command_buffer: &CommandBuffer| -> Vec<LoopEvent> {
+                (loop_events(command_buffer).into_iter())
+                    .filter(|event| *event != LoopEvent::End)
+                    .collect()
+            };
+            let none = LoopEvent::Set(vk::ImageAspectFlags::NONE.as_raw());
+            let unread = LoopEvent::Draw {
+                decided: false,
+                named: false,
+            };
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
             let tint = readable(&device, PixelFormat::RGBA8Unorm, 1, 4097);
             let blue = texels(|_, _| BLUE);
@@ -3970,6 +4442,15 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             draw(encoder.set_render_pipeline_state(&reading));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
+            assert_eq!(
+                sets(&command_buffer),
+                if looped {
+                    vec![none, unread]
+                } else {
+                    vec![unread]
+                },
+                "{name}: the ordinary pass's enables, the loop {looped}"
+            );
             run(name, &command_buffer);
             assert_eq!(
                 read(&color, 4),
@@ -3994,10 +4475,15 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 "{name}: the vertex function's read of the attachment its pass renders"
             );
             encoder.end_encoding();
+            assert_eq!(
+                sets(&command_buffer),
+                Vec::new(),
+                "{name}: the refused draw's enables and draws"
+            );
             run(name, &command_buffer);
             println!(
-                "{name}: the vertex-reading state's pipeline made with the loop's flag {looped} at \
-                 its make; its read of its pass's attachment refused"
+                "{name}: the vertex-reading state's draw with the loop's enable none, the loop \
+                 {looped}; its read of its pass's attachment refused"
             );
         });
     }
@@ -4828,6 +5314,166 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         });
     }
 
+    /// The segments of the shorter recording of [`segment_encode_child`].
+    const ENCODED_SEGMENTS: u32 = 200;
+
+    /// The most user-space instructions an added segment's encoding may retire on the encoding
+    /// thread, of the least of [`CHILDREN`](crate::tests::budget::CHILDREN) processes' counts
+    /// ([`segment_encode_child`]), in an optimised build: lavapipe's 16 123 in the lavapipe image
+    /// (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), the least of four processes' 16 123,
+    /// 16 411, 16 133 and 16 133, measured at the runtime of 3c13d71e93, plus a tenth, rounded up.
+    /// One process's count takes one of a few values and keeps it through its rounds: lavapipe
+    /// (LLVM 23.1.7) read 15 658, 15 682, 15 796 and once 16 093 from one build in different
+    /// processes, at a fixed environment padding with address randomization off as well, so what
+    /// holds the bar is the least over processes. That spread is as wide as what an allocation
+    /// made and freed at each render encoder costs a segment: on lavapipe (Mesa 26.3.2) a segment
+    /// retired 15 754 to 15 774 with each pass's colour formats held in the pass and 16 042 to
+    /// 16 452 with them in an allocation of their own. So the bar does not tell such an
+    /// allocation apart; the formats held inline are held by `tests::pass`'s
+    /// `every_device_holds_a_pass_s_colour_formats_inline_up_to_eight_attachments`, which counts
+    /// nothing. No card measured it, so it holds where the device's type is a CPU's (lavapipe's)
+    /// alone.
+    const SEGMENT_INSTRUCTIONS: u64 = 17_736;
+
+    /// The variable that names the device a [`segment_encode_child`] measures on.
+    const SEGMENT_DEVICE: &str = "M2V_TEST_DEVICE";
+
+    /// The user-space instructions an added segment's encoding retires on the encoding thread: the
+    /// least of [`segment_encode_child`]'s counts in
+    /// [`CHILDREN`](crate::tests::budget::CHILDREN) processes of their own
+    /// (`crate::tests::budget::counts_in_children`). Printed with each process's count on every
+    /// device, and held to [`SEGMENT_INSTRUCTIONS`] where the device's type is a CPU's
+    /// (lavapipe's), in an optimised build where the kernel offers the counter (Linux;
+    /// `crate::tests::budget`).
+    #[test]
+    fn every_device_encodes_a_segment_within_the_instruction_budget() {
+        if examples().is_none() {
+            return;
+        }
+        let test = Label::SegmentEncodeInstructions;
+        let instance = crate::tests::validation::unlayered(test.name());
+        crate::tests::command::on_device::on_each_device(
+            test,
+            &instance,
+            |name, instance, device| {
+                if crate::tests::budget::counter(name).is_none() {
+                    return;
+                }
+                let counts = crate::tests::budget::counts_in_children(
+                    "tests::draw::on_device::segment_encode_child",
+                    &[(SEGMENT_DEVICE, name)],
+                )
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let added = counts.into_iter().min().unwrap_or(u64::MAX);
+                let (_, vk_instance) = instance.raw();
+                // SAFETY: the device's physical device is one of the instance's.
+                let properties =
+                    unsafe { vk_instance.get_physical_device_properties(device.core().physical) };
+                let held = properties.device_type == ash::vk::PhysicalDeviceType::CPU;
+                println!(
+                "{name}: user-space instructions an added segment's encoding retires: {added} (the \
+                 least of {} processes' {counts:?}, each the least of 7 rounds of 200 and of 400 \
+                 segments; the bar {SEGMENT_INSTRUCTIONS}){}",
+                crate::tests::budget::CHILDREN,
+                if held { "" } else { "; no bar on this device" }
+            );
+                crate::tests::budget::measured(test.name(), name);
+                assert!(
+                !held || added <= SEGMENT_INSTRUCTIONS,
+                "{name}: {added} user-space instructions an added segment's encoding retires, over \
+                 the bar {SEGMENT_INSTRUCTIONS}"
+            );
+            },
+        );
+    }
+
+    /// Run only by [`every_device_encodes_a_segment_within_the_instruction_budget`], in a process
+    /// of its own: on the device [`SEGMENT_DEVICE`] names, the user-space instructions an added
+    /// segment's encoding retires on the encoding thread, reported
+    /// (`crate::tests::budget::report`) with a line of each length's least and most: a command
+    /// buffer of 400 segments against one of 200, each segment begun by a wait for an event at a
+    /// value it holds and holding a render pass that sets the render pipeline state, two vertex
+    /// buffers and a fragment texture and draws once, the least of 7 rounds of each length after
+    /// two of 400 to warm every ring, list and pool, on a device opened without the validation
+    /// layer.
+    #[test]
+    #[ignore = "a child of every_device_encodes_a_segment_within_the_instruction_budget"]
+    fn segment_encode_child() {
+        let wanted = std::env::var(SEGMENT_DEVICE).expect("the device");
+        let Some(library) = examples() else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let test = Label::SegmentEncodeChild;
+        let instance = crate::tests::validation::unlayered(test.name());
+        let devices = crate::tests::devices_of_the_cfgs_kind(&instance);
+        let (name, physical) = (devices.iter())
+            .find(|(name, _)| *name == wanted)
+            .expect("the calling test's device");
+        let name = name.as_str();
+        let device = Device::new(physical, DeviceOptions::default())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let Some(mut counter) = crate::tests::budget::counter(name) else {
+            return;
+        };
+        (device.grant_indices(IndexClass::Texture, 4096, 1))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut t = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
+        t.usage = TextureUsage::SHADER_READ;
+        let texture =
+            (device.new_texture(&t, Some(4096))).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let state = state(name, &device, &d);
+        let mut buffers = Buffers::new(&device);
+        let (positions, colors) = vertices(&device, &mut buffers);
+        let color = target(
+            &device,
+            PixelFormat::RGBA8Unorm,
+            TextureUsage::RENDER_TARGET,
+        );
+        let event = device.new_event().expect("an event");
+        let queue = device.new_command_queue(4).expect("a queue");
+        let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+        let record = |count: u32| {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            for _ in 0..count {
+                draw(command_buffer.encode_wait_for_event(&event, 0));
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                draw(encoder.set_render_pipeline_state(&state));
+                draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                draw(encoder.set_fragment_texture(Some(&texture), 0));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.end_encoding();
+            }
+            command_buffer
+        };
+        for _ in 0..2 {
+            run(name, &record(2 * ENCODED_SEGMENTS));
+        }
+        // The least and the most of each length's counts, of 200 segments then 400.
+        let mut counts = [(u64::MAX, 0); 2];
+        for _ in 0..7 {
+            for (at, length) in [ENCODED_SEGMENTS, 2 * ENCODED_SEGMENTS]
+                .into_iter()
+                .enumerate()
+            {
+                let (command_buffer, retired) = (counter.measure(|| record(length)))
+                    .unwrap_or_else(|error| panic!("{name}: the counter: {error}"));
+                run(name, &command_buffer);
+                let (least, most) = &mut counts[at];
+                (*least, *most) = ((*least).min(retired), (*most).max(retired));
+            }
+        }
+        let [(short, short_most), (long, long_most)] = counts;
+        let added = long.saturating_sub(short) / u64::from(ENCODED_SEGMENTS);
+        println!(
+            "{name}: an added segment's encoding in this process: {added} ([{short}..{short_most}, \
+             {long}..{long_most}])"
+        );
+        crate::tests::budget::report(added);
+    }
+
     /// The work's shape, chosen as the middle of the recorded streams: 3 render encoders a command
     /// buffer and 1 draw an encoder, each encoder setting before its draw the render pipeline
     /// state, the scissor rectangle, the viewport, two vertex buffers, a fragment buffer, a
@@ -4838,15 +5484,16 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// The most user-space instructions a draw of [`HELD_ENCODERS`] encoders of [`HELD_DRAWS`]
     /// draws may retire on the encoding thread, each encoder's open, setters and end included, on
     /// a device opened without the validation layer, in an optimised build, every encoder setting
-    /// the same values: lavapipe's 14 806 on Mesa 26.2.4, measured at the runtime of
-    /// development's 70fe19a5d1, plus a tenth. No card measured it: an RTX 5080 Laptop GPU, an
-    /// RTX 3090, an RTX 2080, an Iris Xe, a Radeon 780M, an RX 7900 XTX and an RX 550 have no count
-    /// of it, so it holds where the device's type is a CPU's (lavapipe's) alone.
-    const HELD_STATE_INSTRUCTIONS: u64 = 16_286;
+    /// the same values: lavapipe's 15 988 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits,
+    /// on an AMD Zen 4), measured at the runtime of 3c13d71e93, plus a tenth, rounded up. No card
+    /// measured it: an RTX 5080 Laptop GPU, an RTX 3090, an RTX 2080, an Iris Xe, a Radeon 780M,
+    /// an RX 7900 XTX and an RX 550 have no count of it, so it holds where the device's type is a
+    /// CPU's (lavapipe's) alone.
+    const HELD_STATE_INSTRUCTIONS: u64 = 17_587;
 
-    /// The same, the encoders setting cull `Back` and `None` in turn: lavapipe's 14 800 on
-    /// Mesa 26.2.4 at the same runtime, plus a tenth, measured on no card.
-    const HELD_STATE_ALTERNATING_INSTRUCTIONS: u64 = 16_280;
+    /// The same, the encoders setting cull `Back` and `None` in turn: lavapipe's 16 013 in the
+    /// lavapipe image at the same runtime, plus a tenth, rounded up, measured on no card.
+    const HELD_STATE_ALTERNATING_INSTRUCTIONS: u64 = 17_615;
 
     /// The user-space instructions a draw retires on the encoding thread in work shaped as the
     /// middle of the recorded streams ([`HELD_ENCODERS`]): 32 command buffers of 3 render encoders

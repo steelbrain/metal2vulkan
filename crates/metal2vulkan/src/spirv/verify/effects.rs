@@ -104,6 +104,7 @@ fn leaves_nothing(m: &TypedModule, inst: &Inst) -> bool {
         | Inst::ImageGather { .. }
         | Inst::ImageDrefGather { .. }
         | Inst::ImageRead { .. }
+        | Inst::ColorAttachmentRead { .. }
         | Inst::ImageQuery { .. }
         | Inst::ImageQueryLod { .. }
         | Inst::Derivative { .. }

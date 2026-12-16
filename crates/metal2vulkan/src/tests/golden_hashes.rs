@@ -597,7 +597,19 @@ fn cell(fixture: &Fixture, subject: &Subject, stem: &str, dev: &Device, what: &s
         _ => {
             let lib = fixture.library.as_ref().expect("a loaded library");
             match compiled(lib, subject, dev) {
-                Ok(modules) => digest(&modules),
+                Ok(modules) => {
+                    for words in &modules {
+                        let n = super::engine_access::wide_lane_bitcasts(words);
+                        assert_eq!(
+                            n, 0,
+                            "{} {what} on {stem}: translator bug: {n} bitcast(s) of 64-bit \
+                             integer lanes into 32-bit lanes, whose words \
+                             `FunctionBuilder::integer_words` takes apart",
+                            fixture.name
+                        );
+                    }
+                    digest(&modules)
+                }
                 Err(e) => refusal(&e).unwrap_or_else(|| {
                     panic!("{} {what} on {stem}: translator bug: {e}", fixture.name)
                 }),
@@ -900,12 +912,11 @@ fn shown(lines: &[String]) -> String {
 }
 
 /// The required pair: wherever bgra8 is not storage-capable (its choice swizzles), the bgra8
-/// storage-texture pipeline is `Unsupported{IdentityDomains}`, the swizzle being state of the bound
-/// texture beyond its resource ID, and the rgba8 one compiles where its choice is the format's own
-/// image declared without a format and is that refusal where the choice declares the format, a
-/// storage image the identity arrays hold no element of (both in the runtime's known gaps, and
-/// `tests::engine_identity`'s
-/// `a_storage_choice_the_identity_arrays_hold_no_element_of_is_refused_naming_the_texture_argument`).
+/// storage-texture pipeline compiles, its slot reading its rgba8 alias from the run of level
+/// elements its push names, and the rgba8 one compiles where its choice is the format's own
+/// image declared without a format and is `Unsupported{IdentityDomains}` where the choice declares
+/// the format, a storage image the identity arrays hold no element of (`tests::engine_identity`'s
+/// `a_storage_choice_reads_its_alias_from_the_run_and_a_declared_own_format_is_refused`).
 fn check_storage_pair(observed: &Table, devices: &[(String, Device)]) -> usize {
     let row = |format| {
         observed
@@ -927,13 +938,13 @@ fn check_storage_pair(observed: &Table, devices: &[(String, Device)]) -> usize {
         let formatless = storage_image_choice(PixelFormat::RGBA8Unorm, dev.profile())
             .is_ok_and(|c| c.vk_format == crate::vk::Format::UNDEFINED);
         assert!(
-            b == refused
+            b.len() == 16
                 && (if formatless {
                     r.len() == 16
                 } else {
                     r == refused
                 }),
-            "{stem}: the bgra8 storage pipeline ({b}) must be refused, and the rgba8 one ({r}) \
+            "{stem}: the bgra8 storage pipeline ({b}) must compile, and the rgba8 one ({r}) \
              compile where its choice declares no format ({formatless}) and be refused elsewhere"
         );
         swizzled += 1;
@@ -958,7 +969,8 @@ fn golden_hashes_match_the_table() {
 /// Every public fixture's subjects on every committed profile under the default policy, the
 /// runtime's, built as [`golden_hashes_match_the_table`] builds its table, with no hash compared:
 /// it fails only where a compile ends in a translator bug (an internal error, such as a strategy's
-/// read of a push field the plan did not place), which building a cell refuses. The golden check
+/// read of a push field the plan did not place, or a module with a bitcast of 64-bit integer
+/// lanes into 32-bit lanes), which building a cell refuses. The golden check
 /// is often due for a bless; this one is not, so it runs where that one is passed over.
 #[test]
 fn every_public_fixture_compiles_on_every_profile_without_a_translator_bug() {

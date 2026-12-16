@@ -3,7 +3,9 @@
 //! sampled element of set 1 names the image's home layout, as every element does, and the draw
 //! reads it while the pass holds the image in another layout: the attachment layout, or the
 //! feedback layout once an earlier draw of the pass read the attachment through a slot
-//! (`crate::render_encoder`'s feedback moves). Vulkan asks that the layout an image descriptor
+//! (`crate::render_encoder`'s feedback moves). Under unified image layouts
+//! (`floor::Capabilities::unified_layouts`) the pass renders the image at home, in the general
+//! layout, so only the feedback layout is another. Vulkan asks that the layout an image descriptor
 //! names match the layout the image is in when a draw accesses it
 //! (`VUID-vkCmdDraw-imageLayout-00344`, `VUID-vkCmdDraw-None-09600`).
 //!
@@ -16,6 +18,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::command::LoopEvent;
     use crate::pass::TARGET_WALKS;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
@@ -28,6 +31,7 @@ mod on_device {
         PrimitiveType, Region, RenderCommandEncoder, RenderPipelineDescriptor, Resource,
         ResourceUsage, SamplerDescriptor, StageSource,
     };
+    use ash::vk;
     use metal2vulkan_devtools::engine_dir;
     use std::cell::Cell;
 
@@ -43,8 +47,10 @@ mod on_device {
     /// one in the first pass through the loop, none in the second. A control pass first draws the
     /// same way through an entry naming a green texture, which is no attachment: it counts none,
     /// and the target's first pixel is green, so the entry's triangle covers it and the fragment
-    /// function runs and reads its texture. The layer's messages, where it has any, fail the test
-    /// as any other does; it does not check a run-time-indexed element's layout.
+    /// function runs and reads its texture. On a device with the loop, the slot's read sets the
+    /// loop's enable to the colour aspect, and the argument-buffer draw, which reads nothing
+    /// through a slot, sets none. The layer's messages, where it has any, fail the test as any
+    /// other does; it does not check a run-time-indexed element's layout.
     #[test]
     fn every_device_reads_its_attachment_through_an_argument_buffer_in_its_own_pass() {
         let (Some(examples), Some(engine)) =
@@ -74,6 +80,11 @@ mod on_device {
             });
             let own = state(name, &device, &own);
             let held = state(name, &device, &held);
+            let draws = &held.inner.compiled.draws;
+            assert!(
+                draws.reads_unbound && draws.textures.is_empty() && draws.fetched.is_empty(),
+                "{name}: the argument-buffer state reads beyond its slots alone"
+            );
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, TEXTURE);
             let green = readable(&device, PixelFormat::RGBA8Unorm, 1, TEXTURE + 1);
             let texel = [0u8, 255, 0, 255];
@@ -147,6 +158,32 @@ mod on_device {
                 draw(encoder.set_render_pipeline_state(&held));
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
+                // The loop's enable, on a device with the loop: the colour aspect for the slot's
+                // read, none for the argument-buffer draw, whose read names the texture's own
+                // element in its home layout.
+                let events: Vec<LoopEvent> = (command_buffer.loop_log_for_test().into_iter())
+                    .filter(|event| matches!(event, LoopEvent::Set(_) | LoopEvent::Draw { .. }))
+                    .collect();
+                let drew = |decided| LoopEvent::Draw {
+                    decided,
+                    named: decided,
+                };
+                let set = |aspects| looped.then_some(LoopEvent::Set(aspects));
+                let none = vk::ImageAspectFlags::NONE.as_raw();
+                let colour = vk::ImageAspectFlags::COLOR.as_raw();
+                let want: Vec<LoopEvent> = match through_slot {
+                    true => vec![
+                        set(colour),
+                        Some(drew(looped)),
+                        set(none),
+                        Some(drew(false)),
+                    ],
+                    false => vec![set(none), Some(drew(false))],
+                }
+                .into_iter()
+                .flatten()
+                .collect();
+                assert_eq!(events, want, "{name} {case}: the loop's enables and draws");
                 run(name, &command_buffer);
                 let after = counters.metrics();
                 let loop_reads = after.attachment_loop_reads - before.attachment_loop_reads;
@@ -159,7 +196,12 @@ mod on_device {
                 );
                 let want = u64::from(through_slot && looped);
                 assert_eq!(loop_reads, want, "{name} {case}: the pass's loop reads");
-                let want = u64::from(case != "control");
+                // Under unified image layouts only a slot's read through the loop holds the target
+                // out of home.
+                let want = match device.core().unified_layouts {
+                    true => u64::from(through_slot && looped),
+                    false => u64::from(case != "control"),
+                };
                 assert_eq!(
                     unslotted, want,
                     "{name} {case}: the pass's unslotted attachment reads"
@@ -182,7 +224,8 @@ mod on_device {
     /// target, which the pass holds in the attachment layout: draws of a pipeline state whose
     /// functions read nothing beyond their slots, before the target is declared read and after,
     /// count none; draws of the argument-buffer pipeline state, which may read beyond its slots,
-    /// count one each.
+    /// count one each. Under unified image layouts the pass holds the target at home, in the
+    /// general layout, and no draw counts.
     #[test]
     fn every_device_walks_no_attachment_at_a_draw_after_no_change() {
         const DRAWS: u64 = 64;
@@ -276,9 +319,12 @@ mod on_device {
                 "{name}: the attachments walked by {DRAWS} draws after the first: before the \
                  target's read declaration, after it, and of the argument-buffer pipeline state"
             );
+            let want = match device.core().unified_layouts {
+                true => 0,
+                false => DRAWS + 1,
+            };
             assert_eq!(
-                unslotted,
-                DRAWS + 1,
+                unslotted, want,
                 "{name}: the unslotted attachment reads, one a draw of the argument-buffer state"
             );
         });

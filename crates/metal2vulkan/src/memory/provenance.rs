@@ -66,7 +66,9 @@ pub use words::{Member as WordMember, Source as WordSource, WordWebs};
 /// Where a pointer value may point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Root {
-    /// The null pointer (also `undef`/`poison` pointers, a valid refinement): root 0.
+    /// The null pointer (also `undef`/`poison` pointers, a valid refinement): root 0. A pointer
+    /// loaded through a device or constant pointer whose only root is null is null too: such a
+    /// load reads zero.
     Null,
     /// Entry parameter `n` (a buffer, argument buffer, threadgroup region, or resource handle;
     /// for a buffer table, the table itself).
@@ -1128,11 +1130,15 @@ fn find_extract(extracts: &[(InstId, Extract)], id: InstId) -> Option<&Extract> 
 /// undefined or null aggregate or a load of an aggregate supplies it, and the intersect calls
 /// whose primitive-data pointer it is.
 #[derive(Clone, Debug, Default)]
-struct Extract {
-    sources: Vec<Value>,
-    null: bool,
-    dynamic: bool,
-    intersections: Vec<InstId>,
+pub(crate) struct Extract {
+    /// The pointer values inserted along the member's path, sorted.
+    pub(crate) sources: Vec<Value>,
+    /// Whether an undefined or null aggregate or pointer constant supplies it.
+    pub(crate) null: bool,
+    /// Whether a load of an aggregate supplies it.
+    pub(crate) dynamic: bool,
+    /// The intersect calls whose primitive-data pointer it is, sorted.
+    pub(crate) intersections: Vec<InstId>,
 }
 
 /// The ledger bytes of one entry of a map from `K` to `V`: twice the entry, which covers B-tree
@@ -1253,6 +1259,24 @@ impl Chains {
             None => (chain.base, path.into()),
         })
     }
+}
+
+/// [`resolve_extract`] for one extraction outside provenance's own pass, with a chain table of
+/// its own, released on return: the heap groups and the plain-buffer offsets of
+/// `memory::handles` resolve a pointer read out of an aggregate with it, so they follow the
+/// member's path exactly as provenance does. Metered as [`resolve_extract`] is: one work unit per
+/// step, the visited set and the chains charged to the ledger and returned.
+pub(crate) fn resolve_member(
+    e: &Entry,
+    body: &crate::air::ir::Body,
+    agg: Value,
+    path: &[u32],
+    m: &mut Meter,
+) -> Result<Extract, Error> {
+    let mut chains = Chains::default();
+    let resolved = resolve_extract(e, body, agg, path, &mut chains, m);
+    chains.release(m);
+    resolved
 }
 
 /// Resolve the pointer at `path` of aggregate `agg` through `insertvalue`, `extractvalue`,
@@ -1687,6 +1711,29 @@ impl<'a> Cx<'a> {
         Ok(true)
     }
 
+    /// The fact of a pointer loaded through device or constant pointer `ptr` of fact `f` when `f`'s
+    /// only root is null: the null pointer, at offset 0. Such a load reads zero (a buffer or
+    /// argument buffer a function constant removes is the null reference, `canon::interface`), so
+    /// the pointer it reads is null, and a texture or sampler it reads is the null handle. `None`
+    /// for any other pointer.
+    fn loaded_through_null(
+        &mut self,
+        ptr: Value,
+        f: PtrFact,
+        m: &mut Meter,
+    ) -> Result<Option<PtrFact>, Error> {
+        if self.sets.get(f.roots) != [Root::Null]
+            || !matches!(
+                self.space_of_value(ptr),
+                Some(AddrSpace::Device | AddrSpace::Constant)
+            )
+        {
+            return Ok(None);
+        }
+        let s = self.sets.single(Root::Null, m)?;
+        Ok(Some(PtrFact::at(s, 0)))
+    }
+
     /// The transfer function of pointer-typed instruction `id`.
     fn transfer(&mut self, id: InstId, inst: &Inst, m: &mut Meter) -> Result<PtrFact, Error> {
         // An element of a handle-array parameter is one of that parameter's handles: the
@@ -1698,6 +1745,9 @@ impl<'a> Cx<'a> {
             // handle-array element never joins a premature `Dynamic`.
             if f == PtrFact::BOTTOM {
                 return Ok(f);
+            }
+            if let Some(null) = self.loaded_through_null(*ptr, f, m)? {
+                return Ok(null);
             }
             if let [Root::Param(p)] = self.sets.get(f.roots) {
                 let p = *p;
@@ -1729,6 +1779,10 @@ impl<'a> Cx<'a> {
                 // As for a load: revisited through the flow edge once the operand is reached.
                 if f == PtrFact::BOTTOM {
                     return Ok(f);
+                }
+                // The integer a load through the null pointer reads is zero, as a pointer load's.
+                if let Some(null) = self.loaded_through_null(ptr, f, m)? {
+                    return Ok(null);
                 }
                 if let [Root::Param(p)] = self.sets.get(f.roots) {
                     if self.abi.handle_array(*p).is_some() {

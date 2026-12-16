@@ -11,7 +11,7 @@
 //!   sample rate on a device without those interpolation functions is refused naming them.
 //! - A function that writes memory runs as the device runs it, at pixel rate where nothing else
 //!   makes it per-sample, and its fragment stage notes `PrecisionNote::DeviceFragmentRuns` at four
-//!   samples: Apple's GPUs were measured to run it once per covered sample, and documented Metal
+//!   samples: an Apple M3 Max was measured to run it once per covered sample, and documented Metal
 //!   names no count.
 //! - A per-sample function (one that reads `[[sample_id]]` or a sample-qualified varying) reads
 //!   what has no pixel form under sample shading (`[[position]]`'s z and w, a

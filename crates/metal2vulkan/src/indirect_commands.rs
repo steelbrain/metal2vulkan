@@ -49,8 +49,7 @@ pub const COMMAND_BYTES: usize =
 /// Host-initialized command count, atomic encoding-fault flag, descriptor flags, and packed binding counts.
 pub const COMMAND_BUFFER_HEADER_BYTES: usize = 16;
 
-/// The byte offsets of the header's and a record's fields, which the CPU's encoder writes and the
-/// device replay reads (`bind::replay`).
+/// The byte offsets of the header's and a record's fields, which the CPU's encoder writes.
 pub(crate) mod layout {
     use super::{THREADGROUP_COUNT, THREADGROUP_WORD};
 
@@ -127,8 +126,7 @@ impl DrawKind {
     }
 }
 
-// The header's policy bits, which a command-buffer descriptor sets at initialization and the
-// device replay reads.
+// The header's policy bits, which a command-buffer descriptor sets at initialization.
 pub(crate) const COMPUTE: u32 = 1;
 pub(crate) const RENDER: u32 = 2;
 pub(crate) const GROUPS: u32 = 4;

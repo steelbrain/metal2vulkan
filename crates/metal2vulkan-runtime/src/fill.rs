@@ -1,5 +1,6 @@
 //! Zero fills of memory the host does not map, and the zeros of new textures no clear writes:
-//! fill and copy commands, recorded into the upload that goes ahead of later commits.
+//! fill and copy commands, recorded into the upload that goes ahead of later commits; and the
+//! bytes outside whole words of a blit's fill of any value, copied from the same source.
 
 use crate::counters::{Counters, Gauge, Metric, Site};
 use crate::device::Core;
@@ -13,8 +14,28 @@ use ash::vk;
 /// so that [`zero_regions`] copies a texture of Metal's widest in bands of whole rows.
 pub(crate) const ZEROS: u64 = 64 << 10;
 
-/// The commands that zero `offset..end`: a fill of the whole 4-byte words inside the range, and
-/// copies from the zero source for the bytes outside them (a fill writes whole words only).
+/// Bytes of each byte value in the source past its zeros ([`run_of`]): at least the 6 a range
+/// with no whole 4-byte word inside it copies.
+const RUN: u64 = 8;
+
+/// The source's length: [`ZEROS`] bytes of zeros, then [`RUN`] bytes of each of the 256 byte
+/// values in order.
+const SOURCE: u64 = ZEROS + 256 * RUN;
+// The source's flush names its whole mapping, whose end is then a multiple of every
+// `nonCoherentAtomSize`, which Vulkan holds at most 256.
+const _: () = assert!(SOURCE.is_multiple_of(256));
+
+/// The offset in the source of [`RUN`] bytes that each read `value`: inside the zeros for 0.
+fn run_of(value: u8) -> u64 {
+    match value {
+        0 => 0,
+        _ => ZEROS + u64::from(value) * RUN,
+    }
+}
+
+/// The commands that write one byte value over `offset..end`: a fill of the whole 4-byte words
+/// inside the range, and copies from the source ([`Filler`]) for the bytes outside them (a fill
+/// writes whole words only).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Plan {
     /// The words the fill zeroes.
@@ -45,7 +66,7 @@ pub(crate) fn plan(offset: u64, end: u64) -> Plan {
     }
 }
 
-/// The zero source the commands that zero `offset..end` copy from ([`plan`]): made where they copy
+/// The source the commands that write `offset..end` copy from ([`plan`]): made where they copy
 /// bytes outside whole words ([`zeros`]), so a call before the block-maker thread made it waits
 /// for that make; `None` where they fill whole words alone, which waits for nothing.
 ///
@@ -57,37 +78,55 @@ pub(crate) fn zeros_for(core: &Core, offset: u64, end: u64) -> Result<Option<vk:
     }
 }
 
-/// Records the commands that zero `offset..end` of `buffer` into `command`.
+/// Records the commands that write `value` over every byte of `offset..end` of `buffer` into
+/// `command`: one `vkCmdFillBuffer` of the byte four times over in each whole word, and one
+/// `vkCmdCopyBuffer` of the up to 3 bytes before them and the up to 3 after (up to 6 where no
+/// whole word lies inside) from the source's run of `value`. Where the whole words are fewer than
+/// 64 KiB and start at a nonzero multiple of 64 KiB of `buffer`, one `vkCmdUpdateBuffer` of four
+/// inline bytes writes the first of them, and the fill the rest, where any remain. The commands
+/// write apart bytes, so no barrier lies between them.
 ///
 /// # Safety
 ///
-/// `command` is recording; `zeros` is what [`zeros_for`] answered for `offset..end`; `buffer` has
+/// `command` is recording; `source` is what [`zeros_for`] answered for `offset..end`; `buffer` has
 /// transfer-destination usage and `offset..end` lies in it.
 pub(crate) unsafe fn record(
     device: &ash::Device,
     command: vk::CommandBuffer,
-    zeros: Option<vk::Buffer>,
+    source: Option<vk::Buffer>,
     buffer: vk::Buffer,
-    offset: u64,
-    end: u64,
+    (offset, end): (u64, u64),
+    value: u8,
 ) {
     let plan = plan(offset, end);
     let copies: Vec<vk::BufferCopy> = plan
         .copies
         .iter()
         .map(|&(start, end)| vk::BufferCopy {
-            src_offset: 0,
+            src_offset: run_of(value),
             dst_offset: start,
             size: end - start,
         })
         .collect();
     // SAFETY: the caller's contract.
     unsafe {
-        if let Some((start, end)) = plan.fill {
-            device.cmd_fill_buffer(command, buffer, start, end - start, 0);
+        if let Some((mut start, end)) = plan.fill {
+            // A fill of fewer than 64 KiB starting at a nonzero multiple of 64 KiB of the buffer
+            // was observed on one device to leave the range untouched; the cause is not identified.
+            // So the first word is written inline and the fill of the rest starts off the multiple,
+            // two transfer writes of apart bytes.
+            const UNIT: u64 = 64 << 10;
+            if start != 0 && start.is_multiple_of(UNIT) && end - start < UNIT {
+                device.cmd_update_buffer(command, buffer, start, &[value; 4]);
+                start += 4;
+            }
+            if start < end {
+                let word = u32::from_ne_bytes([value; 4]);
+                device.cmd_fill_buffer(command, buffer, start, end - start, word);
+            }
         }
-        if let Some(zeros) = zeros.filter(|_| !copies.is_empty()) {
-            device.cmd_copy_buffer(command, zeros, buffer, &copies);
+        if let Some(source) = source.filter(|_| !copies.is_empty()) {
+            device.cmd_copy_buffer(command, source, buffer, &copies);
         }
     }
 }
@@ -203,8 +242,8 @@ pub(crate) fn make(core: &Core) -> Result<(), Error> {
     Ok(())
 }
 
-/// The zero source of the copies [`record`] and [`zero_regions`] make: [`ZEROS`] bytes that read
-/// zero.
+/// The source of the copies [`record`] and [`zero_regions`] make: [`ZEROS`] bytes that read zero,
+/// then [`RUN`] bytes of each byte value ([`run_of`]), written once by the host at its making.
 #[derive(Default)]
 pub(crate) struct Filler {
     zeros: vk::Buffer,
@@ -278,7 +317,7 @@ impl Filler {
         max_allocations: u32,
     ) -> Result<(), Error> {
         let zeros = vk::BufferCreateInfo::default()
-            .size(ZEROS)
+            .size(SOURCE)
             .usage(vk::BufferUsageFlags::TRANSFER_SRC)
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
         // SAFETY: the caller's contract; the buffer is made before it is bound, and the memory is
@@ -303,13 +342,17 @@ impl Filler {
                 .bind_buffer_memory(self.zeros, self.zeros_memory, 0)
                 .map_err(Error::vulkan("vkBindBufferMemory"))?;
             let pointer = device
-                .map_memory(self.zeros_memory, 0, ZEROS, vk::MemoryMapFlags::empty())
+                .map_memory(self.zeros_memory, 0, SOURCE, vk::MemoryMapFlags::empty())
                 .map_err(Error::vulkan("vkMapMemory"))?;
             // A new allocation's contents are undefined. Where the Shared type is not
-            // host-coherent, the zeros are flushed before the memory is unmapped
-            // (`crate::coherence`): the mapping's end is a multiple of every atom, so the whole
-            // of it is named.
-            pointer.cast::<u8>().write_bytes(0, ZEROS as usize);
+            // host-coherent, the bytes are flushed before the memory is unmapped
+            // (`crate::coherence`): the mapping's end, a multiple of 256 bytes, is a multiple of
+            // every atom, so the whole of it is named.
+            let bytes = pointer.cast::<u8>();
+            bytes.write_bytes(0, ZEROS as usize);
+            for value in 1..=u8::MAX {
+                (bytes.add(run_of(value) as usize)).write_bytes(value, RUN as usize);
+            }
             if flush {
                 let zeros = [vk::MappedMemoryRange::default()
                     .memory(self.zeros_memory)
@@ -319,7 +362,7 @@ impl Filler {
                 let flushed = device.flush_mapped_memory_ranges(&zeros);
                 let nanos = crate::times::host_time().saturating_sub(called);
                 let call = crate::coherence::Call::Flush(crate::coherence::Point::Staging);
-                counters.coherence(call, ZEROS, nanos, flushed.is_err());
+                counters.coherence(call, SOURCE, nanos, flushed.is_err());
             }
             device.unmap_memory(self.zeros_memory);
         }

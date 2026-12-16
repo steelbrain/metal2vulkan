@@ -1,0 +1,3506 @@
+{
+  "format": 1,
+  "case": "storage-alias-writes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "fpv_srgb_storage.ll",
+      "entry": "fpv_srgb_write",
+      "source_sha256": "1fd72038430e03760b7c9f3096b2babe5056900741128527111e4a801627d51a"
+    },
+    {
+      "fixture": "fpv_srgb_storage.air.ll",
+      "entry": "fpv_srgb_write",
+      "source_sha256": "61b9ec9c9f1a8c33f6f3735b399078d2c1b225f723323f1ced884a16b4524d75"
+    },
+    {
+      "fixture": "fpv_srgb_storage.ll",
+      "entry": "fpv_srgb_write_half",
+      "source_sha256": "1fd72038430e03760b7c9f3096b2babe5056900741128527111e4a801627d51a"
+    },
+    {
+      "fixture": "fpv_srgb_storage.air.ll",
+      "entry": "fpv_srgb_write_half",
+      "source_sha256": "61b9ec9c9f1a8c33f6f3735b399078d2c1b225f723323f1ced884a16b4524d75"
+    },
+    {
+      "fixture": "fpv_srgb_draw_storage.ll",
+      "entry": "fpv_srgb_cover",
+      "source_sha256": "35dd732c5dc27582830992b27dfeed05647e9bd9c9977b23f103df3122ae225e"
+    },
+    {
+      "fixture": "fpv_srgb_draw_storage.air.ll",
+      "entry": "fpv_srgb_cover",
+      "source_sha256": "b4b2a37ad65ae7d5ac0619d7fd5786601468a85a3047bcde7e854f8412f6ab7b"
+    },
+    {
+      "fixture": "fpv_srgb_draw_storage.ll",
+      "entry": "fpv_srgb_fragment_write",
+      "source_sha256": "35dd732c5dc27582830992b27dfeed05647e9bd9c9977b23f103df3122ae225e"
+    },
+    {
+      "fixture": "fpv_srgb_draw_storage.air.ll",
+      "entry": "fpv_srgb_fragment_write",
+      "source_sha256": "b4b2a37ad65ae7d5ac0619d7fd5786601468a85a3047bcde7e854f8412f6ab7b"
+    },
+    {
+      "fixture": "fpv_srgb_draw_storage.ll",
+      "entry": "fpv_srgb_fragment_write_half",
+      "source_sha256": "35dd732c5dc27582830992b27dfeed05647e9bd9c9977b23f103df3122ae225e"
+    },
+    {
+      "fixture": "fpv_srgb_draw_storage.air.ll",
+      "entry": "fpv_srgb_fragment_write_half",
+      "source_sha256": "b4b2a37ad65ae7d5ac0619d7fd5786601468a85a3047bcde7e854f8412f6ab7b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "fpv_srgb_storage/air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fd72038430e03760b7c9f3096b2babe5056900741128527111e4a801627d51a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "fpv_srgb_storage/air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "61b9ec9c9f1a8c33f6f3735b399078d2c1b225f723323f1ced884a16b4524d75"
+                        }
+                      }
+                    },
+                    {
+                      "name": "fpv_srgb_draw_storage/air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "35dd732c5dc27582830992b27dfeed05647e9bd9c9977b23f103df3122ae225e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "fpv_srgb_draw_storage/air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b4b2a37ad65ae7d5ac0619d7fd5786601468a85a3047bcde7e854f8412f6ab7b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c31425b44a7ed682a3356bf6820141e1584a15c43b6d6793f552e5d4621586f7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatBGRA8Unorm",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d215c4b0f275aca8e9a41cc9bdac6da6aa095beddba72d975eba5ae8be62ebb3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6fb766235fd5850c6ba755e2ab12d02bc7ba28ed054abfe818166d2509a50b23"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write_half/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9df102692a04b9f451442d8e28cc5d7469cc71ea7b42285fd2e6944c06b677e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatA8Unorm",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90af954d11f82046d136f2636a54ef6f4f1a1c54a5973013bcb767866889baab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatA8Unorm/fpv_srgb_write/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6fb766235fd5850c6ba755e2ab12d02bc7ba28ed054abfe818166d2509a50b23"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatA8Unorm/fpv_srgb_write_half/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9df102692a04b9f451442d8e28cc5d7469cc71ea7b42285fd2e6944c06b677e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatBGR10A2Unorm",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2cf3f915089c82d9686540dba25ef473411920115d473730c7d26efa5114385c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d0a9a1b8f7dac340fea28835587d06c85d9849f70705a09141895d9ee4fd039"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write_half/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "73bdea50a4ef9a8c4dd5080051b47377e4362950945e4eaaffb95e168cc16c19"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatRGBX8Unorm",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "66261d4d021ca579917ca0bcd2078113df5eaf518b4f5c1d4f884322b83cb730"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6fb766235fd5850c6ba755e2ab12d02bc7ba28ed054abfe818166d2509a50b23"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write_half/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9df102692a04b9f451442d8e28cc5d7469cc71ea7b42285fd2e6944c06b677e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatRGBX16Float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "51dbd4eef90e7b97f8b72cf341a0194989333bc637387914594c3d03c4146121"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "868f5008b4324b8439c40b3f654e0008b52b3c81c01b6fbc21a68f091a231797"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write_half/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3f72f2c0f0123dee0797b9a1b785710ff6ddaad6c2641934828b7430b6670d39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatBGR10_XR",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1df8f180cff4bf451cfb2efda9245a719ef24a0e1350840d036e4c185972c757"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "85989f75d02da467a418930dd6f112ac3b95a14013e1a9f64e656d96734750f0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write_half/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "237f9464eca827e402de5f42668424515dd6a660b915d04cd1c3355924c288a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatBGRA10_XR",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a4f44c468be0eb18728eb3ad573ad62021ec98c899fcba2b78ef3a90302381d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "85989f75d02da467a418930dd6f112ac3b95a14013e1a9f64e656d96734750f0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write_half/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "237f9464eca827e402de5f42668424515dd6a660b915d04cd1c3355924c288a3"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "kernels/library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "draws/library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/width",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fpv_srgb_write/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "C+gBAJ/cHRQz0Dkox8RVPFu4cVDvrI1kg6CpeBeUxYyriOGgP3z9tNNwGchnZDXc+1hR8I9MbQQjQIkYtzSlLEsowUDfHN1UcxD5aAcEFXyb+DGQL+xNpMPgabhX1IXM68ih4H+8vfQTsNkIp6T1HDuYETDPjC1EY4BJWPd0ZWyLaIGAH1ydlLNQuahHRNW82zjx0G8sDeQDICn4lxRFDCsIYSC//H00U/CZSOfktVx72NFwD8zthKPACZg3tCWsy6hBwF+cXdTzkHnoh4SV/Bt4sRCvbM0kQ2DpONdUBUxrSCFg/zw9dJMwWYgnJHWcuxiRsE8MrcTjAMnYd/Tl7AD/AP///wAA//8A//8AAACAtXhWFKmUaqidsH48kcyS0IXopmR5BLr4bSDOjGE84iBVWPa0SXQKSD2QHtwxrDJwJchGBBnkWpgNAG4sARyCwPU4llTpVKro3XC+fNGM0hDFqOakucT6OK3gDsyh/CJglRg29Ik0Soh9UF4ccWxysGWIhkRZpJrYTcCubEHcwgA1+NaUKRTqKB0w/rwRTBJQBWgm5PmEOnjtoE4M4bxioNXYdjTJ9IrIvRCeXLEssvClSMaEmWTaGI2A7qyBnAJAdbgW1GnUKmhd8D78UQxSkEUoZiQ5RHq4LWCOTCF8ouAVmLZ0CbTKCP3Q3pzx7PI="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_write/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_write/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "ABQoPFBkeIygtMjc8AQYLEBUaHyQpLjM4PQIHDBEWGyAlKi80OT4DCA0SFxwhJiswNTo/BAkOExgdIicsMTY7P8A/wBWan6SprrO4vYKHjJGWm6Clqq+0ub6DiI2Sl5yhpquwtbq/hImOk5idoqessba7gIWKj5SZnqOorbK3vI="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 64,
+                        "row_pitch": 64,
+                        "rows": 2,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "C6AfAJ9w3wEzQZ8DxxFfBVviHgfvst4Ig4OeChdQXgyrIB4OP/HdD9PBnRFnkl0T+2IdFY8z3RYjAJ0Yt9BcGkuhHBzfcdwdc0KcHwcTXCGb4xsjL7DbJMOAmyZXUVso6yEbKn/y2isTw5otp5NaLztgGjHPMNoyYwGaNPfRWTaLohk4H3PZObNDmTtHEFk92+AYP2+x2AADgpgCl1JYBCsjGAa/89cHU8CXCeeQVwt7YRcNDzLXDqMClxA301YSy6MWFF9w1hXzQJYXhxFWGRviFRuvstUcQ4OVHtdTVSBrIBUi//DUI5PBlCUnklQnu2IUKU8z1CrjA5Qsd9BTLgD8D8D//w8A//8PwP8DAACA1o6HFKdOiah3Dos8RM6M0BSOjmTlTZD4tQ2SjIbNkyBXjZW0J02XSPQMmdzEzJpwlYycBGZMnpg2DKAsB8yhwNeLo1SkS6XodAunfEXLqBAWi6qk5kqsOLcKrsyHyq9gVIqx9CRKs4j1CbUcxsm2sJaJuERnSbrYNwm8bATJvQDViL+UpUiBKHYIg7xGyIRQF4iG5OdHiHi0B4oMhceLoFWHjTQmR4/I9gaRXMfGkvCXhpSEZEaWGDUGmKwFxplA1oWb1KZFnWh3BZ/8R8WgkBSFoiTlRKS4tQSmTIbEp+BWhKl0J0SrCPQDrZzEw64="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AegL6B3cn9w50DPQVcTHxHG4W7iNrO+sqaCDoMWUF5ThiKuI/Xw/fBlw03A1ZGdkUVj7WG1Mj0yJQCNApTS3NMEoSyjdHN8c+RBzEBUEBwQx+Jv4Tewv7Gngw+CF1FfUocjryL28f7zZsBOw9aSnpBGYO5gtjM+MSYBjgGV093SBaItonVwfXLlQs1DVREdE8TjbOA0sbywpIAMgRRSXFGEIKwh9/L/8mfBT8LXk5+TR2HvY7cwPzAnAo8AltDe0QajLqF2cX5x5kPOQlYSHhLF4G3jNbK9s6WBDYAVU11QhSGtIPTz/PFkwkzB1JCckkRi7GK0MTwzJAOMA5fR39AD/AP8A////AP///wAA/wB4tYC1lKkUqbCdqJ3MkTyR6IXQhQR5ZHkgbfhtPGGMYVhVIFV0SbRJkD1IPawx3DHIJXAl5BkEGQANmA0cASwBOPXA9VTpVOlw3ejdjNF80ajFEMXEuaS54K04rfyhzKEYlWCVNIn0iVB9iH1scRxxiGWwZaRZRFnATdhN3EFsQfg1ADUUKZQpMB0oHUwRvBFoBVAFhPnk+aDteO284Qzh2NWg1fTJNMkQvci9LLFcsUil8KVkmYSZgI0YjZyBrIG4dUB11GnUafBdaF0MUfxRKEWQRUQ5JDlgLbgtfCFMIZgV4BW0CXQJ0P0I/ezxnPE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AMgATP97AEzAx4BLACSAS4DHAEsAKABLQMeASgAqgEoAxwBKACwASsDGgEkALYBJgMYASQAuAElAxoBIAC+ASADGAEgAMABIwMUAR4AwAEeAxQBGADEARkDFAEWAMQBFAMUARAAyAETAxABCgDIAQoDEAEAAMwBAQMQAPIAzADwAxAAAADQAAIDDALz/ewC8AMMAwIA0AMCAwgDCwDQAwgDCAMQANQDEgMEAxUA1AMUAwQDGgDUAxoDAAMfANQDHAMAAyAA2AMgAv4DIQDaAyAC+AMmANgDJAL2AycA2gMkAvADKADcAygC6gMpAN4DKALgAy4A3AMsAtIDLwDeAywAAAMwAOADMADRAzCA4QMwAOIDM/3uAzAA6wMxgOMDMADwAzYA4AM0APUDNoDhAzQA+gM3AOIDNAD/AzeA4wM0AQADOADkAzoBAQM4gOUDOAEGAzkA5gM6AQcDOYDnAzgBCAM+AOQDPgEJAz6A5QM8AQ4DPwDmAz4BDwM/gOcDPAEQA0AA6ANBARCDQIDog0IBEQNBAOkDQwERg0P97YNAARYDQgDqA0EBFoNCgOqDQgEXA0MA6wNDAReDQ4Drg0ABGANEAOwDRQEYg0SA7INGARkDRQDtA0cBGYNFgO2DRAEeA0YA7gNFAR6DRoDug0YBHwNHAO8DRwEfg0eA74NEAvABAAAAAQACAADwAfAA8APwAPgA8AD4AAAC0/3sAtPDG4En/e+BJsMZgSUAtYElwxuBIQC7gSDDGYEhAL2BI8MXARyAwwEewxcBGoDDARnDFwEUgMcBFMMXARKAxwETwxIBDIDKAQ7DEgEGgMoBBcMQAPyAzAD8wxAA6oDMAOuDDALQQNAC0YMMAvVA0AL3gwoDAkDSAwGDCgMLQNIDC4MFAxBA1QMRgwUDF/3tAxeDAQMaQNUDGYMBAx9A1QMfAvyDIEDYgyMC+oMhQNqDIwL0gyZA2IMnAvKDJ0DagyYC7IMoQNyDKgLmgylA3oMoAtyDLkDcgywCyoMvQN6DLACwQzAg4EMwANVDMKDhQzIA4kMxIOJDMgDrQzGg40MxAPBDNiDgQzUA9UM2oOFDNQD6Qzf97kM1AP9DN6DjQzSBAEM4IORDOoEBQzig5UM4gQZDOSDmQzqBB0M5oOdDOIEIQz4g5EM+gQlDPqDlQzyBDkM/IOZDPoEPQz+g50M8QRAjQCDoI0FBEKNAoOijQkERI0Eg6SNDQRGjQaDpo0BBFiNCIOojQUEWo0Kg6qNCQRcjQyDrI0NBF6ND/e+jQEEYI0Qg7CNFQRijRKDso0ZBGSNFIO0jR0EZo0Wg7aNEQR4jRiDuI0VBHqNGoO6jRkEfI0cg7yNHQR+jR6Dvo0Q=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 512,
+                        "row_pitch": 512,
+                        "rows": 2,
+                        "image_pitch": 1024,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "LP1fwKCNn8MUHt/GiK4eyvw+Xs1wz53Q5F/d01jsHNfMfFzaQA2c3bSd2+AoLhvknL5a5xBPmuqE39nt+G8Z8Wz8WPTgjJj3VB3Y+sitF/48PlfBsM6WxCRf1seY7xXLDHxVzoAMldH0nNTUaC0U2Ny9U9tQTpPexN7S4ThvEuWs/1HoIIyR65Qc0e4IrRDyfD1Q9fDNn/hkXt/72O4e/0x/XsLAD57FNJzdyKgsHcwcvVzPkE2c0gTe29V4bhvZ7P5a3GCPmt/UH9riSKwZ5rw8WekwzZjspF3Y7xjuF/OMflf2AA+X+XSf1vzoLxbAXLxVw9BMlcZE3dTJuG0UzYD9D8CA/Q/A/wPw/38JFth/blTegAEG2AFArdR10OzX6WAs213xa97RgavhRRLr5LmiKugtM2rrocOp7hVQ6fGJ4Cj1/XBo+HEBqPvlkef+WSInws2yZsVBQ6bItdPlyylgJc+d8GTSEYGk1YUR5Nj5oSPcbTJj3+HCouJVU+LlyeMh6T1wYeyxAKHvJZHg8pkhIPYNsm/5gUKv/PXS7v9pYy7D3fNtxlGArcnFEO3MOaEs0K0xbNMhwqvWlVLr2QnjKt19c2rg8QOq42WQ6ebZICnqTbFo7cFBqPA10ufzqWIn9x3zZvqRg6b9BRDmwHmgJcTtMGXHYcGkytVR5M0="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AEvA/0ABAGAAaMD4QA4AawCFwPFAGwB2AKLA6kAoAIEAv8DjQDUAjADcwNxAQgCXAPnA1UBPAKIAFsDOQFwArQAzwMdAaQC4AFDAwEB2AMMAbcC5QIMAzgCKwLJAkADZAKfAq0CdQGQAxMCkQKpAbwDhwJ1At0B6AP7AlkDEQIUAG8CPQNFAkAA4wIhA3kCbAFXAgUDrQKYAcsB6QPhAsQCPwHNABUC8AKzAbEASQMcAycBlQB9A0gDmwF5ALEDdAAPAV0A5gGgAIMBQQEaAcwA9wElAU4B+AFrAQkBggIkAd8A7QG2AlACUwDRAeoCfALHALUCHgKoAzsAmQJSAtQDrwB9AoYDAAAjAGECugMsAJcARQLuA1gBCwApAyMBhAF/AA0DVwGwAfMD8QOLAdwCZwPVA78CCALbA7kD8wI0A08DnQAnAmADwwOBAFsCjAA3A2UAjwK4AKsDSQDDAuQBHwMtAPcDEAGTAxEBKwM8AgcC9QFfA2gCewLZAZABmALvAr0BxAHEA2MCoQH4AfAD1wKFAiwCHABLAmkCYAJIAL8CTQKUAnQBMwIxAsgCoAGnAhUC/ALMAhsB+QMwAvgCjwHdA2QDJAMDAcEDmANQA3cBpQPMA3wD6wGJAAEBqABfAW0ANQHUANMBUQBpAgABRwE1AJ0CLAG7ARkA0QJYAYMD/AACA3wBgwP8AAABgwP8AAMD/gN/AX4BgQGDAn8CfwEZAeQCAAGAAYABgAGBAAADUgFLApEAdAM2AX8CvQDoAxoBswLpAVwC/gHnAxUB0ALiAhsDQQJEAsYCTwNtArgCqgKAAZ0DLAKOArQByQOgAnIC6AH1ABQCVgMcAiEAiAI6A1ACTQD8Ah4DhAJ5AXACAgO4AqUB5AHmA+wC0QJYAcoAIAL9AswBrgBUAykDQAGSAIgDVQO0AXYAvQGBACgBWgDxAa0AnAE+ASUB2QEQASIBWQIFAYQBBgGNAjEB+ADqAcECXQJsAM4B9QKJAuAAsgIpArUDVACWAl0C4QPIAHoCkQMNADwAXgLFAzkAsABCAvkDZQEkACYDLgGRAZgACgNiAb0CDAPuA5YB6QKAA9IDygIVAvQDtgP+AkEDaAOaADICbQPcA34AZgKZAFADYgCaAsUAxANGAM4C8QE4AyoBAgMdAawDDgE2A0kCIALyAWoDdQKUAtYBnwGhAwgCugHTAc0DfAKeAgcB+QPwAoICOwIlAGQCZgJvAlEA2AJKAqMCfQFMAi4C1wKpAcACEgMLAtUCNAH2Az8DAQKoAdoDcwMtAxwBvgOnA1kDkAGiA9gBiQAEAYYADAG1AHgBagBAAeEA7AFOAHQCDQFgATIAqAI5AdQBFgDcAmQ=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 512,
+                        "row_pitch": 512,
+                        "rows": 2,
+                        "image_pitch": 1024,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fpv_srgb_write_half/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write_half/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write_half/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "C+gBAJ/cHRQz0Dkox8RVPFu4cVDvrI1kg6CpeBeUxYyriOGgP3z9tNNwGchnZDXc+1hR8I9MbQQjQIkYtzSlLEsowUDfHN1UcxD5aAcEFXyb+DGQL+xNpMPgabhX1IXM68ih4H+8vfQTsNkIp6T1HDuYETDPjC1EY4BJWPd0ZWyLaIGAH1ydlLNQuahHRNW82zjx0G8sDeQDICn4lxRFDCsIYSC//H00U/CZSOfktVx72NFwD8zthKPACZg3tCWsy6hBwF+cXdTzkHnoh4SV/Bt4sRCvbM0kQ2DpONdUBUxrSCFg/zw9dJMwWYgnJHWcuxiRsE8MrcTjAMnYd/Tl7AD/AP///wAA//8A//8AAACAtXhWFKmUaqidsH48kcyS0IXopmR5BLr4bSDOjGE84iBVWPa0SXQKSD2QHtwxrDJwJchGBBnkWpgNAG4sARyCwPU4llTpVKro3XC+fNGM0hDFqOakucT6OK3gDsyh/CJglRg29Ik0Soh9UF4ccWxysGWIhkRZpJrYTcCubEHcwgA1+NaUKRTqKB0w/rwRTBJQBWgm5PmEOnjtoE4M4bxioNXYdjTJ9IrIvRCeXLEssvClSMaEmWTaGI2A7qyBnAJAdbgW1GnUKmhd8D78UQxSkEUoZiQ5RHq4LWCOTCF8ouAVmLZ0CbTKCP3Q3pzx7PI="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_write_half/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_write_half/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "ABQoPFBkeIygtMjc8AQYLEBUaHyQpLjM4PQIHDBEWGyAlKi80OT4DCA0SFxwhJiswNTo/BAkOExgdIicsMTY7P8A/wBWan6SprrO4vYKHjJGWm6Clqq+0ub6DiI2Sl5yhpquwtbq/hImOk5idoqessba7gIWKj5SZnqOorbK3vI="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 64,
+                        "row_pitch": 64,
+                        "rows": 2,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write_half/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write_half/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "C6AfAJ9w3wEzQZ8DxxFfBVviHgfvst4Ig4OeChdQXgyrIB4OP/HdD9PBnRFnkl0T+2IdFY8z3RYjAJ0Yt9BcGkuhHBzfcdwdc0KcHwcTXCGb4xsjL7DbJMOAmyZXUVso6yEbKn/y2isTw5otp5NaLztgGjHPMNoyYwGaNPfRWTaLohk4H3PZObNDmTtHEFk92+AYP2+x2AADgpgCl1JYBCsjGAa/89cHU8CXCeeQVwt7YRcNDzLXDqMClxA301YSy6MWFF9w1hXzQJYXhxFWGRviFRuvstUcQ4OVHtdTVSBrIBUi//DUI5PBlCUnklQnu2IUKU8z1CrjA5Qsd9BTLgD8D8D//w8A//8PwP8DAACA1o6HFKdOiah3Dos8RM6M0BSOjmTlTZD4tQ2SjIbNkyBXjZW0J02XSPQMmdzEzJpwlYycBGZMnpg2DKAsB8yhwNeLo1SkS6XodAunfEXLqBAWi6qk5kqsOLcKrsyHyq9gVIqx9CRKs4j1CbUcxsm2sJaJuERnSbrYNwm8bATJvQDViL+UpUiBKHYIg7xGyIRQF4iG5OdHiHi0B4oMhceLoFWHjTQmR4/I9gaRXMfGkvCXhpSEZEaWGDUGmKwFxplA1oWb1KZFnWh3BZ/8R8WgkBSFoiTlRKS4tQSmTIbEp+BWhKl0J0SrCPQDrZzEw64="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write_half/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write_half/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AegL6B3cn9w50DPQVcTHxHG4W7iNrO+sqaCDoMWUF5ThiKuI/Xw/fBlw03A1ZGdkUVj7WG1Mj0yJQCNApTS3NMEoSyjdHN8c+RBzEBUEBwQx+Jv4Tewv7Gngw+CF1FfUocjryL28f7zZsBOw9aSnpBGYO5gtjM+MSYBjgGV093SBaItonVwfXLlQs1DVREdE8TjbOA0sbywpIAMgRRSXFGEIKwh9/L/8mfBT8LXk5+TR2HvY7cwPzAnAo8AltDe0QajLqF2cX5x5kPOQlYSHhLF4G3jNbK9s6WBDYAVU11QhSGtIPTz/PFkwkzB1JCckkRi7GK0MTwzJAOMA5fR39AD/AP8A////AP///wAA/wB4tYC1lKkUqbCdqJ3MkTyR6IXQhQR5ZHkgbfhtPGGMYVhVIFV0SbRJkD1IPawx3DHIJXAl5BkEGQANmA0cASwBOPXA9VTpVOlw3ejdjNF80ajFEMXEuaS54K04rfyhzKEYlWCVNIn0iVB9iH1scRxxiGWwZaRZRFnATdhN3EFsQfg1ADUUKZQpMB0oHUwRvBFoBVAFhPnk+aDteO284Qzh2NWg1fTJNMkQvci9LLFcsUil8KVkmYSZgI0YjZyBrIG4dUB11GnUafBdaF0MUfxRKEWQRUQ5JDlgLbgtfCFMIZgV4BW0CXQJ0P0I/ezxnPE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write_half/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write_half/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AMgATP97AEzAx4BLACSAS4DHAEsAKABLQMeASgAqgEoAxwBKACwASsDGgEkALYBJgMYASQAuAElAxoBIAC+ASADGAEgAMABIwMUAR4AwAEeAxQBGADEARkDFAEWAMQBFAMUARAAyAETAxABCgDIAQoDEAEAAMwBAQMQAPIAzADwAxAAAADQAAIDDALz/ewC8AMMAwIA0AMCAwgDCwDQAwgDCAMQANQDEgMEAxUA1AMUAwQDGgDUAxoDAAMfANQDHAMAAyAA2AMgAv4DIQDaAyAC+AMmANgDJAL2AycA2gMkAvADKADcAygC6gMpAN4DKALgAy4A3AMsAtIDLwDeAywAAAMwAOADMADRAzCA4QMwAOIDM/3uAzAA6wMxgOMDMADwAzYA4AM0APUDNoDhAzQA+gM3AOIDNAD/AzeA4wM0AQADOADkAzoBAQM4gOUDOAEGAzkA5gM6AQcDOYDnAzgBCAM+AOQDPgEJAz6A5QM8AQ4DPwDmAz4BDwM/gOcDPAEQA0AA6ANBARCDQIDog0IBEQNBAOkDQwERg0P97YNAARYDQgDqA0EBFoNCgOqDQgEXA0MA6wNDAReDQ4Drg0ABGANEAOwDRQEYg0SA7INGARkDRQDtA0cBGYNFgO2DRAEeA0YA7gNFAR6DRoDug0YBHwNHAO8DRwEfg0eA74NEAvABAAAAAQACAADwAfAA8APwAPgA8AD4AAAC0/3sAtPDG4En/e+BJsMZgSUAtYElwxuBIQC7gSDDGYEhAL2BI8MXARyAwwEewxcBGoDDARnDFwEUgMcBFMMXARKAxwETwxIBDIDKAQ7DEgEGgMoBBcMQAPyAzAD8wxAA6oDMAOuDDALQQNAC0YMMAvVA0AL3gwoDAkDSAwGDCgMLQNIDC4MFAxBA1QMRgwUDF/3tAxeDAQMaQNUDGYMBAx9A1QMfAvyDIEDYgyMC+oMhQNqDIwL0gyZA2IMnAvKDJ0DagyYC7IMoQNyDKgLmgylA3oMoAtyDLkDcgywCyoMvQN6DLACwQzAg4EMwANVDMKDhQzIA4kMxIOJDMgDrQzGg40MxAPBDNiDgQzUA9UM2oOFDNQD6Qzf97kM1AP9DN6DjQzSBAEM4IORDOoEBQzig5UM4gQZDOSDmQzqBB0M5oOdDOIEIQz4g5EM+gQlDPqDlQzyBDkM/IOZDPoEPQz+g50M8QRAjQCDoI0FBEKNAoOijQkERI0Eg6SNDQRGjQaDpo0BBFiNCIOojQUEWo0Kg6qNCQRcjQyDrI0NBF6ND/e+jQEEYI0Qg7CNFQRijRKDso0ZBGSNFIO0jR0EZo0Wg7aNEQR4jRiDuI0VBHqNGoO6jRkEfI0cg7yNHQR+jR6Dvo0Q=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 512,
+                        "row_pitch": 512,
+                        "rows": 2,
+                        "image_pitch": 1024,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write_half/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write_half/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "LP1fwKCNn8MUHt/GiK4eyvw+Xs1wz53Q5F/d01jsHNfMfFzaQA2c3bSd2+AoLhvknL5a5xBPmuqE39nt+G8Z8Wz8WPTgjJj3VB3Y+sitF/48PlfBsM6WxCRf1seY7xXLDHxVzoAMldH0nNTUaC0U2Ny9U9tQTpPexN7S4ThvEuWs/1HoIIyR65Qc0e4IrRDyfD1Q9fDNn/hkXt/72O4e/0x/XsLAD57FNJzdyKgsHcwcvVzPkE2c0gTe29V4bhvZ7P5a3GCPmt/UH9riSKwZ5rw8WekwzZjspF3Y7xjuF/OMflf2AA+X+XSf1vzoLxbAXLxVw9BMlcZE3dTJuG0UzYD9D8CA/Q/A/wPw/4AFBth/ckTegAEG2AFArdR10OzX6WAs213xa97RgavhRRLr5LmiKugtM2rrocOp7hVQ6fGJ4Cj1/XBo+HEBqPvlkef+WSInws2yZsVBQ6bItdPlyylgJc+d8GTSEYGk1YUR5Nj5oSPcbTJj3+HCouJVU+LlyeMh6T1wYeyxAKHvJZHg8pkhIPYNsm/5gUKv/PXS7v9pYy7D3fNtxlGArcnFEO3MOaEs0K0xbNMhwqvWlVLr2QnjKt19c2rg8QOq42WQ6ebZICnqTbFo7cFBqPA10ufzqWIn9x3zZvqRg6b9BRDmwHmgJcTtMGXHYcGkytVR5M0="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write_half/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write_half/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AEvA/0ABAGAAaMD4QA4AawCFwPFAGwB2AKLA6kAoAIEAv8DjQDUAjADcwNxAQgCXAPnA1UBPAKIAFsDOQFwArQAzwMdAaQC4AFDAwEB2AMMAbcC5QIMAzgCKwLJAkADZAKfAq0CdQGQAxMCkQKpAbwDhwJ1At0B6AP7AlkDEQIUAG8CPQNFAkAA4wIhA3kCbAFXAgUDrQKYAcsB6QPhAsQCPwHNABUC8AKzAbEASQMcAycBlQB9A0gDmwF5ALEDdAAPAV0A5gGgAIMBQQEaAcwA9wElAU4B+AFrAQkBggIkAd8A7QG2AlACUwDRAeoCfALHALUCHgKoAzsAmQJSAtQDrwB9AoYDAAAjAGECugMsAJcARQLuA1gBCwApAyMBhAF/AA0DVwGwAfMD8QOLAdwCZwPVA78CCALbA7kD8wI0A08DnQAnAmADwwOBAFsCjAA3A2UAjwK4AKsDSQDDAuQBHwMtAPcDEAGTAxEBKwM8AgcC9QFfA2gCewLZAZABmALvAr0BxAHEA2MCoQH4AfAD1wKFAiwCHABLAmkCYAJIAL8CTQKUAnQBMwIxAsgCoAGnAhUC/ALMAhsB+QMwAvgCjwHdA2QDJAMDAcEDmANQA3cBpQPMA3wD6wGJAAEBqABfAW0ANQHUANMBUQBpAgABRwE1AJ0CLAG7ARkA0QJYAYMD/AACA3wBgwP8AAABgwP8AAMD/gN8AYEBgAGDAn8CfAEcAeQCAAGAAYABgAGBAAADUgFLApEAdAM2AX8CvQDoAxoBswLpAVwC/gHnAxUB0ALiAhsDQQJEAsYCTwNtArgCqgKAAZ0DLAKOArQByQOgAnIC6AH1ABQCVgMcAiEAiAI6A1ACTQD8Ah4DhAJ5AXACAgO4AqUB5AHmA+wC0QJYAcoAIAL9AswBrgBUAykDQAGSAIgDVQO0AXYAvQGBACgBWgDxAa0AnAE+ASUB2QEQASIBWQIFAYQBBgGNAjEB+ADqAcECXQJsAM4B9QKJAuAAsgIpArUDVACWAl0C4QPIAHoCkQMNADwAXgLFAzkAsABCAvkDZQEkACYDLgGRAZgACgNiAb0CDAPuA5YB6QKAA9IDygIVAvQDtgP+AkEDaAOaADICbQPcA34AZgKZAFADYgCaAsUAxANGAM4C8QE4AyoBAgMdAawDDgE2A0kCIALyAWoDdQKUAtYBnwGhAwgCugHTAc0DfAKeAgcB+QPwAoICOwIlAGQCZgJvAlEA2AJKAqMCfQFMAi4C1wKpAcACEgMLAtUCNAH2Az8DAQKoAdoDcwMtAxwBvgOnA1kDkAGiA9gBiQAEAYYADAG1AHgBagBAAeEA7AFOAHQCDQFgATIAqAI5AdQBFgDcAmQ=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 512,
+                        "row_pitch": 512,
+                        "rows": 2,
+                        "image_pitch": 1024,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fpv_srgb_fragment_write/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "C+gBAJ/cHRQz0Dkox8RVPFu4cVDvrI1kg6CpeBeUxYyriOGgP3z9tNNwGchnZDXc+1hR8I9MbQQjQIkYtzSlLEsowUDfHN1UcxD5aAcEFXyb+DGQL+xNpMPgabhX1IXM68ih4H+8vfQTsNkIp6T1HDuYETDPjC1EY4BJWPd0ZWyLaIGAH1ydlLNQuahHRNW82zjx0G8sDeQDICn4lxRFDCsIYSC//H00U/CZSOfktVx72NFwD8zthKPACZg3tCWsy6hBwF+cXdTzkHnoh4SV/Bt4sRCvbM0kQ2DpONdUBUxrSCFg/zw9dJMwWYgnJHWcuxiRsE8MrcTjAMnYd/Tl7AD/AP///wAA//8A//8AAACAtXhWFKmUaqidsH48kcyS0IXopmR5BLr4bSDOjGE84iBVWPa0SXQKSD2QHtwxrDJwJchGBBnkWpgNAG4sARyCwPU4llTpVKro3XC+fNGM0hDFqOakucT6OK3gDsyh/CJglRg29Ik0Soh9UF4ccWxysGWIhkRZpJrYTcCubEHcwgA1+NaUKRTqKB0w/rwRTBJQBWgm5PmEOnjtoE4M4bxioNXYdjTJ9IrIvRCeXLEssvClSMaEmWTaGI2A7qyBnAJAdbgW1GnUKmhd8D78UQxSkEUoZiQ5RHq4LWCOTCF8ouAVmLZ0CbTKCP3Q3pzx7PI="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "ABQoPFBkeIygtMjc8AQYLEBUaHyQpLjM4PQIHDBEWGyAlKi80OT4DCA0SFxwhJiswNTo/BAkOExgdIicsMTY7P8A/wBWan6SprrO4vYKHjJGWm6Clqq+0ub6DiI2Sl5yhpquwtbq/hImOk5idoqessba7gIWKj5SZnqOorbK3vI="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 64,
+                        "row_pitch": 64,
+                        "rows": 2,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "C6AfAJ9w3wEzQZ8DxxFfBVviHgfvst4Ig4OeChdQXgyrIB4OP/HdD9PBnRFnkl0T+2IdFY8z3RYjAJ0Yt9BcGkuhHBzfcdwdc0KcHwcTXCGb4xsjL7DbJMOAmyZXUVso6yEbKn/y2isTw5otp5NaLztgGjHPMNoyYwGaNPfRWTaLohk4H3PZObNDmTtHEFk92+AYP2+x2AADgpgCl1JYBCsjGAa/89cHU8CXCeeQVwt7YRcNDzLXDqMClxA301YSy6MWFF9w1hXzQJYXhxFWGRviFRuvstUcQ4OVHtdTVSBrIBUi//DUI5PBlCUnklQnu2IUKU8z1CrjA5Qsd9BTLgD8D8D//w8A//8PwP8DAACA1o6HFKdOiah3Dos8RM6M0BSOjmTlTZD4tQ2SjIbNkyBXjZW0J02XSPQMmdzEzJpwlYycBGZMnpg2DKAsB8yhwNeLo1SkS6XodAunfEXLqBAWi6qk5kqsOLcKrsyHyq9gVIqx9CRKs4j1CbUcxsm2sJaJuERnSbrYNwm8bATJvQDViL+UpUiBKHYIg7xGyIRQF4iG5OdHiHi0B4oMhceLoFWHjTQmR4/I9gaRXMfGkvCXhpSEZEaWGDUGmKwFxplA1oWb1KZFnWh3BZ/8R8WgkBSFoiTlRKS4tQSmTIbEp+BWhKl0J0SrCPQDrZzEw64="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AegL6B3cn9w50DPQVcTHxHG4W7iNrO+sqaCDoMWUF5ThiKuI/Xw/fBlw03A1ZGdkUVj7WG1Mj0yJQCNApTS3NMEoSyjdHN8c+RBzEBUEBwQx+Jv4Tewv7Gngw+CF1FfUocjryL28f7zZsBOw9aSnpBGYO5gtjM+MSYBjgGV093SBaItonVwfXLlQs1DVREdE8TjbOA0sbywpIAMgRRSXFGEIKwh9/L/8mfBT8LXk5+TR2HvY7cwPzAnAo8AltDe0QajLqF2cX5x5kPOQlYSHhLF4G3jNbK9s6WBDYAVU11QhSGtIPTz/PFkwkzB1JCckkRi7GK0MTwzJAOMA5fR39AD/AP8A////AP///wAA/wB4tYC1lKkUqbCdqJ3MkTyR6IXQhQR5ZHkgbfhtPGGMYVhVIFV0SbRJkD1IPawx3DHIJXAl5BkEGQANmA0cASwBOPXA9VTpVOlw3ejdjNF80ajFEMXEuaS54K04rfyhzKEYlWCVNIn0iVB9iH1scRxxiGWwZaRZRFnATdhN3EFsQfg1ADUUKZQpMB0oHUwRvBFoBVAFhPnk+aDteO284Qzh2NWg1fTJNMkQvci9LLFcsUil8KVkmYSZgI0YjZyBrIG4dUB11GnUafBdaF0MUfxRKEWQRUQ5JDlgLbgtfCFMIZgV4BW0CXQJ0P0I/ezxnPE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AMgATP97AEzAx4BLACSAS4DHAEsAKABLQMeASgAqgEoAxwBKACwASsDGgEkALYBJgMYASQAuAElAxoBIAC+ASADGAEgAMABIwMUAR4AwAEeAxQBGADEARkDFAEWAMQBFAMUARAAyAETAxABCgDIAQoDEAEAAMwBAQMQAPIAzADwAxAAAADQAAIDDALz/ewC8AMMAwIA0AMCAwgDCwDQAwgDCAMQANQDEgMEAxUA1AMUAwQDGgDUAxoDAAMfANQDHAMAAyAA2AMgAv4DIQDaAyAC+AMmANgDJAL2AycA2gMkAvADKADcAygC6gMpAN4DKALgAy4A3AMsAtIDLwDeAywAAAMwAOADMADRAzCA4QMwAOIDM/3uAzAA6wMxgOMDMADwAzYA4AM0APUDNoDhAzQA+gM3AOIDNAD/AzeA4wM0AQADOADkAzoBAQM4gOUDOAEGAzkA5gM6AQcDOYDnAzgBCAM+AOQDPgEJAz6A5QM8AQ4DPwDmAz4BDwM/gOcDPAEQA0AA6ANBARCDQIDog0IBEQNBAOkDQwERg0P97YNAARYDQgDqA0EBFoNCgOqDQgEXA0MA6wNDAReDQ4Drg0ABGANEAOwDRQEYg0SA7INGARkDRQDtA0cBGYNFgO2DRAEeA0YA7gNFAR6DRoDug0YBHwNHAO8DRwEfg0eA74NEAvABAAAAAQACAADwAfAA8APwAPgA8AD4AAAC0/3sAtPDG4En/e+BJsMZgSUAtYElwxuBIQC7gSDDGYEhAL2BI8MXARyAwwEewxcBGoDDARnDFwEUgMcBFMMXARKAxwETwxIBDIDKAQ7DEgEGgMoBBcMQAPyAzAD8wxAA6oDMAOuDDALQQNAC0YMMAvVA0AL3gwoDAkDSAwGDCgMLQNIDC4MFAxBA1QMRgwUDF/3tAxeDAQMaQNUDGYMBAx9A1QMfAvyDIEDYgyMC+oMhQNqDIwL0gyZA2IMnAvKDJ0DagyYC7IMoQNyDKgLmgylA3oMoAtyDLkDcgywCyoMvQN6DLACwQzAg4EMwANVDMKDhQzIA4kMxIOJDMgDrQzGg40MxAPBDNiDgQzUA9UM2oOFDNQD6Qzf97kM1AP9DN6DjQzSBAEM4IORDOoEBQzig5UM4gQZDOSDmQzqBB0M5oOdDOIEIQz4g5EM+gQlDPqDlQzyBDkM/IOZDPoEPQz+g50M8QRAjQCDoI0FBEKNAoOijQkERI0Eg6SNDQRGjQaDpo0BBFiNCIOojQUEWo0Kg6qNCQRcjQyDrI0NBF6ND/e+jQEEYI0Qg7CNFQRijRKDso0ZBGSNFIO0jR0EZo0Wg7aNEQR4jRiDuI0VBHqNGoO6jRkEfI0cg7yNHQR+jR6Dvo0Q=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 512,
+                        "row_pitch": 512,
+                        "rows": 2,
+                        "image_pitch": 1024,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "LP1fwKCNn8MUHt/GiK4eyvw+Xs1wz53Q5F/d01jsHNfMfFzaQA2c3bSd2+AoLhvknL5a5xBPmuqE39nt+G8Z8Wz8WPTgjJj3VB3Y+sitF/48PlfBsM6WxCRf1seY7xXLDHxVzoAMldH0nNTUaC0U2Ny9U9tQTpPexN7S4ThvEuWs/1HoIIyR65Qc0e4IrRDyfD1Q9fDNn/hkXt/72O4e/0x/XsLAD57FNJzdyKgsHcwcvVzPkE2c0gTe29V4bhvZ7P5a3GCPmt/UH9riSKwZ5rw8WekwzZjspF3Y7xjuF/OMflf2AA+X+XSf1vzoLxbAXLxVw9BMlcZE3dTJuG0UzYD9D8CA/Q/A/wPw/38JFth/blTegAEG2AFArdR10OzX6WAs213xa97RgavhRRLr5LmiKugtM2rrocOp7hVQ6fGJ4Cj1/XBo+HEBqPvlkef+WSInws2yZsVBQ6bItdPlyylgJc+d8GTSEYGk1YUR5Nj5oSPcbTJj3+HCouJVU+LlyeMh6T1wYeyxAKHvJZHg8pkhIPYNsm/5gUKv/PXS7v9pYy7D3fNtxlGArcnFEO3MOaEs0K0xbNMhwqvWlVLr2QnjKt19c2rg8QOq42WQ6ebZICnqTbFo7cFBqPA10ufzqWIn9x3zZvqRg6b9BRDmwHmgJcTtMGXHYcGkytVR5M0="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AEvA/0ABAGAAaMD4QA4AawCFwPFAGwB2AKLA6kAoAIEAv8DjQDUAjADcwNxAQgCXAPnA1UBPAKIAFsDOQFwArQAzwMdAaQC4AFDAwEB2AMMAbcC5QIMAzgCKwLJAkADZAKfAq0CdQGQAxMCkQKpAbwDhwJ1At0B6AP7AlkDEQIUAG8CPQNFAkAA4wIhA3kCbAFXAgUDrQKYAcsB6QPhAsQCPwHNABUC8AKzAbEASQMcAycBlQB9A0gDmwF5ALEDdAAPAV0A5gGgAIMBQQEaAcwA9wElAU4B+AFrAQkBggIkAd8A7QG2AlACUwDRAeoCfALHALUCHgKoAzsAmQJSAtQDrwB9AoYDAAAjAGECugMsAJcARQLuA1gBCwApAyMBhAF/AA0DVwGwAfMD8QOLAdwCZwPVA78CCALbA7kD8wI0A08DnQAnAmADwwOBAFsCjAA3A2UAjwK4AKsDSQDDAuQBHwMtAPcDEAGTAxEBKwM8AgcC9QFfA2gCewLZAZABmALvAr0BxAHEA2MCoQH4AfAD1wKFAiwCHABLAmkCYAJIAL8CTQKUAnQBMwIxAsgCoAGnAhUC/ALMAhsB+QMwAvgCjwHdA2QDJAMDAcEDmANQA3cBpQPMA3wD6wGJAAEBqABfAW0ANQHUANMBUQBpAgABRwE1AJ0CLAG7ARkA0QJYAYMD/AACA3wBgwP8AAABgwP8AAMD/gN/AX4BgQGDAn8CfwEZAeQCAAGAAYABgAGBAAADUgFLApEAdAM2AX8CvQDoAxoBswLpAVwC/gHnAxUB0ALiAhsDQQJEAsYCTwNtArgCqgKAAZ0DLAKOArQByQOgAnIC6AH1ABQCVgMcAiEAiAI6A1ACTQD8Ah4DhAJ5AXACAgO4AqUB5AHmA+wC0QJYAcoAIAL9AswBrgBUAykDQAGSAIgDVQO0AXYAvQGBACgBWgDxAa0AnAE+ASUB2QEQASIBWQIFAYQBBgGNAjEB+ADqAcECXQJsAM4B9QKJAuAAsgIpArUDVACWAl0C4QPIAHoCkQMNADwAXgLFAzkAsABCAvkDZQEkACYDLgGRAZgACgNiAb0CDAPuA5YB6QKAA9IDygIVAvQDtgP+AkEDaAOaADICbQPcA34AZgKZAFADYgCaAsUAxANGAM4C8QE4AyoBAgMdAawDDgE2A0kCIALyAWoDdQKUAtYBnwGhAwgCugHTAc0DfAKeAgcB+QPwAoICOwIlAGQCZgJvAlEA2AJKAqMCfQFMAi4C1wKpAcACEgMLAtUCNAH2Az8DAQKoAdoDcwMtAxwBvgOnA1kDkAGiA9gBiQAEAYYADAG1AHgBagBAAeEA7AFOAHQCDQFgATIAqAI5AdQBFgDcAmQ=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 512,
+                        "row_pitch": 512,
+                        "rows": 2,
+                        "image_pitch": 1024,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fpv_srgb_fragment_write_half/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write_half/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write_half/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write_half/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA8Unorm/fpv_srgb_fragment_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "C+gBAJ/cHRQz0Dkox8RVPFu4cVDvrI1kg6CpeBeUxYyriOGgP3z9tNNwGchnZDXc+1hR8I9MbQQjQIkYtzSlLEsowUDfHN1UcxD5aAcEFXyb+DGQL+xNpMPgabhX1IXM68ih4H+8vfQTsNkIp6T1HDuYETDPjC1EY4BJWPd0ZWyLaIGAH1ydlLNQuahHRNW82zjx0G8sDeQDICn4lxRFDCsIYSC//H00U/CZSOfktVx72NFwD8zthKPACZg3tCWsy6hBwF+cXdTzkHnoh4SV/Bt4sRCvbM0kQ2DpONdUBUxrSCFg/zw9dJMwWYgnJHWcuxiRsE8MrcTjAMnYd/Tl7AD/AP///wAA//8A//8AAACAtXhWFKmUaqidsH48kcyS0IXopmR5BLr4bSDOjGE84iBVWPa0SXQKSD2QHtwxrDJwJchGBBnkWpgNAG4sARyCwPU4llTpVKro3XC+fNGM0hDFqOakucT6OK3gDsyh/CJglRg29Ik0Soh9UF4ccWxysGWIhkRZpJrYTcCubEHcwgA1+NaUKRTqKB0w/rwRTBJQBWgm5PmEOnjtoE4M4bxioNXYdjTJ9IrIvRCeXLEssvClSMaEmWTaGI2A7qyBnAJAdbgW1GnUKmhd8D78UQxSkEUoZiQ5RHq4LWCOTCF8ouAVmLZ0CbTKCP3Q3pzx7PI="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write_half/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write_half/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write_half/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatA8Unorm/fpv_srgb_fragment_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "ABQoPFBkeIygtMjc8AQYLEBUaHyQpLjM4PQIHDBEWGyAlKi80OT4DCA0SFxwhJiswNTo/BAkOExgdIicsMTY7P8A/wBWan6SprrO4vYKHjJGWm6Clqq+0ub6DiI2Sl5yhpquwtbq/hImOk5idoqessba7gIWKj5SZnqOorbK3vI="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 64,
+                        "row_pitch": 64,
+                        "rows": 2,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write_half/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write_half/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write_half/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10A2Unorm/fpv_srgb_fragment_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "C6AfAJ9w3wEzQZ8DxxFfBVviHgfvst4Ig4OeChdQXgyrIB4OP/HdD9PBnRFnkl0T+2IdFY8z3RYjAJ0Yt9BcGkuhHBzfcdwdc0KcHwcTXCGb4xsjL7DbJMOAmyZXUVso6yEbKn/y2isTw5otp5NaLztgGjHPMNoyYwGaNPfRWTaLohk4H3PZObNDmTtHEFk92+AYP2+x2AADgpgCl1JYBCsjGAa/89cHU8CXCeeQVwt7YRcNDzLXDqMClxA301YSy6MWFF9w1hXzQJYXhxFWGRviFRuvstUcQ4OVHtdTVSBrIBUi//DUI5PBlCUnklQnu2IUKU8z1CrjA5Qsd9BTLgD8D8D//w8A//8PwP8DAACA1o6HFKdOiah3Dos8RM6M0BSOjmTlTZD4tQ2SjIbNkyBXjZW0J02XSPQMmdzEzJpwlYycBGZMnpg2DKAsB8yhwNeLo1SkS6XodAunfEXLqBAWi6qk5kqsOLcKrsyHyq9gVIqx9CRKs4j1CbUcxsm2sJaJuERnSbrYNwm8bATJvQDViL+UpUiBKHYIg7xGyIRQF4iG5OdHiHi0B4oMhceLoFWHjTQmR4/I9gaRXMfGkvCXhpSEZEaWGDUGmKwFxplA1oWb1KZFnWh3BZ/8R8WgkBSFoiTlRKS4tQSmTIbEp+BWhKl0J0SrCPQDrZzEw64="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write_half/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write_half/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write_half/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX8Unorm/fpv_srgb_fragment_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AegL6B3cn9w50DPQVcTHxHG4W7iNrO+sqaCDoMWUF5ThiKuI/Xw/fBlw03A1ZGdkUVj7WG1Mj0yJQCNApTS3NMEoSyjdHN8c+RBzEBUEBwQx+Jv4Tewv7Gngw+CF1FfUocjryL28f7zZsBOw9aSnpBGYO5gtjM+MSYBjgGV093SBaItonVwfXLlQs1DVREdE8TjbOA0sbywpIAMgRRSXFGEIKwh9/L/8mfBT8LXk5+TR2HvY7cwPzAnAo8AltDe0QajLqF2cX5x5kPOQlYSHhLF4G3jNbK9s6WBDYAVU11QhSGtIPTz/PFkwkzB1JCckkRi7GK0MTwzJAOMA5fR39AD/AP8A////AP///wAA/wB4tYC1lKkUqbCdqJ3MkTyR6IXQhQR5ZHkgbfhtPGGMYVhVIFV0SbRJkD1IPawx3DHIJXAl5BkEGQANmA0cASwBOPXA9VTpVOlw3ejdjNF80ajFEMXEuaS54K04rfyhzKEYlWCVNIn0iVB9iH1scRxxiGWwZaRZRFnATdhN3EFsQfg1ADUUKZQpMB0oHUwRvBFoBVAFhPnk+aDteO284Qzh2NWg1fTJNMkQvci9LLFcsUil8KVkmYSZgI0YjZyBrIG4dUB11GnUafBdaF0MUfxRKEWQRUQ5JDlgLbgtfCFMIZgV4BW0CXQJ0P0I/ezxnPE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write_half/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write_half/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write_half/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatRGBX16Float/fpv_srgb_fragment_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AMgATP97AEzAx4BLACSAS4DHAEsAKABLQMeASgAqgEoAxwBKACwASsDGgEkALYBJgMYASQAuAElAxoBIAC+ASADGAEgAMABIwMUAR4AwAEeAxQBGADEARkDFAEWAMQBFAMUARAAyAETAxABCgDIAQoDEAEAAMwBAQMQAPIAzADwAxAAAADQAAIDDALz/ewC8AMMAwIA0AMCAwgDCwDQAwgDCAMQANQDEgMEAxUA1AMUAwQDGgDUAxoDAAMfANQDHAMAAyAA2AMgAv4DIQDaAyAC+AMmANgDJAL2AycA2gMkAvADKADcAygC6gMpAN4DKALgAy4A3AMsAtIDLwDeAywAAAMwAOADMADRAzCA4QMwAOIDM/3uAzAA6wMxgOMDMADwAzYA4AM0APUDNoDhAzQA+gM3AOIDNAD/AzeA4wM0AQADOADkAzoBAQM4gOUDOAEGAzkA5gM6AQcDOYDnAzgBCAM+AOQDPgEJAz6A5QM8AQ4DPwDmAz4BDwM/gOcDPAEQA0AA6ANBARCDQIDog0IBEQNBAOkDQwERg0P97YNAARYDQgDqA0EBFoNCgOqDQgEXA0MA6wNDAReDQ4Drg0ABGANEAOwDRQEYg0SA7INGARkDRQDtA0cBGYNFgO2DRAEeA0YA7gNFAR6DRoDug0YBHwNHAO8DRwEfg0eA74NEAvABAAAAAQACAADwAfAA8APwAPgA8AD4AAAC0/3sAtPDG4En/e+BJsMZgSUAtYElwxuBIQC7gSDDGYEhAL2BI8MXARyAwwEewxcBGoDDARnDFwEUgMcBFMMXARKAxwETwxIBDIDKAQ7DEgEGgMoBBcMQAPyAzAD8wxAA6oDMAOuDDALQQNAC0YMMAvVA0AL3gwoDAkDSAwGDCgMLQNIDC4MFAxBA1QMRgwUDF/3tAxeDAQMaQNUDGYMBAx9A1QMfAvyDIEDYgyMC+oMhQNqDIwL0gyZA2IMnAvKDJ0DagyYC7IMoQNyDKgLmgylA3oMoAtyDLkDcgywCyoMvQN6DLACwQzAg4EMwANVDMKDhQzIA4kMxIOJDMgDrQzGg40MxAPBDNiDgQzUA9UM2oOFDNQD6Qzf97kM1AP9DN6DjQzSBAEM4IORDOoEBQzig5UM4gQZDOSDmQzqBB0M5oOdDOIEIQz4g5EM+gQlDPqDlQzyBDkM/IOZDPoEPQz+g50M8QRAjQCDoI0FBEKNAoOijQkERI0Eg6SNDQRGjQaDpo0BBFiNCIOojQUEWo0Kg6qNCQRcjQyDrI0NBF6ND/e+jQEEYI0Qg7CNFQRijRKDso0ZBGSNFIO0jR0EZo0Wg7aNEQR4jRiDuI0VBHqNGoO6jRkEfI0cg7yNHQR+jR6Dvo0Q=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 512,
+                        "row_pitch": 512,
+                        "rows": 2,
+                        "image_pitch": 1024,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write_half/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write_half/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write_half/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGR10_XR/fpv_srgb_fragment_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "LP1fwKCNn8MUHt/GiK4eyvw+Xs1wz53Q5F/d01jsHNfMfFzaQA2c3bSd2+AoLhvknL5a5xBPmuqE39nt+G8Z8Wz8WPTgjJj3VB3Y+sitF/48PlfBsM6WxCRf1seY7xXLDHxVzoAMldH0nNTUaC0U2Ny9U9tQTpPexN7S4ThvEuWs/1HoIIyR65Qc0e4IrRDyfD1Q9fDNn/hkXt/72O4e/0x/XsLAD57FNJzdyKgsHcwcvVzPkE2c0gTe29V4bhvZ7P5a3GCPmt/UH9riSKwZ5rw8WekwzZjspF3Y7xjuF/OMflf2AA+X+XSf1vzoLxbAXLxVw9BMlcZE3dTJuG0UzYD9D8CA/Q/A/wPw/4AFBth/ckTegAEG2AFArdR10OzX6WAs213xa97RgavhRRLr5LmiKugtM2rrocOp7hVQ6fGJ4Cj1/XBo+HEBqPvlkef+WSInws2yZsVBQ6bItdPlyylgJc+d8GTSEYGk1YUR5Nj5oSPcbTJj3+HCouJVU+LlyeMh6T1wYeyxAKHvJZHg8pkhIPYNsm/5gUKv/PXS7v9pYy7D3fNtxlGArcnFEO3MOaEs0K0xbNMhwqvWlVLr2QnjKt19c2rg8QOq42WQ6ebZICnqTbFo7cFBqPA10ufzqWIn9x3zZvqRg6b9BRDmwHmgJcTtMGXHYcGkytVR5M0="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 256,
+                        "rows": 2,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write_half/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write_half/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write_half/attachment",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write_half/draw",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write_half/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write_half/texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "MTLPixelFormatBGRA10_XR/fpv_srgb_fragment_write_half/stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AEvA/0ABAGAAaMD4QA4AawCFwPFAGwB2AKLA6kAoAIEAv8DjQDUAjADcwNxAQgCXAPnA1UBPAKIAFsDOQFwArQAzwMdAaQC4AFDAwEB2AMMAbcC5QIMAzgCKwLJAkADZAKfAq0CdQGQAxMCkQKpAbwDhwJ1At0B6AP7AlkDEQIUAG8CPQNFAkAA4wIhA3kCbAFXAgUDrQKYAcsB6QPhAsQCPwHNABUC8AKzAbEASQMcAycBlQB9A0gDmwF5ALEDdAAPAV0A5gGgAIMBQQEaAcwA9wElAU4B+AFrAQkBggIkAd8A7QG2AlACUwDRAeoCfALHALUCHgKoAzsAmQJSAtQDrwB9AoYDAAAjAGECugMsAJcARQLuA1gBCwApAyMBhAF/AA0DVwGwAfMD8QOLAdwCZwPVA78CCALbA7kD8wI0A08DnQAnAmADwwOBAFsCjAA3A2UAjwK4AKsDSQDDAuQBHwMtAPcDEAGTAxEBKwM8AgcC9QFfA2gCewLZAZABmALvAr0BxAHEA2MCoQH4AfAD1wKFAiwCHABLAmkCYAJIAL8CTQKUAnQBMwIxAsgCoAGnAhUC/ALMAhsB+QMwAvgCjwHdA2QDJAMDAcEDmANQA3cBpQPMA3wD6wGJAAEBqABfAW0ANQHUANMBUQBpAgABRwE1AJ0CLAG7ARkA0QJYAYMD/AACA3wBgwP8AAABgwP8AAMD/gN8AYEBgAGDAn8CfAEcAeQCAAGAAYABgAGBAAADUgFLApEAdAM2AX8CvQDoAxoBswLpAVwC/gHnAxUB0ALiAhsDQQJEAsYCTwNtArgCqgKAAZ0DLAKOArQByQOgAnIC6AH1ABQCVgMcAiEAiAI6A1ACTQD8Ah4DhAJ5AXACAgO4AqUB5AHmA+wC0QJYAcoAIAL9AswBrgBUAykDQAGSAIgDVQO0AXYAvQGBACgBWgDxAa0AnAE+ASUB2QEQASIBWQIFAYQBBgGNAjEB+ADqAcECXQJsAM4B9QKJAuAAsgIpArUDVACWAl0C4QPIAHoCkQMNADwAXgLFAzkAsABCAvkDZQEkACYDLgGRAZgACgNiAb0CDAPuA5YB6QKAA9IDygIVAvQDtgP+AkEDaAOaADICbQPcA34AZgKZAFADYgCaAsUAxANGAM4C8QE4AyoBAgMdAawDDgE2A0kCIALyAWoDdQKUAtYBnwGhAwgCugHTAc0DfAKeAgcB+QPwAoICOwIlAGQCZgJvAlEA2AJKAqMCfQFMAi4C1wKpAcACEgMLAtUCNAH2Az8DAQKoAdoDcwMtAxwBvgOnA1kDkAGiA9gBiQAEAYYADAG1AHgBagBAAeEA7AFOAHQCDQFgATIAqAI5AdQBFgDcAmQ=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              64,
+                              2,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 512,
+                        "row_pitch": 512,
+                        "rows": 2,
+                        "image_pitch": 1024,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 2.96",
+      "instrument": 440,
+      "times": {
+        "case": "storage-alias-writes",
+        "calls": 147,
+        "in_calls": 72763168,
+        "on_cpu": 5075792,
+        "blocked": 67753418,
+        "elsewhere": 10078542,
+        "spend": 82856587,
+        "spend_least": 81751627,
+        "spend_most": 93307966,
+        "per_call": [
+          {
+            "call": "buffer",
+            "least_calls": 29,
+            "most_calls": 29,
+            "wall": 8875,
+            "on_cpu": 10750,
+            "blocked": 0,
+            "wall_least": 8042,
+            "wall_most": 10208,
+            "wall_total": 304379,
+            "on_cpu_total": 326000,
+            "blocked_total": 0
+          },
+          {
+            "call": "compute_pipeline",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 86250,
+            "on_cpu": 86500,
+            "blocked": 0,
+            "wall_least": 71292,
+            "wall_most": 157125,
+            "wall_total": 200583,
+            "on_cpu_total": 201125,
+            "blocked_total": 0
+          },
+          {
+            "call": "dispatch",
+            "least_calls": 14,
+            "most_calls": 14,
+            "wall": 26000,
+            "on_cpu": 26208,
+            "blocked": 0,
+            "wall_least": 24916,
+            "wall_most": 30333,
+            "wall_total": 525584,
+            "on_cpu_total": 527835,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 25549667,
+            "on_cpu": 640084,
+            "blocked": 24905792,
+            "wall_least": 25058542,
+            "wall_most": 26846959,
+            "wall_total": 53184459,
+            "on_cpu_total": 1403959,
+            "blocked_total": 51780500
+          },
+          {
+            "call": "read_texture",
+            "least_calls": 28,
+            "most_calls": 28,
+            "wall": 5875,
+            "on_cpu": 6000,
+            "blocked": 0,
+            "wall_least": 5667,
+            "wall_most": 7125,
+            "wall_total": 186169,
+            "on_cpu_total": 190958,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 14,
+            "most_calls": 14,
+            "wall": 390375,
+            "on_cpu": 61208,
+            "blocked": 329958,
+            "wall_least": 385791,
+            "wall_most": 401250,
+            "wall_total": 10852623,
+            "on_cpu_total": 1022291,
+            "blocked_total": 9820544
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 125833,
+            "on_cpu": 126084,
+            "blocked": 0,
+            "wall_least": 105416,
+            "wall_most": 142416,
+            "wall_total": 274208,
+            "on_cpu_total": 274709,
+            "blocked_total": 0
+          },
+          {
+            "call": "target",
+            "least_calls": 14,
+            "most_calls": 14,
+            "wall": 12708,
+            "on_cpu": 12875,
+            "blocked": 0,
+            "wall_least": 11834,
+            "wall_most": 14500,
+            "wall_total": 189250,
+            "on_cpu_total": 191293,
+            "blocked_total": 0
+          },
+          {
+            "call": "texture",
+            "least_calls": 28,
+            "most_calls": 28,
+            "wall": 27875,
+            "on_cpu": 28083,
+            "blocked": 0,
+            "wall_least": 27334,
+            "wall_most": 29000,
+            "wall_total": 846793,
+            "on_cpu_total": 852710,
+            "blocked_total": 0
+          },
+          {
+            "call": "wait",
+            "least_calls": 14,
+            "most_calls": 14,
+            "wall": 179667,
+            "on_cpu": 6792,
+            "blocked": 173666,
+            "wall_least": 167417,
+            "wall_most": 197792,
+            "wall_total": 6447627,
+            "on_cpu_total": 110957,
+            "blocked_total": 6334879
+          }
+        ]
+      }
+    }
+  ]
+}

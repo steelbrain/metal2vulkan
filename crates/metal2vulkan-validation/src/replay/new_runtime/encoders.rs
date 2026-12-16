@@ -362,6 +362,11 @@ impl NewRuntime {
                 self.compute(id).encoder.memory_barrier();
                 Ok(())
             }
+            // Its two stage words go unread: the runtime takes no stages.
+            "barrierAfterQueueStages:beforeStages:" => {
+                self.compute(id).encoder.barrier_after_queue_stages();
+                Ok(())
+            }
             "setComputePipelineState:" => {
                 let state = match self.get(call, Self::id(call, 0)?)? {
                     Object::ComputePipeline(state) => Some(state.clone()),
@@ -632,6 +637,11 @@ impl NewRuntime {
             "waitForFence:" => {
                 let fence = self.fence_of(call, 0)?;
                 self.blit(id).wait_for_fence(&fence)
+            }
+            // Its two stage words go unread: the runtime takes no stages.
+            "barrierAfterQueueStages:beforeStages:" => {
+                self.blit(id).barrier_after_queue_stages();
+                Ok(())
             }
             "fillBuffer:range:value:" => {
                 let buffer = self.buffer_of(call, Self::id(call, 0)?)?;

@@ -4,11 +4,18 @@
 //! field at offset 0, the device address (`u64`) of its parameter block in memory the consumer
 //! writes for the dispatch or draw ([`PushField::ArgumentTableAddress`]). A kernel is a compute
 //! stage, entry point `main`, dispatched with the workgroups the kernel names; one names no
-//! descriptor but [`OwnKernel::SamplesToBytes`], which reads set 1's sampled-image array.
+//! descriptor but [`OwnKernel::SamplesToBytes`], which reads set 1's sampled-image array, and
+//! [`OwnKernel::YCbCrStore`], which reads it and writes set 1's storage-image array.
 
+mod converted;
 mod samples;
+mod visibility;
 
-pub use samples::{own_draw, OwnDrawModules, SampleAspect, SampleBytes, SampleWrite};
+pub use converted::{ConvertedLayout, ConvertedPlanes, YCbCrStoreBlock};
+pub use samples::{
+    own_draw, own_ycbcr_draw, OwnDrawModules, SampleAspect, SampleBytes, SampleWrite, YCbCrDraw,
+};
+pub use visibility::VisibilityResults;
 
 use crate::device::DeviceProfile;
 use crate::error::Error;
@@ -45,6 +52,21 @@ pub enum OwnKernel {
         /// reads at [`SampleBytes::LAYER_AT`]'s slice.
         arrayed: bool,
     },
+    /// Visibility results written as a sum of occlusion query counts (Metal's
+    /// `setVisibilityResultMode:offset:` of a pass whose rendering ended while a count ran, or
+    /// whose `visibilityResultType` is `Accumulate`): workgroup `r` adds the counts record `r`
+    /// names and puts the sum into its word, in place of it, into its low 32 bits, into all 64,
+    /// or ORed. Its parameter block is [`VisibilityResults`]'s, and it is dispatched with a
+    /// workgroup a record.
+    VisibilityResults,
+    /// A render pass's store of a texture of a converted two-plane YCbCr format held as its
+    /// planes (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`): the pass's image of floats
+    /// read through set 1's sampled-image array, each texel's codes as Metal stores them
+    /// (`bind::ycbcr_store`), written through set 1's storage-image array into the planes, over
+    /// a box of luma texels. Its parameter block is [`YCbCrStoreBlock`]'s, and it is dispatched
+    /// as that block says. No Metal counterpart: Metal's tile stores the texture's planes itself,
+    /// and this dispatch, with the image of floats it reads, is work Metal does not do.
+    YCbCrStore(ConvertedPlanes),
 }
 
 /// The parameter block of [`OwnKernel::ExecutionCounts`]: 8-byte aligned, of
@@ -65,7 +87,8 @@ impl ExecutionCounts {
 }
 
 /// `kernel`'s SPIR-V for a device of `profile` (entry point `main`), verified as a compiled
-/// function's module is, set 1's sampled-image array at binding 0 where it reads it.
+/// function's module is, set 1's sampled-image array at binding 0 and its storage-image array at
+/// binding 1 where it reaches them.
 ///
 /// Err: what the verifier finds the profile lacks.
 pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>, Error> {
@@ -74,6 +97,8 @@ pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>
         OwnKernel::SamplesToBytes { aspect, arrayed } => {
             samples::samples_to_bytes(aspect, arrayed)?
         }
+        OwnKernel::VisibilityResults => visibility::visibility_results()?,
+        OwnKernel::YCbCrStore(planes) => converted::ycbcr_store(planes)?,
     };
     samples::verified(module, profile)
 }
@@ -182,7 +207,10 @@ fn execution_counts() -> BResult<TypedModule> {
 
 #[cfg(test)]
 mod tests {
-    use super::{execution_counts, own_kernel, ExecutionCounts, OwnKernel};
+    use super::{
+        execution_counts, own_kernel, own_ycbcr_draw, samples, ExecutionCounts, OwnKernel,
+        YCbCrDraw,
+    };
     use crate::spirv::interp::{run, Buffer, Config, Resources};
 
     /// Where the interpreter puts the parameter block and the range.
@@ -290,6 +318,39 @@ mod tests {
             }
             if let Err(e) = own_kernel(OwnKernel::ExecutionCounts, profile) {
                 panic!("{stem}: {e}");
+            }
+        }
+        assert!(!profiles.is_empty(), "no committed profile");
+    }
+
+    /// Every helper draw for `RGB8_444_2P` and `RGB8_420_2P` passes `spirv-val` on every
+    /// committed profile, both vertex and fragment modules after relocation.
+    #[test]
+    fn ycbcr_draws_are_valid_on_every_committed_profile() {
+        let profiles = crate::spirv::testing::committed_profiles().expect("the profiles");
+        let vert = samples::triangle().expect("the vertex module");
+        for (stem, profile) in &profiles {
+            for draw in [
+                YCbCrDraw::StoreRgb84442p,
+                YCbCrDraw::LoadRgb84442p,
+                YCbCrDraw::StoreRgb84202pLuma,
+                YCbCrDraw::StoreRgb84202pChroma,
+                YCbCrDraw::LoadRgb84202p,
+            ] {
+                let frag = samples::ycbcr_fragment(draw).expect("the fragment module");
+                let modules = own_ycbcr_draw(draw, profile)
+                    .unwrap_or_else(|e| panic!("{stem} ({draw:?}): {e}"));
+                for (stage, words, m) in [
+                    ("vertex", &modules.vertex, &vert),
+                    ("fragment", &modules.fragment, &frag),
+                ] {
+                    crate::spirv::testing::check_words_valid(
+                        words,
+                        crate::spirv::testing::requirements(m),
+                        profile,
+                    )
+                    .unwrap_or_else(|e| panic!("{stem} ({draw:?} {stage}): {e}"));
+                }
             }
         }
         assert!(!profiles.is_empty(), "no committed profile");

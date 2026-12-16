@@ -8,8 +8,9 @@
 //!
 //! 1. nothing the submission uses is freed: the process never returns to the caller, so no
 //!    destructor of an in-flight resource runs;
-//! 2. for a GPU, the tripwire `~/.cache/m2v-gpu/hang` is written ([`tripwire::HangRecord`]), which
-//!    stops every later GPU entry point on the host until a human has followed the
+//! 2. for a GPU, the tripwire `~/.local/state/m2v-gpu/hang` is written
+//!    ([`tripwire::HangRecord`]; `$XDG_STATE_HOME/m2v-gpu/hang` where that is an absolute path),
+//!    which stops every later GPU entry point on the host until a human has followed the
 //!    suspected-hang protocol in `docs/VALIDATION.md`;
 //! 3. the record is printed and the process leaves through `_exit(86)`, without running device
 //!    destructors or `atexit` handlers.

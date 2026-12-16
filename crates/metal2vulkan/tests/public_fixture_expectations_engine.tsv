@@ -1227,6 +1227,8 @@ engine/function_constant_interface.ll	fc_vertex_input_to_output	ok	ok	ok	ok	ok	o
 engine/function_constant_interface.ll	fc_fragment_gated_color	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/function_constant_interface.ll	fc_fragment_unobserved_input	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/function_constant_interface.ll	fc_fragment_input_to_output	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/gab_gated_argument_buffer.air.ll	gab_gated_argument_buffer	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/gab_gated_argument_buffer.ll	gab_gated_argument_buffer	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/generic_pointers.air.ll	generic_spaces	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/generic_pointers.air.ll	generic_mixed	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}	Unsupported{GenericPointer(TwoSpaces); NotImplemented}
 engine/generic_pointers.air.ll	generic_null	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -1243,6 +1245,12 @@ engine/generic_pointers.ll	generic_fields	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/generic_pointers.ll	generic_array	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/generic_pointers.ll	generic_captured	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/generic_pointers.ll	generic_functor	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/gmm_gated_members_merged.air.ll	gmm_pointers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/gmm_gated_members_merged.air.ll	gmm_textures	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/gmm_gated_members_merged.air.ll	gmm_samplers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/gmm_gated_members_merged.ll	gmm_pointers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/gmm_gated_members_merged.ll	gmm_textures	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/gmm_gated_members_merged.ll	gmm_samplers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/grd_half_every_code.air.ll	grd_half_every_code	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/grd_half_every_code.ll	grd_half_every_code	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/grd_half_every_quotient.air.ll	grd_half_every_quotient	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -1643,6 +1651,8 @@ engine/ipo_primitive_order.ll	ipo_rog_texture	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/ipo_primitive_order.ll	ipo_rog_buffer	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{RasterOrderGroups; AnyOf[[Feature(FragmentShaderPixelInterlock)]]}
 engine/ipr_reads.air.ll	ipr_read_second	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ipr_reads.ll	ipr_read_second	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/joined_view_pointers.air.ll	jvp_views	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/joined_view_pointers.ll	jvp_views	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/k10ex_imageblock_count.air.ll	k10ex_imageblock_count	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}
 engine/k10ex_imageblock_count.ll	k10ex_imageblock_count	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}
 engine/k10ex_imageblock_discard.air.ll	k10ex_imageblock_discard	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}
@@ -2221,6 +2231,10 @@ engine/oor_texture_reads.air.ll	oor_texture_reads	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	
 engine/oor_texture_reads.ll	oor_texture_reads	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/overlapping_slots.air.ll	overlapping_slots	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/overlapping_slots.ll	overlapping_slots	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/pab_present_buffers_merged.air.ll	pab_textures	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/pab_present_buffers_merged.air.ll	pab_samplers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/pab_present_buffers_merged.ll	pab_textures	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/pab_present_buffers_merged.ll	pab_samplers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/pad_simd_shape.air.ll	simd_shape	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/pad_simd_shape.ll	simd_shape	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/parked_heap_handles.air.ll	parked_heap_handles	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -2261,6 +2275,8 @@ engine/pooled_cells.ll	pooled_closures	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/pooled_cells.ll	pooled_bytes	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/pooled_cells.ll	pooled_spill	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}	Unsupported{Lowering(Access); NotImplemented}
 engine/pooled_cells.ll	pooled_context	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/pow_constant_exponents.air.ll	pow_constant_exponents	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/pow_constant_exponents.ll	pow_constant_exponents	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/primitive_ids.air.ll	pi_place	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/primitive_ids.air.ll	pi_points	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/primitive_ids.air.ll	pi_attrib	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -2541,6 +2557,10 @@ engine/resident_draws.ll	rd_entry_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	
 engine/resident_draws.ll	rd_color_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/resident_draws.ll	rd_entry_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/resident_draws.ll	rd_tally_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/returned_plain_members.air.ll	rpm_pair	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/returned_plain_members.air.ll	rpm_weights	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/returned_plain_members.ll	rpm_pair	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/returned_plain_members.ll	rpm_weights	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/rfb_viewports.air.ll	rfb_full	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/rfb_viewports.air.ll	rfb_span	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/rfb_viewports.air.ll	rfb_position	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -2613,6 +2633,14 @@ engine/round_signed_zeros.air.ll	round_signed_zeros	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/round_signed_zeros.ll	round_signed_zeros	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/row_lockstep_tree.air.ll	row_lockstep_tree	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/row_lockstep_tree.ll	row_lockstep_tree	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.air.ll	rows_attend	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.air.ll	rows_attend_max	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.air.ll	fixed_loop_sum	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.air.ll	lone_sum	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.ll	rows_attend	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.ll	rows_attend_max	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.ll	fixed_loop_sum	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/rows_attend.ll	lone_sum	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/rrp_mirror_clamp.air.ll	rrp_mc_sample	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/rrp_mirror_clamp.air.ll	rrp_mc_gather	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/rrp_mirror_clamp.air.ll	rrp_mc_compare	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -2899,6 +2927,10 @@ engine/sampling_tail.ll	sample_bicubic	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/sampling_tail.ll	fragment_read_across_blocks	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/selected_member_texture.air.ll	selected_member_texture	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/selected_member_texture.ll	selected_member_texture	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/selected_texture_packs.air.ll	stp_members	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/selected_texture_packs.air.ll	stp_helpers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/selected_texture_packs.ll	stp_members	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/selected_texture_packs.ll	stp_helpers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/seq_programs.air.ll	seq_copy	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/seq_programs.air.ll	seq_mix	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/seq_programs.air.ll	seq_texel_read	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -3397,12 +3429,36 @@ engine/txt_level_slice.air.ll	txt_level_slice	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/txt_level_slice.ll	txt_level_slice	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/txt_level_write.air.ll	txt_level_write	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/txt_level_write.ll	txt_level_write	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubh_returned_pack.air.ll	ubh_returned_sampled	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubh_returned_pack.ll	ubh_returned_sampled	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubh_typed_handles.air.ll	ubh_typed_sampled	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubh_typed_handles.air.ll	ubh_typed_storage	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{ArgumentBufferTextures; AnyOf[[Format { format: VK_FORMAT_R32_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R32G32B32A32_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R16G16B16A16_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R8G8B8A8_UNORM, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R16_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R8_UNORM, usage: StorageImageReadWithoutFormat }]]}
+engine/ubh_typed_handles.ll	ubh_typed_sampled	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubh_typed_handles.ll	ubh_typed_storage	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{ArgumentBufferTextures; AnyOf[[Format { format: VK_FORMAT_R32_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R32G32B32A32_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R16G16B16A16_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R8G8B8A8_UNORM, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R16_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R8_UNORM, usage: StorageImageReadWithoutFormat }]]}
+engine/ubh_typed_returned_pack.air.ll	ubh_typed_returned_sampled	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubh_typed_returned_pack.ll	ubh_typed_returned_sampled	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubh_untyped_buffer_handles.air.ll	ubh_sampled	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubh_untyped_buffer_handles.air.ll	ubh_storage	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{ArgumentBufferTextures; AnyOf[[Format { format: VK_FORMAT_R32_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R32G32B32A32_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R16G16B16A16_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R8G8B8A8_UNORM, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R16_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R8_UNORM, usage: StorageImageReadWithoutFormat }]]}
+engine/ubh_untyped_buffer_handles.air.ll	ubh_visible_sampled	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}
+engine/ubh_untyped_buffer_handles.air.ll	ubh_visible_storage	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}
+engine/ubh_untyped_buffer_handles.air.ll	ubh_table_sampled	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubh_untyped_buffer_handles.ll	ubh_sampled	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubh_untyped_buffer_handles.ll	ubh_storage	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{ArgumentBufferTextures; AnyOf[[Format { format: VK_FORMAT_R32_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R32G32B32A32_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R16G16B16A16_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R8G8B8A8_UNORM, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R16_SFLOAT, usage: StorageImageReadWithoutFormat }, Format { format: VK_FORMAT_R8_UNORM, usage: StorageImageReadWithoutFormat }]]}
+engine/ubh_untyped_buffer_handles.ll	ubh_visible_sampled	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}	NeedsInput{LinkedFunction { symbol: "ubh_shade" }}
+engine/ubh_untyped_buffer_handles.ll	ubh_visible_storage	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}	NeedsInput{LinkedFunction { symbol: "ubh_store" }}
+engine/ubh_untyped_buffer_handles.ll	ubh_table_sampled	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ubo_bind_offsets.air.ll	ubo_offsets_kernel	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ubo_bind_offsets.air.ll	ubo_offsets_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ubo_bind_offsets.air.ll	ubo_offsets_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ubo_bind_offsets.ll	ubo_offsets_kernel	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ubo_bind_offsets.ll	ubo_offsets_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ubo_bind_offsets.ll	ubo_offsets_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubt_untyped_buffer_texture.air.ll	ubt_cast	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubt_untyped_buffer_texture.air.ll	ubt_to_visible	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}
+engine/ubt_untyped_buffer_texture.ll	ubt_cast	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubt_untyped_buffer_texture.ll	ubt_to_visible	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}
+engine/ubt_visible_material.air.ll	ubt_visible_material	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/ubt_visible_material.ll	ubt_visible_material	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/unbound_handles.air.ll	uh_sampler	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}
 engine/unbound_handles.air.ll	uh_query	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/unbound_handles.air.ll	uh_null	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok

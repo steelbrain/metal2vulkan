@@ -99,6 +99,9 @@ fn every_feature_creation_enables_reaches_the_translator() {
         *(feature.field)(&mut device.features) = vk::TRUE;
     }
     device.extensions = creation_extensions().map(CStr::to_owned).collect();
+    device
+        .tile_image
+        .shader_tile_image_coherent_read_accelerated = vk::TRUE;
     let capabilities = decide(&device).unwrap_or_else(|below| panic!("{below}"));
     let enables = shader_enables(&capabilities);
     let mut named = 0;
@@ -183,18 +186,19 @@ fn a_portability_device_gives_the_translator_each_portability_feature_it_states(
     );
 }
 
-/// The enable set is what the translator's description states as enabled on a device that
-/// reports every feature of creation's tables, lists every extension creation may enable and has
-/// the descriptor room of the attachment reads and of set 0's kernel storage buffers: it holds
-/// nothing creation never enables, and leaves out nothing creation enables that the translator
-/// names.
+/// The enable set is the union of what creation states to the translator. A device with
+/// everything takes the feedback loop. The same device without local reads takes the render
+/// pass path, which alone enables rasterization-order colour attachment access.
 #[test]
-fn the_enable_set_is_what_creation_enables_on_a_device_with_everything() {
+fn the_enable_set_is_the_union_of_creation_with_and_without_the_feedback_loop() {
     let mut device = at_the_floor();
     for feature in ENABLED.iter().copied().flatten() {
         *(feature.field)(&mut device.features) = vk::TRUE;
     }
     device.extensions = creation_extensions().map(CStr::to_owned).collect();
+    device
+        .tile_image
+        .shader_tile_image_coherent_read_accelerated = vk::TRUE;
     let descriptors = &mut device.vulkan12;
     // The sampled array with its second elements and the uniform texel buffers, and the storage
     // array with its level elements and the storage texel buffers.
@@ -205,7 +209,33 @@ fn the_enable_set_is_what_creation_enables_on_a_device_with_everything() {
     descriptors.max_update_after_bind_descriptors_in_all_pools = images + SAMPLER_DESCRIPTORS;
     let capabilities = decide(&device).unwrap_or_else(|below| panic!("{below}"));
     assert!(capabilities.feedback_loop, "the attachment reads' room");
-    assert_eq!(shader_enables(&capabilities), enable_set());
+    assert!(!capabilities.raster_order);
+    let mut union = shader_enables(&capabilities);
+
+    device.features.local_read.dynamic_rendering_local_read = vk::FALSE;
+    let pass = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    assert!(!pass.feedback_loop);
+    assert!(pass.raster_order);
+    let ordered = shader_enables(&pass);
+    assert_eq!(
+        ordered
+            .features
+            .difference(&union.features)
+            .copied()
+            .collect::<Vec<_>>(),
+        [VkFeature::RasterizationOrderColorAttachmentAccess]
+    );
+    assert_eq!(
+        ordered
+            .extensions
+            .difference(&union.extensions)
+            .copied()
+            .collect::<Vec<_>>(),
+        [VkExtension::ExtRasterizationOrderAttachmentAccess]
+    );
+    union.features.extend(ordered.features);
+    union.extensions.extend(ordered.extensions);
+    assert_eq!(union, enable_set());
 }
 
 /// Each extension device creation may enable reaches the translator's description where the

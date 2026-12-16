@@ -17,6 +17,15 @@
 //! memory's mapping as `vkMapMemory` named it ([`coherence_calls`]): the calls themselves, which
 //! the runtime's own counters of them claim (`crate::coherence`).
 //!
+//! It keeps the device's queues too: the queue create infos of the create info the device was
+//! made with ([`queues_asked`]), each `vkGetDeviceQueue` and `vkGetDeviceQueue2` call with the
+//! queue it gave ([`queues_gotten`]), and each queue a `vkQueueSubmit2` call named
+//! ([`submitted_on`]).
+//!
+//! Its barrier commands' image barriers are counted by kind too: those that move an image out of
+//! its home layout or back for a use (`crate::counters::home_moves`, [`home_moves`]), and those
+//! to or from the attachment feedback layout ([`feedback_moves`]).
+//!
 //! Each command buffer's barriers, copies to a buffer and timestamp writes are kept in the order
 //! recorded, for every command buffer submitted ([`submitted`]). So are each barrier's entries
 //! that move ownership to or from another API's queue family, the external or the foreign one, its
@@ -34,9 +43,9 @@
 //! later acquire of it is a use, and its first move from the general layout by any other barrier
 //! is a step before its move home, as for every other image. An exported surface's dma-buf planes
 //! are bound to the runtime's own imports of its export, which the record does not tell from
-//! another API's. A later move of its first level from the
-//! undefined layout is a discard, which the image's next step must be a copy from a buffer into
-//! its whole first level to make good. Any other second move of an image that moved home is a
+//! another API's. A later move of its first level from the undefined layout is a discard, which
+//! the image's next step must be a copy into its whole first level, from a buffer or from another
+//! image, to make good. Any other second move of an image that moved home is a
 //! step that drops its bytes, as is a discard that any other step follows, and any other command
 //! that names it before its move home (a copy into it among them) reads or writes it in a layout
 //! it is not in; each is noted against the device.
@@ -107,6 +116,8 @@ enum Step {
     Acquire,
     /// A copy from a buffer into it, and whether a region of it writes its whole first level.
     CopyIn { whole: bool },
+    /// A copy from an image into it, and whether a region of it writes its whole first level.
+    ImageCopyIn { whole: bool },
     /// Any other command that names it, `what` saying which.
     Use(&'static str),
 }
@@ -159,6 +170,7 @@ struct Driver {
     begin_command_buffer: vk::PFN_vkBeginCommandBuffer,
     create_image: vk::PFN_vkCreateImage,
     get_device_queue: vk::PFN_vkGetDeviceQueue,
+    get_device_queue2: vk::PFN_vkGetDeviceQueue2,
     queue_submit2: vk::PFN_vkQueueSubmit2,
     allocate_command_buffers: vk::PFN_vkAllocateCommandBuffers,
     create_image_view: vk::PFN_vkCreateImageView,
@@ -189,6 +201,12 @@ struct Record {
     barriers: HashMap<vk::Device, u64>,
     /// Of those, each recorded device's on its submit thread ([`submit_thread_barriers`]).
     submit_barriers: HashMap<vk::Device, u64>,
+    /// Each recorded device's image barriers that move an image out of its home layout or back
+    /// ([`home_moves`]).
+    home_moves: HashMap<vk::Device, u64>,
+    /// Each recorded device's image barriers to or from the attachment feedback layout
+    /// ([`feedback_moves`]).
+    feedback_moves: HashMap<vk::Device, u64>,
     /// Each recorded device's driver commands.
     drivers: HashMap<vk::Device, Driver>,
     /// Each recorded device's `vkFlushMappedMemoryRanges` and `vkInvalidateMappedMemoryRanges`
@@ -221,6 +239,12 @@ struct Record {
     discarding: HashSet<(vk::Device, vk::Image)>,
     /// Each queue's device.
     queues: HashMap<vk::Queue, vk::Device>,
+    /// Each recorded device's queue create infos, as its create info named them.
+    asked: HashMap<vk::Device, Vec<QueueAsked>>,
+    /// Each recorded device's `vkGetDeviceQueue` and `vkGetDeviceQueue2` calls, in the order made.
+    gotten: HashMap<vk::Device, Vec<QueueGotten>>,
+    /// The queues each recorded device's `vkQueueSubmit2` calls named.
+    submitted_on: HashMap<vk::Device, HashSet<vk::Queue>>,
     /// Each command buffer's steps since its begin, in the order recorded.
     steps: HashMap<vk::CommandBuffer, Vec<(vk::Image, Step)>>,
     /// Each image made while recording, and whether it moved home: a handle made again starts
@@ -246,6 +270,29 @@ struct Record {
     render_passes: HashMap<(vk::Device, vk::RenderPass), Begins>,
     /// Each framebuffer made while recording, of views: its views, by attachment.
     framebuffers: HashMap<(vk::Device, vk::Framebuffer), Vec<vk::ImageView>>,
+}
+
+/// A queue create info of the create info a device was made with (`VkDeviceQueueCreateInfo`), as
+/// [`queues_asked`] keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct QueueAsked {
+    pub(crate) family: u32,
+    /// Its `queueCount`.
+    pub(crate) count: u32,
+    /// Its `VkDeviceQueueCreateFlags`, raw: ash's flags implement no `Debug` without its `debug`
+    /// feature.
+    pub(crate) flags: u32,
+}
+
+/// A `vkGetDeviceQueue` or `vkGetDeviceQueue2` call of a device, as [`queues_gotten`] keeps it:
+/// the family and index it named, the flags (none for `vkGetDeviceQueue`), raw as
+/// [`QueueAsked`]'s, and the queue it gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct QueueGotten {
+    pub(crate) family: u32,
+    pub(crate) index: u32,
+    pub(crate) flags: u32,
+    pub(crate) queue: vk::Queue,
 }
 
 /// A render pass object's attachments as a pass begins them: each one's layout, where the begin
@@ -396,6 +443,18 @@ pub(crate) fn submit_thread_barriers(device: vk::Device) -> u64 {
     record().submit_barriers.get(&device).copied().unwrap_or(0)
 }
 
+/// The image barriers recorded for `device` so far that move an image out of its home layout or
+/// back, as `crate::counters::home_moves` tells them, which `Metrics::home_moves` counts.
+pub(crate) fn home_moves(device: vk::Device) -> u64 {
+    record().home_moves.get(&device).copied().unwrap_or(0)
+}
+
+/// The image barriers recorded for `device` so far whose old or new layout is the attachment
+/// feedback layout: a draw's reads of an attachment through the loop.
+pub(crate) fn feedback_moves(device: vk::Device) -> u64 {
+    record().feedback_moves.get(&device).copied().unwrap_or(0)
+}
+
 /// Forgets the layouts recorded so far: a handle of a destroyed image may name another since.
 pub(crate) fn forget() {
     record().named.clear();
@@ -407,6 +466,28 @@ pub(crate) fn forget() {
 /// `u64::MAX` bytes. `None` for a device made while no [`Recording`] lived.
 pub(crate) fn coherence_calls(device: vk::Device) -> Option<[u64; 4]> {
     record().coherence.get(&device).copied()
+}
+
+/// The queue create infos of the create info `device` was made with, in its order. `None` for a
+/// device made while no [`Recording`] lived.
+pub(crate) fn queues_asked(device: vk::Device) -> Option<Vec<QueueAsked>> {
+    record().asked.get(&device).cloned()
+}
+
+/// `device`'s `vkGetDeviceQueue` and `vkGetDeviceQueue2` calls since it was made, in the order
+/// made.
+pub(crate) fn queues_gotten(device: vk::Device) -> Vec<QueueGotten> {
+    record().gotten.get(&device).cloned().unwrap_or_default()
+}
+
+/// The queues `device`'s `vkQueueSubmit2` calls named since it was made, each once, in the order
+/// of their handles.
+pub(crate) fn submitted_on(device: vk::Device) -> Vec<vk::Queue> {
+    let mut queues: Vec<vk::Queue> = (record().submitted_on.get(&device))
+        .map(|queues| queues.iter().copied().collect())
+        .unwrap_or_default();
+    queues.sort_by_key(|&queue| ash::vk::Handle::as_raw(queue));
+    queues
 }
 
 /// Every copy between images `device` recorded so far, in the order recorded.
@@ -467,7 +548,11 @@ fn take(record: &mut Record, device: vk::Device, command_buffer: vk::CommandBuff
         };
         let shown = format!("image {:#x}", ash::vk::Handle::as_raw(image));
         let discarded = record.discarding.remove(&(device, image));
-        if discarded && !matches!(step, Step::CopyIn { whole: true }) {
+        let made_good = matches!(
+            step,
+            Step::CopyIn { whole: true } | Step::ImageCopyIn { whole: true }
+        );
+        if discarded && !made_good {
             let broken = format!("{shown}: a move from the undefined layout not followed by a copy into its whole first level");
             moves.broken.push(broken);
         }
@@ -501,6 +586,15 @@ fn take(record: &mut Record, device: vk::Device, command_buffer: vk::CommandBuff
                 moves.copies_in += 1;
                 moves.discards += u64::from(discarded && whole);
             }
+            Step::ImageCopyIn { whole } => {
+                if !*homed {
+                    let broken =
+                        format!("{shown}: an image copy's destination before its move home");
+                    moves.broken.push(broken);
+                }
+                moves.uses += 1;
+                moves.discards += u64::from(discarded && whole);
+            }
             Step::Use(what) => {
                 if !*homed {
                     moves
@@ -527,17 +621,32 @@ const UNRECORDED: [&CStr; 10] = [
     c"vkCmdBeginRenderPass",
 ];
 
-/// `device`, made from `instance` just now, with its commands' layouts recorded where
-/// [`RECORDING`] is set; else `device` itself.
+/// `device`, made from `instance` just now with `info`, with its commands' layouts recorded, and
+/// `info`'s queue create infos kept ([`queues_asked`]), where [`RECORDING`] is set; else `device`
+/// itself.
 ///
 /// # Safety
 ///
-/// `device` was made from `instance`, and nothing has used it yet.
-pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> ash::Device {
+/// `device` was made from `instance` with `info`, whose arrays are live, and nothing has used it
+/// yet.
+pub(crate) unsafe fn recorded(
+    instance: &ash::Instance,
+    info: &vk::DeviceCreateInfo<'_>,
+    device: ash::Device,
+) -> ash::Device {
     if !RECORDING.load(Ordering::Relaxed) {
         return device;
     }
     let handle = device.handle();
+    // SAFETY: the caller's contract: `info`'s queue create infos are live.
+    let asked = unsafe { slice(info.p_queue_create_infos, info.queue_create_info_count) };
+    let asked = (asked.iter())
+        .map(|asked| QueueAsked {
+            family: asked.queue_family_index,
+            count: asked.queue_count,
+            flags: asked.flags.as_raw(),
+        })
+        .collect();
     // SAFETY: the caller's contract: `handle` is a device of `instance`.
     let driver_fn = |name: &CStr| unsafe { instance.get_device_proc_addr(handle, name.as_ptr()) };
     let load = |name: &CStr| {
@@ -556,6 +665,9 @@ pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> 
             get_device_queue: std::mem::transmute::<*const c_void, vk::PFN_vkGetDeviceQueue>(load(
                 c"vkGetDeviceQueue",
             )),
+            get_device_queue2: std::mem::transmute::<*const c_void, vk::PFN_vkGetDeviceQueue2>(
+                load(c"vkGetDeviceQueue2"),
+            ),
             queue_submit2: std::mem::transmute::<*const c_void, vk::PFN_vkQueueSubmit2>(load(
                 c"vkQueueSubmit2",
             )),
@@ -634,6 +746,9 @@ pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> 
     fresh.drivers.insert(handle, driver);
     // A handle made again starts again.
     fresh.coherence.insert(handle, [0; 4]);
+    fresh.asked.insert(handle, asked);
+    fresh.gotten.remove(&handle);
+    fresh.submitted_on.remove(&handle);
     fresh.mapped.retain(|&(device, _), _| device != handle);
     fresh.imported.retain(|&(device, _)| device != handle);
     fresh.foreign.retain(|&(device, _)| device != handle);
@@ -643,6 +758,7 @@ pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> 
             b"vkBeginCommandBuffer" => begin_command_buffer as *const c_void,
             b"vkCreateImage" => create_image as *const c_void,
             b"vkGetDeviceQueue" => get_device_queue as *const c_void,
+            b"vkGetDeviceQueue2" => get_device_queue2 as *const c_void,
             b"vkQueueSubmit2" => queue_submit2 as *const c_void,
             b"vkAllocateCommandBuffers" => allocate_command_buffers as *const c_void,
             b"vkCreateImageView" => create_image_view as *const c_void,
@@ -907,7 +1023,39 @@ unsafe extern "system" fn get_device_queue(
     unsafe { (driver.get_device_queue)(device, family, index, queue) };
     // SAFETY: the call wrote the queue.
     let queue = unsafe { *queue };
-    record().queues.insert(queue, device);
+    let gotten = QueueGotten {
+        family,
+        index,
+        flags: 0,
+        queue,
+    };
+    got(device, gotten);
+}
+
+unsafe extern "system" fn get_device_queue2(
+    device: vk::Device,
+    info: *const vk::DeviceQueueInfo2<'_>,
+    queue: *mut vk::Queue,
+) {
+    let driver = record().drivers[&device];
+    // SAFETY: the caller's arguments, passed on.
+    unsafe { (driver.get_device_queue2)(device, info, queue) };
+    // SAFETY: the caller's info, and the queue the call wrote.
+    let (info, queue) = unsafe { (*info, *queue) };
+    let gotten = QueueGotten {
+        family: info.queue_family_index,
+        index: info.queue_index,
+        flags: info.flags.as_raw(),
+        queue,
+    };
+    got(device, gotten);
+}
+
+/// Notes `gotten`, a queue of `device`'s.
+fn got(device: vk::Device, gotten: QueueGotten) {
+    let mut record = record();
+    record.queues.insert(gotten.queue, device);
+    record.gotten.entry(device).or_default().push(gotten);
 }
 
 unsafe extern "system" fn queue_submit2(
@@ -919,6 +1067,7 @@ unsafe extern "system" fn queue_submit2(
     let driver = {
         let mut record = record();
         let device = record.queues[&queue];
+        record.submitted_on.entry(device).or_default().insert(queue);
         // SAFETY: the caller's `count` submissions, each with its command buffer infos.
         for submit in unsafe { slice(submits, count) } {
             // SAFETY: as above.
@@ -1020,6 +1169,15 @@ unsafe extern "system" fn cmd_pipeline_barrier2(
             ),
         )
     };
+    let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+    let feedback = (barriers.iter())
+        .filter(|b| b.old_layout == looped || b.new_layout == looped)
+        .count() as u64;
+    {
+        let mut record = record();
+        *record.home_moves.entry(device).or_default() += crate::counters::home_moves(barriers);
+        *record.feedback_moves.entry(device).or_default() += feedback;
+    }
     let other =
         |family: u32| [vk::QUEUE_FAMILY_EXTERNAL, vk::QUEUE_FAMILY_FOREIGN_EXT].contains(&family);
     for acquire in [true, false] {
@@ -1098,11 +1256,25 @@ unsafe extern "system" fn cmd_copy_image(
             ),
         ],
     );
+    let extent = record().extents.get(&(device, destination)).copied();
+    // SAFETY: the caller's `count` regions.
+    let whole = unsafe { slice(regions, count) }.iter().any(|region| {
+        let at = region.dst_offset;
+        region.dst_subresource.mip_level == 0
+            && [at.x, at.y, at.z] == [0; 3]
+            && extent.is_some_and(|extent| {
+                let size = region.extent;
+                [size.width, size.height, size.depth] == [extent.width, extent.height, extent.depth]
+            })
+    });
+    // The destination's step first: a copy between two levels of one image, its destination
+    // level moved from undefined, names the image as its source too, which is no step between
+    // the discard and the copy that makes it good.
     step(
         command_buffer,
         [
+            (destination, Step::ImageCopyIn { whole }),
             (source, Step::Use("an image copy's source")),
-            (destination, Step::Use("an image copy's destination")),
         ],
     );
     // SAFETY: the caller's arguments, passed on.
@@ -1513,8 +1685,8 @@ fn a_first_move_from_the_general_layout_is_a_move_home_only_over_another_api_s_m
 
 mod on_device {
     use super::{
-        barriers, forget, moves, named, submit_thread_barriers, submitted, Ordered, Recording,
-        COPY_IN,
+        barriers, feedback_moves, forget, home_moves, moves, named, submit_thread_barriers,
+        submitted, Ordered, Recording, COPY_IN,
     };
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::labels::Label;
@@ -1697,11 +1869,15 @@ mod on_device {
     /// end, all upload barriers; a command buffer's blit between two textures, two blit barriers;
     /// a pass that renders a texture whose home is the shader-read layout, its start and its move
     /// home; and the segment's end. Counted against the barrier commands the device's table saw.
+    /// Under unified image layouts the texture is at home in the general layout, which the pass
+    /// renders it in: it moves nothing, so its end records no barrier, owing the segment's end
+    /// the order (`floor::Capabilities::unified_layouts`).
     #[test]
     fn every_barrier_rt_records_is_counted() {
         let _recording = Recording::start();
         each_device(Label::BarrierCount, |name, _, device| {
             let handle = device.core().device.handle();
+            let unified = device.core().unified_layouts;
             let causes = |m: &crate::Metrics| {
                 [
                     m.pass_start_barriers,
@@ -1757,9 +1933,11 @@ mod on_device {
             let after = (device.counters().metrics(), barriers(handle));
             let recorded = after.1 - before.1;
             // At least: a move home, two for the replace, an upload's end, two for the blit, two
-            // for the pass, the segment's end, two for the read and its upload's end.
+            // for the pass (its start alone under unified image layouts), the segment's end, two
+            // for the read and its upload's end.
+            let least = if unified { 11 } else { 12 };
             assert!(
-                recorded >= 12,
+                recorded >= least,
                 "{name}: {recorded} barrier commands recorded"
             );
             assert_eq!(
@@ -1778,15 +1956,119 @@ mod on_device {
             );
             let uploads = grown[5];
             assert!(uploads >= 6, "{name}: {uploads} upload barriers");
+            let pass_home = u64::from(!unified);
             assert_eq!(
                 grown,
-                [1, 1, 2, 0, 1, uploads, 0],
+                [1, pass_home, 2, 0, 1, uploads, 0],
                 "{name}: pass start, pass home, blit, dispatch hazard, segment end, upload, other"
             );
             println!(
                 "layouts: {name}: {recorded} barriers recorded, each counted in its cause: \
                  {grown:?}"
             );
+        });
+    }
+
+    /// Every image barrier rt records that moves an image out of its home layout or back is
+    /// counted in [`crate::Metrics::home_moves`], and no other: new textures of shader-read usage
+    /// (a replace's destination, a blit's two sides, a mipmap chain's texture) and a target of
+    /// shader-read and render-target usage, through a replace, a blit copy, a mipmap chain, a pass
+    /// that clears the target and a read, counted against the moves the device's table saw
+    /// (`crate::counters::home_moves` telling them). The work reads no attachment through the
+    /// loop: no barrier names the feedback layout. On a device with unified image layouts
+    /// (`floor::Capabilities::unified_layouts`) none is recorded, and every layout a command names
+    /// for the four textures is the general one but a first move's undefined old layout and the
+    /// feedback layout the target's second element names, through the loop; on a device without
+    /// them, at least the moves listed below.
+    #[test]
+    fn every_home_move_rt_records_is_counted() {
+        let _recording = Recording::start();
+        each_device(Label::HomeMoves, |name, _, device| {
+            let handle = device.core().device.handle();
+            let unified = device.core().unified_layouts;
+            let before = (device.counters().metrics(), home_moves(handle));
+            let looped_before = feedback_moves(handle);
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
+            let new = |d: &TextureDescriptor, index| {
+                (device.new_texture(d, Some(index))).unwrap_or_else(|e| panic!("{name}: {e}"))
+            };
+            let (a, b) = (new(&d, first), new(&d, first + 1));
+            d.mipmap_level_count = 4;
+            let chain = new(&d, first + 2);
+            d.mipmap_level_count = 1;
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let target = new(&d, first + 3);
+            let size = [WIDTH, HEIGHT, 1];
+            let whole = Region {
+                origin: [0; 3],
+                size,
+            };
+            let written = vec![0x69u8; (ROW * u64::from(HEIGHT)) as usize];
+            (a.replace_region(whole, 0, 0, HostBytes::from(&written[..]), ROW, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
+            let at = TexturePlace::default();
+            (blit.copy_from_texture(&a, at, size, &b, at))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            (blit.generate_mipmaps(&chain)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            blit.end_encoding();
+            let mut pass = RenderPassDescriptor::default();
+            let color = &mut pass.color_attachments[0];
+            color.texture = Some(target.clone());
+            color.load_action = LoadAction::Clear;
+            color.store_action = StoreAction::Store;
+            let encoder = (command_buffer.render_command_encoder(&pass))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            let mut read = vec![0u8; written.len()];
+            (b.get_bytes(&mut read, ROW, 0, whole, 0, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(read, written, "{name}: the bytes through the copy");
+            let after = (device.counters().metrics(), home_moves(handle));
+            let (counted, recorded) =
+                (after.0.home_moves - before.0.home_moves, after.1 - before.1);
+            let form = if unified { "unified" } else { "own" };
+            println!("home moves: {name}: {form} layouts: {recorded} recorded, {counted} counted");
+            assert_eq!(
+                counted, recorded,
+                "{name}: home moves counted, against those recorded"
+            );
+            if unified {
+                assert_eq!(recorded, 0, "{name}: home moves under unified layouts");
+                let first = vk::ImageLayout::UNDEFINED;
+                let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+                for texture in [&a, &b, &chain, &target] {
+                    for n in named(handle, texture.image()) {
+                        let second = n.what == "descriptor" && n.layout == looped;
+                        assert!(
+                            [vk::ImageLayout::GENERAL, first].contains(&n.layout) || second,
+                            "{name}: under unified layouts, {}",
+                            n.shown()
+                        );
+                    }
+                }
+            } else {
+                // At least: the replace's move home (its move away discards), the blit's source
+                // away and both sides home (the destination's move away discards), the chain's
+                // first level away, its two levels between blits and its two ranges home (its
+                // other levels' moves away discard), the pass's target away and home, and the
+                // read's two.
+                assert!(recorded >= 13, "{name}: {recorded} home moves recorded");
+            }
+            assert_eq!(
+                feedback_moves(handle) - looped_before,
+                0,
+                "{name}: no barrier names the feedback layout"
+            );
+            drop((a, b, chain, target, command_buffer, queue));
         });
     }
 
@@ -1895,10 +2177,12 @@ mod on_device {
             assert_eq!(clears, 0, "{name}: no texture zeroed");
             // At least the replace's upload's end and the read's.
             assert!(submit >= 2, "{name}: {submit} submit barriers");
-            // At least two for the replace, two for the blit, two for the pass, the segment's
-            // end and two for the read.
+            // At least two for the replace, two for the blit, two for the pass (its start alone
+            // under unified image layouts, where the target moves nothing), the segment's end and
+            // two for the read.
+            let least = if device.core().unified_layouts { 8 } else { 9 };
             assert!(
-                all - submit >= 9,
+                all - submit >= least,
                 "{name}: {} barriers at the calls",
                 all - submit
             );

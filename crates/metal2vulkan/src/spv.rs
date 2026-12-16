@@ -526,7 +526,6 @@ pub enum Op {
     PtrNotEqual = 402,
     #[cfg(test)]
     PtrDiff = 403,
-    #[cfg(test)]
     ColorAttachmentReadEXT = 4160,
     #[cfg(test)]
     DepthAttachmentReadEXT = 4161,
@@ -2016,7 +2015,6 @@ impl std::fmt::Debug for Op {
             Self::PtrNotEqual => "PtrNotEqual",
             #[cfg(test)]
             Self::PtrDiff => "PtrDiff",
-            #[cfg(test)]
             Self::ColorAttachmentReadEXT => "ColorAttachmentReadEXT",
             #[cfg(test)]
             Self::DepthAttachmentReadEXT => "DepthAttachmentReadEXT",
@@ -3708,7 +3706,6 @@ impl Op {
             402 => Self::PtrNotEqual,
             #[cfg(test)]
             403 => Self::PtrDiff,
-            #[cfg(test)]
             4160 => Self::ColorAttachmentReadEXT,
             #[cfg(test)]
             4161 => Self::DepthAttachmentReadEXT,
@@ -5751,6 +5748,7 @@ pub enum StorageClass {
     PushConstant = 9,
     Image = 11,
     StorageBuffer = 12,
+    TileImageEXT = 4172,
     PhysicalStorageBuffer = 5349,
     TaskPayloadWorkgroupEXT = 5402,
 }
@@ -5765,6 +5763,7 @@ pub enum Dim {
     Cube = 3,
     Buffer = 5,
     SubpassData = 6,
+    TileImageDataEXT = 4173,
 }
 
 impl std::fmt::Debug for Dim {
@@ -5776,6 +5775,7 @@ impl std::fmt::Debug for Dim {
             Self::Cube => "Cube",
             Self::Buffer => "Buffer",
             Self::SubpassData => "SubpassData",
+            Self::TileImageDataEXT => "TileImageDataEXT",
         })
     }
 }

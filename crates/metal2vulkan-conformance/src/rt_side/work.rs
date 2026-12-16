@@ -13,7 +13,7 @@
 //! copy with a depth, stencil or PVRTC blit option. A heap other than Private or Shared, and a
 //! buffer of Memoryless storage, which Metal makes no buffer of, are unavailable too.
 
-use super::{waited_for, RtDevice, WAIT};
+use super::{gpu_times, waited_for, RtDevice, WAIT};
 use crate::case::{Answer, Failure};
 use crate::texture_query::Storage;
 use crate::work::{Clear, Done, Plane, Rect, Resource, Step, TextureKind, TextureSpec, Work};
@@ -117,6 +117,7 @@ enum Made {
     },
     Texture(rt::Texture),
     Fence(rt::Fence),
+    SharedEvent(rt::SharedEvent),
     /// The resource a [`Step::Release`] dropped, an explicit state so that a step naming it is
     /// refused as one naming a resource never made is, and a [`Step::Make`] fills the slot again.
     Released,
@@ -289,6 +290,7 @@ fn make(on: &RtDevice, made: &[Made], resource: &Resource) -> Answer<Made> {
             })
         }
         Resource::Fence => Ok(Made::Fence(device.new_fence())),
+        Resource::SharedEvent => Ok(Made::SharedEvent(device.new_shared_event().map_err(of_rt)?)),
         Resource::Heap { size, storage } => heap(on, *size, *storage),
         Resource::HeapForTexture { spec, storage } => {
             let sized = (device.heap_texture_size_and_align(&descriptor(spec)?)).map_err(of_rt)?;
@@ -377,6 +379,8 @@ struct Run<'a> {
     reads: Vec<Option<Vec<u8>>>,
     next_read: usize,
     statuses: Vec<String>,
+    errors: Vec<String>,
+    gpu_times: Vec<[f64; 2]>,
 }
 
 /// Run `work` on `on`'s device through `queue`, answering what it read, with the static note of
@@ -407,6 +411,8 @@ pub(super) fn run(
         reads: vec![None; work.reads()],
         next_read: 0,
         statuses: Vec::new(),
+        errors: Vec::new(),
+        gpu_times: Vec::new(),
     };
     for (at, step) in work.steps.iter().enumerate() {
         state.step(step).map_err(|failure| failure.at_step(at))?;
@@ -420,6 +426,8 @@ pub(super) fn run(
     Ok(Done {
         reads,
         statuses: state.statuses,
+        errors: state.errors,
+        gpu_times: state.gpu_times,
     })
 }
 
@@ -442,6 +450,16 @@ impl Run<'_> {
         match self.made.get(at) {
             Some(Made::Fence(fence)) => Ok(fence.clone()),
             _ => Err(Failure::named("NoSuchResource", format!("fence {at}"))),
+        }
+    }
+
+    fn shared_event(&self, at: usize) -> Answer<rt::SharedEvent> {
+        match self.made.get(at) {
+            Some(Made::SharedEvent(event)) => Ok(event.clone()),
+            _ => Err(Failure::named(
+                "NoSuchResource",
+                format!("shared event {at}"),
+            )),
         }
     }
 
@@ -819,6 +837,19 @@ impl Run<'_> {
                 let fence = self.fence(*fence)?;
                 self.encoder()?.wait_for_fence(&fence).map_err(of_rt)
             }
+            Step::SignalEvent { event, value } => {
+                let event = self.shared_event(*event)?;
+                self.end_encoding();
+                (self.command_buffer()?)
+                    .encode_signal_event(event.as_event(), *value)
+                    .map_err(of_rt)
+            }
+            Step::ReadEvent { event } => {
+                let value = self.shared_event(*event)?.signaled_value();
+                let slot = self.slot();
+                self.reads[slot] = Some(value.to_le_bytes().to_vec());
+                Ok(())
+            }
             Step::Commit => self.close(),
         }
     }
@@ -975,7 +1006,7 @@ impl Run<'_> {
     }
 
     /// Close the encoder, commit the command buffer, wait for it within [`WAIT`], record its
-    /// status and answer every read-back asked for so far.
+    /// status, error and GPU times and answer every read-back asked for so far.
     fn close(&mut self) -> Answer<()> {
         self.end_encoding();
         let Some(command_buffer) = self.command_buffer.take() else {
@@ -990,6 +1021,8 @@ impl Run<'_> {
             ));
         };
         self.statuses.push(word);
+        self.errors.push(error_word(command_buffer.error()));
+        self.gpu_times.push(gpu_times(&command_buffer));
         for read in self.pending.drain(..) {
             let bytes = read_buffer(&read.buffer, 0, read.length)?;
             let bytes = match read.samples {
@@ -1020,4 +1053,16 @@ struct SampleRead<'a> {
     samples: u32,
     texel_bytes: usize,
     words: usize,
+}
+
+/// A command buffer's error by its `MTLCommandBufferError` name ([`crate::work::error_word`]):
+/// the runtime's `InvalidResource` and `OutOfMemory` are Metal's codes of those names, and an
+/// error Metal has no code for keeps the runtime's own words.
+fn error_word(error: Option<rt::CommandBufferError>) -> String {
+    match error {
+        None => "None".to_owned(),
+        Some(rt::CommandBufferError::InvalidResource) => crate::work::error_word(9),
+        Some(rt::CommandBufferError::OutOfMemory) => crate::work::error_word(8),
+        Some(other) => format!("{other:?}"),
+    }
 }

@@ -5,7 +5,8 @@ use crate::spirv::builder::ops::err;
 use crate::spirv::error::{BResult, OperandRule};
 use crate::spirv::ids::{TypeId, Value};
 use crate::spirv::ir::{
-    ConstBits, ConstKind, Constant, Contraction, ConvOp, Inst, StorageClass, Type, ValueOrigin,
+    BinOp, ConstBits, ConstKind, Constant, Contraction, ConvOp, Inst, StorageClass, Type,
+    ValueOrigin,
 };
 
 /// The `half` bits of the `float` with bits `f` where it is exactly a zero, an infinity or a normal
@@ -45,7 +46,8 @@ impl FunctionBuilder<'_> {
     ///   `ConvertUToPtr`: 64-bit integer scalar to such a pointer.
     /// - `Bitcast`: numeric scalars/vectors or `PhysicalStorageBuffer` pointers of equal total
     ///   width; a pointer converts only to another such pointer, a 64-bit integer, or a vector of
-    ///   two 32-bit integers.
+    ///   two 32-bit integers. A bitcast of 64-bit integer lanes to 32-bit lanes, integer or
+    ///   float, takes the low and high words of each lane by conversion and logical shift.
     ///
     /// An `FConvert` to 16 bits emits nothing where its value is exact: of a 32-bit float this
     /// builder widened from a 16-bit float of type `to`, that float (unless the 16-bit float is
@@ -131,6 +133,16 @@ impl FunctionBuilder<'_> {
                     .ok_or(err(o, OperandRule::Category(0)))?;
                 let into = self.cast_of(to)?.ok_or(result.clone())?;
                 let ok = match (from, into) {
+                    (
+                        Cast::Num { bits, int: true, n },
+                        Cast::Num {
+                            bits: width,
+                            n: words,
+                            ..
+                        },
+                    ) if bits == u32::from(n) * 64 && words == 2 * n && bits == width => {
+                        return self.integer_words(a, n, to);
+                    }
                     (Cast::Ptr, Cast::Ptr) => true,
                     (Cast::Ptr, Cast::Num { bits, int, n })
                     | (Cast::Num { bits, int, n }, Cast::Ptr) => int && bits == 64 && n <= 2,
@@ -166,6 +178,37 @@ impl FunctionBuilder<'_> {
             _ => {}
         }
         self.emit(Inst::Convert { op, a, contract }, to)
+    }
+
+    /// The words of each 64-bit integer lane of `a`, low then high, as `to` (32-bit integer or
+    /// float lanes): each word a
+    /// `UConvert`, the high one's after a logical shift right by 32, since a driver has been seen
+    /// to drop bits of the words of one `OpBitcast` of such lanes.
+    fn integer_words(&mut self, a: Value, n: u8, to: TypeId) -> BResult<Value> {
+        let word = self.uint_ty(32)?;
+        let words = self.vec_of(word, 2 * n)?;
+        let shift = self.u32_const(32)?;
+        let shift = self.module().const_value(shift)?;
+        let split = |f: &mut Self, x: Value| -> BResult<[Value; 2]> {
+            let lo = f.convert(ConvOp::UConvert, x, word)?;
+            let upper = f.binary(BinOp::ShiftRightLogical, x, shift)?;
+            let hi = f.convert(ConvOp::UConvert, upper, word)?;
+            Ok([lo, hi])
+        };
+        let pair = if n == 1 {
+            let parts = split(self, a)?;
+            self.composite_construct(words, &parts)?
+        } else {
+            let x = self.composite_extract(a, &[0])?;
+            let y = self.composite_extract(a, &[1])?;
+            let [x0, x1] = split(self, x)?;
+            let [y0, y1] = split(self, y)?;
+            self.composite_construct(words, &[x0, x1, y0, y1])?
+        };
+        if words == to {
+            return Ok(pair);
+        }
+        self.convert(ConvOp::Bitcast, pair, to)
     }
 
     /// The 16-bit float constant of type `to` (a scalar or vector) that 32-bit float constant `a`

@@ -157,6 +157,7 @@ pub(super) fn iface(
         in_place_textures: Vec::new(),
         private_bytes: 0,
         handle_float_images: false,
+        handle_image_writes: false,
     }
 }
 
@@ -632,7 +633,7 @@ fn push_ranges_are_the_stage_windows() {
         Stage::Fragment,
         4,
         MOST,
-        &BTreeSet::from([PushField::RootTableAddress, sb(Stage::Fragment)]),
+        &BTreeSet::from([PushField::ArgumentTableAddress, sb(Stage::Fragment)]),
     );
     let (start, size) = fs.push.push_range.expect("fragment fields");
     assert!(start >= 4, "{start}");

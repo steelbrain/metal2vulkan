@@ -321,6 +321,9 @@ pub enum Resource {
     /// It holds no memory, reaches no GPU on its own and is never read, so a program that makes
     /// one allocates nothing a device can fault on.
     Fence,
+    /// `newSharedEvent`: an event a command buffer signals ([`Step::SignalEvent`]) and the host
+    /// reads ([`Step::ReadEvent`]). It holds no memory a command reaches.
+    SharedEvent,
     /// A view of `texture` in `format`, over `level_count` levels from `level` and `slice_count`
     /// slices from `slice`, as a 2D multisample texture where `flatten`.
     ///
@@ -604,6 +607,13 @@ pub enum Step {
     /// `waitForFence:` of the blit encoder: this encoder's commands wait for the fence's last
     /// update before them in the queue's commit order.
     WaitForFence { fence: usize },
+    /// `encodeSignalEvent:value:` of the command buffer, after its blit encoder is closed, as Metal
+    /// takes the call only with no encoder open: the event takes `value` once the commands before
+    /// it complete.
+    SignalEvent { event: usize, value: u64 },
+    /// The host's read of a shared event's `signaledValue` at this step, which answers a read: the
+    /// value as eight little-endian bytes.
+    ReadEvent { event: usize },
     /// Close the blit encoder, commit the command buffer and wait for it: its status is recorded
     /// and every read-back the steps before it asked for is answered.
     Commit,
@@ -666,17 +676,48 @@ impl Step {
     pub fn reads(&self) -> bool {
         matches!(
             self,
-            Step::GetBytes { .. } | Step::ReadBuffer { .. } | Step::ReadSamples { .. }
+            Step::GetBytes { .. }
+                | Step::ReadBuffer { .. }
+                | Step::ReadSamples { .. }
+                | Step::ReadEvent { .. }
         )
     }
 }
 
 /// What running a [`Work`] answered: the reads, in the order the steps asked for them, and each
-/// command buffer's status, in commit order.
+/// command buffer's status, error and GPU times, in commit order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Done {
     pub reads: Vec<Vec<u8>>,
     pub statuses: Vec<String>,
+    /// Each command buffer's error once its wait returned, by its `MTLCommandBufferError` name
+    /// ([`error_word`]), `None` where it reported none.
+    pub errors: Vec<String>,
+    /// Each command buffer's `GPUStartTime` and `GPUEndTime` once its wait returned, in seconds.
+    /// A time is never a site, as [`crate::command_buffer_facts`] says why; a case that reads
+    /// these emits their shape.
+    pub gpu_times: Vec<[f64; 2]>,
+}
+
+/// The name `MTLCommandBuffer.h` gives the `MTLCommandBufferError` code `code`, or `code N` for a
+/// code it names none for. A side whose errors are not codes names its own error by the same
+/// words, so the two compare.
+pub fn error_word(code: isize) -> String {
+    let name = match code {
+        0 => "None",
+        1 => "Internal",
+        2 => "Timeout",
+        3 => "PageFault",
+        4 => "AccessRevoked",
+        7 => "NotPermitted",
+        8 => "OutOfMemory",
+        9 => "InvalidResource",
+        10 => "Memoryless",
+        11 => "DeviceRemoved",
+        12 => "StackOverflow",
+        other => return format!("code {other}"),
+    };
+    name.to_owned()
 }
 
 impl Done {

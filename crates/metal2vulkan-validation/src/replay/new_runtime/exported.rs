@@ -27,7 +27,7 @@ use super::standin::StandIn;
 use super::videos::VideoHandle;
 use super::{failed, unaddressed, NewRuntime, Object};
 use crate::replay::args::{arg, list, refuse, uint, Fields};
-use crate::replay::player::{Counters, Made, PlayError};
+use crate::replay::player::{Made, PlayError};
 use crate::replay::stream::Call;
 use crate::replay::value::Value;
 use metal2vulkan_runtime as rt;
@@ -307,9 +307,9 @@ impl Exported {
     }
 
     /// The executed counters.
-    pub(super) fn counted(&self) -> Counters {
+    pub(super) fn counted(&self) -> [(&'static str, u64); 14] {
         let c = &self.counts;
-        Counters::from([
+        [
             ("exported_surfaces_in_place", c.in_place),
             ("exported_surfaces_copied", c.copied.values().sum()),
             ("exported_surfaces_refused", c.refused.values().sum()),
@@ -324,7 +324,7 @@ impl Exported {
             (MAKINGS, c.makings),
             (LANDINGS, c.landings + c.handed),
             (UNJUDGED, c.unjudged),
-        ])
+        ]
     }
 
     /// The report's `exported surfaces` line.
@@ -416,12 +416,9 @@ impl NewRuntime {
             });
             planes.push((width, height));
         }
-        let spec = rt::SurfaceSpec {
-            handle: handle.export(),
-            pitch_multiple,
-            start_multiple,
-            planes: &specs,
-        };
+        let mut spec = rt::SurfaceSpec::new(handle.export(), &specs);
+        spec.pitch_multiple = pitch_multiple;
+        spec.start_multiple = start_multiple;
         let (surface, export) = match self.device.new_exported_surface(&spec) {
             Ok(made) => made,
             Err(error) => {

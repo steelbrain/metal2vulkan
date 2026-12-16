@@ -6,15 +6,18 @@
 //! the host's sentinels in every row remainder, encoder 2's output holds those texels, and encoder
 //! 3's output holds B's bytes.
 //!
-//! It runs twice: with the textures in place over B (rows at the device's own pitch for the
-//! format), and with each texture in an image of its own (rows at a wider pitch, which the
-//! device's linear image does not take), whose copies the command buffer records. The run prints
-//! which form each took.
+//! It runs three times: with the textures in place over B (rows at the device's own pitch for the
+//! format), and twice with each texture in an image of its own (rows at a wider pitch, which the
+//! device's linear image does not take): once as each kernel's slot reaches it, which takes the
+//! texture's rows of B where the device's memory does (`crate::texture::TexelRows`), and once with
+//! each texture declared through `use_resource` too, which keeps its image and the copies the
+//! command buffer records (one form a command a texture). The run prints which form each took.
 //!
-//! A second test bounds the copies where nothing aliases: one texture over a buffer in an image of
-//! its own, written and read, takes the submission's leading copy in and its copy back, and a
-//! second texture over bytes of the buffer the first's do not meet takes no copy for the first's
-//! write. `llvm-as` assembles the kernels' libraries; without it the tests are skipped, visibly.
+//! A second test bounds the copies where nothing aliases, each texture declared so that its image
+//! is used: one texture over a buffer in an image of its own, written and read, takes the
+//! submission's leading copy in and its copy back, and a second texture over bytes of the buffer
+//! the first's do not meet takes no copy for the first's write. `llvm-as` assembles the kernels'
+//! libraries; without it the tests are skipped, visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -22,9 +25,9 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
-        FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat, StageSource, Texture,
-        TextureDescriptor, TextureType, TextureUsage,
+        Buffer, ComputeCommandEncoder, ComputePipelineDescriptor, ComputePipelineState, Device,
+        DispatchType, FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat, Resource,
+        ResourceUsage, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
 
@@ -95,6 +98,21 @@ mod on_device {
         [at(0), at(1), at(2), at(3)]
     }
 
+    /// Where `declared`, declares `texture` through `use_resource` with `usage` on `encoder`, which
+    /// keeps its image for the dispatch (one form a command a texture), and so its copies.
+    fn declare(
+        name: &str,
+        encoder: &mut ComputeCommandEncoder,
+        texture: &Texture,
+        usage: ResourceUsage,
+        declared: bool,
+    ) {
+        if declared {
+            (encoder.use_resource(Resource::Texture(texture), usage))
+                .unwrap_or_else(|error| panic!("{name}: a declaration: {error}"));
+        }
+    }
+
     /// The three kernels' states.
     struct Kernels {
         write: ComputePipelineState,
@@ -102,9 +120,10 @@ mod on_device {
         copy: ComputePipelineState,
     }
 
-    /// One run of the three encoders over a buffer whose rows are `pitch` apart. True where both
-    /// textures were in place.
-    fn run(name: &str, device: &Device, kernels: &Kernels, pitch: u64) -> bool {
+    /// One run of the three encoders over a buffer whose rows are `pitch` apart, each texture
+    /// declared through `use_resource` too where `declared`. True where both textures were in
+    /// place.
+    fn run(name: &str, device: &Device, kernels: &Kernels, pitch: u64, declared: bool) -> bool {
         let len = (u64::from(HEIGHT) * pitch).next_multiple_of(16);
         let texels = u64::from(WIDTH) * u64::from(HEIGHT);
         let block = (device.take_block(MemoryClass::Shared, 4 * AT + 2 * len + 16 * texels))
@@ -160,6 +179,7 @@ mod on_device {
         done(e1.set_buffer(Some(&input), 0, 0));
         done(e1.set_bytes(&columns, 1));
         done(e1.set_texture(Some(&t2), 0));
+        declare(name, &mut e1, &t2, ResourceUsage::WRITE, declared);
         done(e1.dispatch_threads([WIDTH, HEIGHT, 1], [8, 8, 1]));
         done(e1.update_fence(&fence));
         e1.end_encoding();
@@ -168,6 +188,7 @@ mod on_device {
         done(e2.wait_for_fence(&fence));
         done(e2.set_compute_pipeline_state(&kernels.read));
         done(e2.set_texture(Some(&t3), 0));
+        declare(name, &mut e2, &t3, ResourceUsage::READ, declared);
         done(e2.set_buffer(Some(&read_out), 0, 0));
         done(e2.set_bytes(&columns, 1));
         done(e2.dispatch_threads([WIDTH, HEIGHT, 1], [8, 8, 1]));
@@ -185,9 +206,10 @@ mod on_device {
         finished(name, &command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}");
 
-        let form = match in_place {
-            true => "in place",
-            false => "in images of their own",
+        let form = match (in_place, declared) {
+            (true, _) => "in place",
+            (false, false) => "in images of their own, at slots",
+            (false, true) => "in images of their own, declared",
         };
         let moved = device.counters().metrics().over_copies - copies;
         // B: the texels at their pitch, the sentinels in every row remainder.
@@ -295,6 +317,11 @@ mod on_device {
             done(e.set_buffer(Some(buffer), 0, 0));
             done(e.set_bytes(&columns, 1));
             done(e.set_texture(Some(texture), 0));
+            let usage = match write {
+                true => ResourceUsage::WRITE,
+                false => ResourceUsage::READ,
+            };
+            declare(name, &mut e, texture, usage, true);
             done(e.dispatch_threads([WIDTH, HEIGHT, 1], [8, 8, 1]));
             done(e.update_fence(&fence));
             e.end_encoding();
@@ -380,13 +407,15 @@ mod on_device {
     fn two_textures_over_a_buffer_and_the_buffer_across_fenced_encoders_read_what_was_written() {
         each(Label::AliasedEncoders, |name, device, kernels, answer| {
             let own = ROW.next_multiple_of(answer);
-            let in_place = run(name, device, kernels, own);
+            let in_place = run(name, device, kernels, own, false);
             // A pitch the device's linear image does not take: each texture in an image of its
-            // own.
+            // own, reached at its slot, then declared too.
             let wider = own + answer.max(256);
-            let copied = !run(name, device, kernels, wider);
+            let copied = !run(name, device, kernels, wider, false);
+            let declared = !run(name, device, kernels, wider, true);
             println!(
-                "aliased encoders: {name}: forms reached: in place {in_place}, own images {copied}"
+                "aliased encoders: {name}: forms reached: in place {in_place}, own images \
+                 {copied}, own images declared {declared}"
             );
         });
     }

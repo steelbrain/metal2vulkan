@@ -408,6 +408,19 @@ pub enum SpecKey {
     /// buffer held as words at a texture buffer slot the stage declares, or, where `handles`, while
     /// a texture buffer held as words may be reached through a handle.
     TexelBufferWords { stage: Stage, handles: bool },
+    /// Boolean: the stage reads and writes the 2D textures that are rows of their buffers (default
+    /// false). Declared only by a stage compiled under `LoweringInputs::texture_rows` that reads,
+    /// writes or queries the size of a rows-capable slot (`TextureSlot::rows`), or reads or writes
+    /// a 2D texture through a handle where its function writes no texture through a handle in a
+    /// way only the texture's image serves (`StageInterface::handle_image_writes`). Where it is
+    /// false every such access is the texture's image's, as without the input, and every rows arm
+    /// (`lower::texture::rows`) is dead code at pipeline creation; where it is true each such
+    /// access of a slot tests the slot's [`PushField::TextureRows`] and of a handle its entry in
+    /// the rows table ([`PushField::RowsTable`]), and reaches the texture as rows of its buffer
+    /// where the pitch there is not 0: the element of set 1's uniform texel-buffer array (a read
+    /// of a `sample` or `read` slot) or storage one (a `write` or `read_write` slot, or a storage
+    /// handle) at the texture's index, at texel `y * pitch + x`.
+    TextureRows { stage: Stage },
 }
 
 impl SpecKey {
@@ -455,8 +468,6 @@ pub enum PushField {
     /// memory the consumer writes for the call (16-byte aligned, `argument_table_size` bytes).
     /// It sorts first, so the window always holds it.
     ArgumentTableAddress,
-    /// Device address of the resident root table.
-    RootTableAddress,
     /// Device address (`u64`) of the first index a de-indexed draw reads
     /// (`LoweringInputs::primitive_id_indices`): the index buffer's address plus the draw's index
     /// buffer offset, a multiple of the index size; or of a private list form draw's list
@@ -465,12 +476,6 @@ pub enum PushField {
     /// (`PushHole::CaptureIndexAddress`), placed with the other addresses so the vertex window
     /// always holds it.
     CaptureIndexAddress,
-    /// Device address (`u64`) of a merged draw replay's header (`bind::replay`'s `merged.rs`),
-    /// which a vertex function compiled under `LoweringInputs::merged_draws` reads its corner's
-    /// command, vertex and instance from, and its command's slot table, in place of
-    /// `RootTableAddress`: a hole the consumer fills (`PushHole::MergedDrawAddress`), placed with
-    /// the other addresses. The merge passes read the header there too.
-    MergedDrawAddress,
     /// Device address (`u64`) of the execution range (Metal's
     /// `MTLIndirectCommandBufferExecutionRange`, a `u32` location then a `u32` length) a vertex
     /// function compiled under `LoweringInputs::indirect_range` reads in its first block: an
@@ -519,12 +524,11 @@ pub enum PushField {
     /// partial flag in its [`PushField::DispatchRegion`]. An indirect buffer holds counts in this
     /// layout. Placed after the region, so the push window always holds it.
     GroupCountsAddress,
-    /// Device address (`u64`) of the region record a device-replay variant's dispatch reads its
-    /// `DispatchRegion` value from: the replay's preprocess writes one record per replayed command
-    /// and region, so a ragged or split command's regions take the base, nominal size, and grid of
-    /// the command. Only a replay variant (`LoweringInputs::replay_bindings`) that reads a grid
-    /// builtin declares it, in place of `DispatchRegion`, and in its place in the order: a
-    /// per-region field the push window always holds.
+    /// Device address (`u64`) of the 32-byte region record a flat or folded kernel
+    /// (`LoweringInputs::flat_grid`, `LoweringInputs::folded_groups`) reads its `DispatchRegion`
+    /// value from, which a preprocess writes beside its dispatch's group counts. Such a kernel
+    /// declares it in place of `DispatchRegion`, and in its place in the order: a per-region field
+    /// the push window always holds.
     ReplayRegionAddress,
     /// Base vertex and base instance without `shaderDrawParameters`.
     BaseVertexInstance,
@@ -651,6 +655,22 @@ pub enum PushField {
     /// slot is bound to nothing): a bicubic sample of the slot selects its filter, clamp
     /// and border texels on it at run time, so one module serves every bound format.
     BicubicTexels(SlotRef),
+    /// Under `SpecKey::TextureRows`, the rows of the texture bound to a rows-capable slot
+    /// (`TextureSlot::rows`, `uvec2`): its pitch in texels, then its width in bits 0-15 and its
+    /// height in bits 16-31; the pitch 0 where the texture is not rows of its buffer, whose
+    /// accesses then take its image. Sixteen bits hold any width or height Metal gives a 2D
+    /// texture: its largest is 16,384 by 16,384 texels, which no GPU family of Metal's feature set
+    /// tables passes, below 2^16. The rows hold texel `(x, y)` at element `y * pitch + x` of the
+    /// texture's texel-buffer view, its element in set 1's texel-buffer arrays at its index; an
+    /// access with `x` or `y` past the width or height is out of bounds (a read Metal's
+    /// out-of-bounds texel, a write dropped).
+    TextureRows(SlotRef),
+    /// Under `SpecKey::TextureRows`, the device address (`u64`, a multiple of 8) of the rows table:
+    /// one `uvec2` for each index of the texture class (`docs/RESOURCE-ID.md`), 65,536 of them,
+    /// in [`PushField::TextureRows`]' layout, the pitch 0 where the texture at the index is not
+    /// rows of its buffer. A read or write of a 2D texture through a handle reads its handle's
+    /// element's entry.
+    RowsTable,
     /// The render encoder's alpha test reference (`setAlphaTestReferenceValue:`) for a fragment
     /// function compiled under `LoweringInputs::alpha_test`: one `u32`, the reference's 8-bit
     /// unorm code as Metal's alpha test compares it (`bind::alpha_test_code` of the reference),
@@ -769,7 +789,6 @@ mod tests {
     fn push_fields_order_by_d13_kind_order() {
         let ordered = [
             PushField::ArgumentTableAddress,
-            PushField::RootTableAddress,
             PushField::CaptureIndexAddress,
             PushField::DispatchRegion,
             PushField::GroupCountsAddress,

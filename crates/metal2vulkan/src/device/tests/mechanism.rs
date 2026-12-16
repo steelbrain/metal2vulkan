@@ -66,8 +66,6 @@ fn every_fact() -> Vec<RuntimeFact> {
             viewports: false,
         },
         RuntimeFact::FoldedGroups,
-        RuntimeFact::ReplayBindings,
-        RuntimeFact::MergedDraws,
         RuntimeFact::PartialObjectThreadgroups,
         RuntimeFact::QuadPrimitiveIds,
         RuntimeFact::RotatedWeights,
@@ -142,11 +140,9 @@ fn variant(f: &RuntimeFact) -> usize {
         RuntimeFact::DepthRangeFold => 6,
         RuntimeFact::FunctionTableRange { .. } => 44,
         RuntimeFact::TileThreadgroup { .. } => 46,
-        RuntimeFact::ObjectThreadgroupArena { .. } => 54,
-        RuntimeFact::ReplayBindings => 45,
-        RuntimeFact::MergedDraws => 48,
+        RuntimeFact::ObjectThreadgroupArena { .. } => 48,
         RuntimeFact::QuadPrimitiveIds => 40,
-        RuntimeFact::RotatedWeights => 53,
+        RuntimeFact::RotatedWeights => 45,
         RuntimeFact::PrivateList => 35,
         RuntimeFact::PartialObjectThreadgroups => 27,
         RuntimeFact::OpenClMode => 25,
@@ -164,7 +160,7 @@ fn variant(f: &RuntimeFact) -> usize {
 fn mechanism_is_total_over_every_fact_and_profile() {
     let facts = every_fact();
     let covered: std::collections::BTreeSet<usize> = facts.iter().map(variant).collect();
-    assert_eq!(covered, (0..55).collect(), "every_fact misses a variant");
+    assert_eq!(covered, (0..53).collect(), "every_fact misses a variant");
     for (stem, _) in super::committed_profiles() {
         let dev = device(&stem);
         let p = dev.profile();
@@ -201,8 +197,6 @@ fn mechanism_is_total_over_every_fact_and_profile() {
                 | RuntimeFact::PartialThreadgroups
                 | RuntimeFact::AmplificationDraws { .. }
                 | RuntimeFact::FoldedGroups
-                | RuntimeFact::ReplayBindings
-                | RuntimeFact::MergedDraws
                 | RuntimeFact::QuadPrimitiveIds
                 | RuntimeFact::PrivateList
                 | RuntimeFact::RegionViewports

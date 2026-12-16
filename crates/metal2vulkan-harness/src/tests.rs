@@ -1087,6 +1087,103 @@ fn an_idle_rows_counts_are_its_frees_then_each_cause_by_a_key_of_its_own() {
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')));
 }
 
+/// The rows wait for a unit made ahead of need by the class's idle bytes, which a take and the
+/// block-maker thread's make set as each lands, never by its reserve's bytes, which the thread
+/// sets only as its next pass begins: a take that fills the reserve leaves them reading it, so a
+/// wait on them ends before the next unit is made, and the idle row without commits gives its
+/// blocks back with no unit made after its last take.
+#[test]
+fn a_unit_made_ahead_is_read_from_the_idle_bytes_never_from_the_reserves() {
+    use metal2vulkan_runtime::{Gauges, MemoryClass};
+    for class in [MemoryClass::Shared, MemoryClass::Private] {
+        let unit = class.block_len();
+        let gauges = |idle: u64, reserve: u64| {
+            let mut gauges = Gauges::default();
+            match class {
+                MemoryClass::Shared => {
+                    gauges.shared_idle_bytes = idle;
+                    gauges.shared_reserve_bytes = reserve;
+                }
+                MemoryClass::Private => {
+                    gauges.private_idle_bytes = idle;
+                    gauges.private_reserve_bytes = reserve;
+                }
+            }
+            gauges
+        };
+        // A take filled the reserve; the thread's next pass has not begun.
+        assert!(!rt::holds_unit_ahead(&gauges(0, unit), class), "{class:?}");
+        // That pass began, and its make has not joined the pool.
+        assert!(!rt::holds_unit_ahead(&gauges(0, 0), class), "{class:?}");
+        // The unit made joined the pool; the thread's next pass has not begun.
+        assert!(rt::holds_unit_ahead(&gauges(unit, 0), class), "{class:?}");
+        assert!(
+            rt::holds_unit_ahead(&gauges(unit, unit), class),
+            "{class:?}"
+        );
+    }
+}
+
+/// The idle row without commits ends only once every free of the quiet second ended: each class's
+/// allocation bytes its idle bytes and those of its allocations that hold a block, as read once
+/// the blocks were given back, and the frees those counted by cause. A free leaves the idle bytes
+/// as it begins, is counted by cause, leaves the allocation bytes as its `vkFreeMemory` returns,
+/// and is counted freed last. So the row does not end while the Private class's first allocation,
+/// which holds no block, is still allocated, nor while the last free has begun and is not counted.
+#[test]
+fn the_idle_row_ends_only_once_every_free_of_the_quiet_second_ended() {
+    use metal2vulkan_runtime::{Gauges, MemoryClass, Metrics};
+    let unit = MemoryClass::Shared.block_len();
+    assert_eq!(MemoryClass::Private.block_len(), unit);
+    // The Private allocation and idle bytes; the Shared allocation, idle and reserve bytes.
+    let gauges = |private: [u64; 2], shared: [u64; 3]| {
+        let mut gauges = Gauges::default();
+        gauges.private_allocation_bytes = private[0];
+        gauges.private_idle_bytes = private[1];
+        gauges.shared_allocation_bytes = shared[0];
+        gauges.shared_idle_bytes = shared[1];
+        gauges.shared_reserve_bytes = shared[2];
+        gauges
+    };
+    let metrics = |freed: u64, quiet: u64| {
+        let mut metrics = Metrics::default();
+        metrics.allocations_freed = freed;
+        metrics.idle_frees_by_cause.quiet = quiet;
+        metrics
+    };
+    let before = metrics(0, 0);
+    // Given back: the Private class's first allocation idle; the small block's Shared unit held,
+    // the four units given back and the reserve made after the last take idle.
+    let given = gauges([unit, unit], [6 * unit, 5 * unit, unit]);
+    let ended =
+        |now: Gauges, metrics: Metrics| rt::quiet_frees_ended(&given, &now, &before, &metrics);
+    assert!(!ended(given, before));
+    // The Private free begun and not counted, with every Shared free ended: its allocation is
+    // still allocated.
+    assert!(!ended(
+        gauges([unit, 0], [2 * unit, unit, unit]),
+        metrics(4, 4)
+    ));
+    // Counted by cause, its `vkFreeMemory` not returned.
+    assert!(!ended(
+        gauges([unit, 0], [2 * unit, unit, unit]),
+        metrics(4, 5)
+    ));
+    // The last Shared free begun and not counted.
+    assert!(!ended(
+        gauges([0, 0], [3 * unit, unit, unit]),
+        metrics(4, 4)
+    ));
+    // Its `vkFreeMemory` returned, not yet counted freed.
+    assert!(!ended(
+        gauges([0, 0], [2 * unit, unit, unit]),
+        metrics(4, 5)
+    ));
+    // Every free ended: the Private class holds no allocation, the Shared one the small block's
+    // unit and the reserve.
+    assert!(ended(gauges([0, 0], [2 * unit, unit, unit]), metrics(5, 5)));
+}
+
 /// Each of A's gaps in the two-queue row holds a B where the recorded GPU times put one of B's
 /// runs in it, at least in part, and none otherwise: a run of B's that ends as the gap starts, or
 /// lies past every gap, is in none. A gap's idle is its span less B's runs within it.
@@ -1105,6 +1202,7 @@ fn a_two_queue_gap_holds_a_b_where_the_recorded_times_put_a_run_of_b_in_it() {
         rt::Gaps {
             no_b: vec![30.0],
             with_b: vec![4.0, 3.0],
+            crossed: 0,
         }
     );
     // No B at all: every gap is without one.
@@ -1113,6 +1211,7 @@ fn a_two_queue_gap_holds_a_b_where_the_recorded_times_put_a_run_of_b_in_it() {
         rt::Gaps {
             no_b: vec![10.0, 30.0, 5.0],
             with_b: Vec::new(),
+            crossed: 0,
         }
     );
 }
@@ -1126,7 +1225,11 @@ fn a_two_queue_report_holds_its_gaps_with_and_without_a_b_apart_with_their_count
         b: vec![16_000.0],
         after: vec![40.0],
         a_run: vec![20_000.0],
-        a_gap: rt::Gaps { no_b, with_b },
+        a_gap: rt::Gaps {
+            no_b,
+            with_b,
+            crossed: 0,
+        },
         a_per_cb: 20_050.0,
         held: 0,
     };
@@ -1168,6 +1271,65 @@ fn a_two_queue_report_holds_its_gaps_with_and_without_a_b_apart_with_their_count
     assert!(keys.iter().all(|key| key
         .chars()
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')));
+}
+
+/// A gap of A's whose recorded GPU times cross, A's next start placed before its last end (the
+/// runtime's pairing of the GPU's clock with the host's moved or was read again between the two
+/// placements), is counted apart in each part of the two-queue row (`a_gap_crossed_count`,
+/// `wait_a_gap_crossed_count`) and is in neither kind's durations; and a gap's idle less B's runs
+/// counts the time B's runs cover once where their recorded times overlap. So no gap's time is
+/// negative.
+#[test]
+fn a_two_queue_gap_whose_times_cross_is_counted_apart_and_in_no_duration() {
+    let ns = |runs: &[(u64, u64)]| -> Vec<(u64, u64)> {
+        (runs.iter())
+            .map(|&(start, end)| (start * 1000, end * 1000))
+            .collect()
+    };
+    // A's next start placed 10 us before its last end, then a gap of 40 us and one of 5 us.
+    let a = ns(&[(0, 100), (90, 200), (240, 300), (305, 400)]);
+    // Two of B's runs whose recorded times overlap, both over the whole 5 us gap.
+    let b = ns(&[(300, 305), (300, 305)]);
+    let part = |a_gap| rt::Part {
+        b: vec![16_000.0],
+        after: vec![40.0],
+        a_run: vec![20_000.0],
+        a_gap,
+        a_per_cb: 20_050.0,
+        held: 0,
+    };
+    let report = rt::two_queues_report(64, &part(rt::a_gaps(&a, &b)), &part(rt::a_gaps(&a, &[])));
+    let time = |key: &str| (report.times.iter()).find(|(name, _)| *name == key);
+    let count = |key: &str| (report.metrics.iter()).find(|(name, _)| *name == key);
+    assert_eq!(
+        count("a_gap_crossed_count"),
+        Some(&("a_gap_crossed_count", 1))
+    );
+    assert_eq!(
+        count("wait_a_gap_crossed_count"),
+        Some(&("wait_a_gap_crossed_count", 1))
+    );
+    // The crossed gap is in no kind: the unrelated part keeps its 40 us gap without a B and its
+    // 5 us gap with one, all of it under B's runs; the signalled part, with no B, keeps both
+    // gaps without one.
+    assert_eq!(count("a_gap_no_b_count"), Some(&("a_gap_no_b_count", 1)));
+    assert_eq!(time("a_gap_no_b_p50"), Some(&("a_gap_no_b_p50", 40.0)));
+    assert_eq!(
+        count("a_gap_with_b_count"),
+        Some(&("a_gap_with_b_count", 1))
+    );
+    assert_eq!(time("a_gap_with_b_p50"), Some(&("a_gap_with_b_p50", 0.0)));
+    assert_eq!(
+        count("wait_a_gap_no_b_count"),
+        Some(&("wait_a_gap_no_b_count", 2))
+    );
+    assert_eq!(
+        time("wait_a_gap_no_b_p50"),
+        Some(&("wait_a_gap_no_b_p50", 5.0))
+    );
+    for (key, value) in &report.times {
+        assert!(*value >= 0.0, "{key}: {value}");
+    }
 }
 
 #[test]
@@ -1307,7 +1469,7 @@ fn the_new_runtime_refuses_by_its_gaps_and_limits_alone() {
     assert!(refused(RtError::Unsupported(Gap::KernelInput {
         kind: KernelInputKind::Slot
     })));
-    assert!(refused(RtError::Limit(Limit::BlockIds)));
+    assert!(refused(RtError::Limit(Limit::LevelElements { max: 4096 })));
     assert!(!refused(RtError::Quiesced));
     assert_eq!(rt::size([4, 2, 1]).unwrap(), [4, 2, 1]);
     assert!(rt::size([1 << 32, 1, 1]).unwrap_err().is::<Refused>());

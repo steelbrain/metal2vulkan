@@ -14,7 +14,7 @@ use std::path::Path;
 /// bumps it says what changed; this comment keeps no history.
 macro_rules! analyzer_version {
     () => {
-        "structural-triage-v87"
+        "structural-triage-v95"
     };
 }
 
@@ -104,6 +104,18 @@ pub struct StructuralTriage {
     /// ([`AuditTarget::UlongTextures`]) whatever its requirements.
     #[serde(default)]
     pub ulong_texture: bool,
+    /// Some texture or sampler operation of the entry's module reads its handle out of a buffer
+    /// that binds no argument buffer: a `void *` or plain-data buffer argument read as a struct of
+    /// handles, at its own bytes or through a pointer loaded from them, or handed to code this
+    /// module does not show
+    /// ([`crate::executor_contract::layoutless_handles::LayoutlessHandles::family`]). Descriptive,
+    /// like `ulong_texture`: both executors place a handle at the bound buffer's own bytes, the
+    /// requirement names what no case places, and the focused audit selects the family by this
+    /// fact ([`AuditTarget::LayoutlessBufferHandles`]) whatever its requirements. A handle a
+    /// linked function reads from such a buffer is in the linked module, not this one: those rows
+    /// are [`AuditTarget::LinkedFunctions`]'.
+    #[serde(default)]
+    pub layoutless_buffer_handles: bool,
     /// The declared type of each varying the entry reads, in location order, when it is a
     /// fragment function (the reflection's `varyings`; `?` where the AIR names no type); empty
     /// for any other entry. Descriptive, like `ulong_texture`: both executors draw a fragment case
@@ -144,6 +156,9 @@ pub enum AuditTarget {
     SampleRate,
     /// Modules that operate on a Metal `ulong` texture ([`StructuralTriage::ulong_texture`]).
     UlongTextures,
+    /// Entries whose module reads a texture or sampler handle out of a buffer that binds no
+    /// argument buffer ([`StructuralTriage::layoutless_buffer_handles`]).
+    LayoutlessBufferHandles,
     /// Fragment functions that read varyings ([`StructuralTriage::fragment_varyings`]).
     FragmentVaryings,
     /// Entries that reference visible functions of another module
@@ -287,6 +302,9 @@ pub fn select_cached_audit_target_after(
             "coalesce(json_array_length(t.result_json, '$.sample_rate'), 0) > 0"
         }
         AuditTarget::UlongTextures => "json_extract(t.result_json, '$.ulong_texture') = 1",
+        AuditTarget::LayoutlessBufferHandles => {
+            "json_extract(t.result_json, '$.layoutless_buffer_handles') = 1"
+        }
         AuditTarget::FragmentVaryings => {
             "coalesce(json_array_length(t.result_json, '$.fragment_varyings'), 0) > 0"
         }
@@ -713,6 +731,32 @@ pub fn classify(source: &SourceRow) -> Result<StructuralTriage, String> {
     Ok(classify_inner(&*entry_row(source)?, true))
 }
 
+/// The plain buffers' handles of `source`'s entry ([`entry_row`]), as classification reads them for
+/// [`StructuralTriage::layoutless_buffer_handles`] and the requirement, with the reasons it raises
+/// for: what the focused audit counts. `None` where the entry does not reflect.
+pub fn layoutless_handles(
+    source: &SourceRow,
+) -> Result<Option<crate::executor_contract::layoutless_handles::LayoutlessHandles>, String> {
+    let row = entry_row(source)?;
+    Ok(reflect(&row).map(|(_, reflection)| {
+        crate::executor_contract::layoutless_handles::layoutless_handles(&row.air_ll, &reflection)
+    }))
+}
+
+/// Where the layoutless trace gave up on the handles it raises as untraced in `source`'s entry
+/// ([`crate::executor_contract::layoutless_handles::untraced_steps`]); empty where the entry does
+/// not reflect.
+pub fn layoutless_untraced_steps(
+    source: &SourceRow,
+) -> Result<std::collections::BTreeSet<String>, String> {
+    let row = entry_row(source)?;
+    Ok(reflect(&row)
+        .map(|(_, reflection)| {
+            crate::executor_contract::layoutless_handles::untraced_steps(&row.air_ll, &reflection)
+        })
+        .unwrap_or_default())
+}
+
 /// Classify corpus-wide support requirements without deriving the expensive per-call structural
 /// signature. The blocker and tooling results are identical to [`classify`].
 pub fn classify_summary(source: &SourceRow) -> Result<StructuralTriage, String> {
@@ -751,6 +795,10 @@ fn classify_inner(source: &SourceRow, include_signature: bool) -> StructuralTria
         &calls,
     );
     let ulong_texture = crate::executor_contract::calls_ulong_texture(&calls);
+    let layoutless_buffer_handles = reflection.as_ref().is_some_and(|(_, reflection)| {
+        crate::executor_contract::layoutless_handles::layoutless_handles(&source.air_ll, reflection)
+            .family
+    });
     let fragment_varyings = reflection
         .as_ref()
         .filter(|(stage, _)| *stage == crate::case::Stage::Fragment)
@@ -776,6 +824,7 @@ fn classify_inner(source: &SourceRow, include_signature: bool) -> StructuralTria
         rasterization_rate_map,
         sample_rate,
         ulong_texture,
+        layoutless_buffer_handles,
         fragment_varyings,
         linked_functions,
         tooling_requirements,

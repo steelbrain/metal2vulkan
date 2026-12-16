@@ -2,26 +2,21 @@
 //! kernel's storage view, `access::finish_slots`) is reached through the device address of its
 //! allocation.
 //!
-//! **Root table.** The address comes from the resident root table, at the device address
-//! `PushField::RootTableAddress`: 32-byte entries `{ host: u64, guest: u64, size: u64, bind_offset:
-//! u64 }`, where entry 1 is the write-only sink (`NeutralResource::Sink`, at
-//! least 64 bytes) and entry `2 + n` is `[[buffer(n)]]`: `host` the device address of the
-//! allocation, `size` its padded size, and `bind_offset` the Metal bind offset into it.
+//! **Address.** The address is the slot's own, pushed: its `SlotGuestBase` word, the bound
+//! buffer's device address plus the bind offset, less `SLOT_ADDRESS_BIAS`
+//! (`pointer::direct_base`).
 //!
 //! **Offsets.** A static-root fat pointer's offset `m` is the Metal displacement from the bind
 //! offset modulo 2³². For a slot whose window starts at `start` (0 for `Window::Whole`), the 64-bit
 //! displacement is `start + zext((m − start) mod 2³²)`: the unique value in `[start, start + 2³²)`
-//! congruent to `m`. It is added to `bind_offset` in `u64`, so the allocation-relative offset is
+//! congruent to `m`. It is added to the slot's address in `u64`, so the address is
 //! exact for every Metal-defined access of a window of at most 2³² bytes, on either side of the
 //! bind offset. Selection refuses a `Bounded` window longer than that (`access::psb_lowering`); a
 //! `Whole` window reaches the first 2³² bytes above the bind offset.
 //!
-//! **Containment** is mandatory for PSB (robust buffer access does not apply to device addresses):
-//! the normative check in `u64` against `size`, the access at `select(inb, address, sink)`, and a
-//! load's value `select(inb, v, 0)`. A contained store lands in the sink, which no shader reads
-//! observably. Under the identity domains no table is
-//! read: an access whose offset is not a translation-time constant is checked against the slot's
-//! buffer ([`in_buffer`], `emit::prepare`), a load outside reading the zero range
+//! **Containment** is the shader's for PSB (robust buffer access does not apply to device
+//! addresses): an access whose offset is not a translation-time constant is checked against the
+//! slot's buffer ([`in_buffer`], `emit::prepare`), a load outside reading the zero range
 //! ([`PsbMem::outside`]).
 //!
 //! The leaf itself (`memory::leaf`) sees a word memory based at the 4-aligned address below the

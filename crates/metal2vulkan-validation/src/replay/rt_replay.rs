@@ -6,6 +6,9 @@
 //!   a pass's target that its setter records clear to red: a blit copies the target to a buffer,
 //!   which the stream checks green, and nothing is skipped.
 //! - A draw of points after it plays, nothing skipped.
+//! - `barrierAfterQueueStages:beforeStages:` plays on a render, a compute and a blit encoder as the
+//!   runtime's `barrier_after_queue_stages`, which takes no stages: the draw after it plays, the
+//!   target reads green, and nothing is skipped.
 //! - A draw from an indirect buffer plays as the runtime's, indexed (of 16-bit and of 32-bit
 //!   indices) or not, nothing skipped: it reads its arguments at their offset, and its indices from
 //!   the index buffer's offset and the arguments' first index, so it draws from the vertex they
@@ -38,7 +41,8 @@
 //!   a word no mode took keeps its bytes, nothing skipped; the backend's gauges read the one
 //!   occlusion pool at the frame's end and none at the device's drop. A mode at an offset the
 //!   encoder took before is the runtime's refusal, Metal's own, skipped and counted by its kind;
-//!   an `Accumulate` pass's modes write their words as a `Reset` pass's do.
+//!   an `Accumulate` pass's modes add into their words, as the runtime does: a `Counting` count
+//!   into the word's low 32 bits, a `Boolean` one ORed in.
 //! - A compute encoder's residency declarations play through the runtime: after
 //!   `useResource:usage:`, `useResources:count:usage:`, `useHeap:` and `useHeaps:count:`, a
 //!   dispatch plays, nothing refused or skipped.
@@ -172,6 +176,13 @@
 //!   its format's own view reads none without a format (the Iris Xe's `BGRA8Unorm` and
 //!   `B5G6R5Unorm`), so each format plays on every device.
 //!
+//! - A queue of the count the program asked for (`newCommandQueueWithMaxCommandBufferCount:`, and
+//!   the host's queue kept apart of one, `m2v.newCommandQueueUnsharedWithMaxCommandBufferCount:`)
+//!   is the runtime's queue of that count, and `newCommandQueue` its queue of 64: each gives that
+//!   many command buffers made and not completed, and the next waits until one goes, as the
+//!   runtime answers it. A count of 0, which the runtime refuses, ends the play with the runtime's
+//!   refusal at that call, and one past `u32`, which the runtime cannot take, with the player's.
+//!
 //! The runtime's device is opened behind the hang tripwire, as every device open in this crate
 //! is (`gpu.rs`), its kernels kept in a cache the test owns ([`ScratchCache`]). Every device a test
 //! opens runs under the Khronos validation layer, as the candidate runs do (`candidate::LayerOn`):
@@ -196,6 +207,9 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 /// A pipeline cache directory one test owns: a new, empty directory in the project's scratch
 /// root, removed when dropped, and by the next run of any suite where a killed test left it
@@ -450,6 +464,26 @@ enum Then {
     /// `setLineWidth:` of the width (call 19), the triangle again (call 20), and its first two
     /// vertices as a line (call 21).
     Lines(f32),
+    /// `barrierAfterQueueStages:beforeStages:` on the render encoder (call 19) and the triangle
+    /// again (call 20); after the pass, a compute encoder (#16, call 22) with the barrier (call
+    /// 23) and nothing else, and the barrier on the blit encoder (call 26) before its copy.
+    Barriers,
+}
+
+/// `barrierAfterQueueStages:beforeStages:`, whose arguments are two raw `MTLStages`.
+const QUEUE_BARRIER: &str = "barrierAfterQueueStages:beforeStages:";
+
+/// `MTLStageVertex`, `MTLStageFragment`, `MTLStageDispatch`, `MTLStageBlit` and `MTLStageAll`
+/// (`NSIntegerMax`), raw.
+const VERTEX_STAGE: u64 = 1;
+const FRAGMENT_STAGE: u64 = 1 << 1;
+const DISPATCH_STAGE: u64 = 1 << 27;
+const BLIT_STAGE: u64 = 1 << 28;
+const ALL_STAGES: u64 = i64::MAX as u64;
+
+/// A [`QUEUE_BARRIER`] call's arguments: after the queue's stages `after`, before `before`.
+fn stages(after: u64, before: u64) -> [Value; 2] {
+    [Value::Uint(after), Value::Uint(before)]
 }
 
 /// [`draw_into_a_pass`]'s stream; where `clamp` is given, a sampler state of the default
@@ -608,9 +642,24 @@ fn draw_with_clamps(dir: &ScratchDir, green: &[u8], then: Then, clamp: Option<f3
                 let line = [Value::Uint(1), Value::Uint(0), Value::Uint(2)];
                 w.call("drawPrimitives:vertexStart:vertexCount:", 13, 0, &line, &[])?;
             }
+            Then::Barriers => {
+                let after = DISPATCH_STAGE | BLIT_STAGE;
+                let before = VERTEX_STAGE | FRAGMENT_STAGE;
+                w.call(QUEUE_BARRIER, 13, 0, &stages(after, before), &[])?;
+                w.call("drawPrimitives:vertexStart:vertexCount:", 13, 0, &draw, &[])?;
+            }
         }
         w.call("endEncoding", 13, 0, &[], &[])?;
+        if let Then::Barriers = then {
+            w.call("computeCommandEncoder", 12, 16, &[], &[])?;
+            let after = FRAGMENT_STAGE;
+            w.call(QUEUE_BARRIER, 16, 0, &stages(after, DISPATCH_STAGE), &[])?;
+            w.call("endEncoding", 16, 0, &[], &[])?;
+        }
         w.call("blitCommandEncoder", 12, 14, &[], &[])?;
+        if let Then::Barriers = then {
+            w.call(QUEUE_BARRIER, 14, 0, &stages(ALL_STAGES, BLIT_STAGE), &[])?;
+        }
         let copy = [
             Value::Object(7),
             Value::Uint(0),
@@ -651,6 +700,35 @@ fn a_draw_into_a_pass_plays_on_the_new_runtime() {
         assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
     }
     assert!(executed["passes"] >= 1, "{executed:?}");
+    assert_eq!(report.first_skip, None);
+}
+
+/// `barrierAfterQueueStages:beforeStages:` plays on each encoder kind that has it, as the
+/// runtime's `barrier_after_queue_stages`, which takes no stages: on the render encoder between
+/// two draws, on a compute encoder that holds nothing else, and on the blit encoder before its
+/// copy. The play goes on past each, the target reads green and nothing is skipped.
+#[test]
+fn a_barrier_after_queue_stages_plays_on_each_encoder_kind() {
+    let dir = ScratchDir::new("rt-replay-queue-barriers").unwrap();
+    let green: Vec<u8> = [0u8, 255, 0, 255].repeat(16);
+    let path = draw_into_a_pass(&dir, &green, Then::Barriers);
+    let (report, _) = play("queue-barriers", &path);
+    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    let stream = &report.total.stream;
+    // The render, compute and blit encoders.
+    assert_eq!(stream["encoders"], 3, "{stream:?}");
+    assert_eq!(stream["draws"], 2, "{stream:?}");
+    let executed = &report.total.executed;
+    for skipped in [
+        "skipped_encoders",
+        "skipped_render_states",
+        "skipped_draws",
+        "skipped_calls",
+        "skipped_objects",
+        "skipped_render_commands",
+    ] {
+        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
+    }
     assert_eq!(report.first_skip, None);
 }
 
@@ -1163,11 +1241,12 @@ fn a_play_reports_the_runtime_s_command_buffer_stages() {
         "gpu_end_to_handler_tail",
         "calibrations",
         "calibration_nanos",
+        "completion_pairings",
         "over_copies_pitch",
         "over_copy_bytes_image_memory",
     ];
     for key in sums {
-        assert!(executed.contains_key(key), "{key}: {executed:?}");
+        assert!(executed.get(key).is_some(), "{key}: {executed:?}");
     }
     // The completion thread's six steps add up to each span from a GPU end to its handlers.
     let steps = [
@@ -1829,12 +1908,16 @@ fn a_visibility_result_mode_the_runtime_refuses_is_counted_by_its_kind() {
     assert!(lines.iter().any(|l| l == line), "{lines:?}");
 }
 
-/// In an `Accumulate` pass, `Counting` (call 18) and `Boolean` (call 20) play as in a `Reset`
-/// pass: each writes its draw's 16 samples into its word, nothing skipped.
+/// In an `Accumulate` pass, `Counting` (call 18) adds its draw's 16 samples into its word's low
+/// 32 bits and `Boolean` (call 20) ORs its count into its word, as the runtime accumulates
+/// (`docs/API.md`, accepted differences): the words the buffer was made with, `0xaa` bytes, take
+/// the 16, nothing skipped.
 #[test]
-fn an_accumulate_pass_s_visibility_results_play_as_a_reset_pass_s() {
+fn an_accumulate_pass_s_visibility_results_add_into_their_words() {
     let dir = ScratchDir::new("rt-replay-visibility-accumulate").unwrap();
-    let path = visibility_results(&dir, 1, false, [16, 16, UNWRITTEN]);
+    let low = UNWRITTEN & 0xffff_ffff;
+    let counted = (UNWRITTEN & !0xffff_ffff) | ((low + 16) & 0xffff_ffff);
+    let path = visibility_results(&dir, 1, false, [counted, UNWRITTEN | 16, UNWRITTEN]);
     let (report, _) = play("visibility-accumulate", &path);
     assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
     let executed = &report.total.executed;
@@ -5140,8 +5223,9 @@ fn a_bytes_form_no_copy_buffer_is_an_import_and_a_descriptor_form_one_a_pool_buf
     // the cause host memory has, no linear image there (a discrete or virtual device, or an
     // external image query that declines the image), or for a cause the device's linear image
     // declines it for, as over #4 (another row pitch than 256, a start off its alignment, a
-    // format or usage its linear tiling lacks, memory it cannot bind).
-    const DECLINES: [&str; 12] = [
+    // format or usage its linear tiling lacks, memory it cannot bind, a plane layout its driver
+    // refuses, an import past the device's allocation count).
+    const DECLINES: [&str; 14] = [
         "over_copies_pitch",
         "over_copies_alignment",
         "over_copies_linear",
@@ -5149,6 +5233,8 @@ fn a_bytes_form_no_copy_buffer_is_an_import_and_a_descriptor_form_one_a_pool_buf
         "over_copies_view_storage",
         "over_copies_render_reach",
         "over_copies_image_memory",
+        "over_copies_plane_layout",
+        "over_copies_allocations",
         "over_copies_spilled",
         "over_copies_dedicated",
         "over_copies_surface",
@@ -5933,4 +6019,80 @@ fn a_states_only_play_writes_each_render_state_s_content_digest() {
         modules.len() == 3 && modules.iter().all(|l| !l.contains(" digest ")),
         "{plain:?}"
     );
+}
+
+/// Asserts that `queue` gives `count` command buffers made and not completed, and that the next
+/// waits until one of them goes (dropped uncommitted, it gives back its place): the runtime's own
+/// answer to the queue's count. A thread of the test's own takes `count` + 1, handing each over as
+/// it gets it.
+fn assert_holds(queue: &metal2vulkan_runtime::CommandQueue, count: usize) {
+    let (sent, received) = mpsc::channel();
+    let taker = {
+        let queue = queue.clone();
+        thread::spawn(move || {
+            for _ in 0..=count {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                if sent.send(command_buffer).is_err() {
+                    return;
+                }
+            }
+        })
+    };
+    let patience = Duration::from_secs(10);
+    let mut held: Vec<_> = (0..count)
+        .map(|at| {
+            let given = received.recv_timeout(patience);
+            given.unwrap_or_else(|_| panic!("command buffer {at} of a queue of {count}"))
+        })
+        .collect();
+    let past = received.recv_timeout(Duration::from_millis(100));
+    assert!(past.is_err(), "a command buffer past a queue's {count}");
+    held.pop();
+    let next = received.recv_timeout(patience);
+    next.unwrap_or_else(|_| panic!("no room in a queue of {count} once one went"));
+    taker.join().expect("the taker");
+}
+
+#[test]
+fn a_queue_plays_with_the_count_the_program_asked_for() {
+    let test = "a_queue_plays_with_the_count_the_program_asked_for";
+    let dir = ScratchDir::new("rt-replay-queue-counts").unwrap();
+    let counted = "newCommandQueueWithMaxCommandBufferCount:";
+    let path = written(&dir, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        w.call(counted, 1, 2, &[Value::Uint(3)], &[])?;
+        let unshared = "m2v.newCommandQueueUnsharedWithMaxCommandBufferCount:";
+        w.call(unshared, 1, 3, &[Value::Uint(5)], &[])?;
+        w.call("newCommandQueue", 1, 4, &[], &[])
+    });
+    play_then(test, &path, |backend| {
+        for (queue, count) in [(2, 3), (3, 5), (4, 64)] {
+            let queue = backend.queue(queue).expect("a queue");
+            assert_holds(&queue, count);
+        }
+    });
+
+    for count in [0, 1 << 32] {
+        let path = written(&dir, |w| {
+            w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+            w.call(counted, 1, 2, &[Value::Uint(count)], &[])
+        });
+        let cache = ScratchCache::new().unwrap();
+        let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
+        let mut reader = StreamReader::open(&[path], None).unwrap();
+        let (_, ended) = Player::new(&mut backend).play(&mut reader);
+        eprintln!("REPLAY {test} count {count}: {ended:?}");
+        let refused = metal2vulkan_runtime::Refusal::NoCommandBuffers;
+        let expected = match count {
+            0 => PlayError::Runtime {
+                selector: counted.into(),
+                error: metal2vulkan_runtime::Error::Refused(refused).to_string(),
+            },
+            _ => PlayError::Refused {
+                selector: counted.into(),
+                why: "the count 4294967296, past u32".into(),
+            },
+        };
+        assert_eq!(ended.map_err(|e| e.to_string()), Err(expected.to_string()));
+    }
 }

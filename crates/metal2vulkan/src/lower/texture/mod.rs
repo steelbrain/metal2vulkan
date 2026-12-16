@@ -22,7 +22,8 @@
 //! (`runtimeDescriptorArray`, `descriptorBindingPartiallyBound`, the class's non-uniform indexing
 //! and update-after-bind features), and a storage class formatless access (also one a texture
 //! atomic updates, whose reads and writes stay on its formatless class); without them the group is
-//! `Unsupported{ArgumentBufferTextures}` naming what is missing. A depth texture is read through
+//! `Unsupported{ArgumentBufferTextures}` naming what is missing, its cause `HeapFeatures`. A depth
+//! texture is read through
 //! the float class of its shape, declared without `Depth`, and one compared anywhere through the
 //! depth-comparison class of its shape, declared `Depth`. A heap texture is sampled through a
 //! separate heap sampler (`lower::sampler`); a sampled cube group is a cube class when it is only
@@ -123,7 +124,8 @@
 //! member's level count stays refused. A heap texture atomic goes through the `R32ui` / `R32i`
 //! class of the group's shape. The group's reads and writes stay on its formatless class (the
 //! descriptor holds the member's own view, which only a formatless access reads in its format), and
-//! the group is `Unsupported{ArgumentBufferTextures}` where the device lacks a feature they need.
+//! the group is `Unsupported{ArgumentBufferTextures}` (`HeapFeatures`) where the device lacks a
+//! feature they need.
 //!
 //! Why the two classes are safe over one descriptor (Vulkan 1.4.366):
 //!
@@ -154,8 +156,8 @@
 //!   member never goes through it.
 //!
 //! The two variables index one array, so their accesses count together where the device decides
-//! `Volatile` (`slot::finish`): a read through the formatless variable may meet the atomic's
-//! out-of-bounds store through the `R32` one.
+//! the array volatile (`slot::finish`): a read through the formatless variable may meet the
+//! atomic's out-of-bounds store through the `R32` one.
 //!
 //! Under the identity domains the level views are no array of the slot's own: they are a run of
 //! the set-1 storage array, each element a single-level view of the bound texture's level, in
@@ -204,6 +206,7 @@ mod cooperative;
 mod emit;
 pub(crate) mod extended_unorm;
 pub(crate) mod planes;
+mod rows;
 mod slice;
 mod slot;
 mod status;
@@ -602,6 +605,9 @@ pub enum TextureStrategy {
     /// Under the identity domains, a texture buffer slot's read, write or width query, whose
     /// texture may be held as words (`words`).
     Words(Box<words::Words>),
+    /// Under `LoweringInputs::texture_rows`, a plain 2D texture's read, write or width or height
+    /// query, whose texture may be rows of its buffer (`rows`).
+    Rows(Box<rows::Rows>),
 }
 
 /// An operation on the absent handle, alone or as a switch-at-use's arm. Metal gives a read through
@@ -685,6 +691,7 @@ impl Switch {
         let hoisted = matches!(self.prelude, Prelude::Gradients(_));
         let first = self.arms.first().map(|(_, s)| match s {
             TextureStrategy::Words(w) => &w.native,
+            TextureStrategy::Rows(r) => &r.native,
             s => s,
         });
         Cow::Borrowed(match first {
@@ -801,6 +808,7 @@ impl TextureStrategy {
             TextureStrategy::ExtendedSample(e) => e.name(),
             TextureStrategy::AbsentArgument(_) => AbsentArgument::NAME,
             TextureStrategy::Words(w) => w.name(),
+            TextureStrategy::Rows(r) => r.name(),
         })
     }
 
@@ -848,6 +856,7 @@ impl TextureStrategy {
             TextureStrategy::Words(w) => {
                 w.native.base_words() + words::SITE_WORDS + w.through_words()
             }
+            TextureStrategy::Rows(r) => r.native.base_words() + rows::SITE_WORDS,
         }
     }
 }
@@ -882,6 +891,8 @@ pub struct TexturePlan {
     pub heap_uses: u32,
     /// The texture buffers held as words the function's accesses reach (`words`).
     pub words: words::WordsPlan,
+    /// The textures that are rows of their buffers the function's accesses reach (`rows`).
+    pub rows: rows::RowsPlan,
 }
 
 impl TexturePlan {
@@ -904,7 +915,7 @@ pub(crate) fn volatile_texel(plan: &Plan, image: &ImageRef) -> bool {
 }
 
 /// Whether `plan` decorates its volatile images `Volatile`: under `GLSL450`.
-fn volatile_decorated(plan: &Plan) -> bool {
+pub(super) fn volatile_decorated(plan: &Plan) -> bool {
     plan.families.memory_model.model == crate::lower::sync::barrier::BarrierModel::Glsl450
 }
 
@@ -921,6 +932,8 @@ pub struct Declared {
     pub planes: Option<GlobalId>,
     /// The arrays and routines of the texture buffers held as words (`words`).
     pub words: words::WordsDecl,
+    /// The arrays of the textures that are rows of their buffers (`rows`).
+    pub rows: rows::RowsDecl,
     /// The input attachment of each color the function reads in place, by color
     /// (`FragmentPlan::inputs`, `fragment::input`).
     pub inputs: BTreeMap<u32, GlobalId>,
@@ -978,7 +991,8 @@ pub fn declare(
     // multisampled pipeline's samples where it reads its colors at its sample.
     let inputs = &plan.families.fragment.inputs;
     let multisampled = plan.families.fragment.fetch_sample.is_some();
-    d.inputs = crate::lower::fragment::input::declare(mb, inputs, multisampled)?;
+    let tile_image = plan.families.fragment.tile_image_inputs;
+    d.inputs = crate::lower::fragment::input::declare(mb, inputs, multisampled, tile_image)?;
     // And each class a fetched color attachment is read through (`fragment::color`'s
     // `PushField::FetchedColor`).
     for &class in plan.families.fragment.texture_fetches.values() {
@@ -1035,6 +1049,27 @@ pub fn declare(
         };
         let operands = (coherence, volatile && !volatile_decorated(plan));
         d.words = words::declare(mb, w, &mut d.heap, &mut array, operands)?;
+    }
+    // The textures that are rows of their buffers: the texel-buffer arrays of their classes,
+    // shared with the texture buffers', volatile where a storage texture buffer slot is.
+    let r = &plan.families.texture.rows;
+    if !(r.uniform.is_empty() && r.storage.is_empty()) {
+        let volatile = plan.families.texture.slots.values().any(|s| {
+            s.volatile
+                && s.decl.is_some_and(|d| {
+                    d.dim == crate::spirv::ir::Dim::Buffer
+                        && d.usage == crate::spirv::ir::ImageUsage::Storage
+                })
+        });
+        let stage = plan.stage;
+        let mut array = |mb: &mut ModuleBuilder, class, decl| {
+            let g = heap_array(mb, stage, class, decl)?;
+            if volatile && volatile_decorated(plan) {
+                mb.volatile(g)?;
+            }
+            Ok(g)
+        };
+        d.rows = rows::declare(mb, r, &mut d.heap, &mut array, volatile)?;
     }
     Ok(d)
 }
@@ -1608,8 +1643,7 @@ pub(super) fn norm_storage_facts(cx: &mut SelectCx<'_>, image: ImageRef) -> Resu
         ImageRef::Slot(index) => {
             let s = slot_of(cx, index)?;
             match cx.inputs.storage_images.get(&s.slot) {
-                // An sRGB twin's codes, which the class encodes: its view stores them exactly.
-                None => !slot::srgb_storage(cx.inputs, s),
+                None => true,
                 Some(c) => {
                     let formatless = c.vk_format == crate::vk::Format::UNDEFINED;
                     let normalized = formatless
@@ -1737,9 +1771,6 @@ pub(crate) fn storage_class(
         return Ok(StorageImageClass::Identity);
     };
     let s = slot_of(cx, index)?;
-    if slot::srgb_storage(cx.inputs, s) {
-        return Ok(StorageImageClass::SrgbEncode);
-    }
     Ok(cx
         .inputs
         .storage_images
@@ -1862,7 +1893,8 @@ fn select_image(
     }
     let s = select_image_op(cx, (at, inst), t, ops, (image, texel), m)?;
     let s = device_coherent(cx, t, s)?;
-    words::wrap(cx, (image, shape.dim), texel.map(|(_, c)| c), s)
+    let s = words::wrap(cx, (image, shape.dim), texel.map(|(_, c)| c), s)?;
+    rows::wrap(cx, (image, shape), texel.map(|(_, c)| c), s)
 }
 
 /// `s`, the strategy of `t`, with the coherence of a read or write of a texture of MSL's
@@ -2012,6 +2044,7 @@ fn select_read(
     }
     if let Some(t) = through {
         select_through(cx, image, texel, t)?;
+        mark(cx, image, |u| u.through = true);
     }
     let (storage, write_only) = image_access(cx, image)?;
     if write_only {

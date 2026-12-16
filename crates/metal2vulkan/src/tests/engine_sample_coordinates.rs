@@ -10,6 +10,11 @@
 //! requires the device's sampler (`VkProperty::DeviceSampling`) and validates on every committed
 //! profile.
 //!
+//! A cube's sample and gather hand the device the direction as the kernel computed it: no
+//! instruction but a bit move computes their coordinate operand. A texture slot sampled and
+//! gathered through one runtime sampler slot takes its pixel-coordinate factor once, in the
+//! function's first block: one level-0 size query and one division, however many sites read it.
+//!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -85,6 +90,8 @@ enum Op {
     Sample3D,
     /// `texturecube<float>::sample(s, float3(uv, 0.5))`.
     SampleCube,
+    /// `texturecube<float>::gather(s, float3(uv, 0.5), component::y)`.
+    GatherCube,
 }
 
 /// A kernel performing `op` through constexpr sampler `words` (`None`: the runtime
@@ -137,6 +144,11 @@ fn kernel_of(op: Op, words: Option<u64>, flushed: bool) -> String {
             "texturecube<float, sample>",
             format!("@air.sample_texture_cube.v4f32(ptr addrspace(1) %t, ptr addrspace(2) {s}, <3 x float> %uvw, i1 false, float 0.0, float 0.0, i32 0)"),
             "@air.sample_texture_cube.v4f32(ptr addrspace(1), ptr addrspace(2), <3 x float>, i1, float, float, i32)",
+        ),
+        Op::GatherCube => (
+            "texturecube<float, sample>",
+            format!("@air.gather_texture_cube.v4f32(ptr addrspace(1) %t, ptr addrspace(2) {s}, <3 x float> %uvw, i32 1, i32 0)"),
+            "@air.gather_texture_cube.v4f32(ptr addrspace(1), ptr addrspace(2), <3 x float>, i32, i32)",
         ),
     };
     let level = matches!(op, Op::SampleLevel);
@@ -486,5 +498,194 @@ fn a_subnormal_coordinate_reaches_the_device_unflushed() {
                 }
             }
         }
+    }
+}
+
+/// Per sample, gather and level query of the module `words`, in module order: how many
+/// instructions other than bit moves (those [`coordinates_pass_through`] reads as moves, and the
+/// load and constants they start from) compute its coordinate operand, each counted once.
+fn coordinate_work(words: &[u32]) -> Vec<usize> {
+    use crate::spirv_binary::{parse_bytes, Instruction, Operand};
+    use crate::spv::Op as O;
+    use std::collections::{HashMap, HashSet};
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let parsed = parse_bytes(&bytes).expect("parse");
+    let defs: HashMap<u32, &Instruction> = parsed
+        .instructions
+        .iter()
+        .filter_map(|i| i.result_id.map(|id| (id, i)))
+        .collect();
+    let ids = |i: &Instruction| -> Vec<u32> {
+        i.operands
+            .iter()
+            .filter_map(|o| match o {
+                Operand::IdRef(w) => Some(*w),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut out = Vec::new();
+    for i in &parsed.instructions {
+        let coordinate = match i.opcode {
+            O::ImageSampleImplicitLod
+            | O::ImageSampleExplicitLod
+            | O::ImageSampleDrefImplicitLod
+            | O::ImageSampleDrefExplicitLod
+            | O::ImageGather
+            | O::ImageDrefGather
+            | O::ImageQueryLod => ids(i).get(1).copied(),
+            _ => continue,
+        };
+        let mut seen = HashSet::new();
+        let mut open: Vec<u32> = coordinate.into_iter().collect();
+        let mut work = 0;
+        while let Some(id) = open.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(d) = defs.get(&id) else {
+                continue;
+            };
+            match d.opcode {
+                // A load's operand is its pointer, not a value of the coordinate's.
+                O::Load
+                | O::Constant
+                | O::ConstantComposite
+                | O::ConstantNull
+                | O::Variable
+                | O::Function
+                | O::FunctionParameter => continue,
+                O::Bitcast
+                | O::CompositeExtract
+                | O::CompositeConstruct
+                | O::CompositeInsert
+                | O::VectorShuffle
+                | O::CopyObject => {}
+                _ => work += 1,
+            }
+            open.extend(ids(d));
+        }
+        out.push(work);
+    }
+    out
+}
+
+/// A cube's direction reaches the device's sampler as the kernel computed it, on every committed
+/// profile: no instruction but a bit move ([`coordinate_work`]) computes the coordinate operand of
+/// a cube's sample, through a nearest, a linear and a runtime sampler, or of its gather. The device
+/// selects the face, a tie's and a zero, subnormal or huge direction's included, its own way
+/// (`PrecisionNote::DeviceSampling`).
+#[test]
+fn a_cube_direction_reaches_the_device_as_given() {
+    let near = Some(sampler(0, 0, [EDGE; 3], false));
+    let cases = [
+        ("nearest cube", Op::SampleCube, near),
+        (
+            "linear cube",
+            Op::SampleCube,
+            Some(sampler(1, 0, [EDGE; 3], false)),
+        ),
+        ("runtime sampler cube", Op::SampleCube, None),
+        ("cube gather", Op::GatherCube, near),
+    ];
+    let profiles = crate::spirv::testing::committed_profiles().expect("profiles");
+    for (name, op, words) in cases {
+        let Some(bc) = assemble(name, &kernel(op, words)) else {
+            return;
+        };
+        for (stem, p) in &profiles {
+            let what = format!("{name} on {stem}");
+            let a = compile(&bc, "k", p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(
+                coordinate_work(&a.module.words),
+                vec![0],
+                "{what}: the instructions computing the direction"
+            );
+            assert!(requires_the_sampler(&a), "{what}");
+        }
+    }
+}
+
+/// A kernel that samples texture slot 0 (`texture2d<float>`) at `float2` buffer 0's lane `tid`
+/// and at twice it, and gathers it there, through the runtime `[[sampler(0)]]`, storing the sum to
+/// `float4` buffer 1.
+fn pair_kernel() -> String {
+    let sample = |at: &str| {
+        format!("call {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) %s, <2 x float> {at}, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.0, float 0.0, i32 0)")
+    };
+    format!(
+        r#"define void @k(ptr addrspace(1) %t, ptr addrspace(1) %c, ptr addrspace(1) %out, ptr addrspace(2) %s, i32 %tid) {{
+  %i = zext i32 %tid to i64
+  %p = getelementptr inbounds <2 x float>, ptr addrspace(1) %c, i64 %i
+  %uv = load <2 x float>, ptr addrspace(1) %p, align 8
+  %uv2 = fmul <2 x float> %uv, <float 2.0, float 2.0>
+  %r0 = {first}
+  %r1 = {second}
+  %r2 = call {{ <4 x float>, i8 }} @air.gather_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) %s, <2 x float> %uv, i1 true, <2 x i32> zeroinitializer, i32 1, i32 0)
+  %v0 = extractvalue {{ <4 x float>, i8 }} %r0, 0
+  %v1 = extractvalue {{ <4 x float>, i8 }} %r1, 0
+  %v2 = extractvalue {{ <4 x float>, i8 }} %r2, 0
+  %a = fadd <4 x float> %v0, %v1
+  %b = fadd <4 x float> %a, %v2
+  %q = getelementptr inbounds <4 x float>, ptr addrspace(1) %out, i64 %i
+  store <4 x float> %b, ptr addrspace(1) %q, align 16
+  ret void
+}}
+
+declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i1, float, float, i32)
+declare {{ <4 x float>, i8 }} @air.gather_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i32, i32)
+
+!air.kernel = !{{!0}}
+!0 = !{{ptr @k, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !4, !5, !6, !7}}
+!3 = !{{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"t"}}
+!4 = !{{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"float2", !"air.arg_name", !"c"}}
+!5 = !{{i32 2, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}}
+!6 = !{{i32 3, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"s"}}
+!7 = !{{i32 4, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"tid"}}
+"#,
+        first = sample("%uv"),
+        second = sample("%uv2"),
+    )
+}
+
+/// A texture slot's pixel-coordinate factor through a runtime sampler slot is made once per pair,
+/// in the function's first block: a kernel that samples one pair at two coordinates and gathers it
+/// at a third site holds one level-0 size query and one division on every committed profile. Each
+/// site multiplies by the factor (1 for a normalized sampler), so none queries or divides.
+#[test]
+fn a_pairs_pixel_factor_is_made_once() {
+    use crate::spirv_binary::parse_bytes;
+    use crate::spv::Op as O;
+    let Some(bc) = assemble("pair", &pair_kernel()) else {
+        return;
+    };
+    let profiles = crate::spirv::testing::committed_profiles().expect("profiles");
+    for (stem, p) in &profiles {
+        let a = compile(&bc, "k", p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert_eq!(uses(&a, "sampler.sample"), 2, "{stem}");
+        assert_eq!(uses(&a, "sampler.gather"), 1, "{stem}");
+        let bytes: Vec<u8> = a
+            .module
+            .words
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect();
+        let parsed = parse_bytes(&bytes).expect("parse");
+        let count = |op: O| {
+            parsed
+                .instructions
+                .iter()
+                .filter(|i| i.opcode == op)
+                .count()
+        };
+        assert_eq!(
+            (count(O::ImageQuerySizeLod), count(O::FDiv)),
+            (1, 1),
+            "{stem}: level-0 size queries and divisions"
+        );
     }
 }

@@ -10,7 +10,10 @@
 //! leaves undefined, keeps the access family's rules: a pointer that can only be null loads 0 and
 //! drops its stores, one whose other candidates are slots is contained in them (one slot:
 //! dereferenced at the null pointer's offset; several: the switch-at-use's default arm), and a wide
-//! one is out of bounds.
+//! one is out of bounds. A pointer loaded through one that can only be null is the null pointer
+//! itself (`PtrOp::NullLoad`), and a texture or sampler so loaded the null handle
+//! (`HandleStrategy::NullLoad`): provenance makes each a value of the null root alone, as the zero
+//! that load reads, so what a gated-off argument buffer holds is null however deep it is reached.
 //!
 //! **Compares** of device and constant pointers ([`PointerValue::CompareOffsets`],
 //! [`PointerValue::CompareAddresses`]) compare Metal addresses:
@@ -215,6 +218,74 @@ pub(super) fn null_constant(cx: &SelectCx<'_>, v: Value) -> bool {
         cx.entry.module.consts().get(c).map(|k| &k.value),
         Some(Const::Null | Const::Undef | Const::Poison)
     ) && buffer_space(cx, v)
+}
+
+/// Whether `v` is a device or constant pointer that can only be null: the null constant, or a
+/// pointer whose only root is null (`memory::provenance`: a null constant displaced, or a pointer
+/// loaded through one, as a load through a gated-off buffer argument reads zero).
+pub(super) fn only_null(cx: &SelectCx<'_>, v: Value) -> bool {
+    null_constant(cx, v)
+        || matches!(
+            cx.memory.repr(v),
+            Some(Repr::BufPtr { roots, .. })
+                if cx.memory.roots(roots) == [crate::memory::provenance::Root::Null]
+        )
+}
+
+/// Whether `v` is the null pointer, Metal address 0: the null constant, or a device or constant
+/// pointer whose only root is null at offset 0 (a pointer loaded through the null pointer, or a
+/// merge of such pointers). A wide pointer's `select` or compare takes it as its null side.
+pub(super) fn null_pointer(cx: &SelectCx<'_>, v: Value) -> bool {
+    null_constant(cx, v)
+        || (only_null(cx, v) && cx.memory.offset(v) == Some(OffsetRange::Span { lo: 0, hi: 0 }))
+}
+
+/// Whether instruction value `v` reads a pointer through one that can only be null: a load
+/// through such a pointer, or the `inttoptr` of an integer so loaded (the integer round trip of a
+/// pointer, `memory::provenance::round_trip`). Such a load reads zero, so provenance makes the
+/// pointer it reads null alone (a texture or sampler the null handle), and its value is the null
+/// pointer of its form, read from no memory (`PtrOp::NullLoad`, `HandleStrategy::NullLoad`).
+pub(super) fn null_load(cx: &SelectCx<'_>, v: Value) -> bool {
+    let Value::Inst(id) = v else { return false };
+    let address = match cx.body.insts.get(id).map(|i| &i.kind) {
+        Some(InstKind::Load {
+            ptr, atomic: None, ..
+        }) => *ptr,
+        Some(InstKind::Cast {
+            op: CastOp::IntToPtr,
+            v: Value::Inst(l),
+        }) => match cx.body.insts.get(*l).map(|i| &i.kind) {
+            Some(InstKind::Load {
+                ptr,
+                volatile: false,
+                atomic: None,
+                ..
+            }) => *ptr,
+            _ => return false,
+        },
+        _ => return false,
+    };
+    let null_only = |roots: &[crate::memory::provenance::Root]| {
+        roots == [crate::memory::provenance::Root::Null]
+    };
+    only_null(cx, address)
+        && match cx.memory.repr(v) {
+            Some(Repr::BufPtr { roots, .. } | Repr::Handle { cands: roots, .. }) => {
+                null_only(cx.memory.roots(roots))
+            }
+            _ => false,
+        }
+}
+
+/// Whether AIR value `src` is a pointer loaded through the null pointer, as selection lowered it
+/// (`PtrOp::NullLoad`): the null pointer, whatever the phi it enters holds.
+fn null_load_source(cx: &EmitCx<'_>, src: ValueId) -> bool {
+    matches!(
+        cx.plan.strategy(src),
+        Some(crate::lower::strategy::Strategy::Access(
+            super::AccessStrategy::Pointer(super::PtrOp::NullLoad)
+        ))
+    )
 }
 
 /// The feature a handle of `class` is refused as, when no lowering here owns it: as its family
@@ -608,7 +679,7 @@ pub fn phi_incoming(
     if null_thread_source(cx, src) && phi_ty(cx, phi) == Some(DemoteTy::ArenaOffset) {
         return k32(fb, 0);
     }
-    if null_source(cx, src) {
+    if null_source(cx, src) || null_load_source(cx, src) {
         let ty = cx
             .plan
             .phis
@@ -652,27 +723,10 @@ fn null_thread_source(cx: &EmitCx<'_>, v: ValueId) -> bool {
         )
 }
 
-/// Whether buffer slots' `SlotGuestBase` words are their Metal addresses less
-/// [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS), as the runtime pushes them. A replay variant
-/// reads each slot's address itself from its root entry.
-fn biased(cx: &EmitCx<'_>) -> bool {
-    !cx.plan.families.access.replay
-}
-
-/// Buffer slot `slot`'s `SlotGuestBase` word (a `uvec2`, low word first) as a `u64`.
-fn slot_word(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, slot: SlotRef) -> BResult<SValue> {
-    let v = cx.push_field(fb, PushField::SlotGuestBase(slot))?;
-    let u64_ = fb.module().ty(SType::Int {
-        width: 64,
-        signed: false,
-    })?;
-    fb.convert(ConvOp::Bitcast, v, u64_)
-}
-
 /// Buffer slot `slot`'s Metal address, the bound buffer's `gpuAddress` plus the bind offset, as a
-/// `u64`: its `SlotGuestBase` word, plus
-/// [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS) where the word is biased ([`biased`]), added to
-/// the low word with the carry into the high word (`psb::add_slot_offset`). Made once, before the
+/// `u64`: its `SlotGuestBase` word, the address less
+/// [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS) as the runtime pushes it, plus that bias, added
+/// to the low word with the carry into the high word (`psb::add_slot_offset`). Made once, before the
 /// body ([`make_ahead`]). What a pointer compare, a converted or stored pointer, and an access
 /// from the word below it read.
 pub(super) fn slot_address(
@@ -684,14 +738,9 @@ pub(super) fn slot_address(
     if let Some(address) = cx.recall_slot(fb, key) {
         return Ok(address);
     }
-    let address = match biased(cx) {
-        false => slot_word(cx, fb, slot)?,
-        true => {
-            let base = direct_base(cx, fb, slot)?;
-            let bias = k32(fb, super::SLOT_ADDRESS_BIAS as u32)?;
-            psb::add_slot_offset(fb, base, bias)?
-        }
-    };
+    let base = direct_base(cx, fb, slot)?;
+    let bias = k32(fb, super::SLOT_ADDRESS_BIAS as u32)?;
+    let address = psb::add_slot_offset(fb, base, bias)?;
     cx.remember_slot(fb, key, address);
     Ok(address)
 }
@@ -711,12 +760,10 @@ pub(crate) fn make_ahead(
 }
 
 /// Buffer slot `slot`'s Metal address less [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS), as its
-/// low and high words: its biased `SlotGuestBase` word ([`biased`]). The base an access reached
+/// low and high words: its `SlotGuestBase` word. The base an access reached
 /// from the slot's own address adds its biased offset to (`psb::prepare_direct`), made once,
 /// before the body ([`make_ahead`]), so each access adds its offset to the low word and the carry
-/// to the high word, and no more. Only the identity domains reach a slot so, and they refuse a
-/// device-replay variant, whose word is not biased (`select::identity_admits`): an unbiased word
-/// here is an invariant error.
+/// to the high word, and no more.
 pub(super) fn direct_base(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -728,9 +775,6 @@ pub(super) fn direct_base(
     );
     if let (Some(lo), Some(hi)) = (cx.recall_slot(fb, lo), cx.recall_slot(fb, hi)) {
         return Ok(psb::Pair { lo, hi });
-    }
-    if !biased(cx) {
-        return Err(cx.fail("a direct access of a slot whose SlotGuestBase word is not biased"));
     }
     let v = cx.push_field(fb, PushField::SlotGuestBase(slot))?;
     let base = psb::split(fb, v)?;

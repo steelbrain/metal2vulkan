@@ -13,30 +13,31 @@
 //! the first busy read to the second.
 //!
 //! An iteration commits one command buffer that uses what it made, waits for it, and releases
-//! everything it made before the next begins, so a settled read sees only what the device keeps
-//! of its own: its caches, bounded, which the first iterations fill. A read waits, at most
-//! [`SETTLE`], for no release waiting, no command buffer unretired, no memory given back and not
-//! yet freed, and two reads [`STILL`] apart that agree. The runtime keeps idle memory until 1,024
-//! of the device's events have passed since it went idle, which a row's hundred iterations may
-//! not reach, and frees all of it, the staging region included, once the device is quiet, nothing
-//! in flight and no event for a second. So the leak reads, after the 100th and the 200th, wait for
-//! no idle memory too, past that second, and for no free of the pool's in flight
-//! (`Gauges::frees_in_flight`), since an idle allocation leaves the idle bytes as its free begins
-//! and `blocks` only as it ends: the memory pool's allocations they read (`blocks`) are those its
-//! caches hold. Each also prints what the device holds then, by state, as the row's
-//! diagnostics. The busy reads do not wait for idle memory to go. They hold the allocations in
-//! use and the ring's blocks, which no time moves, and leave out `blocks`: an idle allocation goes
-//! once 250 ms and the events have both passed, so whether one is still idle at a read is a matter
-//! of time. Nor is `blocks` read with no wait a record: it counts memory given back and waiting for
+//! everything it made before the next begins, so a settled read sees only what the device keeps of
+//! its own: its caches, bounded, which the first iterations fill. A read waits, at most [`SETTLE`],
+//! for no release waiting, no command buffer unretired, no memory given back and not yet freed, and
+//! two reads [`STILL`] apart that agree. The runtime keeps idle memory until 1,024 of the device's
+//! events have passed since it went idle, which a row's hundred iterations may not reach, and frees
+//! it once the device is quiet, nothing in flight and no event for a second: all of it, the staging
+//! regions included, but the reserve of a class that holds a block and, while the device holds a
+//! block of its memory pool, the first staging region. So the leak reads, after the 100th and the
+//! 200th, wait past that second, for no idle memory but what the quiet keeps ([`kept_alone`]), and
+//! for no free of the pool's in flight (`Gauges::frees_in_flight`), since an idle allocation leaves
+//! the idle bytes as its free begins and `blocks` only as it ends: the memory pool's allocations
+//! they read (`blocks`) are those its caches hold, and the reserves and the first staging region
+//! the quiet keeps for them. Each also prints what the device holds then, by state, as the row's
+//! diagnostics. The busy reads do not wait for idle memory to go. They hold the allocations in use
+//! and the ring's blocks, which no time moves, and leave out `blocks`: an idle allocation goes once
+//! 250 ms and the events have both passed, so whether one is still idle at a read is a matter of
+//! time. Nor is `blocks` read with no wait a record: it counts memory given back and waiting for
 //! the block-maker thread, whose pace is the host scheduler's, so the most of it over a span
 //! measures how far that thread is behind. The idle rule under activity is held where the idle
 //! clock is the test's own, in the runtime's device tests. The row prints, as its diagnostics and
-//! no record, the most `blocks` read after each iteration over each half of the iterations past
-//! the first busy read to the second, and what the device held, by state, after the first
-//! iteration of each half at which it read that most.
-//! Memory given back and still not freed when the wait runs out fails the row, naming the gauge
-//! and its value; another wait that runs out is named on the row's line and the read taken as it
-//! stood.
+//! no record, the most `blocks` read after each iteration over each half of the iterations past the
+//! first busy read to the second, and what the device held, by state, after the first iteration of
+//! each half at which it read that most. Memory given back and still not freed when the wait runs
+//! out fails the row, naming the gauge and its value; another wait that runs out is named on the
+//! row's line and the read taken as it stood.
 //!
 //! A kind the device does not make (an import, an export or a route it does not offer, a draw it
 //! refuses) is left out from the first iteration on, and the row names it with the reason; its
@@ -46,7 +47,7 @@
 //! [`OwnRow::ChurnAllDay`]: crate::authored::OwnRow::ChurnAllDay
 //! [`OwnRow::ChurnRest`]: crate::authored::OwnRow::ChurnRest
 
-use super::own::IDLE_EVENTS;
+use super::own::{IDLE_EVENTS, QUIET};
 use super::{error, named};
 use crate::authored::{icb_library_air, library_air, render_library_air};
 use crate::plan::{self, Constant};
@@ -83,6 +84,14 @@ const MOST_BEFORE_BUSY: u32 = 4000;
 /// are.
 const SETTLE: Duration = Duration::from_secs(10);
 const STILL: Duration = Duration::from_millis(20);
+
+/// How far past the quiet time from its start a leak read waits at least, so the block-maker
+/// thread's quiet pass has begun: the row's last call came before the read began.
+const QUIET_MARGIN: Duration = Duration::from_millis(250);
+
+/// The runtime's first staging region, 16 MiB, which the quiet keeps while the device holds a
+/// block of its memory pool.
+const FIRST_REGION: u64 = 16 << 20;
 
 /// The side of the rows' targets and textures, in texels.
 const SIDE: u32 = 64;
@@ -366,24 +375,24 @@ fn churn(
 }
 
 /// The device's recorded gauges once it settled (the module's docs), and, where `quiet`, went
-/// quiet, its idle memory freed: no idle bytes, and no free in flight, whose allocation has left
-/// the idle bytes while `blocks` still counts it; and whether it did within [`SETTLE`]; past it,
-/// the last read. A read that is not `quiet` leaves `blocks` out, so it waits on no idle
-/// allocation's free.
+/// quiet, its idle memory freed: past the quiet time from the read's start, after the row's last
+/// call, no idle bytes but what the quiet keeps ([`kept_alone`]), and no free in flight, whose
+/// allocation has left the idle bytes while `blocks` still counts it; and whether it did within
+/// [`SETTLE`]; past it, the last read. A read that is not `quiet` leaves `blocks` out, so it
+/// waits on no idle allocation's free.
 fn settled(device: &rt::Device, quiet: bool) -> (Vec<(&'static str, u64)>, bool) {
     let counters = device.counters();
     let since = Instant::now();
     let mut last: Option<Vec<(&'static str, u64)>> = None;
     loop {
         let gauges = counters.gauges();
-        let idle = gauges.shared_idle_bytes
-            + gauges.private_idle_bytes
-            + gauges.preprocess_idle_bytes
-            + gauges.staging_bytes;
         let ready = gauges.releases_waiting == 0
             && gauges.command_buffers == 0
             && gauges.unfreed_bytes == 0
-            && (!quiet || (idle == 0 && gauges.frees_in_flight == 0));
+            && (!quiet
+                || (since.elapsed() > QUIET + QUIET_MARGIN
+                    && kept_alone(&gauges)
+                    && gauges.frees_in_flight == 0));
         let read: Vec<(&'static str, u64)> = (recorded(gauges).into_iter())
             .filter(|&(gauge, _)| quiet || gauge != "blocks")
             .collect();
@@ -396,6 +405,28 @@ fn settled(device: &rt::Device, quiet: bool) -> (Vec<(&'static str, u64)>, bool)
         last = ready.then_some(read);
         thread::sleep(STILL);
     }
+}
+
+/// Whether the device's idle memory, read once it is quiet with no free in flight, is what the
+/// runtime's quiet keeps alone: of each class, its reserve where the class holds a block (its
+/// allocations' bytes past its idle bytes) and none where it holds none; the first staging region
+/// at most, [`FIRST_REGION`], where the device holds a block of its memory pool
+/// (`Gauges::allocations_in_use`), and none where it holds none; and no idle preprocess region.
+fn kept_alone(g: &rt::Gauges) -> bool {
+    let class = |allocation: u64, idle: u64, reserve: u64| {
+        idle == if allocation > idle { reserve } else { 0 }
+    };
+    let held = g.allocations_in_use > 0;
+    class(
+        g.shared_allocation_bytes,
+        g.shared_idle_bytes,
+        g.shared_reserve_bytes,
+    ) && class(
+        g.private_allocation_bytes,
+        g.private_idle_bytes,
+        g.private_reserve_bytes,
+    ) && g.staging_bytes <= if held { FIRST_REGION } else { 0 }
+        && g.preprocess_idle_bytes == 0
 }
 
 /// What the device held `when`, by state, from its gauges `g` and its idle frees so far `frees`:
@@ -411,7 +442,7 @@ fn holding(when: &str, g: rt::Gauges, frees: rt::IdleFrees) -> String {
          held and {} placed, Private units {}, textures' own {} bytes, preprocess {} bytes used \
          and {} idle, staging {} bytes; in flight: command buffers {}, unsubmitted {}, releases \
          waiting {}, unfreed {} bytes, frees {}; idle frees passed over {}, quiet {}, short of \
-         memory {}, spilled {}",
+         memory {}, spilled {}, over the long bound {}",
         g.blocks,
         g.allocations_in_use,
         g.shared_allocation_bytes,
@@ -440,6 +471,7 @@ fn holding(when: &str, g: rt::Gauges, frees: rt::IdleFrees) -> String {
         frees.quiet,
         frees.short_of_memory,
         frees.spilled,
+        frees.over_bound,
     )
 }
 
@@ -706,12 +738,10 @@ impl Route {
                 rows_below: rows_below[at],
             }
         });
-        device.new_exported_surface(&rt::SurfaceSpec {
-            handle: self.handle,
-            pitch_multiple,
-            start_multiple,
-            planes: &specs,
-        })
+        let mut spec = rt::SurfaceSpec::new(self.handle, &specs);
+        spec.pitch_multiple = pitch_multiple;
+        spec.start_multiple = start_multiple;
+        device.new_exported_surface(&spec)
     }
 }
 
@@ -998,12 +1028,9 @@ fn stand_in_surface(
             rows_below: 0,
         }
     });
-    device.new_exported_surface(&rt::SurfaceSpec {
-        handle: OPAQUE,
-        pitch_multiple: 4,
-        start_multiple: 1,
-        planes: &specs,
-    })
+    let mut spec = rt::SurfaceSpec::new(OPAQUE, &specs);
+    spec.pitch_multiple = 4;
+    device.new_exported_surface(&spec)
 }
 
 /// What [`rest`] makes its iterations of.

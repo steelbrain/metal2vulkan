@@ -13,11 +13,12 @@
 //! no meeting placements holds no links, and its resources' uses pay one test.
 //!
 //! A use that writes a placement makes its texture links stale. A stale texture's next use that
-//! writes it moves its whole image from undefined to its home layout first, in a barrier that
-//! orders every earlier command before it and every later one after it. Reads of a texture that
-//! has moved once move nothing. A buffer is never moved; its writes make its texture links stale.
-//! A stale texture takes part until that write, whether or not a link is left: the release of
-//! what wrote over its bytes leaves them written over. A host write of a texture
+//! writes it moves its whole image from undefined to its home layout first, and its second plane,
+//! where it has one, to the plane's own home layout ([`Moved`]), in a barrier that orders every
+//! earlier command before it and every later one after it. Reads of a texture that has moved once
+//! move nothing. A buffer is never moved; its writes make its texture links stale. A stale
+//! texture takes part until that write, whether or not a link is left: the release of what wrote
+//! over its bytes leaves them written over. A host write of a texture
 //! (`Texture::replace_region`) is such a use: as its call records its upload, under the work lock,
 //! the move it owes goes in the upload ahead of its copy, and its write applies ([`host_write`]).
 //! A command buffer committed after the call is staged after it and runs after the upload; one
@@ -69,28 +70,19 @@ use std::hash::{BuildHasherDefault, DefaultHasher};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-/// A heap texture's image, which its move from undefined names, and its second plane's
-/// (`metal::format::second_plane`), which lies in the texture's heap range past it, of the same
-/// home layout and aspects, where it has one.
+/// One image of a heap texture, which its move from undefined names: the image, the home layout
+/// it moves to and every aspect of its format, each the image's own.
 #[derive(Clone, Copy)]
-pub(crate) struct Moved {
+pub(crate) struct Homed {
     pub(crate) image: vk::Image,
     pub(crate) home: vk::ImageLayout,
     pub(crate) aspects: vk::ImageAspectFlags,
-    pub(crate) plane: Option<vk::Image>,
 }
 
-impl Moved {
-    /// The moves of each of its images ([`barrier`](Self::barrier)).
-    fn barriers(self) -> impl Iterator<Item = vk::ImageMemoryBarrier2<'static>> {
-        std::iter::once(self.image)
-            .chain(self.plane)
-            .map(move |image| self.barrier(image))
-    }
-
-    /// The move of the whole of `image` from undefined to its home layout, after every earlier
+impl Homed {
+    /// The move of the whole image from undefined to its home layout, after every earlier
     /// command's writes and before every later command's reads and writes.
-    fn barrier(self, image: vk::Image) -> vk::ImageMemoryBarrier2<'static> {
+    fn barrier(self) -> vk::ImageMemoryBarrier2<'static> {
         vk::ImageMemoryBarrier2::default()
             .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
             .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
@@ -100,7 +92,7 @@ impl Moved {
             .new_layout(self.home)
             .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(image)
+            .image(self.image)
             .subresource_range(vk::ImageSubresourceRange {
                 aspect_mask: self.aspects,
                 base_mip_level: 0,
@@ -108,6 +100,28 @@ impl Moved {
                 base_array_layer: 0,
                 layer_count: vk::REMAINING_ARRAY_LAYERS,
             })
+    }
+}
+
+/// A heap texture's images, which its move from undefined names: its own, and its second plane
+/// (`metal::format::second_plane`), which lies in the texture's heap range past it, where it has
+/// one. Each moves to its own home layout and names its own aspects: the plane's home is its own
+/// plan's (`crate::texture`'s `Plan::second_plane`), which may differ from the image's: the
+/// attachment feedback layout under `Plan::plane_loop`, where the image's is another, and on a
+/// device without the loop the attachment layout of a render target that shaders do not read,
+/// whose image is at home in the general layout where it takes the input attachment usage.
+#[derive(Clone, Copy)]
+pub(crate) struct Moved {
+    pub(crate) own: Homed,
+    pub(crate) plane: Option<Homed>,
+}
+
+impl Moved {
+    /// The moves of each of its images ([`Homed::barrier`]).
+    fn barriers(self) -> impl Iterator<Item = vk::ImageMemoryBarrier2<'static>> {
+        std::iter::once(self.own)
+            .chain(self.plane)
+            .map(Homed::barrier)
     }
 }
 
@@ -460,7 +474,7 @@ impl Marks {
             };
             let writes = access.writes();
             if writes && self.state(place) == State::Stale {
-                if !moves.iter().any(|m| m.image == moved.image) {
+                if !moves.iter().any(|m| m.image == moved.own.image) {
                     moves.extend(moved.barriers());
                 }
             } else if self.checks(place, writes) {
@@ -521,6 +535,16 @@ impl Placement {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn examined(&self) -> usize {
         lock(self.heap.places()).examined
+    }
+
+    /// For the device tests: each image a texture's move from undefined names, with the layout
+    /// it moves that image to and the aspects it names; empty for a buffer.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn moves(&self) -> Vec<(vk::Image, vk::ImageLayout, vk::ImageAspectFlags)> {
+        (self.moved.into_iter())
+            .flat_map(Moved::barriers)
+            .map(|b| (b.image, b.new_layout, b.subresource_range.aspect_mask))
+            .collect()
     }
 }
 

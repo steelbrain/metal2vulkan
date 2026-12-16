@@ -1,0 +1,448 @@
+{
+  "format": 1,
+  "case": "two-plane-usage-ycbcr8-420-write",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "xr_two_planes.ll",
+      "entry": "xr2p_read_float",
+      "source_sha256": "305db9bdf0064ff785c347dd6208391a9c302c284cac61ecae4fbc7128877844"
+    },
+    {
+      "fixture": "xr_two_planes.air.ll",
+      "entry": "xr2p_read_float",
+      "source_sha256": "ae50a7261f3dc11bc2b8e6b9ccce82e0907b13e8183e3474239452f538d397a7"
+    },
+    {
+      "fixture": "xr_two_planes.ll",
+      "entry": "xr2p_write_float",
+      "source_sha256": "305db9bdf0064ff785c347dd6208391a9c302c284cac61ecae4fbc7128877844"
+    },
+    {
+      "fixture": "xr_two_planes.air.ll",
+      "entry": "xr2p_write_float",
+      "source_sha256": "ae50a7261f3dc11bc2b8e6b9ccce82e0907b13e8183e3474239452f538d397a7"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "planes:air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "305db9bdf0064ff785c347dd6208391a9c302c284cac61ecae4fbc7128877844"
+                        }
+                      }
+                    },
+                    {
+                      "name": "planes:air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae50a7261f3dc11bc2b8e6b9ccce82e0907b13e8183e3474239452f538d397a7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "format",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "518e535b44efdc5dfc3b7c94b639b1fdd9057dc8b73d472bc6841401a56283f1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "usage",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "26b25d457597a7b0463f9620f666dd10aa2c4373a505967c7c8d70922a2d6ece"
+                        }
+                      }
+                    },
+                    {
+                      "name": "surface:ostype",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb01ee92235ca7c348de2f6e68c59ee3ccb41560f0ebcbffcd563255823f8990"
+                        }
+                      }
+                    },
+                    {
+                      "name": "surface:bytes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9c11f57c6e0328ac8633e41dc240b741898db2eb32dfb8f5f408c96a64a6e23"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:written",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0f0fff356028206ba0d55c8487106e76cdbc80d86a2a353b8c9ca5777533fa1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:drawn",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1478cbb61af79a927b8dc376248435d41d068c2e7ba6c8be6dcecaa1dd72e045"
+                        }
+                      }
+                    },
+                    {
+                      "name": "clear",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb3bcc6e7e1947b275a3be2e25f34ac961b9579d09131bbf04b1556bbfbaa64f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:shape",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8ad041705ad57138eb90bb9b7dab49557cd5bd9fcb3bb4086dcf3db05fd87cb6"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library/planes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/read",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/write",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/shape",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/reads",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "usage",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "uint": 2
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/written",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "write",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "write/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "dispatch_threads",
+          "message": "Compute Function(xr2p_write_float): Non-writeable texture format MTLPixelFormatYCBCR8_420_2P is being bound at index 0 to a shader argument with write access enabled."
+        }
+      }
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 5.45",
+      "instrument": 304,
+      "times": {
+        "case": "two-plane-usage-ycbcr8-420-write",
+        "calls": 11,
+        "in_calls": 30707292,
+        "on_cpu": 1302544,
+        "blocked": 29406542,
+        "elsewhere": 3383375,
+        "spend": 34090667,
+        "spend_least": 32705668,
+        "spend_most": 36434377,
+        "per_call": [
+          {
+            "call": "buffer",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 7333,
+            "on_cpu": 7542,
+            "blocked": 0,
+            "wall_least": 7166,
+            "wall_most": 10917,
+            "wall_total": 46582,
+            "on_cpu_total": 47167,
+            "blocked_total": 0
+          },
+          {
+            "call": "compute_pipeline",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 37416,
+            "on_cpu": 37667,
+            "blocked": 0,
+            "wall_least": 36042,
+            "wall_most": 40125,
+            "wall_total": 149126,
+            "on_cpu_total": 149666,
+            "blocked_total": 0
+          },
+          {
+            "call": "dispatch_threads",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 138083,
+            "on_cpu": 138291,
+            "blocked": 0,
+            "wall_least": 127958,
+            "wall_most": 146167,
+            "wall_total": 138083,
+            "on_cpu_total": 138291,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 26087584,
+            "on_cpu": 677417,
+            "blocked": 25410167,
+            "wall_least": 25137083,
+            "wall_most": 28900250,
+            "wall_total": 26087584,
+            "on_cpu_total": 677417,
+            "blocked_total": 25410167
+          },
+          {
+            "call": "plane_texture_of_usage",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 233250,
+            "on_cpu": 233500,
+            "blocked": 0,
+            "wall_least": 207417,
+            "wall_most": 260959,
+            "wall_total": 233250,
+            "on_cpu_total": 233500,
+            "blocked_total": 0
+          },
+          {
+            "call": "texture_usage",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 3708,
+            "on_cpu": 3875,
+            "blocked": 0,
+            "wall_least": 3417,
+            "wall_most": 7250,
+            "wall_total": 3708,
+            "on_cpu_total": 3875,
+            "blocked_total": 0
+          },
+          {
+            "call": "wait",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 3536750,
+            "on_cpu": 15458,
+            "blocked": 3517375,
+            "wall_least": 3309500,
+            "wall_most": 4024834,
+            "wall_total": 3536750,
+            "on_cpu_total": 15458,
+            "blocked_total": 3517375
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 4333,
+            "on_cpu": 4458,
+            "blocked": 0,
+            "wall_least": 4042,
+            "wall_most": 4542,
+            "wall_total": 4333,
+            "on_cpu_total": 4458,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}

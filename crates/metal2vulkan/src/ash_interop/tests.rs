@@ -156,6 +156,7 @@ fn feature_struct_size(ty: avk::StructureType) -> usize {
         avk::PhysicalDeviceExtendedDynamicState2FeaturesEXT<'static>,
         avk::PhysicalDeviceExtendedDynamicState3FeaturesEXT<'static>,
         avk::PhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT<'static>,
+        avk::PhysicalDeviceShaderTileImageFeaturesEXT<'static>,
         Maintenance8Features,
         ShaderFmaFeatures,
         ShaderFloat8Features,
@@ -470,6 +471,7 @@ const EVERY_EXTENSION: &[&CStr] = &[
     c"VK_KHR_deferred_host_operations",
     c"VK_KHR_portability_subset",
     c"VK_EXT_mesh_shader",
+    c"VK_EXT_shader_tile_image",
 ];
 
 fn duplicates(chain: &[i32]) -> Vec<i32> {

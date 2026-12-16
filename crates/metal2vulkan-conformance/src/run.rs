@@ -49,22 +49,48 @@ pub fn selected(names: &[String]) -> Result<Vec<Box<dyn Case>>, String> {
 /// `Metrics::mesh_object_grids_in_pieces`), and each pass prints its dispatches by the form their
 /// kernels reached their buffers in (`Metrics::bound_dispatches`, `Metrics::address_dispatches`):
 /// nothing in a verdict reads any of them.
+///
+/// A case that asks for a diagnostic ([`Case::diagnostic`]) prints it on every run, with the
+/// whole metrics delta across it ([`crate::diagnosis::every_run`]), and the report holds what the
+/// replay holds of each divergent case ([`crate::diagnosis::divergent`]), which the command
+/// prints where the known-gaps ledger does not expect the divergence.
 pub fn replay_rt_on_under(
     venues: Venues,
     cases: &[Box<dyn Case>],
     runs: u32,
 ) -> Result<(Report, Stability), String> {
     let device = crate::rt_side::RtDevice::open(venues)?;
+    let opened = std::time::Instant::now();
     let counters = device.device().counters();
     let pass = || {
         let mut report = Report::new();
         let start = counters.metrics();
         for case in cases {
+            let began = std::time::Instant::now();
             let before = counters.metrics();
+            let gauges_before = counters.gauges();
             let mut side = crate::rt_side::RtSide::new(&device);
-            report.add_result(replay(case.as_ref(), &mut side));
+            let result = replay(case.as_ref(), &mut side);
+            let colours = crate::diagnosis::colours(case.as_ref(), &mut side);
             drop(side);
             let after = counters.metrics();
+            let around = crate::diagnosis::Around {
+                opened,
+                began,
+                ended: std::time::Instant::now(),
+                before: (before, gauges_before),
+                after: (after, counters.gauges()),
+            };
+            let device_name = &device.venue().device;
+            for line in crate::diagnosis::every_run(case.as_ref(), device_name, &around, colours) {
+                println!("{line}");
+            }
+            if let Ok(row) = &result {
+                if let Some(lines) = crate::diagnosis::divergent(row, case.as_ref(), &around) {
+                    report.hold(case.name(), lines);
+                }
+            }
+            report.add_result(result);
             let in_place = after.surfaces_in_place - before.surfaces_in_place;
             let copied = after.surfaces_copied - before.surfaces_copied;
             if in_place + copied > 0 {

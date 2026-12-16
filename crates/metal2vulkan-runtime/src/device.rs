@@ -10,7 +10,7 @@ use crate::counters::{Counters, Gauge, Site};
 use crate::error::{Error, Refusal};
 use crate::export::Exports;
 use crate::extension::{self, ConsumerFeature, DeviceExtension};
-use crate::fault::RecentCommandBuffer;
+use crate::fault::{LossTiming, RecentCommandBuffer};
 use crate::fill::Filler;
 use crate::floor;
 use crate::hazard::{HeapIds, Ids};
@@ -55,7 +55,9 @@ use std::time::{Duration, Instant};
 /// every caller's thread, and frees device memory; the submit thread, which
 /// runs every scheduled handler; the completion thread, which runs every completed handler and
 /// listener; and the reaper, which frees the semaphores and command pools the others give up, one
-/// at a time, so no driver free runs on the completion thread. The device is torn down when the
+/// at a time, so no driver free runs on the completion thread. A make of a render state's
+/// pipelines on a device without the attachment feedback loop starts one more, which lives only for
+/// that make ([`RenderPipelineState::finish_pipeline`](crate::RenderPipelineState::finish_pipeline)). The device is torn down when the
 /// last handle is dropped: the submit thread submits what is ready and ends what it holds with
 /// [`CommandBufferError::NotRun`](crate::CommandBufferError::NotRun); the completion thread
 /// retires the rest as the GPU completes it; the threads are joined; then every allocation is
@@ -257,7 +259,12 @@ pub(crate) struct Core {
     consumer_features: Vec<ConsumerFeature>,
     /// The device's one queue, the first of `family`, behind the lock that Vulkan's external
     /// synchronization of a queue needs: the runtime's submissions and binds hold it for their
-    /// calls, and the consumer's presents for theirs ([`Device::with_present_queue`]).
+    /// calls, and the consumer's presents for theirs ([`Device::with_present_queue`]). One queue
+    /// on every device, as presenting on a second queue of the family lost the device within
+    /// seconds on GTX 10-series cards under NVIDIA's Windows drivers 581 and 582 (the crate's
+    /// README, "Presenting"); the device tests
+    /// `every_device_is_made_with_one_queue_however_many_its_family_offers` and
+    /// `every_device_gets_one_queue_and_presents_and_submits_on_it` hold it.
     pub(crate) queue: Mutex<vk::Queue>,
     pub(crate) memory_types: floor::MemoryTypes,
     /// The flushes and invalidates of Shared memory where its type is not host-coherent: the
@@ -272,13 +279,32 @@ pub(crate) struct Core {
     pub(crate) counters: Counters,
     /// What the device's timestamps count.
     pub(crate) ticks: Ticks,
-    /// `VK_EXT_calibrated_timestamps`, the floor's: the GPU's clock read with the host's.
-    pub(crate) calibrated: ash::ext::calibrated_timestamps::Device,
+    /// The clock calibration extension's commands, which read the GPU's clock with the host's,
+    /// where the floor chose one (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`); none on a device
+    /// without clock calibration, which pairs the clocks at completions (`times::Calibration`).
+    pub(crate) calibrated: Option<crate::times::CalibratedTimestamps>,
     /// Device creation enabled the attachment feedback loop (`floor::Capabilities::feedback_loop`):
-    /// a draw reads an attachment of its pass with the image in the feedback layout, through a
-    /// pipeline of a state whose functions can read a texture, which takes the loop's colour flag
-    /// at the state's make (`crate::render::Draws::reads_textures`).
+    /// a draw reads an attachment of its pass with the image in the feedback layout, and sets the
+    /// loop's enable, which every render pipeline takes as dynamic state, to the colour aspect
+    /// where it reads one through the loop (`crate::render_encoder`).
     pub(crate) feedback_loop: bool,
+    /// `VK_EXT_attachment_feedback_loop_dynamic_state`'s command, where device creation enabled the
+    /// attachment feedback loop ([`feedback_loop`](Self::feedback_loop)): each draw sets the loop's
+    /// enable through it where it changes (`crate::command::Building::loop_needed`).
+    pub(crate) loop_enable: Option<ash::ext::attachment_feedback_loop_dynamic_state::Device>,
+    /// Device creation enabled the tile image's colour read (`floor::Capabilities::
+    /// tile_image_color_read`): every render content is lowered under
+    /// `VariantKey::tile_image_attachments`, and a draw reads a colour attachment its fragment
+    /// function fetches in place through its tile image where the attachment allows it
+    /// (`crate::render_encoder`'s attachment reads), with no barrier.
+    pub(crate) tile_image_color_read: bool,
+    /// Device creation enabled unified image layouts (`floor::Capabilities::unified_layouts`):
+    /// every image's home is the general layout, and a pass, blit, copy or staging write uses an
+    /// image there with no move ([`home`](Self::home)).
+    pub(crate) unified_layouts: bool,
+    /// Whether the own inputs form orders its colour reads in primitive order
+    /// ([`floor::Capabilities::raster_order`]).
+    pub(crate) raster_order: bool,
     /// Without the loop, every pass renders through a render pass object (`crate::render_pass`):
     /// the render pass objects the device keeps.
     pub(crate) render_passes: crate::render_pass::RenderPasses,
@@ -287,6 +313,10 @@ pub(crate) struct Core {
     /// carry their opaque capture addresses, and a block's capture (`Device::capture_info`)
     /// can be replayed on a new device to restore the same device addresses.
     pub(crate) capture_replay: bool,
+    /// Device creation enabled graphics pipeline libraries
+    /// (`floor::Capabilities::pipeline_libraries`): every render content is made as libraries,
+    /// each of its `VkPipeline`s a fast link of them (`crate::render`).
+    pub(crate) pipeline_libraries: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
     pub(crate) fault: Option<ash::ext::device_fault::Device>,
@@ -339,6 +369,10 @@ pub(crate) struct Core {
     /// driver is called.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_begins: std::sync::atomic::AtomicU32,
+    /// For the device tests: the segments' command buffers whose commands ended
+    /// (`command::Building::close`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) segment_ends: std::sync::atomic::AtomicU64,
     /// For the device tests: how many more of the completion thread's wakes
     /// (`complete::Done::wake`) fail as `vkSignalSemaphore` out of host memory, before the driver
     /// is called.
@@ -349,6 +383,11 @@ pub(crate) struct Core {
     /// memory, before the driver is called.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_waits: std::sync::atomic::AtomicU32,
+    /// For the device tests: how many more of the completion thread's GPU waits (its
+    /// `vkWaitSemaphores` of no timeout) fail as out of host memory once the driver's call
+    /// returned, which loses the device as the driver's failure would.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fail_gpu_waits: std::sync::atomic::AtomicU32,
     /// For the device tests: how many more of the submit thread's `vkQueueSubmit2` calls fail as
     /// out of device memory, before the driver is called, once [`pass_submits`](Self::pass_submits)
     /// more have gone to the driver.
@@ -368,6 +407,11 @@ pub(crate) struct Core {
     /// driver's call.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_record_ends: std::sync::atomic::AtomicU32,
+    /// For the device tests: how many more imports of a surface's release point into a semaphore
+    /// (`crate::release`) fail as `vkImportSemaphoreFdKHR` out of host memory, in place of the
+    /// driver's call, the semaphore made and destroyed.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
+    pub(crate) fail_sync_file_imports: std::sync::atomic::AtomicU32,
     /// For the device tests: where nonzero, the private arena's budget in place of the device's
     /// ([`Core::arena_budget`]), so a small dispatch splits.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -384,6 +428,10 @@ pub(crate) struct Core {
     /// in device test builds alone, and so does its read ([`Core::image_format_properties`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) extended_attachment_refused: AtomicBool,
+    /// For the device tests: the image format queries the device's own kept answers asked of it
+    /// ([`image_format_properties`](Self::image_format_properties)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) image_format_asks: std::sync::atomic::AtomicU64,
     /// For the device tests: the linear image query of a texture over a buffer refuses the input
     /// attachment usage (`texture::Plan`'s `linear_inputs`), as a device whose linear tiling
     /// query makes the image without it does. It exists in device test builds alone, and so does
@@ -403,18 +451,65 @@ pub(crate) struct Core {
     /// ([`Core::format_features`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) linear_attachments_dropped: AtomicBool,
+    /// For the device tests: the external image query refuses a linear image made for a
+    /// dma-buf, as RADV's does, so a texture over a dma-buf's import takes the explicit
+    /// `DRM_FORMAT_MOD_LINEAR` image where the device offers that one. It exists in device test
+    /// builds alone, and so does its read (`texture::linear_extent`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) linear_dma_buf_refused: AtomicBool,
+    /// For the device tests: the driver refuses the plane of each explicit
+    /// `DRM_FORMAT_MOD_LINEAR` image of a texture over a dma-buf
+    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), as RADV does a plane whose place
+    /// or pitch is no multiple of 256 bytes: the image the driver makes is destroyed and that
+    /// error answered in its place. It exists in device test builds alone, and so does its read
+    /// (`texture::explicit_image`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) plane_layout_refused: AtomicBool,
+    /// For the device tests: the driver makes each explicit `DRM_FORMAT_MOD_LINEAR` image of a
+    /// texture over a dma-buf and lays its plane 256 bytes of pitch past the pitch asked, derived
+    /// from the ask and never from the driver's own answer, so it never lands on the ask: the
+    /// plane layout read from the made image answers that pitch. It exists in device test builds
+    /// alone, and so does its read (`texture::explicit_image`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) plane_layout_moved: AtomicBool,
+    /// For the device tests: where not 0, the driver lays the plane of each explicit
+    /// `DRM_FORMAT_MOD_LINEAR` image of a texture over a dma-buf at this row pitch of its own,
+    /// whatever pitch was asked, as AMDVLK 2025.Q2.1 lays a plane whose asked pitch is not its own:
+    /// each read of the made image's plane layout answers it, the runtime's
+    /// (`texture::explicit_image`, before `plane_layout_moved`) and the tests' own. It exists in
+    /// device test builds alone, and so do its reads.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) plane_layout_own_pitch: std::sync::atomic::AtomicU64,
+    /// For the device tests: the process has no fd to spare for a duplicate of a dma-buf's fd,
+    /// so each duplicate the runtime makes of one, the block's at its import and a texture's for
+    /// its own import (`import::duplicate`), is refused while it is set. It exists in device test
+    /// builds alone, and so does its read.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+    pub(crate) dma_buf_dups_refused: AtomicBool,
+    /// For the device tests: a driver that fails a texture's own import of a dma-buf with
+    /// `VK_ERROR_INVALID_EXTERNAL_HANDLE`, the fd it was given left open, while it is set. It
+    /// exists in device test builds alone, and so does its read (`texture::over_allocate`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+    pub(crate) over_import_refused: AtomicBool,
+    /// For the device tests: a driver that fails a texture's own import of a dma-buf with
+    /// `VK_ERROR_INVALID_EXTERNAL_HANDLE` after closing the fd it was given, whose number another
+    /// file (`/dev/null`) then takes, while it is set. It exists in device test builds alone, and
+    /// so does its read (`texture::over_allocate`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+    pub(crate) over_import_fd_reused: AtomicBool,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
-    /// calibration whose host clock is read that long after its GPU tick.
+    /// calibration whose host clock is read that long after its GPU tick, or, negative, that long
+    /// before it.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) calibration_lateness: std::sync::atomic::AtomicU64,
+    pub(crate) calibration_shift: std::sync::atomic::AtomicI64,
     /// For the device tests: each pair of timestamps the completion thread read, a Metal command
     /// buffer's or the runtime's own (an upload's or a copy-in's), in the order it retired them,
     /// in raw ticks ([`Stamped`](crate::times::Stamped)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) stamped: Mutex<Vec<crate::times::Stamped>>,
-    /// For the device tests: where set, the next making of the staging region takes the barrier
+    /// For the device tests: where set, the next making of a staging region takes the barrier
     /// and meets the test at it twice before it allocates, once parked and once released; a
     /// later making finds none and meets nothing.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -481,6 +576,8 @@ pub(crate) struct Core {
     pub(crate) constexprs: Mutex<HashMap<(u32, [u64; 2]), Constexpr>>,
     /// [`Device::minimum_linear_texture_alignment`]'s answers, one per pixel format asked.
     pub(crate) linear_alignments: Mutex<HashMap<metal2vulkan::metal::PixelFormat, u64>>,
+    /// What a texture's plan asks the device, kept for its life (`crate::facts`).
+    pub(crate) facts: crate::facts::Facts,
     /// What a texture buffer's offset and width take
     /// ([`Device::minimum_texture_buffer_alignment`]).
     pub(crate) texels: crate::texture::TexelLimits,
@@ -641,6 +738,25 @@ pub struct DeviceOptions {
     /// both. The Vulkan device, its memory types and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) two_copies: bool,
+    /// For the device tests: the view of a device that lists none of these extensions. The
+    /// floor's check decides as on such a device (`floor::check_without`), so device creation
+    /// enables none of them and every answer that reads them is that device's: without the
+    /// floor's calibration extensions (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`) the completion
+    /// thread pairs the clocks at completions, without `VK_EXT_shader_stencil_export` a
+    /// `[[stencil]]` output is drawn by bits, and without any of the attachment feedback loop's
+    /// (`floor::ATTACHMENT_READ_EXTENSIONS`) the device has neither the loop nor a tile image's
+    /// colour read, renders every pass through a render pass object, and orders an input
+    /// attachment read within a draw where it lists the raster-order extension and reports its
+    /// colour feature (`floor::Capabilities::raster_order`). Empty, the floor's query decides.
+    /// The Vulkan device and every other answer are the same.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) without: &'static [&'static std::ffi::CStr],
+    /// For the device tests: the physical device's queue families as the device's making reads
+    /// them, in place of the device's own answers (a family that offers more queues); the floor's
+    /// check of the physical device, which chooses the family, reads the device's own. The Vulkan
+    /// device is the same.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) queue_families: Option<fn(&mut [vk::QueueFamilyProperties])>,
 }
 
 /// Takes a lock. A panic while another thread held it leaves what it guards usable (a queue, the
@@ -1072,8 +1188,9 @@ impl Device {
     /// returns, is the runtime's fixed-size internals: the zero source (64 KiB) and the parameter
     /// ring's first block (2 MiB). A call that needs one before it is made waits for that make,
     /// counted in [`Metrics::maker_waits`](crate::Metrics::maker_waits); where the make failed,
-    /// the call makes it on its own thread. The staging region (16 MiB) is made by the first copy
-    /// between a texture and the CPU, on its thread. After that the thread makes a class's next
+    /// the call makes it on its own thread. The first staging region (16 MiB) is made by the first
+    /// copy between a texture and the CPU, on its thread, and a further one (16 MiB, at most three)
+    /// by a copy that finds no room in those made. After that the thread makes a class's next
     /// allocation while the class holds no wholly free unit (16 MiB that no block holds) and the
     /// device is in use.
     ///
@@ -1094,14 +1211,11 @@ impl Device {
         let instance = physical.instance().clone();
         let vk_instance = instance.vk();
         let raw = physical.raw();
+        #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
         let capabilities = physical.check().map_err(Error::BelowFloor)?;
-        // Under `m2v_shared_view`, a device the test gives no view of its own reads its memory
-        // types through the refused device's (docs/VALIDATION.md).
-        #[cfg(all(test, m2v_shared_view, any(m2v_gpu, m2v_cpu_icd)))]
-        let options = DeviceOptions {
-            memory: (options.memory).or(Some(crate::tests::command::on_device::suite_view)),
-            ..options
-        };
+        // The view of a device that lists none of `options.without` (`DeviceOptions::without`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let capabilities = (physical.check_without(options.without)).map_err(Error::BelowFloor)?;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let capabilities = match options.memory {
             Some(view) => {
@@ -1123,6 +1237,15 @@ impl Device {
         let family = capabilities.queue_family;
         // SAFETY: as above.
         let families = unsafe { vk_instance.get_physical_device_queue_family_properties(raw) };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let families = match options.queue_families {
+            Some(view) => {
+                let mut families = families;
+                view(&mut families);
+                families
+            }
+            None => families,
+        };
         // One queue on every device, however many the family offers: the consumer presents on
         // the queue the runtime renders on.
         let priorities = [1.0_f32];
@@ -1147,7 +1270,10 @@ impl Device {
             mut robustness2,
             mut portability,
             mut feedback_loop,
+            mut feedback_loop_dynamic,
+            mut local_read,
             mut divisor,
+            mut raster_order,
             mut border_swizzle,
             mut linear_attachment,
             mut fault,
@@ -1158,6 +1284,9 @@ impl Device {
             mut pipeline_robustness,
             mut extended_dynamic_state,
             mut mesh,
+            mut tile_image,
+            mut unified_layouts,
+            mut graphics_pipeline_library,
         } = enabled_features;
         // `sparseBinding` for imports over several dma-bufs (`Device::import_dma_bufs`), only where
         // the device's queries offer that import: it changes no other path, as only that import
@@ -1203,7 +1332,19 @@ impl Device {
             features = features.push_next(&mut portability);
         }
         if capabilities.feedback_loop {
-            features = features.push_next(&mut feedback_loop);
+            features = features
+                .push_next(&mut feedback_loop)
+                .push_next(&mut feedback_loop_dynamic)
+                .push_next(&mut local_read);
+        }
+        if capabilities.tile_image_color_read {
+            features = features.push_next(&mut tile_image);
+        }
+        if capabilities.unified_layouts {
+            features = features.push_next(&mut unified_layouts);
+        }
+        if capabilities.raster_order {
+            features = features.push_next(&mut raster_order);
         }
         if enabled(ash::khr::vertex_attribute_divisor::NAME)
             || enabled(ash::ext::vertex_attribute_divisor::NAME)
@@ -1236,6 +1377,9 @@ impl Device {
         if enabled(ash::ext::mesh_shader::NAME) {
             features = features.push_next(&mut mesh);
         }
+        if capabilities.pipeline_libraries {
+            features = features.push_next(&mut graphics_pipeline_library);
+        }
         // SAFETY: as for the floor check.
         let listed = unsafe { vk_instance.enumerate_device_extension_properties(raw) }
             .map_err(Error::vulkan("vkEnumerateDeviceExtensionProperties"))?;
@@ -1261,10 +1405,12 @@ impl Device {
         // `extension::choose` that it offers each of the consumer's and its features.
         let device = unsafe { vk_instance.create_device(raw, &info, None) }
             .map_err(Error::vulkan("vkCreateDevice"))?;
-        // The layouts its commands name, where a test records them (`tests::layouts`).
-        // SAFETY: the device was made from `vk_instance` just now, and nothing has used it.
+        // The layouts its commands name, and the queues it was made with, gets and submits on,
+        // where a test records them (`tests::layouts`).
+        // SAFETY: the device was made from `vk_instance` with `info` just now, and nothing has
+        // used it.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let device = unsafe { crate::tests::layouts::recorded(vk_instance, device) };
+        let device = unsafe { crate::tests::layouts::recorded(vk_instance, &info, device) };
         drop(links);
         let mut vulkan11 = vk::PhysicalDeviceVulkan11Properties::default();
         let mut vulkan12 = vk::PhysicalDeviceVulkan12Properties::default();
@@ -1338,7 +1484,11 @@ impl Device {
             properties.properties.limits.timestamp_period,
             families[family as usize].timestamp_valid_bits,
         );
-        let calibrated = ash::ext::calibrated_timestamps::Device::new(vk_instance, &device);
+        let calibrated = crate::times::CalibratedTimestamps::load(
+            vk_instance,
+            &device,
+            &capabilities.extensions,
+        );
         // SAFETY: the device was made from `raw` with `capabilities.extensions`.
         let imports = unsafe {
             Imports::new(
@@ -1363,6 +1513,9 @@ impl Device {
         let mesh = (capabilities.extensions)
             .contains(&ash::ext::mesh_shader::NAME)
             .then(|| ash::ext::mesh_shader::Device::new(vk_instance, &device));
+        let loop_enable = (capabilities.feedback_loop).then(|| {
+            ash::ext::attachment_feedback_loop_dynamic_state::Device::new(vk_instance, &device)
+        });
         let sample_locations = (capabilities.extensions)
             .contains(&ash::ext::sample_locations::NAME)
             .then(|| {
@@ -1472,8 +1625,13 @@ impl Device {
             ticks,
             calibrated,
             feedback_loop: capabilities.feedback_loop,
+            loop_enable,
+            tile_image_color_read: capabilities.tile_image_color_read,
+            unified_layouts: capabilities.unified_layouts,
+            raster_order: capabilities.raster_order,
             render_passes,
             capture_replay,
+            pipeline_libraries: capabilities.pipeline_libraries,
             fault,
             mesh,
             indirect,
@@ -1493,9 +1651,13 @@ impl Device {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_begins: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            segment_ends: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_wakes: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_waits: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fail_gpu_waits: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_submits: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1504,6 +1666,8 @@ impl Device {
             fail_record_begins: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_record_ends: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
+            fail_sync_file_imports: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             arena_budget: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1511,14 +1675,30 @@ impl Device {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             extended_attachment_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            image_format_asks: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_inputs_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_atomics_dropped: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_attachments_dropped: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            linear_dma_buf_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            plane_layout_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            plane_layout_moved: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            plane_layout_own_pitch: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+            dma_buf_dups_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+            over_import_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+            over_import_fd_reused: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            calibration_lateness: std::sync::atomic::AtomicU64::new(0),
+            calibration_shift: std::sync::atomic::AtomicI64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             stamped: Mutex::default(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1549,6 +1729,7 @@ impl Device {
             samplers: Mutex::new(SamplerTable::new(sampler_cap)),
             constexprs: Mutex::new(HashMap::new()),
             linear_alignments: Mutex::new(HashMap::new()),
+            facts: crate::facts::Facts::new(),
             texels,
             copied_overs: AtomicUsize::new(0),
             limits,
@@ -1770,7 +1951,15 @@ impl Device {
     /// scheduled
     /// ([`CommandBuffer::wait_until_scheduled`](crate::CommandBuffer::wait_until_scheduled) has
     /// returned for it, or `f` runs in its scheduled handler). A present that blocks holds the
-    /// runtime's submissions while it blocks.
+    /// runtime's submissions while it blocks. A batch `f` submits that waits for a host signal
+    /// given later delays the completion of earlier command buffers on a driver whose query read
+    /// waits for the device's idle, lavapipe being the one read (Mesa's `lvp_query.c`).
+    ///
+    /// One queue on every device, as presenting on a second queue of the family lost the device
+    /// within seconds on GTX 10-series cards under NVIDIA's Windows drivers 581 and 582 (the
+    /// crate's README, "Presenting"); the device tests
+    /// `every_device_is_made_with_one_queue_however_many_its_family_offers` and
+    /// `every_device_gets_one_queue_and_presents_and_submits_on_it` hold it.
     pub fn with_present_queue<R>(&self, f: impl FnOnce(vk::Queue) -> R) -> R {
         let queue = lock(&self.shared.core.queue);
         f(*queue)
@@ -1780,6 +1969,21 @@ impl Device {
     /// device is torn down.
     pub fn counters(&self) -> Counters {
         self.shared.core.counters.clone()
+    }
+
+    /// No Metal counterpart (x86Sim): forgets the compiled contents, compute and render, of the
+    /// device's map of the last 1,024 contents used that nothing else holds (no pipeline state,
+    /// and no command buffer that has not retired) and whose last lookup or keep is at least
+    /// `idle` old. Each goes at once, with its `VkPipeline`s and shader modules; a later state of
+    /// its content compiles it again, from the cache directory where it holds the lowerings. A
+    /// content a live state holds stays in the map, so a later state of it shares it rather than
+    /// compiling a second. For a long-lived consumer whose programs come and go (a simulator's
+    /// apps), whose map otherwise keeps every content its ended programs made, up to the cap, for
+    /// the device's life. Answers the entries forgotten (`Gauges::kernel_entries` falls by as
+    /// many).
+    pub fn forget_idle_contents(&self, idle: Duration) -> usize {
+        let core = &self.shared.core;
+        core.kernels.forget_idle(idle, &core.counters)
     }
 
     /// What lost the device: the Vulkan call and result of its first loss, a call of the
@@ -1799,6 +2003,25 @@ impl Device {
     /// exceptions ([`DeviceLoss`]).
     pub fn loss(&self) -> Option<DeviceLoss> {
         self.shared.core.work.lock().loss()
+    }
+
+    /// No Metal counterpart: when the device's first loss came, against the last time the
+    /// completion thread saw the GPU complete the device's work before it, with the command
+    /// buffers then still in flight; how long the failing call was inside the driver, where the
+    /// runtime timed it, and, for a `vkQueueSubmit2`, whether a free of the runtime's ran beside
+    /// it; and the frees in flight and the ranges freed in the second before the loss
+    /// ([`LossTiming`]); None while the device is not lost. It is set as the runtime learns of
+    /// the loss, its own Vulkan call's or one the consumer reports ([`Device::report_loss`]),
+    /// before [`Device::loss`] answers it and before any command buffer ends
+    /// [`CommandBufferError::DeviceLost`](crate::CommandBufferError::DeviceLost) by it, and a
+    /// later loss never changes it. The completion side keeps it under the lock it already
+    /// takes: a count of the command buffers in flight, and the host time each round that sees a
+    /// completion already reads. A submission's call is timed by the reads its counts already
+    /// make; the completion thread reads the host clock once before each of its waits on the GPU,
+    /// into a local of its own. The frees in flight and the ranges freed are read at the loss
+    /// alone. A read takes that lock and changes nothing.
+    pub fn loss_timing(&self) -> Option<LossTiming> {
+        self.shared.core.done.loss_timing()
     }
 
     /// No Metal counterpart: each live queue's last 8 command buffers committed, in commit
@@ -1831,7 +2054,7 @@ impl Device {
     /// [`fault`](DeviceLoss::fault) is the one `loss` carries. As at any loss, the device is not
     /// recovered.
     pub fn report_loss(&self, loss: DeviceLoss) {
-        complete::lose(&self.shared.core, loss);
+        complete::lose(&self.shared.core, loss, None);
     }
 
     /// No Metal counterpart: waits, up to `timeout`, until every command buffer committed is no
@@ -1922,7 +2145,7 @@ impl Device {
     /// Metal is silent on the bytes of a placement heap's memory and of a texture placed there.
     ///
     /// Err: [`Limit::BlockLen`](crate::Limit::BlockLen) past the device's largest allocation or
-    /// buffer; [`Limit::BlockIds`](crate::Limit::BlockIds);
+    /// buffer;
     /// [`Limit::MemoryAllocations`](crate::Limit::MemoryAllocations) where the block takes an
     /// allocation past the device's count;
     /// [`Limit::HostMemory`](crate::Limit::HostMemory) where the allocation the block takes, a
@@ -2005,7 +2228,8 @@ impl Device {
     /// free unit: the last idle 16 MiB allocation in the order the allocations were made. A long
     /// allocation, which a take longer than 16 MiB made for itself, is never the reserve. Once the
     /// device is quiet, with no command buffer in flight and no event for a second, the thread
-    /// frees every idle allocation, the reserves included.
+    /// frees every idle allocation but the reserve of a class that holds a block, which it keeps
+    /// through the quiet, so the take that ends it lands in memory made ahead.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's block, whose handle is dropped all the
     /// same.
@@ -2452,6 +2676,24 @@ pub(crate) struct EncoderLimits {
 }
 
 impl Core {
+    /// The home layout of an image whose use's own layout is `wanted`: the general layout where
+    /// device creation enabled unified image layouts ([`unified_layouts`](Self::unified_layouts)),
+    /// in which every use of the image is as fast as in its own (Vulkan's `unifiedImageLayouts`);
+    /// `wanted` elsewhere. The attachment feedback layout and the present layout are kept on both:
+    /// a read through the loop moves the image to the feedback layout (the general layout in its
+    /// place would take `VkAttachmentFeedbackLoopInfoEXT` on the rendering, which the runtime does
+    /// not chain), and a drawable is presented from the present layout.
+    pub(crate) fn home(&self, wanted: vk::ImageLayout) -> vk::ImageLayout {
+        let kept = [
+            vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT,
+            vk::ImageLayout::PRESENT_SRC_KHR,
+        ];
+        match self.unified_layouts && !kept.contains(&wanted) {
+            true => vk::ImageLayout::GENERAL,
+            false => wanted,
+        }
+    }
+
     /// The layout of a pipeline that reads set 3 where `inputs` ([`Core::inputs_layout`], which a
     /// pipeline that reads it is made only beside: `crate::pipeline::reads_input_attachments`),
     /// else of one that reads set 2 where `planes` ([`Core::planes_layout`], likewise:
@@ -2504,33 +2746,45 @@ impl Core {
         self.counters.set(Gauge::StageEntryBytes, bytes);
     }
 
-    /// The memory type of a class's blocks.
-    /// What the device makes of an image of `info`'s format, type, tiling, usage and flags;
-    /// `None` where it makes none.
+    /// What the device makes of an image of `query`'s format, type, tiling, usage, flags and
+    /// listed formats, `None` where it makes none: the answer the device keeps
+    /// (`crate::facts`), asked once.
     pub(crate) fn image_format_properties(
         &self,
-        info: &vk::PhysicalDeviceImageFormatInfo2<'_>,
-    ) -> Option<vk::ImageFormatProperties> {
+        query: &crate::facts::ImageQuery,
+    ) -> crate::facts::Answer {
+        self.kept_image_format(&self.facts, Some(&self.counters), query)
+    }
+
+    /// [`image_format_properties`](Self::image_format_properties)'s answer from `facts`, whose
+    /// new entries count in `counters` where it is given: the device's maps, or, for a comparison
+    /// the device tests make, maps of their own.
+    pub(crate) fn kept_image_format(
+        &self,
+        facts: &crate::facts::Facts,
+        counters: Option<&Counters>,
+        query: &crate::facts::ImageQuery,
+    ) -> crate::facts::Answer {
         // The device tests' stand-in for a device that refuses an image of extended usage the
-        // colour attachment usage its own format lacks (`extended_attachment_refused`).
+        // colour attachment usage its own format lacks (`extended_attachment_refused`), asked
+        // before the kept answers so that it holds whatever they kept.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if (self.extended_attachment_refused).load(std::sync::atomic::Ordering::Relaxed)
-            && info.flags.contains(vk::ImageCreateFlags::EXTENDED_USAGE)
-            && info.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
-            && !(self.format_features(info.format).1)
+            && query.flags.contains(vk::ImageCreateFlags::EXTENDED_USAGE)
+            && query.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+            && !(self.format_features(query.format).1)
                 .contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT)
         {
             return None;
         }
-        let mut properties = vk::ImageFormatProperties2::default();
-        // SAFETY: the physical device is the instance's, which is Vulkan 1.3.
-        unsafe {
-            self.instance
-                .vk()
-                .get_physical_device_image_format_properties2(self.physical, info, &mut properties)
-        }
-        .ok()
-        .map(|()| properties.image_format_properties)
+        facts.query(query, counters, || {
+            // The device tests count the queries a device's own maps ask of it.
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            if counters.is_some() {
+                (self.image_format_asks).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            query.ask(self.instance.vk(), self.physical)
+        })
     }
 
     /// The device's features for `format`: its linear tiling's, then its optimal tiling's.
@@ -2690,6 +2944,8 @@ impl Drop for Shared {
             // The map's kernels hold the core: a kernel no state holds goes now, its modules and
             // pipelines freed with the core.
             core.kernels.clear(&core.counters);
+            // The kept answers of texture plans go with it.
+            core.facts.clear(&core.counters);
             // So do the render pass objects it keeps.
             core.render_passes.clear();
             // So do the templates of reset commands, whose blocks hold it.
@@ -2726,7 +2982,7 @@ impl Drop for Core {
         // The store's removal thread, the one thread no stop ends, is waited for here, so every
         // gauge, `Gauges::threads` among them, reads zero once the core is gone.
         self.caches.join_removal();
-        if let Some(region) = self.work.take_region() {
+        for region in self.work.take_regions() {
             self.counters
                 .fall_by(Gauge::StagingBytes, crate::staging::REGION_LEN);
             // SAFETY: every upload that copied through it retired, and no call reads it.

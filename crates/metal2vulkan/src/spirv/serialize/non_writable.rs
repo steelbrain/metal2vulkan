@@ -193,6 +193,7 @@ fn memory_write(inst: &Inst) -> Option<Write> {
         | Inst::SampledImage { .. }
         | Inst::Image(_)
         | Inst::ImageSample { .. }
+        | Inst::ColorAttachmentRead { .. }
         | Inst::ImageFetch { .. }
         | Inst::ImageGather { .. }
         | Inst::ImageDrefGather { .. }

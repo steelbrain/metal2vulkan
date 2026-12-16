@@ -13,7 +13,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::kernel_map::Chroma;
+    use crate::kernel_map::{Aliases, Chroma};
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples, forms, library};
     use crate::tests::labels::Label;
@@ -76,7 +76,7 @@ mod on_device {
                     slots: [0, *slots],
                     ..Chroma::default()
                 };
-                let decoded = (state.for_draws(&device, (0, [0; 2], chroma)))
+                let decoded = (state.for_draws(&device, (0, &Aliases::default(), chroma)))
                     .unwrap_or_else(|error| panic!("{name}: {case}: {error}"));
                 let after = device.counters().metrics();
                 let contents = after.chroma_contents - before.chroma_contents;

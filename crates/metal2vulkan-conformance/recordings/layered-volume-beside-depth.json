@@ -1,0 +1,1213 @@
+{
+  "format": 1,
+  "case": "layered-volume-beside-depth",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "rt6_layered.ll",
+      "entry": "rt6_layered_vertex+rt6_layered_fragment",
+      "source_sha256": "dac7953dc974ba81ac0111b399725c8d6a0915f565122335998084e7bfa43e4d"
+    },
+    {
+      "fixture": "rt6_layered.air.ll",
+      "entry": "rt6_layered_vertex+rt6_layered_fragment",
+      "source_sha256": "766446b11ece395112d577cde889511591cbf1a54fcaf84f04864b701ac2a436"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 8,
+      "outcomes": [
+        {
+          "runs": 8,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:rt6_layered",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dac7953dc974ba81ac0111b399725c8d6a0915f565122335998084e7bfa43e4d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:rt6_layered",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "766446b11ece395112d577cde889511591cbf1a54fcaf84f04864b701ac2a436"
+                        }
+                      }
+                    },
+                    {
+                      "name": "layers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01acecb507abfe1a354aa8064f4af5d3f1acd019e37db3c11c97523b71c76e9d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth-state",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0dbc8b6d87c4c741a7ada41a96fad8ee7e477cbd168acf57fb3a33fac26cb7c6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "layered-depth",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4cfa5b42ca669328764e67cd9a34bb8f90b16ed7ca8d85e8443783d7ccce15ed"
+                        }
+                      }
+                    },
+                    {
+                      "name": "bands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d79f56658d5942678d01f1f46a0399470ef8adc14d5f2cbfadd29dbb7f4e756"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target:rtal-2/layered/plane-1+depth-slice-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d2b480f4212e1b31323428559d0f3feb5a38964d83c34524db070c29c72ed7d2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth:rtal-2/layered/plane-1+depth-slice-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "20b87ad4dc7df5add5b1ddbf005f64b3974f7d51f4d6ce2f703de8e017a1f2b2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth-place:rtal-2/layered/plane-1+depth-slice-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "place:rtal-2/layered/plane-1+depth-slice-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "64ae15b496dca6791fe16b3f9f080a2cade420d6b6af169e962b1106ec340048"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:rtal-2/layered/plane-1+depth-slice-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "131f821492580c1ac5467c4f742213a14d7ffae352299cd9ad304514101bffef"
+                        }
+                      }
+                    },
+                    {
+                      "name": "values:rtal-2/layered/plane-1+depth-slice-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e83596f1631ee6159068f1eb2588aac54b718052ff9fdc64b0b87264ec4a2ab7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "shape:rtal-2/layered/plane-1+depth-slice-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db49223a2cf9616171322e5325816a7a579582ebdce91c2f89df8df7aa8aac01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-rect:rtal-2/layered/plane-1+depth-slice-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "754cebf866e7e0bf139b4fd08acfcf04b6e72d9db0d0214eefbcc7706a0ca914"
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e86576aa6754cb0ffde5dbffd7be021a911a15d051509f1885a1da0daa860403"
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5305bc22fb63373e0832b87414ca71134f7c20636643f1f08ce128d22986cf1d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "208c887f2263c83011a557337925902b71539efbc7def920cba0c5d91044d6f3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f43a1ea8351d19a500759d051e8f151aee00c716c6252b9e4d26e9a9463c6114"
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-0/plane-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "caa0e5e0ab43ec21fc89ef13a35a6efd59642f9c18b24909a97aed2e8c7e0245"
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-1/plane-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0d8f3d2412aa6c036b68cabb04adf30eb62fab518f37514514cab3e966bf2cef"
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-2/plane-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d37175a093c4aefc979481c0816e6a8fd2da243fd1a38ab9e96bc26520f78501"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:rtal-2/layered/plane-1+depth-slice-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "29c6c9a635ccae78526e3ce67a923ba66d502856d2fed35069db216781125c74"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c0cdbb6e45249a718e7e605f801cf43f673a22fcf0347034da71f6be2e4f4d5e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5773c7f7f6b3c0f2f4ca1625fc95bd3ea78b6f9787e49fb1849cbee5a9ef8901"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "25c332cde7f4e659634511b8caa33fd3697c197e41b36e15d776ac29d68ab2b1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ac0e78301d935bfd3de05cd3e10a6f271f4250c290c90414e00efed3728ced2a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-0/plane-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c0cdbb6e45249a718e7e605f801cf43f673a22fcf0347034da71f6be2e4f4d5e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-1/plane-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "382743fbb0f84201dd73b023926023f1634abc3a7de8c0b15420311324756515"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-2/plane-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "223151575192a07a542b6685f6d6537285b7acef9fcb29a29e3b3d46f288e839"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library:rt6_layered",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline:rtal-2/layered/plane-1+depth-slice-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target:rtal-2/layered/plane-1+depth-slice-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "depth:rtal-2/layered/plane-1+depth-slice-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "depth-state:rtal-2/layered/plane-1+depth-slice-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:values:rtal-2/layered/plane-1+depth-slice-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:shape:rtal-2/layered/plane-1+depth-slice-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:layers:rtal-2/layered/plane-1+depth-slice-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:read:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:read:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:read:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:read:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:read:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-0/plane-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:read:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-1/plane-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:read:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-2/plane-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pieces",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-0",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-1",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-2",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-3",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-0/plane-0",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-1/plane-0",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "prime:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-2/plane-0",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:rtal-2/layered/plane-1+depth-slice-0",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-0",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-1",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-2",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:color/level-0/slice-0/plane-3",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-0/plane-0",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-1/plane-0",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:rtal-2/layered/plane-1+depth-slice-0:depth/level-0/slice-2/plane-0",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/rtal-2/layered/plane-1+depth-slice-0/color/level-0/slice-0/plane-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/rtal-2/layered/plane-1+depth-slice-0/color/level-0/slice-0/plane-1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/rtal-2/layered/plane-1+depth-slice-0/color/level-0/slice-0/plane-2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/rtal-2/layered/plane-1+depth-slice-0/color/level-0/slice-0/plane-3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/rtal-2/layered/plane-1+depth-slice-0/depth/level-0/slice-0/plane-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/rtal-2/layered/plane-1+depth-slice-0/depth/level-0/slice-1/plane-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/rtal-2/layered/plane-1+depth-slice-0/depth/level-0/slice-2/plane-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "planes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "rtal-2/layered/plane-1+depth-slice-0",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "color/level-0/slice-0/plane-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "kAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "texture": {
+                                    "level": 0,
+                                    "slice": 0,
+                                    "aspect": "color",
+                                    "sample": 0,
+                                    "origin": [
+                                      0,
+                                      0,
+                                      0
+                                    ],
+                                    "size": [
+                                      8,
+                                      8,
+                                      1
+                                    ]
+                                  }
+                                },
+                                "element": "u32",
+                                "row_offset": 0,
+                                "row_elements": 8,
+                                "row_pitch": 32,
+                                "rows": 8,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "compared"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "color/level-0/slice-0/plane-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAEAAAABAAAAAQAAAAEAAAcAAAAHAAAABwAAAAcAAAAAAQAAAAEAAAABAAAAAQAABwAAAAcAAAAHAAAABwAAAAABAAAAAQAAAAEAAAABAAAHAAAABwAAAAcAAAAHAAAAAAEAAAABAAAAAQAAAAEAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "texture": {
+                                    "level": 0,
+                                    "slice": 0,
+                                    "aspect": "color",
+                                    "sample": 0,
+                                    "origin": [
+                                      0,
+                                      0,
+                                      1
+                                    ],
+                                    "size": [
+                                      8,
+                                      8,
+                                      1
+                                    ]
+                                  }
+                                },
+                                "element": "u32",
+                                "row_offset": 0,
+                                "row_elements": 8,
+                                "row_pitch": 32,
+                                "rows": 8,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "compared"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "color/level-0/slice-0/plane-2",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQIAAAECAAABAgAAAQIAAAcAAAAHAAAABwAAAAcAAAABAgAAAQIAAAECAAABAgAABwAAAAcAAAAHAAAABwAAAAECAAABAgAAAQIAAAECAAAHAAAABwAAAAcAAAAHAAAAAQIAAAECAAABAgAAAQIAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAAcAAAAHAAAABwAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "texture": {
+                                    "level": 0,
+                                    "slice": 0,
+                                    "aspect": "color",
+                                    "sample": 0,
+                                    "origin": [
+                                      0,
+                                      0,
+                                      2
+                                    ],
+                                    "size": [
+                                      8,
+                                      8,
+                                      1
+                                    ]
+                                  }
+                                },
+                                "element": "u32",
+                                "row_offset": 0,
+                                "row_elements": 8,
+                                "row_pitch": 32,
+                                "rows": 8,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "compared"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "color/level-0/slice-0/plane-3",
+                          "observed": {
+                            "value": {
+                              "bytes": "kwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAJMBAACTAQAAkwEAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "texture": {
+                                    "level": 0,
+                                    "slice": 0,
+                                    "aspect": "color",
+                                    "sample": 0,
+                                    "origin": [
+                                      0,
+                                      0,
+                                      3
+                                    ],
+                                    "size": [
+                                      8,
+                                      8,
+                                      1
+                                    ]
+                                  }
+                                },
+                                "element": "u32",
+                                "row_offset": 0,
+                                "row_elements": 8,
+                                "row_pitch": 32,
+                                "rows": 8,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "compared"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "depth/level-0/slice-0/plane-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAPwAAAD8AAAA/AAAAPwAAQD8AAEA/AABAPwAAQD8AAAA/AAAAPwAAAD8AAAA/AABAPwAAQD8AAEA/AABAPwAAAD8AAAA/AAAAPwAAAD8AAEA/AABAPwAAQD8AAEA/AAAAPwAAAD8AAAA/AAAAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "texture": {
+                                    "level": 0,
+                                    "slice": 0,
+                                    "aspect": "depth",
+                                    "sample": 0,
+                                    "origin": [
+                                      0,
+                                      0,
+                                      0
+                                    ],
+                                    "size": [
+                                      8,
+                                      8,
+                                      1
+                                    ]
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 8,
+                                "row_pitch": 32,
+                                "rows": 8,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "compared"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "depth/level-0/slice-1/plane-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAPwAAAD8AAAA/AAAAPwAAQD8AAEA/AABAPwAAQD8AAAA/AAAAPwAAAD8AAAA/AABAPwAAQD8AAEA/AABAPwAAAD8AAAA/AAAAPwAAAD8AAEA/AABAPwAAQD8AAEA/AAAAPwAAAD8AAAA/AAAAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "texture": {
+                                    "level": 0,
+                                    "slice": 1,
+                                    "aspect": "depth",
+                                    "sample": 0,
+                                    "origin": [
+                                      0,
+                                      0,
+                                      0
+                                    ],
+                                    "size": [
+                                      8,
+                                      8,
+                                      1
+                                    ]
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 8,
+                                "row_pitch": 32,
+                                "rows": 8,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "compared"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "depth/level-0/slice-2/plane-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOgAA4DoAAOA6AADgOg=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "texture": {
+                                    "level": 0,
+                                    "slice": 2,
+                                    "aspect": "depth",
+                                    "sample": 0,
+                                    "origin": [
+                                      0,
+                                      0,
+                                      0
+                                    ],
+                                    "size": [
+                                      8,
+                                      8,
+                                      1
+                                    ]
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 8,
+                                "row_pitch": 32,
+                                "rows": 8,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "compared"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "RenderPass Descriptor Validation\nMixing MTLTextureType3D with other attachment types is not allowed when renderTargetArrayLength is not zero"
+        }
+      }
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 1.93",
+      "instrument": 425,
+      "times": {
+        "case": "layered-volume-beside-depth",
+        "calls": 23,
+        "in_calls": 33609499,
+        "on_cpu": 1712123,
+        "blocked": 31889499,
+        "elsewhere": 8125416,
+        "spend": 41978499,
+        "spend_least": 40550499,
+        "spend_most": 63224125,
+        "per_call": [
+          {
+            "call": "buffer",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 5916,
+            "on_cpu": 6041,
+            "blocked": 0,
+            "wall_least": 5542,
+            "wall_most": 6416,
+            "wall_total": 23958,
+            "on_cpu_total": 24459,
+            "blocked_total": 0
+          },
+          {
+            "call": "depth_stencil_state",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 40000,
+            "on_cpu": 40125,
+            "blocked": 0,
+            "wall_least": 37833,
+            "wall_most": 88041,
+            "wall_total": 40000,
+            "on_cpu_total": 40125,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 24059583,
+            "on_cpu": 661125,
+            "blocked": 23373749,
+            "wall_least": 23456792,
+            "wall_most": 42450334,
+            "wall_total": 24059583,
+            "on_cpu_total": 661125,
+            "blocked_total": 23373749
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 7,
+            "most_calls": 7,
+            "wall": 2667,
+            "on_cpu": 2750,
+            "blocked": 0,
+            "wall_least": 2375,
+            "wall_most": 2750,
+            "wall_total": 21000,
+            "on_cpu_total": 22001,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 8867125,
+            "on_cpu": 632708,
+            "blocked": 8234417,
+            "wall_least": 8674084,
+            "wall_most": 10621333,
+            "wall_total": 8867125,
+            "on_cpu_total": 632708,
+            "blocked_total": 8234417
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 197750,
+            "on_cpu": 198084,
+            "blocked": 0,
+            "wall_least": 164417,
+            "wall_most": 224958,
+            "wall_total": 197750,
+            "on_cpu_total": 198084,
+            "blocked_total": 0
+          },
+          {
+            "call": "target",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 21166,
+            "on_cpu": 21375,
+            "blocked": 0,
+            "wall_least": 18458,
+            "wall_most": 25542,
+            "wall_total": 74041,
+            "on_cpu_total": 74458,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 7,
+            "most_calls": 7,
+            "wall": 3709,
+            "on_cpu": 3875,
+            "blocked": 0,
+            "wall_least": 3625,
+            "wall_most": 4084,
+            "wall_total": 28041,
+            "on_cpu_total": 29290,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}

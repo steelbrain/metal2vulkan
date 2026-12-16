@@ -12,19 +12,28 @@
 //! fragment function can record where the device's conversion is not measured to be Metal's
 //! (`PrecisionNote::DeviceColorConversion`); it rounds none of them.
 //!
-//! The map names each rule as the function's lowering on the profile tells it apart
-//! ([`lowered`]): a rule whose channel the device's conversion stores and notes alike, Metal's
-//! rule or not (an 8-bit unorm channel's on lavapipe, say), is [`ChannelWrite::Device`]. So a
-//! fragment function linked into pipelines that differ there alone -- a sweep of blend states,
-//! one of them of factors one and zero -- compiles under one map, once. Whether a pipeline's
-//! attachment takes a rule of Metal's at all, which decides its blend of one and zero
-//! (`link::graphics`), is the pipeline's own ([`takes_metal_rule`]).
+//! The map names each rule as far as it changes the function's words ([`words`]): a channel the
+//! function rounds itself keeps its rule ([`ChannelWrite::FloatNearestEven`]), and every other
+//! channel is [`ChannelWrite::Device`], whose conversion the device makes, whatever the format,
+//! the blend or the device. So a fragment function linked into pipelines that differ only
+//! there compiles under one map, once: a sweep of blend states (one of them of factors one and
+//! zero) does, and so do formats whose writes lower to the same words, such as `BGRA8Unorm` and
+//! `RGBA16Float` at Metal's default rounding. What each pipeline's own attachments make of the
+//! outputs is the pipeline's, outside the shared module. Link notes it
+//! ([`conversion_notes`]): the device's conversion, the device's rounding of a blend, and the
+//! device's NaN in a half-float channel. It reads the function's float outputs
+//! (`StageIo::float_colors`). Whether a pipeline's attachment takes a rule of Metal's at all,
+//! which decides its blend of one and zero (`link::graphics`), is the pipeline's own
+//! ([`takes_metal_rule`]).
 //!
 //! Under `TextureWriteRoundingMode::NearestEven` (Apple's `textureWriteRoundingMode` 2) Metal
 //! rounds a render state's half-float channels to nearest even ([`HALF_NEAREST`]), the mode the
 //! pipeline asks for, which MoltenVK's conversion (toward zero, Metal's default) does not give: the
 //! function rounds each such channel itself on every profile, where the channel stores the output
-//! as written.
+//! as written. So it does at either mode for the red, green and blue of a two-plane YCbCr
+//! attachment a pass renders through its image of `half`s, which Metal's tile holds rounded to
+//! nearest even (`metal::format::write_conversion`): after a blend of other factors the device's
+//! blending rounds the blend's result into the `half` ([`ChannelWrite::Device`]).
 //!
 //! An attachment that blends with factors other than one and zero keeps the device's conversion
 //! of the blend's result ([`ChannelWrite::Device`]), and so does the alpha of attachment 0 under
@@ -43,7 +52,9 @@
 //! color attachment of the pipeline's descriptor ([`color_writes`]); the fragment function
 //! records the entries of the attachments it writes (`StageIo::color_writes`), and link derives
 //! them again from the pipeline it links into ([`check`]): a fragment compiled for another map,
-//! a standalone one compiled without the descriptor included, is `NeedsInput(ColorWrites)`.
+//! a standalone one compiled without the descriptor included, is `NeedsInput(ColorWrites)`. The
+//! notes link adds ([`conversion_notes`]) are the linked fragment stage's
+//! (`StageModule::precision_notes`), not the function's own.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -66,9 +77,8 @@ use crate::pipeline::sym::PushField;
 /// The color writes of a fragment function writing the attachments `written` (dual-source index
 /// 0) of a pipeline whose color attachments are `colors` (alpha-to-coverage on where
 /// `alpha_to_coverage`, its half-float channels rounding by `rounding`) on profile `p` (the
-/// module docs): each channel's rule as the function's lowering on `p` tells it apart
-/// ([`lowered`]), so pipelines whose rules differ only where the lowering does not compile the
-/// function under one map.
+/// module docs): each channel's rule as far as it changes the function's words ([`words`]), so
+/// pipelines whose rules differ only where the words do not compile the function under one map.
 pub(crate) fn color_writes(
     written: impl IntoIterator<Item = u32>,
     colors: &[Option<ColorAttachmentDescriptor>],
@@ -79,7 +89,7 @@ pub(crate) fn color_writes(
         .into_iter()
         .filter_map(|attachment| {
             let rules = metal_rules(attachment, colors, rounding, p)?;
-            Some((attachment, rules.map(|rule| rule.map(lowered))))
+            Some((attachment, rules.map(|rule| rule.map(words))))
         })
         .collect()
 }
@@ -90,7 +100,7 @@ pub(crate) fn color_writes(
 /// converts the output and the pipeline stores the output as written there (no blend, or one of
 /// factors one and zero), or the profile keeps a half-float channel's rule. Link then gives a
 /// blend of one and zero no Vulkan blend (`link::graphics`), whatever the function's map holds
-/// once [`lowered`].
+/// once projected to its words ([`words`]).
 pub(crate) fn takes_metal_rule(
     attachment: u32,
     colors: &[Option<ColorAttachmentDescriptor>],
@@ -103,7 +113,7 @@ pub(crate) fn takes_metal_rule(
 
 /// Each channel's rule of Metal's for a fragment function's output to attachment `attachment`
 /// of a pipeline whose color attachments are `colors` (alpha-to-coverage on where
-/// `alpha_to_coverage`, rounding by `rounding`) on `p`, before [`lowered`]: `None` where the
+/// `alpha_to_coverage`, rounding by `rounding`) on `p`, before [`words`]: `None` where the
 /// attachment is absent, a word attachment (whose output is the word the function encodes,
 /// `word_colors`), or takes no rule.
 fn metal_rules(
@@ -124,19 +134,93 @@ fn metal_rules(
     }
 }
 
-/// `rule` as the fragment function's lowering tells it apart
-/// (`lower::stage_io::color_write`): [`ChannelWrite::Device`] for a rule the device's conversion
-/// stores whatever the output and however the function writes it, which records
-/// `PrecisionNote::DeviceColorConversion` as `Device` does and emits the same words; the rule
-/// itself where the lowering reads it. It reads a half-float channel's (whose `half` output is
-/// exact, and whose NaN it notes), and one rounded to nearest even or after a blend of other
-/// factors. Every other rule (a unorm, snorm or sRGB channel's, a small float's) is the device's.
-fn lowered(rule: ChannelWrite) -> ChannelWrite {
+/// `rule` as far as it changes the fragment function's words (`lower::stage_io::color_write`):
+/// the rule itself for a channel the function rounds to nearest even
+/// ([`ChannelWrite::FloatNearestEven`]), and [`ChannelWrite::Device`] for every other rule. The
+/// device's conversion stores such a channel, and the function writes it as computed. A unorm,
+/// snorm or sRGB channel's rule, a small float's, a half-float channel's at Metal's default
+/// rounding, and one rounded after a blend of other factors all give the same words.
+fn words(rule: ChannelWrite) -> ChannelWrite {
     match rule {
-        _ if half_float(rule) => rule,
-        ChannelWrite::FloatNearestEven { .. } | ChannelWrite::BlendedNearestEven { .. } => rule,
+        ChannelWrite::FloatNearestEven { .. } => rule,
         _ => ChannelWrite::Device,
     }
+}
+
+/// How a lane of a fragment function's float output (a `half` where `half`, else a `float`)
+/// reaches a channel of rule `rule`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LaneWrite {
+    /// Stored exactly: a `half` into a half-float channel, which holds it already.
+    Exact,
+    /// Rounded by the function to the pipeline's mode ([`ChannelWrite::FloatNearestEven`]),
+    /// which the device's conversion then stores exactly.
+    Rounded,
+    /// Rounded by the device's blend after a blend Metal rounds to nearest even
+    /// ([`ChannelWrite::BlendedNearestEven`]): `PrecisionNote::BlendedWriteRounding`.
+    Blended,
+    /// Converted by the device: `PrecisionNote::DeviceColorConversion`.
+    Device,
+}
+
+/// How a lane of a float output reaches a channel of rule `rule` ([`LaneWrite`]); `half` where the
+/// output is a `half`. The lowering rounds the [`LaneWrite::Rounded`] lanes, and link notes the
+/// others ([`conversion_notes`]).
+pub(crate) fn lane_write(rule: ChannelWrite, half: bool) -> LaneWrite {
+    match rule {
+        ChannelWrite::FloatTowardZero {
+            mantissa: 10..,
+            signed: true,
+        }
+        | ChannelWrite::FloatNearestEven {
+            mantissa: 10..,
+            signed: true,
+        } if half => LaneWrite::Exact,
+        ChannelWrite::FloatNearestEven { .. } => LaneWrite::Rounded,
+        ChannelWrite::BlendedNearestEven { .. } => LaneWrite::Blended,
+        _ => LaneWrite::Device,
+    }
+}
+
+/// The precision notes of the device's conversions of fragment stage `fragment`'s float outputs
+/// (`StageIo::float_colors`) in a render pipeline whose color attachments are `colors`
+/// (alpha-to-coverage on where `alpha_to_coverage`, rounding by `rounding`) on `p`, sorted.
+/// Each lane takes its channel's rule of Metal's ([`metal_rules`], [`lane_write`]):
+///
+/// - `PrecisionNote::DeviceColorConversion` where the device converts a lane;
+/// - `PrecisionNote::BlendedWriteRounding` where the device's blend rounds a lane Metal's blend
+///   rounds to nearest even;
+/// - `PrecisionNote::DeviceNanEncoding` where a half-float channel stores the NaN an output may
+///   hold, which the device's conversion encodes. An output every return of which holds a
+///   constant none of whose lanes is a NaN stores none.
+///
+/// These are the pipeline's, not the function's: the function's module is the same for every
+/// format whose writes lower to the same words ([`words`]).
+pub(crate) fn conversion_notes(
+    fragment: Option<&FunctionArtifact>,
+    colors: &[Option<ColorAttachmentDescriptor>],
+    rounding: (bool, TextureWriteRoundingMode),
+    p: &DeviceProfile,
+) -> Vec<PrecisionNote> {
+    let mut notes = BTreeSet::new();
+    let outputs = fragment.map(|f| &f.interface.io.float_colors);
+    for (&color, output) in outputs.into_iter().flatten() {
+        let Some(rules) = metal_rules(color, colors, rounding, p) else {
+            continue;
+        };
+        for rule in rules.into_iter().take(usize::from(output.lanes)).flatten() {
+            let note = match lane_write(rule, output.half) {
+                LaneWrite::Device => Some(PrecisionNote::DeviceColorConversion),
+                LaneWrite::Blended => Some(PrecisionNote::BlendedWriteRounding),
+                LaneWrite::Exact | LaneWrite::Rounded => None,
+            };
+            notes.extend(note);
+            if !output.nan_free && half_float(rule) {
+                notes.insert(PrecisionNote::DeviceNanEncoding);
+            }
+        }
+    }
+    notes.into_iter().collect()
 }
 
 /// The precision notes and the attachments it rounds in the shader of fragment function `a` in

@@ -265,9 +265,11 @@ pub struct Linked {
     /// format otherwise than Metal's fetch may.
     pub vertex_notes: Vec<PrecisionNote>,
     /// The precision notes of the pipeline's fixed-function fragment operations under its graphics
-    /// state (`graphics::coverage_notes`), sorted: the compile API adds them to the fragment
-    /// stage's notes. Empty but for a render pipeline that covers by alpha
-    /// (`PrecisionNote::DeviceAlphaCoverage`).
+    /// state (`graphics::coverage_notes`) and of the device's conversions of its fragment
+    /// function's float outputs under its color attachments (`color_writes::conversion_notes`),
+    /// sorted: the compile API adds them to the fragment stage's notes. Empty but for a render
+    /// pipeline that covers by alpha (`PrecisionNote::DeviceAlphaCoverage`) or whose fragment
+    /// function writes a float output to an attachment whose format converts it.
     pub fragment_notes: Vec<PrecisionNote>,
     pub interface: PipelineInterface,
     /// `Some` exactly for a render pipeline.
@@ -412,6 +414,7 @@ pub fn link(
         interface.push.insert(0, l.placement());
     }
     let mut vertex_notes = Vec::new();
+    let mut fragment_notes = Vec::new();
     let (vertex_input, graphics) = match inputs {
         LinkInputs::Render(r) => {
             let vs = ifaces.first().ok_or_else(|| missing_stage(Stage::Vertex))?;
@@ -430,7 +433,9 @@ pub fn link(
                 }
             };
             let ts = control.map(|(plan, offset)| plan.state(offset));
-            let mut gs = render_state(r, vs, stages.get(1).copied(), &vi, ts, p)?;
+            let fragment = stages.get(1).copied();
+            let mut gs = render_state(r, vs, fragment, &vi, ts, p)?;
+            fragment_notes = conversion_notes(r, fragment, p);
             // A band variant draws each primitive as a patch of its vertices, which no draw
             // changes.
             if let Some(b) = &band {
@@ -458,14 +463,16 @@ pub fn link(
             let vi = VertexInputState::default();
             let fragment = stages.get(at + 1).copied();
             let gs = render_state(r, ifaces[at], fragment, &vi, None, p)?;
+            fragment_notes = conversion_notes(r, fragment, p);
             (vi, Some(gs))
         }
         LinkInputs::Standalone | LinkInputs::Compute => (VertexInputState::default(), None),
     };
-    let fragment_notes = graphics
-        .as_ref()
-        .map(graphics::coverage_notes)
-        .unwrap_or_default();
+    if let Some(gs) = &graphics {
+        fragment_notes.extend(graphics::coverage_notes(gs));
+        fragment_notes.sort_unstable();
+        fragment_notes.dedup();
+    }
     // Totality: every relocation of every stage resolves. A miss is a link bug.
     for a in stages {
         if let Some((sym, _)) = a
@@ -519,6 +526,23 @@ fn render_state(
     gs.interpolates_at_sample =
         fragment.is_some_and(|f| graphics::interpolates_at_sample(&f.module.words));
     Ok(gs)
+}
+
+/// The notes of the device's conversions of fragment stage `fragment`'s float outputs under the
+/// color attachments of render or mesh render pipeline `r` (`color_writes::conversion_notes`),
+/// sorted: the pipeline's, outside the module pipelines of other formats of the same words
+/// share.
+fn conversion_notes(
+    r: &RenderLinkInputs,
+    fragment: Option<&FunctionArtifact>,
+    p: &DeviceProfile,
+) -> Vec<PrecisionNote> {
+    crate::pipeline::color_writes::conversion_notes(
+        fragment,
+        &r.color_attachments,
+        (r.alpha_to_coverage, r.texture_write_rounding_mode),
+        p,
+    )
 }
 
 /// The color attachments fragment stage `fs` writes (`GraphicsState::color_outputs`), bit `n`
@@ -1447,6 +1471,7 @@ fn pipeline_interface(ifaces: &[&StageInterface]) -> PipelineInterface {
         out.push.push(i.push.clone());
         out.stage_in.extend(i.io.stage_in.iter().map(|s| s.fetch));
         out.handle_float_images |= i.handle_float_images;
+        out.handle_image_writes |= i.handle_image_writes;
     }
     out
 }

@@ -30,7 +30,9 @@
 //! exactly through the plane's own texture.
 //! A luma plane of `ShaderWrite` and `PixelFormatView` usage takes an `R8Uint` view that a
 //! kernel writes, and the surface's buffer holds each texel it wrote at the plane's offset and
-//! pitch.
+//! pitch. A dma-buf surface takes the copy form for the missing modifier extension
+//! (`SurfaceCopy::NoModifier`) on a device that enabled no `VK_EXT_image_drm_format_modifier`,
+//! and on no other.
 //!
 //! The second device stands in for the other API, as in the export tests: a device of another
 //! instance cannot run under the validation layer.
@@ -44,7 +46,8 @@ use ash::vk;
 /// place takes its tiling from `InPlaceTiling` alone, and no value of it is
 /// `VK_IMAGE_TILING_OPTIMAL`, whose texel layout Vulkan leaves to the implementation (section
 /// 12.11 takes only linear images as host-accessible aliases). Each handle's tiling is one of
-/// them: the dma-buf's the `DRM_FORMAT_MOD_LINEAR` modifier's, every other handle's linear.
+/// them: the dma-buf's the DRM format modifier tiling (of `DRM_FORMAT_MOD_LINEAR`, or of the
+/// consumer's modifiers), every other handle's linear.
 #[test]
 fn no_plane_in_place_takes_the_optimal_tiling() {
     for tiling in InPlaceTiling::ALL {
@@ -63,8 +66,10 @@ fn no_plane_in_place_takes_the_optimal_tiling() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::buffer::BufferObject;
-    use crate::submit::IN_FLIGHT;
-    use crate::tests::command::on_device::{behind_busy, each_device, finished, within};
+    use crate::submit::{GROUP_RUN, IN_FLIGHT};
+    use crate::tests::command::on_device::{
+        behind_busy, each_device, finished, within, BODY_RUN, PATIENCE,
+    };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
     use crate::tests::layouts::{no_external_preinitialized, transfers, Recording, Transfer};
@@ -247,9 +252,9 @@ pub(crate) mod on_device {
 
     /// The other API's buffer over the surface's memory.
     pub(crate) struct Imported {
-        buffer: vk::Buffer,
+        pub(crate) buffer: vk::Buffer,
         memory: vk::DeviceMemory,
-        len: u64,
+        pub(crate) len: u64,
     }
 
     /// The surface's handle imported into `other` as a buffer of the export's size, bound to an
@@ -331,7 +336,7 @@ pub(crate) mod on_device {
     }
 
     /// A barrier of the whole import from queue family `from` to `to`.
-    fn transfer(
+    pub(crate) fn transfer(
         buffer: vk::Buffer,
         from: u32,
         to: u32,
@@ -524,6 +529,13 @@ pub(crate) mod on_device {
     fn every_device_carries_each_form_of_surface() {
         each_device(Label::Surface, |name, instance, device| {
             let counters = device.counters();
+            let freed = || {
+                let gauges = counters.gauges();
+                gauges.surface_imports == 0
+                    && gauges.exports == 0
+                    && gauges.export_bytes == 0
+                    && gauges.surface_buffers == 0
+            };
             let physical = (devices_of_the_cfgs_kind(instance).into_iter())
                 .map(|(_, physical)| physical)
                 .find(|physical| physical.raw() == device.raw().physical_device)
@@ -577,7 +589,12 @@ pub(crate) mod on_device {
                         pitch_multiple: row.pitch_multiple,
                         start_multiple: row.start_multiple,
                         planes: &specs,
+                        modifiers: &[],
                     };
+                    // The block-maker thread frees the export after the surface drops. Let
+                    // it finish before sampling the gauges so the previous surface's bytes
+                    // cannot disappear between the two reads around new_exported_surface.
+                    within("the previous surface's free", freed);
                     let (before, gauges) = (counters.metrics(), counters.gauges());
                     let began = Instant::now();
                     let (surface, export) = (device.new_exported_surface(&spec))
@@ -894,13 +911,7 @@ pub(crate) mod on_device {
                 }
             }
             drop(queue);
-            within("the surfaces' frees", || {
-                let gauges = counters.gauges();
-                gauges.surface_imports == 0
-                    && gauges.exports == 0
-                    && gauges.export_bytes == 0
-                    && gauges.surface_buffers == 0
-            });
+            within("the surfaces' frees", freed);
         });
     }
 
@@ -949,6 +960,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -1063,6 +1075,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let before = counted(&counters.metrics());
                 let (surface, export) = (device.new_exported_surface(&spec))
@@ -1221,6 +1234,7 @@ pub(crate) mod on_device {
                 pitch_multiple: row.pitch_multiple,
                 start_multiple: row.start_multiple,
                 planes: &specs,
+                modifiers: &[],
             };
             let (surface, export) = (device.new_exported_surface(&spec))
                 .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -1355,6 +1369,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -1401,6 +1416,71 @@ pub(crate) mod on_device {
                  preinitialized"
             );
             drop(surfaces);
+        });
+    }
+
+    /// A dma-buf surface's form on a device that exports dma-bufs: on a device whose creation
+    /// enabled no `VK_EXT_image_drm_format_modifier`, the copy form for that cause
+    /// ([`SurfaceCopy::NoModifier`]), counted as a surface copied; on a device that enabled it,
+    /// never that cause. The VA-API row's 1080p surface, made and readied; the device's answer
+    /// and the form printed. CI's lavapipe leg through devtools' `no_feedback_loop_icd`, which
+    /// hides the extension, is the venue of the copy form; its step prints this line.
+    #[test]
+    fn a_dma_buf_surface_takes_the_no_modifier_copy_only_without_the_modifier_extension() {
+        each_device(Label::SurfaceNoModifier, |name, _, device| {
+            let core = device.core();
+            let (exports, modifiers) = (&core.exports, core.exports.modifiers);
+            let row = &ROWS[0];
+            assert_eq!(row.handle, ExportHandle::DmaBuf, "the VA-API row's handle");
+            if !exports.offers(row.handle) || !exports.foreign {
+                println!("surface-no-modifier: {name}: no dma-buf export");
+                return;
+            }
+            let planes = &PICTURES[0].1;
+            let specs = [0, 1].map(|i| {
+                let p = planes[i];
+                let mut descriptor =
+                    TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
+                descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                PlaneSpec {
+                    descriptor,
+                    index: None,
+                    rows_below: row.rows_below(planes)[i],
+                }
+            });
+            let spec = SurfaceSpec {
+                handle: row.handle,
+                pitch_multiple: row.pitch_multiple,
+                start_multiple: row.start_multiple,
+                planes: &specs,
+                modifiers: &[],
+            };
+            let counters = device.counters();
+            let before = counters.metrics().surfaces_copied;
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            (surface.wait_until_ready())
+                .unwrap_or_else(|error| panic!("{name}: the ready wait: {error}"));
+            let form = export.form;
+            let no_modifier = SurfaceForm::Copy(SurfaceCopy::NoModifier);
+            if modifiers {
+                assert_ne!(
+                    form, no_modifier,
+                    "{name}: the modifier extension is enabled"
+                );
+            } else {
+                assert_eq!(form, no_modifier, "{name}: no modifier extension enabled");
+                assert_eq!(
+                    counters.metrics().surfaces_copied,
+                    before + 1,
+                    "{name}: the surface counted as copied"
+                );
+            }
+            println!(
+                "surface-no-modifier: {name}: VK_EXT_image_drm_format_modifier enabled \
+                 {modifiers}; a dma-buf surface's form {form:?}"
+            );
+            drop(surface);
         });
     }
 
@@ -1456,6 +1536,7 @@ pub(crate) mod on_device {
                 pitch_multiple: row.pitch_multiple,
                 start_multiple: row.start_multiple,
                 planes: &specs,
+                modifiers: &[],
             };
             let at = transfers(vk_device).len();
             let (surface, export) = (device.new_exported_surface(&spec))
@@ -1539,6 +1620,765 @@ pub(crate) mod on_device {
                 );
             }
             drop(surfaces);
+        });
+    }
+
+    /// A member that joins an exported surface's resources in place while a segment records is
+    /// handed over by that segment's part where the segment keeps another member after it joined:
+    /// the surface's buffer, made between two blits that read its plane, is named by the part's
+    /// one acquire and its one release beside the plane, though the plane was kept before the
+    /// buffer was made (`crate::handed::HandedList`).
+    #[test]
+    fn every_device_hands_over_a_buffer_made_between_two_reads_of_its_plane() {
+        let _recording = Recording::start();
+        each_device(Label::SurfaceJoin, |name, _, device| {
+            let vk_device = device.core().device.handle();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let (width, height) = (256, 64);
+            let (_out_block, out) = shared(&device, u64::from(width * height));
+            let mut ran = 0;
+            for handle in ExportHandle::ALL {
+                let exports = &device.core().exports;
+                if !exports.offers(handle) || (handle.foreign() && !exports.foreign) {
+                    continue;
+                }
+                let label = format!("{name}: {handle:?}");
+                let mut descriptor = TextureDescriptor::new(
+                    TextureType::Type2D,
+                    PixelFormat::R8Unorm,
+                    width,
+                    height,
+                );
+                descriptor.usage = TextureUsage::SHADER_READ;
+                let planes = [PlaneSpec {
+                    descriptor,
+                    index: None,
+                    rows_below: 0,
+                }];
+                let spec = SurfaceSpec {
+                    handle,
+                    pitch_multiple: 1,
+                    start_multiple: 1,
+                    planes: &planes,
+                    modifiers: &[],
+                };
+                let (surface, export) = (device.new_exported_surface(&spec))
+                    .unwrap_or_else(|error| panic!("{label}: {error}"));
+                (surface.wait_until_ready())
+                    .unwrap_or_else(|error| panic!("{label}: the ready wait: {error}"));
+                if export.form != SurfaceForm::InPlace {
+                    println!("surface-join: {label}: form {:?}", export.form);
+                    continue;
+                }
+                let plane = &surface.planes()[0];
+                let at = transfers(vk_device).len();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                let read = |encoder: &mut crate::BlitCommandEncoder| {
+                    let layout = BufferLayout {
+                        offset: 0,
+                        bytes_per_row: u64::from(width),
+                        bytes_per_image: 0,
+                    };
+                    (encoder.copy_from_texture_to_buffer(
+                        plane,
+                        TexturePlace::default(),
+                        [width, height, 1],
+                        &out,
+                        layout,
+                    ))
+                    .unwrap_or_else(|error| panic!("{label}: the read: {error}"));
+                };
+                read(&mut encoder);
+                let buffer = (surface.buffer())
+                    .unwrap_or_else(|error| panic!("{label}: the buffer: {error}"));
+                read(&mut encoder);
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(&label, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{label}");
+                let handed = transfers(vk_device).split_off(at);
+                let named = |acquire: bool| -> (usize, bool, bool) {
+                    let of: Vec<&Transfer> =
+                        handed.iter().filter(|t| t.acquire == acquire).collect();
+                    let first = of.first();
+                    (
+                        of.len(),
+                        first.is_some_and(|t| t.images.iter().any(|e| e.0 == plane.image())),
+                        first.is_some_and(|t| t.buffers.contains(&buffer.device_range().0)),
+                    )
+                };
+                let (acquires, releases) = (named(true), named(false));
+                println!(
+                    "surface-join: {label}: the part's acquires and releases, each as its count \
+                     and whether the first names the plane and the buffer: {acquires:?} \
+                     {releases:?}"
+                );
+                assert_eq!(
+                    (acquires, releases),
+                    ((1, true, true), (1, true, true)),
+                    "{label}: the part hands the plane and the buffer made after its first read \
+                     over once each way"
+                );
+                ran += 1;
+                drop(buffer);
+                drop(surface);
+            }
+            println!("surface-join: {name}: {ran} handles in place");
+        });
+    }
+
+    /// The counts of what a bind of `plane`, an exported surface's plane texture, could take on
+    /// its encoder call for its segment's hand-over (`crate::handed`): the strong count of its
+    /// image (in place) or of the block of the buffer it lies over (the copy form), the strong
+    /// count of the surface's set of aliases (`crate::handed::Aliases`), and the takes of that set
+    /// whole under its lock.
+    fn bind_counts(plane: &crate::Texture) -> [usize; 3] {
+        let image = plane.held_image();
+        let (held, aliases) = match image.aliases() {
+            Some(aliases) => (std::sync::Arc::strong_count(&image) - 1, aliases.clone()),
+            None => {
+                let buffer = (plane.over_buffer()).expect("a copy-form plane over its block");
+                let block = buffer.held().0;
+                let aliases = (block.aliases.clone()).expect("the copy form's block in a set");
+                (std::sync::Arc::strong_count(block), aliases)
+            }
+        };
+        let takes = aliases.takes.load(std::sync::atomic::Ordering::Relaxed);
+        let set = std::sync::Arc::strong_count(&aliases) - 1;
+        [held, set, usize::try_from(takes).expect("a count")]
+    }
+
+    /// A render pass into `target` that binds `plane` at two fragment slots and draws nothing.
+    fn bind_only(
+        label: &str,
+        command_buffer: &CommandBuffer,
+        target: &crate::Texture,
+        plane: &crate::Texture,
+    ) {
+        let mut pass = RenderPassDescriptor::default();
+        let c = &mut pass.color_attachments[0];
+        c.texture = Some(target.clone());
+        c.load_action = LoadAction::Clear;
+        let mut encoder = (command_buffer.render_command_encoder(&pass))
+            .unwrap_or_else(|error| panic!("{label}: the pass: {error}"));
+        for slot in [0, 1] {
+            (encoder.set_fragment_texture(Some(plane), slot))
+                .unwrap_or_else(|error| panic!("{label}: the bind: {error}"));
+        }
+        encoder.end_encoding();
+    }
+
+    /// The hand-overs since `at` of `device`, as each acquire and release names `image` and
+    /// `buffer`: for each, whether it names each.
+    fn named_since(
+        device: vk::Device,
+        at: usize,
+        image: Option<vk::Image>,
+        buffer: Option<vk::Buffer>,
+    ) -> [Vec<(bool, bool)>; 2] {
+        let handed = transfers(device).split_off(at);
+        let of = |acquire: bool| -> Vec<(bool, bool)> {
+            (handed.iter().filter(|t| t.acquire == acquire))
+                .map(|t| {
+                    (
+                        image.is_some_and(|image| t.images.iter().any(|e| e.0 == image)),
+                        buffer.is_some_and(|buffer| t.buffers.contains(&buffer)),
+                    )
+                })
+                .collect()
+        };
+        [of(true), of(false)]
+    }
+
+    /// A bind of an exported surface's plane, in place (each handle the device exports) or in the
+    /// copy form (a texture over the surface's exported block, in a set of aliases of its own),
+    /// takes on the encoder call no count of the plane's image or block, none of the surface's set
+    /// of aliases and none of its lock, and lists nothing in any segment's hand-over: a command
+    /// buffer of three segments (after a signal, one that takes the hand-overs of the one before;
+    /// after commands, one that takes none) each binding the plane and drawing nothing, read
+    /// before its commit. Its commit lists them: each part's acquire and release name the plane
+    /// (the copy form: the block's buffer), bound and never drawn with. The set is read at the
+    /// commit, so in place a member made between the bind and the commit (the surface's buffer) is
+    /// handed over with the plane, and a member dropped in that window (the buffer, with the
+    /// surface) is not listed, while the plane, bound through a view dropped there too, stays held
+    /// by the command buffer and is. Each commit takes the set anew, never keeping it from one to
+    /// the next: the commit after the buffer's hands it over with the plane, and the commit after
+    /// the surface and its buffer are gone hands over the plane alone, bound through its view. A
+    /// command buffer dropped before its commit, and one whose
+    /// commit fails after its commands ended (the device quiesced), hand nothing over, the next
+    /// command buffer of the queue starts with no note and lists nothing of theirs, the failed
+    /// commit's notes are gone, and the counts are back at their values before the binds.
+    #[test]
+    fn every_device_binds_a_shared_plane_with_no_count_or_lock_until_its_commit() {
+        let _recording = Recording::start();
+        each_device(Label::SurfaceBindNotes, |name, _, device| {
+            let vk_device = device.core().device.handle();
+            let queue = device.new_command_queue(4).expect("a queue");
+            // The indices of the textures shaders may read: the planes, a view and an ordinary
+            // texture, each its own.
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 16)).expect("a grant");
+            let next = std::cell::Cell::new(first);
+            let index = || {
+                let at = next.get();
+                assert!(at < first + 16, "{name}: an index of the grant");
+                next.set(at + 1);
+                Some(at)
+            };
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            d.usage = TextureUsage::RENDER_TARGET;
+            let target = (device.new_texture_for_views(&d)).expect("a render target");
+            d.usage = TextureUsage::SHADER_READ;
+            let ordinary = (device.new_texture(&d, index())).expect("a texture");
+            let (signalled, waited) = (
+                device.new_event().expect("an event"),
+                device.new_event().expect("an event"),
+            );
+            let mut descriptor =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::R8Unorm, 256, 64);
+            descriptor.usage = TextureUsage::SHADER_READ;
+            let make = |handle: ExportHandle, pitch_multiple: u64| {
+                let planes = [PlaneSpec {
+                    descriptor,
+                    index: index(),
+                    rows_below: 0,
+                }];
+                let spec = SurfaceSpec {
+                    handle,
+                    pitch_multiple,
+                    start_multiple: 1,
+                    planes: &planes,
+                    modifiers: &[],
+                };
+                let (surface, export) = (device.new_exported_surface(&spec))
+                    .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+                (surface.wait_until_ready())
+                    .unwrap_or_else(|error| panic!("{name}: {handle:?}: the ready wait: {error}"));
+                (surface, export.form == SurfaceForm::InPlace)
+            };
+            let exports = &device.core().exports;
+            let offered: Vec<ExportHandle> = (ExportHandle::ALL.into_iter())
+                .filter(|&handle| exports.offers(handle) && (!handle.foreign() || exports.foreign))
+                .collect();
+            let Some(&first) = offered.first() else {
+                println!("surface-bind-notes: {name}: no handle exported");
+                return;
+            };
+            // Each handle in place, then the copy form: the first opaque handle at a pitch
+            // multiple of 4096, which no driver's pitch of this plane meets.
+            let mut rows: Vec<(String, Surface, bool)> = Vec::new();
+            for &handle in &offered {
+                match make(handle, 1) {
+                    (surface, true) => rows.push((format!("{name}: {handle:?}"), surface, true)),
+                    _ => println!("surface-bind-notes: {name}: {handle:?}: not in place"),
+                }
+            }
+            if let Some(&handle) = offered.iter().find(|handle| !handle.foreign()) {
+                match make(handle, 4096) {
+                    (surface, false) => {
+                        rows.push((format!("{name}: {handle:?} copied"), surface, false));
+                    }
+                    _ => println!("surface-bind-notes: {name}: {handle:?} at 4096: in place"),
+                }
+            }
+            let mut value = 0;
+            for (label, surface, in_place) in rows {
+                let label = label.as_str();
+                let plane = &surface.planes()[0];
+                let image = in_place.then(|| plane.image());
+                let block = (plane.over_buffer()).map(|buffer| buffer.held().0.memory.range(0).0);
+                // A command buffer through the queue first. The surface's making holds its plane's
+                // image or block until its upload retires (`Upload::handing`), which the
+                // completion thread does in the round after the making's value is reached, which
+                // may follow the surface's ready wait (that wait returns at the value). That
+                // upload retires before this command buffer does, as the completion thread
+                // retires in progress order (`Done::submitted`), so its count is gone before the
+                // read below.
+                let settle = queue.command_buffer().expect("a command buffer");
+                bind_only(label, &settle, &target, &ordinary);
+                settle.commit().expect("a commit");
+                finished(label, &settle);
+                // Three segments, each binding the plane and drawing nothing.
+                let before = bind_counts(plane);
+                let at = transfers(vk_device).len();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                bind_only(label, &command_buffer, &target, plane);
+                value += 1;
+                (command_buffer.encode_signal_event(&signalled, value)).expect("a signal");
+                (command_buffer.encode_wait_for_event(&waited, 0)).expect("a wait");
+                bind_only(label, &command_buffer, &target, plane);
+                (command_buffer.encode_wait_for_event(&waited, 0)).expect("a wait");
+                bind_only(label, &command_buffer, &target, plane);
+                let listed = command_buffer.handed_for_test();
+                let notes = command_buffer.notes_for_test();
+                let bound = bind_counts(plane);
+                println!(
+                    "surface-bind-notes: {label}: before the commit, the segments list \
+                     {listed:?}, {notes} notes; the plane's memory, its set and the set's lock \
+                     takes counted {before:?} before the binds and {bound:?} after"
+                );
+                assert_eq!(notes, 3, "{label}: one note a segment, of its two binds");
+                assert_eq!(
+                    listed,
+                    [0, 0, 0],
+                    "{label}: no segment lists a hand-over before the commit"
+                );
+                assert_eq!(
+                    bound, before,
+                    "{label}: the binds take no count of the plane's memory or its set, and no lock"
+                );
+                command_buffer.commit().expect("a commit");
+                finished(label, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{label}");
+                let [acquires, releases] = named_since(vk_device, at, image, block);
+                println!(
+                    "surface-bind-notes: {label}: each acquire and release as whether it names \
+                     the plane and the block: {acquires:?}, {releases:?}"
+                );
+                let names = |&(plane, block): &(bool, bool)| match in_place {
+                    true => plane,
+                    false => block,
+                };
+                assert!(
+                    !acquires.is_empty() && acquires.len() == releases.len(),
+                    "{label}: the parts acquire and release the plane bound and never drawn with"
+                );
+                assert!(
+                    (acquires.iter().chain(&releases)).all(names),
+                    "{label}: each acquire and release names the plane (the copy form: its block)"
+                );
+                if !in_place {
+                    continue;
+                }
+                // A member made between the bind and the commit is handed over with the plane.
+                let at = transfers(vk_device).len();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                bind_only(label, &command_buffer, &target, plane);
+                let buffer = (surface.buffer())
+                    .unwrap_or_else(|error| panic!("{label}: the buffer: {error}"));
+                let made = Some(buffer.device_range().0);
+                command_buffer.commit().expect("a commit");
+                finished(label, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{label}");
+                let [acquires, releases] = named_since(vk_device, at, image, made);
+                println!(
+                    "surface-bind-notes: {label}: the buffer made after the bind: {acquires:?}, \
+                     {releases:?}"
+                );
+                assert_eq!(
+                    (acquires, releases),
+                    (vec![(true, true)], vec![(true, true)]),
+                    "{label}: the part hands over the plane and the buffer made after its bind"
+                );
+                // The next commit takes the set anew: the buffer, made before it, goes with the
+                // plane.
+                let at = transfers(vk_device).len();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                bind_only(label, &command_buffer, &target, plane);
+                command_buffer.commit().expect("a commit");
+                finished(label, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{label}");
+                let [acquires, releases] = named_since(vk_device, at, image, made);
+                println!(
+                    "surface-bind-notes: {label}: the next commit, the buffer made before it: \
+                     {acquires:?}, {releases:?}"
+                );
+                assert_eq!(
+                    (acquires, releases),
+                    (vec![(true, true)], vec![(true, true)]),
+                    "{label}: the next commit hands over the plane and the buffer"
+                );
+                // A member dropped between the bind and the commit is not listed: the surface and
+                // its buffer, dropped after a bind of a view of its plane, which the command buffer
+                // keeps and hands over.
+                let at = transfers(vk_device).len();
+                let view = (plane.new_texture_view(
+                    PixelFormat::R8Unorm,
+                    TextureType::Type2D,
+                    0..1,
+                    0..1,
+                    index(),
+                ))
+                .unwrap_or_else(|error| panic!("{label}: a view: {error}"));
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                bind_only(label, &command_buffer, &target, &view);
+                drop((buffer, surface));
+                command_buffer.commit().expect("a commit");
+                finished(label, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{label}");
+                let shown_since = |at: usize| -> Vec<(bool, bool, usize)> {
+                    (transfers(vk_device).split_off(at).iter())
+                        .map(|t| {
+                            let plane = t.images.iter().any(|e| Some(e.0) == image);
+                            (t.acquire, plane, t.buffers.len())
+                        })
+                        .collect()
+                };
+                let shown = shown_since(at);
+                println!(
+                    "surface-bind-notes: {label}: the surface dropped after the bind: each \
+                     hand-over as whether it acquires, whether it names the plane and the \
+                     buffers it names: {shown:?}"
+                );
+                assert_eq!(
+                    shown,
+                    [(true, true, 0), (false, true, 0)],
+                    "{label}: the plane is handed over, the buffer dropped before the commit not"
+                );
+                // The commit after takes the set anew, the buffer gone from it, though the commits
+                // before took it with the buffer in it.
+                let at = transfers(vk_device).len();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                bind_only(label, &command_buffer, &target, &view);
+                command_buffer.commit().expect("a commit");
+                finished(label, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{label}");
+                let shown = shown_since(at);
+                println!(
+                    "surface-bind-notes: {label}: the commit after the surface's drop: {shown:?}"
+                );
+                assert_eq!(
+                    shown,
+                    [(true, true, 0), (false, true, 0)],
+                    "{label}: the commit after the drop hands over the plane alone"
+                );
+                drop(view);
+            }
+            // A command buffer dropped before its commit, and one whose commit fails after its
+            // commands ended, hand nothing over; the next command buffer lists nothing of theirs.
+            let (surface, _) = make(first, 1);
+            let label = format!("{name}: {first:?}");
+            let label = label.as_str();
+            let plane = &surface.planes()[0];
+            // A command buffer through the queue first: the surface's making holds its plane until
+            // its upload retires, which is before this one does.
+            let settle = queue.command_buffer().expect("a command buffer");
+            bind_only(label, &settle, &target, &ordinary);
+            settle.commit().expect("a commit");
+            finished(label, &settle);
+            let before = bind_counts(plane);
+            let at = transfers(vk_device).len();
+            let dropped = queue.command_buffer().expect("a command buffer");
+            bind_only(label, &dropped, &target, plane);
+            assert_eq!(dropped.notes_for_test(), 1, "{label}: the bind's note");
+            drop(dropped);
+            let after_drop = bind_counts(plane);
+            let next = queue.command_buffer().expect("a command buffer");
+            assert_eq!(
+                next.notes_for_test(),
+                0,
+                "{label}: the next command buffer's notes"
+            );
+            bind_only(label, &next, &target, &ordinary);
+            next.commit().expect("a commit");
+            finished(label, &next);
+            assert_eq!(next.error(), None, "{label}");
+            let failed = queue.command_buffer().expect("a command buffer");
+            bind_only(label, &failed, &target, plane);
+            assert!(device.quiesce(PATIENCE), "{label}: the device quiesced");
+            let commit = failed.commit();
+            assert!(
+                matches!(commit, Err(Error::Quiesced)),
+                "{label}: a commit once the device quiesced: {commit:?}"
+            );
+            assert_eq!(
+                failed.notes_for_test(),
+                0,
+                "{label}: the failed commit's notes"
+            );
+            drop(failed);
+            let after_failed = bind_counts(plane);
+            let handed = transfers(vk_device).split_off(at);
+            println!(
+                "surface-bind-notes: {label}: a command buffer dropped before its commit, then \
+                 one whose commit failed after its commands ended: {} hand-overs; the counts \
+                 {before:?} before, {after_drop:?} after the drop and {after_failed:?} after the \
+                 failed one's drop",
+                handed.len()
+            );
+            assert!(handed.is_empty(), "{label}: nothing handed over");
+            assert_eq!(
+                [
+                    after_drop[0],
+                    after_drop[1],
+                    after_failed[0],
+                    after_failed[1]
+                ],
+                [before[0], before[1], before[0], before[1]],
+                "{label}: the counts after each drop"
+            );
+        });
+    }
+
+    /// A submission's hand-overs of memory another API shares (its making's release, each part's
+    /// acquire and release) record in one recorder of their own, each still a command buffer of
+    /// its own with its own pair of timestamps: from the commit of command buffers that bind an
+    /// exported surface's plane in place, each in a render pass that draws nothing, to the end of
+    /// the completion round that retired them, the device's recorders' pools are reset once for
+    /// each of the command buffers, once for each of the runtime's other command buffers (its
+    /// uploads) and once for each submission's hand-overs; the recorders taken in that time are
+    /// printed beside them (an upload begun before the commit, the make's, took its recorder
+    /// before it).
+    /// A command buffer's own pool is reset before its wait returns (`command::retire`); the
+    /// pools of the uploads, which go in its submission, and of the hand-overs, whose recorder
+    /// the last upload carries, are reset as that round ends, once its handlers and listeners
+    /// returned (`complete::Recycle`), which may be after the wait returned: the test waits for
+    /// them within [`PATIENCE`]. Four rows: the first after the surface's make, which carries
+    /// the making's release; a later one of one command buffer; two committed while the submit
+    /// thread is paused, which join one submission; and two committed so with their queue's
+    /// expected run past half `GROUP_RUN`, which go in two (`submit::joins`). Each row sets its
+    /// queue's expected run as it commits, [`BODY_RUN`] but in the last, in place of the runs the
+    /// host measured, which rise at once to a slow one: a loaded lavapipe ran the pair past 8 ms
+    /// and parted it. The submissions are counted from the device's metrics (`submissions`), the
+    /// hand-overs too (`external_acquires`, `external_releases`), an acquire and a release in
+    /// each submission and the making's release, and the uploads from `runtime_command_buffers`
+    /// less the hand-overs.
+    #[test]
+    fn every_device_records_a_submission_s_hand_overs_in_one_recorder() {
+        each_device(Label::SurfaceHandRecorder, |name, _, device| {
+            let core = device.core();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            d.usage = TextureUsage::RENDER_TARGET;
+            let target = (device.new_texture_for_views(&d)).expect("a render target");
+            let mut descriptor =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::R8Unorm, 256, 64);
+            descriptor.usage = TextureUsage::SHADER_READ;
+            let exports = &core.exports;
+            let offered = (ExportHandle::ALL.into_iter())
+                .find(|&handle| exports.offers(handle) && (!handle.foreign() || exports.foreign));
+            let Some(handle) = offered else {
+                println!("surface-hand-recorder: {name}: no handle exported");
+                return;
+            };
+            let planes = [PlaneSpec {
+                descriptor,
+                index: Some(first),
+                rows_below: 0,
+            }];
+            let spec = SurfaceSpec {
+                handle,
+                pitch_multiple: 1,
+                start_multiple: 1,
+                planes: &planes,
+                modifiers: &[],
+            };
+            // Not waited for: its making goes in the first submission after it.
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+            if export.form != SurfaceForm::InPlace {
+                println!("surface-hand-recorder: {name}: {handle:?}: not in place");
+                return;
+            }
+            let plane = &surface.planes()[0];
+            let counts = || {
+                let metrics = core.counters.metrics();
+                [
+                    core.recorders.taken(),
+                    core.recorders.resets(),
+                    metrics.external_acquires + metrics.external_releases,
+                    metrics.runtime_command_buffers,
+                    metrics.submissions,
+                ]
+            };
+            // A row: its command buffers, the expected run its queue takes as they commit, the
+            // submissions they go in, and the making's releases among its hand-overs.
+            let submit = |what: &str, members: usize, run: u64, parts: u64, making: u64| {
+                let label = format!("{name}: {handle:?}: {what}");
+                let before = counts();
+                if members > 1 {
+                    core.work.pause();
+                }
+                let command_buffers: Vec<CommandBuffer> = (0..members)
+                    .map(|_| {
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        // Whether a commit joins the group held before it follows from it
+                        // (`submit::joins`).
+                        command_buffer.queue().set_run_for_test(run);
+                        bind_only(&label, &command_buffer, &target, plane);
+                        command_buffer.commit().expect("a commit");
+                        command_buffer
+                    })
+                    .collect();
+                if members > 1 {
+                    core.work.resume();
+                }
+                for command_buffer in &command_buffers {
+                    finished(&label, command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{label}");
+                }
+                let now = counts();
+                let [hands, own, sent] = [2, 3, 4].map(|at| now[at] - before[at]);
+                let uploads = own - hands;
+                assert_eq!(sent, parts, "{label}: the submissions");
+                assert_eq!(
+                    hands,
+                    2 * parts + making,
+                    "{label}: an acquire and a release in each submission, and the making's release"
+                );
+                let expected = members as u64 + uploads + parts;
+                // The uploads' and the hand-overs' pools are reset as the round that retired the
+                // command buffers ends, which may follow their waits.
+                within(&format!("{label}: the round's pool resets"), || {
+                    core.recorders.resets() - before[1] >= expected
+                });
+                let now = counts();
+                let [taken, resets] = [0, 1].map(|at| now[at] - before[at]);
+                println!(
+                    "surface-hand-recorder: {label}: {members} command buffers in {sent} \
+                     submissions, {hands} hand-overs and {uploads} other command buffers of the \
+                     runtime's: {taken} recorders taken and {resets} pools reset"
+                );
+                (label, resets, expected)
+            };
+            let submitted = [
+                submit("the first submission, with the making", 1, BODY_RUN, 1, 1),
+                submit("a later submission", 1, BODY_RUN, 1, 0),
+                submit("two command buffers in one submission", 2, BODY_RUN, 1, 0),
+                submit(
+                    "two command buffers parted by their expected run",
+                    2,
+                    GROUP_RUN / 2 + 1,
+                    2,
+                    0,
+                ),
+            ];
+            for (label, resets, expected) in submitted {
+                assert_eq!(
+                    resets, expected,
+                    "{label}: one pool reset for each command buffer, each upload and each \
+                     submission's hand-overs"
+                );
+            }
+            drop((surface, target, queue));
+        });
+    }
+
+    /// A group's hand-overs record in one recorder where it goes member by member, a part whose
+    /// call fails among them: three command buffers that each bind an exported surface's plane in
+    /// place, in a render pass that draws nothing, held behind busy work and sent member by
+    /// member, a part each (`submit::parts`), each its own `vkQueueSubmit2` that acquires the
+    /// plane at its head and releases it at its end. The first part's call goes; the second's
+    /// fails out of memory, and so does its retry, so the parts from it go with the runtime's work
+    /// alone, their hand-overs among it (`submit::withdraw`): five calls in all, the first member
+    /// complete and the other two `OutOfMemory`. From the members' making to their completion,
+    /// the device's recorders are taken once for each member, once for each of the runtime's
+    /// other command buffers and once for all six hand-overs, across the three calls they go in.
+    /// That one recorder's pool is reset once the submission's value is reached, which its last
+    /// part signals after all of its commands and every earlier one's
+    /// (`complete::Done::submitted`); the layer would report a reset of a pool whose command
+    /// buffer is still pending (VUID-vkResetCommandPool-commandPool-00040), and it reports
+    /// nothing.
+    #[test]
+    fn every_device_records_a_group_s_hand_overs_in_one_recorder_through_a_failed_part() {
+        use crate::CommandBufferError;
+        use std::sync::atomic::Ordering::Relaxed;
+        each_device(Label::SurfaceHandRecorderApart, |name, _, device| {
+            let core = device.core();
+            let queue = device.new_command_queue(64).expect("a queue");
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            d.usage = TextureUsage::RENDER_TARGET;
+            let target = (device.new_texture_for_views(&d)).expect("a render target");
+            let mut descriptor =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::R8Unorm, 256, 64);
+            descriptor.usage = TextureUsage::SHADER_READ;
+            let exports = &core.exports;
+            let offered = (ExportHandle::ALL.into_iter())
+                .find(|&handle| exports.offers(handle) && (!handle.foreign() || exports.foreign));
+            let Some(handle) = offered else {
+                println!("surface-hand-recorder-apart: {name}: no handle exported");
+                return;
+            };
+            let planes = [PlaneSpec {
+                descriptor,
+                index: Some(first),
+                rows_below: 0,
+            }];
+            let spec = SurfaceSpec {
+                handle,
+                pitch_multiple: 1,
+                start_multiple: 1,
+                planes: &planes,
+                modifiers: &[],
+            };
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+            if export.form != SurfaceForm::InPlace {
+                println!("surface-hand-recorder-apart: {name}: {handle:?}: not in place");
+                return;
+            }
+            let label = format!("{name}: {handle:?}");
+            let plane = &surface.planes()[0];
+            // The making's release, and the target's first move, go in a submission of their own.
+            let made = queue.command_buffer().expect("a command buffer");
+            bind_only(&label, &made, &target, plane);
+            made.commit().expect("a commit");
+            finished(&label, &made);
+            let counts = || {
+                let metrics = core.counters.metrics();
+                [
+                    core.recorders.taken(),
+                    metrics.external_acquires + metrics.external_releases,
+                    metrics.runtime_command_buffers,
+                    metrics.submissions,
+                ]
+            };
+            let mut members: Vec<CommandBuffer> = Vec::new();
+            let (mut before, mut after) = ([0; 4], [0; 4]);
+            behind_busy(&label, &device, &queue, |busy, _, _| {
+                before = counts();
+                members = (0..3)
+                    .map(|_| {
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        bind_only(&label, &command_buffer, &target, plane);
+                        command_buffer
+                    })
+                    .collect();
+                for member in &members {
+                    member.commit().expect("a commit");
+                }
+                for member in &members {
+                    within(&label, || member.status() != CommandBufferStatus::Committed);
+                }
+                // A long run seen before the group goes: it goes member by member.
+                members[0].queue().ran(1_000_000_000);
+                core.pass_submits.store(1, Relaxed);
+                core.fail_submits.store(2, Relaxed);
+                busy.open();
+                for member in &members {
+                    finished(&label, member);
+                }
+                after = counts();
+            });
+            let [taken, hands, own, calls] = [0, 1, 2, 3].map(|at| after[at] - before[at]);
+            let uploads = own - hands;
+            let errors: Vec<_> = members.iter().map(CommandBuffer::error).collect();
+            println!(
+                "surface-hand-recorder-apart: {label}: {} members in {calls} calls, {hands} \
+                 hand-overs and {uploads} other command buffers of the runtime's: {taken} \
+                 recorders taken; errors {errors:?}",
+                members.len()
+            );
+            let out = Some(CommandBufferError::OutOfMemory);
+            assert_eq!(errors, [None, out, out], "{label}: the members' errors");
+            assert_eq!(calls, 5, "{label}: the calls");
+            assert_eq!(
+                hands, 6,
+                "{label}: an acquire and a release in each member's part"
+            );
+            assert_eq!(
+                taken,
+                members.len() as u64 + uploads + 1,
+                "{label}: one recorder for each member, each upload and all of the group's \
+                 hand-overs"
+            );
+            assert_eq!(device.loss(), None, "{label}: the device lives");
+            drop((members, made, surface, target, queue));
         });
     }
 
@@ -1980,6 +2820,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let mut form = None;
                 let mut acquired = || {
@@ -2117,6 +2958,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -2228,6 +3070,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -2380,6 +3223,7 @@ pub(crate) mod on_device {
                     pitch_multiple: row.pitch_multiple,
                     start_multiple: row.start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -2523,6 +3367,7 @@ pub(crate) mod on_device {
                     pitch_multiple,
                     start_multiple,
                     planes: &specs,
+                    modifiers: &[],
                 };
                 let before = counters.metrics();
                 let began = Instant::now();
@@ -2618,6 +3463,7 @@ pub(crate) mod on_device {
                         pitch_multiple,
                         start_multiple,
                         planes: &specs,
+                        modifiers: &[],
                     };
                     // Behind a busy queue: the fills, and how many make 100 ms of the GPU's work.
                     let len = 256 << 20;
@@ -2807,7 +3653,7 @@ mod verdicts {
             "an opaque handle's LINEAR image"
         );
         assert_eq!(
-            raw(&view_list(&formats, InPlaceTiling::DrmLinear, features)),
+            raw(&view_list(&formats, InPlaceTiling::DrmModifier, features)),
             Vec::<i32>::new(),
             "a dma-buf's modifier image"
         );
@@ -2817,7 +3663,7 @@ mod verdicts {
             modifier: sampled,
         };
         assert_eq!(
-            raw(&view_list(&formats, InPlaceTiling::DrmLinear, both)),
+            raw(&view_list(&formats, InPlaceTiling::DrmModifier, both)),
             raw(&formats),
             "a modifier image whose modifier samples every format"
         );

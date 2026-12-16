@@ -1,12 +1,15 @@
 //! Blit command encoders: each copy recorded at once into the command buffer's current segment.
 //!
 //! A copy between textures is one `vkCmdCopyImage` between two barriers. The first moves each
-//! texture's level and slice from its home layout to a transfer layout after every earlier
-//! command, and makes every earlier command's writes visible to every later command: it pays the
+//! texture's level and slice from its home layout to a transfer layout after every earlier command
+//! (the destination's from undefined where the copy writes all of it, as a copy from a buffer moves
+//! it), and makes every earlier command's writes visible to every later command: it pays the
 //! barrier an earlier encoder owed, and the hazard sets start again. The second moves them home
 //! once the copy has run, and holds one global memory barrier beside the image barriers, so the
 //! copy's writes are visible to every later command through any resource over the same bytes (a
-//! heap's aliases), not through the image alone. Nothing is copied but the region Metal names.
+//! heap's aliases), not through the image alone. Under unified image layouts (`Core::home`) each
+//! texture stays at home in the general layout, which the copy names, and the two barriers order
+//! the copy with no move but the destination's from undefined. Nothing is copied but the region Metal names.
 //! Regions whose bytes meet, of one level and slice or of two textures in place over one buffer,
 //! are the one exception to one command: slabs along one axis, or rows one at a time each cut
 //! across, one `vkCmdCopyImage` each, an execution barrier between two ([`Slabs`]). Memory a
@@ -23,14 +26,12 @@
 //! mipmap chain ends on the same kind of barrier.
 //!
 //! A copy between buffers is one `vkCmdCopyBuffer` region between the bytes shaders reach, and a
-//! fill one `vkCmdFillBuffer`, each between two barriers: the first after every earlier command,
-//! as a copy's, the second making its writes visible to every later command.
+//! fill the commands [`crate::fill::record`] records, each between two barriers: the first after
+//! every earlier command, as a copy's, the second making its writes visible to every later command.
 //!
-//! A synchronize of a Managed buffer with a device copy is one `vkCmdCopyBuffer` of the copy into
-//! the consumer's bytes between the same two barriers, and one of a Managed texture with named
-//! bytes a `vkCmdCopyImageToBuffer` of each level and slice into its place, between one pair of
-//! them; either marks the segment so its end reaches the host. Of any other resource it records
-//! nothing.
+//! A synchronize of a Managed buffer with a device copy, or of a texture over one, is one
+//! `vkCmdCopyBuffer` of the copy into the consumer's bytes between the same two barriers, which
+//! marks the segment so its end reaches the host. Of any other resource it records nothing.
 //!
 //! A release of an exported block to another API, which Metal has no counterpart of, is one
 //! buffer barrier after every earlier command; the barrier that orders it before later commands
@@ -40,7 +41,7 @@
 use crate::buffer::{Buffer, BufferObject};
 use crate::command::{Building, CommandBuffer};
 use crate::copy_out;
-use crate::counters::Metric;
+use crate::counters::{home_moves, Metric};
 use crate::device::Core;
 use crate::encoder::Resource;
 use crate::error::{ChromaPairsGap, Error, Gap, Refusal, TextureBytesCause, TwoPlaneGap};
@@ -51,8 +52,7 @@ use crate::over::Reached;
 use crate::pixel_format_info::pixel_format_info;
 use crate::record::{memory_barrier, Reach};
 use crate::texture::{
-    copy_unit, place, BytesPlace, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor,
-    TextureObject,
+    copy_unit, place, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor, TextureObject,
 };
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation};
@@ -282,40 +282,12 @@ impl BlitCommandEncoder {
         if destination.host_reads() {
             building.wrote_host();
         }
-        if let Some(held) = building.coherence() {
-            held.wrote(destination.shared_range(held.atom));
-        }
+        building.wrote_shared_texture(destination);
         building.overs_after(overs, false);
-        let (read, write) = match copy.shared {
-            false => (
-                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-            ),
-            true => (vk::ImageLayout::GENERAL, vk::ImageLayout::GENERAL),
-        };
+        let (read, write) = copy.layouts();
         let earlier = [memory_barrier(Reach::Commands)];
-        // Regions apart in one subresource: one barrier moves it to the general layout and one
-        // home, the copy reading and writing it there.
-        let (away_two, back_two, away_one, back_one);
-        let (away, back): (&[_], &[_]) = match copy.shared {
-            false => {
-                away_two = [
-                    source.away(&copy.from, read, vk::AccessFlags2::TRANSFER_READ),
-                    destination.away(&copy.to, write, vk::AccessFlags2::TRANSFER_WRITE),
-                ];
-                back_two = [
-                    source.back(&copy.from, read),
-                    destination.back(&copy.to, write),
-                ];
-                (&away_two, &back_two)
-            }
-            true => {
-                let both = vk::AccessFlags2::TRANSFER_READ | vk::AccessFlags2::TRANSFER_WRITE;
-                away_one = [destination.away(&copy.to, write, both)];
-                back_one = [destination.back(&copy.to, write)];
-                (&away_one, &back_one)
-            }
-        };
+        let moves = copy.moves(source, destination);
+        let (away, back) = (moves.away(), moves.back());
         let between = [between()];
         let device = &core.device;
         let (named_read, named_write) = (source.copy_layout(read), destination.copy_layout(write));
@@ -349,6 +321,7 @@ impl BlitCommandEncoder {
         }
         building.count(Metric::BlitBarriers);
         building.count(Metric::BlitBarriers);
+        building.count_by(Metric::HomeMoves, home_moves(away) + home_moves(back));
         Ok(())
     }
 
@@ -683,9 +656,7 @@ impl BlitCommandEncoder {
         if destination.is_shared() {
             building.wrote_host();
         }
-        if let Some(held) = building.coherence() {
-            held.wrote(destination.shared_range(held.atom));
-        }
+        building.wrote_shared_buffer(destination);
         let earlier = [memory_barrier(Reach::Commands)];
         let between = [between()];
         let written = [written()];
@@ -880,11 +851,9 @@ impl BlitCommandEncoder {
         if host {
             building.wrote_host();
         }
-        if let Some(held) = building.coherence() {
-            held.wrote(match into_image {
-                true => texture.shared_range(held.atom),
-                false => buffer.shared_range(held.atom),
-            });
+        match into_image {
+            true => building.wrote_shared_texture(texture),
+            false => building.wrote_shared_buffer(buffer),
         }
         let (layout, access) = match into_image {
             true => (
@@ -966,17 +935,23 @@ impl BlitCommandEncoder {
         }
         building.count(Metric::BlitBarriers);
         building.count(Metric::BlitBarriers);
+        building.count_by(Metric::HomeMoves, home_moves(away) + home_moves(back));
         Ok(())
     }
 
-    /// `fillBuffer:range:value:`: `value` in every byte of `range` of `buffer`, one
-    /// `vkCmdFillBuffer` of the byte four times over in each word. The command buffer keeps the
-    /// buffer until it retires.
+    /// `fillBuffer:range:value:`: `value` in every byte of `range` of `buffer`, at any byte
+    /// offset and length, as Metal fills: one `vkCmdFillBuffer` of the byte four times over in
+    /// each whole 4-byte word of the bytes shaders reach, and one `vkCmdCopyBuffer` of the up to 3
+    /// bytes before those words and the up to 3 after them from the device's run of `value` (up to
+    /// 6 where no whole word lies inside), which writes the bytes Metal writes and no other. Where
+    /// those words are fewer than 64 KiB and start at a nonzero multiple of 64 KiB of the
+    /// `VkBuffer` the bytes lie in, one `vkCmdUpdateBuffer` of four inline bytes writes the first
+    /// word, and the fill the rest. The command buffer keeps the buffer until it retires.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::FillRange`] for an
-    /// empty range or one past the buffer's end; [`Gap::FillAlignment`] for a range that does not
-    /// start and end on whole 4-byte words of the bytes shaders reach; [`Error::Vulkan`] where the
-    /// command buffer cannot record.
+    /// empty range or one past the buffer's end; what making the device's source of the bytes
+    /// outside whole words returns, where the range has such bytes and the block-maker thread made
+    /// none; [`Error::Vulkan`] where the command buffer cannot record.
     pub fn fill_buffer(
         &mut self,
         buffer: &Buffer,
@@ -988,7 +963,8 @@ impl BlitCommandEncoder {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
         let (vk_buffer, base) = buffer.device_range();
-        let (offset, length) = fill_range(base, buffer.length(), range)?;
+        let (offset, end) = fill_range(base, buffer.length(), range)?;
+        let source = crate::fill::zeros_for(core, offset, end)?;
         // The fill's segment marks what it does and takes the copies back owed to it, in a new
         // one past a signal.
         building.open_segment()?;
@@ -1009,27 +985,19 @@ impl BlitCommandEncoder {
         if buffer.is_shared() {
             building.wrote_host();
         }
-        if let Some(held) = building.coherence() {
-            held.wrote(buffer.shared_range(held.atom));
-        }
+        building.wrote_shared_buffer(buffer);
         let earlier = [memory_barrier(Reach::Commands)];
         let written = [written()];
         let device = &core.device;
         // SAFETY: the command buffer records outside any render pass and keeps the buffer until it
-        // retires; the range lies in the buffer's device range, in whole words
-        // (`fill_range`).
+        // retires; the range lies in the buffer's device range (`fill_range`), and `source` is
+        // what `zeros_for` answered for it, which lives as long as the device.
         unsafe {
             device.cmd_pipeline_barrier2(
                 command,
                 &vk::DependencyInfo::default().memory_barriers(&earlier),
             );
-            device.cmd_fill_buffer(
-                command,
-                vk_buffer,
-                offset,
-                length,
-                u32::from_ne_bytes([value; 4]),
-            );
+            crate::fill::record(device, command, source, vk_buffer, (offset, end), value);
             device.cmd_pipeline_barrier2(
                 command,
                 &vk::DependencyInfo::default().memory_barriers(&written),
@@ -1179,9 +1147,7 @@ impl BlitCommandEncoder {
         if texture.host_reads() {
             building.wrote_host();
         }
-        if let Some(held) = building.coherence() {
-            held.wrote(texture.shared_range(held.atom));
-        }
+        building.wrote_shared_texture(texture);
         building.overs_after(overs, false);
         use vk::AccessFlags2 as A;
         use vk::PipelineStageFlags2 as S;
@@ -1242,6 +1208,7 @@ impl BlitCommandEncoder {
             layer_count: slices,
         };
         let device = &core.device;
+        let mut moved = home_moves(&away) + home_moves(&back);
         // SAFETY: the command buffer records outside any render pass and keeps the image until it
         // retires; its levels are in their home layout between commands and in the chain's
         // layouts between its barriers; each blit reads one level and writes the next, two
@@ -1284,6 +1251,7 @@ impl BlitCommandEncoder {
                     command,
                     &vk::DependencyInfo::default().image_memory_barriers(&written),
                 );
+                moved += home_moves(&written);
             }
             close(core, command, &back);
         }
@@ -1291,6 +1259,7 @@ impl BlitCommandEncoder {
         for _ in 0..levels {
             building.count(Metric::BlitBarriers);
         }
+        building.count_by(Metric::HomeMoves, moved);
         Ok(())
     }
 
@@ -1303,11 +1272,7 @@ impl BlitCommandEncoder {
     /// A Managed buffer with a device copy
     /// ([`Device::new_managed_buffer`](crate::Device::new_managed_buffer) on a device whose
     /// Shared memory is not device-local) is one `vkCmdCopyBuffer` of the copy into the
-    /// consumer's bytes, between a fill's two barriers. A Managed texture with named bytes
-    /// ([`Device::new_managed_texture`](crate::Device::new_managed_texture)), on every device, is
-    /// one `vkCmdCopyImageToBuffer` of each level and slice of its image into its place in them,
-    /// between one pair of a buffer copy's barriers, as
-    /// [`copy_from_texture_to_buffer`](Self::copy_from_texture_to_buffer) records. A texture over
+    /// consumer's bytes, between a fill's two barriers. A texture over
     /// a Managed buffer with a device copy ([`Buffer::new_texture`](crate::Buffer::new_texture)),
     /// whose texels are the buffer's bytes, as Metal's texture over a buffer shares the buffer's
     /// storage, is the buffer's synchronize over the bytes its texels lie in: its image of its
@@ -1315,14 +1280,14 @@ impl BlitCommandEncoder {
     /// that range of the copy into the consumer's bytes. Each marks
     /// the segment so its end barrier reaches the host, and the command buffer keeps the resource
     /// until it retires. A buffer with no device copy, and a texture over one, are what the host
-    /// reads where shaders write them, and a texture without named bytes has none the host reads
+    /// reads where shaders write them, and a texture over no buffer has no bytes the host reads
     /// apart from its image: the call records nothing for any of them, nor for an indirect command
     /// buffer, whose records the host never reads.
     ///
     /// Metal's validation stops the call on a resource that is not Managed (probe
     /// `blit_synchronize_rules.m` in the conformance crate, an Apple M3 Max, macOS 27.0.1); the
-    /// runtime keeps no storage mode for a buffer without a device copy or for a texture without
-    /// named bytes, and records nothing there.
+    /// runtime does not refuse it, and records nothing for a buffer without a device copy or for
+    /// a texture over no such buffer.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's resource; [`Error::Vulkan`] where the
     /// command buffer cannot record.
@@ -1339,50 +1304,14 @@ impl BlitCommandEncoder {
         Ok(())
     }
 
-    /// A Managed texture's synchronize: each level and slice of its image into its place in the
-    /// named bytes, where it has them.
+    /// A texture's synchronize: where it lies over a Managed buffer's device copy, that buffer's
+    /// over the bytes its texels lie in, in place or through an image of its own that goes back to
+    /// the copy first, as Metal's synchronize of a texture over a buffer is the buffer's.
     fn read_back_texture(&mut self, texture: &Texture) -> Result<(), Error> {
-        // A texture over a Managed buffer's device copy holds its texels in the buffer's bytes,
-        // in place or through an image of its own that goes back to the copy first: Metal's
-        // synchronize of it is the buffer's, over the bytes those texels lie in.
-        if let Some((buffer, start, length)) = texture.over_device_copy() {
-            return self.read_back_range(&buffer, start, length);
+        match texture.over_device_copy() {
+            Some((buffer, start, length)) => self.read_back_range(&buffer, start, length),
+            None => Ok(()),
         }
-        let Some((bytes, places)) = texture.named_bytes() else {
-            return Ok(());
-        };
-        let d = texture.descriptor();
-        let slices = places.len() as u32 / d.mipmap_level_count;
-        let side = Side::of(texture);
-        let (vk_buffer, base) = bytes.device_range();
-        let mut copies = Vec::with_capacity(places.len());
-        for (at, &place) in (0..).zip(places) {
-            let BytesPlace {
-                offset,
-                bytes_per_row,
-                bytes_per_image,
-            } = place;
-            let layout = BufferLayout {
-                offset,
-                bytes_per_row,
-                bytes_per_image,
-            };
-            let lies = Lies {
-                buffer: vk_buffer,
-                base,
-                len: bytes.length(),
-                layout,
-            };
-            let level = at / slices;
-            let at = TexturePlace {
-                slice: at % slices,
-                level,
-                origin: [0; 3],
-            };
-            let size = [d.width, d.height, d.depth].map(|extent| (extent >> level).max(1));
-            copies.extend(buffer_copy(&side, at, size, lies, false)?);
-        }
-        self.record_buffer_copies(texture, &bytes, &copies, false)
     }
 
     /// A Managed buffer's synchronize: its device copy into the consumer's bytes, where it has
@@ -1418,6 +1347,7 @@ impl BlitCommandEncoder {
             // Marked after `ordered_command`, as a copy into a Shared buffer is. The copy writes
             // the block of its bytes, which the host reads (`crate::coherence`).
             building.wrote_host();
+            building.note_wrote_shared(Some(block.memory.id));
             if let Some(held) = building.coherence() {
                 held.wrote(crate::coherence::Range::of_block(
                     &block.memory,
@@ -1470,6 +1400,15 @@ impl BlitCommandEncoder {
         self.building().fences().wait(fence);
         Ok(())
     }
+
+    /// `barrierAfterQueueStages:beforeStages:`, which takes no stages here: the encoder's later
+    /// commands run after the queue's work encoded before the encoder, whatever its stages. It
+    /// records nothing, as each command that reads or writes memory begins with a global barrier
+    /// after every earlier command (the module's documentation), and each of the command buffer's
+    /// Vulkan command buffers ends with one, so the work of earlier command buffers, of this
+    /// queue or another (each goes to the device's one `VkQueue`), runs before it. Metal's stage
+    /// masks narrow the wait; this one never waits for less.
+    pub fn barrier_after_queue_stages(&mut self) {}
 
     /// `endEncoding`. Each copy ordered itself, so the encoder owes no barrier but a release's.
     pub fn end_encoding(mut self) {
@@ -1545,7 +1484,7 @@ pub(crate) struct Side<'a> {
 }
 
 impl<'a> Side<'a> {
-    fn of(texture: &'a Texture) -> Side<'a> {
+    pub(crate) fn of(texture: &'a Texture) -> Side<'a> {
         Side {
             descriptor: texture.descriptor(),
             format: texture.format(),
@@ -1601,6 +1540,50 @@ pub(crate) struct ImageCopy {
 }
 
 impl ImageCopy {
+    /// The transfer layouts the copy reads its source and writes its destination in: within one
+    /// subresource both the general layout, else `TRANSFER_SRC_OPTIMAL` and
+    /// `TRANSFER_DST_OPTIMAL`.
+    pub(crate) fn layouts(&self) -> (vk::ImageLayout, vk::ImageLayout) {
+        match self.shared {
+            false => (
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            ),
+            true => (vk::ImageLayout::GENERAL, vk::ImageLayout::GENERAL),
+        }
+    }
+
+    /// The barriers that move the copy's subresources from home to its [`layouts`](Self::layouts)
+    /// after every earlier command's writes, and back home once it has run. Two subresources: the
+    /// source's for the copy's reads, and the destination's for its writes, from undefined where
+    /// the copy writes every texel of every aspect of the level and slice
+    /// (`TextureObject::away_into`), as a copy from a buffer moves it. Regions apart in one
+    /// subresource: one move to the general layout, the copy reading and writing it there.
+    pub(crate) fn moves(&self, source: &Texture, destination: &Texture) -> Moves {
+        let (read, write) = self.layouts();
+        match self.shared {
+            false => Moves {
+                away: [
+                    source.away(&self.from, read, vk::AccessFlags2::TRANSFER_READ),
+                    destination.away_into(&self.to, self.aspect),
+                ],
+                back: [
+                    source.back(&self.from, read),
+                    destination.back(&self.to, write),
+                ],
+                count: 2,
+            },
+            true => {
+                let both = vk::AccessFlags2::TRANSFER_READ | vk::AccessFlags2::TRANSFER_WRITE;
+                Moves {
+                    away: [destination.away(&self.to, write, both), Default::default()],
+                    back: [destination.back(&self.to, write), Default::default()],
+                    count: 1,
+                }
+            }
+        }
+    }
+
     /// Its copy commands' regions, in the order they run: one a slab.
     pub(crate) fn regions(&self) -> impl Iterator<Item = vk::ImageCopy> + '_ {
         self.slabs.into_iter().flat_map(move |slabs| {
@@ -1618,6 +1601,26 @@ impl ImageCopy {
                 }
             })
         })
+    }
+}
+
+/// The layout moves of a copy between textures ([`ImageCopy::moves`]): for each of its one or two
+/// subresources, the move away from home before the copy and the move back after it.
+pub(crate) struct Moves {
+    away: [vk::ImageMemoryBarrier2<'static>; 2],
+    back: [vk::ImageMemoryBarrier2<'static>; 2],
+    count: usize,
+}
+
+impl Moves {
+    /// The moves from home, the source's first where there are two.
+    pub(crate) fn away(&self) -> &[vk::ImageMemoryBarrier2<'static>] {
+        &self.away[..self.count]
+    }
+
+    /// The moves back home, in the same order.
+    pub(crate) fn back(&self) -> &[vk::ImageMemoryBarrier2<'static>] {
+        &self.back[..self.count]
     }
 }
 
@@ -1729,21 +1732,16 @@ impl Slabs {
     }
 }
 
-/// Checks a fill of `range` of a buffer at `base` in its block, `len` bytes long: its offset in
-/// the block and its length.
+/// Checks a fill of `range` of a buffer at `base` in its block, `len` bytes long: its first byte
+/// and the byte after its last, in the block.
 ///
-/// Err: [`Refusal::FillRange`]; [`Gap::FillAlignment`].
+/// Err: [`Refusal::FillRange`].
 pub(crate) fn fill_range(base: u64, len: u64, range: Range<u64>) -> Result<(u64, u64), Error> {
     let Range { start, end } = range;
     if start >= end || end > len {
         return Err(Error::Refused(Refusal::FillRange { start, end, len }));
     }
-    let offset = base + start;
-    let length = end - start;
-    if offset % 4 != 0 || length % 4 != 0 {
-        return Err(Error::Unsupported(Gap::FillAlignment { start, end }));
-    }
-    Ok((offset, length))
+    Ok((base + start, base + end))
 }
 
 /// Bytes a copy reaches: the `VkBuffer` shaders reach them in, their offset there, and their
@@ -2412,7 +2410,7 @@ pub(crate) fn mipmapped(pf: PixelFormat) -> bool {
 
 /// Whether an image holding its pixel format as `emulation` holds each channel as one channel of
 /// the same values, which a blit filters as the pixel format's.
-fn filtered(emulation: FormatEmulation) -> bool {
+pub(crate) fn filtered(emulation: FormatEmulation) -> bool {
     matches!(
         emulation,
         FormatEmulation::Direct

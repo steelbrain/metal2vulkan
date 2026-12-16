@@ -73,10 +73,21 @@ The runtime's instruction budgets, the device tests that hold a count of CPU ins
 lists them), are optimised-build figures. In an unoptimised build each prints
 `INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` and passes, measuring nothing. The
 counters are Linux's, so the budgets are measured on Linux alone, with the script, which builds the
-tests with `--release` and fails unless each one measured:
+tests with `--release` and fails unless each one measured. On a Linux card:
 
 ```sh
-RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd scripts/instruction-budgets
+RUSTFLAGS='--cfg m2v_gpu' CARGO_TARGET_DIR=target/gpucfg scripts/instruction-budgets
+```
+
+On lavapipe the bars are counts of the lavapipe image's packages (below) on an AMD Zen 4 CPU, so
+the script runs there, on such a CPU alone, over an archive of a release build
+(docs/VALIDATION.md, "The instruction budgets"):
+
+```sh
+RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd cargo nextest archive --release \
+  -p metal2vulkan-runtime --all-features --archive-file target/cpuicd/budgets.tar.zst
+scripts/lavapipe-image/lavapipe-image ensure
+scripts/lavapipe-image/lavapipe-image budgets target/cpuicd/budgets.tar.zst
 ```
 
 CI runs the device tests, the conformance replay and public case qualification on lavapipe in the
@@ -151,7 +162,8 @@ and profile while `SEMANTICS_VERSION` is still the table's fails the check as a 
 the bless on `development` refuses it; once `SEMANTICS_VERSION` is above the table's, the same cell
 is a bless due.
 
-The tables are re-blessed on `development` after merges, so a change need not carry its own bless.
+The tables are re-blessed only at named pins, on `development` (AGENTS.md, Git workflow), not in a
+change.
 One command blesses both (on macOS, which has `xcrun metal-as`):
 
 ```sh
@@ -159,9 +171,10 @@ PATH=/opt/homebrew/opt/llvm/bin:$PATH cargo nextest run -p metal2vulkan --all-fe
   --run-ignored ignored-only -E 'test(bless_golden_hashes)'
 ```
 
-Never merge a table by hand: after a merge take `development`'s tables and bless again. The other
-versions move the same way when their behavior changes: `ARTIFACT_FORMAT_VERSION` (the artifact
-encoding) and `RUNTIME_VERSION` (what the runtime does with an unchanged artifact).
+Never resolve a table by hand: where a rebase onto `development` conflicts on one, take
+`development`'s table, and the next named pin blesses it. The other versions move the same way
+when their behavior changes: `ARTIFACT_FORMAT_VERSION` (the artifact encoding) and
+`RUNTIME_VERSION` (what the runtime does with an unchanged artifact).
 
 ## Generated docs
 

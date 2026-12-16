@@ -22,14 +22,48 @@ libc.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
-# The device tests' driver shim (`examples/no_feedback_loop_icd.rs`): Vulkan's types, and the
-# real driver's library loaded through dlopen.
+# The device tests' driver shims (`examples/no_feedback_loop_icd.rs`,
+# `examples/no_unified_layouts_icd.rs`, `examples/cached_types_incoherent_icd.rs`,
+# `examples/no_linear_storage_icd.rs` and the `examples/icd_shim/` they share): Vulkan's types,
+# and the real driver's library loaded through dlopen. The driver-bug repro
+# (`examples/pipeline_library_repro/`): Vulkan's types, and the loader loaded through ash.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-ash.workspace = true
+ash = { workspace = true, features = ["loaded"] }
 libc.workspace = true
 
 # A Vulkan driver for the loader: the driver `M2V_SHIM_DRIVER` names, without the attachment
-# feedback loop's extension, the venue of a device without it (CI's lavapipe leg of that name).
+# feedback loop's extension and VK_EXT_image_drm_format_modifier, the venue of a device without
+# them (CI's lavapipe leg without the loop).
 [[example]]
 name = "no_feedback_loop_icd"
 crate-type = ["cdylib"]
+
+# A Vulkan driver for the loader: the driver `M2V_SHIM_DRIVER` names, without
+# VK_KHR_unified_image_layouts, the venue of a device whose images take each use's own layout
+# (CI's lavapipe leg without unified layouts).
+[[example]]
+name = "no_unified_layouts_icd"
+crate-type = ["cdylib"]
+
+# A Vulkan driver for the loader: the driver `M2V_SHIM_DRIVER` names, its host-visible,
+# host-coherent, host-cached memory types answered as not coherent, the venue of Shared memory's
+# flushes and invalidates on a device whose memory is coherent in fact.
+[[example]]
+name = "cached_types_incoherent_icd"
+crate-type = ["cdylib"]
+
+# A Vulkan driver for the loader: the driver `M2V_SHIM_DRIVER` names, the linear tiling of
+# `R8_UNORM`, `R8G8_UNORM`, `R16_UNORM` and `R16G16_UNORM` answered without storage, the venue of
+# a converted YCbCr texture whose planes the store cannot write in place (CI's lavapipe leg of the
+# converted textures without linear storage).
+[[example]]
+name = "no_linear_storage_icd"
+crate-type = ["cdylib"]
+
+# A program, for the driver-bug table's row of the runtime's pipeline libraries
+# (`metal2vulkan-runtime/src/driver_bugs.rs`, its `repro`): a minimal repro of a driver's graphics
+# pipeline libraries, a fragment shader library whose demoted fragments the link must not write
+# and libraries that read a full push constant range, with no part of this repository in it.
+# Linux alone; elsewhere it says so and exits.
+[[example]]
+name = "pipeline_library_repro"

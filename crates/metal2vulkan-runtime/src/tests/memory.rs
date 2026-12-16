@@ -3,6 +3,7 @@
 //! allocation of each class as it is made and the next only while a class holds no wholly free
 //! unit, that a class whose idle allocations were passed over keeps one wholly free unit and no
 //! other,
+//! that block and allocation numbers run past `u32::MAX`,
 //! that blocks are handed out and buffers view them, zeroed from their `zero_from` (a Private
 //! buffer's fill ahead of a copy into it in the next command buffer), that the consumer's hook
 //! maps each allocation before any block of it goes out and a take whose allocation it does not
@@ -1243,14 +1244,18 @@ mod on_device {
     }
 
     /// The block-maker thread ended by a panic of the consumer's `hooked` hook answers what was
-    /// asked of it as a stop does, and nothing waits for it. The hook holds the thread while
-    /// takes of the parameter ring on a thread of their own use its free chunks and ask the
-    /// thread for the next block, then panics. The takes go on within the tests' patience, each
-    /// block past the free chunks made on their thread; the pool is stopped, so a take of a block
-    /// is `Error::Quiesced` and an internal asked now is the asking call's to make; the allocation
-    /// the hook panicked over is freed (at once where its map panicked, at teardown where its
-    /// unmap did, with no second unmap), so teardown leaves every gauge at zero, and every other
-    /// allocation mapped is unmapped once.
+    /// asked of it as a stop does, and nothing waits for it. The hook holds the thread while a
+    /// take of the parameter ring, on a thread of its own, asks it for the next block. Then the
+    /// hook panics, and the pool stops as the thread ends, the ask outstanding. Only then, at the
+    /// test's word, do the takes go past every chunk the ring holds free: a take that finds no
+    /// chunk free claims an ask the thread has not taken up and makes the block itself
+    /// (`Ring::take`), so takes run while the hook holds the thread could all end before the
+    /// thread does. The takes go on within the tests' patience, each block past the free chunks
+    /// made on their thread; the pool is stopped, so a take of a block is `Error::Quiesced` and an
+    /// internal asked now is the asking call's to make; the allocation the hook panicked over is
+    /// freed (at once where its map panicked, at teardown where its unmap did, with no second
+    /// unmap), so teardown leaves every gauge at zero, and every other allocation mapped is
+    /// unmapped once.
     fn ended_by_a_panic_of(hooked: Hooked) {
         const MIB: u64 = 1 << 20;
         let instance = crate::tests::validation::instance(&[]);
@@ -1293,15 +1298,24 @@ mod on_device {
             (inside.recv_timeout(PATIENCE)).unwrap_or_else(|_| {
                 panic!("{name}: the {hooked:?} hook on the block-maker thread")
             });
-            // Takes of the ring past every chunk it holds free, on a thread of their own, which
-            // the test does not join: one left waiting fails the test, not hangs it.
+            // Takes of the ring on a thread of their own, which the test does not join: one left
+            // waiting fails the test, not hangs it. They take free chunks up to the take that asks
+            // the block-maker thread for the next block, and, at the test's word, go past every
+            // chunk the ring holds free.
             let (done, answer) = mpsc::channel();
+            let (go, resume) = mpsc::channel::<()>();
             let taker = Arc::clone(core);
             thread::spawn(move || {
                 let bytes = vec![7u8; CHUNK as usize];
                 let mut writes = Writes::default();
-                let written =
-                    (0..4 * SPARE).try_for_each(|_| writes.write(&taker, &bytes).map(drop));
+                let mut written = Ok(());
+                while written.is_ok() && !taker.ring.asked() {
+                    written = writes.write(&taker, &bytes).map(drop);
+                }
+                if written.is_ok() && resume.recv_timeout(PATIENCE).is_ok() {
+                    written =
+                        (0..4 * SPARE).try_for_each(|_| writes.write(&taker, &bytes).map(drop));
+                }
                 writes.give_back(&taker);
                 // The core goes before the answer, so the device's teardown waits for no taker.
                 drop(taker);
@@ -1310,8 +1324,13 @@ mod on_device {
             wait_until("the ring's ask of the block-maker thread", || {
                 core.ring.asked()
             });
-            // The hook panics, the ring's ask outstanding.
+            // The hook panics, the ring's ask outstanding, and the pool stops as the thread ends.
             word.send(()).expect("the hook waits for the word");
+            wait_until("the pool stopped as the thread ended", || {
+                core.pool.stopped()
+            });
+            // Then the takes, past the free chunks, with the thread ended.
+            go.send(()).expect("the takes wait for the word");
             let written = answer.recv_timeout(PATIENCE).unwrap_or_else(|_| {
                 panic!(
                     "{name}: the ring's takes still wait {PATIENCE:?} after the block-maker \
@@ -1319,10 +1338,6 @@ mod on_device {
                 )
             });
             written.unwrap_or_else(|error| panic!("{name}: a ring write: {error}"));
-            assert!(
-                core.pool.stopped(),
-                "{name}: the pool stopped as the thread ended"
-            );
             match device.take_block(MemoryClass::Shared, 64 << 10) {
                 Err(Error::Quiesced) => {}
                 other => panic!(
@@ -1360,6 +1375,48 @@ mod on_device {
                  ring's takes went on, a take refused as quiesced; metrics {:?}",
                 counters.metrics()
             );
+        }
+    }
+
+    /// Block and allocation numbers run past `u32::MAX` and a take never runs out of them: with
+    /// both counters set two short of `u32::MAX` (`Pool::number_from`), three takes of a Shared
+    /// block of 17 MiB, each of which draws a block number and an allocation of its own, all
+    /// return, each block and each allocation numbered above the one before, so the third's
+    /// numbers are past `u32::MAX`.
+    #[test]
+    fn every_device_numbers_blocks_and_allocations_past_u32_max() {
+        const LEN: u64 = 17 << 20;
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let hook = Arc::new(Hook::default());
+            let device = device_with(&hook, physical, name);
+            device.core().pool.number_from(u32::MAX - 1);
+            let blocks: Vec<Block> = (0..3)
+                .map(|take| {
+                    (device.take_block(MemoryClass::Shared, LEN))
+                        .unwrap_or_else(|error| panic!("{name}: take {take}: {error}"))
+                })
+                .collect();
+            for (take, pair) in blocks.windows(2).enumerate() {
+                let (before, after) = (&pair[0], &pair[1]);
+                assert!(
+                    before.id < after.id && before.allocation < after.allocation,
+                    "{name}: take {}: block {:?} of allocation {:?} after block {:?} of allocation \
+                     {:?}",
+                    take + 1,
+                    after.id,
+                    after.allocation,
+                    before.id,
+                    before.allocation
+                );
+            }
+            for block in blocks {
+                device.release_block(block).expect("a release");
+            }
+            drop(device);
+            assert_each_unmapped_once(name, &hook);
         }
     }
 
@@ -1546,7 +1603,7 @@ mod on_device {
     }
 
     /// A buffer of 4 KiB in an allocation of its own, given back to the block-maker thread to free
-    /// as a copy's staging buffer of its own is (`Pool::give_back_loose`): one release waiting.
+    /// as a parameter ring block is (`Pool::give_back_loose`): one release waiting.
     fn give_back_loose(core: &crate::device::Core) {
         let vk_device = &core.device;
         let info = vk::BufferCreateInfo::default()
@@ -1573,7 +1630,7 @@ mod on_device {
         .expect("its memory");
         // SAFETY: the memory is the buffer's own, of its length.
         unsafe { vk_device.bind_buffer_memory(buffer, memory, 0) }.expect("a bind");
-        let loose = crate::memory::Loose::Staging {
+        let loose = crate::memory::Loose::RingBlock {
             buffer,
             memory,
             bytes: needs.size,
@@ -1740,6 +1797,8 @@ mod on_device {
             wait_until("the four given back", || {
                 ids.iter().all(|&id| core.pool.holds(id))
             });
+            // The idle rule's gauges are the block-maker thread's, set in its pass.
+            core.pool.await_pass();
             let gauges = counters.gauges();
             let read = crate::host_time();
             assert_eq!(
@@ -2310,107 +2369,6 @@ mod on_device {
                 "memory: {name}: frees once passed over under steady commits; metrics {:?}",
                 counters.metrics()
             );
-        }
-    }
-
-    /// A copy's staging buffer of its own goes to the block-maker thread, which frees it in its
-    /// form of every free: with that thread's frees held open, a copy larger than the staging
-    /// region goes through a buffer of its own into a texture, carried by a command buffer's
-    /// submission. Once it completed, the buffer is given back and its free is held open on that
-    /// thread, its memory still a block: a submission made then is counted as one during a free,
-    /// with its time, and once the frees go on, the buffer's memory is freed.
-    #[test]
-    fn every_device_frees_a_copy_s_staging_buffer_on_the_block_maker_thread() {
-        use crate::{IndexClass, Region};
-        let instance = crate::tests::validation::instance(&[]);
-        let devices = devices_of_the_cfgs_kind(&instance);
-        assert!(!devices.is_empty(), "no device of this cfg's kind");
-        for (name, physical) in &devices {
-            let device = Device::new(physical, DeviceOptions::default())
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let core = device.core();
-            let counters = device.counters();
-            device
-                .grant_indices(IndexClass::Texture, 4096, 8)
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            core.pool.await_internals();
-            let queue = device.new_command_queue(1).expect("a queue");
-            let target = (device.take_block(MemoryClass::Private, 4096))
-                .unwrap_or_else(|error| panic!("{name}: a block: {error}"));
-            let buffer = (device.new_buffer(target.id, 0, 256, None)).expect("a buffer");
-            let fill = || {
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let (to, at) = vk_buffer(&device, target.id);
-                command_buffer
-                    .record_for_test(&[&buffer], |device, command| {
-                        // SAFETY: the command buffer is recording; the block is held.
-                        unsafe { device.cmd_fill_buffer(command, to, at, 256, 7) };
-                    })
-                    .expect("a fill");
-                command_buffer.commit().expect("a commit");
-                command_buffer
-                    .wait_until_completed()
-                    .expect("a wait outside a scheduled handler");
-            };
-            // 2304 texels square of RGBA8Unorm, 21,233,664 bytes: larger than the region.
-            let side = 2304;
-            let d =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, side, side);
-            let texture = (device.new_texture(&d, Some(4096)))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let bytes = vec![0x5A_u8; (side * side * 4) as usize];
-            let len = bytes.len() as u64;
-            core.submit_calls.hold_frees(true);
-            let whole = Region {
-                origin: [0; 3],
-                size: [side, side, 1],
-            };
-            texture
-                .replace_region(
-                    whole,
-                    0,
-                    0,
-                    crate::HostBytes::from(&bytes[..]),
-                    u64::from(side * 4),
-                    len,
-                )
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            // A staging buffer of its own, and no staging region: no copy of the region's length or
-            // less made one.
-            assert_eq!(
-                counters.gauges().staging_bytes,
-                len,
-                "{name}: a staging buffer of its own"
-            );
-            // The command buffer whose submission carries the copy.
-            fill();
-            wait_until("the staging buffer's free held open", || {
-                counters.gauges().staging_bytes == 0 && core.submit_calls.freeing()
-            });
-            let held = counters.gauges();
-            let before = counters.metrics();
-            fill();
-            assert_eq!(
-                counters.metrics().submissions_during_frees,
-                before.submissions_during_frees + 1,
-                "{name}: the submission during the staging buffer's free"
-            );
-            wait_until("the submission's time during the free", || {
-                counters.metrics().submit_call_nanos_during_frees
-                    > before.submit_call_nanos_during_frees
-            });
-            assert_eq!(
-                counters.gauges().blocks,
-                held.blocks,
-                "{name}: the staging buffer's memory, its free held open"
-            );
-            core.submit_calls.hold_frees(false);
-            wait_until("the staging buffer's memory freed", || {
-                counters.gauges().blocks == held.blocks - 1 && !core.submit_calls.freeing()
-            });
-            drop((texture, buffer, target, queue));
-            drop(device);
-            wait_until("the teardown", || counters.gauges() == Gauges::default());
         }
     }
 
@@ -3056,5 +3014,49 @@ mod on_device {
             drop(device);
             wait_until("the teardown", || counters.gauges() == Gauges::default());
         }
+    }
+
+    /// A take and its give-back cost user-space instructions flat in the allocations the class
+    /// holds: a pool with no device (`Pool::new`), stocked with 16, 256 and 1,024 idle unit
+    /// allocations of the Private class (`Pool::stock_for_test`), lands 1,000 takes of 64 KiB,
+    /// each in its first allocation, and gives each back; a pair at 1,024 retires at most 1.5
+    /// times what it retires at 16 on the test's thread. Printed per pair, and held, in an
+    /// optimised build where the kernel offers the counter (Linux; `crate::tests::budget`).
+    #[test]
+    fn a_take_and_a_give_back_cost_flat_instructions_in_the_allocations() {
+        use crate::counters::Counters;
+        use crate::memory::Pool;
+        const PAIRS: u64 = 1_000;
+        let name = "a pool with no device";
+        let Some(mut counter) = crate::tests::budget::counter(name) else {
+            return;
+        };
+        let mut per_pair = Vec::new();
+        for count in [16, 256, 1_024] {
+            let pool = Pool::new(None, Counters::new(), 1, 16);
+            pool.stock_for_test(MemoryClass::Private, count);
+            let take =
+                || (pool.land_for_test(MemoryClass::Private, 64 << 10)).expect("a take that lands");
+            // One pair first, so the counted ones find the pool's vectors grown.
+            pool.give_back(take());
+            let ((), counted) = (counter.measure(|| {
+                for _ in 0..PAIRS {
+                    pool.give_back(take());
+                }
+            }))
+            .expect("a count");
+            per_pair.push((count, counted / PAIRS));
+        }
+        println!("pool budget: {name}: instructions a take and its give-back, by allocations held: {per_pair:?}");
+        crate::tests::budget::measured(
+            "a_take_and_a_give_back_cost_flat_instructions_in_the_allocations",
+            name,
+        );
+        let (at16, at1024) = (per_pair[0].1, per_pair[2].1);
+        assert!(
+            2 * at1024 <= 3 * at16,
+            "{name}: a pair retires {at1024} instructions at 1,024 allocations, past 1.5 times \
+             its {at16} at 16"
+        );
     }
 }

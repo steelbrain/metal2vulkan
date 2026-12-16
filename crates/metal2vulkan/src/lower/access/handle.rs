@@ -64,7 +64,8 @@
 //! handle parked in a slot no load reads writes nothing (`access::cell`); one loaded from any other
 //! thread or threadgroup memory stays `Lowering(Access)`, and a heap handle merged with static
 //! candidates, or one loaded from a buffer whose member is not known, is `ArgumentBufferTextures`
-//! (`memory::handles::domain`, `member_access`).
+//! with the structure it met as its cause (`memory::handles::domain`, `member_access`); one an
+//! atomic load reads from an argument buffer is its `MemoryLoadForm`.
 //!
 //! The read sampler (`get_read_sampler`) is no handle value: it has no handle index, so a merge or
 //! copy of it is refused here (`Lowering(Sampler)`). Its strategy yields no value, so it is never
@@ -75,7 +76,7 @@ use std::collections::BTreeMap;
 
 use crate::air::ir::{AddrSpace, CastOp, Inst, InstId, InstKind, Type, Value, ValueId};
 use crate::budget::{tree_bytes, Meter};
-use crate::error::{AccessCause, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{AccessCause, ArgumentBufferCause, Error, Feature, LowerFamily, Unsupported};
 use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -217,6 +218,11 @@ pub enum HandleStrategy {
     /// A sampler handle loaded from an argument buffer: the 8-byte resource id the access reads,
     /// searched in the sampler table.
     SamplerLookup(Box<IdLoad>),
+    /// A texture or sampler handle loaded through a buffer pointer that can only be null (a
+    /// gated-off argument buffer, or a pointer loaded through one), or the `inttoptr` of an
+    /// integer so loaded: the null handle, as the zero a load there reads; no memory is read.
+    /// Where it meets an argument buffer's sampler, held as its resource ID, it is the nil ID.
+    NullLoad,
 }
 
 /// Where a heap handle's resource id is read.
@@ -286,6 +292,7 @@ impl HandleStrategy {
             HandleStrategy::SamplerLookup(a) => {
                 a.reach(slots).qualify("access.handle.sampler_lookup")
             }
+            HandleStrategy::NullLoad => "access.handle.null_load".into(),
         }
     }
 
@@ -303,6 +310,7 @@ impl HandleStrategy {
             HandleStrategy::Lookup(a) | HandleStrategy::SamplerLookup(a) => {
                 LOOKUP_CALL_WORDS.saturating_add(a.words())
             }
+            HandleStrategy::NullLoad => 2,
         }
     }
 }
@@ -807,7 +815,9 @@ fn plan_phi_constants(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error>
 /// The value phi `phi` (a handle phi, or a handle word's) takes on its incoming edge from constant
 /// `src`, as [`plan_phi_constants`] and [`plan_webs`] planned it: the null handle (the nil
 /// resource ID for an argument buffer's sampler under the identity domains), or a constant
-/// handle's index. `None` for any other phi or incoming value.
+/// handle's index; and from a sampler loaded through the null pointer
+/// ([`HandleStrategy::NullLoad`]) into an argument buffer's sampler's phi, the nil ID. `None` for
+/// any other phi or incoming value.
 pub fn phi_constant(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -815,9 +825,6 @@ pub fn phi_constant(
     src: ValueId,
 ) -> BResult<Option<SValue>> {
     use crate::air::ir::Const;
-    let Some(Value::Const(c)) = cx.plan.values.value(src) else {
-        return Ok(None);
-    };
     let ty = cx
         .plan
         .phis
@@ -825,6 +832,20 @@ pub fn phi_constant(
         .ok()
         .and_then(|i| cx.plan.phis.get(i))
         .map(|(_, t)| t.clone());
+    if matches!(
+        cx.plan.strategy(src),
+        Some(crate::lower::strategy::Strategy::Access(
+            super::AccessStrategy::Handle(HandleStrategy::NullLoad)
+        ))
+    ) {
+        return match ty {
+            Some(t) if t == IDENTITY_SAMPLER_ID => Ok(Some(HandleOperand::NullId.emit(cx, fb)?)),
+            _ => Ok(None),
+        };
+    }
+    let Some(Value::Const(c)) = cx.plan.values.value(src) else {
+        return Ok(None);
+    };
     let null = matches!(
         cx.entry.module.consts().get(c).map(|k| &k.value),
         Some(Const::Null | Const::Undef | Const::Poison)
@@ -965,6 +986,8 @@ pub fn select(
                 // its null operand is the nil ID.
                 (Some(class), _) if identity_sampler(cx, here) => {
                     let id = |v: Value| match handle_operand(cx, v, class)? {
+                        // A sampler loaded through the null pointer: the nil ID.
+                        _ if super::pointer::null_load(cx, v) => Ok(HandleOperand::NullId),
                         HandleOperand::Const(NULL_HANDLE) => Ok(HandleOperand::NullId),
                         HandleOperand::Const(_) => Err(refuse(AccessCause::ConstantOperand)),
                         op => Ok(op),
@@ -1049,6 +1072,17 @@ pub fn select(
         {
             HandleStrategy::SamplerLookup(Box::new(lookup(cx, *ptr, *align, Table::Samplers, m)?))
         }
+        // A handle loaded through a buffer pointer that can only be null, or the integer round
+        // trip of such a load: provenance makes it the null handle alone.
+        InstKind::Load {
+            volatile: false,
+            atomic: None,
+            ..
+        }
+        | InstKind::Cast {
+            op: CastOp::IntToPtr,
+            ..
+        } if result.is_some() && super::pointer::null_load(cx, here) => HandleStrategy::NullLoad,
         InstKind::Load { ptr, .. } if result.is_some() => {
             // A handle loaded from memory otherwise: an atomic load of an argument-buffer
             // member, or a handle kept in a private or threadgroup object, a pointer cell. A
@@ -1063,7 +1097,7 @@ pub fn select(
                 });
             return Err(match space {
                 Some(AddrSpace::Device | AddrSpace::Constant) => {
-                    Unsupported::not_implemented(Feature::ArgumentBufferTextures).into()
+                    Unsupported::argument_buffer(ArgumentBufferCause::MemoryLoadForm).into()
                 }
                 _ => refuse(AccessCause::HandleUse),
             });
@@ -1105,10 +1139,8 @@ fn lookup(
 ) -> Result<IdLoad, Error> {
     let bytes = align.map_or(1, |a| a.bytes());
     match table {
-        Table::Handles => {
-            handles::member_access(cx.entry, cx.memory, cx.body, ptr, bytes).map(|_| ())?
-        }
-        Table::Samplers => handles::sampler_member(cx.entry, cx.memory, cx.body, ptr, bytes)?,
+        Table::Handles => handles::member_access(cx.entry, cx.memory, cx.body, ptr, bytes, m)?,
+        Table::Samplers => handles::sampler_member(cx.entry, cx.memory, cx.body, ptr, bytes, m)?,
     }
     let leaf = Leaf {
         form: Form {
@@ -1188,6 +1220,7 @@ pub fn emit(
             fb.select(c, t, f)?
         }
         HandleStrategy::Load(Element::Handle(h)) => k32(fb, *h)?,
+        HandleStrategy::NullLoad => k32(fb, NULL_HANDLE)?,
         HandleStrategy::Load(Element::Dynamic {
             ptr,
             size,

@@ -1,5 +1,5 @@
 //! [`color_writes`] of the 32-bit float attachments: a blend of factors other than one and zero
-//! is the device's arithmetic (`ChannelWrite::Device`, which records
+//! is the device's arithmetic (`ChannelWrite::Device`, which a pipeline records as
 //! `PrecisionNote::DeviceColorConversion`) where the device does not store Metal's color writes,
 //! and nothing otherwise.
 
@@ -70,10 +70,9 @@ fn a_blended_32_bit_float_channel_is_the_devices() {
 
 /// A fragment function's map is the same over a sweep of blend states of an `RGBA8Unorm`
 /// attachment -- no blend, one and zero, source-over -- on every committed profile: Metal's unorm
-/// rule, which the attachment takes where it stores the output as written, is one the lowering
-/// tells from the device's conversion nowhere (no profile is measured to store an 8-bit unorm
-/// code as Metal does), so it is named the device's ([`lowered`]) and the sweep compiles the
-/// function once. Whether the attachment takes Metal's rule still follows its blend
+/// rule, which the attachment takes where it stores the output as written, writes the device's
+/// words (the function rounds no unorm channel), so it is named the device's ([`words`]) and the
+/// sweep compiles the function once. Whether the attachment takes Metal's rule still follows its blend
 /// ([`takes_metal_rule`]), which link reads for the blend of one and zero.
 #[test]
 fn a_blend_sweep_of_a_rule_the_device_converts_compiles_under_one_map() {

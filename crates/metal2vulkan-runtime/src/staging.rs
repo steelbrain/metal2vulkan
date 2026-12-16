@@ -1,39 +1,89 @@
 //! Staging: the bytes a copy between a texture and the CPU passes through.
 //!
-//! The device has one staging region of [`REGION_LEN`] bytes, an allocation of the Shared type
-//! that the first copy makes on its own thread
-//! ([`Work::make_staging_region`](crate::submit::Work::make_staging_region)); a copy that comes
-//! while that make runs waits for it, so one region is made. The region is kept while the device
-//! is in use, so no later copy allocates memory, and given back once the device is quiet
-//! (`crate::memory::QUIET_NANOS`) where no span of it is live
-//! ([`Work::idle_region`](crate::submit::Work::idle_region)); the next copy makes it again. It is
-//! a ring: each copy takes a span, which the host writes before the copy is recorded
-//! (`replace_region`) or reads once the copy has completed (`get_bytes`), every row packed, so
-//! nothing reads a byte of a span that its own copy's writer did not write, and the region's bytes
-//! are never zeroed. A span is free again once the submission that carries its copy has completed
-//! and no host reads it. The next span goes after the last one taken, or back at the start where
-//! the end has no room and the start is free; with no span live the ring starts again at 0. Where
-//! no room is free, the caller waits for the oldest span's submission
-//! ([`Work::stage`](crate::submit::Work::stage)); the uploads not yet submitted go without a wait
-//! once their spans take half the region, so the GPU copies while the host writes the rest. A copy
-//! larger than the region has a staging buffer of its own, which the uploads' bound counts.
+//! The device stages copies in regions of [`REGION_LEN`] bytes, each an allocation of the Shared
+//! type of its own, at most [`REGIONS`] of them, 64 MiB in all. The first copy makes the first
+//! region on its own thread ([`Work::make_region`](crate::submit::Work::make_region)); a copy that
+//! comes while a make runs waits for it, so one region is made at a time. The first region is kept
+//! while the device is in use, and through a quiet second (`crate::memory::QUIET_NANOS`) while the
+//! device holds a block of the pool, so a copy that fits it allocates no memory, and given back
+//! once the device is quiet and holds no block, where no span of it is live. A copy that finds no
+//! room in the regions made takes a further region, on its own thread, while fewer than
+//! [`REGIONS`] are made, so no copy waits for the GPU before 64 MiB of staging are live; past
+//! them it waits for the oldest span's submission ([`Work::stage`](crate::submit::Work::stage)).
+//! A further region is given back once no span of it has been live for the quiet time, whether
+//! or not the first region is in use, where the device is short of memory, and once the device
+//! is quiet ([`Work::idle_region`](crate::submit::Work::idle_region)); the next copy that finds no
+//! room makes one again. Each region is a ring: each copy takes a span, which the host writes
+//! before the copy is recorded (`replace_region`) or reads once the copy has completed
+//! (`get_bytes`), every row packed, so nothing reads a byte of a span that its own copy's writer
+//! did not write, and a region's bytes are never zeroed. A span is free again once the submission
+//! that carries its copy has completed and no host reads it. The next span goes after the last
+//! one taken, or back at the start where the end has no room and the start is free; with no span
+//! live the ring starts again at 0. The uploads not yet submitted go without a wait once their
+//! spans take half a region, so the GPU copies while the host writes the rest. A copy longer than
+//! [`BAND_LEN`] goes in bands of whole rows ([`bands`]), each a span of its own taken once the band
+//! before it is recorded: a write's bands go as the half rule sends them, so the GPU copies one
+//! band while the host writes the next, and a read's band is copied, waited for and read out
+//! before the next is taken. So no copy, of any length, allocates memory past the regions.
 
 use crate::coherence::Range;
 use crate::counters::{Gauge, Site};
 use crate::device::Core;
 use crate::error::Error;
-use crate::memory::{self, Loose, Mapping, MemoryClass};
+use crate::memory::{self, Mapping, MemoryClass};
 use ash::vk;
 use std::collections::VecDeque;
 use std::ptr::NonNull;
-use std::sync::Arc;
 
 /// The alignment of every span: a multiple of every texel block's bytes, of the 4 a depth or
 /// stencil copy needs, and of every device's optimal copy offset alignment.
 pub(crate) const SPAN_ALIGN: u64 = 256;
 
-/// The staging region's bytes.
+/// A staging region's bytes.
 pub(crate) const REGION_LEN: u64 = 16 << 20;
+
+/// The staging regions a device holds at most: the first, and the further ones copies that find
+/// no room take, [`REGION_LEN`] bytes each, 64 MiB in all.
+pub(crate) const REGIONS: usize = 4;
+
+/// The longest band of a copy ([`bands`]): a quarter of a region, so two bands the GPU copies
+/// and two the host writes meanwhile fit one together.
+pub(crate) const BAND_LEN: u64 = REGION_LEN / 4;
+
+/// A band of a copy between a texture and bytes: whole rows of its region, staged in one span.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Band {
+    /// Its first image of the region (a 3D region's slice) and the images it holds.
+    pub(crate) image: u64,
+    pub(crate) images: u64,
+    /// Its first row of elements in each of its images and the rows it holds.
+    pub(crate) row: u64,
+    pub(crate) rows: u64,
+}
+
+/// The bands of a copy of `images` images of `rows` rows of `row` bytes each, none empty, in
+/// order: as many whole images as [`BAND_LEN`] holds, where one image fits it; else, image by
+/// image, as many rows as it holds. Each band is a box of the region, one copy region, of at most
+/// `BAND_LEN` bytes but where one row is longer, which no texture's is (a row of 16,384 elements
+/// of 16 bytes is 256 KiB).
+pub(crate) fn bands(row: u64, rows: u64, images: u64) -> impl Iterator<Item = Band> {
+    let image = row * rows;
+    let (band_images, band_rows) = match image <= BAND_LEN {
+        true => (BAND_LEN / image, rows),
+        false => (1, (BAND_LEN / row).max(1)),
+    };
+    (0..images)
+        .step_by(band_images as usize)
+        .flat_map(move |first| {
+            let held = band_images.min(images - first);
+            (0..rows).step_by(band_rows as usize).map(move |at| Band {
+                image: first,
+                images: held,
+                row: at,
+                rows: band_rows.min(rows - at),
+            })
+        })
+}
 
 /// The ring's arithmetic: its spans, oldest first, each with the progress value at which it is
 /// free.
@@ -178,7 +228,7 @@ impl Ring {
 }
 
 /// A ring of host-visible bytes: its buffer, the allocation of its own that the buffer spans, its
-/// mapping, and its ring: the device's staging region, of [`REGION_LEN`] bytes.
+/// mapping, and its ring: one of the device's staging regions, of [`REGION_LEN`] bytes.
 pub(crate) struct Region {
     pub(crate) buffer: vk::Buffer,
     pub(crate) memory: vk::DeviceMemory,
@@ -187,6 +237,9 @@ pub(crate) struct Region {
     host: Mapping,
     len: u64,
     pub(crate) ring: Ring,
+    /// For a further region: the idle rule's clock (`crate::memory::Pool::clock`) when its pass
+    /// first found no span of it live, since when none has been taken; `None` while one is.
+    pub(crate) empty_since: Option<u64>,
 }
 
 impl Region {
@@ -212,6 +265,7 @@ impl Region {
             host,
             len,
             ring: Ring::new(len),
+            empty_since: None,
         })
     }
 
@@ -237,95 +291,26 @@ impl Region {
     }
 }
 
-/// Where a copy's bytes are staged.
-pub(crate) enum Stage {
-    /// Span `number` of the region, of `len` bytes at `offset` in its buffer, which spans its
-    /// allocation `memory` of `size` bytes.
-    Region {
-        number: u64,
-        len: u64,
-        buffer: vk::Buffer,
-        offset: u64,
-        host: Mapping,
-        memory: vk::DeviceMemory,
-        size: u64,
-    },
-    /// A staging buffer of its own, for a copy larger than the region.
-    Own(Arc<Staging>),
+/// Where a copy's bytes are staged: span `number` of the region in slot `region` of the device's
+/// regions, of `len` bytes at `offset` in its buffer, which spans its allocation `memory` of
+/// `size` bytes, at `host` on the host.
+pub(crate) struct Stage {
+    pub(crate) region: usize,
+    pub(crate) number: u64,
+    pub(crate) len: u64,
+    pub(crate) buffer: vk::Buffer,
+    pub(crate) offset: u64,
+    pub(crate) host: Mapping,
+    pub(crate) memory: vk::DeviceMemory,
+    pub(crate) size: u64,
 }
 
 impl Stage {
-    /// The buffer the copy reads or writes.
-    pub(crate) fn buffer(&self) -> vk::Buffer {
-        match self {
-            Stage::Region { buffer, .. } => *buffer,
-            Stage::Own(staging) => staging.buffer,
-        }
-    }
-
-    /// The copy's offset in [`buffer`](Self::buffer).
-    pub(crate) fn offset(&self) -> u64 {
-        match self {
-            Stage::Region { offset, .. } => *offset,
-            Stage::Own(_) => 0,
-        }
-    }
-
-    /// The host address of the copy's first byte.
-    pub(crate) fn host(&self) -> NonNull<u8> {
-        match self {
-            Stage::Region { host, .. } => host.get(),
-            Stage::Own(staging) => staging.mapping.get(),
-        }
-    }
-
-    /// The copy's `len` bytes, widened to whole atoms of `atom` bytes: what the host's writes
-    /// before the copy are flushed over, and its reads after it invalidated over
-    /// (`crate::coherence`). The memory is mapped whole, of the Shared type.
-    pub(crate) fn range(&self, len: u64, atom: u64) -> Option<Range> {
-        match self {
-            Stage::Region {
-                offset,
-                memory,
-                size,
-                ..
-            } => Range::widened(*memory, *offset, len, *size, atom),
-            Stage::Own(staging) => Range::widened(staging.memory, 0, len, staging.size, atom),
-        }
-    }
-}
-
-/// A host-visible buffer of a copy's bytes, in memory of its own of the Shared type, mapped for
-/// its life, for a copy larger than the region, counted in `Gauges::staging_bytes` while it lives.
-/// The block-maker thread frees it once its last holder, the upload that copies through it among
-/// them, is gone (`crate::memory::Loose::Staging`); from then until that free its allocation's
-/// bytes count in `Gauges::unfreed_bytes`.
-pub(crate) struct Staging {
-    core: Arc<Core>,
-    buffer: vk::Buffer,
-    memory: vk::DeviceMemory,
-    /// The allocation's size, at least `len`.
-    size: u64,
-    mapping: Mapping,
-    pub(crate) len: u64,
-}
-
-impl Staging {
-    /// A staging buffer of `len` bytes.
-    ///
-    /// Err: what [`memory::allocate`] returns; [`Error::Vulkan`] where the buffer cannot be made,
-    /// bound or mapped.
-    pub(crate) fn new(core: &Arc<Core>, len: u64) -> Result<Staging, Error> {
-        let (buffer, memory, mapping, size) = host_buffer(core, len, Site::StagingBuffer)?;
-        core.counters.rise_by(Gauge::StagingBytes, len);
-        Ok(Staging {
-            core: Arc::clone(core),
-            buffer,
-            memory,
-            size,
-            mapping,
-            len,
-        })
+    /// The span's bytes, widened to whole atoms of `atom` bytes: what the host's writes before
+    /// the copy are flushed over, and its reads after it invalidated over (`crate::coherence`).
+    /// The memory is mapped whole, of the Shared type.
+    pub(crate) fn range(&self, atom: u64) -> Option<Range> {
+        Range::widened(self.memory, self.offset, self.len, self.size, atom)
     }
 }
 
@@ -405,18 +390,4 @@ fn host_buffer(
         });
     };
     Ok((buffer, memory, Mapping::new(pointer), requirements.size))
-}
-
-impl Drop for Staging {
-    fn drop(&mut self) {
-        self.core.counters.fall_by(Gauge::StagingBytes, self.len);
-        let loose = Loose::Staging {
-            buffer: self.buffer,
-            memory: self.memory,
-            bytes: self.size,
-        };
-        // SAFETY: its last holder is gone: the upload that copied through it retired, and no
-        // reader holds its mapping.
-        unsafe { self.core.pool.give_back_loose(loose) };
-    }
 }

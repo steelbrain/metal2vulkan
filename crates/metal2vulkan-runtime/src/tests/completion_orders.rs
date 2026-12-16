@@ -11,6 +11,17 @@
 //!   handlers returned before a later one's of its queue start; and a command buffer that waited on
 //!   the GPU for another queue's signal starts its handlers after the signaller's first returned,
 //!   reading it `Completed`.
+//! - **A handler's signal.** A command buffer whose completed handler sets the value a later
+//!   command buffer of its queue waits for completes, its handler runs, and the later one, held
+//!   on the host until then, completes.
+//! - **Handlers before recycling.** A command buffer's completed handlers begin before its command
+//!   pool is reset, and a later command buffer's of its round after the earlier ones' were.
+//! - **A wait before a later command buffer's handlers.** A wait for one of a round's command
+//!   buffers returns once its own handlers returned, before a later one's handlers begin: a thread
+//!   that holds a lock a later command buffer's completed handler takes returns from its wait.
+//! - **What a wait returns after.** A wait returns once what the command buffer used went back:
+//!   a run of commit and wait takes one recorder and one timestamp pair, and its gauges hold from
+//!   its 100th wait to its 200th.
 //! - **The commit.** Metal's `commit` returns at once, and so does the runtime's while other queues
 //!   are in use: no commit of a run's 1,800, less the committing thread's wait for a CPU where the
 //!   kernel counts it, takes [`STALL`] or more.
@@ -19,14 +30,15 @@
 //! before the command buffer's other completed handler, so it is the first to run at its
 //! completion.
 
-use crate::tests::command::on_device::{each_device, finished, PATIENCE};
+use crate::submit::UNSEEN_JOINS;
+use crate::tests::command::on_device::{each_device, finished, within, BODY_RUN, PATIENCE};
 use crate::tests::labels::Label;
 use crate::{
     host_time, Block, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, Event,
     MemoryClass,
 };
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The rounds of each shape of [`a_command_buffer_that_waited_for_another_queue_completes_after_it`].
@@ -424,6 +436,84 @@ fn handlers_run_in_their_command_buffer_s_queue_s_and_signaller_s_order() {
     });
 }
 
+/// A, whose completed handler sets a shared event's value, and B, committed after it on its
+/// queue, which waits for that value: both complete, A first, its handler having set the value.
+/// Metal runs A's completed handler once A completes, whatever waits behind it in its queue. It
+/// passes because the submit thread holds B on the host, not on the device's queue, until the
+/// value is set: A's handler, before it sets the value, finds B's queue held for it
+/// (`Work::holding`, waiting up to [`PATIENCE`] for the submit thread to mark it), and the hold
+/// is counted once in `Metrics::event_holds` as B goes. Past [`PATIENCE`], the test fails naming
+/// what the submit and completion threads hold.
+#[test]
+fn a_completed_handler_sets_the_value_a_later_command_buffer_of_its_queue_waits_for() {
+    each_device(Label::HandlerSetsLaterWait, |name, _, device| {
+        let queue = queue(&device);
+        let (block, buffer) = private(&device, 4096);
+        let event = device.new_shared_event().expect("a shared event");
+        let holds = || device.counters().metrics().event_holds.iter().sum::<u64>();
+        let held_before = holds();
+        let a = queue.command_buffer().expect("a command buffer");
+        blit_fill(&a, &buffer, 1);
+        let (signal, set) = (event.clone(), Arc::new(Mutex::new(None)));
+        let (seen, core) = (Arc::clone(&set), Arc::clone(device.core()));
+        a.add_completed_handler(move |cb| {
+            let deadline = Instant::now() + PATIENCE;
+            let mut holding = core.work.holding();
+            while holding == 0 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+                holding = core.work.holding();
+            }
+            signal.set_signaled_value(1);
+            *seen.lock().expect("the handler's record") = Some((cb.status(), holding));
+        })
+        .expect("a completed handler");
+        let b = queue.command_buffer().expect("a command buffer");
+        b.encode_wait_for_event(event.as_event(), 1)
+            .expect("a wait");
+        blit_fill(&b, &buffer, 2);
+        a.commit().expect("a commit");
+        b.commit().expect("a commit");
+        for (what, command_buffer) in [("A", &a), ("B", &b)] {
+            let deadline = Instant::now() + PATIENCE;
+            while !matches!(
+                command_buffer.status(),
+                CommandBufferStatus::Completed | CommandBufferStatus::Error
+            ) {
+                if Instant::now() >= deadline {
+                    let core = device.core();
+                    panic!(
+                        "{name}: timed out waiting for {what}; the submit thread: {}; the \
+                         completion thread: {}",
+                        core.work.stall(),
+                        core.done.stall(&core.device)
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            finished(name, command_buffer);
+        }
+        println!("{name}: A and B completed");
+        assert_eq!(
+            (a.status(), a.error(), b.status(), b.error()),
+            (
+                CommandBufferStatus::Completed,
+                None,
+                CommandBufferStatus::Completed,
+                None
+            ),
+            "{name}"
+        );
+        assert_eq!(
+            *set.lock().expect("the handler's record"),
+            Some((CommandBufferStatus::Completed, 1)),
+            "{name}: A's handler ran, reading A completed and B's queue held for the value"
+        );
+        assert_eq!(event.signaled_value(), 1, "{name}");
+        assert_eq!(holds() - held_before, 1, "{name}: B held once");
+        drop((a, b, buffer, block, event, queue, device));
+    });
+}
+
 /// How many rounds the busy queue runs in [`a_commit_returns_while_other_queues_are_waited_for`].
 const COMMIT_ROUNDS: usize = 600;
 
@@ -606,5 +696,197 @@ fn a_commit_returns_while_other_queues_are_waited_for() {
              lock or worked that long, not for a submission"
         );
         drop((runner, device));
+    });
+}
+
+/// A command buffer's completed handlers begin before its command pool is reset: with the submit
+/// thread paused ([`Work::pause`](crate::submit::Work::pause)), as many short command buffers of
+/// one queue (its expected run [`BODY_RUN`]) as a group takes while none of its queue's retires
+/// ([`UNSEEN_JOINS`]) are committed, each a fill with a completed handler that reads how many
+/// command pool resets have begun. Resumed, the thread sends them in one submission, so one round
+/// retires them, and each handler reads one more than the one before: its command buffer's pool
+/// is reset after it, the earlier ones' before it. The round then has reset all of them.
+#[test]
+fn every_device_runs_a_command_buffer_s_handlers_before_it_resets_its_command_pool() {
+    each_device(Label::CompletionRecycle, |name, _, device| {
+        let (block, buffer) = private(&device, 256);
+        let queue = queue(&device);
+        let probe = queue.command_buffer().expect("a command buffer");
+        probe.queue().set_run_for_test(BODY_RUN);
+        drop(probe);
+        let core = device.core();
+        let given = core.work.assigned().len();
+        let reads = Arc::new(Mutex::new(Vec::new()));
+        core.work.pause();
+        let work: Vec<CommandBuffer> = (1..=UNSEEN_JOINS)
+            .map(|value| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                blit_fill(&command_buffer, &buffer, value as u8);
+                let (reads, core) = (Arc::clone(&reads), Arc::clone(core));
+                (command_buffer.add_completed_handler(move |_| {
+                    crate::device::lock(&reads).push(core.recorders.resets());
+                }))
+                .expect("a completed handler");
+                command_buffer.commit().expect("a commit");
+                command_buffer
+            })
+            .collect();
+        core.work.resume();
+        for command_buffer in &work {
+            finished(name, command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+        }
+        let values: Vec<u64> = (core.work.assigned().split_off(given).into_iter())
+            .map(|(_, value)| value)
+            .collect();
+        assert!(
+            values.len() == UNSEEN_JOINS && values.iter().all(|&value| value == values[0]),
+            "{name}: the command buffers' progress values, one submission's: {values:?}"
+        );
+        let reads = crate::device::lock(&reads).clone();
+        assert_eq!(reads.len(), UNSEEN_JOINS, "{name}: the handlers that ran");
+        let expected: Vec<u64> = (0..UNSEEN_JOINS as u64).map(|at| reads[0] + at).collect();
+        assert_eq!(
+            reads, expected,
+            "{name}: the command pool resets each handler read as it began, in order: each one \
+             after the earlier command buffers' resets and before its own"
+        );
+        let after = reads[0] + UNSEEN_JOINS as u64;
+        within("the round's command pool resets", || {
+            core.recorders.resets() >= after
+        });
+        drop((work, buffer, block, queue, device));
+    });
+}
+
+/// A wait for a command buffer returns once its own handlers returned, before a later command
+/// buffer of its round runs its handlers, as Metal's returns once its own handlers returned: with
+/// the submit thread paused, two short fills of one queue are committed, the second with a
+/// completed handler that takes a lock, as a program's handler may. Another thread takes that lock;
+/// resumed, the submit thread sends both in one submission, so one round retires them, and once it
+/// has, that thread waits for the first (a wait before would send the first at once, alone). The
+/// wait must return within [`PATIENCE`], and the handler then takes the lock. Past [`PATIENCE`]
+/// the handler stops trying, so the round ends and the test fails.
+#[test]
+fn every_device_s_wait_returns_before_a_later_command_buffer_s_handlers_in_its_round() {
+    each_device(Label::CompletionWaitFirst, |name, _, device| {
+        let (block, buffer) = private(&device, 256);
+        let queue = queue(&device);
+        let probe = queue.command_buffer().expect("a command buffer");
+        probe.queue().set_run_for_test(BODY_RUN);
+        drop(probe);
+        let core = device.core();
+        let given = core.work.assigned().len();
+        let held = Arc::new(Mutex::new(()));
+        let (gave_up, took) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        core.work.pause();
+        let first = queue.command_buffer().expect("a command buffer");
+        blit_fill(&first, &buffer, 1);
+        first.commit().expect("a commit");
+        let second = queue.command_buffer().expect("a command buffer");
+        blit_fill(&second, &buffer, 2);
+        let (lock, stop, taken) = (Arc::clone(&held), Arc::clone(&gave_up), Arc::clone(&took));
+        (second.add_completed_handler(move |_| {
+            while !stop.load(Ordering::SeqCst) {
+                if lock.try_lock().is_ok() {
+                    taken.store(true, Ordering::SeqCst);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }))
+        .expect("a completed handler");
+        second.commit().expect("a commit");
+        let (holding, holds) = mpsc::channel();
+        let (go, goes) = mpsc::channel::<()>();
+        let (returned, returns) = mpsc::channel();
+        let waiter = {
+            let (lock, first) = (Arc::clone(&held), first.clone());
+            std::thread::spawn(move || {
+                let guard = crate::device::lock(&lock);
+                holding.send(()).expect("the test listens");
+                goes.recv().expect("the test says go");
+                let waited = first.wait_until_completed();
+                // The test may have stopped listening past its patience.
+                let _ = returned.send(waited);
+                drop(guard);
+            })
+        };
+        holds.recv().expect("the waiter holds the lock");
+        core.work.resume();
+        within("the submission of both", || {
+            core.work.assigned().len() >= given + 2
+        });
+        go.send(()).expect("the waiter listens");
+        let waited = returns.recv_timeout(PATIENCE);
+        if waited.is_err() {
+            gave_up.store(true, Ordering::SeqCst);
+        }
+        waiter.join().expect("the waiter");
+        finished(name, &second);
+        let values: Vec<u64> = (core.work.assigned().split_off(given).into_iter())
+            .map(|(_, value)| value)
+            .collect();
+        assert!(
+            values.len() == 2 && values[0] == values[1],
+            "{name}: the command buffers' progress values, one submission's: {values:?}"
+        );
+        assert!(
+            matches!(waited, Ok(Ok(()))),
+            "{name}: the wait for the first command buffer, while the waiter held a lock the \
+             second's completed handler of the same round takes, answered {waited:?} within \
+             {PATIENCE:?}, where Metal's returns once the first's own handlers returned"
+        );
+        assert!(
+            took.load(Ordering::SeqCst),
+            "{name}: the second's handler took the lock"
+        );
+        assert_eq!((first.error(), second.error()), (None, None), "{name}");
+        drop((first, second, buffer, block, queue, device));
+    });
+}
+
+/// A wait returns once what the command buffer used went back, so a commit right after it takes
+/// the recorder and the timestamp pair its command buffer gave back: over 200 rounds of one short
+/// fill, committed and waited for, the device makes one recorder and carves one pair, and its
+/// gauges read the same after the 100th wait and the 200th.
+#[test]
+fn every_device_s_commit_and_wait_takes_one_recorder_and_one_pair() {
+    each_device(Label::CompletionWaitLoop, |name, _, device| {
+        let (block, buffer) = private(&device, 256);
+        let queue = queue(&device);
+        let core = device.core();
+        let (made, carved) = (core.recorders.made(), core.stamps.carved());
+        let taken = || (core.recorders.made() - made, core.stamps.carved() - carved);
+        let mut hundredth = None;
+        for round in 1..=200_u32 {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            blit_fill(&command_buffer, &buffer, round as u8);
+            command_buffer.commit().expect("a commit");
+            (command_buffer.wait_until_completed()).expect("a wait");
+            assert_eq!(command_buffer.error(), None, "{name}");
+            if round == 100 {
+                hundredth = Some((taken(), core.counters.gauges()));
+            }
+        }
+        let (at_100, gauges_100) = hundredth.expect("100 rounds");
+        let (at_200, gauges_200) = (taken(), core.counters.gauges());
+        println!(
+            "commit and wait: {name}: recorders made and pairs carved, by the 100th wait \
+             {at_100:?}, by the 200th {at_200:?}"
+        );
+        assert!(
+            at_200.0 <= 1 && at_200.1 <= 1 && at_100 == at_200,
+            "{name}: recorders made and pairs carved over 200 rounds of commit and wait, by the \
+             100th wait {at_100:?} and by the 200th {at_200:?}, past the one each wait gave back"
+        );
+        assert_eq!(
+            gauges_100, gauges_200,
+            "{name}: the gauges after the 100th wait and the 200th"
+        );
+        drop((buffer, block, queue, device));
     });
 }

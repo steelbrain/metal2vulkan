@@ -179,8 +179,7 @@ use crate::spirv::ir::{
 };
 
 pub(crate) use plan::{
-    amplification_count_form, finish_merged, note_device_point_size, stencil_export_refused,
-    view_index_enabled,
+    amplification_count_form, note_device_point_size, stencil_export_refused, view_index_enabled,
 };
 pub use plan::{DrawBase, Link, Place, Shape};
 
@@ -265,10 +264,6 @@ pub enum Source {
     /// base vertex, lane 3 of `PushField::CaptureLayout` (the word before the private list),
     /// into an integer of this form.
     CapturedBaseVertex(Form),
-    /// A merged draw's vertex function's `[[vertex_id]]`, `[[instance_id]]`, `[[base_vertex]]` or
-    /// `[[base_instance]]` (`LoweringInputs::merged_draws`): its corner's command's, which the
-    /// entry finds ([`MergedRead`]), into an integer of this form.
-    Merged { value: MergedValue, form: Form },
     /// A `float` or `half` varying the fragment function reads flat because its vertex function
     /// writes it the same at every vertex of a primitive (`LoweringInputs::uniform_varyings`):
     /// the variable, declared `Flat`, read as Metal's interpolation returns such a value
@@ -477,41 +472,9 @@ pub struct StageIoPlan {
     /// the draw's indices ([`CapturedIndex`]): planned where the function reads it
     /// (`[[vertex_id]]`, a per-vertex attribute, `[[base_vertex]]` or the primitive ID).
     pub captured_index: Option<CapturedIndex>,
-    /// A vertex function compiled under `LoweringInputs::merged_draws` finds its corner's command
-    /// at entry ([`MergedRead`]).
-    pub merged: Option<MergedRead>,
-    /// A fragment function compiled under `LoweringInputs::merged_draws` that reads a command's
-    /// buffers reads its command's fragment slot table at entry, from the header at
-    /// `PushField::MergedDrawAddress` and its flat `IoRole::MergedCommand` input, this object
-    /// (`bind::merged_fragment_table`).
-    pub merged_fragment: Option<usize>,
     /// A vertex function compiled under `LoweringInputs::primitive_id_varying` writes the
     /// primitive ID of each vertex's primitive to its varying ([`PrimitiveIdStore`]).
     pub primitive_id: Option<PrimitiveIdStore>,
-}
-
-/// How a vertex function compiled under `LoweringInputs::merged_draws` finds the command its
-/// corner falls in: at entry, before the body, from its `VertexIndex` and `InstanceIndex` (the
-/// input builtins' objects `vertex` and `instance`) and the header at
-/// `PushField::MergedDrawAddress` (`bind::replay`'s `merged.rs`, `bind::merged_vertex`). Its
-/// `[[vertex_id]]`, `[[instance_id]]`, `[[base_vertex]]` and `[[base_instance]]` read the
-/// command's ([`Source::Merged`]), and its `RootTableAddress` is the command's vertex slot table.
-/// It writes the command's index to its flat `IoRole::MergedCommand` output, the object
-/// `command`, wherever it returns its outputs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct MergedRead {
-    pub vertex: usize,
-    pub instance: usize,
-    pub command: usize,
-}
-
-/// Which of a merged draw's command's values a vertex function reads ([`Source::Merged`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum MergedValue {
-    Vertex,
-    Instance,
-    BaseVertex,
-    BaseInstance,
 }
 
 /// How a vertex function compiled under `LoweringInputs::primitive_id_varying` writes the
@@ -1195,13 +1158,9 @@ fn metal_interpolated_constant(
     fb.convert(ConvOp::Bitcast, r, ft)
 }
 
-/// Find what the invocation draws, before any entry hook reads a slot table or an index: the
-/// de-indexed or private list form's raw index (and the private list form's base vertex), and a
-/// merged draw's command, whose slot table is the stage's `RootTableAddress`
-/// (`EmitCx::load_push_field`). The access family's entry hook (`access::dynamic::emit_entry`)
-/// reads a wide buffer parameter's root entry from that table, so this runs before it. A merged
-/// vertex's search is a loop: the hooks after it emit in its merge block, which dominates every
-/// block of the body.
+/// Find what the invocation draws, before any entry hook reads an index: whether its command lies
+/// in the execution range, and the de-indexed or private list form's raw index (and the private
+/// list form's base vertex).
 pub fn emit_draw_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
     // An invocation of a command outside the execution range draws nothing, before anything
     // else the function reads or writes.
@@ -1215,31 +1174,6 @@ pub fn emit_draw_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BRe
         if c.first.is_some() {
             cx.listed_base(fb)?;
         }
-    }
-    // A merged draw's vertex finds its corner's command before the body, which every read of the
-    // command's values and slot table follows.
-    if let Some(m) = cx.plan.families.stage_io.merged {
-        let header = cx.push_field(fb, PushField::MergedDrawAddress)?;
-        let mut index = [None; 2];
-        for (x, object) in index.iter_mut().zip([m.vertex, m.instance]) {
-            let g = global(cx, object)?;
-            let p = fb.module().global_value(g)?;
-            *x = Some(fb.load(p, MemAccess::default())?);
-        }
-        let [Some(vertex), Some(instance)] = index else {
-            return Err(cx.fail("a merged draw's vertex without its index builtins"));
-        };
-        cx.merged_draw = Some(crate::bind::merged_vertex(fb, header, (vertex, instance))?);
-    }
-    // A merged draw's fragment function finds its command's fragment slot table before the body,
-    // at the command its vertex wrote, which every read of the command's buffers follows.
-    if let Some(object) = cx.plan.families.stage_io.merged_fragment {
-        let header = cx.push_field(fb, PushField::MergedDrawAddress)?;
-        let g = global(cx, object)?;
-        let p = fb.module().global_value(g)?;
-        let command = fb.load(p, MemAccess::default())?;
-        let table = crate::bind::merged_fragment_table(fb, header, command)?;
-        cx.merged_fragment_table = Some(table);
     }
     Ok(())
 }
@@ -1331,7 +1265,6 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
             | Source::StageInRegion { .. }
             | Source::CapturedVertex(_)
             | Source::CapturedBaseVertex(_)
-            | Source::Merged { .. }
             | Source::Uniform(_)
             | Source::QuadPrimitive(_)
             | Source::Interpolant { .. } => None,
@@ -1397,18 +1330,6 @@ pub fn param_value(
         }
         Some(Source::CapturedBaseVertex(form)) => {
             let x = captured_base_vertex(cx, fb)?;
-            return ops::mask(fb, form, x);
-        }
-        Some(Source::Merged { value, form }) => {
-            let Some(m) = cx.merged_draw else {
-                return Err(cx.fail("a merged draw's value read before its entry found it"));
-            };
-            let x = match value {
-                MergedValue::Vertex => m.vertex,
-                MergedValue::Instance => m.instance,
-                MergedValue::BaseVertex => m.base_vertex,
-                MergedValue::BaseInstance => m.base_instance,
-            };
             return ops::mask(fb, form, x);
         }
         Some(Source::StageInRegion { size, projection }) => {
@@ -2074,24 +1995,6 @@ pub fn emit_return(
     // outputs.
     if let (Some(_), Some(p)) = (v, primitive_id) {
         store_primitive_id(cx, fb, p)?;
-    }
-    // A merged draw's command, wherever the function returns its outputs.
-    if let (Some(_), Some(m)) = (v, cx.plan.families.stage_io.merged) {
-        let Some(draw) = cx.merged_draw else {
-            return Err(cx.fail("a merged draw's vertex returned before its entry found it"));
-        };
-        let link = Link {
-            object: m.command,
-            place: Place::Whole,
-            form: Form {
-                held: Held::Int {
-                    bits: 32,
-                    container: 32,
-                },
-                lanes: 1,
-            },
-        };
-        store(cx, fb, &link, draw.command)?;
     }
     // The indices a draw of one amplification stores though the function writes none.
     let amplified = cx.plan.families.stage_io.amplified.clone();

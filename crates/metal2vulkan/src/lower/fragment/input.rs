@@ -8,9 +8,10 @@
 //! pixel (and sample) through the input while the attachment is rendered: Vulkan's "Render Pass"
 //! chapter allows an attachment both as a colour and an input attachment of one subpass in the
 //! general layout, and orders an earlier draw's colour writes before a later draw's input reads by
-//! a pipeline barrier of that self-dependency, which the consumer records between them. Nothing
-//! orders the overlapping fragments of one draw, as for the pushed element
-//! (`PrecisionNote::UnorderedFetchWithinDraw`).
+//! a pipeline barrier of that self-dependency, which the consumer records between them. Where
+//! the consumer enables rasterization-order colour attachment access on the subpass and pipeline,
+//! input attachment reads also see writes from earlier primitives of the same draw. The pushed
+//! element still lacks that ordering (`PrecisionNote::UnorderedFetchWithinDraw`).
 //!
 //! Which reads take it is the consumer's, per draw, through the word it pushes, so one pipeline
 //! serves the draws whose texture is the pass's attachment and those whose is not:
@@ -31,6 +32,18 @@
 //! Each input is binding `c` of `pipeline::INPUT_ATTACHMENT_SET`, of input attachment index `c`
 //! (`ResourceKind::InputAttachment`), an image of the attachment's numeric class read with
 //! `OpImageRead` at the constant coordinate `(0, 0)`, as Vulkan's subpass inputs are.
+//!
+//! **Tile images.** Under `LoweringInputs::tile_image_attachments` (`VariantKey::
+//! tile_image_attachments`, for dynamic rendering) each input is colour `c`'s tile image instead
+//! (`SPV_EXT_shader_tile_image`): a `TileImageEXT` variable at `Location(c)`, which Vulkan matches
+//! to the rendering's colour attachment `c`, of the attachment's numeric class, read with
+//! `OpColorAttachmentReadEXT` (and its `Sample` operand in a per-sample function), with no
+//! descriptor. The module declares no non-coherent execution mode, so the read is coherent: in
+//! rasterization order against the colour writes of earlier fragments, those of the same draw
+//! included, with no barrier (`PrecisionNote::UnorderedFetchWithinDraw` is not recorded), and
+//! poison in a helper invocation on a device whose `shaderTileImageReadFromHelperInvocation` is
+//! false (`PrecisionNote::UndefinedFetchInHelpers`). Only a `[[color(n)]]` read takes it: no
+//! texture slot is read in place under tile images (`pipeline::compile`'s stage bound).
 
 use std::collections::BTreeMap;
 
@@ -51,12 +64,14 @@ pub(crate) use crate::pipeline::{IN_PLACE, IN_PLACE_COLOR_SHIFT as COLOR_SHIFT};
 /// plain ID, whose indices lie below `2^17` (`docs/RESOURCE-ID.md`).
 pub(crate) const INDEX_MASK: u32 = (1 << COLOR_SHIFT) - 1;
 
-/// Declare the input attachment of each color of `inputs` (`FragmentPlan::inputs`), of its
-/// numeric class, multisampled where `multisampled`: the variable of each, by color.
+/// Declare the input attachment of each colour of `inputs` (`FragmentPlan::inputs`), or where
+/// `tile_image` its tile image (a `TileImageEXT` variable at `Location(c)`), of its numeric class,
+/// multisampled where `multisampled`: the variable of each, by colour.
 pub(crate) fn declare(
     mb: &mut ModuleBuilder,
     inputs: &BTreeMap<u32, SampledType>,
     multisampled: bool,
+    tile_image: bool,
 ) -> BResult<BTreeMap<u32, GlobalId>> {
     let mut out = BTreeMap::new();
     for (&color, &class) in inputs {
@@ -71,21 +86,31 @@ pub(crate) fn declare(
                 signed: false,
             })?,
         };
+        let dim = if tile_image {
+            Dim::TileImageDataEXT
+        } else {
+            Dim::SubpassData
+        };
         let ty = mb.ty(SType::Image(ImageType {
             sampled_type,
-            dim: Dim::SubpassData,
+            dim,
             depth: false,
             arrayed: false,
             multisampled,
             usage: ImageUsage::Storage,
             format: crate::spv::ImageFormat::Unknown,
         }))?;
-        let slot = ResourceSlot {
-            stage: Stage::Fragment,
-            kind: ResourceKind::InputAttachment(color),
-            index: color,
+        let id = if tile_image {
+            mb.tile_image(color, ty)?
+        } else {
+            let slot = ResourceSlot {
+                stage: Stage::Fragment,
+                kind: ResourceKind::InputAttachment(color),
+                index: color,
+            };
+            mb.resource(slot, StorageClass::UniformConstant, ty)?
         };
-        out.insert(color, mb.resource(slot, StorageClass::UniformConstant, ty)?);
+        out.insert(color, id);
     }
     Ok(out)
 }
@@ -100,9 +125,9 @@ pub(crate) fn in_place(fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SV
     fb.binary(BinOp::INotEqual, set, zero)
 }
 
-/// The texel of color `color`'s input attachment at the invocation's pixel, and at its
-/// `SampleId` in a per-sample function: a `vec4` of the input's numeric class (`ivec4` for a
-/// signed one).
+/// The texel of colour `color`'s input attachment, or its tile image (`OpColorAttachmentReadEXT`),
+/// at the invocation's pixel, and at its `SampleId` in a per-sample function: a `vec4` of the
+/// input's numeric class (`ivec4` for a signed one).
 pub(crate) fn texel(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -113,6 +138,10 @@ pub(crate) fn texel(
     };
     let p = fb.module().global_value(g)?;
     let img = fb.load(p, MemAccess::default())?;
+    let sample = super::fetch::sample(cx, fb)?;
+    if cx.plan.families.fragment.tile_image_inputs {
+        return fb.color_attachment_read(img, sample);
+    }
     let i32_ = fb.module().ty(SType::Int {
         width: 32,
         signed: true,
@@ -121,7 +150,7 @@ pub(crate) fn texel(
     let origin = fb.module().constant(Constant::Null { ty: ivec2 })?;
     let origin = fb.module().const_value(origin)?;
     let ops = ImageOperands {
-        sample: super::fetch::sample(cx, fb)?,
+        sample,
         ..ImageOperands::default()
     };
     fb.read(img, origin, &ops, TexelMemory::PRIVATE)

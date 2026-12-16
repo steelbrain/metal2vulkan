@@ -182,6 +182,7 @@ impl Execute for CpuInterp {
         let (compiled, plan, module) = compile_bitcode_kept(
             &bitcode,
             EntryRef::Name(kernel.entry),
+            &crate::library::FunctionConstantValues::defaults(),
             profile,
             &LoweringInputs::new(),
             &mut meter(),

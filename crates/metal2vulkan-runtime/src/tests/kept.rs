@@ -1,6 +1,7 @@
 //! What a recording keeps (`crate::kept`): each object once, its first use the one reference
 //! taken, of the object alone, never of the device; a later use and every borrow of it change no
-//! count; clearing releases every object, and frees a list grown past the bound.
+//! count; clearing releases every object, and frees a list grown past the bound, and the set of
+//! blocks a recording writes too. The address hasher spreads integer keys over a set's buckets.
 
 use crate::kept::{Handle, Kept, KEPT_BOUND};
 use std::sync::Arc;
@@ -117,4 +118,58 @@ fn a_list_grown_past_the_bound_is_freed_at_its_clear() {
     );
     assert!(kept.hold(&probes[0]), "the next recording keeps an object");
     assert!(kept.capacity() < KEPT_BOUND, "from no room");
+}
+
+/// The set of blocks a recording writes (`ByKind::wrote_blocks`) holds each block once however
+/// often it is written; a recording of the bound's blocks keeps the set's room for the next, and
+/// one of a single block more frees it at its clear, as a list grown past the bound is freed.
+#[test]
+fn the_written_blocks_set_grown_past_the_bound_is_freed_at_its_clear() {
+    use crate::kept::ByKind;
+    use crate::memory::BlockId;
+    let bound = u64::try_from(KEPT_BOUND).expect("a small bound");
+    let mut kept = ByKind::default();
+    for _ in 0..3 {
+        for id in 1..=bound {
+            kept.wrote_blocks.insert(BlockId(id));
+        }
+    }
+    assert_eq!(kept.wrote_blocks.len(), KEPT_BOUND, "each block once");
+    let room = kept.wrote_blocks.capacity();
+    kept.clear();
+    assert!(kept.wrote_blocks.is_empty(), "cleared");
+    assert_eq!(
+        kept.wrote_blocks.capacity(),
+        room,
+        "room kept within the bound"
+    );
+    for id in 1..=bound + 1 {
+        kept.wrote_blocks.insert(BlockId(id));
+    }
+    kept.clear();
+    assert_eq!(kept.wrote_blocks.capacity(), 0, "freed past the bound");
+}
+
+/// The address hasher (`kept::AddressHasher`) spreads integer keys over a set's buckets, which
+/// a hash's low bits pick: 256 block numbers from 1, and 256 spans of 256 bytes each from byte 0
+/// (a span's two ends, as `over::Written` keys a block's spans), each land in at least 128 of the
+/// 256 buckets of a set of that many. A hasher that took each integer byte by byte leaves the
+/// low bits to the last byte, each integer's highest, which is 0 for every one of them: one
+/// bucket for all.
+#[test]
+fn the_address_hasher_spreads_integer_keys_over_a_set_s_buckets() {
+    use crate::kept::AddressHasher;
+    use crate::memory::BlockId;
+    use std::collections::BTreeSet;
+    use std::hash::{BuildHasher, BuildHasherDefault};
+    let hasher = BuildHasherDefault::<AddressHasher>::default();
+    let buckets = |hashes: &[u64]| (hashes.iter().map(|hash| hash & 255)).collect::<BTreeSet<_>>();
+    let blocks: Vec<u64> = (1..=256).map(|n| hasher.hash_one(BlockId(n))).collect();
+    let spans: Vec<u64> = (0..256u64)
+        .map(|k| hasher.hash_one((k * 256, k * 256 + 256)))
+        .collect();
+    for (what, hashes) in [("block numbers", &blocks), ("spans", &spans)] {
+        let used = buckets(hashes).len();
+        assert!(used >= 128, "256 {what} in {used} of 256 buckets");
+    }
 }

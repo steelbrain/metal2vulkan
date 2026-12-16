@@ -169,9 +169,7 @@ impl FieldShape {
 pub const fn shape(f: PushField) -> FieldShape {
     match f {
         PushField::ArgumentTableAddress
-        | PushField::RootTableAddress
         | PushField::CaptureIndexAddress
-        | PushField::MergedDrawAddress
         | PushField::ReplayRegionAddress
         | PushField::GroupCountsAddress
         | PushField::TessellationFactorAddress
@@ -210,8 +208,11 @@ pub const fn shape(f: PushField) -> FieldShape {
         // The bytes of a slot's buffer before its bind offset, and its length: each at most 2 GiB
         // under the identity domains.
         PushField::SlotBounds(_) => FieldShape::UVec2,
-        // The identity domains' zero range, and an indirect command buffer's execution range.
-        PushField::ZeroAddress | PushField::IndirectRange => FieldShape::U64,
+        // The identity domains' zero range, an indirect command buffer's execution range, and the
+        // rows table.
+        PushField::ZeroAddress | PushField::IndirectRange | PushField::RowsTable => FieldShape::U64,
+        // A rows-capable slot's pitch, width and height.
+        PushField::TextureRows(_) => FieldShape::UVec2,
         // The command of an indirect command buffer's execution, and its part's first.
         PushField::IndirectSequence | PushField::IndirectBase => FieldShape::U32,
         // A texture's mipmap level count and its levels' first storage element, an acceleration
@@ -922,7 +923,6 @@ mod tests {
     fn placement_invariants_hold_over_synthetic_field_sets() {
         let kinds = |stage: Stage, i: u32| {
             [
-                PushField::RootTableAddress,
                 PushField::DispatchRegion,
                 PushField::BaseVertexInstance,
                 PushField::SlotBindOffset(slot(stage, i)),
@@ -953,9 +953,8 @@ mod tests {
     }
 
     /// A vertex function's index address is a hole the consumer fills, which must be in the push
-    /// block: the placement order puts it right after the root table's address, so the vertex
-    /// window holds it whatever else the function reads, and its layout follows the window's
-    /// other fields.
+    /// block: the placement order puts it first, so the vertex window holds it whatever else the
+    /// function reads, and its layout follows the window's other fields.
     #[test]
     fn the_index_address_is_always_placed_in_the_vertex_window() {
         let mut later = BTreeSet::from([
@@ -971,27 +970,21 @@ mod tests {
             later.insert(PushField::VertexBufferStride(i));
         }
         let (start, end) = window(Stage::Vertex, 0, LEAST_BYTES);
-        for root in [false, true] {
-            let mut fields = later.clone();
-            fields.insert(PushField::CaptureIndexAddress);
-            if root {
-                fields.insert(PushField::RootTableAddress);
-            }
-            let placement = check_in(Stage::Vertex, 0, LEAST_BYTES, &fields);
-            let at = start + 8 * u32::from(root);
-            let index = placement
-                .fields
-                .iter()
-                .find(|f| f.field == PushField::CaptureIndexAddress)
-                .expect("placed");
-            assert_eq!(index.loc, PushLoc::Push { offset: at }, "{root}");
-            assert!(at + index.size <= end);
-            let layout = placement
-                .fields
-                .iter()
-                .find(|f| f.field == PushField::CaptureLayout)
-                .expect("placed");
-            assert_eq!(layout.size, 16);
-        }
+        let mut fields = later;
+        fields.insert(PushField::CaptureIndexAddress);
+        let placement = check_in(Stage::Vertex, 0, LEAST_BYTES, &fields);
+        let index = placement
+            .fields
+            .iter()
+            .find(|f| f.field == PushField::CaptureIndexAddress)
+            .expect("placed");
+        assert_eq!(index.loc, PushLoc::Push { offset: start });
+        assert!(start + index.size <= end);
+        let layout = placement
+            .fields
+            .iter()
+            .find(|f| f.field == PushField::CaptureLayout)
+            .expect("placed");
+        assert_eq!(layout.size, 16);
     }
 }

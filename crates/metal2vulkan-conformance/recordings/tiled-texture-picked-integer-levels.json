@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "tiled-texture-picked-integer-levels",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": {
+        "carried": {
+          "from": "the probe linear_texture_pitches.m (group tiledint), one run on an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1 (25G241), its header stating what each answered",
+          "measured_on": "amd-radeon-pro-5300m"
+        }
+      },
+      "device": "apple-m3-max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "content:A",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9b04d11d61243a7ca995de4a2e06f7b5a91cef636bcb1b2ecc66afb74f8cea7d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "content:B",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "af535eb8fd1cacfc48fdf3cc2c7ce83078c1570856130fb0561324ebcda6ac48"
+                        }
+                      }
+                    },
+                    {
+                      "name": "content:C",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "caf607d2aebfc73e9ae4bb4105bee5ce5967726b0cd1ab92a9ecb9deaf493555"
+                        }
+                      }
+                    },
+                    {
+                      "name": "shape",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4eea3964a41e3d6c6effeb8bec7ffaf044f189800e869a6b791a5063a323e397"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sequence",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "first-use-level-0",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "B"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "first-use-level-1",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "B, each texel the bottom-right one of the 2x2 of the level above"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "first-use-level-2",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "B, each texel the bottom-right one of the 2x2 of the level above"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "after-did-modify-data-level-0",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "C"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "after-did-modify-data-level-1",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "C, each texel the bottom-right one of the 2x2 of the level above"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "after-did-modify-data-level-2",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "C, each texel the bottom-right one of the 2x2 of the level above"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 4.99",
+      "instrument": 309,
+      "times": {
+        "case": "tiled-texture-picked-integer-levels",
+        "calls": 0,
+        "in_calls": 0,
+        "on_cpu": 0,
+        "blocked": 0,
+        "elsewhere": 0,
+        "spend": 0,
+        "spend_least": 0,
+        "spend_most": 0,
+        "stopped": "the case forbids running its Metal leg here: the oracle's buffers do not answer newTiledTextureWithDescriptor:offset:bytesPerRow: (an Apple M3 Max under macOS 27.0.1)",
+        "per_call": []
+      }
+    }
+  ]
+}

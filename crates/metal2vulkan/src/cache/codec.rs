@@ -56,9 +56,9 @@ use crate::pipeline::lower_inputs::{
     VertexFetch,
 };
 use crate::pipeline::stage_io::{
-    CoverageLoop, CoverageLoopRefusal, DepthCompares, DepthMode, Interpolation as IoInterpolation,
-    IoNumeric, IoRole, IoType, IoVariable, PulledInput, Sampling as IoSampling, StageBuiltin,
-    StageInFetch, StageInInput, StageIo,
+    CoverageLoop, CoverageLoopRefusal, DepthCompares, DepthMode, FloatColor,
+    Interpolation as IoInterpolation, IoNumeric, IoRole, IoType, IoVariable, PulledInput,
+    Sampling as IoSampling, StageBuiltin, StageInFetch, StageInInput, StageIo,
 };
 use crate::pipeline::sym::{
     AccelerationStructureLevel, AirUserKey, Axis, CombinedSampler, HandleClass, ImageAccess,
@@ -857,9 +857,10 @@ codec_enum! {
         ObjectLocalSize(f0), ObjectFlatLocalSize, ObjectMultiRegion, SamplerMinLevel(f0),
         DeepThreadgroup,
         WorkgroupSize(f0), TexelBufferWords { stage, handles },
+        TextureRows { stage },
     }
     PushField {
-        RootTableAddress, DispatchRegion, BaseVertexInstance,
+        DispatchRegion, BaseVertexInstance,
         SlotBindOffset(f0), SlotGuestBase(f0), VertexBufferStride(f0), StageInRegion,
         TessellationFactorOffset, TessellationFactorInstanceStride, TessellationFactorScale,
         TextureLevels(f0), InstanceCount(f0), ReplayRegionAddress,
@@ -872,7 +873,6 @@ codec_enum! {
         TextureIntegerChannels(f0),
         BicubicTexels(f0),
         VerticesPerPrimitive,
-        MergedDrawAddress,
         AlphaTestReference,
         LineBand,
         ArgumentTableAddress,
@@ -893,6 +893,8 @@ codec_enum! {
         DepthRangeFold,
         GroupCountsAddress,
         FetchedPlane { color },
+        TextureRows(f0),
+        RowsTable,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }
@@ -982,6 +984,7 @@ codec_enum! {
         ShaderFloat8,
         PointPolygons,
         PipelineRobustness,
+        ShaderTileImageColorReadAccess,
     }
     VkExtension {
         ExtRobustness2, ExtImageRobustness, ExtShaderAtomicFloat, ExtShaderAtomicFloat2,
@@ -1012,6 +1015,7 @@ codec_enum! {
         ExtMultiDraw,
         ExtShaderFloat8,
         ExtPipelineRobustness,
+        ExtShaderTileImage,
     }
     SubgroupOp { Basic, Vote, Arithmetic, Ballot, Shuffle, ShuffleRelative, Clustered, Quad }
     FloatWidth { F16, F32, F64 }
@@ -1091,6 +1095,7 @@ codec_enum! {
         KhrQuadControl,
         KhrPostDepthCoverage,
         ExtFloat8,
+        ExtShaderTileImage,
     }
     StageCreateFlag { RequireFullSubgroups, AllowVaryingSubgroupSize }
     Independence { Only32Bit, All, None }
@@ -1105,6 +1110,7 @@ codec_struct! {
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
         reaches_unbound_handles, numbered_samplers, own_pixel_textures,
         private_bytes, handle_float_images, in_place_colors, in_place_textures,
+        handle_image_writes,
     }
     TessellationStage { domain, control_points }
     TessellationDescriptor {
@@ -1112,7 +1118,9 @@ codec_struct! {
         output_winding_order, control_point_index_type, factor_scale_enabled,
     }
     BufferSlot { access, window, form, kind }
-    TextureSlot { texture_type, sampled_type, depth_compare, access, storage, declared_format }
+    TextureSlot {
+        texture_type, sampled_type, depth_compare, access, storage, declared_format, rows,
+    }
     TextureAccess { sample, read, write }
     SamplerSlot { compare, coordinate_sensitive }
     AccessSet { read, write }
@@ -1130,8 +1138,9 @@ codec_struct! {
         texture_write_rounding, uniform_outputs, uniform_inputs, instanced_attributes,
         half_blend_colors, half_fast_colors, float_blend_colors, zero_indices,
         word_colors, alpha_in_red_colors, alpha_test, depth_compares,
-        mismatched_component_counts,
+        mismatched_component_counts, float_colors,
     }
+    FloatColor { lanes, half, nan_free }
     DepthCompares { samplers, clamped }
     WordField { shift, bits }
     ExtendedRangeColor { form, blended, nearest_even }
@@ -1161,7 +1170,7 @@ codec_enum! {
         Attribute { index }, Varying { user, interpolation },
         Color { attachment, index },
         ViewportIndex, RenderTargetArrayIndex, PrimitiveVarying { user },
-        PrimitiveId, MergedCommand,
+        PrimitiveId,
     }
     IoInterpolation { Flat, Smooth { sampling, perspective } }
     IoSampling { Center, Centroid, Sample, Interpolant { center, centroid, sample } }
@@ -1219,7 +1228,6 @@ codec_enum! {
         TileImageblock { data_size, alignment },
         AmplificationDraws { layered, viewports },
         FoldedGroups,
-        ReplayBindings,
         ZeroedColor { color, format },
         DroppedColor { color },
         DepthClampRange,
@@ -1227,7 +1235,6 @@ codec_enum! {
         FunctionTableRange { addressed },
         TileThreadgroup { tile_sized },
         ObjectThreadgroupArena { static_bytes, payload },
-        MergedDraws,
         QuadPrimitiveIds,
         PrivateList,
         PartialObjectThreadgroups,
@@ -1307,6 +1314,7 @@ codec_struct! {
         reaches_command_buffers, command_writes, texture_writing_stages,
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
         reaches_unbound_handles, writes_memory, numbered_samplers, stage_in, handle_float_images,
+        handle_image_writes,
     }
     PipelineLayout { sets, push_constants }
     DescriptorSetLayout { set, bindings, flags }
@@ -1420,6 +1428,8 @@ codec_enum! {
         ExtendedRangeBlendWindow,
         PlaneSampleConversion,
         ExtendedRangeFetch,
+        UndefinedFetchInHelpers,
+        GpuDefinedTiledLevels,
     }
     BindingSource {
         Buffer(f0), Synthetic { stage, binding }, IdentityArray,

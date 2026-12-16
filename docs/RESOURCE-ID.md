@@ -154,7 +154,7 @@ red, green or blue reads 0 and a missing alpha reads 1; `A8Unorm`'s alpha is the
 format held rotated (`ARGB8Unorm`) reads red from the color's green, green from its blue, blue from
 its alpha and alpha from its red; a depth or stencil format reads as red, green and blue, alpha 1.
 Bits 13-15 are 0 for every format but a two-plane YCbCr one held as its planes
-(`metal::format::plane_formats`: `YCBCR10_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`,
+(`metal::format::plane_formats`: `YCBCR10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`,
 `YCBCR8_444_2P`), whose format code scopes them:
 `TextureWord::of_ycbcr(pixelFormat, swizzle, range, matrix)` takes the surface's range and matrix
 beside the descriptor, as Metal makes such a texture only over a surface, and
@@ -188,6 +188,7 @@ may carry; a two-plane reader tests its format's shape bits with them (mask `0x7
 | Format | Handle |
 |---|---|
 | `YCBCR10_420_2P` (505) | `0x3001_0005` |
+| `YCBCR8_420_2P` (500) | `0x3009_0005` |
 | `RGB8_420_2P` (540) | `0x3049_0005` |
 | `RGB8_444_2P` (542) | `0x3079_0005` |
 | `YCBCR8_444_2P` (503) | `0x3039_0005` |

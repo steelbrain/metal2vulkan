@@ -555,9 +555,9 @@ fn worker_row(
         Ok((result, measured)) => (
             match result {
                 Ok(pipeline) => RowCompile::Compiled(Box::new(RowPipeline::of(pipeline, stage))),
-                Err(NotCompiled::Product(outcome, detail)) => {
-                    RowCompile::NotCompiled(outcome, detail)
-                }
+                Err(NotCompiled::Product {
+                    outcome, detail, ..
+                }) => RowCompile::NotCompiled(outcome, detail),
                 Err(NotCompiled::Unmodelled(why)) => RowCompile::Unmodelled(why),
             },
             Some(measured),

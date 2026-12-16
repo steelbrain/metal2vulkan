@@ -30,7 +30,7 @@ fn table(types: &[(ash::vk::MemoryPropertyFlags, u32)]) -> crate::import::DmaBuf
     crate::import::DmaBufTypes::of(&types)
 }
 
-/// The dma-buf rule over the three shapes of the lab's tables, each type as its device lists it
+/// The dma-buf rule over the four shapes of the lab's tables, each type as its device lists it
 /// with its heap, and a udmabuf's query and buffer list as the device answered them:
 ///
 /// - RADV's (the Radeon 780M of Hawk Point, Mesa 26.2.6, job m3-max-78548): the query offers 5,
@@ -45,6 +45,17 @@ fn table(types: &[(ash::vk::MemoryPropertyFlags, u32)]) -> crate::import::DmaBuf
 /// - NVIDIA's on the RTX 2080 (620.70.06, job m3-max-78547): the query offers 0, which has no
 ///   property flag, and 4, host-visible, host-coherent and host-cached, both in heap 1: the first
 ///   is neither a coherent view nor device memory, so the import is refused, as before.
+///   It is refused on every list: never type 0 itself, whose import failed at 4 KiB on the RTX
+///   5080 Laptop (615.71.09) though it took at 64 KiB, and never type 4, whose import failed on
+///   the RTX 3090 (620.70.06; the same six types, the same offer) and broke that type's later
+///   allocations. The 2080 lists the same table and answers alike on 620.85.02, and so does the
+///   RTX 3090 there: the same six types and heaps, offered 0x11, listed 0x3b. The RTX 5080
+///   Laptop (615.71.09) lists 0 with no flag, 1 device-local, 2 host-visible and host-coherent, 3
+///   that and host-cached, 4 device-local, host-visible and host-coherent, with 0, 2 and 3 in heap
+///   1 and 1 and 4 in heap 0; its query offers 0 and 3 (0x9) and the buffer lists 0x1f, as an RTX
+///   5060's (620.70.10) did: refused alike, on every list.
+/// - lavapipe's (Mesa 26.2.4, LLVM 23.1.1): one type, device-local, host-visible, host-coherent
+///   and host-cached, which the query offers and the buffer lists: the rule takes it, as before.
 #[cfg(unix)]
 #[test]
 fn a_dma_buf_takes_the_first_offered_type_or_a_coherent_type_of_its_device_memory() {
@@ -126,6 +137,36 @@ fn a_dma_buf_takes_the_first_offered_type_or_a_coherent_type_of_its_device_memor
         dma_buf_type(handle, true, 0x11, 0x3b, &rtx_2080),
         refused(0x11, 0x3b)
     );
+    let rtx_5080 = table(&[
+        (F::empty(), 1),
+        (dl, 0),
+        (hv | hc, 1),
+        (hv | hc | cached, 1),
+        (dl | hv | hc, 0),
+    ]);
+    assert_eq!(
+        dma_buf_type(handle, true, 0x9, 0x1f, &rtx_5080),
+        refused(0x9, 0x1f)
+    );
+    // Over every list of either table: refused, neither the first type nor the coherent one after
+    // it taken, for one dma-buf and for several.
+    for (offered, nvidia, count) in [(0x11, &rtx_2080, 6), (0x9, &rtx_5080, 5)] {
+        for listed in 0..1u32 << count {
+            for handle in [ImportHandle::DmaBuf, ImportHandle::DmaBufs] {
+                assert_eq!(
+                    dma_buf_type(handle, true, offered, listed, nvidia),
+                    Err(Limit::ImportType {
+                        handle,
+                        offered,
+                        listed
+                    }),
+                    "{handle:?}, offered {offered:#x}, listed {listed:#x}"
+                );
+            }
+        }
+    }
+    let lavapipe = table(&[(dl | hv | hc | cached, 0)]);
+    assert_eq!(dma_buf_type(handle, true, 0x1, 0x1, &lavapipe), Ok(0));
     assert_eq!(
         dma_buf_type(handle, true, 0, 0b111, &iris),
         refused(0, 0b111)
@@ -1364,8 +1405,8 @@ pub(crate) mod on_device {
     /// then a GPU fill is read through the same mapping, each byte compared. Elsewhere it is
     /// refused at the query with nothing imported, and an ordinary Shared allocation and a
     /// host-memory import still succeed after it. A device that does not import a dma-buf refuses
-    /// it typed, and so does a device whose Shared type is not host-coherent (under
-    /// `m2v_shared_view`).
+    /// it typed, and so does a device whose Shared type is not host-coherent (through devtools'
+    /// `cached_types_incoherent_icd`).
     #[cfg(target_os = "linux")]
     #[test]
     fn every_device_imports_a_dma_buf_by_the_rule_and_each_side_reads_the_other_s_write() {

@@ -43,11 +43,18 @@ pub const ORACLE_CHIP: &str = "apple-m3-max";
 /// recordings say which chip they came from rather than implying the oracle's.
 pub const APPLE_M4: &str = "apple-m4";
 
-/// The discrete Mac GPU two families' carried answers were measured on: the Managed-buffer family's
-/// table ([`crate::cases::managed_naming`]), as the oracle keeps one copy of a Managed buffer and
-/// this one two, and the sample positions family's rows at 8 samples
-/// ([`crate::cases::sample_positions`]), as the oracle renders no 8 samples and this one does.
+/// The discrete Mac GPU three families' carried answers were measured on: the Managed-buffer
+/// family's table ([`crate::cases::managed_naming`]), as the oracle keeps one copy of a Managed
+/// buffer and this one two, the sample positions family's rows at 8 samples
+/// ([`crate::cases::sample_positions`]), as the oracle renders no 8 samples and this one does, and
+/// the tiled textures family ([`crate::cases::tiled_textures`]), as the oracle's buffers do not
+/// answer the tiled form.
 pub const AMD_RADEON_PRO_5300M: &str = "amd-radeon-pro-5300m";
+
+/// The integrated Mac GPU, beside the 5300M in the same Mac, that the tiled textures family's
+/// over-Managed row was measured on ([`crate::cases::tiled_textures`]): it keeps one copy of a
+/// Managed buffer and makes the tiled form over one, where the 5300M answers nil.
+pub const INTEL_UHD_GRAPHICS_630: &str = "intel-uhd-graphics-630";
 
 /// The macOS release this round records on, as macOS names it.
 pub const ORACLE_OS_VERSION: &str = "27.0.1";

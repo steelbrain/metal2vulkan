@@ -73,7 +73,7 @@
 //!   `[[point_coord]]`, and `[[barycentric_coord]]` as the pixel's, and `[[sample_mask]]` as the
 //!   pixel's coverage; only `[[sample_id]]` and sample-qualified varyings are the sample's (Apple
 //!   M3 Max, 4x, measured). Documented Metal names no run count for any other function: one that
-//!   writes memory runs as any other, as many times as the device runs it (Apple's GPUs were
+//!   writes memory runs as any other, as many times as the device runs it (an Apple M3 Max was
 //!   measured to run it once per covered sample; Vulkan runs a fragment shader at least once per
 //!   pixel, `PrecisionNote::DeviceFragmentRuns`). Vulkan runs a fragment shader once per covered
 //!   sample only under sample shading, which a `SampleId` input turns on and a `Sample` input may,

@@ -293,7 +293,7 @@ pub(super) fn execute_mesh(
     let argument_buffer_textures =
         make_argument_buffer_textures(device, &context.queue, resources, interface)?;
     encode_argument_buffer_buffers(&entry, case, &buffers, &argument_buffer_buffers, interface)?;
-    encode_argument_buffer_textures(&entry, &buffers, &argument_buffer_textures, interface)?;
+    encode_argument_buffer_textures(&entry, case, &buffers, &argument_buffer_textures, interface)?;
     let _argument_buffer_samplers =
         encode_argument_buffer_samplers(device, &entry, case, &buffers, interface)?;
     let samplers = make_samplers(device, case)?;

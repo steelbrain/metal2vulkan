@@ -197,13 +197,9 @@ mod site {
     pub const HANDLE: &str = "handle";
 }
 
-/// The variant name the **Metal** side records a nil answer under
-/// ([`crate::case::Failure::named`] in its `shared_texture`).
-const METAL_NIL: &str = "Nil";
-
-/// The variant name **our** side records a typed `Error::Nil` under
-/// ([`crate::case::Failure::of_rt`]).
-const OUR_NIL: &str = "Error::Nil";
+/// The variant name both sides record a nil answer under ([`crate::case::Failure::named`] in each
+/// side's `shared_texture`): Metal's own nil, and the runtime side's where its consumer answers nil.
+const NIL: &str = "Nil";
 
 /// One case of the family: a table of descriptors, each asked of the shared creator.
 ///
@@ -369,7 +365,7 @@ fn is_nil(failure: &Failure) -> bool {
     match failure.recorded() {
         Value::Variant { payload, .. } => matches!(
             &*payload,
-            Value::Variant { name, .. } if name == METAL_NIL || name == OUR_NIL
+            Value::Variant { name, .. } if name == NIL
         ),
         _ => false,
     }

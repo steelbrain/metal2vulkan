@@ -33,6 +33,9 @@ pub enum StorageClass {
     /// An object function's payload, which the mesh functions it launches read
     /// (`SPV_EXT_mesh_shader`): at most one per entry point.
     TaskPayloadWorkgroupEXT,
+    /// A colour attachment's tile image (`SPV_EXT_shader_tile_image`): only a fragment entry's
+    /// `TileImageDataEXT` image variables.
+    TileImageEXT,
 }
 
 impl StorageClass {
@@ -53,6 +56,7 @@ impl StorageClass {
             StorageClass::TaskPayloadWorkgroupEXT => {
                 crate::spv::StorageClass::TaskPayloadWorkgroupEXT
             }
+            StorageClass::TileImageEXT => crate::spv::StorageClass::TileImageEXT,
         }
     }
 }
@@ -131,6 +135,7 @@ pub enum Dim {
     Cube,
     Buffer,
     SubpassData,
+    TileImageDataEXT,
 }
 
 /// Whether an image is sampled (`Sampled = 1`) or a storage image (`Sampled = 2`).
@@ -808,6 +813,13 @@ impl Types {
             StorageClass::TaskPayloadWorkgroupEXT => {
                 matches!(f.shape, Shape::Plain | Shape::Implicit) && !f.runtime_sized
             }
+            StorageClass::TileImageEXT => matches!(
+                t,
+                Type::Image(ImageType {
+                    dim: Dim::TileImageDataEXT,
+                    ..
+                })
+            ),
         };
         if ok {
             Ok(())
@@ -823,7 +835,7 @@ impl Types {
         );
         let dim_ok = match img.dim {
             Dim::Buffer => !img.arrayed && !img.multisampled,
-            Dim::SubpassData => {
+            Dim::SubpassData | Dim::TileImageDataEXT => {
                 img.usage == ImageUsage::Storage
                     && img.format == crate::spv::ImageFormat::Unknown
                     && !img.arrayed

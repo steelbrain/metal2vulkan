@@ -2,16 +2,20 @@
 //!
 //! - The map of at most `cap` entries, filled past its cap, holds `cap`, forgets the least
 //!   recently used (a lookup counts as a use), and keeps the entry it holds when a key is kept
-//!   twice.
+//!   twice. Its idle trim forgets the entries last used at or before its time that its predicate
+//!   takes, and keeps the rest.
 //! - Under a device cfg, on every device of the cfg's kind: two states of one content share one
 //!   translation, one shader module and one `VkPipeline` per variant, for a kernel that tiles its
 //!   grid and for one that observes its threadgroups, and a make whose equal landed in the map
 //!   first is dropped and counted; states of other constant values, or of
 //!   other linked functions, do not share; filled past a cap of 2, the map holds 2, a forgotten
 //!   kernel lives while a state holds it and goes once that state does, and a content forgotten
-//!   compiles again; every gauge reads 0 once the device is gone.
+//!   compiles again; the idle trim forgets the contents no state holds, keeps one a state holds,
+//!   which a later state of it shares, and forgets that one once its states are gone; every gauge
+//!   reads 0 once the device is gone.
 
 use crate::kernel_map::Lru;
+use std::time::{Duration, Instant};
 
 /// The map filled past its cap: the least recently used goes first, a lookup is a use, and a key
 /// kept twice keeps the first value and lets the second go.
@@ -19,31 +23,71 @@ use crate::kernel_map::Lru;
 fn the_map_holds_its_cap_and_forgets_the_least_recently_used() {
     let mut map: Lru<u32, &str> = Lru::new(3);
     for (key, value) in [(1, "one"), (2, "two"), (3, "three")] {
-        assert_eq!(map.keep(key, value), (value, None));
+        assert_eq!(map.keep(key, value, ()), (value, None));
     }
-    assert_eq!(map.get(&1), Some("one"));
+    assert_eq!(map.get(&1, ()), Some("one"));
     // 2 is now the least recently used.
-    assert_eq!(map.keep(4, "four"), ("four", Some("two")));
+    assert_eq!(map.keep(4, "four", ()), ("four", Some("two")));
     assert_eq!(map.len(), 3);
-    assert_eq!(map.get(&2), None);
+    assert_eq!(map.get(&2, ()), None);
     assert_eq!(
-        map.keep(1, "uno"),
+        map.keep(1, "uno", ()),
         ("one", Some("uno")),
         "the entry held stays"
     );
     // 3 is now the least recently used, then 4.
-    assert_eq!(map.keep(5, "five"), ("five", Some("three")));
-    assert_eq!(map.keep(6, "six"), ("six", Some("four")));
+    assert_eq!(map.keep(5, "five", ()), ("five", Some("three")));
+    assert_eq!(map.keep(6, "six", ()), ("six", Some("four")));
     assert_eq!(map.len(), 3);
     for (key, value) in [(1, "one"), (5, "five"), (6, "six")] {
-        assert_eq!(map.get(&key), Some(value));
+        assert_eq!(map.get(&key, ()), Some(value));
     }
     for key in 7..100 {
-        map.keep(key, "more");
+        map.keep(key, "more", ());
     }
     assert_eq!(map.len(), 3);
     assert_eq!(map.clear().len(), 3);
     assert_eq!(map.len(), 0);
+}
+
+/// The idle trim forgets the entries whose last use was stamped at or before its time, a lookup
+/// counting as a use, and keeps the rest and those `forget` refuses. The test gives each use its
+/// time, so no clock's resolution or sleep decides what goes.
+#[test]
+fn the_map_forgets_entries_unused_since_a_time() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut map: Lru<u32, &str, Instant> = Lru::new(8);
+    map.keep(1, "one", at(0));
+    map.keep(2, "two", at(0));
+    map.keep(3, "three", at(2));
+    assert_eq!(map.get(&1, at(2)), Some("one"), "a lookup is a use");
+    let mut gone = map.forget_unused_since(at(1), |_| true);
+    gone.sort();
+    assert_eq!(gone, ["two"]);
+    assert_eq!(map.len(), 2);
+    assert_eq!(map.get(&2, at(3)), None);
+    assert_eq!(
+        map.forget_unused_since(at(1), |_| true).len(),
+        0,
+        "nothing older is left"
+    );
+    assert_eq!(
+        map.forget_unused_since(at(3), |v| *v != "three"),
+        ["one"],
+        "what `forget` refuses stays"
+    );
+    assert_eq!(map.len(), 1);
+    assert_eq!(map.get(&3, at(4)), Some("three"));
+    // A use stamped at the time itself has been idle for the whole span: a trim of no span asks
+    // at the instant it reads, which the last use shares on a clock that has not advanced since.
+    map.keep(4, "four", at(5));
+    assert_eq!(
+        map.forget_unused_since(at(5), |v| *v == "four"),
+        ["four"],
+        "a use stamped at the time goes"
+    );
+    assert_eq!(map.len(), 1);
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -313,6 +357,65 @@ mod on_device {
             println!(
                 "{name}: the map held 2 of 3 contents, and freed a forgotten kernel with its state"
             );
+        });
+    }
+
+    /// `Device::forget_idle_contents` forgets the map's idle entries no state holds, which go at
+    /// once; an entry a state holds stays and is shared by a later state of its content; a
+    /// forgotten content compiles again.
+    #[test]
+    fn every_device_forgets_idle_contents_and_frees_those_no_state_holds() {
+        let Some(constant) = products() else {
+            return;
+        };
+        each_device(Label::KernelMapIdle, |name, _, device| {
+            let counters = device.counters();
+            let gauges = || {
+                let gauges = counters.gauges();
+                (gauges.kernels, gauges.kernel_entries)
+            };
+            let lowered = || counters.metrics().translations;
+            let start = lowered();
+            let one = state(name, &device, &vector(&constant, 1));
+            let each = lowered() - start;
+            drop(state(name, &device, &vector(&constant, 2)));
+            assert_eq!(gauges(), (2, 2), "{name}: the map holds both");
+            assert_eq!(
+                device.forget_idle_contents(std::time::Duration::from_secs(3600)),
+                0,
+                "{name}: none idle that long"
+            );
+            assert_eq!(
+                device.forget_idle_contents(std::time::Duration::ZERO),
+                1,
+                "{name}: the one no state holds"
+            );
+            assert_eq!(
+                gauges(),
+                (1, 1),
+                "{name}: 2 went, 1 stays held by its state"
+            );
+            let one_again = state(name, &device, &vector(&constant, 1));
+            assert!(
+                shared(&one, &one_again),
+                "{name}: a held content is shared, not compiled again"
+            );
+            assert_eq!(lowered() - start, 2 * each, "{name}");
+            drop((one, one_again));
+            assert_eq!(gauges(), (1, 1), "{name}: the map still holds 1");
+            assert_eq!(
+                device.forget_idle_contents(std::time::Duration::ZERO),
+                1,
+                "{name}"
+            );
+            assert_eq!(gauges(), (0, 0), "{name}: 1 went once no state held it");
+            let _again = state(name, &device, &vector(&constant, 2));
+            assert_eq!(
+                lowered() - start,
+                3 * each,
+                "{name}: a forgotten content compiles again"
+            );
+            println!("{name}: idle contents forgotten, held ones kept until their states went");
         });
     }
 }

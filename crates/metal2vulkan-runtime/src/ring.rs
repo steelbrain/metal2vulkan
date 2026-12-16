@@ -18,12 +18,21 @@
 //! driver's allocation. It takes an ask up before it makes the block, so a take that asks again
 //! once the ring has that block, before the thread is done with it, asks anew, and the thread
 //! makes the next block after it: no ask goes unanswered. A take that finds no chunk free while
-//! the block-maker thread makes the next waits for it, or for a chunk given back, counted in
+//! a take's ask for the next block is not yet taken up (the thread is freeing, or making
+//! something else) claims it ([`Pool::claim`](crate::memory::Pool::claim)) and makes the block on
+//! its own thread, counted at the ring's site as below. A take that finds no chunk free while the
+//! block-maker thread makes the next waits for it, or for a chunk given back, counted in
 //! [`Metrics::maker_waits`](crate::Metrics::maker_waits). Where it made none (its make failed, or
 //! it had stopped), a take that finds no chunk free makes the block on its own thread, without
 //! the ring's lock, counted in
 //! [`Metrics::ring_block_allocations`](crate::Metrics::ring_block_allocations), and takes that
 //! meet it then wait for it. The runtime never reads the ring back.
+//!
+//! A write longer than a chunk (`set_bytes` data past 64 KiB, which Metal takes at any length)
+//! takes no chunk: it takes a block of the ring type of its own, as long as the write, its
+//! alignment and its zeroed tail need, made on the writing thread and counted at the same site,
+//! which its command buffer keeps until it retires and then gives back to the block-maker thread
+//! to free ([`Writes::write_at`]).
 //!
 //! The idle rule ([`Ring::due`]) frees a block past the first on the block-maker thread once every
 //! chunk of it has been free for the runtime's idle age and idle events since
@@ -57,7 +66,7 @@
 
 use crate::counters::{Gauge, Metric, Site};
 use crate::device::{lock, Core};
-use crate::error::Error;
+use crate::error::{Error, Limit};
 use crate::fault::RangeKind;
 use crate::floor;
 use crate::memory::{self, Due, Internal, Mapping, Pass, Stamp, Wake};
@@ -147,10 +156,12 @@ struct Idle {
     low: usize,
 }
 
-/// A block made ([`make`]), before the ring keeps it.
+/// A block made ([`make`]), before the ring keeps it or a write takes it as its own.
 struct Made {
     buffer: vk::Buffer,
     memory: vk::DeviceMemory,
+    /// Its allocation's bytes.
+    bytes: u64,
 }
 
 /// A chunk: its device address, its host address, and its block's buffer with its offset there.
@@ -169,6 +180,42 @@ pub(crate) struct Placed {
     pub(crate) address: u64,
     pub(crate) buffer: vk::Buffer,
     pub(crate) offset: u64,
+}
+
+impl Chunk {
+    /// Where the bytes `offset` bytes into the chunk lie.
+    fn placed(&self, offset: u64) -> Placed {
+        Placed {
+            address: self.address + offset,
+            buffer: self.buffer,
+            offset: self.offset + offset,
+        }
+    }
+}
+
+/// Bytes of the ring a command buffer took and writes later ([`Writes::reserve`]): where they
+/// lie, and their host address and length.
+pub(crate) struct Reserved {
+    pub(crate) placed: Placed,
+    host: Mapping,
+    len: u64,
+}
+
+impl Reserved {
+    /// Copies `bytes` into the reserved bytes from byte `at` of them.
+    ///
+    /// # Safety
+    ///
+    /// `at..at + bytes.len()` lies in the reserved bytes, and the command buffer that reserved
+    /// them is still recording: no work it submitted reads them.
+    pub(crate) unsafe fn write(&self, at: u64, bytes: &[u8]) {
+        debug_assert!(at + bytes.len() as u64 <= self.len);
+        // SAFETY: `at..at + bytes.len()` lies in the reserved bytes, which the command buffer alone
+        // writes until it retires, and which no pending work reads, by the caller.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.host.at(at).as_ptr(), bytes.len())
+        };
+    }
 }
 
 impl Ring {
@@ -193,13 +240,17 @@ impl Ring {
     }
 
     /// A free chunk. A take that leaves fewer than [`SPARE`] free, with no block being made, asks
-    /// the block-maker thread for the next. Where none is free, the take waits while the
-    /// block-maker thread or another take makes a block (a wait for the block-maker thread is
+    /// the block-maker thread for the next. Where none is free, the take claims that ask where the
+    /// thread has not taken it up ([`Pool::claim`](crate::memory::Pool::claim)) and makes the
+    /// block itself, the first block excepted, which is the thread's first work; it waits while
+    /// the block-maker thread or another take makes a block (a wait for the block-maker thread is
     /// counted), and makes one itself where neither does.
     fn take(&self, core: &Core) -> Result<Chunk, Error> {
         let mut state = lock(&self.state);
         // When this take began to wait for the block-maker thread's block.
         let mut since = None;
+        // Whether it tried to claim the ask of the block-maker thread.
+        let mut tried = false;
         loop {
             if let Some(chunk) = state.take() {
                 let ask = state.next == Next::Unasked && state.free < SPARE;
@@ -215,6 +266,19 @@ impl Ring {
             }
             match state.next {
                 Next::Unasked => break,
+                // The ask of a take, for the next block: the first block, the device's own ask,
+                // is the block-maker thread's first work. Without the ring's lock, which is never
+                // held while the pool's is taken.
+                Next::Maker if !tried && !state.blocks.is_empty() => {
+                    tried = true;
+                    drop(state);
+                    let claimed = core.pool.claim(Internal::RingBlock);
+                    state = lock(&self.state);
+                    if claimed {
+                        break;
+                    }
+                    continue;
+                }
                 Next::Maker => {
                     since.get_or_insert_with(crate::host_time);
                 }
@@ -228,7 +292,7 @@ impl Ring {
         waited(core, since);
         state.next = Next::Take;
         drop(state);
-        let made = make(core);
+        let made = make(core, BLOCK);
         let mut state = lock(&self.state);
         state.next = Next::Unasked;
         self.changed.notify_all();
@@ -243,7 +307,7 @@ impl Ring {
     /// its chunks to the takes. Err where the make failed: a take that finds no chunk free then
     /// makes the next block.
     pub(crate) fn make_ahead(&self, core: &Core) -> Result<(), Error> {
-        let made = make(core);
+        let made = make(core, BLOCK);
         let mut state = lock(&self.state);
         state.next = Next::Unasked;
         self.changed.notify_all();
@@ -514,6 +578,7 @@ impl State {
         memory::Loose::RingBlock {
             buffer: block.buffer,
             memory: block.memory,
+            bytes: BLOCK,
         }
     }
 }
@@ -539,15 +604,16 @@ fn waited(core: &Core, since: Option<u64>) {
     }
 }
 
-/// Makes a ring block: a buffer with every buffer usage on an allocation of the ring type with a
-/// device address, mapped. Returns it with its device and host addresses. Its allocation is
-/// counted at [`Site::RingBlock`] on a consumer's thread.
-fn make(core: &Core) -> Result<(Made, u64, Mapping), Error> {
+/// Makes a block of `len` bytes, the ring's ([`BLOCK`]) or a long write's own: a buffer with
+/// every buffer usage on an allocation of the ring type with a device address, mapped. Returns it
+/// with its device and host addresses. Its allocation is counted at [`Site::RingBlock`] on a
+/// consumer's thread.
+fn make(core: &Core, len: u64) -> Result<(Made, u64, Mapping), Error> {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     core.ring.meet_park();
     let device = &core.device;
     let info = vk::BufferCreateInfo::default()
-        .size(BLOCK)
+        .size(len)
         .usage(floor::BUFFER_USAGE)
         .sharing_mode(vk::SharingMode::EXCLUSIVE);
     // SAFETY: the device is live.
@@ -581,11 +647,16 @@ fn make(core: &Core) -> Result<(Made, u64, Mapping), Error> {
         }
     };
     core.counters.count(Metric::BlocksMade);
-    let block = Made { buffer, memory };
+    let block = Made {
+        buffer,
+        memory,
+        bytes: requirements.size,
+    };
     match finish(device, &block) {
         Ok((address, host)) => {
-            // Noted; freed by the idle rule (`Ring::due`) or at the teardown.
-            (core.spans).made(block.buffer, address, BLOCK, RangeKind::RingBlock);
+            // Noted; freed by the idle rule (`Ring::due`), after its command buffer (a long
+            // write's own) or at the teardown.
+            (core.spans).made(block.buffer, address, len, RangeKind::RingBlock);
             Ok((block, address, host))
         }
         Err(error) => {
@@ -619,67 +690,94 @@ fn finish(device: &ash::Device, block: &Made) -> Result<(u64, Mapping), Error> {
     Ok((address, Mapping::new(host)))
 }
 
-/// A command buffer's part of the ring: the chunks it took, the last one being written.
+/// What a `set_bytes` copy's bound, its length rounded up to a multiple of it, is a multiple of on
+/// `core`'s device: the larger of the device's `robustStorageBufferAccessSizeAlignment` (1 or 4)
+/// and 4. A compute copy's views take that bound as their range, a kernel that reaches the copy
+/// at its address checks it against that bound (`crate::encoder`), and the ring zeroes the
+/// copy's tail up to it ([`Writes::write_constant`]): every 32-bit word that holds a byte of the
+/// copy lies within the range, so it reads as the copy's bytes and zeros on every device, whatever
+/// the device rounds a range up to and however it reads a word partly past one. A wider access
+/// that straddles the bound reads as the device checks it: a view's as one access or as 32-bit
+/// accesses, as robust buffer access 2 allows, and a kernel's at the copy's address as one, which
+/// reads zero.
+pub(crate) fn copy_unit(core: &Core) -> u64 {
+    let limits = core.translator.profile().limits();
+    limits.robust_storage_buffer_access_size_alignment.max(4)
+}
+
+/// A command buffer's part of the ring: the chunks it took, the last one being written, and the
+/// blocks of its own its writes longer than a chunk took.
 #[derive(Default)]
 pub(crate) struct Writes {
     chunks: Vec<Chunk>,
     /// Bytes used of the last chunk.
     used: u64,
+    /// The blocks of the writes longer than a chunk, each given back to the block-maker thread
+    /// to free once the command buffer retired or never ran.
+    own: Vec<memory::Loose>,
 }
 
 impl Writes {
-    /// Copies `bytes`, at most a chunk, into the ring at a device address that is a multiple of
-    /// the ring's alignment (at least 16 bytes, `Ring::align`), and returns where it lies.
+    /// Copies `bytes` into the ring at a device address that is a multiple of the ring's
+    /// alignment (at least 16 bytes, `Ring::align`), and returns where it lies.
+    ///
+    /// Err: as [`write_at`](Self::write_at).
     pub(crate) fn write(&mut self, core: &Core, bytes: &[u8]) -> Result<Placed, Error> {
-        self.write_at(core, bytes, core.ring.align, 0)
+        self.write_at(core, bytes, core.ring.align, (0, 0))
     }
 
     /// Copies `bytes`, a `set_bytes` copy of a compute encoder, into the ring as [`write`]
-    /// does, and on a device whose kernels read constant-space arguments through uniform buffers
-    /// ([`Core::constant_views`]) at a multiple of
+    /// does, with its tail zeroed up to its bound ([`copy_unit`]), within its chunk or its block
+    /// of its own: a view of it, whose range is that bound (`crate::bound`), and a kernel that
+    /// checks it at its address against that bound, read the copy's bytes and then zeros, never
+    /// an earlier write's bytes. On a device whose kernels read constant-space arguments through
+    /// uniform buffers ([`Core::constant_views`]) it lies at a multiple of
     /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`, with its tail zeroed up to the next
-    /// multiple of the device's `robustUniformBufferAccessSizeAlignment`, within its chunk: a
-    /// uniform view of it, whose range robust buffer access 2 checks rounded up to that
-    /// granule, reads zeros there, never an earlier write's bytes.
+    /// multiple of the device's `robustUniformBufferAccessSizeAlignment` past its bound, within
+    /// its chunk: a uniform view of it, whose range robust buffer access 2 may check rounded up
+    /// to that granule, reads zeros there too. A copy longer than a chunk, which a uniform view
+    /// never reads (`crate::encoder`'s copies past 64 KiB take the storage view), takes the tail
+    /// up to its bound alone.
+    ///
+    /// Err: as [`write_at`](Self::write_at).
     ///
     /// [`write`]: Self::write
     pub(crate) fn write_constant(&mut self, core: &Core, bytes: &[u8]) -> Result<Placed, Error> {
-        if !core.constant_views {
-            return self.write(core, bytes);
-        }
-        let profile = core.translator.profile();
         let len = bytes.len() as u64;
-        let granule = (profile.limits().robust_uniform_buffer_access_size_alignment).max(1);
-        let tail = (len.next_multiple_of(granule) - len).min(CHUNK - len);
-        let align = metal2vulkan::device::CONSTANT_COPY_ALIGNMENT.max(core.ring.align);
-        self.write_at(core, bytes, align, tail)
+        let bound = len.next_multiple_of(copy_unit(core));
+        let (align, end) = match core.constant_views {
+            true => {
+                let limits = core.translator.profile().limits();
+                let granule = limits.robust_uniform_buffer_access_size_alignment.max(1);
+                (
+                    metal2vulkan::device::CONSTANT_COPY_ALIGNMENT.max(core.ring.align),
+                    bound.next_multiple_of(granule),
+                )
+            }
+            false => (core.ring.align, bound),
+        };
+        self.write_at(core, bytes, align, (end - len, bound - len))
     }
 
-    /// Copies `bytes`, at most a chunk, into the ring at a device address that is a multiple of
-    /// `align` (a power of two, at most the ring's chunk alignment), followed by `tail` zeros
-    /// within the chunk, and returns where the bytes lie.
+    /// Copies `bytes` into the ring at a device address that is a multiple of `align` (a power of
+    /// two, at most the ring's chunk alignment), followed by `tail` zeros within the chunk, and
+    /// returns where the bytes lie. Bytes and tail longer than a chunk go to a block of their own
+    /// ([`write_own`](Self::write_own)), followed there by `own` zeros.
+    ///
+    /// Err: as [`Ring::take`] where the ring has no chunk free; as
+    /// [`write_own`](Self::write_own) for a write longer than a chunk.
     fn write_at(
         &mut self,
         core: &Core,
         bytes: &[u8],
         align: u64,
-        tail: u64,
+        (tail, own): (u64, u64),
     ) -> Result<Placed, Error> {
         let len = bytes.len() as u64;
-        debug_assert!(len + tail <= CHUNK);
-        let start = self.used.next_multiple_of(align);
-        let (chunk, offset) = match self.chunks.last() {
-            Some(chunk) if start + len + tail <= CHUNK => {
-                self.used = start + len + tail;
-                (*chunk, start)
-            }
-            _ => {
-                let chunk = core.ring.take(core)?;
-                self.chunks.push(chunk);
-                self.used = len + tail;
-                (chunk, 0)
-            }
-        };
+        if len + tail > CHUNK {
+            return self.write_own(core, bytes, align, own);
+        }
+        let (chunk, offset) = self.take(core, len + tail, align)?;
         // SAFETY: `offset..offset + len + tail` lies in the chunk, which this command buffer
         // alone writes until it retires, and which no pending work reads: its last command
         // buffer retired.
@@ -691,17 +789,102 @@ impl Writes {
             );
             std::ptr::write_bytes(chunk.host.at(offset + len).as_ptr(), 0, tail as usize);
         };
-        Ok(Placed {
-            address: chunk.address + offset,
-            buffer: chunk.buffer,
-            offset: chunk.offset + offset,
+        Ok(chunk.placed(offset))
+    }
+
+    /// Takes `len` bytes of the ring, at most a chunk, at a device address that is a multiple of
+    /// the ring's alignment, which the command buffer writes later ([`Reserved::write`]), before
+    /// it is submitted: so a command whose bytes are known only at a call that cannot fail (an
+    /// encoder's end) takes their memory at one that can.
+    pub(crate) fn reserve(&mut self, core: &Core, len: u64) -> Result<Reserved, Error> {
+        let (chunk, offset) = self.take(core, len, core.ring.align)?;
+        Ok(Reserved {
+            placed: chunk.placed(offset),
+            // SAFETY: `offset..offset + len` lies in the chunk.
+            host: Mapping::new(unsafe { chunk.host.at(offset) }),
+            len,
         })
     }
 
-    /// Gives the chunks back once the command buffer retired or never ran.
+    /// Copies `bytes`, longer than a chunk, into a block of its own ([`make`]) at its first byte
+    /// whose device address is a multiple of `align`, which lies less than `align` past the
+    /// block's start, at an offset in its buffer that is a multiple of the device's
+    /// `minStorageBufferOffsetAlignment` as a chunk's is ([`chunk_starts`]), followed by `tail`
+    /// zeros; returns where the bytes lie. The command buffer keeps the block until it retires
+    /// ([`give_back`]), and no other write lands in it.
+    ///
+    /// Err: [`Limit::BlockLen`] where the bytes, that alignment and the tail are past the device's
+    /// longest block; what [`make`] returns.
+    ///
+    /// [`give_back`]: Self::give_back
+    fn write_own(
+        &mut self,
+        core: &Core,
+        bytes: &[u8],
+        align: u64,
+        tail: u64,
+    ) -> Result<Placed, Error> {
+        // A slice is at most `isize::MAX` bytes, `align` at most 256 and `tail` less than a copy's
+        // unit ([`copy_unit`]), 4: no overflow.
+        let len = bytes.len() as u64 + (align - 1) + tail;
+        if len > core.max_block_len {
+            return Err(Error::Limit(Limit::BlockLen {
+                len,
+                max: core.max_block_len,
+            }));
+        }
+        let (made, address, host) = make(core, len)?;
+        let skew = address.next_multiple_of(align) - address;
+        // SAFETY: `skew + bytes.len() + tail` lies in the block, which this command buffer alone
+        // holds and no work reads yet.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), host.at(skew).as_ptr(), bytes.len());
+            let end = skew + bytes.len() as u64;
+            std::ptr::write_bytes(host.at(end).as_ptr(), 0, tail as usize);
+        }
+        self.own.push(memory::Loose::RingBlock {
+            buffer: made.buffer,
+            memory: made.memory,
+            bytes: made.bytes,
+        });
+        Ok(Placed {
+            address: address + skew,
+            buffer: made.buffer,
+            offset: skew,
+        })
+    }
+
+    /// `len` bytes, at most a chunk, of the last chunk taken from a multiple of `align` (a power
+    /// of two, at most the ring's chunk alignment), or of a chunk taken now where it has no room:
+    /// the chunk and their offset in it.
+    #[inline]
+    fn take(&mut self, core: &Core, len: u64, align: u64) -> Result<(Chunk, u64), Error> {
+        debug_assert!(len <= CHUNK);
+        let start = self.used.next_multiple_of(align);
+        match self.chunks.last() {
+            Some(chunk) if start + len <= CHUNK => {
+                self.used = start + len;
+                Ok((*chunk, start))
+            }
+            _ => {
+                let chunk = core.ring.take(core)?;
+                self.chunks.push(chunk);
+                self.used = len;
+                Ok((chunk, 0))
+            }
+        }
+    }
+
+    /// Gives the chunks back, and the blocks of its own to the block-maker thread to free, once
+    /// the command buffer retired or never ran.
     pub(crate) fn give_back(self, core: &Core) {
         if !self.chunks.is_empty() {
             core.ring.give_back(core, self.chunks);
+        }
+        for own in self.own {
+            // SAFETY: the command buffer that wrote the block retired or never ran, so no pending
+            // work reads it, and the block's buffer is the only thing bound to its memory.
+            unsafe { core.pool.give_back_loose(own) };
         }
     }
 }

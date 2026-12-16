@@ -545,12 +545,7 @@ fn half_float_writes_note_the_nan_encoding_where_the_device_rewrites_it() {
                 let f = compile_with(&bc, entry, &p, &fragment_inputs(&r, &p))
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
                 let l = link(&[&v, &f], &render(&r), &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-                let g = l.graphics.as_ref().expect("graphics");
-                let (notes, _) = crate::pipeline::color_writes::pipeline_writes(
-                    &f,
-                    &g.color_attachments,
-                    g.alpha_to_coverage,
-                );
+                let (notes, _) = crate::pipeline::compile::api::stage_notes(&f, &l);
                 assert_eq!(notes.contains(&note), want, "{what}: {notes:?}");
             }
         }
@@ -587,13 +582,9 @@ fn constant_colors_without_a_nan_record_no_nan_encoding() {
                 Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
             let f = compile_with(&bc, entry, &p, &fragment_inputs(&r, &p))
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert_eq!(
-                f.precision.contains(&note),
-                noted,
-                "{what}: {:?}",
-                f.precision
-            );
             let l = link(&[&v, &f], &render(&r), &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let (notes, _) = crate::pipeline::compile::api::stage_notes(&f, &l);
+            assert_eq!(notes.contains(&note), noted, "{what}: {notes:?}");
             validate_all(&l, &[&v, &f], &p);
         }
     }
@@ -605,8 +596,8 @@ fn constant_colors_without_a_nan_record_no_nan_encoding() {
 /// valid; a `half` output, already a half, rounds nothing. Under alpha-to-coverage the alpha rounds too, and a pipeline whose function rounds it
 /// records `PrecisionNote::CoverageReadsRoundedAlpha`. After a blend of other factors the device
 /// rounds the blend's result, which Metal rounds to nearest even: the channels are written as
-/// computed and the module announces `PrecisionNote::BlendedWriteRounding` (no device conversion
-/// noted), MoltenVK's too.
+/// computed and the pipeline's fragment stage announces `PrecisionNote::BlendedWriteRounding` (no
+/// device conversion noted), MoltenVK's too.
 #[test]
 fn half_attachments_round_to_nearest_even_under_mode_two() {
     use crate::metal::{BlendFactor, TextureWriteRoundingMode};
@@ -644,18 +635,12 @@ fn half_attachments_round_to_nearest_even_under_mode_two() {
             );
             let float = entry == "rt6_fill_rgba32float";
             assert_eq!(f.interface.io.rounded_colors.contains(&0), float, "{what}");
-            assert!(
-                !f.precision.contains(&PrecisionNote::DeviceColorConversion),
-                "{what}: {:?}",
-                f.precision
-            );
             let l = link(&[&v, &f], &render(r), &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             validate_all(&l, &[&v, &f], &p);
-            let g = l.graphics.as_ref().expect("graphics");
-            let (notes, _) = crate::pipeline::color_writes::pipeline_writes(
-                &f,
-                &g.color_attachments,
-                g.alpha_to_coverage,
+            let (notes, _) = crate::pipeline::compile::api::stage_notes(&f, &l);
+            assert!(
+                !notes.contains(&PrecisionNote::DeviceColorConversion),
+                "{what}: {notes:?}"
             );
             assert_eq!(
                 notes.contains(&PrecisionNote::CoverageReadsRoundedAlpha),
@@ -676,19 +661,101 @@ fn half_attachments_round_to_nearest_even_under_mode_two() {
         )
         .unwrap_or_else(|e| panic!("{stem} blended: {e}"));
         assert!(
-            f.precision.contains(&PrecisionNote::BlendedWriteRounding)
-                && !f.precision.contains(&PrecisionNote::DeviceColorConversion),
-            "{stem} blended: {:?}",
-            f.precision
-        );
-        assert!(
             !f.interface.io.rounded_colors.contains(&0),
             "{stem} blended"
         );
         let l = link(&[&v, &f], &render(&blended), &p)
             .unwrap_or_else(|e| panic!("{stem} blended: {e}"));
         validate_all(&l, &[&v, &f], &p);
+        let (notes, _) = crate::pipeline::compile::api::stage_notes(&f, &l);
+        assert!(
+            notes.contains(&PrecisionNote::BlendedWriteRounding)
+                && !notes.contains(&PrecisionNote::DeviceColorConversion),
+            "{stem} blended: {notes:?}"
+        );
     }
+}
+
+/// A two-plane YCbCr attachment a pass renders through its image of `half`s takes a `float`
+/// output's red, green and blue rounded to nearest even in the function at either rounding mode,
+/// on every profile that renders it (`metal::format::write_conversion`): listed as rounded, its
+/// alpha written as computed, no device conversion noted, and the pipeline links valid; a `half`
+/// output, already a half, rounds nothing. After a blend of other factors the device's blending
+/// rounds the result into the `half`: the channels are written as computed and the pipeline's
+/// fragment stage notes `PrecisionNote::DeviceColorConversion`.
+#[test]
+fn ycbcr_attachments_round_to_nearest_even_at_either_mode() {
+    use crate::metal::TextureWriteRoundingMode as Mode;
+    use crate::pipeline::artifact::PrecisionNote;
+    use crate::pipeline::color_writes::HALF_NEAREST;
+    let Some(bc) = assemble("rt6_samples.ll") else {
+        return;
+    };
+    let pf = PixelFormat::RGB84202P;
+    let usages = [FormatUsage::ColorAttachment].into();
+    let mut rendered = 0;
+    for stem in [
+        "moltenvk-m3",
+        "lavapipe",
+        "amd-780m-radv",
+        "nvidia-rtx5080-laptop",
+    ] {
+        let p = prof(stem);
+        if crate::metal::format::vk_format(pf, &usages, &p).is_err() {
+            println!("{stem}: no {pf:?} attachment");
+            continue;
+        }
+        rendered += 1;
+        let v = compile(&bc, "rt6_fill_vertex", &p).expect("vertex");
+        for mode in [Mode::TowardZero, Mode::NearestEven] {
+            let mut r = RenderLinkInputs::new();
+            r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(pf));
+            r.texture_write_rounding_mode = mode;
+            for entry in ["rt6_fill_rgba32float", "rt6_fill_rgba16float"] {
+                let what = format!("{stem} {mode:?} {entry}");
+                let f = compile_with(&bc, entry, &p, &fragment_inputs(&r, &p))
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                let nearest = Some(HALF_NEAREST);
+                assert_eq!(
+                    f.interface.io.color_writes.get(&0),
+                    Some(&[nearest, nearest, nearest, None]),
+                    "{what}"
+                );
+                let float = entry == "rt6_fill_rgba32float";
+                assert_eq!(f.interface.io.rounded_colors.contains(&0), float, "{what}");
+                let l = link(&[&v, &f], &render(&r), &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                validate_all(&l, &[&v, &f], &p);
+                let (notes, _) = crate::pipeline::compile::api::stage_notes(&f, &l);
+                assert!(
+                    !notes.contains(&PrecisionNote::DeviceColorConversion),
+                    "{what}: {notes:?}"
+                );
+            }
+            let mut blended = r.clone();
+            if let Some(a) = blended.color_attachments[0].as_mut() {
+                a.blending_enabled = true;
+                a.destination_rgb_blend_factor = BlendFactor::OneMinusSourceAlpha;
+            }
+            let what = format!("{stem} {mode:?} blended");
+            let f = compile_with(
+                &bc,
+                "rt6_fill_rgba32float",
+                &p,
+                &fragment_inputs(&blended, &p),
+            )
+            .unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert!(!f.interface.io.rounded_colors.contains(&0), "{what}");
+            let l =
+                link(&[&v, &f], &render(&blended), &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            validate_all(&l, &[&v, &f], &p);
+            let (notes, _) = crate::pipeline::compile::api::stage_notes(&f, &l);
+            assert!(
+                notes.contains(&PrecisionNote::DeviceColorConversion),
+                "{what}: {notes:?}"
+            );
+        }
+    }
+    assert!(rendered > 0, "no profile renders {pf:?}");
 }
 
 /// A fragment function's `float` texture write that Apple's `textureWriteRoundingMode` 2 may store
@@ -763,8 +830,9 @@ fn mode_two_fragment_texture_writes_round_as_metal_or_the_device() {
 /// A fragment function's output to a normalized or small float attachment is written as computed
 /// on every profile, its conversion the device's: nothing rounds (no `OpIsNan` of a rounding), the
 /// attachment is not listed as rounded, and its blend of one and zero takes no Vulkan blend, as
-/// Metal's stores the output as written. The module records `PrecisionNote::DeviceColorConversion`
-/// but for a `half` output to a half-float channel, a half already, which records none.
+/// Metal's stores the output as written. The pipeline's fragment stage records
+/// `PrecisionNote::DeviceColorConversion` but for a `half` output to a half-float channel, a half
+/// already, which records none.
 #[test]
 fn color_conversions_are_left_to_the_device() {
     use crate::pipeline::artifact::PrecisionNote;
@@ -808,11 +876,11 @@ fn color_conversions_are_left_to_the_device() {
                     // A `half` output to a half-float channel is a half already.
                     let held =
                         !float && matches!(pf, PixelFormat::RGBA16Float | PixelFormat::R16Float);
+                    let (notes, _) = crate::pipeline::compile::api::stage_notes(&f, &l);
                     assert_eq!(
-                        f.precision.contains(&PrecisionNote::DeviceColorConversion),
+                        notes.contains(&PrecisionNote::DeviceColorConversion),
                         !held,
-                        "{what}: {:?}",
-                        f.precision
+                        "{what}: {notes:?}"
                     );
                     let blend = l.graphics.as_ref().expect("graphics").color_attachments[0]
                         .as_ref()

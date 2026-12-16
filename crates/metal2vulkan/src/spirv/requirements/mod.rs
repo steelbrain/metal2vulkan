@@ -618,9 +618,17 @@ impl Deriver<'_> {
                 self.feat(VkFeature::ImageCubeArray);
             }
             Dim::SubpassData => self.cap(Cap::InputAttachment),
+            Dim::TileImageDataEXT => {
+                self.cap(Cap::TileImageColorReadAccessEXT);
+                self.ext(SpirvExtension::ExtShaderTileImage);
+                self.feat(VkFeature::ShaderTileImageColorReadAccess);
+            }
             Dim::D2 | Dim::D3 | Dim::Cube => {}
         }
-        if storage && img.multisampled && img.dim != Dim::SubpassData {
+        if storage
+            && img.multisampled
+            && !matches!(img.dim, Dim::SubpassData | Dim::TileImageDataEXT)
+        {
             self.cap(Cap::StorageImageMultisample);
             self.feat(VkFeature::ShaderStorageImageMultisample);
             if img.arrayed {
@@ -1397,6 +1405,7 @@ pub const ALL_SPIRV_EXTENSIONS: &[SpirvExtension] = &[
     SpirvExtension::KhrQuadControl,
     SpirvExtension::KhrPostDepthCoverage,
     SpirvExtension::ExtFloat8,
+    SpirvExtension::ExtShaderTileImage,
 ];
 
 /// The `OpExtension` name of a SPIR-V extension.
@@ -1430,5 +1439,6 @@ pub fn spirv_extension_name(e: SpirvExtension) -> &'static str {
         SpirvExtension::KhrQuadControl => "SPV_KHR_quad_control",
         SpirvExtension::KhrPostDepthCoverage => "SPV_KHR_post_depth_coverage",
         SpirvExtension::ExtFloat8 => "SPV_EXT_float8",
+        SpirvExtension::ExtShaderTileImage => "SPV_EXT_shader_tile_image",
     }
 }

@@ -745,6 +745,7 @@ pub fn emit(
                     let f = side(cx, fb, *f)?;
                     fb.select(c, t, f)?
                 }
+                PtrOp::NullLoad => side(cx, fb, PtrSide::Null)?,
             };
             cx.define(vid, r);
             Ok(())

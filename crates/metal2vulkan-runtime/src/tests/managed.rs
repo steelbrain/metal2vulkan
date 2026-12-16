@@ -35,12 +35,6 @@
 //! them; a missing copy, a copy on a unified device, one in a Shared block, one in an exported
 //! block and one past its block are refused.
 //!
-//! Managed textures, on every device: the image takes the named bytes of a region at its upload
-//! and nothing outside it, `get_bytes` reads the named bytes, `replace_region` writes them and
-//! uploads them, and places that do not lie as a copy reads them are refused. The upload keeps the
-//! named buffer's block it reads until it retires, though the texture, the buffer and the block's
-//! handle go right after the call.
-//!
 //! A texture over a Managed buffer in an image of its own, on every device: a command buffer of
 //! another queue that runs ahead of the first of its own queue's to read it, that one in a group
 //! held or held for room, reads the buffer's bytes, as does that one, and so over a Shared buffer
@@ -192,11 +186,10 @@ pub(crate) mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Block, BlockId, Buffer, BufferLayout, BytesPlace, CommandBuffer, CommandBufferStatus,
+        Block, BlockId, Buffer, BufferLayout, CommandBuffer, CommandBufferStatus,
         ComputePipelineState, Device, DispatchType, Error, ExportHandle, IndexBuffer, IndexClass,
-        IndexType, MemoryClass, PixelFormat, PrimitiveType, Refusal, Region, Resource,
-        ResourceUsage, StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage,
+        IndexType, MemoryClass, PixelFormat, PrimitiveType, Refusal, Resource, ResourceUsage,
+        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
     use std::time::Instant;
@@ -750,6 +743,103 @@ pub(crate) mod on_device {
             assert_eq!(captured, if copied { 512 } else { 0 }, "{name}: captured");
             println!("managed at commit: {name}: device copy {copied}; metrics {metrics:?}");
             drop((command_buffer, held, event, queue, zero, out, arena));
+        });
+    }
+
+    /// The most user-space instructions a commit that captures [`CAPTURED_BUFFERS`] Managed
+    /// buffers executes on the committing thread, as lavapipe counts it
+    /// ([`every_device_commits_a_capture_of_sixteen_buffers_within_the_instruction_budget`]):
+    /// 19 192 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), measured
+    /// at the runtime of 3c13d71e93, plus a tenth, rounded up.
+    const CAPTURE_INSTRUCTIONS: u64 = 21_112;
+    /// The Managed buffers that commit captures.
+    const CAPTURED_BUFFERS: u64 = 16;
+    /// The commits counted, each after one not counted.
+    const CAPTURE_ROUNDS: usize = 16;
+
+    /// The instructions of a commit that captures [`CAPTURED_BUFFERS`] Managed buffers
+    /// (`crate::capture`): through the two-copy view, a command buffer whose recording keeps the
+    /// buffers, each with one range of 256 bytes named before it, committed, so the commit takes
+    /// the ranges into one copy-in, recorded on the committing thread. The least of
+    /// [`CAPTURE_ROUNDS`] commits, as many run first so the counted ones find the recorders,
+    /// pools and lists grown, is at most [`CAPTURE_INSTRUCTIONS`] where the device's type is a
+    /// CPU's; on a GPU, where none was measured, the test prints it and holds none. Each commit
+    /// captures the ranges' bytes, all of them. Printed, and held, in an optimised build where the
+    /// kernel offers the counter (Linux; `crate::tests::budget`), on a device opened without the
+    /// validation layer.
+    #[test]
+    fn every_device_commits_a_capture_of_sixteen_buffers_within_the_instruction_budget() {
+        use crate::tests::command::on_device::open_each_device;
+        use crate::DeviceOptions;
+        let test = Label::ManagedCaptureInstructions;
+        let instance = crate::tests::validation::unlayered(test.name());
+        let two_copies = || DeviceOptions {
+            two_copies: true,
+            ..DeviceOptions::default()
+        };
+        open_each_device(test, &instance, two_copies, |name, instance, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            let cpu = (device.take_block(MemoryClass::Shared, CAPTURED_BUFFERS * 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffers: Vec<Buffer> = (0..CAPTURED_BUFFERS)
+                .map(|at| {
+                    (new_managed(&device, cpu.id, at * 256, 256, 0))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                })
+                .collect();
+            let named: Vec<&Buffer> = buffers.iter().collect();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let mut least = u64::MAX;
+            let mut captured = Vec::new();
+            for _ in 0..CAPTURE_ROUNDS {
+                for measured in [false, true] {
+                    for buffer in &buffers {
+                        (buffer.did_modify_range(0, 256))
+                            .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    }
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    (command_buffer.record_for_test(&named, |_, _| {}))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    let before = counters.metrics().managed_bytes_captured;
+                    let commit = || command_buffer.commit().expect("a commit");
+                    match measured {
+                        false => commit(),
+                        true => least = least.min(counter.measure(commit).expect("a count").1),
+                    }
+                    captured.push(counters.metrics().managed_bytes_captured - before);
+                    finished(name, &command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{name}");
+                }
+            }
+            let (_, vk_instance) = instance.raw();
+            // SAFETY: the device's physical device is one of the instance's.
+            let properties =
+                unsafe { vk_instance.get_physical_device_properties(device.core().physical) };
+            let held = properties.device_type == vk::PhysicalDeviceType::CPU;
+            println!(
+                "{name}: user-space instructions a commit that captures {CAPTURED_BUFFERS} Managed \
+                 buffers executes: {least}, the least of {CAPTURE_ROUNDS} (the bar \
+                 {CAPTURE_INSTRUCTIONS}){}",
+                if held { "" } else { "; no bar on this device" }
+            );
+            crate::tests::budget::measured(test.name(), name);
+            assert!(
+                captured
+                    .iter()
+                    .all(|&bytes| bytes == CAPTURED_BUFFERS * 256),
+                "{name}: each commit captures every range named: {captured:?}"
+            );
+            assert!(
+                !held || least <= CAPTURE_INSTRUCTIONS,
+                "{name}: a commit that captures {CAPTURED_BUFFERS} buffers {least} instructions, \
+                 over {CAPTURE_INSTRUCTIONS}"
+            );
+            drop(named);
+            drop((buffers, queue));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 
@@ -1586,6 +1676,123 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A copy-in goes just ahead of its taker, behind every command buffer committed before its
+    /// capture, wherever the upload of the capturing commit goes: in a submission of its own ahead
+    /// of them, or ahead of an earlier command buffer in the taker's (`crate::capture`). No command
+    /// buffer committed before the capture reads its bytes. A Managed buffer's 0x11s are taken at a
+    /// first commit; R, committed on the queue, reads the buffer; the consumer writes 0x22s and
+    /// names them; a second Managed buffer's device copy puts its zeroing in the upload of the next
+    /// commit; and C, committed after on the same queue, reads the buffer and takes the capture.
+    /// With `flushed`, R waits on an event, and every upload not yet submitted goes at once and
+    /// completes while R and C are held: the upload goes alone, and C's submission, once the event
+    /// is signalled, has none. Else R and C join one group behind the busy gate ([`behind_busy`]),
+    /// the upload ahead of R in its submission. With two copies R reads the 0x11s; in either form C
+    /// reads the 0x22s.
+    fn copy_in_after_earlier(test: Label, flushed: bool) {
+        each_device_in_both_forms(test, |name, _, device| {
+            let two = !device.has_unified_memory();
+            let mut arena = Arena::new(&device);
+            let (zero, r_out, c_out) = (arena.buffer(), arena.buffer(), arena.buffer());
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let managed = (new_managed(&device, cpu.id, 0, 256, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = add(&device);
+            let queue = device.new_command_queue(16).expect("a queue");
+            let event = device.new_shared_event().expect("an event");
+            let (old, new) = (vec![0x11; 256], vec![0x22; 256]);
+            write(&managed, 0, &old);
+            (managed.did_modify_range(0, 256)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let first = queue.command_buffer().expect("a command buffer");
+            kernel(&first, &state, [&managed, &zero, &r_out]);
+            first.commit().expect("a commit");
+            finished("the first", &first);
+            // The consumer's 0x22s named, and a second Managed buffer whose device copy's zeroing
+            // goes in the upload of the next commit.
+            let name_and_make = || {
+                write(&managed, 0, &new);
+                (managed.did_modify_range(0, 256))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (new_managed(&device, cpu.id, 4096, 256, 0))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let commit = |out: &Buffer, wait: bool| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                if wait {
+                    (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+                }
+                kernel(&command_buffer, &state, [&managed, &zero, out]);
+                command_buffer.commit().expect("a commit");
+                command_buffer
+            };
+            let (mut taken, mut grouped) = (None, false);
+            if flushed {
+                let reader = commit(&r_out, true);
+                let other = name_and_make();
+                let capturer = commit(&c_out, false);
+                let core = device.core();
+                let value = core.work.flush();
+                (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: {error}"));
+                assert_eq!(
+                    (reader.status(), capturer.status()),
+                    (
+                        CommandBufferStatus::Committed,
+                        CommandBufferStatus::Committed
+                    ),
+                    "{name}: R and C held as the upload completes"
+                );
+                event.set_signaled_value(1);
+                taken = Some((reader, capturer, other));
+            } else {
+                behind_busy(name, &device, &queue, |_, _, _| {
+                    let reader = commit(&r_out, false);
+                    within(name, || reader.status() == CommandBufferStatus::Scheduled);
+                    let other = name_and_make();
+                    let capturer = commit(&c_out, false);
+                    within(name, || capturer.status() == CommandBufferStatus::Scheduled);
+                    grouped = device.core().work.in_flight(capturer.queue()).1;
+                    taken = Some((reader, capturer, other));
+                });
+            }
+            let (reader, capturer, other) = taken.expect("R and C");
+            finished("R", &reader);
+            finished("C", &capturer);
+            assert_eq!((reader.error(), capturer.error()), (None, None), "{name}");
+            let (r_bytes, c_bytes) = (read(&r_out, 256), read(&c_out, 256));
+            println!(
+                "{test}: {name}: device copy {two}; flushed {flushed}; R and C in the group held \
+                 {grouped}; R read the bytes named before {} (its first bytes {:?}), C the new \
+                 bytes {}",
+                r_bytes == old,
+                &r_bytes[..4],
+                c_bytes == new
+            );
+            assert!(flushed || grouped, "{name}: R and C in the group held");
+            if two {
+                assert!(
+                    r_bytes == old,
+                    "{name}: R reads the bytes named before the capture"
+                );
+            }
+            assert!(c_bytes == new, "{name}: C reads the new bytes");
+            drop((reader, capturer, other, first, event, queue, state, managed));
+            drop((zero, r_out, c_out, arena));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// [`copy_in_after_earlier`] with the upload flushed alone while R and C are held.
+    #[test]
+    fn every_device_runs_a_copy_in_behind_an_earlier_reader_after_its_upload_went_ahead() {
+        copy_in_after_earlier(Label::ManagedCopyInFlushed, true);
+    }
+
+    /// [`copy_in_after_earlier`] with R ahead of C in C's submission, behind its upload.
+    #[test]
+    fn every_device_runs_a_copy_in_behind_an_earlier_reader_in_its_submission() {
+        copy_in_after_earlier(Label::ManagedCopyInBehindAReader, false);
+    }
+
     /// A commit with nothing for the GPU takes the ranges named of the buffers its encoders name,
     /// and nothing of any other (`crate::capture`): a Managed buffer written and named, then a
     /// command buffer that `encode` leaves with nothing for the GPU, naming the buffer where
@@ -1907,231 +2114,6 @@ pub(crate) mod on_device {
             println!("managed over a dma-buf: {name}: read twice (device copy: {copied})");
             drop((managed, queue, zero, out, arena));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
-        });
-    }
-
-    fn whole(side: u32) -> Region {
-        Region {
-            origin: [0; 3],
-            size: [side, side, 1],
-        }
-    }
-
-    /// The square RGBA8 level `level` of a texture of `SIDE`, as it lies in `named`: rows `PITCH`
-    /// apart at the level's place, packed.
-    fn level_bytes(named: &[u8], places: &[BytesPlace], level: u32) -> Vec<u8> {
-        let side = (SIDE >> level) as usize;
-        let place = places[level as usize];
-        (0..side)
-            .flat_map(|row| {
-                let at = (place.offset + row as u64 * place.bytes_per_row) as usize;
-                named[at..at + side * 4].iter().copied()
-            })
-            .collect()
-    }
-
-    /// Writes `value` over `region` of the RGBA8 level at `place` in `named`.
-    fn fill_region(named: &mut [u8], place: BytesPlace, region: Region, value: u8) {
-        let [x, y, _] = region.origin.map(u64::from);
-        let [width, height, _] = region.size.map(u64::from);
-        for row in y..y + height {
-            let at = (place.offset + row * place.bytes_per_row + x * 4) as usize;
-            named[at..at + width as usize * 4].fill(value);
-        }
-    }
-
-    const SIDE: u32 = 64;
-    const PITCH: u64 = 256;
-    const NAMED: u64 = 24_576;
-
-    #[test]
-    fn every_device_copies_a_managed_texture_s_named_regions() {
-        each_device(Label::ManagedTexture, |name, _, device| {
-            let cpu = (device.take_block(MemoryClass::Shared, 1))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            // Level 0's rows packed at 0, level 1's 128-byte rows 256 apart after it.
-            let places = [
-                BytesPlace {
-                    offset: 0,
-                    bytes_per_row: PITCH,
-                    bytes_per_image: 0,
-                },
-                BytesPlace {
-                    offset: 16_384,
-                    bytes_per_row: PITCH,
-                    bytes_per_image: 0,
-                },
-            ];
-            let named = (device.new_buffer(cpu.id, 4096, NAMED, Some(0)))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let mut now: Vec<u8> = (0..NAMED).map(|i| (i % 251) as u8).collect();
-            write(&named, 0, &now);
-            let mut d =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
-            d.mipmap_level_count = 2;
-            d.usage = TextureUsage::RENDER_TARGET;
-            // A colour render target takes an index.
-            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
-            let texture = (device.new_managed_texture(&d, Some(4096), &named, &places))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert_eq!(texture.descriptor().storage_mode, StorageMode::Managed);
-            let image = |level: u32| {
-                let side = SIDE >> level;
-                let row = u64::from(side) * 4;
-                let mut bytes = vec![0; (row * u64::from(side)) as usize];
-                (texture.image_bytes(&mut bytes, row, whole(side), level, 0))
-                    .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
-                bytes
-            };
-
-            // Both levels uploaded whole.
-            for level in 0..2 {
-                (texture.upload_region(whole(SIDE >> level), level, 0))
-                    .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
-            }
-            for level in 0..2 {
-                assert!(
-                    image(level) == level_bytes(&now, &places, level),
-                    "{name}: level {level} after its upload"
-                );
-            }
-
-            // A region changed and uploaded; a change outside it, not uploaded.
-            let mut seen = now.clone();
-            let region = Region {
-                origin: [8, 4, 0],
-                size: [16, 8, 1],
-            };
-            fill_region(&mut now, places[0], region, 0xA5);
-            fill_region(&mut seen, places[0], region, 0xA5);
-            let outside = Region {
-                origin: [0, 40, 0],
-                size: [SIDE, 1, 1],
-            };
-            fill_region(&mut now, places[0], outside, 0x5A);
-            write(&named, 0, &now);
-            (texture.upload_region(region, 0, 0)).unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert!(
-                image(0) == level_bytes(&seen, &places, 0),
-                "{name}: level 0 after the region's upload"
-            );
-            // get_bytes reads the named bytes, the change not uploaded too.
-            let mut read = vec![0; 16_384];
-            (texture.get_bytes(&mut read, PITCH, 16_384, whole(SIDE), 0, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert!(
-                read == level_bytes(&now, &places, 0),
-                "{name}: get_bytes reads the named bytes"
-            );
-
-            // replace_region writes the named bytes, and the image takes them.
-            let small = Region {
-                origin: [4, 4, 0],
-                size: [4, 4, 1],
-            };
-            (texture.replace_region(small, 1, 0, crate::HostBytes::from(&[0x11; 64][..]), 16, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            fill_region(&mut now, places[1], small, 0x11);
-            fill_region(&mut seen, places[1], small, 0x11);
-            let contents = named.contents().expect("Shared");
-            // SAFETY: the buffer's bytes, which nothing writes meanwhile.
-            let held = unsafe { std::slice::from_raw_parts(contents.as_ptr(), NAMED as usize) };
-            assert!(
-                held == now.as_slice(),
-                "{name}: replace_region wrote the named bytes"
-            );
-            assert!(
-                image(1) == level_bytes(&seen, &places, 1),
-                "{name}: level 1 after replace_region"
-            );
-
-            // Places a copy does not read, and a texture without named bytes.
-            let refused = |places: &[BytesPlace], bytes: &Buffer, what: &str| -> (u32, u32) {
-                // Refused before the index is placed.
-                match device.new_managed_texture(&d, Some(4097), bytes, places) {
-                    Err(Error::Refused(Refusal::ManagedTextureBytes { level, slice })) => {
-                        (level, slice)
-                    }
-                    Err(error) => panic!("{name}: {what}: {error}"),
-                    Ok(_) => panic!("{name}: {what}: made"),
-                }
-            };
-            let with = |offset: u64, bytes_per_row: u64| {
-                let mut wrong = places;
-                wrong[1] = BytesPlace {
-                    offset,
-                    bytes_per_row,
-                    bytes_per_image: 0,
-                };
-                wrong
-            };
-            assert_eq!(refused(&places[..1], &named, "one place"), (2, 0));
-            assert_eq!(refused(&with(16_386, PITCH)[..], &named, "offset"), (1, 0));
-            assert_eq!(refused(&with(16_384, 130)[..], &named, "pitch"), (1, 0));
-            assert_eq!(refused(&with(16_384, 64)[..], &named, "short rows"), (1, 0));
-            assert_eq!(
-                refused(&with(NAMED - 4096, PITCH)[..], &named, "past"),
-                (1, 0)
-            );
-            let private = (device.take_block(MemoryClass::Private, 1))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let unmapped = (device.new_buffer(private.id, 0, NAMED, None))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert_eq!(refused(&places, &unmapped, "Private"), (0, 0));
-            d.storage_mode = StorageMode::Managed;
-            let plain = (device.new_texture_for_views(&d))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            match plain.upload_region(whole(SIDE), 0, 0) {
-                Err(Error::Refused(Refusal::ManagedTextureBytes { level: 0, slice: 0 })) => {}
-                Err(error) => panic!("{name}: an upload without named bytes: {error}"),
-                Ok(()) => panic!("{name}: an upload without named bytes went"),
-            }
-            match texture.upload_region(whole(1), 2, 0) {
-                Err(Error::Refused(Refusal::TextureRegion { level: 2, slice: 0 })) => {}
-                Err(error) => panic!("{name}: a level past the texture: {error}"),
-                Ok(()) => panic!("{name}: a level past the texture went"),
-            }
-            drop((texture, plain, named, unmapped));
-            for block in [cpu, private] {
-                device
-                    .release_block(block)
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-            }
-        });
-    }
-
-    /// The upload of a Managed texture's region keeps the bytes it reads until it retires: with
-    /// the texture, its named buffer and the block's handle gone right after the call, and the
-    /// upload not yet submitted, the block's release sends the upload, and the block goes back to
-    /// the pool once it has run, with no later call. Named bytes lie in Shared memory with no
-    /// device copy, on every device.
-    #[test]
-    fn every_device_keeps_the_bytes_a_managed_texture_s_upload_reads_until_it_retires() {
-        each_device(Label::ManagedTextureUploadHold, |name, _, device| {
-            let cpu = (device.take_block(MemoryClass::Shared, NAMED))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let read = cpu.id;
-            let named = (device.new_buffer(cpu.id, 0, NAMED, Some(0)))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let places = [BytesPlace {
-                offset: 0,
-                bytes_per_row: PITCH,
-                bytes_per_image: 0,
-            }];
-            let mut d =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
-            d.usage = TextureUsage::RENDER_TARGET;
-            // A colour render target takes an index.
-            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
-            let texture = (device.new_managed_texture(&d, Some(4096), &named, &places))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            (texture.upload_region(whole(SIDE), 0, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            drop((texture, named, cpu));
-            let core = device.core();
-            within("the read bytes' return with no later call", || {
-                core.pool.holds(read)
-            });
         });
     }
 

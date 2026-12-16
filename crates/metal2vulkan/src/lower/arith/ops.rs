@@ -621,7 +621,15 @@ pub fn int_to_float(
         };
         return narrow::round(fb, to, r);
     }
-    let op = if signed {
+    // An unsigned integer narrower than its container converts as the container's signed value,
+    // which is equal: a held integer that is not poison has no bit above its AIR width (`legal`'s
+    // module docs), so the container's sign bit is clear. Its producers keep that: a load masks
+    // each lane (`memory::leaf::value_of`), a truncation, a conversion from float and a bitcast's
+    // unpacked lane are masked (`cast`, `unpack`, `unpack_words`), and an operation that can set
+    // those bits masks its result (`int_binary`, `math::int_fn`). An unmasked `nuw` result sets
+    // them only where it is poison, and `demand::drop_unread_wraps` drops a mask only where no use
+    // reads them, which a conversion to float does (`demand`'s module docs).
+    let op = if signed || from.bits() < from.container() {
         ConvOp::ConvertSToF
     } else {
         ConvOp::ConvertUToF

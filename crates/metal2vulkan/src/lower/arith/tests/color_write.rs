@@ -282,6 +282,24 @@ fn nearest_even_halves_round_to_mode_twos_codes() {
     }
 }
 
+/// A two-plane YCbCr attachment a pass renders takes its red, green and blue rounded to the
+/// nearest-even half and its alpha as computed (`metal::format::write_conversion`), on the
+/// interpreter: every 7th half and the ties beside it, every 8-bit code's value and the value
+/// halfway between two codes with an `f32` step either side, and the specials.
+#[test]
+fn ycbcr_attachments_round_red_green_and_blue_to_nearest_even_halves() {
+    use crate::metal::format::{write_conversion, WriteConversion};
+    let Some(WriteConversion::Rules(rules)) =
+        write_conversion(crate::metal::PixelFormat::RGB84202P)
+    else {
+        panic!("RGB8_420_2P takes no rules");
+    };
+    let mut values = half_values();
+    values.extend(around_codes(255, 1, 1));
+    values.extend(specials());
+    run_rules("RGB8_420_2P", rules, &values);
+}
+
 /// A unorm channel is the device's conversion's: `round` takes no unorm rule (it is malformed
 /// there), and a lane of `ChannelWrite::Device` beside a lane of no rule is written as computed.
 #[test]

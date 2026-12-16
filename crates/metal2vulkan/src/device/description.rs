@@ -54,20 +54,11 @@ pub struct DeviceDescription {
     /// query, which an enable set that leaves the extension out keeps. Enabled, the extension is
     /// [`VkExtension::KhrFormatFeatureFlags2`] among the description's extensions.
     pub khr_format_feature_flags2: bool,
-    /// `VK_EXT_device_generated_commands`: `Some` with the device's
-    /// `VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT` where the device supports the
-    /// extension and its `deviceGeneratedCommands` feature, `None` otherwise.
-    /// [`DeviceDescription::query`] and `from_khronos_json` fill it whenever the device (or the
-    /// profile document) supports it; clear it where you do not enable the extension, since the
-    /// device replay's generated-commands path (`bind::replay`), the only reader, then records
-    /// commands that need it. No translation reads it, so it is not a profile field: two devices
-    /// that differ only in it share every artifact.
-    pub generated_commands: Option<GeneratedCommandsProperties>,
     /// The device's allocation sizes ([`AllocationLimits`]): what one allocation and one buffer may
     /// hold. They follow the machine's installed memory on integrated GPUs (ANV, MoltenVK), so two
-    /// machines with one GPU and one driver differ in them. No translation reads them, so, like
-    /// `generated_commands`, they are not profile fields: two devices that differ only in them
-    /// share every artifact and every profile fingerprint. The Metal-facing
+    /// machines with one GPU and one driver differ in them. No translation reads them, so they are
+    /// not profile fields: two devices that differ only in them share every artifact and every
+    /// profile fingerprint. The Metal-facing
     /// `maxBufferLength` and the runtime's heap sizes read them from the `Device`.
     #[cfg_attr(feature = "serde", serde(default))]
     pub allocation: AllocationLimits,
@@ -96,58 +87,6 @@ impl AllocationLimits {
     }
 }
 
-/// What a device states of `VK_EXT_device_generated_commands`
-/// (`VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT`): the limits and stages the device
-/// replay's generated-commands path checks before it sets anything up.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct GeneratedCommandsProperties {
-    /// `maxIndirectPipelineCount`: the pipelines an indirect execution set may hold.
-    pub max_indirect_pipeline_count: u32,
-    /// `maxIndirectSequenceCount`: the sequences one execution may run.
-    pub max_indirect_sequence_count: u32,
-    /// `maxIndirectCommandsTokenCount`.
-    pub max_indirect_commands_token_count: u32,
-    /// `maxIndirectCommandsTokenOffset`: the largest offset of a token in a sequence.
-    pub max_indirect_commands_token_offset: u32,
-    /// `maxIndirectCommandsIndirectStride`: the largest sequence stride.
-    pub max_indirect_commands_indirect_stride: u32,
-    /// `supportedIndirectCommandsShaderStages`.
-    pub supported_stages: vk::ShaderStageFlags,
-    /// `supportedIndirectCommandsShaderStagesPipelineBinding`: the stages whose pipelines an
-    /// execution set token may bind.
-    pub pipeline_binding_stages: vk::ShaderStageFlags,
-}
-
-impl GeneratedCommandsProperties {
-    /// Properties of `max_indirect_pipeline_count` pipelines, `max_indirect_sequence_count`
-    /// sequences, `max_indirect_commands_token_count` tokens at offsets to
-    /// `max_indirect_commands_token_offset`, strides to `max_indirect_commands_indirect_stride`,
-    /// and the stages `supported_stages` and `pipeline_binding_stages`.
-    pub fn new(
-        [
-            max_indirect_pipeline_count,
-            max_indirect_sequence_count,
-            max_indirect_commands_token_count,
-            max_indirect_commands_token_offset,
-            max_indirect_commands_indirect_stride,
-        ]: [u32; 5],
-        supported_stages: vk::ShaderStageFlags,
-        pipeline_binding_stages: vk::ShaderStageFlags,
-    ) -> GeneratedCommandsProperties {
-        GeneratedCommandsProperties {
-            max_indirect_pipeline_count,
-            max_indirect_sequence_count,
-            max_indirect_commands_token_count,
-            max_indirect_commands_token_offset,
-            max_indirect_commands_indirect_stride,
-            supported_stages,
-            pipeline_binding_stages,
-        }
-    }
-}
-
 impl DeviceDescription {
     /// A description of a device of `api_version` that enables nothing and reports zero limits.
     /// Callers fill the public fields; `Device::from_queries` validates the result.
@@ -169,7 +108,6 @@ impl DeviceDescription {
             formats: FormatSupport::default(),
             rgba4_opaque_black_swizzled: false,
             khr_format_feature_flags2: false,
-            generated_commands: None,
             allocation: AllocationLimits::default(),
         }
     }

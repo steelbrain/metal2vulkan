@@ -27,11 +27,13 @@ mod d3d11;
 mod depth_stencil;
 mod device;
 mod dgc;
+mod driver_bugs;
 mod encoder;
 mod error;
 mod event;
 mod export;
 mod extension;
+mod facts;
 mod fault;
 mod fence;
 mod fill;
@@ -58,6 +60,8 @@ mod queue;
 mod readback;
 mod reaper;
 mod record;
+#[cfg(target_os = "linux")]
+mod release;
 mod render;
 mod render_encoder;
 mod render_pass;
@@ -72,6 +76,7 @@ mod surface;
 #[cfg(test)]
 mod tests;
 mod texture;
+mod tiled;
 mod times;
 mod visibility;
 
@@ -81,8 +86,8 @@ pub use block::Block;
 pub use buffer::{Buffer, MAX_BUFFER_LENGTH};
 pub use command::{CommandBuffer, CommandBufferError, CommandBufferStatus, DeviceLoss};
 pub use counters::{
-    Counters, Gauges, IdleFrees, LenMakes, Metrics, OverCause, OverCopyKind, SiteAllocations,
-    Timed, VariantMake, VariantStart,
+    Counters, Gauges, IdleFrees, LenMakes, Metrics, OverCause, OverCopyKind, PlaneLayoutCause,
+    SiteAllocations, Timed, VariantMake, VariantStart,
 };
 #[cfg(windows)]
 pub use d3d11::D3d11Plane;
@@ -90,18 +95,19 @@ pub use depth_stencil::DepthStencilState;
 pub use device::{Device, DeviceOptions, RawDevice};
 pub use encoder::{ComputeCommandEncoder, Dispatch, DispatchType, Resource, ResourceUsage};
 pub use error::{
-    ChromaPairsGap, ChromaPairsRule, DrawInputCause, DrawKind, Error, Gap, IndirectCommandsKind,
-    KernelInputKind, Limit, PartialThreadgroupsCause, PartialThreadgroupsSite, Refusal,
-    RefusalBasis, RenderPassKind, RenderPipelineKind, SamplePositionsKind, StageGap, StageInKind,
-    StorageElementCase, TextureBacking, TextureBytesCause, TextureFormatCause, TextureViewKind,
-    TwoPlaneGap, WorkGroupLimit, YCbCrPlanesGap,
+    BufferTextureClass, ChromaPairsGap, ChromaPairsRule, DrawInputCause, DrawKind, Error, Gap,
+    IndirectCommandsKind, KernelInputKind, Limit, PartialThreadgroupsCause,
+    PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind, RenderPipelineKind,
+    SamplePositionsKind, StageGap, StageInKind, StorageElementCase, TextureBacking,
+    TextureBytesCause, TextureFormatCause, TextureViewKind, TwoPlaneGap, WorkGroupLimit,
+    YCbCrPlanesGap,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};
 pub use extension::{ConsumerFeature, DeviceExtension};
 pub use fault::{
-    BoundState, DeviceFault, FaultAddress, FaultPlace, FaultRange, RangeFreed, RangeKind,
-    RecentCommandBuffer,
+    BoundState, DeviceFault, FaultAddress, FaultPlace, FaultRange, LossTiming, RangeFreed,
+    RangeKind, RecentCommandBuffer,
 };
 pub use fence::Fence;
 pub use function_table::{VisibleFunctionTable, VisibleFunctionTableDescriptor};
@@ -182,7 +188,6 @@ pub use surface::{
     PlaneLayout, PlaneSpec, Surface, SurfaceCopy, SurfaceExport, SurfaceForm, SurfaceSpec,
 };
 pub use texture::{
-    BytesPlace, HeapRange, Region, RestoreFence, SizeAndAlign, StorageMode, Texture,
-    TextureDescriptor,
+    HeapRange, Region, RestoreFence, SizeAndAlign, StorageMode, Texture, TextureDescriptor,
 };
 pub use times::{host_time, HOST_DOMAIN};

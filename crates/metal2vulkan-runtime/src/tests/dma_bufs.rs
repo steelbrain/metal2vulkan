@@ -3,9 +3,11 @@
 //! range, read and written exact across its chunks' boundaries by a kernel through the block's
 //! GPU addresses and by blits through its buffer, the bytes landing in the memfd, its imports
 //! counted and its release run once the last is freed; that a length off the granule is refused
-//! with nothing imported; that a device without the granule refuses the call typed; and the time
-//! a submission takes beside live imports, of a block over several dma-bufs and of one dma-buf
-//! each.
+//! with nothing imported; that a device without the granule refuses the call typed; that a block
+//! given back before its bind completed is freed once it did, while the block-maker thread hands
+//! on a texture's release meanwhile, and once the device is lost, though its bind never
+//! completes; and the time a submission takes beside live imports, of a block over several
+//! dma-bufs and of one dma-buf each.
 
 #[cfg(unix)]
 use crate::import::granule;
@@ -53,18 +55,23 @@ fn the_granule_is_the_sparse_alignment_where_the_sparse_buffer_takes_every_coher
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
     use crate::buffer::BufferObject;
-    use crate::tests::command::on_device::{each_device, finished, on_each_device};
+    use crate::tests::allocation_retries::settle;
+    use crate::tests::argument_tier::on_device::{library, read_texture_through, state};
+    use crate::tests::command::on_device::{
+        each_device, finished, on_each_device, shared_event, PATIENCE,
+    };
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
     use crate::tests::labels::Label;
     use crate::{
-        Buffer, CommandQueue, Device, DispatchType, Error, ImportHandle, Limit, MemoryClass,
+        Buffer, CommandQueue, Device, DispatchType, Error, ImportHandle, IndexClass, Limit,
+        MemoryClass, PixelFormat, SharedEvent, TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::vk;
     use std::os::fd::OwnedFd;
     use std::os::unix::fs::FileExt;
     use std::sync::atomic::Ordering;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     /// The memfd's word at word index `w` before the GPU writes.
     fn word(w: u64) -> u32 {
@@ -298,6 +305,224 @@ mod on_device {
             println!(
                 "dma_bufs: {name}: three dma-bufs of {granule}-byte granules behind one buffer of \
                  type {memory_type}, exact across both boundaries by address and by blit"
+            );
+        });
+    }
+
+    /// Sets an event to 1 as it drops, at the test's end or in its panic, so a command buffer held
+    /// at a wait for that value completes and the device's teardown does not wait for it.
+    struct Unblock<'a>(&'a SharedEvent);
+
+    impl Drop for Unblock<'_> {
+        fn drop(&mut self) {
+            self.0.set_signaled_value(1);
+        }
+    }
+
+    /// A block over several dma-bufs given back before a submission waited for its bind is freed
+    /// once that bind completed, and the block-maker thread holds nothing behind it meanwhile.
+    /// While every bind reads as not yet complete (`Sparse::hold_binds`), a block over two
+    /// dma-bufs is taken and given back with no submission since its bind; then a texture's
+    /// release waits in the thread's queue for a command buffer that reaches past what it keeps
+    /// (`argument_tier`'s `read_texture_through`), held at an event wait. Once that command buffer
+    /// retired, the thread hands the release on, and answers an ask to free every idle allocation
+    /// now, while the block stays unfreed, its release not run and its imports counted. Once the
+    /// binds read complete, the block is freed and its release runs.
+    #[test]
+    fn every_device_frees_a_block_over_dma_bufs_after_its_bind_while_releases_go_on() {
+        let Some(library) = library("ab_tier2") else {
+            return;
+        };
+        each_device(Label::ImportDmaBufsBindPending, |name, _, device| {
+            let Some(granule) = device.dma_buf_granule() else {
+                println!("dma_bufs: {name}: no granule; not run");
+                return;
+            };
+            let memfd = memfd(2 * granule);
+            let Some(parts) = chunks(&memfd, &[granule, granule]) else {
+                println!("dma_bufs: {name}: no /dev/udmabuf here; not run");
+                return;
+            };
+            let read = state(name, &device, &library, "ab_read");
+            let core = device.core();
+            let (pool, counters) = (&core.pool, device.counters());
+            let sparse = (core.imports.sparse.as_ref()).expect("the sparse binding of the granule");
+            settle(&device);
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA32Float, 1, 1);
+            d.usage = TextureUsage::SHADER_READ;
+            let texture =
+                (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let id = texture.gpu_resource_id().to_bits();
+            let queue = device.new_command_queue(1).expect("a queue");
+            // Carries and retires what the texture's making left in flight.
+            let carry = queue.command_buffer().expect("a command buffer");
+            carry.commit().expect("a commit");
+            finished(name, &carry);
+            let imports = counters.gauges().imports;
+
+            let held = sparse.hold_binds();
+            let (release, released) = releasing();
+            let (block, _) = (device.import_dma_bufs(parts, release))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            drop(block);
+            let event = shared_event(&device);
+            let unblock = Unblock(&event);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            let _out = read_texture_through(name, &device, &read, &command_buffer, id);
+            command_buffer.commit().expect("a commit");
+            assert_eq!(
+                pool.unbound_in_flight(),
+                1,
+                "{name}: the command buffer in flight that reaches past what it keeps"
+            );
+            drop(texture);
+            let queued = pool.releases_queued();
+            drop(unblock);
+            finished(name, &command_buffer);
+            assert_eq!(
+                command_buffer.error(),
+                None,
+                "{name}: the reaching command buffer"
+            );
+            let deadline = Instant::now() + PATIENCE;
+            let handed = loop {
+                if pool.releases_queued() == 0 {
+                    break true;
+                }
+                if Instant::now() >= deadline {
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            let answered = pool.free_idle_now(Instant::now() + PATIENCE);
+            let unfreed = (released.load(Ordering::SeqCst), counters.gauges().imports);
+            drop(held);
+            assert!(
+                queued > 0,
+                "{name}: the texture's release waits in the queue for the reaching command buffer"
+            );
+            assert!(
+                handed,
+                "{name}: the texture's release handed on while the block waits for its bind"
+            );
+            assert!(
+                answered,
+                "{name}: the block-maker thread answered while the block waits for its bind"
+            );
+            assert_eq!(
+                unfreed,
+                (false, imports + 2),
+                "{name}: the block unfreed while its bind reads as pending"
+            );
+            wait_until(&device, "the block's release", || {
+                released.load(Ordering::SeqCst)
+            });
+            assert_eq!(
+                counters.gauges().imports,
+                imports,
+                "{name}: each import freed before the release"
+            );
+            println!(
+                "dma_bufs: {name}: a block freed after its bind, a release and an ask answered \
+                 while it waited"
+            );
+        });
+    }
+
+    /// The block-maker thread's reads of a pending bind end with the bind, and with the device:
+    /// a block over two dma-bufs given back while every bind reads as not yet complete
+    /// (`Sparse::hold_binds`) is read again and again (`Metrics::sparse_bind_reads`), and freed
+    /// once the binds read complete; a second, given back under a second hold, is freed once the
+    /// device is lost (a loss the consumer reports, `Device::report_loss`), though its bind still
+    /// reads as not yet complete: after a loss no bind is pending. After each free the reads stop,
+    /// 50 ms on, and the longest wait recorded (`Metrics::sparse_bind_pending_max_nanos`) holds
+    /// the 20 ms each block was seen waiting.
+    #[test]
+    fn every_device_ends_its_reads_of_a_pending_bind_at_the_bind_and_at_a_loss() {
+        each_device(Label::ImportDmaBufsBindReadsEnd, |name, _, device| {
+            let Some(granule) = device.dma_buf_granule() else {
+                println!("dma_bufs: {name}: no granule; not run");
+                return;
+            };
+            let memfd = memfd(4 * granule);
+            let Some(mut parts) = chunks(&memfd, &[granule, granule, granule, granule]) else {
+                println!("dma_bufs: {name}: no /dev/udmabuf here; not run");
+                return;
+            };
+            let core = device.core();
+            let sparse = (core.imports.sparse.as_ref()).expect("the sparse binding of the granule");
+            settle(&device);
+            let second = parts.split_off(2);
+            let counters = device.counters();
+            let reads = || counters.metrics().sparse_bind_reads;
+            // No read of a bind 50 ms after the block's free; the longest wait recorded at least
+            // the 20 ms the test saw it wait.
+            let ended = |what: &str| {
+                let after = reads();
+                std::thread::sleep(Duration::from_millis(50));
+                assert_eq!(reads(), after, "{name}: no read of the bind after {what}");
+                let longest = counters.metrics().sparse_bind_pending_max_nanos;
+                assert!(
+                    longest >= 20_000_000,
+                    "{name}: the longest wait for a bind, {longest} ns, holds the 20 ms seen"
+                );
+            };
+
+            // The bind completes.
+            let held = sparse.hold_binds();
+            let (release, released) = releasing();
+            let (block, _) = (device.import_dma_bufs(parts, release))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let before = reads();
+            drop(block);
+            wait_until(&device, "the first bind read as pending", || {
+                reads() > before
+            });
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(
+                !released.load(Ordering::SeqCst),
+                "{name}: the first block unfreed while its bind reads as pending"
+            );
+            drop(held);
+            wait_until(&device, "the first block's release", || {
+                released.load(Ordering::SeqCst)
+            });
+            let first = reads() - before;
+            ended("its completion");
+
+            // The device is lost; the bind never reads complete.
+            let held = sparse.hold_binds();
+            let (release, released) = releasing();
+            let (block, _) = (device.import_dma_bufs(second, release))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let before = reads();
+            drop(block);
+            wait_until(&device, "the second bind read as pending", || {
+                reads() > before
+            });
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(
+                !released.load(Ordering::SeqCst),
+                "{name}: the second block unfreed while its bind reads as pending"
+            );
+            device.report_loss(crate::DeviceLoss {
+                call: "vkQueuePresentKHR",
+                result: vk::Result::ERROR_DEVICE_LOST,
+                fault: None,
+            });
+            wait_until(&device, "the second block's release after the loss", || {
+                released.load(Ordering::SeqCst)
+            });
+            let second = reads() - before;
+            ended("the loss");
+            drop(held);
+            println!(
+                "dma_bufs: {name}: a pending bind's reads ended at its completion ({first} reads) \
+                 and at a loss ({second} reads), the longest wait {} ns",
+                counters.metrics().sparse_bind_pending_max_nanos
             );
         });
     }

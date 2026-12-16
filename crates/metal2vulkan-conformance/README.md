@@ -156,6 +156,18 @@ numbers-only.
 reconstructs a site or an answer by hand or with a parser — the step where one stream in this round
 nearly committed a row for a site that does not exist.
 
+Under the gaps the ledger does not expect, `replay` prints what it holds of each such divergent case
+beyond its transcript (`diagnosis::divergent`): when the case ran after the device opened, the
+device's submissions and command buffers since then, the visibility counters, idle frees and
+occlusion pools across the case, every other counter and gauge that moved across it, and the case's
+own lines (`Case::diverged`; the visibility family's lines name each word's modes and draws, and
+when and after what status the case read the words). A case that asks for it (`Case::diagnostic`:
+`visibility-counting-offsets` alone) prints its own lines and every counter and gauge that moved
+across it on every run, each line under `diagnosis`: when it read its words, and a hash of each colour
+target it names (`Case::diagnostic_targets`), which the replay reads back after the case, so the
+case's own calls are those its Metal leg makes. None of it is compared, and none of it changes the
+exit status.
+
 Where the difference **is** a notice — our side announces a degrade code the case does not declare
 and the suite's native set does not hold, Metal announces nothing, every other field bit-exact — the
 row's answer names what each side announced, because that is the whole difference and a row that
@@ -330,14 +342,20 @@ one.
 | `chroma_pairs` | What a copy of a 4:2:2 chroma-pair texture moved, and what a kernel's `read()` of one answers | run on Metal |
 | `ycbcr_textures` | What Metal says about every two-plane YCbCr format's descriptors, and its `read()` of a `420v` surface's texels | the descriptors run on Metal; the texels carried, a YCbCr texture needs an IOSurface |
 | `ycbcr_minify` | Where a minified 10-bit YCbCr texture's linear footprint puts the switch, along each axis | carried; a YCbCr texture needs an IOSurface |
-| `ycbcr_plane_samples` | What a kernel's `read()` of each texel and its `sample()` under six sampler states answer of an `RGB8_420_2P` texture over a `420f` surface and of `RGB8_444_2P` and `YCBCR8_444_2P` ones over `444f` surfaces, the formats the runtime holds as their planes, over noise codes, and a linear sample's over a smooth gradient; their gathers of each component; and a gather of an ordinary texture through an argument buffer while such a texture lives | run on Metal |
+| `ycbcr_plane_samples` | What a kernel's `read()` of each texel and its `sample()` under six sampler states answer of an `RGB8_420_2P` texture over a `420f` surface and of `RGB8_444_2P` and `YCBCR8_444_2P` ones over `444f` surfaces, the formats the runtime holds as their planes, over noise codes, and a linear sample's over a smooth gradient; the same of `YCBCR10_420_2P` over an `xf20` and an `x420` surface and of `YCBCR8_420_2P` over a `420v` and a `420f` surface; a linear and a nearest sample under mirrored repeat and under mirror clamp to edge over each of those surface sets, from three texels before the texture to three past it; their gathers of each component; and a gather of an ordinary texture through an argument buffer while such a texture lives | run on Metal |
+| `ycbcr_plane_targets` | What a render pass leaves in the two planes of an `RGB8_420_2P` texture over a `420f` surface and of an `RGB8_444_2P` texture over a `444f` surface, made for rendering: a clear and a load, with and without a solid draw through a scissor, a draw of a colour past `[0, 1]`, beside a smaller attachment and beside none, past one 32-pixel step and inside it, every byte of the surface read back after the pass; a sweep of 2 x 2 groups drawn one texel at a time, whose chroma means land on chosen fractions of a code; and whether Metal makes such a texture of an odd size, of each usage | run on Metal |
+| `two_plane_usages` | Whether Metal makes an `RGB8_420_2P` and a `YCBCR8_420_2P` texture over a `420f` surface for shader read, write and render target together, for write and render target, for render target alone and for write alone; the usage each answers; and what a kernel's `read()`, a kernel's `write()` and a pass's draw leave in it | run on Metal |
+| `extended_range_multiply` | What a multiply blend (`DestinationColor` and `Zero`) leaves in both planes of an `RGB10A8_2P_XR10` target over three clears, for masks inside `[0, 1]`, at its ends and past them, with alpha multiplied, with alpha kept, and under a write mask | run on Metal |
+| `compressed_render_targets` | What a kernel's `read()` and a nearest `sample()` answer of every texel of an `ASTC_4x4_LDR` texture made for `ShaderRead`, for `ShaderRead` and `RenderTarget`, and for `Unknown` usage, and the usage each answers. A pass that attaches such a texture is outside Metal's contract and no case runs it (the probe `compressed_render_targets.m`) | run on Metal |
 | `compute_threadgroups` | What the threads of a 32-, 64- and 1024-thread threadgroup wrote through a simdgroup shuffle | run on Metal; the over-limit row carried from an Apple M4 |
 | `buffer_blits` | Where a blit encoder's buffer fills and copies landed, overlapping ones included | run on Metal |
 | `simdgroup_lockstep` | The threadgroup words two loops only a simdgroup's lockstep orders came to | run on Metal |
 | `color_write_masks` | Which channels of a texel a draw changes under a write mask of none, some and all of them | run on Metal |
 | `blend_sweeps` | Every settable `MTLBlendFactor` in each of the four slots, every `MTLBlendOperation` against six factor pairs and against each other, all sixteen write masks with the blend on and off, blending enabled against disabled, the blend colour at and outside its range, and the `Source1` factors through a second fragment output | run on Metal |
 | `fresh_contents` | What a new buffer or texture reads before anything writes it, and after memory that was written was released | run on Metal |
+| `command_buffer_errors` | What a command buffer a memoryless texture's blit ended with an error reports, beside the queue's next command buffer, which completes: each one's status and error, the bytes its fills wrote, whether a shared event it signals rises, and whether its `GPUStartTime` and `GPUEndTime` are positive, ordered and one time | run on Metal |
 | `managed_naming` | Which commit takes a Managed buffer's named range to a second copy: a compute slot, `useResource:`, a vertex slot, a blit source and a reach through the address alone, each against a write after the name | carried; an AMD Radeon Pro 5300M's table, as the oracle keeps one copy |
+| `tiled_textures` | When a texture of a buffer's tiled form takes the buffer's bytes (a blit into the buffer in the first use's command buffer or before it, a use encoded before `didModifyData`, an event wait after or before a blit), what reaches it (a CPU write, `didModifyData`, its own blit, kernel and render writes, which stay in it), what a texture of two and of three levels holds past the first at each take (in `RGBA8Uint` and `RGB9E5Float` too, whose levels each GPU makes its own way), what `getBytes:` reads at every level, and over a Shared, a Private and a Managed buffer whether it is made and of which storage mode | carried; the probe `linear_texture_pitches.m` on an AMD Radeon Pro 5300M and an Intel UHD Graphics 630, as the oracle's buffers do not answer the tiled form |
 | `argument_encoders` | What an argument encoder says of a layout, which word of an argument buffer each argument landed in, and what the kernel then sampled through it | run on Metal |
 | `function_bindings` | What a kernel's reflection says each argument is: the binding, its subprotocol's fields, and an argument buffer's struct type member by member | run on Metal |
 | `indirect_commands` | What an indirect command buffer's CPU-encoded compute and render commands ran: both dispatch kinds, ordinary and indexed draws, the resets, the barriers, an attribute stride, a stage-in region, and the descriptor properties no execution needs | run on Metal |
@@ -345,6 +363,7 @@ one.
 | `quad_helpers` | What a fragment's quad votes, ballot, `is_first` and active mask, and its simdgroup sums, minimum, maximum, bitwise reductions, votes and lane counts answer over quads a triangle covers in part, each before a derivative its helpers still compute; the simdgroup functions over one partly covered quad alone | run on Metal |
 | `unmatched_varyings` | Whether a render pipeline links whose fragment input reads a varying at another numeric class, bit width or component count than its vertex function writes it, or at a key no output writes, and the bits such an input reads where it links | run on Metal |
 | `shared_exponent_draws` | The `RGB9E5Float` word a draw stores for a `half4` output converted from a `float4`, a `half4` output loaded as it is (every bit pattern), and a `float4` output, with and without fast math | run on Metal |
+| `storage_alias_writes` | The bytes a kernel's and a fragment function's `access::write` store into a `BGRA8Unorm`, `A8Unorm`, `BGR10A2Unorm`, `RGBX8Unorm`, `RGBX16Float`, `BGR10_XR` and `BGRA10_XR` texture, the formats the runtime writes through a storage alias where the device does not store them | run on Metal |
 
 A carried answer is our own measurement of this chip, stated in the shape the case emits, and its
 case forbids re-recording with the reason why. Record mode refuses such a case rather than

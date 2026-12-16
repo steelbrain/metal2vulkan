@@ -53,8 +53,7 @@ pub(crate) mod subgroup;
 
 pub use derive::{vk_stage, Device};
 pub use description::{
-    AllocationLimits, DeviceDescription, FormatProperties, FormatSupport,
-    GeneratedCommandsProperties, SubgroupProperties,
+    AllocationLimits, DeviceDescription, FormatProperties, FormatSupport, SubgroupProperties,
 };
 pub use enables::{EnableSet, Exposure};
 // The mechanism derivation: internal; a pipeline states each mechanism in its `dependencies`.

@@ -318,7 +318,7 @@ fn blocks_across_and_down(extent: [u32; 2]) -> [u32; 2] {
 
 /// The blocks of round `round` of the format at place `at`: zeros, which are error blocks, then
 /// the seeded stream at the seed for that format's place.
-fn blocks(at: usize, round: usize, extent: [u32; 2]) -> Vec<u8> {
+pub(super) fn blocks(at: usize, round: usize, extent: [u32; 2]) -> Vec<u8> {
     let [across, down] = blocks_across_and_down(extent);
     let count = (across * down) as usize;
     match round {

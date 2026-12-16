@@ -149,7 +149,7 @@ fn bound(sh: &mut Shared, k: u32) -> IResult<&mut Image> {
 fn plane(dim: Dim) -> usize {
     match dim {
         Dim::D1 | Dim::Buffer => 1,
-        Dim::D2 | Dim::SubpassData => 2,
+        Dim::D2 | Dim::SubpassData | Dim::TileImageDataEXT => 2,
         Dim::D3 | Dim::Cube => 3,
     }
 }

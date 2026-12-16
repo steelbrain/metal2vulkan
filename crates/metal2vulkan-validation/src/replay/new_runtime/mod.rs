@@ -88,11 +88,11 @@ mod videos;
 pub(super) use exported::{LANDINGS, MAKINGS, PARTS, UNJUDGED};
 pub use judged::{gauge_records, judged_records, HELD};
 
-use super::args::{arg, data, metal, option_sets, refuse, uint, variant, Fields};
+use super::args::{arg, data, metal, narrow, option_sets, refuse, uint, variant, Fields};
 use super::covers::SlotStage;
 use super::dumps::Part;
 use super::pixels::Shape;
-use super::player::{Backend, Counters, Made, PlayError, ReadCopy};
+use super::player::{Backend, CounterRead, Gauges, Made, PlayError, ReadCopy};
 use super::prepass::{Ahead, AheadGrid};
 use super::stream::Call;
 use super::translator;
@@ -1083,11 +1083,14 @@ fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
         ("pipelines", gauges.pipelines),
         ("kernels", gauges.kernels),
         ("kernel_entries", gauges.kernel_entries),
+        ("texture_facts", gauges.texture_facts),
         ("kernel_variants", gauges.kernel_variants),
         ("word_pipelines", gauges.word_pipelines),
         ("word_texture_buffers", gauges.word_texture_buffers),
+        ("rows_views", gauges.rows_views),
         ("chroma_textures", gauges.chroma_textures),
         ("render_contents", gauges.render_contents),
+        ("libraries", gauges.libraries),
         ("attachment_views", gauges.attachment_views),
         ("command_buffers", gauges.command_buffers),
         ("descriptor_slots", gauges.descriptor_slots),
@@ -1095,6 +1098,7 @@ fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
         ("imports", gauges.imports),
         ("exports", gauges.exports),
         ("surface_imports", gauges.surface_imports),
+        ("over_imports", gauges.over_imports),
         ("events", gauges.events),
         ("device_samplers", gauges.device_samplers),
         ("lod_clamp_variants", gauges.lod_clamp_variants),
@@ -1265,6 +1269,19 @@ impl NewRuntime {
     pub fn reading_device_copies(mut self) -> Self {
         self.device_reads = true;
         self
+    }
+
+    /// The runtime's queue of stream object `queue`, where the play made one.
+    #[cfg(all(
+        test,
+        any(m2v_gpu, m2v_cpu_icd),
+        any(target_os = "linux", target_os = "macos")
+    ))]
+    pub(in crate::replay) fn queue(&self, queue: u64) -> Option<rt::CommandQueue> {
+        match self.objects.get(&queue) {
+            Some(Object::Queue(queue)) => Some(queue.clone()),
+            _ => None,
+        }
     }
 
     /// The report header's line on a device that keeps a device copy of each Managed buffer (no
@@ -2250,8 +2267,15 @@ impl NewRuntime {
         match &*call.selector {
             "MTLCreateSystemDefaultDevice" => unaddressed(Object::Device),
             "m2v.newExportedSurface" => self.new_exported_surface(call),
+            // Metal's queue of 64 command buffers.
             "newCommandQueue" => {
                 let queue = self.device.new_command_queue(64).map_err(failed(call))?;
+                unaddressed(Object::Queue(queue))
+            }
+            // A count the runtime refuses (0) ends the play with its refusal, at this call.
+            "newCommandQueueWithMaxCommandBufferCount:" => {
+                let count = narrow(call, uint(call, 0)?, "the count")?;
+                let queue = self.device.new_command_queue(count).map_err(failed(call))?;
                 unaddressed(Object::Queue(queue))
             }
             "newBufferWithLength:options:" => {
@@ -3431,10 +3455,11 @@ impl Backend for NewRuntime {
         }
     }
 
-    fn counters(&mut self) -> Counters {
+    fn counters(&mut self, read: &mut CounterRead) {
         let metrics = self.device.counters().metrics();
-        // Every metric that sums: a frame's is the difference of two reads.
-        let mut counters = Counters::from([
+        // Every metric that sums: a frame's is the difference of two reads. Each read pushes the
+        // same names in the same order.
+        read.extend([
             ("submissions", metrics.submissions),
             ("pushes", metrics.pushes),
             ("pushes_held", metrics.pushes_held),
@@ -3489,6 +3514,7 @@ impl Backend for NewRuntime {
             ("other_barriers", metrics.other_barriers),
             ("bytes_copied", metrics.bytes_copied),
             ("heap_moves", metrics.heap_moves),
+            ("home_moves", metrics.home_moves),
             ("stencil_bit_draws", metrics.stencil_bit_draws),
             ("sample_copies", metrics.sample_copies),
             (
@@ -3496,6 +3522,23 @@ impl Backend for NewRuntime {
                 metrics.sample_interpolating_states,
             ),
             ("over_copies", metrics.over_copies),
+            ("over_copy_batches", metrics.over_copy_batches),
+            (
+                "textures_copied_over_made",
+                metrics.textures_copied_over_made,
+            ),
+            (
+                "textures_copied_over_gone_copied_at_most_once",
+                metrics.textures_copied_over_gone_copied_at_most_once,
+            ),
+            (
+                "textures_copied_over_gone_copied_2_to_10",
+                metrics.textures_copied_over_gone_copied_2_to_10,
+            ),
+            (
+                "textures_copied_over_gone_copied_over_10",
+                metrics.textures_copied_over_gone_copied_over_10,
+            ),
             ("over_copy_bytes", metrics.over_copy_bytes),
             ("over_copies_imported", metrics.over_copies_imported),
             ("over_copy_bytes_imported", metrics.over_copy_bytes_imported),
@@ -3507,6 +3550,7 @@ impl Backend for NewRuntime {
                 metrics.managed_over_release_copies,
             ),
             ("rendering_interrupts", metrics.rendering_interrupts),
+            ("resolves", metrics.resolves),
             (
                 "renderings_before_first_draw",
                 metrics.renderings_before_first_draw,
@@ -3579,6 +3623,16 @@ impl Backend for NewRuntime {
                 "over_copy_bytes_image_memory",
                 metrics.over_copy_bytes_image_memory,
             ),
+            ("over_copies_plane_layout", metrics.over_copies_plane_layout),
+            (
+                "over_copy_bytes_plane_layout",
+                metrics.over_copy_bytes_plane_layout,
+            ),
+            ("over_copies_allocations", metrics.over_copies_allocations),
+            (
+                "over_copy_bytes_allocations",
+                metrics.over_copy_bytes_allocations,
+            ),
             ("attachment_read_copies", metrics.attachment_read_copies),
             (
                 "attachment_read_copy_bytes",
@@ -3603,6 +3657,8 @@ impl Backend for NewRuntime {
             ("texture_clear_barriers", metrics.texture_clear_barriers),
             ("pipelines_created", metrics.pipelines_created),
             ("pipeline_creation_nanos", metrics.pipeline_creation_nanos),
+            ("pipelines_linked", metrics.pipelines_linked),
+            ("libraries_made", metrics.libraries_made),
             ("word_contents", metrics.word_contents),
             ("word_pipelines_created", metrics.word_pipelines_created),
             ("word_pipeline_nanos", metrics.word_pipeline_nanos),
@@ -3616,13 +3672,41 @@ impl Backend for NewRuntime {
             ("made_ahead_variants", metrics.made_ahead_variants),
             ("made_ahead_variant_nanos", metrics.made_ahead_variant_nanos),
             ("translations_at_encode", metrics.translations_at_encode),
+            (
+                "content_lookups_at_encode",
+                metrics.content_lookups_at_encode,
+            ),
             ("chroma_contents", metrics.chroma_contents),
             ("chroma_launches", metrics.chroma_launches),
             ("two_plane_contents", metrics.two_plane_contents),
             ("two_plane_launches", metrics.two_plane_launches),
+            ("rows_contents", metrics.rows_contents),
+            ("rows_contents_unrun", metrics.rows_contents_unrun),
+            ("rows_content_nanos", metrics.rows_content_nanos),
+            ("rows_content_max_nanos", metrics.rows_content_max_nanos),
+            ("rows_dispatches", metrics.rows_dispatches),
             (
                 "first_use_unfinished_waits",
                 metrics.first_use_unfinished_waits,
+            ),
+            ("first_use_line_waits", metrics.first_use_line_waits),
+            (
+                "first_use_line_wait_nanos",
+                metrics.first_use_line_wait_nanos,
+            ),
+            (
+                "first_use_line_wait_max_nanos",
+                metrics.first_use_line_wait_max_nanos,
+            ),
+            ("first_use_point_waits", metrics.first_use_point_waits),
+            (
+                "first_use_point_wait_nanos",
+                metrics.first_use_point_wait_nanos,
+            ),
+            ("first_use_raster_waits", metrics.first_use_raster_waits),
+            (
+                "first_use_raster_wait_nanos",
+                metrics.first_use_raster_wait_nanos,
             ),
             ("finished_pipelines", metrics.finished_pipelines),
             ("failed_finishes", metrics.failed_finishes),
@@ -3650,6 +3734,13 @@ impl Backend for NewRuntime {
             ("maker_memory_calls", metrics.maker_memory_calls),
             ("maker_yields", metrics.maker_yields),
             ("maker_yield_nanos", metrics.maker_yield_nanos),
+            ("texture_plans", metrics.texture_plans.count),
+            ("texture_plan_nanos", metrics.texture_plans.total_nanos),
+            ("texture_elements", metrics.texture_elements.count),
+            (
+                "texture_element_nanos",
+                metrics.texture_elements.total_nanos,
+            ),
             ("allocations_freed", metrics.allocations_freed),
             ("submissions_during_frees", metrics.submissions_during_frees),
             ("idle_frees_under_250ms", metrics.idle_frees_by_age[0]),
@@ -3679,6 +3770,8 @@ impl Backend for NewRuntime {
             ("synchronizations", metrics.synchronizations),
             ("commit_lock_wait_nanos", metrics.commit_lock_wait_nanos),
             ("managed_bytes_captured", metrics.managed_bytes_captured),
+            ("over_copies_captured", metrics.over_copies_captured),
+            ("over_copies_draw_rows", metrics.over_copies_draw_rows),
             ("held_releases", metrics.held_releases),
             ("held_release_bytes", metrics.held_release_bytes),
             ("held_release_starts", metrics.held_release_starts),
@@ -3701,6 +3794,7 @@ impl Backend for NewRuntime {
             ("gpu_end_to_handler_tail", metrics.gpu_end_to_handler_tail),
             ("calibrations", metrics.calibrations),
             ("calibration_nanos", metrics.calibration_nanos),
+            ("completion_pairings", metrics.completion_pairings),
             ("held_starts", metrics.held_starts),
             ("held_start_gap_nanos", metrics.held_start_gap_nanos),
             ("runtime_command_buffers", metrics.runtime_command_buffers),
@@ -3754,31 +3848,31 @@ impl Backend for NewRuntime {
             metrics.gpu_end_to_handler_tail_steps_nanos,
         ];
         for (names, steps) in HANDLER_STEPS.iter().zip(steps) {
-            counters.extend(names.iter().copied().zip(steps));
+            read.extend(names.iter().copied().zip(steps));
         }
         self.surfaces.timed();
-        counters.extend(self.surfaces.counted());
-        counters.extend(self.videos.counted());
-        counters.extend(self.exported.counted());
-        counters.extend(self.guest_ram.counted());
-        counters.extend(self.tiled.counted());
-        counters
+        read.extend(self.surfaces.counted());
+        read.extend(self.videos.counted());
+        read.extend(self.exported.counted());
+        read.extend(self.guest_ram.counted());
+        read.extend(self.tiled.counted());
     }
 
     /// The runtime's gauges, and the bytes of the blocks the backend holds by class: the stream's
     /// blocks and heaps, and the blocks it places the stream's other buffers in.
-    fn live(&mut self) -> Counters {
+    fn live(&mut self) -> Gauges {
         let gauges = self.device.counters().gauges();
         let placed = self.places.bytes();
         let held = |class: rt::MemoryClass| {
             let at = class_index(class);
             self.block_bytes[at] + placed[at]
         };
-        Counters::from([
+        Gauges::from([
             ("blocks", gauges.blocks),
             ("imports", gauges.imports),
             ("exports", gauges.exports),
             ("surface_imports", gauges.surface_imports),
+            ("over_imports", gauges.over_imports),
             ("buffers", gauges.buffers),
             ("textures", gauges.textures),
             ("textures_copied_over", gauges.textures_copied_over),
@@ -3790,9 +3884,11 @@ impl Backend for NewRuntime {
             ("kernel_variants", gauges.kernel_variants),
             ("word_pipelines", gauges.word_pipelines),
             ("word_texture_buffers", gauges.word_texture_buffers),
+            ("rows_views", gauges.rows_views),
             ("chroma_textures", gauges.chroma_textures),
             ("kernel_entries", gauges.kernel_entries),
             ("render_contents", gauges.render_contents),
+            ("libraries", gauges.libraries),
             ("attachment_views", gauges.attachment_views),
             ("command_buffers", gauges.command_buffers),
             ("descriptor_slots", gauges.descriptor_slots),
@@ -3849,7 +3945,7 @@ impl Backend for NewRuntime {
     /// release waits and two reads in a row agree on every gauge the matrix's records carry
     /// ([`HELD`]), for at most `SETTLE_LIMIT`, past which the last read stands. With them, the
     /// play's own objects of each of those kinds (`play_holds`).
-    fn settled_live(&mut self) -> Counters {
+    fn settled_live(&mut self) -> Gauges {
         let deadline = std::time::Instant::now() + SETTLE_LIMIT;
         let mut live = self.live();
         while std::time::Instant::now() < deadline {

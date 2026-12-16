@@ -136,6 +136,10 @@ and the (name id, value) answer pairs.
   buffers, heaps, textures and views, samplers, depth and stencil states, events, shared events,
   fences, indirect command buffers, libraries, functions, pipeline states, argument encoders and
   visible function tables, and the descriptors Metal makes as objects (section 9).
+- **Queues:** `newCommandQueue` (`[]`), a queue of Metal's 64 command buffers, and
+  `newCommandQueueWithMaxCommandBufferCount:` (`[count]`), a queue of the count the program asked
+  for. The host's own queues are `newCommandQueue`, as is every queue of a stream whose recorder
+  wrote no count. A count the runtime refuses (0) ends the play with its refusal at that call.
 - **The host's own plumbing** is recorded as `m2v.` records that stand for a plain Metal call; a
   player plays each as that call:
 
@@ -145,6 +149,7 @@ and the (name id, value) answer pairs.
 | `m2v.newExportableBufferOfLength` | `[length, options, alignedByte]` | the same buffer in an allocation of its own, which another API imports; result 0 where the host made none | the same, and nothing at result 0 |
 | `m2v.newDmaBufBufferOfLengthPaddingUnobserved` | `[length, options, alignedByte]` | the same, also exported as a dma-buf for video decoding; the video's writes arrive as a later commit's writes (section 6); result 0 where the host made none | the same, and nothing at result 0; the backend makes its textures through the surface call (section 10) |
 | `m2v.newCommandQueueUnshared` | `[]` | a queue the host kept apart | `newCommandQueue` |
+| `m2v.newCommandQueueUnsharedWithMaxCommandBufferCount:` | `[count]` | a queue the host kept apart, of the count the program asked for | `newCommandQueueWithMaxCommandBufferCount:` `[count]` |
 | `m2v.externalWriteDone` | `[]`, on an exported buffer | another API's write into the buffer landed (a decoded picture) | nothing where the textures over the buffer read it in place; the backend fills the textures over it at their next use, or on a video surface's pages marks its surface's writes done (section 10) |
 
 ## 5. Memory and addresses
@@ -388,8 +393,9 @@ and the (name id, value) answer pairs.
   record signals, so a commit record does not promise that the work ran, or could run, before the
   records after it.
 - **Synchronization:** `encodeSignalEvent:value:` and `encodeWaitForEvent:value:` on a command
-  buffer; fences as encoder calls; `setSignaledValue:`; and `waitUntilCompleted` and
-  `waitUntilSignaledValue:timeoutMS:` where the program's CPU waited.
+  buffer; fences as encoder calls; `barrierAfterQueueStages:beforeStages:` on a render, compute or
+  blit encoder (`[after, before]`, each a raw `MTLStages`); `setSignaledValue:`; and
+  `waitUntilCompleted` and `waitUntilSignaledValue:timeoutMS:` where the program's CPU waited.
 - **The host's own commit splits** (no Metal counterpart): `m2v.split` commits its command buffer
   as a part and makes the command buffer of the same queue that goes on from it (its result);
   `m2v.part` makes a command buffer of the same queue for a later range (its result), and
@@ -691,14 +697,18 @@ contract (below) where the surface is made, and each check matches where the sta
   frame's `textures_in_place_over_imports` counting those made, a host-memory import's (on an
   integrated or CPU device alone) with one save and write-back pair inside its making in
   `over_copies_host_memory_restore`; else it is the runtime's counted copy. Each frame's `over_copies` and
-  `over_copy_bytes` count every copy of a texture over a buffer, and its `over_copies_imported` and
+  `over_copy_bytes` count every copy of a texture over a buffer, `over_copy_batches` the runs of them one
+  command buffer records between one pair of barriers, and its `over_copies_imported` and
   `over_copy_bytes_imported` those over an imported one alone; the rest are over the runtime's own
   blocks, where the device's linear image does not take the texture. `over_copies_host_memory`,
   `over_copies_pitch` and the eleven like them, each beside its `over_copy_bytes_` sum, split them by
   the runtime's cause (`Metrics::over_copies_host_memory` and the rest), and its
   `over_copy_bytes_private` and `over_copy_bytes_shared` split their bytes by the memory class
-  the buffer's bytes are in, the rest being over a Managed buffer's device copy. Each frame's
-  `rendering_interrupts` counts the renderings a render encoder ended and began again inside
+  the buffer's bytes are in, the rest being over a Managed buffer's device copy. Its
+  `textures_copied_over_made` counts the images of their own made for such textures, and its
+  `textures_copied_over_gone_copied_at_most_once`, `textures_copied_over_gone_copied_2_to_10` and
+  `textures_copied_over_gone_copied_over_10` those gone, by the copies each took in its life. Each
+  frame's `rendering_interrupts` counts the renderings a render encoder ended and began again inside
   itself (`Metrics::rendering_interrupts`), its `renderings_before_first_draw` those ended
   before the encoder's first draw, and its `renderings_not_begun` the render encoders that began
   none (no draw, no clear, no resolve and no visibility result query). Its `repeated_state_sets`
@@ -839,22 +849,37 @@ contract (below) where the surface is made, and each check matches where the sta
     `dispatch_pass_end_barriers`, `dispatch_indirect_barriers`, `dispatch_unbound_barriers`,
     `dispatch_arena_piece_barriers`, `dispatch_heap_barriers` and `dispatch_other_barriers`
     (`Metrics::dispatch_after_write_barriers` and the rest), of the upload barriers those the
-    submit thread records as it sends a submission (`submit_barriers`), the textures over a
+    submit thread records as it sends a submission (`submit_barriers`), the image barriers that
+    move an image out of its home layout for a pass, a blit or a copy and back (`home_moves`,
+    `Metrics::home_moves`), the resolves the GPU ran, one per attachment a pass resolves for
+    each rendering that ends with the resolve (`resolves`, `Metrics::resolves`), the textures over a
     Managed buffer released owing their copy back and the copies back taken for them
     (`managed_over_releases`, `managed_over_release_copies`), and the dispatches by the form their
     kernel reaches its buffers in: through storage buffers of set 0 (`bound_dispatches`, with the
     sets written for them, `buffer_sets_written`, and those that kept the set written last,
-    `buffer_sets_held`) or at their device addresses (`address_dispatches`). They differ between commits, and
+    `buffer_sets_held`) or at their device addresses (`address_dispatches`), and the textures'
+    plans and placements, in calls and nanoseconds (`texture_plans`, `texture_plan_nanos`,
+    `texture_elements` and `texture_element_nanos`: `Metrics::texture_plans` and
+    `Metrics::texture_elements`). They differ between commits, and
     between plays of one commit where what the runtime records depends on timing. Only the
     stream's counts are compared between plays.
 
-  Its own readbacks are not counted. The backend reads a Private buffer, which has no CPU
-  mapping, through a blit copy of it into a Shared buffer of the play's own, on a queue of the
-  play's own, and waits for the copy.
+  A line writes each kind's counts by name, in sorted name order. The backend gives its metrics
+  with the same names, in the same order, at every read of a play, and the player keeps a span's
+  counts by their position in that order; a read that names others, or one that names a metric
+  twice, ends the play with that refusal (`counters: ...`).
+
+  Its own work is not counted: its readbacks, and the sizes and alignments it asks of the runtime
+  as it reads ahead the placement heaps (the plans they make on the runtime among them), which
+  would otherwise fall in the first frame's counts. The backend reads a Private buffer, which has
+  no CPU mapping, through a blit copy of it into a Shared buffer of the play's own, on a queue of
+  the play's own, and waits for the copy.
 - A selector, argument or descriptor key the backend does not implement is a typed refusal naming
   it; the run stops there and the report keeps what ran. Indirect command buffers are among them:
   the backend makes none and executes none, so a recording that makes one stops at that call.
 - The backend plays compute, render, blits, `synchronizeResource:`, fences, events and queues.
+  `barrierAfterQueueStages:beforeStages:` on a render, compute or blit encoder plays as the
+  runtime's `barrier_after_queue_stages`, which takes no stages: its two words go unread.
   Visibility results play as the runtime's: a pass's `visibilityResultBuffer` and
   `visibilityResultType`, and each `setVisibilityResultMode:offset:` (`[mode, offset]`), whose
   counts the runtime writes into the buffer at the pass's end.
@@ -1221,7 +1246,8 @@ the process's resident memory then where the system tells it,
 `stream` reading and decoding the stream and its blobs, `write` putting bytes in the runtime's
 memory, `read` reading bytes back, `wait` waiting for command buffers, `resource` the calls that
 make or release a buffer, texture, heap or block and `resource_max` the longest of them,
-`pipeline` the calls that make a library, a function or a pipeline state and `pipeline_max` the
+`texture` those of them that make a texture (a selector that starts with `newTexture`: a
+device's, a heap's, a buffer's and a view's), `pipeline` the calls that make a library, a function or a pipeline state and `pipeline_max` the
 longest of them, `other` every other call the runtime ran, `upload` the host's copies from the
 guest's RAM, which a backend stages and copies (the recording's plumbing, the player's share),
 `count` reading the runtime's
@@ -1235,7 +1261,8 @@ intervals, one command buffer's, and that command buffer's stream id (the first 
 and 0 where the runtime gives none); and the backend's gauges then, as they stand, never as growth:
 the runtime's live blocks, imports, exports, surface imports, surface buffers, buffers, textures and
 those copied over, samplers, LOD clamp variants, level elements, pipelines, kernels, kernel
-variants and entries, render contents, attachment views, command buffers, descriptor slots,
+variants and entries, render contents and their pipeline libraries, attachment views, command
+buffers, descriptor slots,
 events, device samplers, shadows, resolve images, plane stand-ins, timestamp, occlusion and buffer
 set pools, indirect command buffers, releases waiting, handles out, the pipeline cache's bytes,
 spilled bytes, Managed buffers'
@@ -1304,7 +1331,8 @@ function by name, was made before), its `commit lock wait longest N ns` (the run
 the executed counter `commit_lock_wait_nanos` gives the waits by frame, summed), its
 `translation at encode longest N ns` (the runtime's `translation_at_encode_max_nanos`: the longest
 translation the play's draws and dispatches waited for on the encoding thread; the executed counter
-`translations_at_encode` gives their count by frame), its
+`translations_at_encode` gives their count by frame, and `content_lookups_at_encode` the encoders'
+lookups of the device's map of contents, `Metrics::content_lookups_at_encode`, by frame), its
 `loss CALL RESULT` where the device was lost (`Device::loss`: the first loss's call and result,
 then, where the runtime read the driver's fault report, `; fault "DESCRIPTION"` and an
 `; access KIND ADDRESS precision P PLACES`, `; instruction KIND ADDRESS precision P` or

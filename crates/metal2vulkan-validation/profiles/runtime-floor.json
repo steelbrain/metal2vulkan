@@ -9,7 +9,7 @@
       "url": "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/v1.4.364/registry/vk.xml",
       "sha256": "4cfe3c137f3a95c15275b1cfda0aee407dbf131de2005a3552aa41c49f895c89"
     },
-    "rule": "features reduced to the unconditional VK_VERSION_1_0..1_3 feature requirements of vk.xml; limits and properties are the base profile's minimums, but where the Vulkan 1.2 specification states another (spec_corrections); plus the m2v_required_features block: each such requirement the base profile omits (added_features); plus the m2v_unrequired_properties block: the weakest value the specification permits for each property the product reads, and the profiles layer sets, that the base profile leaves without a requirement; plus the m2v_runtime_floor block: the device extensions, features and limits metal2vulkan-runtime's floor requires (crates/metal2vulkan-runtime/src/floor.rs), each limit at the value the floor needs; its queue family, timestamp bits, memory types and time domains have no profiles-schema form; where a feature a block requires fixes or conditions a property, the specification's value for a device with the feature (feature_limits)",
+    "rule": "features reduced to the unconditional VK_VERSION_1_0..1_3 feature requirements of vk.xml; limits and properties are the base profile's minimums, but where the Vulkan 1.2 specification states another (spec_corrections); plus the m2v_required_features block: each such requirement the base profile omits (added_features); plus the m2v_unrequired_properties block: the weakest value the specification permits for each property the product reads, and the profiles layer sets, that the base profile leaves without a requirement; plus the m2v_runtime_floor block: the device extensions, features and limits metal2vulkan-runtime's floor requires (crates/metal2vulkan-runtime/src/floor.rs), each limit at the value the floor needs; its queue family, timestamp bits and memory types have no profiles-schema form; where a feature a block requires fixes or conditions a property, the specification's value for a device with the feature (feature_limits)",
     "dropped_features": [
       "VkPhysicalDeviceVulkan12Features.descriptorIndexing",
       "VkPhysicalDeviceVulkan12Features.drawIndirectCount",
@@ -1121,7 +1121,6 @@
       "extensions": {
         "VK_KHR_swapchain": 1,
         "VK_EXT_robustness2": 1,
-        "VK_EXT_calibrated_timestamps": 1,
         "VK_EXT_line_rasterization": 1
       },
       "features": {

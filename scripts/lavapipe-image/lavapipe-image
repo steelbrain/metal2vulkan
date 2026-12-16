@@ -9,11 +9,12 @@
 #       Build the pinned image unless it exists. Then print the pin, the packages the image holds
 #       and its device's name and driver, and fail where any differs from the pin, or from the
 #       venue line of crates/metal2vulkan-conformance/known-gaps-rt.tsv.
-#   lavapipe-image run [--write DIR]... [--read PATH]... [--env NAME=VALUE]... -- COMMAND [ARG]...
+#   lavapipe-image run [--write DIR]... [--read PATH]... [--env NAME=VALUE]... [--counters] -- COMMAND [ARG]...
 #       Run COMMAND in the image, in the current directory, with no network and only the
 #       environment named here. The checkout is mounted read-only at its own path, except each
 #       DIR, which is writable; each PATH outside it is mounted read-only. The host's
-#       cargo-nextest is mounted read-only, as the image's.
+#       cargo-nextest is mounted read-only, as the image's. With --counters, COMMAND may open
+#       the performance counters of its own threads (below).
 #   lavapipe-image nextest [--write DIR]... [--env NAME=VALUE]... ARCHIVE FILTERS [ARG]...
 #       Run the tests of the nextest archive ARCHIVE that FILTERS holds (a filterset a line, as
 #       only_in.py prints them) in the image, with LP_NUM_THREADS=1, each --env and --write as for
@@ -22,8 +23,35 @@
 #   lavapipe-image replay [--env NAME=VALUE]... CONFORMANCE
 #       Run the conformance suite's replay leg (CONFORMANCE replay --cpu) in the image, with
 #       LP_NUM_THREADS=1 and each --env as for `run`.
+#   lavapipe-image budgets ARCHIVE [ARG]...
+#       Run the instruction-budget gate (../instruction-budgets) over the nextest archive
+#       ARCHIVE, a release build of the runtime's tests under `--cfg m2v_cpu_icd`, in the image,
+#       with --counters, the budgets' environment (below) and the gate's ARGs, on a CPU of the
+#       family the budgets are blessed on, and on no other (`budgets-cpu`).
+#   lavapipe-image budgets-cpu
+#       Say whether this CPU is of the family the instruction budgets are blessed on, an AMD
+#       Zen 4, and exit 0 where it is.
 #   lavapipe-image udmabuf
 #       Say whether the containers get /dev/udmabuf, and exit 0 where they do.
+#
+# The container runtime's default seccomp profile refuses perf_event_open to a container without
+# CAP_PERFMON, so --counters adds CAP_PERFMON to the container's capabilities, and nothing more.
+# The command runs as this user, so the capability is not in effect: the kernel's
+# perf_event_paranoid, which the container shares with the host, decides what it may count. At 2
+# or below that is its own threads' user-space instructions, all the instruction budgets count;
+# above 2 their counters are refused, and the gate fails.
+#
+# An instruction budget counts lavapipe's, the Vulkan loader's and the validation layer's code
+# beside the runtime's, so the image fixes their packages (./pin), and `budgets` fixes the rest
+# of what they run in, printing each part first: one llvmpipe thread (LP_NUM_THREADS=1),
+# llvmpipe's vectors at 128 bits (LP_NATIVE_VECTOR_WIDTH), and glibc's string functions, which it
+# chooses by the CPU, held to their forms without AVX-512 and to fixed REP MOVSB, REP STOSB,
+# non-temporal and cache-size thresholds (GLIBC_TUNABLES). In that environment the counts on
+# another CPU family are not shown to match: an Intel Core Ultra 9 275HX read a commit's capture
+# of 16 Managed buffers about 230 instructions above an AMD Ryzen 7 8745H, but that test's count
+# moves by about 285 between builds on one Zen 4. So the bars are an AMD Zen 4's counts (vendor
+# AuthenticAMD, cpu family 25, with AVX-512, which the family's Zen 3 lacks), and `budgets`
+# refuses any other CPU until a run on two CPU families at one commit shows every count agreeing.
 #
 # lavapipe exports a dma-buf through /dev/udmabuf, so the containers get the host's where it has
 # one (LAVAPIPE_IMAGE_UDMABUF names another node; empty, none, as on a host without one). Where
@@ -202,6 +230,23 @@ check() {
 names=()
 for entry in $packages; do names+=("${entry%%=*}"); done
 
+# Whether this CPU is an AMD Zen 4, the family the instruction budgets are blessed on, saying
+# which CPU it is.
+budgets_cpu() {
+    local vendor family name flags
+    vendor=$(awk '/^vendor_id/ { sub(/^[^:]*: */, ""); print; exit }' /proc/cpuinfo)
+    family=$(awk '/^cpu family/ { sub(/^[^:]*: */, ""); print; exit }' /proc/cpuinfo)
+    name=$(awk '/^model name/ { sub(/^[^:]*: */, ""); print; exit }' /proc/cpuinfo)
+    flags=$(awk '/^flags/ { sub(/^[^:]*: */, ""); print; exit }' /proc/cpuinfo)
+    if [ "$vendor" = AuthenticAMD ] && [ "$family" = 25 ] && [[ " $flags " == *" avx512f "* ]]; then
+        echo "lavapipe-image: the CPU is an AMD Zen 4 ($name), the family the instruction budgets are blessed on"
+    else
+        echo "lavapipe-image: the CPU is ${name:-unnamed} (${vendor:-no vendor}, cpu family ${family:-none}), not an AMD Zen 4," \
+            "the family the instruction budgets are blessed on, so it holds none of them"
+        return 1
+    fi
+}
+
 # Whether the containers get the host's udmabuf node: docker's daemon opens it for them; rootless
 # podman only where this user may.
 has_udmabuf() {
@@ -239,6 +284,10 @@ run() {
         --env)
             envs+=(-e "$2")
             shift 2
+            ;;
+        --counters)
+            mounts+=(--cap-add PERFMON)
+            shift
             ;;
         --)
             shift
@@ -344,6 +393,29 @@ replay)
         done < <("$conformance" cases)
     fi
     run --env LP_NUM_THREADS=1 ${options[@]+"${options[@]}"} -- "$conformance" replay --cpu "${cases[@]}"
+    ;;
+budgets)
+    shift
+    [ $# -ge 1 ] || die "usage: $0 budgets ARCHIVE [ARG]..."
+    archive=$(realpath "$1")
+    shift
+    budgets_cpu || exit 1
+    tunables=glibc.cpu.hwcaps=-AVX512F,-AVX512CD,-AVX512BW,-AVX512DQ,-AVX512VL
+    tunables=$tunables:glibc.cpu.x86_rep_movsb_threshold=2112:glibc.cpu.x86_rep_stosb_threshold=2048
+    tunables=$tunables:glibc.cpu.x86_non_temporal_threshold=4194304:glibc.cpu.x86_memset_non_temporal_threshold=4194304
+    tunables=$tunables:glibc.cpu.x86_data_cache_size=32768:glibc.cpu.x86_shared_cache_size=1048576
+    echo "lavapipe-image: LP_NUM_THREADS=1 LP_NATIVE_VECTOR_WIDTH=128 GLIBC_TUNABLES=$tunables"
+    # In the container: the thresholds glibc took, and llvmpipe's name, with its vector width.
+    run --counters --read "$archive" --env LP_NUM_THREADS=1 --env LP_NATIVE_VECTOR_WIDTH=128 \
+        --env "GLIBC_TUNABLES=$tunables" -- bash -c '
+        /usr/lib/ld-linux-x86-64.so.2 --list-diagnostics |
+            sed -nE "s/^x86\.cpu_features\.([a-z_]*_threshold=)/lavapipe-image: glibc \1/p"
+        vulkaninfo --summary 2>/dev/null | sed -n "s/^[[:space:]]*deviceName[[:space:]]*= /lavapipe-image: device /p"
+        exec "$@"
+    ' bash "$root/scripts/instruction-budgets" --archive-file "$archive" --workspace-remap "$root" "$@"
+    ;;
+budgets-cpu)
+    budgets_cpu
     ;;
 *)
     sed -n '2,/^set -euo/p' "$0" | sed '$d' >&2

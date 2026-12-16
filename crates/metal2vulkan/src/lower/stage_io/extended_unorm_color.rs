@@ -8,7 +8,10 @@
 //! `RGB10A8_2P_XR10`'s color plane is written as `BGR10_XR`'s, but for its two alpha bits, zeros
 //! as Metal writes them, and its alpha lane, which holds the clamped source alpha where Vulkan
 //! blends there, read by the blend's `SRC_ALPHA` factors (`pipeline::extended_blend`) with the
-//! bits blended to zeros. Its alpha plane, a color attachment of its own
+//! bits blended to zeros. Under the multiply ([`plane_multiply`]) the function writes the clamped
+//! mask's complement in red, green and blue and XR black's code over the field's maximum in that
+//! lane, which the blend's `SRC_ALPHA` reads.
+//! Its alpha plane, a color attachment of its own
 //! (`ExtendedUnormColor::plane`), takes an output of its own beside it ([`plane_value`]): the
 //! alpha's byte (the output rounded to `half`, clamped to `[0, 1]`, a NaN 0, `RoundHalfEven(a *
 //! 255)`) over 255, or under a blend of the alpha other than one and zero, added, the clamped
@@ -38,7 +41,7 @@ use crate::lower::arith::{FloatFmt, Form};
 use crate::lower::select::SelectCx;
 use crate::metal::format::{extended_unorm_field, ExtendedRange};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
-use crate::pipeline::extended_blend::{covered, notes};
+use crate::pipeline::extended_blend::{covered, notes, plane_multiply};
 use crate::pipeline::lower_inputs::ExtendedUnormColor;
 use crate::pipeline::stage_io::{IoNumeric, IoType};
 use crate::pipeline::sym::Stage;
@@ -112,6 +115,12 @@ pub(super) fn encode(
         Some(_) => clamped(fb, v)?,
         None => v,
     };
+    if e.blend.is_some_and(|b| plane_multiply(e.pixel_format, &b)) {
+        let one = per_lane_f(fb, [1.0; 4])?;
+        let inv = fb.binary(BinOp::FSub, one, v)?;
+        let black = per_lane_f(fb, [(384.0 / m) as f32; 4])?;
+        return fb.vector_shuffle(inv, black, &[0, 1, 2, 7]);
+    }
     let blended = e.blend.is_some_and(|b| !b.stores_source(e.pixel_format));
     let fractions = match e.blend {
         Some(b) if blended => {

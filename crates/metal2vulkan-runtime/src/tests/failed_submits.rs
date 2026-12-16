@@ -181,7 +181,10 @@ fn a_submission_failed_twice_for_memory_ends_its_command_buffer() {
 /// part's call goes, the second's fails, and so does its retry. The first member completes; the
 /// second and the third, of the parts from the one that failed, end `OutOfMemory`, their fills
 /// never run; five calls in all (the first part's, the second's, its retry, and the runtime's own
-/// call for each of the two parts left).
+/// call for each of the two parts left). The first member's retirement resets both queries of its
+/// pair of timestamps, which its part wrote; the other two wrote none, their commands withdrawn
+/// (`submit::withdraw`), and their retirements reset none: the validation layer reports a reset
+/// of a query not available while other work naming its pool is pending (`times::reset`).
 #[test]
 fn a_group_sent_apart_ends_the_members_from_its_failed_part() {
     each_device(Label::FailedSubmitApart, |name, _, device| {
@@ -219,6 +222,14 @@ fn a_group_sent_apart_ends_the_members_from_its_failed_part() {
         let errors: Vec<_> = members.iter().map(CommandBuffer::error).collect();
         let out = Some(CommandBufferError::OutOfMemory);
         assert_eq!(errors, [None, out, out], "{name}: the members' errors");
+        let reset: Vec<_> = members.iter().map(CommandBuffer::queries_reset).collect();
+        println!("failed submit: {name}: the queries each member's retirement reset {reset:?}");
+        assert_eq!(
+            reset,
+            [Some(2), Some(0), Some(0)],
+            "{name}: the queries each member's retirement reset: both of the first's pair, none of \
+             a withdrawn one's"
+        );
         let words: Vec<_> = targets.iter().map(word).collect();
         assert_eq!(
             words,

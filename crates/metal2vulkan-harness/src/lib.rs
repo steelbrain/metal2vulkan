@@ -24,7 +24,13 @@
 //! `B5G6R5Unorm` texture buffer of 2^24 texels, one a thread (`texel_buffer_r8_write`,
 //! `texel_buffer_b5g6r5_write`), or read one of `R8Unorm`, `R16Unorm`, `RGBA16Unorm`,
 //! `BGRA8Unorm` or `B5G6R5Unorm`, 16 texels a thread (`texel_buffer_r8_read` and its kin), each a
-//! view of a `Private` buffer of the plan (`plan::TextureSource::Buffer`).
+//! view of a `Private` buffer of the plan (`plan::TextureSource::Buffer`). `long2_stream` and
+//! `long_stream` read 64 MiB of 16- and 8-byte leaves of 64-bit integer lanes, add a constant to
+//! each lane and write the sums; `long2_float_stream` writes each 16-byte sum's words as four
+//! floats. `rw_in_place` reads and writes a 2048 by 2048 `RGBA16Float` texture of the read-write
+//! access in place, and `rw_tile_blur` filters one such texture into another through a
+//! threadgroup tile: each kernel reads and writes one class of texture. `rw_fragment` is one draw
+//! of a fullscreen triangle whose fragment function reads and writes such a texture in place.
 //! Every command buffer of a workload's runs carries a scheduled handler and a completed handler,
 //! as the consumer's command buffers do, so the times hold what the runtime does to run them.
 //! A [`run::Session`] makes its objects, checks the first run, then times the rest. The authored
@@ -169,7 +175,8 @@
 //! `M2V-FAILED harness-<runtime>/<row>`, which fails the matrix's leg. `idle_frees` and
 //! `idle_frees_under_commits` hold the idle rule's bounds as their check, absolute: with no
 //! commits, the first free is to begin within 25 ms past the quiet second after the last take,
-//! none before it, every free the quiet second's; with a commit every 2 ms, each free is to begin
+//! none before it, every free the quiet second's, and the Shared reserve, which a small block held
+//! keeps, is to stay; with a commit every 2 ms, each free is to begin
 //! from the 1,023rd to the 1,036th commit after its allocation was read idle, every free passed
 //! over. They record no time; their counts are their frees (`frees`), those passed over
 //! (`passed_over_frees`) and those of the quiet second (`quiet_frees`), which the matrix holds
@@ -202,12 +209,17 @@
 //! (`a_gap_with_b_p50`, `a_gap_with_b_p90`; `wait_a_gap_with_b_p50`, `wait_a_gap_with_b_p90`),
 //! with each kind's count (`a_gap_no_b_count`, `a_gap_with_b_count`, `wait_a_gap_no_b_count`,
 //! `wait_a_gap_with_b_count`). A kind with no gap in a part records its count, 0, and no
-//! percentile. The matrix records the gaps with a run of the other queue's and the counts, and
-//! judges them by nothing. The row's check is that every command buffer completes, each waiter
-//! after its signaller.
+//! percentile. A gap whose recorded times cross, the backlog's next start placed before its last
+//! end where the runtime's pairing of the GPU's clock with the host's moved or was read again
+//! between the two placements, is in neither kind: each part counts such gaps apart
+//! (`a_gap_crossed_count`, `wait_a_gap_crossed_count`), and a gap's idle counts each moment under
+//! the other queue's runs once, so no gap time is negative. The matrix records the gaps with a run
+//! of the other queue's and the counts, and judges them by nothing. The row's check is that every
+//! command buffer completes, each waiter after its signaller.
 //! `churn_all_day` and `churn_rest` make and release every object kind of their group together
 //! in each iteration, 1,200 or more, and record no time: they print the device's gauges, read
-//! once it settled and went quiet, its idle memory freed and no free in flight, after the 100th
+//! once it settled and went quiet, its idle memory freed but what the quiet keeps while it holds a
+//! block (a class's reserve, the first staging region) and no free in flight, after the 100th
 //! and the 200th iterations, with what it holds then by state; once it settled with no quiet wait at two busy
 //! reads, the first after the first iteration past 1,280 of the device's events since the quiet
 //! read after the 200th (its 1,024 idle events and a margin of 256), the second as many

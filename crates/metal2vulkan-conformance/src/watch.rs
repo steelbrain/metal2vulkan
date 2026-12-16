@@ -33,8 +33,8 @@ use crate::case::{
     Answer, ArgumentSlot, Bindings, CoordinateProbe, Fill, FragmentFill, FragmentFilled, Handle,
     IndirectReadBack, MappedCoordinates, MeshCommand, MeshFunctions, MeshReflectionSpec, MeshStep,
     PassOutcome, PlaneTexture, RateMapFacts, RateMapRequest, SamplerSpec, ShaderSource, Side,
-    StageInRegion, StageInput, SurfaceTexture, TextureSpec, TileFacts, TilePipelineSpec, TileStep,
-    Venue,
+    StageInRegion, StageInput, SurfaceTexture, TargetUsage, TextureSpec, TileFacts,
+    TilePipelineSpec, TileStep, Venue,
 };
 use crate::function_bindings::BindingFacts;
 use crate::indirect_commands::{CommandsMade, EncodedCommand, IcbDescriptor};
@@ -654,6 +654,31 @@ impl<S: Side, W: Watcher> Side for Watching<S, W> {
         self.inner.plane_texture(buffer, over)
     }
 
+    fn plane_target(
+        &mut self,
+        buffer: Handle,
+        over: &PlaneTexture,
+        usage: TargetUsage,
+    ) -> Answer<Handle> {
+        let _span = self.watch("plane_target");
+        self.inner.plane_target(buffer, over, usage)
+    }
+
+    fn plane_texture_of_usage(
+        &mut self,
+        buffer: Handle,
+        over: &PlaneTexture,
+        usage: metal2vulkan::metal::TextureUsage,
+    ) -> Answer<Handle> {
+        let _span = self.watch("plane_texture_of_usage");
+        self.inner.plane_texture_of_usage(buffer, over, usage)
+    }
+
+    fn texture_usage(&mut self, texture: Handle) -> Answer<u64> {
+        let _span = self.watch("texture_usage");
+        self.inner.texture_usage(texture)
+    }
+
     fn surface_texture(&mut self, surface: &SurfaceTexture) -> Answer<Handle> {
         let _span = self.watch("surface_texture");
         self.inner.surface_texture(surface)
@@ -807,6 +832,15 @@ impl<S: Side, W: Watcher> Side for Watching<S, W> {
     ) -> Answer<Vec<u8>> {
         let _span = self.watch("managed_naming");
         self.inner.managed_naming(way, libraries)
+    }
+
+    fn tiled_texture(
+        &mut self,
+        row: crate::tiled_textures::Row,
+        examples: Option<Handle>,
+    ) -> Answer<Vec<(&'static str, crate::tiled_textures::Seen)>> {
+        let _span = self.watch("tiled_texture");
+        self.inner.tiled_texture(row, examples)
     }
 
     fn sparse_tile_size_in_bytes(&mut self, page: crate::sparse_query::QueryPage) -> Answer<u64> {

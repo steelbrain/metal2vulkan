@@ -215,15 +215,6 @@ pub struct EmitCx<'a> {
     /// The sampling routines the function's samples call, each defined at its first call
     /// (`sampler::routine`).
     pub(crate) sampling: crate::lower::sampler::routine::Routines,
-    /// A merged draw's vertex function's command, vertex, instance and slot table, which
-    /// `stage_io::emit_draw_entry` finds before the body and before any other hook reads its slot
-    /// table (`stage_io::MergedRead`): defined at entry, where they dominate every later block of
-    /// the function, which may read them.
-    pub(crate) merged_draw: Option<crate::bind::MergedVertex>,
-    /// A merged draw's fragment function's command's fragment slot table, which
-    /// `stage_io::emit_draw_entry` finds before the body and before any other hook reads it
-    /// (`stage_io::StageIoPlan::merged_fragment`), defined in the function's straight-line entry.
-    pub(crate) merged_fragment_table: Option<SValue>,
     /// The quad votes and lanes the open SPIR-V block's fragment quad operations made, which its
     /// later ones share (`simd::QuadSeen`).
     pub(crate) quad: Rc<RefCell<crate::lower::simd::QuadSeen>>,
@@ -267,6 +258,15 @@ enum Invariant {
         width: u8,
         part: u8,
     },
+    /// Value `part` of the pixel-coordinate scaling of texture slot `texture` sampled through
+    /// runtime sampler slot `sampler` ([`EmitCx::pixel_pair`]), for sites of `lanes` plane lanes
+    /// where the value has lanes, made in the function's first block.
+    PixelPair {
+        texture: u32,
+        sampler: u32,
+        lanes: u8,
+        part: u8,
+    },
 }
 
 /// A value of a buffer slot's address under the identity domains, made once
@@ -304,8 +304,6 @@ impl<'a> EmitCx<'a> {
             merged: BTreeSet::new(),
             fault: None,
             sampling: Default::default(),
-            merged_draw: None,
-            merged_fragment_table: None,
             quad: Default::default(),
         }
     }
@@ -698,6 +696,31 @@ impl<'a> EmitCx<'a> {
         Ok(made)
     }
 
+    /// Value `part` of the pixel-coordinate scaling of texture slot `texture` sampled through
+    /// runtime sampler slot `sampler`, for sites of `lanes` plane lanes
+    /// (`lower::sampler::emit::pair_scaling`): made by `make` once, in the function's first block,
+    /// which dominates every site; its operands are the slots' push fields, the texture's image and
+    /// constants.
+    pub(crate) fn pixel_pair(
+        &mut self,
+        fb: &mut FunctionBuilder<'_>,
+        (texture, sampler, lanes, part): (u32, u32, u8, u8),
+        make: impl FnOnce(&mut Self, &mut FunctionBuilder<'_>) -> BResult<SValue>,
+    ) -> BResult<SValue> {
+        let key = Invariant::PixelPair {
+            texture,
+            sampler,
+            lanes,
+            part,
+        };
+        if let Some(v) = self.recall(fb, key) {
+            return Ok(v);
+        }
+        let v = fb.in_entry_block(|fb| make(self, fb))?;
+        self.remember_at_entry(fb, key, v);
+        Ok(v)
+    }
+
     /// Line `line` of the function's parameter block at device address `block`
     /// (`access::table::read_line`), read once where it dominates the open block:
     /// [`EmitCx::load_push_fields`] reads every spilled field in the function's first block, so
@@ -718,26 +741,15 @@ impl<'a> EmitCx<'a> {
     }
 
     /// Whether the function derives push field `field` from something other than its own
-    /// member or `ArgumentTable` entry ([`EmitCx::load_push_field`]). A device-replay variant
-    /// reads a slot's Metal address from its root entry, and its dispatch region from the region
-    /// record of its command and region; a flat variant reads its grid from its dispatch's region
-    /// record, and a folded variant its region and group counts; a merged draw's functions read
-    /// their command's slot tables.
+    /// member or `ArgumentTable` entry ([`EmitCx::load_push_field`]): a flat variant reads its
+    /// grid from its dispatch's region record, and a folded variant its region and group counts.
     fn derives(&self, field: PushField) -> bool {
         let flat = self
             .plan
             .dispatch
             .as_ref()
             .is_some_and(|d| d.flat_grid || d.folded_groups);
-        let families = &self.plan.families;
-        match field {
-            PushField::RootTableAddress => {
-                families.stage_io.merged.is_some() || families.stage_io.merged_fragment.is_some()
-            }
-            PushField::SlotGuestBase(_) => families.access.replay,
-            PushField::DispatchRegion => families.access.replay || flat,
-            _ => false,
-        }
+        matches!(field, PushField::DispatchRegion) && flat
     }
 
     /// Load push field `field` in the open block.
@@ -748,18 +760,6 @@ impl<'a> EmitCx<'a> {
     ) -> BResult<SValue> {
         if self.derives(field) {
             return match field {
-                // A merged draw's vertex function reads its command's slot table.
-                PushField::RootTableAddress if self.plan.families.stage_io.merged.is_some() => {
-                    match self.merged_draw {
-                        Some(m) => Ok(m.table),
-                        None => Err(self.fail("a merged draw's slot table read before its entry")),
-                    }
-                }
-                // A merged draw's fragment function reads its command's fragment slot table.
-                PushField::RootTableAddress => self.merged_fragment_table.ok_or_else(|| {
-                    self.fail("a merged draw's fragment slot table read before its entry")
-                }),
-                PushField::SlotGuestBase(slot) => access::replay_guest_base(self, fb, slot),
                 // A folded object function's counts are at their address, its region its own.
                 PushField::DispatchRegion
                     if self.plan.dispatch.as_ref().is_some_and(|d| d.draw_pieces) =>
@@ -843,8 +843,8 @@ impl<'a> EmitCx<'a> {
 
     /// Bind AIR value `v` to `x` for the whole function: `x` was emitted by the entry hook
     /// (`stage_io::emit_entry`) before the walk, in a block that
-    /// dominates every block of the body (the function's first, or a merged vertex's search's
-    /// merge, `stage_io::emit_draw_entry`), so opening a block does not forget it.
+    /// dominates every block of the body (the function's first), so opening a block does not
+    /// forget it.
     pub fn hold(&mut self, v: ValueId, x: SValue) {
         if let Some(slot) = self.env.get_mut(v.index()) {
             *slot = Some(x);
@@ -1013,8 +1013,6 @@ impl<'a> Emitter<'a> {
                 merged: BTreeSet::new(),
                 fault: None,
                 sampling: Default::default(),
-                merged_draw: None,
-                merged_fragment_table: None,
                 quad: Default::default(),
             },
             vars: None,
@@ -1680,8 +1678,7 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
                 // The push fields, the floor's tail folded into them (`EmitCx::fold_tail`).
                 .and_then(|()| em.cx.load_push_fields(&mut fb))
                 .and_then(|()| dispatch::emit_entry(&mut em.cx, &mut fb))
-                // What the invocation draws (a merged draw's command and its slot tables) before
-                // any hook reads a slot table.
+                // What the invocation draws before any hook reads an index.
                 .and_then(|()| stage_io::emit_draw_entry(&mut em.cx, &mut fb))
                 .and_then(|()| stage_io::emit_entry(&mut em.cx, &mut fb))
                 .and_then(|()| tessellation::emit_entry(&mut em.cx, &mut fb))

@@ -240,32 +240,6 @@ fn each_kind_of_member_is_bounded_in_its_direction() {
     );
     one(&|p| p.subgroup.max_size *= 2, "subgroup.max_size");
     one(&|p| p.subgroup.min_size /= 2, "subgroup.min_size");
-    // The generated-commands facts: a profile without them is within a device with them, more
-    // sequences or another bound stage is named, and a profile that states them on a device without
-    // them states more.
-    assert!(device.generated_commands.is_some());
-    assert!(gaps(&|p| p.generated_commands = None).is_empty());
-    one(
-        &|p| {
-            if let Some(facts) = &mut p.generated_commands {
-                facts.max_indirect_sequence_count += 1;
-            }
-        },
-        "generated_commands.max_indirect_sequence_count",
-    );
-    one(
-        &|p| {
-            if let Some(facts) = &mut p.generated_commands {
-                facts.pipeline_binding_stages |= vk::ShaderStageFlags::from_raw(1 << 30);
-            }
-        },
-        "generated_commands.pipeline_binding_stages",
-    );
-    let mut without = device.clone();
-    without.generated_commands = None;
-    let found = exceeds(&device, &without);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].starts_with("generated_commands "), "{found:?}");
     one(
         &|p| p.api_version = ApiVersion { major: 1, minor: 3 },
         "api_version",
@@ -534,10 +508,9 @@ fn a_restriction_the_device_cannot_take_names_its_members() {
 }
 
 /// A venue run stops on its device's identity or translation key, never on a description member
-/// no translation reads: lavapipe reports its `VK_EXT_device_generated_commands` stage masks as
-/// `VK_SHADER_STAGE_ALL`, whose undefined bits a `vulkaninfo` capture cannot state, so its
-/// committed profile reads back the defined bits only; the run reports the two masks and proceeds.
-/// A member translation reads moves the key and stops it, with every differing member as the
+/// no translation reads: a host whose memory sizes `maxMemoryAllocationSize` otherwise than the
+/// capture's host reads another allocation size, which the run reports and proceeds past. A
+/// member translation reads moves the key and stops it, with every differing member as the
 /// explanation; another driver stops it on the identity.
 #[test]
 fn a_venue_run_stops_on_identity_or_key_and_reports_unread_members() {
@@ -549,21 +522,12 @@ fn a_venue_run_stops_on_identity_or_key_and_reports_unread_members() {
     );
 
     let mut live = venue.description.clone();
-    let generated = live
-        .generated_commands
-        .as_mut()
-        .expect("lavapipe lists VK_EXT_device_generated_commands");
-    assert_eq!(generated.supported_stages.as_raw(), 557_055);
-    generated.supported_stages = vk::ShaderStageFlags::ALL;
-    generated.pipeline_binding_stages = vk::ShaderStageFlags::ALL;
+    live.allocation.max_memory_allocation_size /= 2;
     let check = venue_check(&venue, allowed, &venue.identity, &live).unwrap();
     assert!(check.stops.is_empty(), "{check:?}");
-    assert_eq!(check.unread.len(), 2, "{check:?}");
+    assert_eq!(check.unread.len(), 1, "{check:?}");
     assert!(
-        check
-            .unread
-            .iter()
-            .all(|member| member.starts_with("generated_commands.")),
+        check.unread[0].starts_with("allocation.max_memory_allocation_size: "),
         "{check:?}"
     );
 
@@ -578,7 +542,7 @@ fn a_venue_run_stops_on_identity_or_key_and_reports_unread_members() {
             .contains(&"features.ShaderInt16: expected listed, queried absent".to_string()),
         "{check:?}"
     );
-    assert_eq!(check.stops.len(), 4, "{check:?}");
+    assert_eq!(check.stops.len(), 3, "{check:?}");
 
     let mut other = venue.identity.clone();
     other.driver_info = "Mesa 26.0.9".into();

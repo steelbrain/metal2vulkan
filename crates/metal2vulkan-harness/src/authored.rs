@@ -21,10 +21,22 @@ pub struct Workload {
 }
 
 /// The authored workloads.
-pub const WORKLOADS: [Workload; 57] = [
+pub const WORKLOADS: [Workload; 63] = [
     Workload {
         name: "bandwidth",
         plan: bandwidth,
+    },
+    Workload {
+        name: "long2_stream",
+        plan: long2_stream,
+    },
+    Workload {
+        name: "long_stream",
+        plan: long_stream,
+    },
+    Workload {
+        name: "long2_float_stream",
+        plan: long2_float_stream,
     },
     Workload {
         name: "alu",
@@ -145,6 +157,18 @@ pub const WORKLOADS: [Workload; 57] = [
     Workload {
         name: "sampling_distinct_512x512x16",
         plan: sampling_distinct_512x512x16,
+    },
+    Workload {
+        name: "rw_in_place",
+        plan: rw_in_place,
+    },
+    Workload {
+        name: "rw_tile_blur",
+        plan: rw_tile_blur,
+    },
+    Workload {
+        name: "rw_fragment",
+        plan: rw_fragment,
     },
     Workload {
         name: "wide_bindings",
@@ -313,14 +337,17 @@ pub struct Own {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnRow {
     /// Idle memory freed once the device is quiet: four Shared blocks of
-    /// [`MemoryClass::block_len`] bytes, each in an allocation of its own, given back at once
-    /// after the row's last take, with no commit and no take after it. The runtime frees
-    /// everything idle, each class's reserve included, once the device has had nothing in flight
-    /// and no event for a second; the row reads its idle bytes every millisecond, and the first
-    /// free is to begin within 25 ms past that second after the last take, and none before it,
-    /// and every free is to be the quiet second's. Its counts ([`OwnReport::metrics`]) are the
-    /// frees, `frees`, those passed over, `passed_over_frees`, and those of the quiet second,
-    /// `quiet_frees`.
+    /// [`MemoryClass::block_len`] bytes, each in an allocation of its own made ahead of need,
+    /// given back at once after the row's last take, once the unit after it is made, with no
+    /// commit and no take after it. The runtime frees everything idle but the reserve of a class
+    /// that holds a block, which a small Shared block held to the end keeps for the Shared class,
+    /// once the device has had nothing in flight and no event for a second; the row reads its
+    /// idle bytes every millisecond, and the first free is to begin within 25 ms past that second
+    /// after the last take, and none before it, and every free is to be the quiet second's. Its
+    /// counts ([`OwnReport::metrics`]) are the frees, `frees`, those passed over,
+    /// `passed_over_frees`, and those of the quiet second, `quiet_frees`: five frees of the quiet
+    /// second on every device, the four units given back and the Private class's first
+    /// allocation, which that class, holding no block, keeps only while the device is in use.
     ///
     /// [`MemoryClass::block_len`]: metal2vulkan_runtime::MemoryClass::block_len
     /// [`OwnReport::metrics`]: crate::run::OwnReport::metrics
@@ -352,7 +379,8 @@ pub enum OwnRow {
     /// a block, and 65 `Private` blocks, 64 KiB to 4 MiB and one a byte longer than a unit, all
     /// released at once with no call after; then the device's Private allocations, idle and
     /// reserve bytes and texture blocks held, read every millisecond, are to come to none, as
-    /// the quiet second frees everything idle, the class's reserve included, within a minute, or
+    /// the quiet second frees everything idle of a class that holds no block, its reserve
+    /// included, within a minute, or
     /// the row fails: the minute guards against a device that never comes back and is no bound
     /// on how soon. Its time, `took`, is from the last release to the read that found them back, in
     /// microseconds; its count, `most_bytes`, the Private allocations' bytes before the release,
@@ -406,7 +434,8 @@ pub enum OwnRow {
     /// view, and a shadow on a device without the attachment feedback loop) and one over a Shared
     /// buffer (a shadow where the device's linear image takes it in place, an image of no feedback
     /// usage). Its gauges ([`OwnReport::gauges`]) are read settled and quiet, the device's idle
-    /// memory freed, after the 100th and the 200th iterations; settled with no quiet wait at two
+    /// memory freed but what the quiet keeps while it holds a block (a class's reserve, the first
+    /// staging region), after the 100th and the 200th iterations; settled with no quiet wait at two
     /// busy reads, the first after the first iteration past 1,280 of the device's events since the
     /// quiet read after the 200th (its 1,024 idle events and a margin of 256), the second as many
     /// iterations past it or after the 1,200th, the later, the pool's allocations in use and the
@@ -693,6 +722,114 @@ fn bandwidth() -> Plan {
                 bytes(2, float_bytes(&[2.0, 1.0])),
             ],
             grid: Grid::groups_of_256(VECTORS / 256),
+        }],
+        expect: vec![Expect {
+            buffer: 1,
+            values: Values::Words(output),
+        }],
+        textures: Vec::new(),
+        expect_textures: Vec::new(),
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
+/// Bandwidth-bound over 16-byte leaves of 64-bit integer lanes: 2^22 threads, each reading a
+/// `ulong2`, adding a `ulong2` the dispatch sets (its low lane carries out of its low word), and
+/// writing the sum (`long2_offset`), so each stored lane is a 64-bit value moved as its two words.
+fn long2_stream() -> Plan {
+    long_stream_of("long2_stream", "long2_offset", &LONG_OFFSETS)
+}
+
+/// [`long2_stream`] over 8-byte leaves: 2^23 threads of one `ulong` each (`long_offset`).
+fn long_stream() -> Plan {
+    long_stream_of("long_stream", "long_offset", &LONG_OFFSETS[..1])
+}
+
+/// The 64-bit lanes the 64-bit leaf workloads add: a carry out of the low word, and one into the
+/// top bit with a low word of one.
+const LONG_OFFSETS: [u64; 2] = [0x0000_0001_ffff_ffff, 0x8000_0000_0000_0001];
+
+/// A `ulong` or `ulong2` stream of 64 MiB through `function`, which adds `offsets` (one lane or
+/// two) to each leaf: the reference is each lane's wrapping sum.
+fn long_stream_of(name: &str, function: &str, offsets: &[u64]) -> Plan {
+    const BYTES: u64 = 64 << 20;
+    let lanes = offsets.len();
+    let input = words(12, (BYTES / 4) as usize);
+    let lane = |pair: &[u32; 2]| u64::from(pair[0]) | u64::from(pair[1]) << 32;
+    let output: Vec<u32> = (input.as_chunks::<2>().0.iter().enumerate())
+        .flat_map(|(i, pair)| {
+            let sum = lane(pair).wrapping_add(offsets[i % lanes]);
+            [sum as u32, (sum >> 32) as u32]
+        })
+        .collect();
+    let threads = BYTES / (8 * lanes as u64);
+    Plan {
+        name: name.to_owned(),
+        library: Source::Authored,
+        buffers: vec![private(word_bytes(&input)), unset(BYTES)],
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: function.to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![
+                buffer(0, 0),
+                buffer(1, 1),
+                bytes(2, offsets.iter().flat_map(|o| o.to_le_bytes()).collect()),
+            ],
+            grid: Grid::groups_of_256(threads / 256),
+        }],
+        expect: vec![Expect {
+            buffer: 1,
+            values: Values::Words(output),
+        }],
+        textures: Vec::new(),
+        expect_textures: Vec::new(),
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
+/// [`long2_stream`] with each sum's words taken as four floats and scaled by a `float` the
+/// dispatch sets to one (`long2_as_float4`): 16-byte leaves whose 64-bit integer lanes become
+/// 32-bit float lanes. Each input word is a float in `[1, 2)` whose lowest bit is clear and each
+/// lane adds one to both of its words, so every sum's word is such a float and the product by one
+/// is that float, exactly.
+fn long2_float_stream() -> Plan {
+    const BYTES: u64 = 64 << 20;
+    const ONES: u64 = 0x0000_0001_0000_0001;
+    let input: Vec<u32> = (words(13, (BYTES / 4) as usize).into_iter())
+        .map(|word| 0x3f80_0000 | (word & 0x007f_fffe))
+        .collect();
+    let output: Vec<u32> = input.iter().map(|word| word + 1).collect();
+    Plan {
+        name: "long2_float_stream".to_owned(),
+        library: Source::Authored,
+        buffers: vec![private(word_bytes(&input)), unset(BYTES)],
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: "long2_as_float4".to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![
+                buffer(0, 0),
+                buffer(1, 1),
+                bytes(
+                    2,
+                    [ONES, ONES].iter().flat_map(|o| o.to_le_bytes()).collect(),
+                ),
+                bytes(3, float_bytes(&[1.0])),
+            ],
+            grid: Grid::groups_of_256(BYTES / 16 / 256),
         }],
         expect: vec![Expect {
             buffer: 1,
@@ -2010,6 +2147,147 @@ fn sampling_distinct_512x512x16() -> Plan {
         [8, 8, 4],
         true,
     )
+}
+
+/// A workload over 2048x2048 `RGBA16Float` textures of the read-write access, one thread a texel
+/// in threadgroups of 16x16 ([`texel_grid`]): `function` with its textures bound at their
+/// indices, after which texture `checked` must hold `expected` exactly.
+fn read_write_plan(
+    name: &str,
+    function: &str,
+    textures: Vec<TexturePlan>,
+    checked: usize,
+    expected: Vec<f32>,
+) -> Plan {
+    Plan {
+        name: name.to_owned(),
+        library: Source::Authored,
+        buffers: Vec::new(),
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: function.to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: (0..textures.len())
+                .map(|index| texture(index as u32, index))
+                .collect(),
+            grid: texel_grid(READ_WRITE_SIDE),
+        }],
+        textures,
+        expect: Vec::new(),
+        expect_textures: vec![TextureExpect {
+            texture: checked,
+            values: Values::Floats {
+                values: expected,
+                tolerance: 0.0,
+            },
+        }],
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
+/// The side of the read-write workloads' textures.
+const READ_WRITE_SIDE: u32 = 2048;
+
+/// A read-write texture read and written in place: each thread of a 2048x2048 grid reads its
+/// texel of an `RGBA16Float` texture of the read-write access, maps it to `t * 0.5 + 0.25` and
+/// writes it back (`rw_in_place`). Each channel starts a sixteenth of a whole number below 64, so
+/// each result is a thirty-second of one below 72: exact in `half`.
+fn rw_in_place() -> Plan {
+    let texels = sixteenths(19, READ_WRITE_SIDE);
+    let expected = texels.iter().map(|texel| texel * 0.5 + 0.25).collect();
+    let image = TexturePlan::rgba16_float(READ_WRITE_SIDE, READ_WRITE_SIDE, Some(texels));
+    read_write_plan("rw_in_place", "rw_in_place", vec![image], 0, expected)
+}
+
+/// Read-write textures through a threadgroup tile: each threadgroup of 16x16 threads reads the
+/// 18x18 texels its tile and a one-texel border cover of a 2048x2048 `RGBA16Float` source, edges
+/// clamped, into threadgroup memory, waits at a threadgroup barrier and writes each texel's 3x3
+/// binomial filter to a destination of the same shape (`rw_tile_blur`); both are of the
+/// read-write access. Each channel starts a sixteenth of a whole number below 64, so each result
+/// is a 256th of one below 1,024: exact in `half`.
+fn rw_tile_blur() -> Plan {
+    const SIDE: usize = READ_WRITE_SIDE as usize;
+    let source = sixteenths(20, READ_WRITE_SIDE);
+    let at = |x: usize, y: usize, dx: isize, dy: isize| {
+        let x = x.saturating_add_signed(dx).min(SIDE - 1);
+        let y = y.saturating_add_signed(dy).min(SIDE - 1);
+        4 * (y * SIDE + x)
+    };
+    let mut expected = Vec::with_capacity(source.len());
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let mut sum = [0.0f32; 4];
+            for dy in -1..=1isize {
+                for dx in -1..=1isize {
+                    let weight = (2 - dx.abs()) as f32 * (2 - dy.abs()) as f32;
+                    let texel = at(x, y, dx, dy);
+                    for (channel, sum) in sum.iter_mut().enumerate() {
+                        *sum += source[texel + channel] * weight;
+                    }
+                }
+            }
+            expected.extend(sum.map(|sum| sum * 0.0625));
+        }
+    }
+    let textures = vec![
+        TexturePlan::rgba16_float(READ_WRITE_SIDE, READ_WRITE_SIDE, Some(source)),
+        TexturePlan::rgba16_float(READ_WRITE_SIDE, READ_WRITE_SIDE, None),
+    ];
+    read_write_plan("rw_tile_blur", "rw_tile_blur", textures, 1, expected)
+}
+
+/// A read-write texture read and written in place by a fragment function: one draw of
+/// `rw_fullscreen`'s triangle over a 2048x2048 `RGBA16Float` target, whose every fragment reads
+/// its pixel's texel of a 2048x2048 `RGBA16Float` texture of the read-write access (fragment
+/// texture 0), writes it back mapped to `t * 0.5 + 0.25` and returns the texel it read
+/// (`rw_fragment`). The texture then holds `rw_in_place`'s result and the target the texels it
+/// started with, both exact in `half`.
+fn rw_fragment() -> Plan {
+    let texels = sixteenths(21, READ_WRITE_SIDE);
+    let mapped = texels.iter().map(|texel| texel * 0.5 + 0.25).collect();
+    let image = TexturePlan::rgba16_float(READ_WRITE_SIDE, READ_WRITE_SIDE, Some(texels.clone()));
+    let mut target = TexturePlan::rgba16_float(READ_WRITE_SIDE, READ_WRITE_SIDE, None);
+    target.usage |= TextureUsage::RENDER_TARGET;
+    let exact = |texture, values| TextureExpect {
+        texture,
+        values: Values::Floats {
+            values,
+            tolerance: 0.0,
+        },
+    };
+    Plan {
+        name: "rw_fragment".to_owned(),
+        library: Source::Authored,
+        buffers: Vec::new(),
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: "rw_fullscreen".to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![texture(0, 0)],
+            grid: Grid::Draw {
+                fragment: "rw_fragment",
+                target: 1,
+                resolve: None,
+                vertex_count: 3,
+            },
+        }],
+        expect: Vec::new(),
+        textures: vec![image, target],
+        expect_textures: vec![exact(0, mapped), exact(1, texels)],
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
 }
 
 /// A texture read out to a buffer: each thread of a 2048x2048 grid, in threadgroups of 16x16,

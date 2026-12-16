@@ -380,18 +380,6 @@ impl Held {
         copies
     }
 
-    /// Whether the shadow holds every read of `reads` up to date: whether [`plan`](Self::plan)
-    /// copies none.
-    pub(crate) fn holds(&self, reads: &[Area]) -> bool {
-        (reads.iter().filter(|read| !read.is_empty())).all(|read| {
-            (self.areas.iter()).any(|held| read.past(held).is_empty())
-                && (self.stale.iter()).all(|area| {
-                    let piece = read.meet(area);
-                    piece.is_empty() || self.fresh.iter().any(|fresh| fresh.contains(&piece))
-                })
-        })
-    }
-
     /// A draw of the pass rendered `area` of the image, the bounds of its scissors on the
     /// attachment's level and layer: while the shadow holds something, what it holds there is out
     /// of date from the next barrier.

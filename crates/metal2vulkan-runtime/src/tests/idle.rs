@@ -2,23 +2,31 @@
 //! on every device of the cfg's kind, on the idle clock the tests hold and move on
 //! (`Pool::hold_idle_clock`): a long allocation taken again at a slow device's pace, with nothing
 //! in flight and with work in flight, is made once and never freed; distinct long lengths in
-//! rotation keep their allocations; more than the idle events within the idle age free nothing;
-//! the event that completes the idle events frees what was passed over, and wakes the
-//! block-maker thread to do it; and a device quiet for the quiet time gives back everything idle,
-//! each class's reserve and the staging region included, then makes the reserves again at its
-//! next event.
+//! rotation keep their allocations; more than the idle events within the idle age free nothing; the
+//! event that completes the idle events frees what was passed over, and wakes the block-maker
+//! thread to do it; and a device that holds no block, quiet for the quiet time, gives back
+//! everything idle, each class's reserve and the staging region included, then makes the reserves
+//! again at its next event; and the quiet time runs from the device's last event, however late the
+//! block-maker thread first looks at it, a read through the staging region, which wakes no one,
+//! among them. A class that holds a block keeps its reserve through a quiet second, one unit and no
+//! more, so the take that ends the quiet makes nothing on its thread, and gives it back once it
+//! holds none; and the first staging region stays through a quiet second while the device holds a
+//! block of the pool, so the copy that ends the quiet makes no region.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS, QUIET_NANOS};
     use crate::tests::command::on_device::{
-        each_device, finished, pass_events, shared_event, within,
+        each_device, finished, pass_events, shared_event, within, PATIENCE,
     };
     use crate::tests::labels::Label;
     use crate::{
-        Device, HostBytes, MemoryClass, Metrics, PixelFormat, Region, StorageMode, Texture,
-        TextureDescriptor, TextureType, TextureUsage,
+        Block, BlockId, Device, Gauges, HostBytes, MemoryClass, Metrics, PixelFormat, Region,
+        StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Instant;
 
     const MIB: u64 = 1 << 20;
 
@@ -142,6 +150,67 @@ mod on_device {
         });
     }
 
+    /// Idle long allocations of a class hold at most the long bound (`IDLE_LONG_BYTES`): with the
+    /// idle clock held and no commit, so nothing is due by the idle age or the events, twenty
+    /// Private blocks of lengths from 17 MiB up by 1% each, about 374 MiB in all, each an
+    /// allocation of its own length, are taken and given back in turn. After each give-back's
+    /// pass the class's idle long bytes are at most the bound; every free is counted over the
+    /// bound; the lengths kept are the newest, so the frees took the oldest first; and the
+    /// newest is never freed. Without the bound nothing is freed.
+    #[test]
+    fn every_device_holds_idle_long_allocations_of_stepping_lengths_under_their_bound() {
+        use crate::memory::{ALLOCATION_LEN, IDLE_LONG_BYTES};
+        each_device(Label::IdleLongBound, |name, _, device| {
+            let core = device.core();
+            let pool = &core.pool;
+            let counters = device.counters();
+            let clock = pool.hold_idle_clock();
+            let before = counters.metrics();
+            let idle_long = || {
+                let allocations = pool.allocations(MemoryClass::Private);
+                let long = allocations
+                    .into_iter()
+                    .filter(|&(_, len, live, _)| live == 0 && len > ALLOCATION_LEN);
+                long.map(|(_, len, ..)| len).collect::<Vec<u64>>()
+            };
+            let (mut lens, mut most) = (Vec::new(), 0);
+            let mut len = 17 * MIB;
+            for _ in 0..20 {
+                take_and_give_back(name, &device, len);
+                pool.await_pass();
+                most = most.max(idle_long().iter().sum::<u64>());
+                lens.push(len);
+                len = (len + len / 100).next_multiple_of(64 << 10);
+            }
+            let after = counters.metrics();
+            let mut kept = idle_long();
+            kept.sort_unstable();
+            let over = after.idle_frees_by_cause.over_bound - before.idle_frees_by_cause.over_bound;
+            let freed = after.allocations_freed - before.allocations_freed;
+            let all: u64 = lens.iter().sum();
+            println!(
+                "idle long bound: {name}: {} lengths, {} MiB in all; at most {} MiB idle long \
+                 after a pass; {freed} freed, {over} over the bound; {} kept",
+                lens.len(),
+                all / MIB,
+                most / MIB,
+                kept.len()
+            );
+            assert!(
+                most <= IDLE_LONG_BYTES,
+                "{name}: {most} idle long bytes after a pass, past the bound"
+            );
+            assert!(over > 0, "{name}: no free over the bound");
+            assert_eq!(freed, over, "{name}: the frees, each over the bound");
+            assert_eq!(
+                kept,
+                lens[lens.len() - kept.len()..],
+                "{name}: the lengths kept, the newest"
+            );
+            drop(clock);
+        });
+    }
+
     /// More than the idle events within the idle age free nothing: a long Private block given
     /// back stays through twice the idle events with the idle clock held, and a nanosecond short
     /// of the idle age; it goes at the idle age, counted passed over. A rule of events alone
@@ -241,16 +310,16 @@ mod on_device {
             .unwrap_or_else(|error| panic!("{name}: a texture: {error}"))
     }
 
-    /// A device quiet for the quiet time gives back everything idle: a Private texture placed in a
-    /// texture block, a copy into a Shared texture through the staging region, and a take of each
-    /// class, all released with their work retired, leave the pool's allocations, the texture
-    /// block's among them, and the staging region idle. With the idle clock moved a millisecond
-    /// short of the quiet time from the last command buffer's end, they stay; at the quiet time
-    /// the block-maker thread frees them all, each class's reserve included, each counted quiet:
-    /// the allocation, texture block and staging gauges read 0, and the device holds only the
-    /// zero source and the parameter ring's first block. More quiet time makes nothing. The next
-    /// event, a command buffer committed, has the block-maker thread make each class's reserve
-    /// again before any take, on its own thread.
+    /// A device that holds no block, quiet for the quiet time, gives back everything idle: a
+    /// Private texture placed in a texture block, a copy into a Shared texture through the staging
+    /// region, and a take of each class, all released with their work retired, leave the pool's
+    /// allocations, the texture block's among them, and the staging region idle. With the idle
+    /// clock moved a millisecond short of the quiet time from the last command buffer's end, they
+    /// stay; at the quiet time the block-maker thread frees them all, each class's reserve
+    /// included, each counted quiet: the allocation, texture block and staging gauges read 0, and
+    /// the device holds only the zero source and the parameter ring's first block. More quiet time
+    /// makes nothing. The next event, a command buffer committed, has the block-maker thread make
+    /// each class's reserve again before any take, on its own thread.
     #[test]
     fn every_device_quiet_for_a_second_gives_back_everything_idle() {
         each_device(Label::IdleQuiet, |name, _, device| {
@@ -368,6 +437,363 @@ mod on_device {
                 "idle: {name}: {freed} allocations and the staging region given back once quiet; \
                  metrics {:?}",
                 counters.metrics().idle_frees_by_cause
+            );
+        });
+    }
+
+    /// The quiet time runs from the device's last event, however late the block-maker thread
+    /// first looks at it: a pass of the thread is held at the test gate in the idle rule's window
+    /// (`crate::memory::Pool::gate_window`), as a free ask has it weigh a long Private allocation
+    /// given back. Meanwhile a command buffer is committed and retired, the device's last event,
+    /// at the held idle clock, and the clock moves a millisecond short of the quiet time before
+    /// the gate lets go, so the first pass that sees that event begins after the move. The device
+    /// is not quiet then, and is quiet a millisecond later, at the quiet time from its last
+    /// event, as where a pass saw that event before the clock moved.
+    #[test]
+    fn every_device_quiet_at_the_quiet_time_from_an_event_the_block_maker_saw_late() {
+        each_device(Label::IdleQuietSeenLate, |name, _, device| {
+            let core = device.core();
+            let pool = &core.pool;
+            let queue = device.new_command_queue(1).expect("a queue");
+            pool.await_internals();
+            within("a wholly free unit in each class", || {
+                pool.stocked(MemoryClass::Private) && pool.stocked(MemoryClass::Shared)
+            });
+            let _ahead = pool.hold_ahead();
+            let clock = pool.hold_idle_clock();
+            let held = clock.at();
+            take_and_give_back(name, &device, LONG);
+            let (arrived, at_gate) = mpsc::channel();
+            let (go, gate) = mpsc::channel::<()>();
+            pool.gate_window((arrived, gate));
+            thread::scope(|scope| {
+                let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
+                (at_gate.recv_timeout(PATIENCE))
+                    .unwrap_or_else(|_| panic!("{name}: a pass of the block-maker at the gate"));
+                let last = queue.command_buffer().expect("a command buffer");
+                last.commit().expect("a commit");
+                finished(name, &last);
+                within("the last command buffer retired", || pool.in_flight() == 0);
+                let short = scope.spawn(|| clock.advance(QUIET_NANOS - 1_000_000));
+                within("the idle clock moved", || pool.clock() != held);
+                drop(go);
+                short.join().expect("the clock's move");
+                assert!(
+                    ask.join().expect("the ask"),
+                    "{name}: the free ask answered"
+                );
+            });
+            assert!(
+                !pool.is_quiet(),
+                "{name}: quiet a millisecond short of the quiet time"
+            );
+            clock.advance(1_000_000);
+            assert!(pool.is_quiet(), "{name}: quiet at the quiet time");
+            drop(clock);
+            println!("idle: {name}: quiet at the quiet time from an event its thread saw late");
+        });
+    }
+
+    /// A read through the staging region (`Texture::get_bytes`) is one of the device's events
+    /// (`crate::memory::Pool::event`), and wakes no one: where it is the device's last, at the
+    /// held idle clock, after a pass of the block-maker thread saw every earlier one, the device
+    /// is not quiet with the clock moved a millisecond short of the quiet time from the read, and
+    /// is quiet at the quiet time, though the thread's first pass after the read is the one the
+    /// clock's move asks for.
+    #[test]
+    fn every_device_quiet_at_the_quiet_time_from_a_read_through_the_staging_region() {
+        each_device(Label::IdleQuietAfterRead, |name, _, device| {
+            let pool = &device.core().pool;
+            let clock = pool.hold_idle_clock();
+            let read = texture(
+                name,
+                &device,
+                StorageMode::Shared,
+                TextureUsage::RENDER_TARGET,
+            );
+            let mut bytes = vec![0u8; 64 * 64 * 4];
+            let whole = Region {
+                origin: [0; 3],
+                size: [64, 64, 1],
+            };
+            let mut get = || {
+                (read.get_bytes(&mut bytes, 64 * 4, 0, whole, 0, 0))
+                    .unwrap_or_else(|error| panic!("{name}: a read: {error}"))
+            };
+            get();
+            pool.await_pass();
+            let begun = pool.passes_begun();
+            get();
+            let passes = pool.passes_begun() - begun;
+            clock.advance(QUIET_NANOS - 1_000_000);
+            assert!(
+                !pool.is_quiet(),
+                "{name}: quiet a millisecond short of the quiet time from the read"
+            );
+            clock.advance(1_000_000);
+            println!(
+                "idle: {name}: passes of the block-maker thread begun in the read: {passes}; quiet \
+                 at the quiet time from it: {}",
+                pool.is_quiet()
+            );
+            assert!(
+                pool.is_quiet(),
+                "{name}: quiet at the quiet time from a read through the staging region, its \
+                 last event ({passes} passes of the block-maker thread begun in the read)"
+            );
+            drop(clock);
+        });
+    }
+
+    /// The classes a reserve is kept for.
+    const CLASSES: [MemoryClass; 2] = [MemoryClass::Shared, MemoryClass::Private];
+
+    /// A block of `len` bytes of `class`, taken.
+    fn take(name: &str, device: &Device, class: MemoryClass, len: u64) -> Block {
+        (device.take_block(class, len))
+            .unwrap_or_else(|error| panic!("{name}: a {class:?} block of {len} bytes: {error}"))
+    }
+
+    /// Gives back `blocks`, once the pool holds each.
+    fn give_back(device: &Device, blocks: impl IntoIterator<Item = Block>) {
+        let ids: Vec<BlockId> = (blocks.into_iter())
+            .map(|block| {
+                let id = block.id;
+                device.release_block(block).expect("a release");
+                id
+            })
+            .collect();
+        let pool = &device.core().pool;
+        within("the blocks given back", || {
+            ids.iter().all(|&id| pool.holds(id))
+        });
+    }
+
+    /// A class that holds a block keeps its reserve through a quiet second, so the take that ends
+    /// the quiet lands in memory made ahead and makes nothing on its thread: with a Shared and a
+    /// Private block of a MiB held, each class's wholly free unit made after them, the
+    /// block-maker thread's makes held (a make that has not ended) and the device quiet, each
+    /// class's reserve stays, and a take of a whole unit of each lands in it, at its start: no
+    /// take makes its allocation, none is counted at its class's take site, and no allocation is
+    /// made on this thread. Under a quiet rule that frees each class's reserve, the held thread
+    /// makes none again, and each take makes its own.
+    #[test]
+    fn every_device_quiet_keeps_the_reserve_of_a_class_that_holds_a_block() {
+        each_device(Label::IdleQuietKeepsReserve, |name, _, device| {
+            let core = device.core();
+            let pool = &core.pool;
+            let counters = device.counters();
+            let unit = MemoryClass::Shared.block_len();
+            pool.await_internals();
+            let held = CLASSES.map(|class| take(name, &device, class, MIB));
+            within("a wholly free unit in each class", || {
+                CLASSES.iter().all(|&class| pool.stocked(class))
+            });
+            let ahead = pool.hold_ahead();
+            let clock = pool.hold_idle_clock();
+            clock.advance(QUIET_NANOS);
+            assert!(pool.is_quiet(), "{name}: quiet at the quiet time");
+            let quiet = counters.gauges();
+            let before = counters.metrics();
+            let whole = CLASSES.map(|class| take(name, &device, class, unit));
+            let after = counters.metrics();
+            let sites = |m: &Metrics| {
+                (
+                    m.shared_take_allocations.count,
+                    m.private_take_allocations.count,
+                )
+            };
+            let (sites_before, sites_after) = (sites(&before), sites(&after));
+            assert_eq!(
+                (
+                    (quiet.shared_reserve_bytes, quiet.private_reserve_bytes),
+                    after.take_makes.count - before.take_makes.count,
+                    (
+                        sites_after.0 - sites_before.0,
+                        sites_after.1 - sites_before.1
+                    ),
+                    after.consumer_allocations - before.consumer_allocations,
+                    whole.each_ref().map(|block| block.offset),
+                ),
+                ((unit, unit), 0, (0, 0), 0, [0, 0]),
+                "{name}: the reserves once quiet with a block of each class held, and the takes \
+                 of a whole unit that end the quiet: the takes that made their allocation, those \
+                 counted at each class's take site, the allocations made on this thread, and the \
+                 blocks' offsets"
+            );
+            drop((ahead, clock));
+            give_back(&device, whole.into_iter().chain(held));
+            drop(device);
+            assert_eq!(
+                counters.gauges(),
+                Gauges::default(),
+                "{name}: gauges after teardown"
+            );
+            println!(
+                "idle: {name}: each class's reserve kept through a quiet second with a block held; \
+                 the takes that ended the quiet made nothing"
+            );
+        });
+    }
+
+    /// The reserve kept through a quiet second is one unit a class, however many units the class
+    /// gave back, and none once the class holds no block: with a MiB block of each class held, six
+    /// blocks of a whole unit of each, each taken once the block-maker thread made its unit
+    /// ahead, are given back, which leaves seven wholly free units a class. Quiet, the device frees
+    /// six of each, each counted quiet, and keeps one: each class holds its held block's
+    /// allocation and one wholly free unit, a unit of idle and of reserve bytes. The held blocks
+    /// given back in the quiet, the device frees both allocations of each class, the reserve among
+    /// them, each counted quiet, and the allocation gauges read 0. At the device's drop every
+    /// gauge reads 0.
+    #[test]
+    fn every_device_quiet_keeps_one_unit_per_class_that_holds_a_block_and_none_once_it_holds_none()
+    {
+        each_device(Label::IdleQuietReserveBound, |name, _, device| {
+            let core = device.core();
+            let pool = &core.pool;
+            let counters = device.counters();
+            let unit = MemoryClass::Shared.block_len();
+            pool.await_internals();
+            let held = CLASSES.map(|class| take(name, &device, class, MIB));
+            let mut blocks = Vec::new();
+            for class in CLASSES {
+                for _ in 0..6 {
+                    within("a unit made ahead", || pool.stocked(class));
+                    blocks.push(take(name, &device, class, unit));
+                }
+            }
+            within("each class's reserve made after its takes", || {
+                CLASSES.iter().all(|&class| pool.stocked(class))
+            });
+            let clock = pool.hold_idle_clock();
+            give_back(&device, blocks);
+            let quiet_frees = || counters.metrics().idle_frees_by_cause.quiet;
+            let before = quiet_frees();
+            clock.advance(QUIET_NANOS);
+            assert!(pool.is_quiet(), "{name}: quiet at the quiet time");
+            let whole = |class: MemoryClass| {
+                (pool.allocations(class).into_iter())
+                    .filter(|&(_, len, live, free)| len == unit && live == 0 && free == len)
+                    .count()
+            };
+            let kept = CLASSES.map(|class| (pool.allocations(class).len(), whole(class)));
+            let gauges = counters.gauges();
+            assert_eq!(
+                (
+                    kept,
+                    quiet_frees() - before,
+                    (gauges.shared_idle_bytes, gauges.private_idle_bytes),
+                    (gauges.shared_reserve_bytes, gauges.private_reserve_bytes),
+                ),
+                ([(2, 1); 2], 12, (unit, unit), (unit, unit)),
+                "{name}: once quiet with a block of each class held, each class's allocations and \
+                 wholly free units, the allocations freed quiet, and the idle and reserve bytes"
+            );
+            give_back(&device, held);
+            pool.await_pass();
+            let gauges = counters.gauges();
+            assert_eq!(
+                (
+                    (
+                        gauges.shared_allocation_bytes,
+                        gauges.private_allocation_bytes
+                    ),
+                    quiet_frees() - before,
+                ),
+                ((0, 0), 16),
+                "{name}: quiet with no block held: the allocation bytes and the allocations freed \
+                 quiet"
+            );
+            drop(clock);
+            drop(device);
+            assert_eq!(
+                counters.gauges(),
+                Gauges::default(),
+                "{name}: gauges after teardown"
+            );
+            println!("idle: {name}: one unit a class kept through a quiet second, none once idle");
+        });
+    }
+
+    /// The first staging region stays through a quiet second while the device holds a block of
+    /// the pool, so the copy that ends the quiet makes no region on its thread: with a Private
+    /// block of a MiB held, a copy into a Shared texture through the staging region, its upload
+    /// seen complete, and the device quiet, the staging bytes are still the region's, and a
+    /// second copy makes no region (`Metrics::staging_region_allocations`). With every block and
+    /// the texture given back and the device quiet again, the region goes: the staging bytes read
+    /// 0. Under a quiet rule that frees the first region whatever the device holds, the second
+    /// copy makes it again on this thread.
+    #[test]
+    fn every_device_quiet_keeps_the_first_staging_region_while_it_holds_a_block() {
+        use crate::staging::REGION_LEN;
+        each_device(Label::IdleQuietKeepsFirstRegion, |name, _, device| {
+            let core = device.core();
+            let pool = &core.pool;
+            let counters = device.counters();
+            let clock = pool.hold_idle_clock();
+            let held = take(name, &device, MemoryClass::Private, MIB);
+            let copied = texture(
+                name,
+                &device,
+                StorageMode::Shared,
+                TextureUsage::RENDER_TARGET,
+            );
+            let bytes = vec![0x5au8; 64 * 64 * 4];
+            let whole = Region {
+                origin: [0; 3],
+                size: [64, 64, 1],
+            };
+            // A copy, its upload submitted and seen complete, so its span is free: an empty
+            // command buffer submits no upload.
+            let copy = || {
+                (copied.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), 64 * 4, 0))
+                    .unwrap_or_else(|error| panic!("{name}: a replace: {error}"));
+                let value = core.work.flush();
+                (core.done.wait(core, value))
+                    .unwrap_or_else(|error| panic!("{name}: a wait: {error}"));
+                within("the copy seen complete", || core.done.completed() >= value);
+            };
+            copy();
+            clock.advance(QUIET_NANOS);
+            assert!(pool.is_quiet(), "{name}: quiet at the quiet time");
+            let staged = counters.gauges().staging_bytes;
+            let before = counters.metrics().staging_region_allocations.count;
+            copy();
+            let made = counters.metrics().staging_region_allocations.count - before;
+            assert_eq!(
+                (staged, made),
+                (REGION_LEN, 0),
+                "{name}: the staging bytes once quiet with a block held, and the regions the copy \
+                 that ended the quiet made"
+            );
+            drop(copied);
+            give_back(&device, [held]);
+            within("everything released and retired", || {
+                let gauges = counters.gauges();
+                gauges.textures == 0
+                    && gauges.texture_block_bytes == 0
+                    && gauges.releases_waiting == 0
+                    && gauges.shared_placed_bytes == 0
+                    && gauges.private_placed_bytes == 0
+                    && pool.in_flight() == 0
+            });
+            clock.advance(QUIET_NANOS);
+            assert!(pool.is_quiet(), "{name}: quiet again at the quiet time");
+            assert_eq!(
+                counters.gauges().staging_bytes,
+                0,
+                "{name}: the staging bytes once quiet with no block held"
+            );
+            drop(clock);
+            drop(device);
+            assert_eq!(
+                counters.gauges(),
+                Gauges::default(),
+                "{name}: gauges after teardown"
+            );
+            println!(
+                "idle: {name}: the first staging region kept through a quiet second with a block \
+                 held, given back with none"
             );
         });
     }

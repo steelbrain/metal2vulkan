@@ -83,6 +83,14 @@ pub struct PipelineInterface {
     /// pipeline.
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_float_images: bool,
+    /// Some stage's function may write a texture through a handle in a way only the texture's
+    /// image serves (`StageInterface::handle_image_writes`); `false` is proven of every function
+    /// of the pipeline. An interface that does not state it may.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default = "crate::pipeline::interface::unproven")
+    )]
+    pub handle_image_writes: bool,
 }
 
 /// The value of a reach fact an interface does not state: unproven, so it reaches.
@@ -162,6 +170,21 @@ pub struct TextureSlot {
     /// slot declared without a format, and for a `sample` or `read` slot.
     #[cfg_attr(feature = "serde", serde(default))]
     pub declared_format: bool,
+    /// The slot is rows-capable: the texture bound to it may be reached as rows of its buffer
+    /// (`PushField::TextureRows`) rather than through its image. Decided from the function's
+    /// structure and the device's queries alone: a plain 2D slot (not an array, multisampled or
+    /// depth texture) of a `float`, `int` or `uint` texel class, whose accesses are reads, writes
+    /// and size and level-count queries only, never a sample, gather, comparison, texture atomic,
+    /// read through a sampler, or read or write at a level other than the constant 0, which keeps
+    /// its texels' own form (no converting storage class, extended range, RGBX channel, 4:2:2
+    /// decode or two planes), and, where it is a `write` or `read_write` slot, which the device
+    /// reads and writes as a storage texel buffer without a format where it does so (`false`
+    /// for every other slot). Under
+    /// [`LoweringInputs::texture_rows`](crate::pipeline::LoweringInputs::texture_rows) such a
+    /// slot's reads, writes and width and height queries take the rows where the slot's pushed
+    /// pitch is not 0 (`SpecKey::TextureRows`); an unbound slot's is 0.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub rows: bool,
 }
 
 /// How a texture is used (Metal `access::` qualifiers plus sampling).
@@ -446,6 +469,21 @@ pub struct StageInterface {
     /// [`LoweringInputs::two_plane_handles`](crate::pipeline::LoweringInputs::two_plane_handles).
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_float_images: bool,
+    /// The function may write a texture through a handle (an argument buffer's texture, a
+    /// resource ID) in a way only the texture's image serves, never its rows
+    /// (`TextureSlot::rows`): a texture atomic, an imageblock slice write, or a write of a texture
+    /// that is not a plain 2D one (an array, multisampled, 3D, cube or texture buffer texture); an
+    /// intersection and a call the entry cannot see into count too. `false` is proven. Under
+    /// [`LoweringInputs::texture_rows`](crate::pipeline::LoweringInputs::texture_rows) a function
+    /// without it reads and writes each 2D texture it reaches through a handle as rows of its
+    /// buffer where the rows table's entry says so (`SpecKey::TextureRows`), and a function with
+    /// it reaches every texture through a handle through its image alone. An interface that does
+    /// not state it may.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default = "crate::pipeline::interface::unproven")
+    )]
+    pub handle_image_writes: bool,
 }
 
 /// What a tessellation evaluation module (a post-tessellation vertex function) needs of the

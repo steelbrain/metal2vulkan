@@ -30,6 +30,10 @@ pub(crate) struct Shared {
     entry: ash::Entry,
     instance: ash::Instance,
     extensions: Vec<CString>,
+    /// For the device tests: where set, the instance's destruction takes the barrier and meets
+    /// the test at it twice before `vkDestroyInstance`, once parked and once released.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) park_destroy: std::sync::Mutex<Option<Arc<std::sync::Barrier>>>,
     /// Its devices not yet torn down, which each device's core counts itself among.
     teardowns: Arc<Teardowns>,
 }
@@ -137,6 +141,8 @@ impl Instance {
                 entry,
                 instance,
                 extensions: names,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                park_destroy: std::sync::Mutex::new(None),
                 teardowns: Arc::default(),
             }),
         })
@@ -279,6 +285,14 @@ pub(crate) fn enabled(
 
 impl Drop for Shared {
     fn drop(&mut self) {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            let park = crate::device::lock(&self.park_destroy).take();
+            if let Some(park) = park {
+                park.wait();
+                park.wait();
+            }
+        }
         // SAFETY: every physical device and device made from the instance holds a clone of it, so
         // none is alive; the consumer's own objects are gone by its contract.
         unsafe { self.instance.destroy_instance(None) };
@@ -309,6 +323,18 @@ impl PhysicalDevice {
         let (entry, instance) = self.instance.raw();
         // SAFETY: the instance listed the device, and was created at the floor's version.
         unsafe { floor::check(entry, instance, self.raw) }
+    }
+
+    /// [`check`](Self::check), for the device tests: the answer of the device as one that lists
+    /// none of `without` would have it (`DeviceOptions::without`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn check_without(
+        &self,
+        without: &[&CStr],
+    ) -> Result<floor::Capabilities, floor::BelowFloor> {
+        let (entry, instance) = self.instance.raw();
+        // SAFETY: as `check`.
+        unsafe { floor::check_without(entry, instance, self.raw, without) }
     }
 
     /// The instance that listed it.

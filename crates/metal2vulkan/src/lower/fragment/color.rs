@@ -12,9 +12,12 @@
 //! of earlier draws. Vulkan orders an earlier draw's color write before
 //! a later draw's read of the attachment by a barrier of the subpass's dependency on
 //! itself, by region, which the consumer records between them, but nothing orders the overlapping
-//! fragments of one draw. The function records `PrecisionNote::UnorderedFetchWithinDraw`. It
-//! states `RuntimeFact::FramebufferFetch{color}` for every index it reads, so the render pass can
-//! provide the self-dependency.
+//! fragments of one draw. The function records `PrecisionNote::UnorderedFetchWithinDraw`. A read
+//! in place through the attachment's tile image (`LoweringInputs::tile_image_attachments`,
+//! `fragment::input`) is coherent, ordered as Metal's, and records
+//! `PrecisionNote::UndefinedFetchInHelpers` instead. It states
+//! `RuntimeFact::FramebufferFetch{color}` for every index it reads, so the render pass can provide
+//! the self-dependency.
 //!
 //! **Per sample**. Metal runs a function that reads a color attachment of a multisampled pass once
 //! per covered sample, reading its own sample (measured). Compiled for such a pipeline
@@ -190,9 +193,6 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         codes,
         plane,
     };
-    // The read is ordered between draws alone, by the consumer's barriers: overlapping fragments
-    // of one draw are not.
-    cx.precision.insert(PrecisionNote::UnorderedFetchWithinDraw);
     // No descriptor holds the attachment: the function reads it through the sampled-texture
     // array's element the consumer pushes for it (`PushField::FetchedColor`), a view of the
     // attachment's own texels, so an extended-range attachment's view holds no raw codes to
@@ -245,6 +245,16 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         cx.families.fragment.plane_fetches.insert(color);
         cx.push.insert(PushField::FetchedPlane { color });
     }
+    // A read in place through the attachment's tile image (`VK_EXT_shader_tile_image`) is
+    // coherent, in rasterization order, as Metal's is, and undefined in a helper invocation on a
+    // device whose `shaderTileImageReadFromHelperInvocation` is false. Any other read is ordered
+    // between draws alone, by the consumer's barriers: overlapping fragments of one draw are not.
+    let tile_image = cx.inputs.tile_image_attachments
+        && cx.families.fragment.in_place_colors.contains_key(&color);
+    cx.precision.insert(match tile_image {
+        true => PrecisionNote::UndefinedFetchInHelpers,
+        false => PrecisionNote::UnorderedFetchWithinDraw,
+    });
     // A `float` color the device's view decodes, an 8-bit sRGB format's through its
     // sRGB EOTF: the interface records the color, whose pipeline notes the decode where the
     // attachment is such a format (`color_writes::pipeline_writes`).

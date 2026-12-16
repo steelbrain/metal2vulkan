@@ -2,7 +2,7 @@
 //!
 //! A pointer stored into an alloca whose every access is visible and loaded back is one of the
 //! pointers stored at its slot: the cell holds the pointer's lowered representation, so buffer
-//! pointers stay static fat pointers (no root table), private and threadgroup pointers stay arena
+//! pointers stay static fat pointers, private and threadgroup pointers stay arena
 //! offsets, and texture handles stay handle indices. Each kernel passes L3 and runs on the CPU
 //! interpreter on each profile; an alloca whose pointer slot is also read as data stays an open
 //! cell (guest addresses), and a `memcpy` or
@@ -171,7 +171,7 @@ fn count(plan: &Plan, name: &str) -> u32 {
 }
 
 /// Compile `name` on every profile that takes it (a function with threadgroup memory on those
-/// with zeroed workgroup memory), check it passes L3, reads no root table, and moves its pointers
+/// with zeroed workgroup memory), check it passes L3 and moves its pointers
 /// through `cells` cell stores and loads; run it over `bufs` and return each profile's buffers.
 fn run_everywhere(
     bc: &[u8],
@@ -189,15 +189,6 @@ fn run_everywhere(
         };
         link_and_validate(&a, &prof).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         let (plan, m) = typed_module(bc, name, &prof).expect("module");
-        assert!(
-            !plan
-                .push
-                .fields
-                .iter()
-                .any(|f| f.field == PushField::RootTableAddress),
-            "{stem}: a forwarded pointer needs no root table: {:?}",
-            plan.census()
-        );
         assert_eq!(
             (
                 count(&plan, "access.cell.store"),
@@ -483,7 +474,7 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
 }
 
 /// A pointer slot also read as an integer is an open cell: its pointer is a guest address, the
-/// buffer's device address under the identity domains, with no root table.
+/// buffer's device address under the identity domains.
 #[test]
 fn a_pointer_slot_read_as_data_stays_an_open_cell() {
     let text = kernel(
@@ -514,12 +505,6 @@ fn a_pointer_slot_read_as_data_stays_an_open_cell() {
         match typed_module(&bc, "punned", &prof) {
             Ok((plan, _)) => {
                 assert_eq!(count(&plan, "access.cell.load"), 0, "{stem}");
-                // Under the identity domains a guest address is the buffer's device address: no
-                // root table.
-                assert!(
-                    !(plan.push.fields.iter()).any(|f| f.field == PushField::RootTableAddress),
-                    "{stem}: a guest address needs no root table"
-                );
             }
             Err(Error::Unsupported(u)) => {
                 assert!(
@@ -619,7 +604,7 @@ fn a_copy_of_a_whole_struct_moves_its_pointer_slot() {
 
 /// A `memcpy` that splits a pointer slot (its bytes end inside the slot) copies part of the
 /// pointer's bytes as data: both cells are open, so the pointer read from the copy is a guest
-/// address, the buffer's device address under the identity domains, with no root table.
+/// address, the buffer's device address under the identity domains.
 #[test]
 fn a_copy_that_splits_a_pointer_slot_opens_both_cells() {
     let text = kernel(
@@ -657,12 +642,6 @@ fn a_copy_that_splits_a_pointer_slot_opens_both_cells() {
                     ),
                     (0, 0),
                     "{stem}"
-                );
-                // Under the identity domains a guest address is the buffer's device address: no
-                // root table.
-                assert!(
-                    !(plan.push.fields.iter()).any(|f| f.field == PushField::RootTableAddress),
-                    "{stem}: a guest address needs no root table"
                 );
             }
             Err(Error::Unsupported(u)) => {
@@ -1403,7 +1382,7 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
 
 /// The control: pointer bits that are also observed as an integer (here xor-ed into the output) are
 /// an integer, so the slot is data and the cell stays open: its pointer is a guest address, the
-/// buffer's device address under the identity domains, with no root table.
+/// buffer's device address under the identity domains.
 #[test]
 fn pointer_bits_observed_as_an_integer_stay_an_integer() {
     let text = kernel(
@@ -1440,12 +1419,6 @@ fn pointer_bits_observed_as_an_integer_stay_an_integer() {
                     ),
                     (0, 0),
                     "{stem}"
-                );
-                // Under the identity domains a guest address is the buffer's device address: no
-                // root table.
-                assert!(
-                    !(plan.push.fields.iter()).any(|f| f.field == PushField::RootTableAddress),
-                    "{stem}: a guest address needs no root table"
                 );
             }
             Err(Error::Unsupported(u)) => assert!(
@@ -1649,12 +1622,6 @@ fn pointer_bits_copied_out_of_the_cells_are_data() {
         match typed_module(&bc, "bitleak", &prof) {
             Ok((plan, _)) => {
                 assert_eq!(count(&plan, "access.cell.load"), 0, "{stem}");
-                // Under the identity domains a guest address is the buffer's device address: no
-                // root table.
-                assert!(
-                    !(plan.push.fields.iter()).any(|f| f.field == PushField::RootTableAddress),
-                    "{stem}: a guest address needs no root table"
-                );
             }
             Err(Error::Unsupported(u)) => assert!(
                 matches!(u.feature, Feature::DereferenceLoadedPointer),
@@ -1714,6 +1681,58 @@ body:
     for stem in PROFILES {
         let (plan, _) = typed_module(&bc, "nullmember", &p(stem)).expect("module");
         assert_eq!(count(&plan, "arith.aggregate.null"), 1, "{stem}");
+    }
+}
+
+/// A member of a constant aggregate an insertion chain starts from (`{ ptr addrspace(1) poison,
+/// float 1.5 }`, a pointer inserted over it, or a float over it) is that constant where no
+/// insertion supplies it: the float member is the forwarded `1.5`, and the poison pointer member
+/// the null pointer in the extraction's representation, as an undefined base's member is
+/// (`lower::arith::aggregate`, through its member walk). Each thread stores the float's bits and
+/// whether the pointer compares equal to null.
+#[test]
+fn a_constant_base_s_member_is_its_constant() {
+    let text = kernel(
+        "constmember",
+        1,
+        "%A = type { ptr addrspace(1), float }",
+        r#"entry:
+  %g = insertvalue %A { ptr addrspace(1) poison, float 1.500000e+00 }, ptr addrspace(1) %b0, 0
+  %f = extractvalue %A %g, 1
+  %tf = uitofp i32 %t to float
+  %h = insertvalue %A { ptr addrspace(1) poison, float 1.500000e+00 }, float %tf, 1
+  %u = extractvalue %A %h, 0
+  %z = icmp eq ptr addrspace(1) %u, null
+  %v = select i1 %z, i32 7, i32 9
+  %bits = bitcast float %f to i32
+  %i = zext i32 %t to i64
+  %i2 = shl i64 %i, 1
+  %o0 = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %i2
+  store i32 %bits, ptr addrspace(1) %o0, align 4
+  %o1 = getelementptr inbounds i32, ptr addrspace(1) %o0, i64 1
+  store i32 %v, ptr addrspace(1) %o1, align 4
+  ret void
+"#,
+    );
+    let Some(bc) = assemble("constmember", &text) else {
+        return;
+    };
+    let want: Vec<u32> = (0..THREADS).flat_map(|_| [1.5f32.to_bits(), 7]).collect();
+    let bufs = [vec![0; 2 * THREADS as usize]];
+    for (stem, out) in run_everywhere(&bc, "constmember", &bufs, (0, 0)) {
+        assert_eq!(out[0], want, "{stem}");
+    }
+    for stem in PROFILES {
+        let (plan, _) = typed_module(&bc, "constmember", &p(stem)).expect("module");
+        assert_eq!(
+            (
+                count(&plan, "arith.aggregate.forward"),
+                count(&plan, "arith.aggregate.null")
+            ),
+            (1, 1),
+            "{stem}: {:?}",
+            plan.census()
+        );
     }
 }
 

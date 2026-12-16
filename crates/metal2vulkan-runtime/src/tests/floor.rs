@@ -5,14 +5,16 @@
 //! floor's choice over the view finds its types and is refused with that choice's refusal where not.
 
 use crate::floor::{
-    choose, decide, flag_names, limits, vulkan_name, BelowFloor, Features, IndirectCommandLimits,
-    MemoryTypes, Missing, Queried, ALPHA_TO_ONE, ATTACHMENT_READS, ATTACHMENT_READ_EXTENSIONS,
-    BARYCENTRICS, BARYCENTRIC_EXTENSIONS, BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS,
-    DEVICE_EXTENSIONS, EXTENDED_DYNAMIC_STATE, FAULT_REPORTS, FILL_MODES, INDIRECT_COMMANDS,
-    INSTANCE_EXTENSIONS, LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES, MIN_LOD_CLAMPS, OPTIONAL,
-    OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK,
-    PORTABILITY, PORTABILITY_STATED, PRIVATE_MEMORY, QUAD_CONTROL, REQUIRED, RING_MEMORY,
-    SHARED_MEMORY, STEP_RATES, TIMESTAMP_BITS, TIME_DOMAINS, VERSION,
+    choose, decide, flag_names, limits, vulkan_name, BelowFloor, DriverBug, Features,
+    IndirectCommandLimits, MemoryTypes, Missing, Queried, ALPHA_TO_ONE, ATTACHMENT_READS,
+    ATTACHMENT_READ_EXTENSIONS, BARYCENTRICS, BARYCENTRIC_EXTENSIONS, BORDER_SWIZZLE,
+    BORDER_SWIZZLE_EXTENSIONS, CALIBRATED_TIMESTAMP_EXTENSIONS, DEVICE_EXTENSIONS,
+    EXTENDED_DYNAMIC_STATE, FAULT_REPORTS, FILL_MODES, INDIRECT_COMMANDS, INSTANCE_EXTENSIONS,
+    LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES, MIN_LOD_CLAMPS, OPTIONAL, OPTIONAL_EXTENSIONS,
+    OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK, PORTABILITY,
+    PORTABILITY_STATED, PRIVATE_MEMORY, QUAD_CONTROL, REQUIRED, RING_MEMORY, SHARED_MEMORY,
+    STEP_RATES, TILE_IMAGE_EXTENSIONS, TIMESTAMP_BITS, TIME_DOMAINS, UNIFIED_LAYOUTS,
+    UNIFIED_LAYOUT_EXTENSIONS, VERSION,
 };
 use ash::vk;
 use std::collections::BTreeSet;
@@ -160,8 +162,11 @@ pub(super) fn at_the_floor() -> Queried {
             ..Default::default()
         }],
         memory: memory(&[DEVICE_LOCAL, SHARED_MEMORY, RING_MEMORY]),
-        time_domains: TIME_DOMAINS.to_vec(),
+        time_domains: Default::default(),
         generated_commands: crate::dgc::DgcProperties::default(),
+        tile_image: vk::PhysicalDeviceShaderTileImagePropertiesEXT::default(),
+        pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default(),
+        driver_bugs: Vec::new(),
     }
 }
 
@@ -1311,7 +1316,6 @@ fn every_missing_item_is_named_at_once() {
         [
             Missing::Extension(ash::khr::swapchain::NAME),
             Missing::Extension(ash::ext::robustness2::NAME),
-            Missing::Extension(ash::ext::calibrated_timestamps::NAME),
             Missing::Extension(ash::ext::line_rasterization::NAME),
             feature("VkPhysicalDeviceFeatures", "shaderInt64"),
             feature("VkPhysicalDeviceVulkan13Features", "dynamicRendering"),
@@ -1334,7 +1338,7 @@ fn every_missing_item_is_named_at_once() {
     assert_eq!(
         below.to_string(),
         "the device is below the runtime's floor: it lacks VK_KHR_swapchain; \
-         VK_EXT_robustness2; VK_EXT_calibrated_timestamps; VK_EXT_line_rasterization; VkPhysicalDeviceFeatures.shaderInt64; VkPhysicalDeviceVulkan13Features.dynamicRendering; \
+         VK_EXT_robustness2; VK_EXT_line_rasterization; VkPhysicalDeviceFeatures.shaderInt64; VkPhysicalDeviceVulkan13Features.dynamicRendering; \
          maxColorAttachments 4, below 8; a queue family with graphics and compute; a memory \
          type with VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | \
          VK_MEMORY_PROPERTY_HOST_COHERENT_BIT for buffers (the device offers buffers: type 0 \
@@ -1955,20 +1959,32 @@ fn a_run_time_texel_offset_is_the_sample_s_operand_where_maintenance8_is_reporte
 }
 
 /// Every device at the floor reads attachments, whose limits hold the sampled-texture array's
-/// second elements: through the attachment feedback loop where it lists
-/// `VK_EXT_attachment_feedback_loop_layout` and reports its feature, which device creation then
-/// enables, with no other extension (its dynamic state is never enabled, listed or not), and
-/// through a copy of the image where it does not, enabling neither.
+/// second elements: through the attachment feedback loop where it lists the three of
+/// `VK_EXT_attachment_feedback_loop_layout`, `VK_EXT_attachment_feedback_loop_dynamic_state` and
+/// `VK_KHR_dynamic_rendering_local_read` and reports their three features, which device creation
+/// then enables, and through a copy of the image where it does not, enabling none of them: a
+/// device with the layout alone, with the loop's two alone, or with the three extensions and two
+/// features, reads through the copy.
 #[test]
-fn the_attachment_reads_take_the_feedback_loop_where_reported_and_a_copy_elsewhere() {
-    let looped = |device: &mut Queried| {
+fn the_attachment_reads_take_the_feedback_loop_where_all_three_are_reported_and_a_copy_elsewhere() {
+    let layout = |device: &mut Queried| {
         (device.extensions).push(ash::ext::attachment_feedback_loop_layout::NAME.to_owned());
         device
             .features
             .feedback_loop
             .attachment_feedback_loop_layout = vk::TRUE;
     };
-    let dynamic = ash::ext::attachment_feedback_loop_dynamic_state::NAME;
+    let dynamic = |device: &mut Queried| {
+        (device.extensions).push(ash::ext::attachment_feedback_loop_dynamic_state::NAME.to_owned());
+        device
+            .features
+            .feedback_loop_dynamic
+            .attachment_feedback_loop_dynamic_state = vk::TRUE;
+    };
+    let local_read = |device: &mut Queried| {
+        (device.extensions).push(ash::khr::dynamic_rendering_local_read::NAME.to_owned());
+        device.features.local_read.dynamic_rendering_local_read = vk::TRUE;
+    };
     let answer = |device: &Queried| {
         let capabilities = decide(device).unwrap_or_else(|below| panic!("{below}"));
         let enabled = (ATTACHMENT_READ_EXTENSIONS.iter())
@@ -1984,6 +2000,8 @@ fn the_attachment_reads_take_the_feedback_loop_where_reported_and_a_copy_elsewhe
             features,
         )
     };
+    assert_eq!(ATTACHMENT_READ_EXTENSIONS.len(), 3);
+    assert_eq!(ATTACHMENT_READS.len(), 3);
     let mut device = at_the_floor();
     assert_eq!(answer(&device), (true, false, 0, 0), "no loop: the copy");
     device
@@ -1992,22 +2010,136 @@ fn the_attachment_reads_take_the_feedback_loop_where_reported_and_a_copy_elsewhe
     assert_eq!(
         answer(&device),
         (true, false, 0, 0),
-        "the extensions listed and the features unreported: the copy"
+        "the three extensions listed and no feature reported: the copy"
     );
     let mut device = at_the_floor();
-    looped(&mut device);
+    layout(&mut device);
     assert_eq!(
         answer(&device),
-        (true, true, 1, 1),
-        "the layout extension alone: the loop"
+        (true, false, 0, 0),
+        "the layout alone: the copy"
     );
-    device.extensions.push(dynamic.to_owned());
-    let capabilities = decide(&device).unwrap_or_else(|below| panic!("{below}"));
-    assert!(capabilities.feedback_loop);
-    assert!(
-        !capabilities.extensions.contains(&dynamic),
-        "the loop's dynamic state is never enabled"
+    let mut device = at_the_floor();
+    dynamic(&mut device);
+    assert_eq!(
+        answer(&device),
+        (true, false, 0, 0),
+        "the dynamic state alone: the copy"
     );
+    let mut device = at_the_floor();
+    local_read(&mut device);
+    assert_eq!(
+        answer(&device),
+        (true, false, 0, 0),
+        "local reads alone: the copy"
+    );
+    let mut device = at_the_floor();
+    layout(&mut device);
+    dynamic(&mut device);
+    assert_eq!(
+        answer(&device),
+        (true, false, 0, 0),
+        "the loop's two without local reads: the copy"
+    );
+    local_read(&mut device);
+    assert_eq!(answer(&device), (true, true, 3, 3), "the three: the loop");
+    device
+        .features
+        .feedback_loop_dynamic
+        .attachment_feedback_loop_dynamic_state = vk::FALSE;
+    assert_eq!(
+        answer(&device),
+        (true, false, 0, 0),
+        "the three extensions listed, the dynamic state's feature unreported: the copy"
+    );
+    let mut device = at_the_floor();
+    layout(&mut device);
+    dynamic(&mut device);
+    local_read(&mut device);
+    device.features.local_read.dynamic_rendering_local_read = vk::FALSE;
+    assert_eq!(
+        answer(&device),
+        (true, false, 0, 0),
+        "the three extensions listed, local reads unreported: the copy"
+    );
+}
+
+/// Graphics pipeline libraries are the form of every render content's `VkPipeline`s on a device
+/// that lists both extensions, reports `graphicsPipelineLibrary` and answers fast linking and
+/// independent interpolation decorations, which device creation then gives both extensions and
+/// the feature, and the translator is told of none; a device that lacks any one of the five is
+/// given none, and makes each `VkPipeline` whole, and so is a device that offers all five on a
+/// driver of the driver-bug row `DriverBug::PipelineLibraries`, whose capabilities name the row.
+#[test]
+fn pipeline_libraries_take_both_extensions_the_feature_and_both_properties() {
+    use crate::floor::{shader_enables, PIPELINE_LIBRARIES, PIPELINE_LIBRARY_EXTENSIONS};
+    let offering = || {
+        let mut device = at_the_floor();
+        (device.extensions).extend(PIPELINE_LIBRARY_EXTENSIONS.iter().map(|&n| n.to_owned()));
+        (device.features.graphics_pipeline_library).graphics_pipeline_library = vk::TRUE;
+        let library = &mut device.pipeline_library;
+        library.graphics_pipeline_library_fast_linking = vk::TRUE;
+        library.graphics_pipeline_library_independent_interpolation_decoration = vk::TRUE;
+        device
+    };
+    let answer = |device: &Queried| {
+        let capabilities = decide(device).unwrap_or_else(|below| panic!("{below}"));
+        let enabled = (PIPELINE_LIBRARY_EXTENSIONS.iter())
+            .filter(|name| capabilities.extensions.contains(name))
+            .count();
+        let features = (PIPELINE_LIBRARIES.iter())
+            .filter(|feature| holds(&capabilities.features, feature))
+            .count();
+        assert_eq!(
+            shader_enables(&capabilities),
+            shader_enables(&decide(&at_the_floor()).expect("the floor")),
+            "the translator is told of neither"
+        );
+        (capabilities.pipeline_libraries, enabled, features)
+    };
+    assert_eq!(answer(&at_the_floor()), (false, 0, 0), "at the floor");
+    assert_eq!(answer(&offering()), (true, 2, 1), "everything offered");
+    type Lack = fn(&mut Queried);
+    let lacks: [(Lack, &str); 5] = [
+        (
+            |d| (d.extensions).retain(|n| n.as_c_str() != ash::khr::pipeline_library::NAME),
+            "VK_KHR_pipeline_library",
+        ),
+        (
+            |d| {
+                let name = ash::ext::graphics_pipeline_library::NAME;
+                (d.extensions).retain(|n| n.as_c_str() != name)
+            },
+            "VK_EXT_graphics_pipeline_library",
+        ),
+        (
+            |d| (d.features.graphics_pipeline_library).graphics_pipeline_library = vk::FALSE,
+            "graphicsPipelineLibrary",
+        ),
+        (
+            |d| (d.pipeline_library).graphics_pipeline_library_fast_linking = vk::FALSE,
+            "graphicsPipelineLibraryFastLinking",
+        ),
+        (
+            |d| {
+                let library = &mut d.pipeline_library;
+                library.graphics_pipeline_library_independent_interpolation_decoration = vk::FALSE
+            },
+            "graphicsPipelineLibraryIndependentInterpolationDecoration",
+        ),
+    ];
+    for (lack, what) in lacks {
+        let mut device = offering();
+        lack(&mut device);
+        assert_eq!(answer(&device), (false, 0, 0), "without {what}");
+    }
+    let mut buggy = offering();
+    buggy.driver_bugs = vec![DriverBug::PipelineLibraries];
+    assert_eq!(answer(&buggy), (false, 0, 0), "on a driver of the row");
+    let named = decide(&buggy).expect("the floor").driver_bugs;
+    assert_eq!(named, [DriverBug::PipelineLibraries], "the row named");
+    let none = decide(&offering()).expect("the floor").driver_bugs;
+    assert!(none.is_empty(), "no row named: {none:?}");
 }
 
 /// A set layout the created device does not support is named by its set.
@@ -2153,6 +2285,12 @@ fn the_readme_states_the_floor() {
                 .map(|name| (name, "instance, where offered")),
         )
         .chain(DEVICE_EXTENSIONS.iter().map(|name| (name, "device")))
+        .chain(CALIBRATED_TIMESTAMP_EXTENSIONS.iter().map(|name| {
+            (
+                name,
+                "device, the first listed whose query holds both time domains",
+            )
+        }))
         .chain(
             OPTIONAL_EXTENSIONS
                 .iter()
@@ -2183,8 +2321,43 @@ fn the_readme_states_the_floor() {
                 .iter()
                 .map(|name| (name, "device, with the mesh stages")),
         )
+        .chain(crate::floor::RASTER_ORDER_EXTENSIONS.iter().map(|name| {
+            (
+                name,
+                "device, without the feedback loop, where colour access is reported",
+            )
+        }))
+        .chain(TILE_IMAGE_EXTENSIONS.iter().map(|name| {
+            (
+                name,
+                "device, with the feedback loop, where listed with its colour read and coherent \
+                 reads accelerated",
+            )
+        }))
+        .chain(
+            UNIFIED_LAYOUT_EXTENSIONS
+                .iter()
+                .map(|name| (name, "device, where listed with its feature")),
+        )
+        .chain(
+            crate::floor::PIPELINE_LIBRARY_EXTENSIONS
+                .iter()
+                .map(|name| (name, "device, with pipeline libraries")),
+        )
         .map(|(name, place)| (name.to_string_lossy().into_owned(), place.to_string()))
         .collect();
+    let created: BTreeSet<String> = crate::floor::creation_extensions()
+        .chain(CALIBRATED_TIMESTAMP_EXTENSIONS)
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect();
+    let placed: BTreeSet<String> = (code.iter())
+        .filter(|(_, place)| place.starts_with("device"))
+        .map(|(name, _)| name.clone())
+        .collect();
+    assert_eq!(
+        placed, created,
+        "every extension device creation may enable has its place"
+    );
     assert_eq!(stated, code, "the README's extensions");
 
     for (header, features) in [
@@ -2201,6 +2374,10 @@ fn the_readme_states_the_floor() {
         (
             ["Attachment-read feature", "Structure", "Used for"],
             ATTACHMENT_READS,
+        ),
+        (
+            ["Rasterization-order feature", "Structure", "Used for"],
+            crate::floor::RASTER_ORDER,
         ),
         (["Step-rate feature", "Structure", "Used for"], STEP_RATES),
         (["Min-LOD feature", "Structure", "Used for"], MIN_LOD_CLAMPS),
@@ -2244,6 +2421,14 @@ fn the_readme_states_the_floor() {
         (
             ["Mesh-stage feature", "Structure", "Used for"],
             crate::floor::MESH_STAGES,
+        ),
+        (
+            ["Unified-layout feature", "Structure", "Used for"],
+            UNIFIED_LAYOUTS,
+        ),
+        (
+            ["Pipeline-library feature", "Structure", "Used for"],
+            crate::floor::PIPELINE_LIBRARIES,
         ),
     ] {
         let stated: BTreeSet<(String, String)> = table(&section, &header)
@@ -2421,6 +2606,9 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             mut robustness2,
             mut portability,
             mut feedback_loop,
+            mut feedback_loop_dynamic,
+            mut local_read,
+            mut raster_order,
             mut divisor,
             mut border_swizzle,
             mut linear_attachment,
@@ -2432,6 +2620,9 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             mut pipeline_robustness,
             mut extended_dynamic_state,
             mut mesh,
+            mut tile_image,
+            mut unified_layouts,
+            mut graphics_pipeline_library,
         } = capabilities.features;
         let mut features = vk::PhysicalDeviceFeatures2::default()
             .features(core)
@@ -2460,7 +2651,22 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             features = features.push_next(&mut portability);
         }
         if capabilities.feedback_loop {
-            features = features.push_next(&mut feedback_loop);
+            features = features
+                .push_next(&mut feedback_loop)
+                .push_next(&mut feedback_loop_dynamic)
+                .push_next(&mut local_read);
+        }
+        if capabilities.tile_image_color_read {
+            features = features.push_next(&mut tile_image);
+        }
+        if capabilities.unified_layouts {
+            features = features.push_next(&mut unified_layouts);
+        }
+        if capabilities.pipeline_libraries {
+            features = features.push_next(&mut graphics_pipeline_library);
+        }
+        if capabilities.raster_order {
+            features = features.push_next(&mut raster_order);
         }
         if enabled(ash::khr::vertex_attribute_divisor::NAME)
             || enabled(ash::ext::vertex_attribute_divisor::NAME)
@@ -2644,29 +2850,202 @@ fn a_device_with_no_cached_coherent_type_opens_where_the_floor_chooses_its_types
     });
 }
 
-/// A device that does not calibrate the host clock's time domain with its own is below the floor,
-/// named for the domain; one that calibrates neither is named for both, its own first.
+/// Clock calibration is no item of the floor: a device that lists neither calibration extension
+/// opens, and device creation enables neither.
 #[test]
-fn a_device_that_does_not_calibrate_the_host_clock_is_below_the_floor() {
+fn a_device_without_clock_calibration_is_above_the_floor() {
+    let capabilities = decide(&at_the_floor()).expect("a device without clock calibration");
+    for extension in CALIBRATED_TIMESTAMP_EXTENSIONS {
+        assert!(!capabilities.extensions.contains(&extension));
+    }
+}
+
+/// Device creation enables the first calibration extension the device lists whose own query
+/// reports both of the floor's time domains: the KHR before the EXT; never one whose query
+/// misses a domain, and never two queries' domains joined into a pair.
+#[test]
+fn clock_calibration_takes_the_khr_then_the_ext_whose_query_reports_both_domains() {
     let mut device = at_the_floor();
-    device.time_domains = vec![vk::TimeDomainKHR::DEVICE];
-    let host = crate::floor::time_domain_name(crate::HOST_DOMAIN);
-    let missing = only_missing(&device);
-    assert_eq!(missing, Missing::TimeDomain(host));
+    let [khr, ext] = CALIBRATED_TIMESTAMP_EXTENSIONS;
     assert_eq!(
-        missing.to_string(),
-        format!("the calibrateable time domain {host}")
-    );
-    device.time_domains.clear();
-    let Err(below) = decide(&device) else {
-        panic!("the device is above the floor");
-    };
-    assert_eq!(
-        below.missing,
+        [khr, ext],
         [
-            Missing::TimeDomain("VK_TIME_DOMAIN_DEVICE_EXT"),
-            Missing::TimeDomain(host)
+            ash::khr::calibrated_timestamps::NAME,
+            ash::ext::calibrated_timestamps::NAME
         ]
     );
-    assert!(TIME_DOMAINS[1] == crate::HOST_DOMAIN);
+    let chosen = |device: &Queried| {
+        decide(device)
+            .expect("a device with or without clock calibration")
+            .extensions
+            .into_iter()
+            .filter(|name| CALIBRATED_TIMESTAMP_EXTENSIONS.contains(name))
+            .collect::<Vec<_>>()
+    };
+    device.extensions.extend([khr.to_owned(), ext.to_owned()]);
+    // Each query reports one domain: no pair.
+    device.time_domains = [vec![vk::TimeDomainKHR::DEVICE], vec![crate::HOST_DOMAIN]];
+    assert!(chosen(&device).is_empty());
+    // The EXT's reports both.
+    device.time_domains[1] = TIME_DOMAINS.to_vec();
+    assert_eq!(chosen(&device), [ext]);
+    // Both report both: the KHR alone.
+    device.time_domains[0] = TIME_DOMAINS.to_vec();
+    assert_eq!(chosen(&device), [khr]);
+    // A device that lists only the EXT takes it.
+    device.extensions.retain(|name| name.as_c_str() != khr);
+    assert_eq!(chosen(&device), [ext]);
+    device.time_domains[1].clear();
+    assert!(chosen(&device).is_empty());
+}
+
+/// Only a device using render pass objects can order input attachments. Even one reporting
+/// all three aspects enables just colour, and the translator sees precisely that choice.
+#[test]
+fn raster_order_requires_colour_access_and_the_render_pass_path() {
+    use crate::floor::shader_enables;
+    use metal2vulkan::device::{VkExtension, VkFeature};
+
+    let name = ash::ext::rasterization_order_attachment_access::NAME;
+    let check = |device: &Queried, expected: bool| {
+        let caps = decide(device).unwrap_or_else(|below| panic!("{below}"));
+        let selected = caps.features.raster_order;
+        let enabled = shader_enables(&caps);
+        assert_eq!(caps.raster_order, expected);
+        assert_eq!(caps.extensions.contains(&name), expected);
+        assert_eq!(
+            selected.rasterization_order_color_attachment_access == vk::TRUE,
+            expected
+        );
+        assert_eq!(
+            selected.rasterization_order_depth_attachment_access,
+            vk::FALSE
+        );
+        assert_eq!(
+            selected.rasterization_order_stencil_attachment_access,
+            vk::FALSE
+        );
+        assert_eq!(
+            enabled
+                .extensions
+                .contains(&VkExtension::ExtRasterizationOrderAttachmentAccess),
+            expected
+        );
+        assert_eq!(
+            enabled
+                .features
+                .contains(&VkFeature::RasterizationOrderColorAttachmentAccess),
+            expected
+        );
+    };
+    let mut device = at_the_floor();
+    check(&device, false);
+    let reported = &mut device.features.raster_order;
+    reported.rasterization_order_depth_attachment_access = vk::TRUE;
+    reported.rasterization_order_stencil_attachment_access = vk::TRUE;
+    reported.rasterization_order_color_attachment_access = vk::TRUE;
+    check(&device, false);
+    device.extensions.push(name.to_owned());
+    device
+        .features
+        .raster_order
+        .rasterization_order_color_attachment_access = vk::FALSE;
+    check(&device, false);
+    device
+        .features
+        .raster_order
+        .rasterization_order_color_attachment_access = vk::TRUE;
+    check(&device, true);
+    device.extensions.extend(
+        ATTACHMENT_READ_EXTENSIONS
+            .iter()
+            .map(|name| (*name).to_owned()),
+    );
+    for feature in ATTACHMENT_READS {
+        *(feature.field)(&mut device.features) = vk::TRUE;
+    }
+    // The feedback layout and dynamic state alone still leave the render pass in use.
+    device.features.local_read.dynamic_rendering_local_read = vk::FALSE;
+    check(&device, true);
+    device.features.local_read.dynamic_rendering_local_read = vk::TRUE;
+    check(&device, false);
+}
+
+#[test]
+fn shader_tile_image_color_read_requires_feedback_loop_and_coherent_acceleration() {
+    let mut device = at_the_floor();
+    device
+        .extensions
+        .extend((ATTACHMENT_READ_EXTENSIONS.iter()).map(|&name| name.to_owned()));
+    for feature in ATTACHMENT_READS {
+        *(feature.field)(&mut device.features) = vk::TRUE;
+    }
+    device
+        .extensions
+        .push(ash::ext::shader_tile_image::NAME.to_owned());
+    device
+        .features
+        .tile_image
+        .shader_tile_image_color_read_access = vk::TRUE;
+    device
+        .tile_image
+        .shader_tile_image_coherent_read_accelerated = vk::TRUE;
+    let caps = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    assert!(caps.tile_image_color_read);
+    assert!(caps.extensions.contains(&ash::ext::shader_tile_image::NAME));
+
+    device
+        .tile_image
+        .shader_tile_image_coherent_read_accelerated = vk::FALSE;
+    let unaccel = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    assert!(!unaccel.tile_image_color_read);
+    assert!(!unaccel
+        .extensions
+        .contains(&ash::ext::shader_tile_image::NAME));
+
+    device
+        .tile_image
+        .shader_tile_image_coherent_read_accelerated = vk::TRUE;
+    device
+        .features
+        .feedback_loop
+        .attachment_feedback_loop_layout = vk::FALSE;
+    let no_loop = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    assert!(!no_loop.tile_image_color_read);
+}
+
+/// Unified image layouts are taken, the extension and `unifiedImageLayouts` enabled, where the
+/// device lists the extension and reports the feature, and neither is enabled where it lacks
+/// either; `unifiedImageLayoutsVideo` is never enabled.
+#[test]
+fn unified_layouts_require_the_extension_and_its_feature() {
+    let extension = UNIFIED_LAYOUT_EXTENSIONS[0];
+    let mut device = at_the_floor();
+    device.features.unified_layouts.unified_image_layouts = vk::TRUE;
+    device.features.unified_layouts.unified_image_layouts_video = vk::TRUE;
+    let unlisted = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    assert!(!unlisted.unified_layouts);
+    assert!(!unlisted.extensions.contains(&extension));
+    assert_eq!(
+        unlisted.features.unified_layouts.unified_image_layouts,
+        vk::FALSE
+    );
+
+    device.extensions.push(extension.to_owned());
+    let caps = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    assert!(caps.unified_layouts);
+    assert!(caps.extensions.contains(&extension));
+    assert_eq!(
+        caps.features.unified_layouts.unified_image_layouts,
+        vk::TRUE
+    );
+    assert_eq!(
+        caps.features.unified_layouts.unified_image_layouts_video,
+        vk::FALSE
+    );
+
+    device.features.unified_layouts.unified_image_layouts = vk::FALSE;
+    let unreported = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    assert!(!unreported.unified_layouts);
+    assert!(!unreported.extensions.contains(&extension));
 }

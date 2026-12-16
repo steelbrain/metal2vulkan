@@ -303,16 +303,27 @@ pub enum AnswerGap {
     /// every device has the gap. A row's own words decide it ([`Self::held_by_words`]): the list
     /// holds no case under it.
     OrderedFetchWithinDraw,
+    /// The count of a fragment function's runs: a fragment function that writes memory in a
+    /// pipeline of more than one sample runs as many times per pixel as the device runs it
+    /// (`PrecisionNote::DeviceFragmentRuns`), where Apple's GPUs were measured to run it once per
+    /// covered sample. Documented Metal names no run count for it (MSL section 5.5 names only
+    /// sample-qualified inputs, `[[sample_id]]` and `[[color(m)]]` as making a function run per
+    /// sample), so a count of its runs is the device's own answer, a valid Metal answer, not the
+    /// reference's; Vulkan runs a fragment shader without sample shading at least once per pixel,
+    /// and no query states how many times. Every device has it, and the list's entry alone holds
+    /// a case under it.
+    FragmentRuns,
 }
 
 impl AnswerGap {
     /// Every gap.
-    pub const ALL: [AnswerGap; 5] = [
+    pub const ALL: [AnswerGap; 6] = [
         AnswerGap::FragmentSubgroupUnderTwoQuads,
         AnswerGap::ClippedPrimitiveSplit,
         AnswerGap::QuadsSplitByClipping,
         AnswerGap::HelperThreadWords,
         AnswerGap::OrderedFetchWithinDraw,
+        AnswerGap::FragmentRuns,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -322,6 +333,7 @@ impl AnswerGap {
             Self::QuadsSplitByClipping => "quads_split_by_clipping",
             Self::HelperThreadWords => "helper_thread_words",
             Self::OrderedFetchWithinDraw => "ordered_fetch_within_draw",
+            Self::FragmentRuns => "fragment_runs",
         }
     }
 
@@ -331,7 +343,8 @@ impl AnswerGap {
         match self {
             Self::FragmentSubgroupUnderTwoQuads
             | Self::ClippedPrimitiveSplit
-            | Self::QuadsSplitByClipping => &[],
+            | Self::QuadsSplitByClipping
+            | Self::FragmentRuns => &[],
             Self::HelperThreadWords => &[
                 PrecisionNote::FragmentSimdgroupGrouping,
                 PrecisionNote::QuadsSplitByClipping,
@@ -365,8 +378,8 @@ impl AnswerGap {
     /// gap. The subgroup gap: the fragment stage runs subgroups, and the smallest it may run one
     /// with (the product's subgroup model: the pinnable range, else the API size) holds fewer
     /// than two quads. The clipped-primitive split: the device does not draw through Metal (its
-    /// driver is not MoltenVK). The split quads: the driver is lavapipe's. A gap a row's words
-    /// decide: every device.
+    /// driver is not MoltenVK). The split quads: the driver is lavapipe's. The fragment runs, and
+    /// a gap a row's words decide: every device.
     pub fn has(self, description: &DeviceDescription, profile: &DeviceProfile) -> bool {
         match self {
             Self::FragmentSubgroupUnderTwoQuads => {
@@ -375,7 +388,7 @@ impl AnswerGap {
             }
             Self::ClippedPrimitiveSplit => description.driver_id != Some(DriverId::MOLTENVK),
             Self::QuadsSplitByClipping => description.driver_id == Some(DriverId::MESA_LLVMPIPE),
-            Self::HelperThreadWords | Self::OrderedFetchWithinDraw => true,
+            Self::HelperThreadWords | Self::OrderedFetchWithinDraw | Self::FragmentRuns => true,
         }
     }
 
@@ -392,11 +405,11 @@ impl AnswerGap {
 
     /// Whether the case's structure decides whether its answer can meet the gap
     /// ([`Self::met_by`]): the clipped-primitive split's and the split quads'; and a gap a row's
-    /// words decide, which no case's structure meets. The subgroup gap is held by the list's
-    /// entry alone.
+    /// words decide, which no case's structure meets. The subgroup gap and the fragment runs are
+    /// held by the list's entry alone.
     pub fn decided_by_case(self) -> bool {
         match self {
-            Self::FragmentSubgroupUnderTwoQuads => false,
+            Self::FragmentSubgroupUnderTwoQuads | Self::FragmentRuns => false,
             Self::ClippedPrimitiveSplit
             | Self::QuadsSplitByClipping
             | Self::HelperThreadWords
@@ -413,7 +426,7 @@ impl AnswerGap {
     /// ([`Self::held_by_words`]) by none.
     pub fn met_by<S: Borrow<SourceRow>>(self, checked: &CheckedCase<S>) -> bool {
         match self {
-            Self::FragmentSubgroupUnderTwoQuads => true,
+            Self::FragmentSubgroupUnderTwoQuads | Self::FragmentRuns => true,
             Self::HelperThreadWords | Self::OrderedFetchWithinDraw => false,
             Self::QuadsSplitByClipping => {
                 let shader = &checked.primary;

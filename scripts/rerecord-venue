@@ -43,8 +43,9 @@
 #   --retry-failed for those. --retry-failed first drops the done-list's `failed` runs, which
 #   recorded no evidence, so they run again; a timeout, a device crash, or a device-wait timeout
 #   is never retried (the GPU hang protocol owns those).
-# - GPU safety. One run at a time; no round starts while the hang tripwire (~/.cache/m2v-gpu/hang,
-#   /tmp/m2v-gpu.hang) exists, and the batch checks it before every run; each run is killed whole
+# - GPU safety. One run at a time; no round starts while the hang tripwire
+#   (${XDG_STATE_HOME:-~/.local/state}/m2v-gpu/hang, or at its older locations ~/.cache/m2v-gpu/hang
+#   and /tmp/m2v-gpu.hang) exists, and the batch checks it before every run; each run is killed whole
 #   at 300 s, with device waits bounded at 60 s; the batch stops after a run that hung or crashed
 #   the device. Each GPU round is under a 2-hour alarm; if it fires, this script writes the
 #   tripwire itself (only a human clears it, after the suspected-hang protocol).
@@ -154,8 +155,11 @@ elapsed() { echo $(( $(date +%s) - start )); }
     echo "cases:${case_flags:- every case with a current Metal row in $metal}"
     [ -z "$profile" ] || echo "restricted to the profile $profile (--profiles-layer)"
 } > "$log"
-trip=$HOME/.cache/m2v-gpu/hang
-tripped() { [ -e "$trip" ] || [ -e /tmp/m2v-gpu.hang ]; }
+# The hang tripwire where the validation crate writes it (src/gpu/tripwire.rs: a relative or empty
+# XDG_STATE_HOME is ignored), and its older locations, which are read and never written.
+case ${XDG_STATE_HOME:-} in /*) state_home=$XDG_STATE_HOME ;; *) state_home=$HOME/.local/state ;; esac
+trip=$state_home/m2v-gpu/hang
+tripped() { [ -e "$trip" ] || [ -e "$HOME/.cache/m2v-gpu/hang" ] || [ -e /tmp/m2v-gpu.hang ]; }
 if [ -n "$retry" ] && [ -f "$out/done.tsv" ]; then
     # Keep every complete line but the failed runs' (the third field); a cut last line, which the
     # batch would drop anyway, goes too.

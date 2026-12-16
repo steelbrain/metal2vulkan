@@ -40,10 +40,10 @@ pub(crate) mod mesh_arguments;
 pub(crate) mod neutral;
 pub(crate) mod pvrtc_decode;
 pub(crate) mod rate_map;
-pub(crate) mod replay;
 pub(crate) mod state;
 pub(crate) mod table;
 pub(crate) mod ycbcr_convert;
+pub(crate) mod ycbcr_store;
 
 pub use argument_buffer::{
     ArgumentBufferLayout, ArgumentDescriptor, ArgumentLayoutError, ArgumentMember, ArgumentType,
@@ -61,7 +61,6 @@ pub use rate_map::{
     RasterizationRateMap, RateMapDescriptor, RateMapError, RateMapLayerDescriptor, UnpinnedCompile,
     MAX_SCREEN_EXTENT,
 };
-pub(crate) use replay::{merged_fragment_table, merged_vertex, MergedVertex};
 pub use state::{SamplerDescriptor, StageInRegion};
 #[cfg(test)]
 pub(crate) use table::FunctionTableWords;

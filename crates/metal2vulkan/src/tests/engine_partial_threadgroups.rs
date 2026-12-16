@@ -272,8 +272,8 @@ fn a_partial_threadgroup_s_shared_slice_holds_zero_past_its_threads() {
     assert!(checked > 0, "no profile lowers the plain kernel");
 }
 
-/// The variant is refused with another form of the kernel's: a flat grid, folded groups, or a
-/// replay's bindings, naming its cause, `OtherForm`. With emulated simdgroups it is made, its exchanges walked
+/// The variant is refused with another form of the kernel's: a flat grid or folded groups,
+/// naming its cause, `OtherForm`. With emulated simdgroups it is made, its exchanges walked
 /// (`engine_identity`'s `an_emulated_partial_threadgroup_exchanges_among_metal_s_threads`).
 #[test]
 fn partial_threadgroups_are_refused_with_another_form() {
@@ -281,11 +281,7 @@ fn partial_threadgroups_are_refused_with_another_form() {
         return;
     };
     let dev = device("moltenvk-m3", |_| {});
-    let forms: [fn(&mut LoweringInputs); 3] = [
-        |i| i.flat_grid = true,
-        |i| i.folded_groups = true,
-        |i| i.replay_bindings = true,
-    ];
+    let forms: [fn(&mut LoweringInputs); 2] = [|i| i.flat_grid = true, |i| i.folded_groups = true];
     for (n, form) in forms.into_iter().enumerate() {
         let mut inputs = LoweringInputs::new();
         inputs.partial_threadgroups = true;

@@ -10,12 +10,12 @@ Every public item of the macOS 27.2 SDK (Xcode 27.2, 27B52)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 654 | 29 |
-| missing | 1057 | 34 |
+| implemented | 655 | 29 |
+| missing | 1056 | 34 |
 | out of scope | 424 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 297; by the translator's values: 357. Missing by size: S 184, M 190, L 307, XL 376.
+Implemented by the runtime: 298; by the translator's values: 357. Missing by size: S 184, M 189, L 307, XL 376.
 
 ## Missing, in build order
 
@@ -34,7 +34,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | pipeline creation forms (from a function, with a completion handler) | S | 6 | `MTLDevice.newRenderPipelineStateWithDescriptor:options:completionHandler:`, `MTLDevice.newComputePipelineStateWithFunction:error:`, `MTLDevice.newComputePipelineStateWithFunction:options:reflection:error:`, ... |
 | render pass descriptor fields | S/M/L | 5 | `MTLRenderPassAttachmentDescriptor.storeActionOptions`, `MTLRenderPassDescriptor.imageblockSampleLength`, `MTLRenderPassDescriptor.threadgroupMemoryLength`, ... |
 | encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses) | S/M/L | 13 | `MTLBlitCommandEncoder.synchronizeTexture:slice:level:`, `MTLBlitCommandEncoder.copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:`, `MTLBlitCommandEncoder.copyFromTexture:toTexture:`, ... |
-| `textureBarrier` and queue-stage barriers | S/M | 2 | `MTLCommandEncoder.barrierAfterQueueStages:beforeStages:`, `MTLRenderCommandEncoder.textureBarrier` |
+| `textureBarrier` | S | 1 | `MTLRenderCommandEncoder.textureBarrier` |
 | a pipeline state's reflection after creation | S | 2 | `MTLComputePipelineState.reflection`, `MTLRenderPipelineState.reflection` |
 | function handles by name, and a handle's type and ID | S | 6 | `MTLComputePipelineState.functionHandleWithName:`, `MTLFunctionHandle.functionType`, `MTLFunctionHandle.name`, ... |
 | a specialized function's name | S | 1 | `MTLFunctionDescriptor.specializedName` |
@@ -1192,7 +1192,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLCommandEncoder.device` | property | missing | S: every encoder's device |
 | `MTLCommandEncoder.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
 | `MTLCommandEncoder.endEncoding` | method | implemented | `ComputeCommandEncoder::end_encoding` (runtime): each encoder's `end_encoding(self)` |
-| `MTLCommandEncoder.barrierAfterQueueStages:beforeStages:` | method | missing | M: a barrier between this encoder's stages and earlier work of the queue (macOS 26) |
+| `MTLCommandEncoder.barrierAfterQueueStages:beforeStages:` | method | implemented | `ComputeCommandEncoder::barrier_after_queue_stages` (runtime): each encoder's `barrier_after_queue_stages`, taking no stages: it records nothing, as every encoder is ordered after the queue's earlier work already |
 | `MTLCommandEncoder.insertDebugSignpost:` | method | missing | S: debug signposts: no effect on results |
 | `MTLCommandEncoder.pushDebugGroup:` | method | missing | S: debug groups: no effect on results |
 | `MTLCommandEncoder.popDebugGroup` | method | missing | S: debug groups |

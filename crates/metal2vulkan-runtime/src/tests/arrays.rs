@@ -14,6 +14,10 @@
 //!   of it at every other index, and objects dropped one at a time give their index to the next,
 //!   more than 4,000 sampler states and 65,536 textures in all, the descriptor-slot gauge
 //!   counting each index once and back to zero after them.
+//! - On every device of the cfg's kind, a texture's or a texture buffer's placement and its
+//!   vacating each write their elements in one `vkUpdateDescriptorSets` call: a plain texture, a
+//!   texture that displaces it, a texture buffer that displaces that, a colour render target, and
+//!   the render target's and the texture buffer's vacating.
 //! - On every device of the cfg's kind whose limits hold the second-plane array, the device
 //!   supports set 2's layout, makes no set 2 with itself (the gauge reads 0), makes it once
 //!   where asked, again asked hands back the same set (the gauge reads 1), and none is left once
@@ -102,11 +106,13 @@ mod on_device {
     use super::refusal;
     use crate::arrays::{
         layout_counts, make_plane_set, supported, with_arrays_layout, with_planes_layout, Arrays,
+        SAMPLED_BINDING,
     };
+    use crate::floor::TEXTURES;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::{
-        Device, DeviceOptions, IndexClass, PixelFormat, Refusal, SamplerDescriptor, StorageMode,
-        TextureDescriptor, TextureType, TextureUsage,
+        Device, DeviceOptions, IndexClass, MemoryClass, PixelFormat, Refusal, SamplerDescriptor,
+        StorageMode, TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::vk;
     use std::ops::Range;
@@ -199,6 +205,169 @@ mod on_device {
                 (0, 0, 0),
                 "{name}"
             );
+        }
+    }
+
+    /// Each placement and each vacating of a texture or a texture buffer is one
+    /// `vkUpdateDescriptorSets` call (`Arrays::updates`), whatever elements it writes: a plain
+    /// texture at an index; a texture that displaces it there (its texel-buffer elements, its
+    /// second element and set 2's written null too); a texture buffer that displaces that (the
+    /// texture elements null); a colour render target, whose second element a draw reads an
+    /// attachment through; the render target's vacating (its second element null); and the
+    /// texture buffer's. A vacating runs on the reaper's side, so each is read once the
+    /// descriptor-slot gauge fell.
+    #[test]
+    fn every_device_writes_a_placement_s_or_a_vacating_s_elements_in_one_call() {
+        let instance = crate::tests::validation::instance(&[]);
+        for (name, physical) in devices_of_the_cfgs_kind(&instance) {
+            let device = Device::new(&physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            let counters = device.counters();
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let calls = || core.arrays.updates();
+            let slots = || counters.gauges().descriptor_slots;
+            let fell_to = |slots_then: u64| {
+                let deadline = Instant::now() + std::time::Duration::from_secs(20);
+                while slots() > slots_then {
+                    assert!(Instant::now() < deadline, "{name}: a vacating never ran");
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            };
+            let mut seen = Vec::new();
+            let mut count = |shape: &'static str, before: u64| seen.push((shape, calls() - before));
+            let texture = |usage: TextureUsage, index: u32| {
+                let mut d =
+                    TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+                d.usage = usage;
+                d.storage_mode = StorageMode::Private;
+                (device.new_texture(&d, Some(index)))
+                    .unwrap_or_else(|error| panic!("{name}: a texture at {index}: {error}"))
+            };
+            let read_write = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let before = calls();
+            let plain = texture(read_write, 1);
+            count("plain", before);
+            let before = calls();
+            let displacing = texture(read_write, 1);
+            count("displacing", before);
+            let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a block");
+            let data = (device.new_buffer(block.id, 0, 4096, None)).expect("a buffer");
+            let mut d =
+                TextureDescriptor::new(TextureType::TextureBuffer, PixelFormat::R32Uint, 4, 1);
+            d.usage = TextureUsage::SHADER_READ;
+            let before = calls();
+            let texels = (data.new_texture(&d, Some(1), 0, 16))
+                .unwrap_or_else(|error| panic!("{name}: a texture buffer: {error}"));
+            count("texels_displacing", before);
+            let before = calls();
+            let target = texture(TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ, 2);
+            count("render_target", before);
+            let (before, held) = (calls(), slots());
+            drop(target);
+            fell_to(held - 1);
+            count("render_target_vacated", before);
+            let (before, held) = (calls(), slots());
+            drop(texels);
+            fell_to(held - 1);
+            count("texels_vacated", before);
+            assert!(
+                seen.iter().all(|&(_, calls)| calls == 1),
+                "{name}: the vkUpdateDescriptorSets calls of each placement and vacating: {seen:?}"
+            );
+            println!("{name}: one call each: {seen:?}");
+            drop((plain, displacing, data, block, device));
+        }
+    }
+
+    /// No call writes a null element before an element that names a view, and a colour render
+    /// target's placement writes its second element, its view, first (`Arrays::calls`: each
+    /// call's writes in its order, each null or not): a render target's placement, whose sampled
+    /// element is null; another's placement and its vacating; a texture's placement that
+    /// displaces the first, which writes the second element null beside its own views; a texture
+    /// shaders only write, whose sampled element is null beside its storage view; and a texture
+    /// buffer's placement that displaces that texture, which writes the texture's elements null
+    /// beside its own texel-buffer view. On a device without the attachment feedback loop no
+    /// placement writes a second element; the order of the rest still holds, and the test says
+    /// so.
+    #[test]
+    fn every_device_writes_an_index_s_views_before_its_nulls_in_its_call() {
+        let instance = crate::tests::validation::instance(&[]);
+        for (name, physical) in devices_of_the_cfgs_kind(&instance) {
+            let device = Device::new(&physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            let counters = device.counters();
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let slots = || counters.gauges().descriptor_slots;
+            let fell_to = |slots_then: u64| {
+                let deadline = Instant::now() + std::time::Duration::from_secs(20);
+                while slots() > slots_then {
+                    assert!(Instant::now() < deadline, "{name}: a vacating never ran");
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            };
+            let texture = |usage: TextureUsage, index: u32| {
+                let mut d =
+                    TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+                d.usage = usage;
+                d.storage_mode = StorageMode::Private;
+                (device.new_texture(&d, Some(index)))
+                    .unwrap_or_else(|error| panic!("{name}: a texture at {index}: {error}"))
+            };
+            let from = core.arrays.calls().len();
+            let target = texture(TextureUsage::RENDER_TARGET, 1);
+            let vacated = texture(TextureUsage::RENDER_TARGET, 2);
+            let held = slots();
+            drop(vacated);
+            fell_to(held - 1);
+            let read_write = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let displacing = texture(read_write, 1);
+            let written = texture(TextureUsage::SHADER_WRITE, 3);
+            let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a block");
+            let data = (device.new_buffer(block.id, 0, 4096, None)).expect("a buffer");
+            let mut d =
+                TextureDescriptor::new(TextureType::TextureBuffer, PixelFormat::R32Uint, 4, 1);
+            d.usage = TextureUsage::SHADER_READ;
+            let texels = (data.new_texture(&d, Some(3), 0, 16))
+                .unwrap_or_else(|error| panic!("{name}: a texture buffer at 3: {error}"));
+            let calls = core.arrays.calls().split_off(from);
+            assert_eq!(
+                calls.len(),
+                6,
+                "{name}: two render targets' placements, a vacating, a displacing texture's, a \
+                 write-only texture's and a displacing texture buffer's placements; calls: \
+                 {calls:?}"
+            );
+            let null_first: Vec<_> = (calls.iter())
+                .filter(|call| {
+                    !(call.iter())
+                        .skip_while(|write| !write.3)
+                        .all(|write| write.3)
+                })
+                .collect();
+            assert!(
+                null_first.is_empty(),
+                "{name}: calls that write a null element before a view: {null_first:?}; \
+                 every call: {calls:?}"
+            );
+            let set = core.arrays.set();
+            let first = (calls.first()).and_then(|call| call.first()).copied();
+            match core.feedback_loop {
+                true => assert_eq!(
+                    first,
+                    Some((set, SAMPLED_BINDING, 1 + TEXTURES, false)),
+                    "{name}: the render target's placement's first write; every call: {calls:?}"
+                ),
+                false => println!("{name}: no feedback loop, so no second element is written"),
+            }
+            println!(
+                "{name}: views before nulls in each of {} calls: {calls:?}",
+                calls.len()
+            );
+            drop((target, displacing, written, texels, data, block, device));
         }
     }
 

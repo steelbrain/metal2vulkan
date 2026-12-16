@@ -409,6 +409,101 @@ mod on_device {
         });
     }
 
+    /// Off unified memory a texture over host memory's import is the counted copy whatever its
+    /// size and usage, made with a fence or without one: measured on discrete cards, in place lost
+    /// to the copy on repeated reads at every size on one card and on writes past a size on others
+    /// (the crate's README, known gaps of memory blocks), so no size or usage is in place there.
+    /// On every device in both forms, a texture of 16 by 4 and 64 by 64 RGBA8Unorm texels (256
+    /// bytes and 16 KiB) and of 1024 by 1024 BGRA8Unorm texels (4 MiB), each over an import of
+    /// its own, with usage read alone, read and shader write, and read and render target, made by
+    /// `Buffer::new_texture` and by `Buffer::new_texture_fenced`: off unified memory each is the
+    /// counted copy under `OverCause::HostMemory`, counts no restore pair and no texture in
+    /// place, and its fence is not called. On unified memory each form is printed, as the device's
+    /// linear image decides it.
+    #[test]
+    fn each_device_copies_a_texture_over_host_memory_off_unified_memory_whatever_its_size_and_usage(
+    ) {
+        each_device_in_both_forms(Label::HostCopyByUsage, |name, _, device| {
+            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
+                println!("host_copy_by_usage: {name}: imports no host memory; skipped");
+                return;
+            };
+            let unified = device.has_unified_memory();
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 18)).expect("a grant");
+            let mut index = first;
+            let counters = device.counters();
+            let gate = Mutex::new(());
+            let sizes = [
+                (PixelFormat::RGBA8Unorm, [16, 4]),
+                (PixelFormat::RGBA8Unorm, [64, 64]),
+                (PixelFormat::BGRA8Unorm, [1024, 1024]),
+            ];
+            let usages = [
+                ("read", TextureUsage::SHADER_READ),
+                (
+                    "read and write",
+                    TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
+                ),
+                (
+                    "read and render",
+                    TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET,
+                ),
+            ];
+            for (format, [width, height]) in sizes {
+                let answer = (device.minimum_linear_texture_alignment(format))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let pitch = (u64::from(width) * 4).next_multiple_of(answer);
+                let len = (pitch * u64::from(height)).next_multiple_of(alignment);
+                let (pointer, mapping) = host_memory(len, alignment);
+                let (release, released) = releasing();
+                // SAFETY: the memory is the test's, allocated until it frees it after the
+                // import's release.
+                let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
+                    .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
+                let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+                for (what, usage) in usages {
+                    let mut d = TextureDescriptor::new(TextureType::Type2D, format, width, height);
+                    d.usage = usage;
+                    let label = format!("{name}: {width}x{height} {format:?}, {what}");
+                    let before = counters.metrics();
+                    let plain = (buffer.new_texture(&d, Some(index), 0, pitch))
+                        .unwrap_or_else(|error| panic!("{label}: a make: {error}"));
+                    let mut fence = Gate::new(&gate, None);
+                    let fenced =
+                        (buffer.new_texture_fenced(&d, Some(index + 1), 0, pitch, &mut fence))
+                            .unwrap_or_else(|error| panic!("{label}: a fenced make: {error}"));
+                    let after = counters.metrics();
+                    index += 2;
+                    let forms = [&plain, &fenced]
+                        .map(|texture| texture.copied_over().map(|(_, copy)| copy.kind.cause));
+                    let counted = (
+                        restore_pair(&before, &after).0,
+                        after.textures_in_place_over_imports
+                            - before.textures_in_place_over_imports,
+                        fence.befores + fence.afters,
+                    );
+                    println!(
+                        "host_copy_by_usage: {label}: unified memory {unified}: forms (plain, \
+                         fenced) {forms:?}; restore copies, textures in place and fence calls \
+                         {counted:?}"
+                    );
+                    if !unified {
+                        assert_eq!(
+                            (forms, counted),
+                            ([Some(OverCause::HostMemory); 2], (0, 0, 0)),
+                            "{label}: off unified memory, the counted copy for either make"
+                        );
+                    }
+                    drop((plain, fenced));
+                }
+                drop((buffer, import));
+                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+                free(mapping);
+            }
+        });
+    }
+
     /// A texture over host memory, made by either call, is restored inside its make: where it
     /// is in place (an integrated or CPU device), the make runs the save and write-back of the
     /// bytes under its image in a submission of the runtime's own and returns once it completed,

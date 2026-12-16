@@ -352,8 +352,8 @@ impl VenueProfile {
 /// IDs, driver ID, version, and info), and the translation key ([`VenueProfile::key_of`]) of the
 /// device's description read at API 1.2, with every description member that differs beside it
 /// as its explanation. `unread` are the description members that differ while the key holds:
-/// members no translation reads (a `VK_EXT_device_generated_commands` stage mask the capture
-/// cannot state, say), which leave every artifact and record as they are, so the run proceeds and
+/// members no translation reads (the allocation sizes of a host whose memory differs from the
+/// capture's, say), which leave every artifact and record as they are, so the run proceeds and
 /// reports them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VenueCheck {

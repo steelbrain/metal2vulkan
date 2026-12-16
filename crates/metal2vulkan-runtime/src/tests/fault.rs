@@ -1,13 +1,18 @@
 //! A lost device's fault report keeps the driver's addresses as reported, the instruction pointers
 //! apart from the accesses, each list in the driver's order, and places them among the runtime's
-//! ranges. A queue's record keeps its last commits, each with the first and last states it set.
-//! Under a device cfg, the report names each queue's last command buffers and the pipeline states
-//! they set, and the device's own read names them too, after a loss without a fault report.
+//! ranges. A queue's record keeps its last commits, each with the first and last states it set,
+//! and how each retired: completed, or ended with its error. A lost device's timing names its
+//! last completion before the loss. Under a device cfg, the report names each queue's last command
+//! buffers and the pipeline states they set, and the device's own read names them too, after a
+//! loss without a fault report; at a loss the record says how each command buffer ended, and the
+//! device's timing names the completion thread's last completion and the command buffers then in
+//! flight.
 
 use crate::fault::{
     split, Binds, FaultAddress, RangeKind, Recent, Spans, BINDS_KEPT, FREED, RECENT,
 };
-use crate::{BlockId, BoundState};
+use crate::{BlockId, BoundState, CommandBufferError, LossTiming};
+use crate::{FaultRange, RangeFreed};
 use ash::vk::{self, DeviceFaultAddressInfoEXT, DeviceFaultAddressTypeEXT as Kind, Handle};
 
 #[test]
@@ -178,8 +183,8 @@ fn an_address_is_placed_among_the_live_and_the_last_freed_ranges() {
 
 /// A queue's record keeps its last [`RECENT`] commits, oldest dropped first, each with how many
 /// states it set, the first [`BINDS_KEPT`] and the last [`BINDS_KEPT`] after them, each by its
-/// kind. A retirement marks its own commit only: a slot an earlier commit retired in reads as not
-/// retired once a later commit takes it.
+/// kind. A retirement marks its own commit only, with its error: a slot an earlier commit retired
+/// in, with an error or none, reads as not retired and with no error once a later commit takes it.
 #[test]
 fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
     let recent = Recent::default();
@@ -192,11 +197,12 @@ fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
         }
         marks.push(recent.committed(0x100 + n, 1_000 + n, &binds));
     }
-    // In the queue's order, all but the last two.
-    for &mark in &marks[..marks.len() - 2] {
-        recent.retired(mark);
+    // In the queue's order, all but the last two, every other one ended.
+    let ended = |n: u64| (n % 2 == 1).then_some(CommandBufferError::NotRun);
+    for (n, &mark) in (0..).zip(&marks[..marks.len() - 2]) {
+        recent.retired(mark, ended(n));
     }
-    recent.retired(0);
+    recent.retired(0, Some(CommandBufferError::OutOfMemory));
     let mut read = Vec::new();
     recent.read(7, 2_000, &mut read);
     read.sort_by_key(|(mark, _)| *mark);
@@ -209,11 +215,13 @@ fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
         .map(|n| {
             let first: Vec<_> = (0..n.min(kept)).map(state).collect();
             let last: Vec<_> = (kept.max(n.saturating_sub(kept))..n).map(state).collect();
+            let retired = n < commits - 2;
             (
                 7,
                 0x100 + n,
                 1_000 + n,
-                n < commits - 2,
+                retired,
+                ended(n).filter(|_| retired),
                 n,
                 first,
                 last,
@@ -229,6 +237,7 @@ fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
                 c.tag,
                 c.committed,
                 c.retired,
+                c.error,
                 c.binds,
                 c.first,
                 c.last,
@@ -246,18 +255,202 @@ fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
     );
 }
 
+/// A retirement keeps its error, each of [`CommandBufferError`]'s: read back, each command buffer
+/// retired with the error it ended with, None where it completed, and its line says "completed"
+/// or "ended" with the error. One not retired has none, and its line says so.
+#[test]
+fn a_retirement_keeps_the_error_it_ended_with() {
+    let recent = Recent::default();
+    let errors = [
+        None,
+        Some(CommandBufferError::DeviceLost { in_flight: false }),
+        Some(CommandBufferError::DeviceLost { in_flight: true }),
+        Some(CommandBufferError::NotRun),
+        Some(CommandBufferError::InvalidResource),
+        Some(CommandBufferError::OutOfMemory),
+    ];
+    let mut want = Vec::new();
+    for (n, error) in (0..).zip(errors) {
+        let mark = recent.committed(0x600 + n, 1_000, &Binds::default());
+        recent.retired(mark, error);
+        want.push((0x600 + n, true, error));
+    }
+    recent.committed(0x6ff, 1_000, &Binds::default());
+    want.push((0x6ff, false, None));
+    assert!(want.len() <= RECENT, "every commit kept");
+    let mut read = Vec::new();
+    recent.read(1, 1_000, &mut read);
+    read.sort_by_key(|(mark, _)| *mark);
+    let got: Vec<_> = (read.iter())
+        .map(|(_, cb)| (cb.tag, cb.retired, cb.error))
+        .collect();
+    assert_eq!(got, want);
+    let lines: Vec<String> = read.iter().map(|(_, cb)| cb.to_string()).collect();
+    let line = |tag: &str, how: &str| {
+        format!(
+            "command buffer {tag} of queue 1, committed 0.000 s before, {how}; 0 pipeline states \
+             set"
+        )
+    };
+    let hows = [
+        "completed",
+        "ended DeviceLost { in_flight: false }",
+        "ended DeviceLost { in_flight: true }",
+        "ended NotRun",
+        "ended InvalidResource",
+        "ended OutOfMemory",
+        "not retired",
+    ];
+    let tags = [
+        "0x600", "0x601", "0x602", "0x603", "0x604", "0x605", "0x6ff",
+    ];
+    let want: Vec<String> = (tags.iter().zip(hows))
+        .map(|(tag, how)| line(tag, how))
+        .collect();
+    assert_eq!(lines, want);
+}
+
+/// A lost device's timing says how long before the loss the completion thread last saw a
+/// completion, in seconds to the millisecond, and how many command buffers were then in flight,
+/// or that it saw none; how long the failing call was in the driver, to the microsecond, and,
+/// for a `vkQueueSubmit2`, whether a free of the runtime's ran beside it, or that the runtime did
+/// not time it; the frees in flight; and each range freed in the second before the loss, oldest
+/// first, its ages counted back from the loss, or that none was.
+#[test]
+fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before_the_loss() {
+    let range = |kind, address, made, at, waited_for| FaultRange {
+        kind,
+        address,
+        len: 0x10000,
+        made,
+        freed: Some(RangeFreed {
+            at,
+            in_flight: 2,
+            waited_for,
+        }),
+    };
+    let seen = LossTiming {
+        at: 7_000_000_000,
+        last_completion: Some(4_655_000_000),
+        in_flight: 3,
+        call_nanos: Some(125_000),
+        call_met_free: Some(true),
+        frees_in_flight: 1,
+        freed: vec![
+            range(
+                RangeKind::Import,
+                0x4000_0000,
+                6_000_000_000,
+                6_500_000_000,
+                None,
+            ),
+            range(
+                RangeKind::Export(BlockId(4)),
+                0x5000_0000,
+                1_000_000_000,
+                6_880_000_000,
+                Some(17),
+            ),
+        ],
+    };
+    assert_eq!(
+        seen.to_string(),
+        "the completion thread last saw a completion 2.345 s before the loss, with 3 command \
+         buffers in flight then; the failing call returned it after 0.000125 s in the driver, \
+         while a free of the runtime's ran; 1 frees in flight at the loss; 2 ranges freed in the \
+         1 s before the loss, oldest first: import [0x40000000, +0x10000) made 1.000 s before, \
+         freed 0.500 s before with 2 command buffers in flight; export block 4 [0x50000000, \
+         +0x10000) made 6.000 s before, freed 0.120 s before with 2 command buffers \
+         in flight, after progress 17"
+    );
+    let waited = LossTiming {
+        call_nanos: Some(2_000_100_000),
+        call_met_free: None,
+        frees_in_flight: 0,
+        freed: Vec::new(),
+        ..seen.clone()
+    };
+    assert_eq!(
+        waited.to_string(),
+        "the completion thread last saw a completion 2.345 s before the loss, with 3 command \
+         buffers in flight then; the failing call returned it after 2.000100 s in the driver; 0 \
+         frees in flight at the loss; no range freed in the 1 s before the loss"
+    );
+    let none = LossTiming {
+        at: 7_000_000_000,
+        last_completion: None,
+        in_flight: 0,
+        call_nanos: None,
+        call_met_free: None,
+        frees_in_flight: 0,
+        freed: Vec::new(),
+    };
+    assert_eq!(
+        none.to_string(),
+        "the completion thread saw no completion before the loss; the runtime did not time the \
+         failing call; 0 frees in flight at the loss; no range freed in the 1 s before the loss"
+    );
+}
+
+/// The book's freed ranges since a host time are those whose free came at it or later, oldest
+/// first; a live range is none of them.
+#[test]
+fn the_ranges_freed_since_a_time_are_the_newest_freed() {
+    let spans = Spans::default();
+    let buffer = vk::Buffer::from_raw;
+    for n in 1..=3 {
+        spans.made(buffer(n), n << 20, 1 << 20, RangeKind::Import);
+    }
+    spans.freed(buffer(1), 0, None);
+    let since = crate::host_time();
+    spans.freed(buffer(2), 1, None);
+    let freed = spans.freed_since(since);
+    assert_eq!(
+        freed.iter().map(|range| range.address).collect::<Vec<_>>(),
+        [2 << 20],
+        "the one freed since, not the one freed before it or the live one"
+    );
+    assert_eq!(spans.freed_since(0).len(), 2, "both freed since 0");
+}
+
 /// Under a device cfg, on every device of the cfg's kind: the fault report's record of each
 /// queue's last command buffers, read as the report reads it and as the device's own read does.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::fault::{recent, BINDS_KEPT, RECENT};
-    use crate::tests::command::on_device::{each_device, finished, shared_event, Arena};
+    use crate::fault::{recent, RangeKind, BINDS_KEPT, RECENT};
+    use crate::tests::allocation_retries::HeldFrees;
+    use crate::tests::command::on_device::{
+        each_device, fill, finished, shared_event, Arena, Busy, PATIENCE,
+    };
     use crate::tests::compute::on_device::step;
     use crate::tests::draw::on_device::{descriptor, examples, pass, run, state, target};
+    use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::labels::Label;
-    use crate::{BoundState, CommandBufferError, DeviceLoss, DispatchType, PixelFormat};
-    use crate::{RecentCommandBuffer, TextureUsage};
+    use crate::{host_time, BoundState, CommandBufferError, DeviceLoss, DispatchType};
+    use crate::{CommandBuffer, PixelFormat, RecentCommandBuffer};
+    use crate::{Device, TextureUsage};
     use ash::vk;
+    use std::sync::atomic::Ordering::{Relaxed, SeqCst};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    /// Waits up to [`PATIENCE`] for `done`; past it, fails naming `what` and what the submit and
+    /// completion threads hold.
+    fn waited(name: &str, device: &Device, what: &str, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + PATIENCE;
+        while !done() {
+            if Instant::now() >= deadline {
+                let core = device.core();
+                panic!(
+                    "{name}: timed out waiting for {what}; the submit thread: {}; the completion \
+                     thread: {}",
+                    core.work.stall(),
+                    core.done.stall(&core.device)
+                );
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
 
     /// The binds the record keeps of `set`, the states set in order: the first [`BINDS_KEPT`],
     /// then the last [`BINDS_KEPT`] of those after them.
@@ -522,6 +715,362 @@ mod on_device {
                 "{name}: {line}"
             );
             drop((drawn, compute, x, arena, first, late, queue, device));
+        });
+    }
+
+    /// At a loss, the record says how each command buffer retired: the one that completed
+    /// before it says so, the one in flight at it ended `DeviceLost` in flight, and the one held at
+    /// an event wait ended `DeviceLost` not in flight, each with its error. The device's loss
+    /// timing, None before the loss, names the loss's host time, between the host times read
+    /// around the report, and the completion thread's last completion before it, between the
+    /// first gate's opening and the completion thread's seeing that command buffer's progress
+    /// value, with the command buffers then in flight: the one held on the GPU behind a second
+    /// gate. The loss comes once the completion thread has seen that value, not once the command
+    /// buffer has retired: on lavapipe the round that saw it stays in its read of the timestamps
+    /// until the second gate opens.
+    #[test]
+    fn a_lost_device_names_how_its_command_buffers_ended_and_its_last_completion() {
+        each_device(Label::FaultLossTiming, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let (x, y) = (arena.buffer(), arena.buffer());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let other = device.new_command_queue(4).expect("a queue");
+            assert_eq!(device.loss_timing(), None, "{name}: none before the loss");
+            // Each a submission of its own behind a gate of its own, in this order on the GPU's
+            // queue: the first gate, the command buffer that completes, the second gate, the one
+            // in flight at the loss.
+            let submitted = |command_buffer: &CommandBuffer, what: &str| {
+                let before = device.counters().metrics().submissions;
+                command_buffer.commit().expect("a commit");
+                waited(name, &device, what, || {
+                    device.counters().metrics().submissions > before
+                });
+            };
+            let first_gate = Busy::new(&device);
+            let completed = queue.command_buffer().expect("a command buffer");
+            completed.set_tag(0x700);
+            fill(&completed, &x, 1);
+            submitted(&completed, "the submission of the one that completes");
+            let completes_at = device.core().work.progress();
+            let second_gate = Busy::new(&device);
+            let in_flight = other.command_buffer().expect("a command buffer");
+            in_flight.set_tag(0x701);
+            fill(&in_flight, &y, 2);
+            submitted(
+                &in_flight,
+                "the submission of the one in flight at the loss",
+            );
+            // Held at a wait for a value not yet set.
+            let event = shared_event(&device);
+            let held = queue.command_buffer().expect("a command buffer");
+            held.set_tag(0x702);
+            held.encode_wait_for_event(event.as_event(), 1)
+                .expect("a wait");
+            held.commit().expect("a commit");
+
+            let opened = host_time();
+            first_gate.open();
+            waited(
+                name,
+                &device,
+                "the one that completes seen complete",
+                || device.core().done.completed() >= completes_at,
+            );
+            let seen = host_time();
+            assert_eq!(device.loss_timing(), None, "{name}: none before the loss");
+            let reported = host_time();
+            device.report_loss(DeviceLoss {
+                call: "vkQueuePresentKHR",
+                result: vk::Result::ERROR_DEVICE_LOST,
+                fault: None,
+            });
+            let returned = host_time();
+            let timing = device.loss_timing().expect("the loss's timing");
+            println!("{name}: {timing}");
+            assert!(
+                (reported..=returned).contains(&timing.at),
+                "{name}: the loss at {} not within the report's {reported}..={returned}",
+                timing.at
+            );
+            let last = timing
+                .last_completion
+                .expect("a completion before the loss");
+            assert!(
+                (opened..=seen).contains(&last),
+                "{name}: the last completion at {last} not within {opened}..={seen}"
+            );
+            assert_eq!(
+                timing.in_flight, 1,
+                "{name}: the one behind the second gate in flight then"
+            );
+            let line = timing.to_string();
+            let head = format!(
+                "the completion thread last saw a completion {:.3} s before the loss, with 1 \
+                 command buffers in flight then; the runtime did not time the failing call; ",
+                (timing.at - last) as f64 / 1e9
+            );
+            assert!(line.starts_with(&head), "{name}: {line}");
+            assert_eq!(
+                (timing.call_nanos, timing.call_met_free),
+                (None, None),
+                "{name}: a reported loss's call is not the runtime's to time"
+            );
+
+            second_gate.open();
+            finished(name, &completed);
+            assert_eq!(completed.error(), None, "{name}: completed");
+            finished(name, &in_flight);
+            finished(name, &held);
+            assert_eq!(
+                device.loss_timing(),
+                Some(timing.clone()),
+                "{name}: the timing stays as the loss left it"
+            );
+            let report = device.recent_command_buffers();
+            for cb in &report {
+                println!("{name}: after the loss: {cb}");
+            }
+            let of = |tag: u64| {
+                let cb = (report.iter().find(|cb| cb.tag == tag))
+                    .unwrap_or_else(|| panic!("{name}: {tag:#x} in the record: {report:?}"));
+                (cb.retired, cb.error, cb.to_string())
+            };
+            for (tag, error, how) in [
+                (0x700, None, ", completed; "),
+                (
+                    0x701,
+                    Some(CommandBufferError::DeviceLost { in_flight: true }),
+                    ", ended DeviceLost { in_flight: true }; ",
+                ),
+                (
+                    0x702,
+                    Some(CommandBufferError::DeviceLost { in_flight: false }),
+                    ", ended DeviceLost { in_flight: false }; ",
+                ),
+            ] {
+                let (retired, got, line) = of(tag);
+                assert_eq!((retired, got), (true, error), "{name}: {line}");
+                assert!(line.contains(how), "{name}: {line}");
+            }
+            drop((
+                first_gate,
+                second_gate,
+                completed,
+                in_flight,
+                held,
+                event,
+                x,
+                y,
+                arena,
+                queue,
+                other,
+                device,
+            ));
+        });
+    }
+
+    /// The seconds a lost device's timing line says its failing call was in the driver, where
+    /// it says so.
+    fn call_seconds(line: &str) -> Option<f64> {
+        let (_, after) = line.split_once("; the failing call returned it after ")?;
+        after.split_once(" s in the driver")?.0.parse().ok()
+    }
+
+    /// A loss at the submit thread's `vkQueueSubmit2` with no fault report: the call answers out
+    /// of device memory three times (the tests' stand-in, `Core::fail_submits`), so its retry and
+    /// the runtime's own call after the withdraw fail too, while the block-maker thread is held
+    /// inside the `vkFreeMemory` of a host import given back just before
+    /// (`SubmitCalls::hold_frees`). The device's loss timing line names the completion thread's
+    /// last completion before the loss, how long the failing call was in the driver, that it met
+    /// that free, the frees in flight at the loss, and the import's range, by its address and
+    /// length, among those freed in the second before the loss.
+    #[test]
+    fn a_lost_device_s_line_names_its_failing_submit_the_frees_and_the_ranges_freed_before_it() {
+        each_device(Label::FaultLossTrail, |name, _, device| {
+            let core = device.core();
+            let Some(alignment) = (core.imports.host.as_ref()).map(|(_, at)| *at) else {
+                println!("loss trail: {name}: imports no host memory; not run");
+                return;
+            };
+            let mut arena = Arena::new(&device);
+            let x = arena.buffer();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let completed = queue.command_buffer().expect("a command buffer");
+            fill(&completed, &x, 1);
+            completed.commit().expect("a commit");
+            finished(name, &completed);
+            assert_eq!(completed.error(), None, "{name}: completed");
+
+            let held = HeldFrees::new(&core.submit_calls);
+            let len = (64u64 << 10).next_multiple_of(alignment);
+            let (pointer, mapping) = host_memory(len, alignment);
+            let (release, released) = releasing();
+            // SAFETY: the memory is the test's, freed only once the release ran.
+            let (block, _) = unsafe { device.import_host_memory(pointer, len, release) }
+                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
+            let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+            let address = buffer.gpu_address();
+            let dropped = host_time();
+            drop((buffer, block));
+            waited(name, &device, "the import's free, held", || {
+                core.submit_calls.freeing()
+                    && (core.spans.freed_kept().iter()).any(|range| range.address == address)
+            });
+
+            core.fail_submits.store(3, Relaxed);
+            let failed = queue.command_buffer().expect("a command buffer");
+            fill(&failed, &x, 2);
+            failed.commit().expect("a commit");
+            finished(name, &failed);
+            assert_eq!(
+                core.fail_submits.load(Relaxed),
+                0,
+                "{name}: three calls failed"
+            );
+            assert_eq!(
+                device.loss(),
+                Some(DeviceLoss {
+                    call: "vkQueueSubmit2",
+                    result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+                    fault: None,
+                }),
+                "{name}: lost at the third call, with no fault report"
+            );
+            assert!(
+                matches!(failed.error(), Some(CommandBufferError::DeviceLost { .. })),
+                "{name}: {:?}",
+                failed.error()
+            );
+            let lost = host_time();
+            let timing = device.loss_timing().expect("the loss's timing");
+            let line = timing.to_string();
+            println!("{name}: {line}");
+            assert!(
+                line.starts_with("the completion thread last saw a completion "),
+                "{name}: {line}"
+            );
+            assert_eq!(
+                timing.call_met_free,
+                Some(true),
+                "{name}: the failing call entered the driver during the held free"
+            );
+            assert!(
+                timing.frees_in_flight >= 1,
+                "{name}: the held free in flight: {line}"
+            );
+            let import = (timing.freed.iter())
+                .find(|range| range.address == address)
+                .unwrap_or_else(|| panic!("{name}: the import among the freed: {line}"));
+            let freed = import.freed.expect("freed");
+            assert!(
+                import.kind == RangeKind::Import
+                    && import.len == len
+                    && (dropped..=lost).contains(&freed.at)
+                    && timing.at >= freed.at,
+                "{name}: the import, {len:#x} bytes, freed after {dropped} and before the loss at \
+                 {}: {import:?}",
+                timing.at
+            );
+            let seconds =
+                call_seconds(&line).unwrap_or_else(|| panic!("{name}: no call's time: {line}"));
+            assert!(
+                seconds < PATIENCE.as_secs_f64(),
+                "{name}: {seconds} s: {line}"
+            );
+            assert!(
+                line.contains(" s in the driver, while a free of the runtime's ran; "),
+                "{name}: {line}"
+            );
+            assert!(
+                line.contains(" frees in flight at the loss; "),
+                "{name}: {line}"
+            );
+            let range = format!("import [{address:#x}, +{len:#x}) made ");
+            assert!(line.contains(&range), "{name}: no {range:?} in {line}");
+
+            drop(held);
+            wait_until(&device, "the import's release", || released.load(SeqCst));
+            free(mapping);
+            drop((completed, failed, queue, x, arena, device));
+        });
+    }
+
+    /// A loss at the completion thread's GPU wait: a command buffer held on the GPU behind a gate,
+    /// the completion thread waiting on the GPU for it, and the wait made to fail as out of host
+    /// memory once it returns (the tests' stand-in, `Core::fail_gpu_waits`), when the gate opens
+    /// some 100 ms after. The device's loss timing line says how long the failing wait was in the
+    /// driver: at least half of the time between the stand-in's arming and the gate's opening, and
+    /// no longer than from the command buffer's commit to the loss.
+    #[test]
+    fn a_lost_device_s_line_names_how_long_its_failing_gpu_wait_blocked() {
+        each_device(Label::FaultLossWait, |name, _, device| {
+            let core = device.core();
+            let mut arena = Arena::new(&device);
+            let x = arena.buffer();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let gate = Busy::new(&device);
+            let held = queue.command_buffer().expect("a command buffer");
+            fill(&held, &x, 1);
+            let before = device.counters().metrics().submissions;
+            let committed = host_time();
+            held.commit().expect("a commit");
+            waited(name, &device, "its submission", || {
+                device.counters().metrics().submissions > before
+            });
+            // Its wait holds the progress semaphore's value, then the wake semaphore's.
+            waited(
+                name,
+                &device,
+                "the completion thread's GPU wait for it",
+                || core.done.gpu_wait().is_some_and(|values| values.len() == 2),
+            );
+            core.fail_gpu_waits.store(1, Relaxed);
+            let armed = host_time();
+            thread::sleep(Duration::from_millis(100));
+            let opened = host_time();
+            gate.open();
+            finished(name, &held);
+            assert_eq!(
+                core.fail_gpu_waits.load(Relaxed),
+                0,
+                "{name}: the wait failed"
+            );
+            let loss = device.loss().expect("the loss");
+            assert_eq!(
+                (loss.call, loss.result),
+                ("vkWaitSemaphores", vk::Result::ERROR_OUT_OF_HOST_MEMORY),
+                "{name}"
+            );
+            assert_eq!(
+                held.error(),
+                Some(CommandBufferError::DeviceLost { in_flight: true }),
+                "{name}"
+            );
+            let timing = device.loss_timing().expect("the loss's timing");
+            let line = timing.to_string();
+            println!("{name}: {line}");
+            assert_eq!(timing.call_met_free, None, "{name}: a wait's");
+            let nanos = timing.call_nanos.expect("the wait's time");
+            let said = call_seconds(&line).unwrap_or_else(|| panic!("{name}: {line}"));
+            assert!(
+                (said - nanos as f64 / 1e9).abs() <= 1e-6,
+                "{name}: the line's figure is the field's, {nanos} ns: {line}"
+            );
+            let seconds =
+                call_seconds(&line).unwrap_or_else(|| panic!("{name}: no call's time: {line}"));
+            let (held_for, longest) = (
+                (opened - armed) as f64 / 1e9,
+                (timing.at - committed) as f64 / 1e9,
+            );
+            assert!(
+                held_for / 2.0 <= seconds && seconds <= longest,
+                "{name}: {seconds} s, held {held_for} s, at most {longest} s: {line}"
+            );
+            assert!(
+                !line.contains(", while a"),
+                "{name}: a wait meets no free: {line}"
+            );
+            drop((gate, held, queue, x, arena, device));
         });
     }
 }

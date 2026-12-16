@@ -131,7 +131,8 @@ pub(super) fn emit(
 /// The texture slots of `own` (those the fragment function `plan` planned reads only at the
 /// fragment's own pixel) it reads in place under `inputs`' input attachments
 /// (`TexturePlan::in_place`), each with the colors of its numeric class among them: none in a
-/// multisampled pipeline, whose attachments no single-sampled slot's texture is.
+/// multisampled pipeline, whose attachments no single-sampled slot's texture is, and none under
+/// tile images (`LoweringInputs::tile_image_attachments`), which only `[[color(n)]]` reads take.
 fn in_place(
     inputs: &crate::pipeline::LoweringInputs,
     plan: &Plan,
@@ -139,7 +140,7 @@ fn in_place(
 ) -> BTreeMap<u32, Vec<u32>> {
     use crate::lower::texture::TexelClass;
     use crate::pipeline::sym::SampledType;
-    if inputs.input_attachments.is_empty() || inputs.multisampled {
+    if inputs.input_attachments.is_empty() || inputs.multisampled || inputs.tile_image_attachments {
         return BTreeMap::new();
     }
     (own.iter())

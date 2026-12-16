@@ -9,6 +9,10 @@
 //! Having measured, a budget test prints `INSTRUCTIONS-MEASURED <test> <device>: optimised build`
 //! ([`measured`]). `scripts/instruction-budgets` runs the budget tests in a release build and fails
 //! unless every test it ran printed that line and none printed `INSTRUCTIONS-NOT-MEASURED`.
+//!
+//! A budget whose count moves from process to process, one process keeping one of a few values
+//! through its rounds, measures in child processes ([`counts_in_children`]) and holds the least of
+//! their counts to its bar.
 
 use metal2vulkan_devtools::instructions::{InstructionCounter, NOT_MEASURED};
 
@@ -43,4 +47,95 @@ pub(crate) fn open(name: &str) -> Option<InstructionCounter> {
 /// Prints the line saying budget test `test` measured on device `name` in an optimised build.
 pub(crate) fn measured(test: &str, name: &str) {
     println!("{MEASURED} {test} {name}: optimised build");
+}
+
+/// The processes a budget whose count moves from process to process measures in
+/// ([`counts_in_children`]): one after another, each a process of its own, so the least of their
+/// counts holds a bar where one process's would not.
+pub(crate) const CHILDREN: usize = 4;
+
+/// The word that opens a child's line giving its count ([`report`]).
+const COUNT: &str = "CHILD-COUNT";
+
+/// Prints the line giving a child's `count` to [`counts_in_children`].
+pub(crate) fn report(count: u64) {
+    println!("{COUNT} {count}");
+}
+
+/// The counts the ignored test `child` (its path in this test binary) reports ([`report`]), one
+/// for each of [`CHILDREN`] processes, with `env` set beside the calling process's environment.
+/// `Err` names the child that failed or reported no count, with its output.
+pub(crate) fn counts_in_children(
+    child: &str,
+    env: &[(&str, &str)],
+) -> Result<[u64; CHILDREN], String> {
+    let binary = std::env::current_exe().map_err(|error| format!("the test binary: {error}"))?;
+    let mut counts = [0; CHILDREN];
+    for (at, count) in counts.iter_mut().enumerate() {
+        *count = child_count(&binary, child, env, at)?;
+    }
+    Ok(counts)
+}
+
+/// The count child test `child` of `binary` reports in a process of its own, the `at`th of its
+/// calling test's children, with `env` set beside the calling process's environment.
+fn child_count(
+    binary: &std::path::Path,
+    child: &str,
+    env: &[(&str, &str)],
+    at: usize,
+) -> Result<u64, String> {
+    let output = std::process::Command::new(binary)
+        .args([
+            "--exact",
+            child,
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .envs(env.iter().copied())
+        .output()
+        .map_err(|error| format!("child {at} of {child}: {error}"))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let reported = (text.split(COUNT).nth(1))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|word| word.parse().ok());
+    match reported {
+        Some(count) if output.status.success() => Ok(count),
+        _ => Err(format!(
+            "child {at} of {child} ({:?}) reported no count:\n{text}{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )),
+    }
+}
+
+/// Run only by [`each_count_comes_from_a_process_of_its_own`], in a process of its own: reports
+/// its process's id.
+#[test]
+#[ignore = "a child of each_count_comes_from_a_process_of_its_own"]
+fn child_reports_its_process() {
+    report(u64::from(std::process::id()));
+}
+
+/// [`counts_in_children`] measures in [`CHILDREN`] processes of their own: the counts of a child
+/// that reports its process's id are [`CHILDREN`] ids, each different, none the calling
+/// process's.
+#[test]
+fn each_count_comes_from_a_process_of_its_own() {
+    let ids = counts_in_children("tests::budget::child_reports_its_process", &[])
+        .unwrap_or_else(|error| panic!("{error}"));
+    let mut distinct = ids.to_vec();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_eq!(
+        distinct.len(),
+        CHILDREN,
+        "the children's process ids: {ids:?}"
+    );
+    let caller = u64::from(std::process::id());
+    assert!(
+        !ids.contains(&caller),
+        "the children's process ids {ids:?} hold the caller's, {caller}"
+    );
 }

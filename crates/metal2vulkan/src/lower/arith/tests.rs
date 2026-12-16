@@ -1376,6 +1376,57 @@ fn float_integer_casts_match_llvm() {
     );
 }
 
+/// The unsigned conversion of an integer narrower than its container is the signed conversion of
+/// the container it is held zero-extended in, the same value ([`float_integer_casts_match_llvm`]
+/// checks the values), so no device compiles an `OpConvertUToF` of a narrow load. An integer as
+/// wide as its container, whose top bit may be set, keeps `OpConvertUToF`.
+#[test]
+fn an_unsigned_narrow_integer_converts_to_float_as_signed() {
+    for (ibits, lanes, fbits_, narrow) in [
+        (8u8, 1u8, 32u8, true),
+        (16, 1, 32, true),
+        (8, 4, 32, true),
+        (16, 2, 16, true),
+        (5, 1, 64, true),
+        (31, 2, 32, true),
+        (40, 1, 32, true),
+        (63, 2, 64, true),
+        (32, 1, 32, false),
+        (32, 3, 16, false),
+        (64, 1, 64, false),
+        (64, 2, 32, false),
+    ] {
+        let (inf, ff) = (vec(int(ibits), lanes), vec(float(fbits_), lanes));
+        let what = format!("UiToFp {lanes} x i{ibits} to f{fbits_}");
+        let body = |fb: &mut FunctionBuilder<'_>, x: &[Value]| {
+            ops::cast(fb, CastKind::UiToFp, inf, ff, x[0])
+        };
+        let m = kernel_with(&[inf], ff, &body, true, false)
+            .unwrap_or_else(|e| panic!("{what}: build: {e:?}"));
+        assert_valid(m.clone(), &wide_profile());
+        let (mut signed, mut unsigned) = (0, 0);
+        for n in m.blocks().iter().flat_map(|b| &b.insts) {
+            match n.inst {
+                Inst::Convert {
+                    op: ConvOp::ConvertSToF,
+                    ..
+                } => signed += 1,
+                Inst::Convert {
+                    op: ConvOp::ConvertUToF,
+                    ..
+                } => unsigned += 1,
+                _ => {}
+            }
+        }
+        let want = if narrow { (1, 0) } else { (0, 1) };
+        assert_eq!(
+            (signed, unsigned),
+            want,
+            "{what}: (signed, unsigned) conversions"
+        );
+    }
+}
+
 #[test]
 fn bitcasts_pack_and_unpack_lanes_low_first() {
     let cases: Vec<(Form, Form)> = vec![

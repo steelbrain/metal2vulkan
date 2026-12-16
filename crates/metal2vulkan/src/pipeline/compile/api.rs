@@ -1613,6 +1613,38 @@ fn render_fields(d: &RenderPipelineDescriptor) -> String {
     fields + &crate::pipeline::private_state::render_key_fields(d)
 }
 
+/// The precision notes and the rounded colors stage artifact `a` keeps in linked pipeline
+/// `linked` (`StageModule::precision_notes`, `StageModule::rounded_colors`), each sorted: the
+/// function's own and its pipeline's (`color_writes::pipeline_writes`), a vertex stage's with the
+/// notes of the pipeline's fixed-function vertex input (`Linked::vertex_notes`), and a fragment
+/// stage's with the notes of the pipeline's fixed-function fragment operations and of the device's
+/// conversions of its color outputs (`Linked::fragment_notes`), which no module of it records.
+pub(crate) fn stage_notes(a: &FunctionArtifact, linked: &Linked) -> (Vec<PrecisionNote>, Vec<u32>) {
+    // A `half` output of a module without fast math keeps its note where its attachment blends.
+    let colors = linked
+        .graphics
+        .as_ref()
+        .map_or(&[][..], |g| &g.color_attachments[..]);
+    // Alpha to coverage reads the alpha the function rounds.
+    let coverage = linked
+        .graphics
+        .as_ref()
+        .is_some_and(|g| g.alpha_to_coverage);
+    let (mut precision_notes, rounded_colors) =
+        crate::pipeline::color_writes::pipeline_writes(a, colors, coverage);
+    let linked_notes = match a.interface.stage {
+        Stage::Vertex => &linked.vertex_notes[..],
+        Stage::Fragment => &linked.fragment_notes[..],
+        _ => &[][..],
+    };
+    if !linked_notes.is_empty() {
+        precision_notes.extend(linked_notes);
+        precision_notes.sort_unstable();
+        precision_notes.dedup();
+    }
+    (precision_notes, rounded_colors)
+}
+
 /// Stage `i` of a linked pipeline as its final module.
 fn stage_module(c: &CompiledFunction, linked: &Linked, i: usize) -> Result<StageModule, Error> {
     let a = c.artifact();
@@ -1630,32 +1662,7 @@ fn stage_module(c: &CompiledFunction, linked: &Linked, i: usize) -> Result<Stage
     if a.subgroup.varying {
         stage_flags |= vk::PipelineShaderStageCreateFlags::ALLOW_VARYING_SUBGROUP_SIZE;
     }
-    // A `half` output of a module without fast math keeps its note where its attachment blends.
-    let colors = linked
-        .graphics
-        .as_ref()
-        .map_or(&[][..], |g| &g.color_attachments[..]);
-    // Alpha to coverage reads the alpha the function rounds.
-    let coverage = linked
-        .graphics
-        .as_ref()
-        .is_some_and(|g| g.alpha_to_coverage);
-    let (mut precision_notes, rounded_colors) =
-        crate::pipeline::color_writes::pipeline_writes(a, colors, coverage);
-    // The vertex stage's notes of what the device's fixed-function input converts for this
-    // pipeline's vertex descriptor, which no module of it records.
-    if a.interface.stage == Stage::Vertex && !linked.vertex_notes.is_empty() {
-        precision_notes.extend(&linked.vertex_notes);
-        precision_notes.sort_unstable();
-        precision_notes.dedup();
-    }
-    // The fragment stage's notes of what the device's fixed-function fragment operations answer
-    // for this pipeline's graphics state (its alpha to coverage), which no module of it records.
-    if a.interface.stage == Stage::Fragment && !linked.fragment_notes.is_empty() {
-        precision_notes.extend(&linked.fragment_notes);
-        precision_notes.sort_unstable();
-        precision_notes.dedup();
-    }
+    let (precision_notes, rounded_colors) = stage_notes(a, linked);
     Ok(StageModule {
         stage: a.interface.vk_stage(),
         entry_point: ENTRY_NAME.to_owned(),

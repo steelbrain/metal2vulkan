@@ -688,11 +688,7 @@ fn a_far_argument_is_not_shared() {
 
 // ---- The fetch precedes the body, on the CPU interpreter -------------------------------
 
-/// Device addresses of the interpreter's address-backed buffers: the root table, the sink, and
-/// the allocation the source buffer and `buf` are bound to.
-const TABLE: u64 = 0x0000_0010_0000_0000;
-
-/// The push bytes of `plan`: zero bind residuals, the stride, and the root table's address.
+/// The push bytes of `plan`: zero bind residuals and the stride.
 fn push_bytes(plan: &Plan) -> Vec<u8> {
     let mut out = vec![0u8; 128];
     for f in &plan.push.fields {
@@ -705,7 +701,6 @@ fn push_bytes(plan: &Plan) -> Vec<u8> {
             PushField::VertexBufferStride(_) => {
                 out[at..at + 4].copy_from_slice(&STRIDE.to_le_bytes())
             }
-            PushField::RootTableAddress => out[at..at + 8].copy_from_slice(&TABLE.to_le_bytes()),
             // Filled for the buffers bound (`identity_harness::bind_plan`).
             field if super::identity_harness::fills(field) => {}
             other => panic!("unexpected push field {other:?}"),
@@ -713,6 +708,8 @@ fn push_bytes(plan: &Plan) -> Vec<u8> {
     }
     out
 }
+
+/// The device address of the interpreter's allocation the source buffer and `buf` are bound to.
 const ALLOCATION: u64 = 0x0000_0020_0000_0000;
 /// Bytes of the allocation (a multiple of 16).
 const ALLOC: usize = 64;

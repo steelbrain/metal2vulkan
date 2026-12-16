@@ -59,7 +59,7 @@
 
 use crate::arrays::BINDINGS;
 use crate::cache;
-use crate::counters::{FirstUse, Gauge, Metric, VariantMake, VariantStart};
+use crate::counters::{FirstUse, Gauge, Metric, TranslatorCall, VariantMake, VariantStart};
 use crate::device::{lock, Core};
 use crate::encoder::{
     decide, imageblock_checked, size_checked, threadgroup_memory, Dispatch, Lengths, Module, Sizes,
@@ -67,7 +67,7 @@ use crate::encoder::{
 };
 use crate::error::{Error, Gap, IndirectCommandsKind, KernelInputKind, Refusal};
 use crate::hazard::Access;
-use crate::kernel_map::{Chroma, KernelKey};
+use crate::kernel_map::{Aliases, Chroma, KernelKey, Memo};
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
 use crate::sampler::{canonical, constexpr_notes, hold_constexpr, release_constexpr};
@@ -199,7 +199,17 @@ pub(crate) struct PipelineInner {
     /// variants are lowered from and kept under ([`PipelineInner::variant`]). `None` for a
     /// kernel the consumer compiled, which has none.
     source: Option<(ComputePipelineDescriptor, KernelKey)>,
+    /// The state's variants ([`PipelineInner::variant`]), each under its storage-alias slots,
+    /// word-bound slots, 4:2:2 or two-plane reads and rows: the last
+    /// [`MEMO_ENTRIES`](crate::kernel_map::MEMO_ENTRIES) taken, so a dispatch takes one again
+    /// with no lookup of the device's map, and the state holds up to that many contents beside
+    /// its own while it lives.
+    taken: Mutex<Memo<VariantKey, Arc<Compiled>>>,
 }
+
+/// What a state's variant is lowered for ([`PipelineInner::variant`]): its storage-alias slots,
+/// its word-bound slots, its 4:2:2 or two-plane reads, and whether its slots take texture rows.
+type VariantKey = (Aliases, u64, Chroma, bool);
 
 /// What one compute pipeline content ([`KernelKey`]) compiles to, shared by every state of it
 /// and held by the device's map of kernels until the map forgets it.
@@ -822,6 +832,21 @@ pub(crate) struct Interface {
     /// (`TextureSlot::declared_format`), whose reads and writes the bound texture's format answers
     /// without one: a slot declared with one (a texture atomic's) takes neither answer.
     pub(crate) formatless: Vec<u32>,
+    /// The texture slots that may take the rows of the texture bound there (`TextureSlot::rows`),
+    /// bit `i` slot `i`: decided from the function's structure under any lowering, so the state's
+    /// own content names them, and a dispatch that binds a texture held as rows there runs the
+    /// content lowered under `LoweringInputs::texture_rows` (`crate::encoder`).
+    pub(crate) rows: u128,
+    /// The texture slots the kernel reaches through a storage image or a storage texel buffer
+    /// (`TextureSlot::storage`, a `write` or `read_write` slot), bit `i` slot `i`: a slot that
+    /// takes the rows reads and writes the storage texel-buffer element there, and any other the
+    /// uniform one.
+    pub(crate) storage: u128,
+    /// Whether the kernel reads the rows table of the textures it reaches through a handle
+    /// (`PushField::RowsTable`), which the runtime does not make: a content lowered under
+    /// `LoweringInputs::texture_rows` that reads it does not run, and its dispatches keep the
+    /// copies (the runtime README, Known gaps of textures).
+    pub(crate) rows_table: bool,
     /// The samplers a state of the kernel numbers, in Metal's order
     /// (`PipelineInterface::numbered_samplers`).
     pub(crate) numbered: Vec<NumberedSampler>,
@@ -971,6 +996,10 @@ pub(crate) enum Constant {
     MultiRegion,
     /// `TexelBufferWords`: 1 for a variant's words twin ([`Twins`]), 0 for its plain pipeline.
     TexelWords,
+    /// `TextureRows`: 1, in every `VkPipeline` of a content lowered under
+    /// `LoweringInputs::texture_rows`, which runs only for a dispatch that binds a texture held as
+    /// rows at a slot that may take them.
+    TextureRows,
 }
 
 /// A parameter and where it goes.
@@ -1015,9 +1044,10 @@ pub(crate) enum FieldValue {
     /// it checks that field's.
     BindOffset { slot: u32, mask: u64 },
     /// Two `u32`s: the bytes of the buffer bound at the slot before its bind offset, then its
-    /// length (a `set_bytes` copy: 0 and its length; nothing bound: 0 and 0), which the module
-    /// checks each access of the slot at an offset that is not a constant against (the
-    /// translator's `PushField::SlotBounds`).
+    /// length (a compute `set_bytes` copy: 0 and its bound, `encoder::Bases::copy_bound`; a
+    /// render one: 0 and its length; nothing bound: 0 and 0), which the module checks each access
+    /// of the slot at an offset that is not a constant against (the translator's
+    /// `PushField::SlotBounds`).
     BufferBounds(u32),
     /// A `u64`: the address of the ring's zero range (`Ring::zero`), where a checked load outside
     /// its buffer reads (the translator's `PushField::ZeroAddress`).
@@ -1128,6 +1158,11 @@ pub(crate) enum FieldValue {
     /// `MTLDispatchThreadgroupsIndirectArguments`, which a mesh render pipeline's object function,
     /// or its launcher where it has none, reads (`PushField::GroupCountsAddress`).
     GroupCounts,
+    /// A `uvec2`: where the texture bound at the slot is held as rows of its buffer for the
+    /// dispatch (`crate::encoder`), its pitch in texels, then its width in bits 0-15 and its
+    /// height in bits 16-31 (the translator's `PushField::TextureRows`); 0 and 0 where it is not,
+    /// or nothing is bound, so the slot reaches the texture's image.
+    TextureRows(u32),
 }
 
 /// A `VkPipeline`'s specialization: the threadgroup size, the threadgroup memory lengths in the
@@ -1251,7 +1286,11 @@ impl crate::Device {
         let compiled = match core.kernels.find(&key) {
             Some(compiled) => compiled,
             None => {
-                let compiled = Arc::new(Compiled::of(core, descriptor, (0, 0, Chroma::default()))?);
+                let compiled = Arc::new(Compiled::of(
+                    core,
+                    descriptor,
+                    (&Aliases::default(), 0, Chroma::default(), false),
+                )?);
                 core.kernels.keep(key.clone(), compiled, &core.counters)
             }
         };
@@ -1264,6 +1303,7 @@ impl crate::Device {
                 tag: AtomicU64::new(0),
                 numbered,
                 source,
+                taken: Mutex::default(),
             }),
         })
     }
@@ -1285,17 +1325,18 @@ pub(crate) fn chroma_slots(stage: Stage, mask: u128) -> BTreeSet<SlotRef> {
 
 impl Compiled {
     /// The translation of `descriptor`, every variant lowered, with the `VkPipeline`s whose key
-    /// the descriptor holds; a function kernel's under its texture slots of `srgb` (bit `i` slot
-    /// `i`) holding an 8-bit sRGB texture's UNORM twin (`LoweringInputs::srgb_storage`), its
-    /// buffer slots of `words` bound at a multiple of 4 below their argument's alignment
+    /// the descriptor holds; a function kernel's under its texture slots of `aliases`' first
+    /// bound to a texture written through its storage alias (`LoweringInputs::storage_images`,
+    /// `LoweringInputs::extended_range`), its buffer slots of `words` bound at a multiple of 4 below their argument's alignment
     /// (`LoweringInputs::word_bound_buffers`), and the 4:2:2 textures `chroma` reaches
     /// (`LoweringInputs::chroma_pairs` of its first slots, `LoweringInputs::chroma_handles`) and
     /// those held in two planes (`LoweringInputs::two_plane_slots`,
-    /// `LoweringInputs::two_plane_handles`).
+    /// `LoweringInputs::two_plane_handles`), and where `rows`, its slots that may take the rows of
+    /// the texture bound there as those rows (`LoweringInputs::texture_rows`).
     fn of(
         core: &Arc<Core>,
         descriptor: &ComputePipelineDescriptor,
-        (srgb, words, chroma): (u128, u64, Chroma),
+        (aliases, words, chroma, rows): (&Aliases, u64, Chroma, bool),
     ) -> Result<Compiled, Error> {
         let core = Arc::clone(core);
         let budget = Budget::standard();
@@ -1304,7 +1345,7 @@ impl Compiled {
         let compiled = |function: CompiledFunction| {
             let mut compiled = descriptor.clone();
             compiled.kernel = StageSource::Compiled(function);
-            translating(&core, || {
+            translating(&core, TranslatorCall::Kernel, || {
                 translator.compile_compute_pipeline(&compiled, &budget)
             })
         };
@@ -1312,14 +1353,12 @@ impl Compiled {
             StageSource::Function(function) => {
                 let entries = &core.entries;
                 let mut inputs = descriptor.lowering_inputs();
-                inputs.srgb_storage = (0..TEXTURE_SLOTS)
-                    .filter(|&index| srgb >> index & 1 == 1)
-                    .map(|index| SlotRef {
-                        stage: Stage::Kernel,
-                        class: SlotClass::Texture,
-                        index,
-                    })
-                    .collect();
+                inputs
+                    .storage_images
+                    .extend(aliases.choices(0, Stage::Kernel));
+                inputs
+                    .extended_range
+                    .extend(aliases.codes(0, Stage::Kernel));
                 inputs.word_bound_buffers = (0..BUFFER_SLOTS)
                     .filter(|&index| words >> index & 1 == 1)
                     .map(|index| SlotRef {
@@ -1332,6 +1371,7 @@ impl Compiled {
                 inputs.chroma_handles = chroma.handles;
                 inputs.two_plane_slots = chroma_slots(Stage::Kernel, chroma.planes[0]);
                 inputs.two_plane_handles = chroma.plane_handles;
+                inputs.texture_rows = rows;
                 // Constant-space slots through uniform buffers where the device binds them so,
                 // which this state can lower again as storage buffers for a dispatch that needs
                 // it (`LoweringInputs::uniform_constant_buffers`); the slots no uniform range
@@ -1345,14 +1385,15 @@ impl Compiled {
                         index,
                     })
                     .collect();
-                let plain = translating(&core, || {
+                let plain = translating(&core, TranslatorCall::Kernel, || {
                     translator.kernel_inputs_read(function, &inputs, &budget, entries)
                 })
                 .map_err(Error::translation)?;
                 let source = (function, plain.clone());
                 let inputs = plain.kernel_variant(KernelVariant::PartialThreadgroups);
+                let of = TranslatorCall::Kernel;
                 let lower =
-                    |inputs: &LoweringInputs| lower(&core, function, inputs, &budget, entries);
+                    |inputs: &LoweringInputs| lower(&core, function, inputs, &budget, entries, of);
                 // The partial-threadgroups variant: what the cache directory holds, else lowered
                 // where the kernel does not observe its partition; where the translator answers
                 // that it observes it, it is lowered below, before the plain module the state
@@ -1369,7 +1410,7 @@ impl Compiled {
                 } else if core.caches.observed(&variant_key) {
                     Found::Unlowered
                 } else {
-                    let observes = translating(&core, || {
+                    let observes = translating(&core, TranslatorCall::Kernel, || {
                         translator.kernel_observes_partition(function, &inputs, &budget, entries)
                     })
                     .map_err(Error::translation);
@@ -1435,7 +1476,7 @@ impl Compiled {
             }
             // A kernel the consumer compiled: the variant it was compiled under.
             StageSource::Compiled(function) => {
-                let pipeline = translating(&core, || {
+                let pipeline = translating(&core, TranslatorCall::Kernel, || {
                     translator.compile_compute_pipeline(descriptor, &budget)
                 })
                 .map_err(Error::translation)?;
@@ -1699,7 +1740,14 @@ fn link_variant(
                 core.counters.count(Metric::TranslationsLoaded);
                 return Err(Lowered::Refused(why));
             }
-            match lower(core, function, inputs, &budget, &core.entries) {
+            match lower(
+                core,
+                function,
+                inputs,
+                &budget,
+                &core.entries,
+                TranslatorCall::Kernel,
+            ) {
                 Ok(compiled) => compiled,
                 Err(TranslationError::Unsupported(refused)) => {
                     let why = VariantRefusal::of(&refused);
@@ -1712,7 +1760,7 @@ fn link_variant(
     };
     let mut descriptor = descriptor.clone();
     descriptor.kernel = StageSource::Compiled(compiled.clone());
-    match translating(core, || {
+    match translating(core, TranslatorCall::Kernel, || {
         translator.compile_compute_pipeline(&descriptor, &budget)
     }) {
         Ok(pipeline) => Ok((compiled, pipeline)),
@@ -1767,13 +1815,14 @@ pub(crate) fn loaded(core: &Core, key: &Hash256) -> Option<CompiledFunction> {
 }
 
 /// The kernel `function` lowered under `inputs`: the lowering a device kept in the cache directory
-/// ([`kept`]), or one made now and kept.
+/// ([`kept`]), or one made now for `of` ([`translating`]) and kept.
 pub(crate) fn lower(
     core: &Core,
     function: &FunctionDescriptor,
     inputs: &LoweringInputs,
     budget: &Budget,
     entries: &StageEntries,
+    of: TranslatorCall,
 ) -> Result<CompiledFunction, TranslationError> {
     if let Some(kept) = kept(core, function, inputs) {
         return Ok(kept);
@@ -1781,7 +1830,7 @@ pub(crate) fn lower(
     let translator = &core.translator;
     let key = translator.function_compile_key(function, inputs);
     core.counters.count(Metric::Translations);
-    let lowered = translating(core, || {
+    let lowered = translating(core, of, || {
         translator.compile_function_from_entries(function, inputs, budget, entries)
     });
     core.note_entries();
@@ -1790,13 +1839,16 @@ pub(crate) fn lower(
     Ok(lowered)
 }
 
-/// `call`, a call into the translator, its time counted ([`Metrics::translation_nanos`]).
+/// `call`, a call into the translator made for `of`, its time counted
+/// ([`Metrics::translation_nanos`], and by `of` the render contents' and the fragment lowerings'
+/// fields).
 ///
 /// [`Metrics::translation_nanos`]: crate::Metrics::translation_nanos
-pub(crate) fn translating<T>(core: &Core, call: impl FnOnce() -> T) -> T {
+pub(crate) fn translating<T>(core: &Core, of: TranslatorCall, call: impl FnOnce() -> T) -> T {
     let began = host_time();
     let answer = call();
-    core.counters.translation(host_time().saturating_sub(began));
+    core.counters
+        .translation(host_time().saturating_sub(began), of);
     answer
 }
 
@@ -1809,16 +1861,26 @@ pub(crate) fn made_through_cache(
     call: &'static str,
     create: impl FnOnce(vk::PipelineCache) -> Result<Vec<vk::Pipeline>, (Vec<vk::Pipeline>, vk::Result)>,
 ) -> Result<vk::Pipeline, Error> {
+    let pipeline = created_through_cache(core, call, create)?;
+    core.counters.count(Metric::PipelinesCreated);
+    core.counters.rise(Gauge::Pipelines);
+    Ok(pipeline)
+}
+
+/// As [`made_through_cache`], counting only its call's time: for a graphics pipeline library,
+/// which its caller counts as one.
+pub(crate) fn created_through_cache(
+    core: &Core,
+    call: &'static str,
+    create: impl FnOnce(vk::PipelineCache) -> Result<Vec<vk::Pipeline>, (Vec<vk::Pipeline>, vk::Result)>,
+) -> Result<vk::Pipeline, Error> {
     let creation = cache::creation(core);
     let began = host_time();
     let made = create(creation.handle());
     core.counters
         .pipeline_creation(host_time().saturating_sub(began));
     drop(creation);
-    let pipeline = made.map_err(|(_, result)| Error::Vulkan { call, result })?[0];
-    core.counters.count(Metric::PipelinesCreated);
-    core.counters.rise(Gauge::Pipelines);
-    Ok(pipeline)
+    Ok(made.map_err(|(_, result)| Error::Vulkan { call, result })?[0])
 }
 
 /// Whether `error` is a refusal of a kernel past the stage bound: a make that only the consumer's
@@ -1953,6 +2015,7 @@ pub(crate) fn interface(
     let mut storage_reads = Vec::new();
     let mut formatless = Vec::new();
     let mut texel_buffers = Vec::new();
+    let (mut rows, mut storage) = (0u128, 0u128);
     for (slot, used) in &translated.slots {
         match (slot.stage, slot.class, used) {
             (Stage::Kernel, SlotClass::Buffer, SlotInterface::Buffer(buffer))
@@ -1976,6 +2039,13 @@ pub(crate) fn interface(
                 if texture.texture_type == TextureType::TextureBuffer {
                     texel_buffers.push(slot.index);
                 }
+                let bit = 1u128 << slot.index;
+                if texture.rows {
+                    rows |= bit;
+                }
+                if texture.storage {
+                    storage |= bit;
+                }
             }
             (Stage::Kernel, SlotClass::Sampler, SlotInterface::Sampler(_)) => {}
             _ => return Err(KernelInputKind::Slot),
@@ -1993,6 +2063,7 @@ pub(crate) fn interface(
     let mut push_len = 0;
     let mut block_len = 0;
     let mut block_address = None;
+    let mut rows_table = false;
     for placement in &translated.push {
         if placement.stage != Stage::Kernel {
             return Err(KernelInputKind::PushField);
@@ -2096,6 +2167,19 @@ pub(crate) fn interface(
                 },
                 (PushField::ZeroAddress, _) => FieldValue::ZeroAddress,
                 (PushField::PrivateArenaAddress, _) => FieldValue::PrivateArena,
+                (
+                    PushField::TextureRows(SlotRef {
+                        stage: Stage::Kernel,
+                        class: SlotClass::Texture,
+                        index,
+                    }),
+                    _,
+                ) => FieldValue::TextureRows(index),
+                // The runtime makes no rows table: a content that reads it does not run.
+                (PushField::RowsTable, _) => {
+                    rows_table = true;
+                    continue;
+                }
                 _ => return Err(KernelInputKind::PushField),
             };
             fields.push(Field { place, value });
@@ -2157,6 +2241,11 @@ pub(crate) fn interface(
                 });
                 Constant::TexelWords
             }
+            // A content lowered under `LoweringInputs::texture_rows`, every `VkPipeline` of which
+            // takes the rows where a slot's pushed pitch is not 0.
+            SpecKey::TextureRows {
+                stage: Stage::Kernel,
+            } => Constant::TextureRows,
             _ => return Err(KernelInputKind::Specialization),
         };
         constants.push((constant.id, set));
@@ -2195,6 +2284,9 @@ pub(crate) fn interface(
         storage_reads,
         open_cl_mode,
         formatless,
+        rows,
+        storage,
+        rows_table,
         numbered,
         constexprs,
         reads_unbound: translated.reads_unbound_resources,
@@ -2676,15 +2768,15 @@ impl ComputePipelineState {
     /// the sampler's own constants, as
     /// [`SamplerState::precision_note`](crate::SamplerState::precision_note) is by its
     /// descriptor). [`PrecisionNote::DevicePackConversion`] is among them where its kernel is a
-    /// function that writes a texture slot it does not read: an 8-bit sRGB texture bound there is
-    /// written through its sRGB variant, which encodes by the device's conversion. The note is
+    /// function that writes a texture slot (`access::write` or `access::read_write`): an 8-bit
+    /// sRGB texture, or a `BGR10_XR` or `BGRA10_XR` one, bound there is written through its
+    /// storage alias by the state's variant, which encodes by the device's conversion. The note is
     /// fixed at creation, from its kernel's slots, and never decided at dispatch.
     pub fn precision_notes(&self) -> Vec<PrecisionNote> {
         let compiled = &self.inner.compiled;
         let mut notes = compiled.notes.clone();
         let interface = &compiled.whole.interface;
-        let written = (interface.textures.iter())
-            .any(|&(slot, access)| access.writes() && !interface.storage_reads.contains(&slot));
+        let written = (interface.textures.iter()).any(|&(_, access)| access.writes());
         if written && self.inner.source.is_some() {
             notes.push(PrecisionNote::DevicePackConversion);
         }
@@ -2724,6 +2816,7 @@ impl ComputePipelineState {
                 tag: AtomicU64::new(0),
                 numbered: Numbered::default(),
                 source: None,
+                taken: Mutex::default(),
             }),
         })
     }
@@ -2744,38 +2837,55 @@ impl PipelineInner {
         self.source.as_ref().map(|(descriptor, _)| descriptor)
     }
 
-    /// The content of the state's kernel under its texture slots of `srgb` (bit `i` slot `i`)
-    /// holding an 8-bit sRGB texture's UNORM twin, each write there encoded in the shader
-    /// (`LoweringInputs::srgb_storage`), and its buffer slots of `words` bound at a multiple of 4
+    /// The content of the state's kernel under its texture slots of `aliases`' first bound to a
+    /// texture written through its storage alias, each declared as the alias and converted there
+    /// (`LoweringInputs::storage_images`, `LoweringInputs::extended_range`), and its buffer slots of `words` bound at a multiple of 4
     /// below their argument's alignment, each held to what its accesses need
-    /// (`LoweringInputs::word_bound_buffers`), and its reads of the 4:2:2 textures `chroma`
-    /// reaches decoded (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`): the
-    /// one the device's map of contents holds under the state's key with them, else lowered now
-    /// and kept there, so the map bounds how many live. It numbers the state's samplers, as it
-    /// lowers the same function. `None` for a kernel the consumer compiled, which has no function
-    /// to lower it from. A make, at the dispatch that needs it, counts in
+    /// (`LoweringInputs::word_bound_buffers`), its reads of the 4:2:2 textures `chroma`
+    /// reaches decoded (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`), and,
+    /// where `rows`, its slots that may take a texture's rows lowered for them
+    /// (`LoweringInputs::texture_rows`): the
+    /// one the state took for them among its last two (`taken`), else the one the device's map of
+    /// contents holds under the state's key with them, else lowered now and kept there; the
+    /// state keeps either among its last two, so the map's bound decides only for a third. It
+    /// numbers the state's samplers, as it lowers the same function. `None` for a kernel the
+    /// consumer compiled, which has no function to lower it from. A lookup of the map counts in
+    /// [`Metrics::content_lookups_at_encode`](crate::Metrics). A make, at the dispatch that needs
+    /// it, counts in
     /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
-    /// in [`Metrics::chroma_contents`](crate::Metrics) too, and for its textures held in two planes
-    /// in [`Metrics::two_plane_contents`](crate::Metrics).
+    /// in [`Metrics::chroma_contents`](crate::Metrics) too, for its textures held in two planes
+    /// in [`Metrics::two_plane_contents`](crate::Metrics), and for `rows` in
+    /// [`Metrics::rows_contents`](crate::Metrics) with its time, and, where its module reads the
+    /// rows table, in [`Metrics::rows_contents_unrun`](crate::Metrics).
     ///
     /// Err: the translator's errors of its lowering, as the state's creation reports them;
     /// [`Gap::KernelInput`] of a constexpr sampler where it samples one the state's module does
     /// not.
     pub(crate) fn variant(
         &self,
-        srgb: u128,
+        aliases: Aliases,
         words: u64,
         chroma: Chroma,
+        rows: bool,
     ) -> Option<Result<Arc<Compiled>, Error>> {
         let core = self.core();
         let (descriptor, key) = self.source.as_ref()?;
+        let found = lock(&self.taken)
+            .find(|(a, w, c, r)| (*w, *c, *r) == (words, chroma, rows) && *a == aliases);
+        if let Some(compiled) = found {
+            return Some(Ok(compiled));
+        }
         let key = KernelKey {
-            srgb: [srgb, 0],
+            aliases,
             words,
             chroma,
+            rows,
             ..key.clone()
         };
+        let taken = (key.aliases.clone(), words, chroma, rows);
+        core.counters.count(Metric::ContentLookupsAtEncode);
         if let Some(compiled) = core.kernels.find(&key) {
+            let (compiled, _gone) = lock(&self.taken).keep(taken, compiled);
             return Some(Ok(compiled));
         }
         let began = host_time();
@@ -2785,21 +2895,34 @@ impl PipelineInner {
         if chroma.two_plane() {
             core.counters.count(Metric::TwoPlaneContents);
         }
-        let made =
-            Compiled::of(core, descriptor, (srgb, words, chroma)).and_then(
-                |compiled| match covers(&self.compiled.whole.interface, &compiled.whole.interface) {
-                    true => Ok(core.kernels.keep(key, Arc::new(compiled), &core.counters)),
-                    false => Err(gap(KernelInputKind::ConstexprSampler)),
-                },
-            );
-        (core.counters).translation_at_encode(host_time().saturating_sub(began));
+        let made = Compiled::of(core, descriptor, (&key.aliases, words, chroma, rows)).and_then(
+            |compiled| match covers(&self.compiled.whole.interface, &compiled.whole.interface) {
+                true => Ok(core.kernels.keep(key, Arc::new(compiled), &core.counters)),
+                false => Err(gap(KernelInputKind::ConstexprSampler)),
+            },
+        );
+        let took = host_time().saturating_sub(began);
+        (core.counters).translation_at_encode(took);
+        if rows {
+            core.counters.rows_content(took);
+            if made
+                .as_ref()
+                .is_ok_and(|made| made.whole.interface.rows_table)
+            {
+                core.counters.count(Metric::RowsContentsUnrun);
+            }
+        }
+        let made = made.map(|compiled| {
+            let (compiled, _gone) = lock(&self.taken).keep(taken, compiled);
+            compiled
+        });
         Some(made)
     }
 }
 
 impl crate::kept::Handle for Arc<Compiled> {
     /// The content itself: a command buffer that dispatched a variant keeps it
-    /// ([`PipelineInner::variant`]), which no state holds.
+    /// ([`PipelineInner::variant`]), which its state may let go: it keeps its last two.
     type Kept = Arc<Compiled>;
 
     fn object(&self) -> &Arc<Compiled> {
@@ -3221,6 +3344,7 @@ impl Kernel {
                 Constant::Imageblock(axis) => variant.lengths.imageblock[axis],
                 Constant::MultiRegion => u32::from(variant.tiles),
                 Constant::TexelWords => u32::from(words),
+                Constant::TextureRows => 1,
             })
             .flat_map(u32::to_ne_bytes)
             .collect();

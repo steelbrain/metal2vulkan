@@ -40,8 +40,8 @@ pub(super) struct Incoming {
     /// The first incoming value, in order, that a static fat pointer refuses (a constant other
     /// than null, or a blob pointer), or whose root set selection did not read.
     pub(super) fat: Fat,
-    /// Some incoming value is neither the null constant nor a wide pointer (a constant, or a
-    /// pointer that is not wide).
+    /// Some incoming value is neither the null pointer (a null constant, or a pointer loaded
+    /// through the null pointer) nor a wide pointer (a constant, or a pointer that is not wide).
     pub(super) not_wide: bool,
 }
 
@@ -93,7 +93,9 @@ fn fill(cx: &SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<(), Er
         for (x, _) in incoming.iter() {
             m.tick(1)?;
             let is_const = matches!(x, Value::Const(_));
-            let null = pointer::null_constant(cx, *x);
+            // A pointer loaded through the null pointer is the null pointer in any phi's form
+            // (`pointer::phi_incoming`).
+            let null = pointer::null_constant(cx, *x) || pointer::null_load(cx, *x);
             constant |= is_const;
             not_null |= is_const && !pointer::null_pointer_constant(cx, *x);
             not_wide |= !null && (is_const || !dynamic::is_wide(cx, *x));

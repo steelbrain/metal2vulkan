@@ -327,7 +327,7 @@ mod on_device {
         unsafe { ash.bind_buffer_memory(buffer, memory, 0) }.expect("a bind");
         times[4] = start.elapsed().as_nanos();
         let start = Instant::now();
-        let _numbers = core.pool.own_numbers().expect("the block's numbers");
+        let _numbers = core.pool.own_numbers();
         times[5] = start.elapsed().as_nanos();
         let address = vk::BufferDeviceAddressInfo::default().buffer(buffer);
         let start = Instant::now();
@@ -567,7 +567,7 @@ mod on_device {
         times[1] = start.elapsed().as_nanos();
         let index = index.expect("a chunk");
         let start = Instant::now();
-        let _numbers = core.pool.own_numbers().expect("the block's numbers");
+        let _numbers = core.pool.own_numbers();
         times[2] = start.elapsed().as_nanos();
         let start = Instant::now();
         let mut made = Vec::with_capacity(chunks.len());

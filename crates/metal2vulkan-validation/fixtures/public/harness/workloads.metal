@@ -1,15 +1,17 @@
-// Owned fixture: the kernels of the harness's authored workloads (crates/metal2vulkan-harness), each
-// standing for a class of compute work: bandwidth-bound, ALU-bound, threadgroup memory with
+// Owned fixture: the functions of the harness's authored workloads (crates/metal2vulkan-harness),
+// each standing for a class of work: bandwidth-bound, ALU-bound, threadgroup memory with
 // barriers, SIMD reductions, 2D image-like indexing, many tiny dispatches in a chain, narrow
 // integer arithmetic, sampling through a runtime sampler, through a constexpr one and over a grid
 // more than one deep, products by a constant zero of either sign, many buffers bound for each of
 // many dispatches, many one-wave threadgroups that each do almost nothing, reads of a table of
 // constants, rows of floats written four at a time into a Shared buffer with their tail guarded,
-// and a grid's cells indexed by row, with the control the harness's tests hold beside it; and one
-// kernel the new runtime's device tests run against Metal's reading of it (row_barrier). Written
-// from scratch for it; `scripts/regen-air-fixtures/regen-air-fixtures.sh --dir harness` compiles
-// it. The harness holds a CPU reference of every workload's result. No translator sweep reads this
-// directory.
+// and a grid's cells indexed by row, with the control the harness's tests hold beside it, 64-bit
+// integer leaves read, added to and written, as integers and as their words' floats, read-write
+// textures read and written in place, through a threadgroup tile and by a fragment function over a
+// fullscreen triangle; and one kernel the new runtime's device tests run against Metal's reading of
+// it (row_barrier). Written from scratch for it; `scripts/regen-air-fixtures/regen-air-fixtures.sh
+// --dir harness` compiles it. The harness holds a CPU reference of every workload's result. No
+// translator sweep reads this directory.
 #include <metal_stdlib>
 using namespace metal;
 
@@ -272,6 +274,58 @@ kernel void texels_out(texture2d<float, access::read> source [[texture(0)]],
     destination[position.y * width + position.x] = source.read(position);
 }
 
+// A read-write texture read and written in place: each thread reads its texel, maps it by an
+// affine step and writes it back, one texture read and one texture write a thread.
+kernel void rw_in_place(texture2d<float, access::read_write> image [[texture(0)]],
+                        uint2 position [[thread_position_in_grid]]) {
+    image.write(image.read(position) * 0.5f + 0.25f, position);
+}
+
+// Read-write textures through a threadgroup tile: each threadgroup of 16x16 threads reads the
+// 18x18 texels of the source its tile and a one-texel border cover, edges clamped, into
+// threadgroup memory, waits at a threadgroup barrier, and writes the 3x3 binomial filter of its
+// texel's neighbourhood from the tile to the destination; both textures are of the read-write
+// access, so the kernel reads and writes one class of texture.
+kernel void rw_tile_blur(texture2d<float, access::read_write> source [[texture(0)]],
+                         texture2d<float, access::read_write> destination [[texture(1)]],
+                         uint2 position [[thread_position_in_grid]],
+                         uint2 lid [[thread_position_in_threadgroup]],
+                         uint2 group [[threadgroup_position_in_grid]]) {
+    threadgroup float4 tile[18][18];
+    int2 last = int2(source.get_width(), source.get_height()) - 1;
+    int2 origin = int2(group * 16) - 1;
+    for (uint i = lid.y * 16 + lid.x; i < 18 * 18; i += 256) {
+        int2 at = clamp(origin + int2(i % 18, i / 18), int2(0), last);
+        tile[i / 18][i % 18] = source.read(uint2(at));
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float4 sum = 0.0f;
+    for (uint dy = 0; dy < 3; ++dy) {
+        for (uint dx = 0; dx < 3; ++dx) {
+            float weight = float((2 - abs(int(dx) - 1)) * (2 - abs(int(dy) - 1)));
+            sum += tile[lid.y + dy][lid.x + dx] * weight;
+        }
+    }
+    destination.write(sum * 0.0625f, position);
+}
+
+// A fullscreen triangle with no vertex buffer: vertex `vid` at (-1, -1), (3, -1) and (-1, 3).
+vertex float4 rw_fullscreen(uint vid [[vertex_id]]) {
+    float2 at = float2(float((vid << 1) & 2), float(vid & 2)) * 2.0f - 1.0f;
+    return float4(at, 0.0f, 1.0f);
+}
+
+// A read-write texture read and written in place by a fragment function: each fragment reads the
+// texel at its pixel, writes it back mapped by the affine step rw_in_place takes, and returns the
+// texel it read, one texture read, one texture write and one colour a fragment.
+fragment float4 rw_fragment(float4 position [[position]],
+                            texture2d<float, access::read_write> image [[texture(0)]]) {
+    uint2 at = uint2(position.xy);
+    float4 texel = image.read(at);
+    image.write(texel * 0.5f + 0.25f, at);
+    return texel;
+}
+
 // Sampling through a runtime sampler (`setSamplerState:atIndex:`, linear, clamped to the edge): a
 // 2x downsample, each texel of the destination one sample at the corner its four source texels
 // share, so each filter weight is one half; one texture write a thread.
@@ -504,4 +558,31 @@ kernel void texel_buffer_sum16(texture_buffer<float, access::read> source [[text
         total += source.read(index * 16 + i);
     }
     sums[index] = total.x + total.y + total.z + total.w;
+}
+
+// Bandwidth-bound over 64-bit integer leaves: one 16-byte (`ulong2`) or 8-byte (`ulong`) read and
+// write a thread, and a 64-bit add between, so each stored lane is a 64-bit value moved as its two
+// words.
+kernel void long2_offset(device const ulong2 *source [[buffer(0)]],
+                         device ulong2 *destination [[buffer(1)]],
+                         constant ulong2 &offset [[buffer(2)]],
+                         uint index [[thread_position_in_grid]]) {
+    destination[index] = source[index] + offset;
+}
+
+kernel void long_offset(device const ulong *source [[buffer(0)]],
+                        device ulong *destination [[buffer(1)]],
+                        constant ulong &offset [[buffer(2)]],
+                        uint index [[thread_position_in_grid]]) {
+    destination[index] = source[index] + offset;
+}
+
+// The same 16 bytes taken as four floats: the 64-bit sum's words reinterpreted (`as_type`) and
+// scaled by a factor the dispatch binds, so the reinterpretation is not folded into the store.
+kernel void long2_as_float4(device const ulong2 *source [[buffer(0)]],
+                            device float4 *destination [[buffer(1)]],
+                            constant ulong2 &offset [[buffer(2)]],
+                            constant float &scale [[buffer(3)]],
+                            uint index [[thread_position_in_grid]]) {
+    destination[index] = as_type<float4>(source[index] + offset) * scale;
 }

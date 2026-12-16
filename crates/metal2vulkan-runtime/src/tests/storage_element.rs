@@ -1,13 +1,16 @@
 //! A texture with no storage element of its own format in kernels, under a device cfg on every
 //! device of the cfg's kind, through the owned fixture `rrp_swizzled_storage` over a 2 by 2
-//! `RGBA8Unorm_sRGB` texture of shader-read and shader-write usage, whose storage element is its
-//! `RGBA8Unorm` twin's on every device that stores the twin (`tests::srgb_twin`):
+//! `RGBA8Unorm_sRGB` texture of shader-read and shader-write usage, written through its
+//! `RGBA8Unorm` twin, its storage alias, where the device's image format query makes its image
+//! extended for the twin (`tests::srgb_twin`, `tests::storage_alias`):
 //!
-//! - an `access::write` slot bound to it dispatches exactly where the device's optimal tiling
-//!   holds the twin's storage and its storage writes without a format, and is
-//!   `Gap::StorageElement`, found at the dispatch, elsewhere; an `access::read_write` slot bound
-//!   to it is `Gap::StorageElement` on every device;
+//! - an `access::write` slot and an `access::read_write` slot bound to it dispatch exactly where
+//!   it has its alias, and are `Gap::StorageElement`, found at the dispatch, elsewhere;
 //! - an `access::read` slot bound to it dispatches on every device.
+//!
+//! A two-plane surface declaring reads, writes and rendering also has no storage
+//! element. For both the converted and the RGB format the read returns Metal's texel
+//! and the write fails with `Gap::StorageElement`.
 //!
 //! And a texture an argument buffer reaches by its resource ID, through an owned kernel that writes
 //! an argument buffer's `texture2d<float, write>` and one that reads an argument buffer's
@@ -17,8 +20,9 @@
 //!
 //! - after `use_resource` with a write usage, the writing kernel's dispatch is
 //!   `Gap::StorageElement` with no slot and the texture's format, exactly where the texture has
-//!   no storage element, and dispatches where it has one; the reading kernel's dispatch in the
-//!   same encoder runs either way;
+//!   no storage element at its resource ID's index (`StorageElementCase::SlotAlias` where it is
+//!   written through its storage alias, `StorageElementCase::Absent` elsewhere), and dispatches
+//!   where it has one; the reading kernel's dispatch in the same encoder runs either way;
 //! - the same texture placed in a heap and reached after `use_heap` alone is not refused.
 //!
 //! And the same textures reached by a draw, through `colored_vertex` and an owned fragment function
@@ -27,10 +31,6 @@
 //! with no slot and the texture's format exactly where the texture has no storage element, though
 //! the same draw before the declaration drew; a draw of `colored_fragment`, which reaches no
 //! texture beyond its slots, draws after it.
-//!
-//! And the same texture made Managed, its bytes named in a Shared buffer: the `access::read_write`
-//! slot bound to it is `Gap::StorageElement` on every device, naming its texels the texture's own
-//! (`TextureBacking::Texture`), as Metal's `buffer` of a Managed texture is nil.
 //!
 //! And an `RGBA8Unorm` view of the first texture, made plainly and over a Shared buffer, written by
 //! the fixture's `access::read_write` kernel on every device: where the device's image format query
@@ -62,12 +62,12 @@ pub(crate) mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::{kept_features, TextureObject};
     use crate::{
-        Buffer, BytesPlace, ColorAttachmentDescriptor, ComputeCommandEncoder,
-        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
-        FunctionDescriptor, Gap, HeapRange, IndexClass, Library, MemoryClass, Metrics, PixelFormat,
-        PrimitiveType, Refusal, Region, RenderCommandEncoder, RenderPipelineDescriptor, Resource,
-        ResourceUsage, RestoreFence, StageSource, StorageElementCase, StorageMode, Texture,
-        TextureBacking, TextureDescriptor, TextureType, TextureUsage,
+        Buffer, ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineDescriptor,
+        ComputePipelineState, Device, DispatchType, Error, FunctionDescriptor, Gap, HeapRange,
+        IndexClass, Library, MemoryClass, Metrics, PixelFormat, PrimitiveType, Refusal, Region,
+        RenderCommandEncoder, RenderPipelineDescriptor, Resource, ResourceUsage, RestoreFence,
+        StageSource, StorageElementCase, StorageMode, Texture, TextureBacking, TextureDescriptor,
+        TextureType, TextureUsage,
     };
     use ash::vk;
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text, AssembleError};
@@ -138,13 +138,13 @@ pub(crate) mod on_device {
             d.storage_mode = StorageMode::Shared;
             let texture =
                 (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
-            // Written through its UNORM twin where the device stores the twin and its image format
-            // query makes the image extended for it (`Plan`'s `twin`), the device's own answer:
+            // Written through its UNORM twin, its storage alias, where the device's image format
+            // query makes the image extended for it (`Plan`'s `alias`), the device's own answer:
             // Intel's Windows driver on the UHD 630 makes no such image.
-            let stores = texture.encodes();
+            let stores = texture.alias().is_some();
             let mut arena = Arena::new(&device);
             let out = arena.buffer();
-            for (kernel, written) in [("rrp_sw_write_f", stores), ("rrp_sw_rwread_f", false)] {
+            for (kernel, written) in [("rrp_sw_write_f", stores), ("rrp_sw_rwread_f", stores)] {
                 let stored = state(&device, &library, kernel);
                 match (written, dispatch(&device, &stored, &texture, &out)) {
                     (true, Ok(())) => {}
@@ -164,58 +164,80 @@ pub(crate) mod on_device {
             }
             let read = state(&device, &library, "rrp_sw_read_f");
             (dispatch(&device, &read, &texture, &out)).unwrap_or_else(|e| panic!("{name}: {e}"));
+
+            if device.core().translator.profile().second_planes() {
+                plane_usages(name, &device, &library, &read, &out);
+            }
             drop(texture);
-            println!("{name}: the device stores the 8-bit twin {stores}; stored slots answered so");
+            println!("{name}: written through the 8-bit twin {stores}; stored slots answered so");
         });
     }
 
-    /// A Managed texture's texels are its own memory, as Metal answers a Managed texture's `buffer`
-    /// with nil: the fixture's `access::read_write` slot bound to a 2 by 2 `RGBA8Unorm_sRGB`
-    /// Managed texture of shader-read and shader-write usage, whose bytes the consumer names in a
-    /// Shared buffer, is `Gap::StorageElement` on every device, as for the same texture made
-    /// plainly, and names its backing `TextureBacking::Texture`.
-    #[test]
-    fn every_device_names_a_managed_texture_s_texels_its_own_in_a_storage_gap() {
-        let Some(library) = library() else {
-            return;
-        };
-        each_device(Label::ManagedBacking, |name, _, device| {
-            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let cpu = (device.take_block(MemoryClass::Shared, 1))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let named = (device.new_buffer(cpu.id, 0, 4096, None))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let places = [BytesPlace {
-                offset: 0,
-                bytes_per_row: 8,
-                bytes_per_image: 0,
-            }];
-            let mut d =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8UnormSRGB, 2, 2);
-            d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
-            let texture = (device.new_managed_texture(&d, Some(1), &named, &places))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert_eq!(texture.descriptor().storage_mode, StorageMode::Managed);
-            let mut arena = Arena::new(&device);
-            let out = arena.buffer();
-            let stored = state(&device, &library, "rrp_sw_rwread_f");
-            match dispatch(&device, &stored, &texture, &out) {
-                Err(Error::Unsupported(Gap::StorageElement {
-                    slot: Some(0),
-                    pixel_format: PixelFormat::RGBA8UnormSRGB,
-                    backing,
-                    ..
-                })) => assert_eq!(
-                    backing,
-                    TextureBacking::Texture,
-                    "{name}: a Managed texture's texels"
-                ),
-                other => panic!("{name}: a read_write slot bound to a Managed texture: {other:?}"),
+    /// A texture held as its planes is made of the usage it declares, write included, as Metal
+    /// makes `RGB8_420_2P` and `YCBCR8_420_2P` over a `420f` surface for shader read, write and
+    /// render target, and for shader write alone (the conformance cases `two-plane-usage-*`, an
+    /// Apple M3 Max, macOS 27.0.1). Its reads answer as a read-only texture's: on an M4 Pro the
+    /// same codes on a 420f surface give the converted channels in steps of 1/2048 and the RGB
+    /// channels in steps of 1/255. A shader write through a slot is refused at its dispatch, as
+    /// its planes hold no storage element; Metal's API validation stops that dispatch too.
+    fn plane_usages(
+        name: &str,
+        device: &Device,
+        library: &Library,
+        read: &ComputePipelineState,
+        out: &Buffer,
+    ) {
+        use crate::tests::chroma_pairs::on_device::buffer_of;
+        let _grant = device
+            .grant_indices(IndexClass::Texture, 2, 4)
+            .expect("four textures");
+        let write = state(device, library, "rrp_sw_write_f");
+        let mut bytes = [83; 192];
+        bytes[128..130].copy_from_slice(&[96, 160]);
+        let surface = buffer_of(name, device, MemoryClass::Shared, &bytes);
+        let conversion = (crate::YCbCrRange::Full, crate::YCbCrMatrix::Bt601);
+        let converted = [1026.0, 572.0, 213.0, 2048.0].map(|x| x / 2048.0);
+        let rgb = [160.0, 83.0, 96.0, 255.0].map(|x| x / 255.0);
+        let every =
+            TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE | TextureUsage::RENDER_TARGET;
+        for (index, pf, want, usage) in [
+            (2, PixelFormat::YCBCR84202P, Some(converted), every),
+            (3, PixelFormat::RGB84202P, Some(rgb), every),
+            (
+                4,
+                PixelFormat::YCBCR84202P,
+                None,
+                TextureUsage::SHADER_WRITE,
+            ),
+            (5, PixelFormat::RGB84202P, None, TextureUsage::SHADER_WRITE),
+        ] {
+            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 2, 2);
+            d.usage = usage;
+            let texture = surface
+                .new_ycbcr_texture(&d, Some(index), [(0, 64), (128, 64)], conversion)
+                .unwrap_or_else(|e| panic!("{name}: {pf:?} of {usage:?}: {e}"));
+            assert_eq!(texture.descriptor().usage, d.usage);
+            if let Some(want) = want {
+                dispatch(device, read, &texture, out).expect("read both planes");
+                let got = out.contents().expect("a Shared buffer");
+                // SAFETY: the 256-byte Shared buffer is alive and the dispatch finished.
+                let got = unsafe { got.cast::<[f32; 4]>().as_ptr().read() };
+                assert_eq!(got, want, "{name}: {pf:?} read");
             }
-            drop(texture);
-            println!("{name}: a Managed texture's storage gap names its texels its own");
-        });
+            let answer = dispatch(device, &write, &texture, out);
+            assert!(
+                matches!(
+                    answer,
+                    Err(Error::Unsupported(Gap::StorageElement {
+                        slot: Some(0),
+                        pixel_format,
+                        case: StorageElementCase::Absent,
+                        ..
+                    })) if pixel_format == pf
+                ),
+                "{name}: {pf:?} of {usage:?}: {answer:?}"
+            );
+        }
     }
 
     /// Two kernels over the argument buffer at buffer 0, whose one member is a texture's 8-byte
@@ -223,7 +245,7 @@ pub(crate) mod on_device {
     /// `texture2d<float, write>` at each thread's position; `argument_read` reads texel `(0, 0)`
     /// of the member's `texture2d<float, read>` and stores its red bits in word 0 of `out`
     /// (buffer 1).
-    const ARGUMENT_KERNELS: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+    pub(crate) const ARGUMENT_KERNELS: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
 target triple = "air64_v28-apple-macosx26.0.0"
 
 %struct.T = type { ptr addrspace(1) }
@@ -289,6 +311,15 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         finished("storage elements", &command_buffer);
         assert_eq!(command_buffer.error(), None);
         answered
+    }
+
+    /// What a declared write of `texture`, which has no storage element at its resource ID's
+    /// index, is refused for: the element, where it is written through its storage alias.
+    fn lacks(texture: &Texture) -> StorageElementCase {
+        match texture.alias() {
+            Some(_) => StorageElementCase::SlotAlias,
+            None => StorageElementCase::Absent,
+        }
     }
 
     /// Writes `texture`'s resource ID over the start of the Shared buffer `argument`.
@@ -371,10 +402,12 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                         Err(Error::Unsupported(Gap::StorageElement {
                             slot: None,
                             pixel_format,
-                            case: StorageElementCase::Absent,
+                            case: found,
                             backing: TextureBacking::Texture,
                         })),
-                    ) if pixel_format == format => refused.push(case.clone()),
+                    ) if pixel_format == format && found == lacks(texture) => {
+                        refused.push(case.clone())
+                    }
                     (unstored, other) => {
                         panic!("{name}: {case}, with no storage element {unstored:?}: {other:?}")
                     }
@@ -568,10 +601,12 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                         Err(Error::Unsupported(Gap::StorageElement {
                             slot: None,
                             pixel_format,
-                            case: StorageElementCase::Absent,
+                            case: found,
                             backing: TextureBacking::Texture,
                         })),
-                    ) if pixel_format == format => refused.push(case.clone()),
+                    ) if pixel_format == format && found == lacks(texture) => {
+                        refused.push(case.clone())
+                    }
                     (unstored, other) => {
                         panic!("{name}: {case}, with no storage element {unstored:?}: {other:?}")
                     }
@@ -638,14 +673,14 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             let flags = vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE;
             let formats = [vk::Format::R8G8B8A8_SRGB, vk::Format::R8G8B8A8_UNORM];
             let query = |tiling, usage| {
-                let mut list = vk::ImageFormatListCreateInfo::default().view_formats(&formats);
-                let info = vk::PhysicalDeviceImageFormatInfo2::default()
-                    .format(formats[0])
-                    .ty(vk::ImageType::TYPE_2D)
-                    .tiling(tiling)
-                    .usage(usage | vk::ImageUsageFlags::STORAGE)
-                    .flags(flags)
-                    .push_next(&mut list);
+                let info = crate::facts::ImageQuery {
+                    format: formats[0],
+                    ty: vk::ImageType::TYPE_2D,
+                    tiling,
+                    usage: usage | vk::ImageUsageFlags::STORAGE,
+                    flags,
+                    view_formats: formats.to_vec(),
+                };
                 device.core().image_format_properties(&info).is_some()
             };
             let sampled = vk::ImageUsageFlags::TRANSFER_SRC
@@ -814,10 +849,13 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     }
 
     /// What a texture over a buffer took and did: the answer of `texture_copy_cause`, the form
-    /// made (equal to it), the answer of a dispatch writing its `RGBA8Unorm` view, and the
-    /// view-storage pair's move over that dispatch.
+    /// made (equal to it), whether it lies in place over a dma-buf's explicit
+    /// `DRM_FORMAT_MOD_LINEAR` image on its own import (`texture::over_imported`), the answer of a
+    /// dispatch writing its `RGBA8Unorm` view, and the view-storage pair's move over that
+    /// dispatch.
     struct Written {
         answer: Option<OverCause>,
+        explicit: bool,
         written: Result<(), Error>,
         moved: (u64, u64),
     }
@@ -838,6 +876,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             .unwrap_or_else(|error| panic!("{label}: the answer: {error}"));
         let texture = (buffer.new_texture(d, Some(index), 0, pitch))
             .unwrap_or_else(|error| panic!("{label}: the texture: {error}"));
+        let explicit = crate::texture::over_imported(&texture);
         let made = texture.copied_over().map(|(_, copy)| copy.kind.cause);
         assert_eq!(made, answer, "{label}: the form made against the answer");
         let view = texture.new_texture_view(
@@ -868,6 +907,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         }
         Written {
             answer,
+            explicit,
             written,
             moved: (after.0 - before.0, after.1 - before.1),
         }
@@ -1118,9 +1158,10 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                             }
                         }
                         println!(
-                            "view storage: {label}: answered {:?}; the write {}; the view-storage \
-                             pair moved {:?}",
+                            "view storage: {label}: answered {:?}, on its own import of a \
+                             dma-buf: {}; the write {}; the view-storage pair moved {:?}",
                             w.answer,
+                            w.explicit,
                             match w.written {
                                 Ok(()) => "landed",
                                 Err(_) => "refused, Unextended",

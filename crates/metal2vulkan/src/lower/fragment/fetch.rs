@@ -4,7 +4,10 @@
 //! input reads the attachment's pushed texture at the invocation's pixel (`color`,
 //! `PushField::FetchedColor`, [`pixel`]), which nothing orders against the overlapping fragments
 //! of one draw: the read is ordered between draws alone, by the consumer's barrier of the subpass's
-//! dependency on itself, and notes `PrecisionNote::UnorderedFetchWithinDraw`. The
+//! dependency on itself, and notes `PrecisionNote::UnorderedFetchWithinDraw`. A read in place
+//! through the attachment's tile image (`fragment::input`, `LoweringInputs::tile_image_attachments`)
+//! is coherent instead, ordered after every earlier fragment of the pixel as Metal's is, and notes
+//! `PrecisionNote::UndefinedFetchInHelpers`. The
 //! pixel interlock orders no fetch: it serves raster order groups on memory the function itself
 //! reads and writes (`fragment::rog`).
 //!

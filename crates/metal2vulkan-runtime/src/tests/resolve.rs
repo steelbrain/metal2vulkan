@@ -1229,7 +1229,9 @@ mod on_device {
     /// rasterization disabled) and a memory barrier end the rendering and begin it again, once
     /// (`Metrics::rendering_interrupts`); then a blue triangle over the whole target is drawn
     /// under a scissor over its bottom half. The pass resolves into a Shared texture, which reads
-    /// green over blue, and the stores reached their buffer.
+    /// green over blue, and the stores reached their buffer. Each of its two renderings resolves
+    /// as it ends, the one the barrier ended and the encoder's last, so `Metrics::resolves`
+    /// counts 2.
     #[test]
     fn every_device_keeps_a_memoryless_attachment_across_a_rendering_its_encoder_begins_again() {
         use crate::tests::draw::on_device::{library, read, texels, vertices, BLUE, GREEN};
@@ -1318,6 +1320,11 @@ mod on_device {
                 1,
                 "{name}: renderings ended and begun again in the encoder"
             );
+            assert_eq!(
+                after.resolves - before.resolves,
+                2,
+                "{name}: the resolves of the encoder's two renderings"
+            );
             let want = texels(|_, y| match y < SIDE / 2 {
                 true => GREEN,
                 false => BLUE,
@@ -1334,8 +1341,10 @@ mod on_device {
                 "{name}: the stores"
             );
             println!(
-                "memoryless: {name}: green over blue resolved across {} rendering interrupt",
-                after.rendering_interrupts - before.rendering_interrupts
+                "memoryless: {name}: green over blue resolved across {} rendering interrupt, {} \
+                 resolves",
+                after.rendering_interrupts - before.rendering_interrupts,
+                after.resolves - before.resolves
             );
             drop((memoryless, resolved));
         });

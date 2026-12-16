@@ -98,7 +98,7 @@ fn run() -> Result<(), String> {
                      sign-off counts in C3's, and a device-capability refusal C1 does not list is a\n\
                      proposed C1 entry (c3-gap-proposal). A current mismatch of a case the\n\
                      reviewed list holds under an answer gap (fragment_subgroup_under_two_quads,\n\
-                     clipped_primitive_split), in a slot whose venue's device has that gap,\n\
+                     clipped_primitive_split, fragment_runs), in a slot whose venue's device has that gap,\n\
                      decided from its committed profile, where the case's structure meets it\n\
                      (clipped_primitive_split: a multisampled fragment case drawn by the\n\
                      full-screen companion that reads [[sample_mask]]; the structure comes from\n\

@@ -8,7 +8,8 @@
 //! whole batch of graphs.
 //!
 //! **Gate and soak** (the split). Every graph of at most five blocks with out-degree at most two
-//! and of at most three blocks with switches is emitted in every run. G-rel emits deterministic
+//! (the five-block ones in four tests, by enumeration index) and of at most three blocks with
+//! switches is emitted in every run. G-rel emits deterministic
 //! hash samples of the larger families (`generate::in_sample`): one in 64 of the 710,556 six-block
 //! graphs, one in 8 of the 111,807 four-block switch graphs, and one in 4,096 of the 15,794,698
 //! five-block ones, each with every check below. The ignored `soak_` tests emit every six-block
@@ -387,12 +388,50 @@ fn canonical(n: u32, choices: Vec<Vec<u32>>) -> Vec<TestCfg> {
 }
 
 #[test]
-fn exhaustive_out_degree_two_up_to_five_blocks_emit_valid_spirv() {
-    let graphs: Vec<TestCfg> = (1..=5)
+fn exhaustive_out_degree_two_up_to_four_blocks_emit_valid_spirv() {
+    let graphs: Vec<TestCfg> = (1..=4)
         .flat_map(|n| canonical(n, generate::out_degree_two_choices(n)))
         .collect();
-    assert_eq!(graphs.len(), 2 + 8 + 91 + 1419 + 28752);
-    assert_eq!(check_all(graphs, 4000, Depth::Full), 30272);
+    assert_eq!(graphs.len(), 2 + 8 + 91 + 1419);
+    assert_eq!(check_all(graphs, 4000, Depth::Full), 1520);
+}
+
+/// The 28,752 five-block out-degree-two graphs are emitted in this many tests: part `p` emits the
+/// graphs whose enumeration index is `p` modulo the parts, so the parts together emit every one,
+/// each checked as the smaller graphs are.
+const FIVE_BLOCK_PARTS: u64 = 4;
+
+fn exhaustive_out_degree_two_five_blocks_part(part: u64) {
+    let keep = |i: u64| i % FIVE_BLOCK_PARTS == part;
+    let (total, checked) = check_kept(
+        5,
+        &generate::out_degree_two_choices(5),
+        keep,
+        4000,
+        Depth::Full,
+    );
+    assert_eq!(total, 28_752);
+    assert_eq!(checked, (0..total).filter(|&i| keep(i)).count() as u64);
+}
+
+#[test]
+fn exhaustive_out_degree_two_five_blocks_emit_valid_spirv_part_1_of_4() {
+    exhaustive_out_degree_two_five_blocks_part(0);
+}
+
+#[test]
+fn exhaustive_out_degree_two_five_blocks_emit_valid_spirv_part_2_of_4() {
+    exhaustive_out_degree_two_five_blocks_part(1);
+}
+
+#[test]
+fn exhaustive_out_degree_two_five_blocks_emit_valid_spirv_part_3_of_4() {
+    exhaustive_out_degree_two_five_blocks_part(2);
+}
+
+#[test]
+fn exhaustive_out_degree_two_five_blocks_emit_valid_spirv_part_4_of_4() {
+    exhaustive_out_degree_two_five_blocks_part(3);
 }
 
 #[test]
@@ -425,21 +464,27 @@ fn check_sampled(
     size: usize,
     depth: Depth,
 ) -> (u64, u64) {
+    check_kept(n, choices, |i| generate::in_sample(i, every), size, depth)
+}
+
+/// [`check_sampled`] over the graphs whose enumeration index `keep` accepts.
+fn check_kept(
+    n: u32,
+    choices: &[Vec<u32>],
+    keep: impl Fn(u64) -> bool,
+    size: usize,
+    depth: Depth,
+) -> (u64, u64) {
     let profile = profile();
     let mut batch = Vec::with_capacity(size);
     let mut checked = 0u64;
-    let total = generate::canonical_sampled(
-        n,
-        choices,
-        |i| generate::in_sample(i, every),
-        |g| {
-            batch.push(g.clone());
-            if batch.len() == size {
-                checked += check_batch(&batch, &profile, depth).funcs.len() as u64;
-                batch.clear();
-            }
-        },
-    );
+    let total = generate::canonical_sampled(n, choices, keep, |g| {
+        batch.push(g.clone());
+        if batch.len() == size {
+            checked += check_batch(&batch, &profile, depth).funcs.len() as u64;
+            batch.clear();
+        }
+    });
     if !batch.is_empty() {
         checked += check_batch(&batch, &profile, depth).funcs.len() as u64;
     }

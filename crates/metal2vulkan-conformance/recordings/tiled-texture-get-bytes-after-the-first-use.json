@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "tiled-texture-get-bytes-after-the-first-use",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": {
+        "carried": {
+          "from": "the probe linear_texture_pitches.m (groups tiled, tiledmake, tiledx, tiledtake, tiledorder and tiledmanaged), one run of each on an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1 (25G241), its header stating what each answered",
+          "measured_on": "amd-radeon-pro-5300m"
+        }
+      },
+      "device": "apple-m3-max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "content:A",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9aad152ce3ae5c9ba6dc6a415d01ea8cce548f3324c742a8ad2c97bb7f1331b9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "content:B",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7c71c636583299878ea5129d988ad771baf9ca40112be954907a1504de1bfecd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "content:C",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2b7fe819a27ac90833a0a211eba179b87982e4a2fe1a98fecff401aced4240e7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "content:G",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c5ad4964bd3f1d2d130ddaad87bc4f9c47d16be7663d2c0f624ea4d6515ab917"
+                        }
+                      }
+                    },
+                    {
+                      "name": "content:K",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f7f9e13d8ace3958b3fee2a2cbfa1d16dc90523b4ea4fd124c8e3aba6a872401"
+                        }
+                      }
+                    },
+                    {
+                      "name": "content:R",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a7bf454c5f3cb1b9d9a20f81417f98d976fe3b3dd52c1b9968f02e89e7e8a2f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "shape",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2cc7df6864ee4f152ba81a2e1b3d61e49b6a62bc7a950f6035d649f0a8fa9e17"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sequence",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "first-use",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "A"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "get-bytes",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "B"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "use",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "A"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 3.51",
+      "instrument": 284,
+      "times": {
+        "case": "tiled-texture-get-bytes-after-the-first-use",
+        "calls": 0,
+        "in_calls": 0,
+        "on_cpu": 0,
+        "blocked": 0,
+        "elsewhere": 0,
+        "spend": 0,
+        "spend_least": 0,
+        "spend_most": 0,
+        "stopped": "the case forbids running its Metal leg here: the oracle's buffers do not answer newTiledTextureWithDescriptor:offset:bytesPerRow: (an Apple M3 Max under macOS 27.0.1)",
+        "per_call": []
+      }
+    }
+  ]
+}

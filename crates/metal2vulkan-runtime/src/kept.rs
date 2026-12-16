@@ -2,8 +2,9 @@
 //! state and pipeline state once, as Metal's command buffer retains each object once, each
 //! kernel variant past its kernel's cells that it dispatches (`crate::pipeline::Listed`), and each
 //! attachment view its passes render through (`crate::texture::AttachmentView`), until the
-//! command buffer retires. The first use of an object in a recording takes its one
-//! reference, of the object alone ([`Handle::Kept`]): nothing a command buffer keeps counts as a
+//! command buffer retires; and what of memory another API shares each of its segments uses,
+//! noted for its commit's hand-over lists (`crate::handed::Noted`), with no count. The first use
+//! of an object in a recording takes its one reference, of the object alone ([`Handle::Kept`]): nothing a command buffer keeps counts as a
 //! handle of the device, so the consumer's last handle is the device's last whatever work is in
 //! flight.
 //! Every later use, and every binding slot an encoder fills with it, borrows the object alone
@@ -14,6 +15,8 @@
 //! buffers ([`Objects`]), so a command buffer allocates and frees none of it.
 
 use crate::buffer::Buffer;
+use crate::handed::Noted;
+use crate::memory::BlockId;
 use crate::pipeline::{Compiled, ComputePipelineState, Listed};
 use crate::render::RenderPipelineState;
 use crate::sampler::SamplerState;
@@ -141,8 +144,10 @@ impl<T> Deref for Uncounted<T> {
 /// bound for one kind would make every recording that used one more object of it allocate again.
 ///
 /// At most, then, a queue keeps for each command buffer it holds at once ([`Objects`]) eight lists
-/// at the bound, each 128 handles (1 KiB) and an address set of 256 buckets (2.3 KiB): 26.1 KiB,
-/// so 1.6 MiB for a queue of 64 command buffers.
+/// at the bound, each 128 handles (1 KiB) and an address set of 256 buckets (2.3 KiB), and the
+/// set of blocks written ([`ByKind::wrote_blocks`]) of 256 buckets of 4-byte numbers (1.3 KiB),
+/// and the notes of memory another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB):
+/// 30.4 KiB, so 1.9 MiB for a queue of 64 command buffers.
 pub(crate) const KEPT_BOUND: usize = 128;
 
 /// The objects of one kind a recording keeps, each once, in the order first used.
@@ -261,7 +266,8 @@ pub(crate) struct ByKind {
     pub(crate) pipelines: Kept<ComputePipelineState>,
     pub(crate) render_pipelines: Kept<RenderPipelineState>,
     pub(crate) variants: Kept<Arc<Listed>>,
-    /// The sRGB variants of kernels the recording dispatched, which no state holds.
+    /// The variants of kernels the recording dispatched, of which a state keeps only its last
+    /// two.
     pub(crate) contents: Kept<Arc<Compiled>>,
     /// The attachment views the recording's passes rendered through: a texture evicts only a
     /// view no list holds.
@@ -272,6 +278,18 @@ pub(crate) struct ByKind {
     /// the buffers and textures kept. What its commit looks up among the ranges named
     /// (`crate::capture::Names`): only such a buffer can have a range named.
     pub(crate) managed: Vec<usize>,
+    /// The blocks of the Shared memory the recording's commands write as they name it, each once,
+    /// on every device: what `CommandBuffer::wrote_block` answers (`crate::command`). A set, so a
+    /// write costs one lookup however many blocks the recording wrote; past [`KEPT_BOUND`] blocks
+    /// it is freed at the command buffer's retirement, as a list past the bound is.
+    pub(crate) wrote_blocks: HashSet<BlockId, BuildHasherDefault<AddressHasher>>,
+    /// What of memory another API shares the recording's encoder calls noted for their segments'
+    /// hand-overs (`crate::handed::Noted`), each with its segment's index, each resource once a
+    /// segment, in the order noted: pointers that take no count, to resources the recording keeps
+    /// through what holds them, which its commit lists in each segment's hand-over and clears
+    /// (`crate::command`). Past [`KEPT_BOUND`] it is freed at the command buffer's retirement, as
+    /// a list past the bound is.
+    pub(crate) handed: Vec<(Noted, usize)>,
 }
 
 impl ByKind {
@@ -292,11 +310,22 @@ impl ByKind {
         } else {
             self.managed.clear();
         }
+        if self.wrote_blocks.len() > KEPT_BOUND {
+            self.wrote_blocks = HashSet::default();
+        } else {
+            self.wrote_blocks.clear();
+        }
+        if self.handed.capacity() > KEPT_BOUND {
+            self.handed = Vec::new();
+        } else {
+            self.handed.clear();
+        }
     }
 }
 
-/// Hashes an object's address: its bits mixed so that the low bits, which an allocation's
-/// alignment leaves zero, are not the set's only index.
+/// Hashes an object's address, or a key of integers (a block's number, a span's two ends): each
+/// integer's bits mixed into the hash so that its low bits, which an allocation's alignment
+/// leaves zero and which pick a set's bucket, depend on every bit of every integer.
 #[derive(Default)]
 pub(crate) struct AddressHasher(u64);
 
@@ -307,9 +336,17 @@ impl Hasher for AddressHasher {
         }
     }
 
-    fn write_usize(&mut self, address: usize) {
-        let mixed = (address as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    fn write_u32(&mut self, word: u32) {
+        self.write_u64(u64::from(word));
+    }
+
+    fn write_u64(&mut self, word: u64) {
+        let mixed = (self.0.rotate_left(26) ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         self.0 = mixed ^ (mixed >> 29);
+    }
+
+    fn write_usize(&mut self, address: usize) {
+        self.write_u64(address as u64);
     }
 
     fn finish(&self) -> u64 {

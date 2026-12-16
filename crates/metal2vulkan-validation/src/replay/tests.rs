@@ -12,8 +12,8 @@ use super::new_runtime::unwritten::Unwritten;
 use super::new_runtime::{gauge_records, judged_records, Ended};
 use super::pixels::{difference, Shape};
 use super::player::{
-    Backend, Counters, Counts, End, IdDiffers, Made, PlayError, Player, ReadCopy, Relaid, Report,
-    Shown, TextureWrites, GAUGE_FRAMES, WAIT_COMPLETED,
+    Backend, CounterRead, Counters, Counts, End, Gauges, IdDiffers, Made, PlayError, Player,
+    ReadCopy, Relaid, Report, Shown, TextureWrites, GAUGE_FRAMES, WAIT_COMPLETED,
 };
 use super::stream::{segments, Call, StreamError, StreamReader, StreamWriter};
 use super::value::{hex, Value};
@@ -544,7 +544,8 @@ fn a_range_that_meets_a_live_one_in_part_ends_it() {
 /// whose resource IDs it gave. It places blocks and buffers apart from the recorded addresses, and
 /// a buffer in a block at its offset. It holds the bytes of the buffers made by length, which
 /// writes and buffer copies change and a read gives; it runs no dispatch. It counts submissions,
-/// buffer copies once there was one, and for each submission the counts `per_commit` names.
+/// for each submission the counts `per_commit` names, and, where `count_heap_asks`, the heap sizes
+/// it was asked.
 #[derive(Default)]
 struct Kept {
     calls: Vec<String>,
@@ -561,7 +562,6 @@ struct Kept {
     words: HashMap<u64, u32>,
     asked: Vec<u64>,
     memory: HashMap<u64, Vec<u8>>,
-    copies: u64,
     /// The size and alignment it answers for a heap texture, by the id of its descriptor; a heap
     /// buffer it answers its length at `buffer_align` bytes (256 where that is 0).
     heap_answers: HashMap<u64, (u64, u64)>,
@@ -569,6 +569,9 @@ struct Kept {
     /// Each heap size it was asked: the placing selector and how many calls made and set the
     /// texture descriptor.
     heap_asked: Vec<(String, usize)>,
+    /// Whether its counters hold `heap_asks`, the heap sizes it was asked, as a runtime's hold the
+    /// plans its answers make.
+    count_heap_asks: bool,
     /// The GPU start and end it gives each command buffer; one not here has none.
     gpu: HashMap<u64, (u64, u64)>,
     /// The recording device's `hasUnifiedMemory` the player told it.
@@ -585,7 +588,7 @@ struct Kept {
     /// The texture slots each compute pipeline state's kernel writes; one not here answers none.
     kernel_writes: HashMap<u64, Vec<u64>>,
     /// The counts each submission adds to its counters.
-    per_commit: Counters,
+    per_commit: Gauges,
     /// The buffers it keeps two copies of, and which one its read takes.
     read_copies: HashMap<u64, ReadCopy>,
     /// The word it reads first in each part of a texture here, in place of the texture's id; it
@@ -620,7 +623,6 @@ impl Backend for Kept {
                 let bytes = bytes.to_vec();
                 let into = self.memory.get_mut(&to.unwrap()).unwrap();
                 into[at(3)..at(3) + at(4)].copy_from_slice(&bytes);
-                self.copies += 1;
             }
             "notPlayed" => {
                 return Err(PlayError::Refused {
@@ -703,26 +705,25 @@ impl Backend for Kept {
         })
     }
 
-    fn counters(&mut self) -> Counters {
-        let mut counters = Counters::from([("submissions", self.commits)]);
-        if self.copies > 0 {
-            counters.insert("copies", self.copies);
+    fn counters(&mut self, read: &mut CounterRead) {
+        read.push("submissions", self.commits);
+        if self.count_heap_asks {
+            read.push("heap_asks", self.heap_asked.len() as u64);
         }
         for (&name, &count) in &self.per_commit {
-            counters.insert(name, count * self.commits);
+            read.push(name, count * self.commits);
         }
-        counters
     }
 
     fn lines(&self) -> Vec<String> {
         Vec::new()
     }
 
-    fn live(&mut self) -> Counters {
-        Counters::from([("calls", self.calls.len() as u64)])
+    fn live(&mut self) -> Gauges {
+        Gauges::from([("calls", self.calls.len() as u64)])
     }
 
-    fn settled_live(&mut self) -> Counters {
+    fn settled_live(&mut self) -> Gauges {
         self.settled += 1;
         let mut live = self.live();
         live.insert("settled", self.settled);
@@ -811,8 +812,8 @@ fn two_frames(
 }
 
 /// The counts each submission adds on the backend the judged metrics' tests play on.
-fn judged_counts() -> Counters {
-    Counters::from([
+fn judged_counts() -> Gauges {
+    Gauges::from([
         ("passes", 3),
         ("barriers", 5),
         ("texture_clear_barriers", 1),
@@ -953,7 +954,7 @@ fn the_player_settles_the_gauges_at_frames_100_and_200_alone() {
 fn the_gauge_records_are_the_runtime_s_objects_past_the_play_s_at_frames_100_and_200() {
     let first = std::path::Path::new("streams/a b.0000.m2vr");
     let live = |textures: u64, held: u64| {
-        Counters::from([
+        Gauges::from([
             ("textures", textures),
             ("textures_held", held),
             ("samplers", 2),
@@ -1347,7 +1348,8 @@ fn guest_ram_copies_play_as_recorded_and_are_counted() {
 
 /// The host's plumbing plays as the plain Metal call it stands for: a padded, exportable or
 /// dma-buf buffer as `newBufferWithLength:options:`, none where the host made none, and a queue
-/// kept apart as `newCommandQueue`. The records of the host's own scheduling reach no backend, and
+/// kept apart as `newCommandQueue`, or of its count as `newCommandQueueWithMaxCommandBufferCount:`,
+/// as the plain call of a count plays. The records of the host's own scheduling reach no backend, and
 /// a split or part the host did not cut (result 0) neither commits nor makes a part.
 #[test]
 fn host_plumbing_plays_as_the_plain_call() {
@@ -1366,6 +1368,16 @@ fn host_plumbing_plays_as_the_plain_call() {
             &[],
         )?;
         w.call("m2v.newCommandQueueUnshared", 1, 4, &[], &[])?;
+        let counted = [Value::Uint(5)];
+        let unshared = "m2v.newCommandQueueUnsharedWithMaxCommandBufferCount:";
+        w.call(unshared, 1, 6, &counted, &[])?;
+        w.call(
+            "newCommandQueueWithMaxCommandBufferCount:",
+            1,
+            7,
+            &counted,
+            &[],
+        )?;
         w.call("commandBuffer", 4, 5, &[], &[])?;
         w.call(
             "m2v.setCompletionJoinsNext",
@@ -1388,6 +1400,8 @@ fn host_plumbing_plays_as_the_plain_call() {
             "#2 = #1 newBufferWithLength:options: 64 0",
             "#3 = #1 newBufferWithLength:options: 64 0",
             "#4 = #1 newCommandQueue",
+            "#6 = #1 newCommandQueueWithMaxCommandBufferCount: 5",
+            "#7 = #1 newCommandQueueWithMaxCommandBufferCount: 5",
             "#5 = #4 commandBuffer",
             "#5 commit",
         ]
@@ -2949,6 +2963,44 @@ fn placement_heaps_take_the_runtimes_sizes_and_alignments() {
     assert!(report
         .lines()
         .contains(&"relaid 1 moved 1 grown 16384".to_owned()));
+}
+
+/// The read-ahead's asks of a placement heap's texture sizes are the player's own work: what the
+/// backend counted while it asked them is in no frame's counts and not in the total. Frame 0
+/// completes one command buffer, so that it has counts.
+#[test]
+fn the_read_aheads_heap_sizes_count_in_no_frame() {
+    let mut kept = Kept {
+        count_heap_asks: true,
+        ..Kept::default()
+    };
+    kept.heap_answers.insert(3, (0x4000, 0x4000));
+    let heap = [map(&[
+        ("size", Value::Uint(0x1_0000)),
+        ("heapType", Value::Uint(1)),
+        ("options", Value::List(Vec::new())),
+    ])];
+    let (report, ended) = played(&mut kept, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        w.call("newHeapWithDescriptor:", 1, 2, &heap, &[])?;
+        w.call("m2v.textureDescriptor", 0, 3, &[map(&[])], &[])?;
+        let texture = [Value::Object(3), Value::Uint(0)];
+        w.call("newTextureWithDescriptor:offset:", 2, 4, &texture, &[])?;
+        w.call("newCommandQueue", 1, 5, &[], &[])?;
+        w.call("commandBuffer", 5, 6, &[], &[])?;
+        w.call("commit", 6, 0, &[], &[])?;
+        w.call("m2v.present", 1, 0, &[Value::Nil], &[])
+    });
+    ended.unwrap();
+    assert_eq!(
+        kept.heap_asked.len(),
+        1,
+        "the read-ahead asked the texture's size"
+    );
+    let asks = |counts: &Counts| counts.executed.get("heap_asks").copied();
+    let frames: Vec<Option<u64>> = report.frames.iter().map(asks).collect();
+    assert_eq!(frames, [Some(0)], "frame 0");
+    assert_eq!(asks(&report.total), Some(0), "the total");
 }
 
 /// A released buffer's place waits for each command buffer that named it and is not yet

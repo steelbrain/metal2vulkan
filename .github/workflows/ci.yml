@@ -40,7 +40,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          sudo apt-get update
+          # apt-get update reads Ubuntu's own source file alone: this step installs only from
+          # Ubuntu's archive, so another source the runner image lists cannot fail it, and a
+          # failure of Ubuntu's archive still fails the step.
+          ubuntu=/etc/apt/sources.list.d/ubuntu.sources
+          test -f "$ubuntu" || { echo "$ubuntu: not on this image" >&2; exit 1; }
+          sudo apt-get update -o Dir::Etc::SourceList="$ubuntu" -o Dir::Etc::SourceParts=- \
+            -o APT::Get::List-Cleanup=0
           # llvm: llvm-dis; spirv-tools: spirv-val + the product passthrough path's spirv-as.
           # libvulkan1 is the loader alone: this host has no Vulkan driver, and the steps that run
           # on one (lavapipe) run in the lavapipe image below.
@@ -325,13 +331,16 @@ jobs:
           scripts/lavapipe-image/lavapipe-image replay target/debug/conformance
 
       # The runtime's device tests and the conformance replay again on a device without the
-      # attachment feedback loop: lavapipe through a driver shim that leaves the loop's extension
-      # out of its devices' extension lists (crates/metal2vulkan-devtools/examples/
-      # no_feedback_loop_icd.rs), so every pass renders through render pass objects and attachment
-      # reads take their copies, from the archive and the conformance build of the steps above.
-      # The replay's venue names the runtime's form without the loop, which the ledger's rows of
-      # answers only the loop gives do not cover (known-gaps-rt.tsv's header). vulkaninfo is
-      # printed first, and the step fails unless it shows llvmpipe without the extension.
+      # attachment feedback loop and without VK_EXT_image_drm_format_modifier: lavapipe through a
+      # driver shim that leaves both extensions out of its devices' extension lists
+      # (crates/metal2vulkan-devtools/examples/no_feedback_loop_icd.rs), so every pass renders
+      # through render pass objects and attachment reads take their copies, and a dma-buf surface
+      # takes the copy form for the missing modifier (`SurfaceCopy::NoModifier`; the surface test
+      # that prints its form shows it here), from the archive and the conformance build of the
+      # steps above. The replay's venue names the runtime's form without the loop, which the
+      # ledger's rows of answers only the loop gives do not cover (known-gaps-rt.tsv's header).
+      # vulkaninfo is printed first, and the step fails unless it shows llvmpipe without either
+      # extension.
       - name: Test the runtime without the attachment feedback loop on the CPU Vulkan ICD (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -343,11 +352,76 @@ jobs:
             "$PWD/target/debug/examples/libno_feedback_loop_icd.so" > "$manifest"
           shim=(--env VK_DRIVER_FILES="$manifest" --env M2V_SHIM_DRIVER=/usr/lib/libvulkan_lvp.so)
           scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-shim.txt"
-          grep -E 'deviceName|attachment_feedback_loop' "$out/vulkaninfo-shim.txt" | sort -u
+          grep -E 'deviceName|attachment_feedback_loop|image_drm_format_modifier' "$out/vulkaninfo-shim.txt" | sort -u
           grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-shim.txt"
-          ! grep -q VK_EXT_attachment_feedback_loop_layout "$out/vulkaninfo-shim.txt"
+          for hidden in VK_EXT_attachment_feedback_loop_layout VK_EXT_image_drm_format_modifier; do
+            if grep -q "$hidden" "$out/vulkaninfo-shim.txt"; then
+              echo "the shim's device lists $hidden" >&2
+              exit 1
+            fi
+          done
+          echo "the shim's device lists neither VK_EXT_attachment_feedback_loop_layout nor VK_EXT_image_drm_format_modifier"
           scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
           scripts/lavapipe-image/lavapipe-image replay "${shim[@]}" target/debug/conformance
+
+      # The runtime's device tests and the conformance replay again on a device without
+      # VK_KHR_unified_image_layouts: lavapipe through a driver shim that leaves that extension out
+      # of its devices' extension lists
+      # (crates/metal2vulkan-devtools/examples/no_unified_layouts_icd.rs), so each image takes its
+      # use's own layout with the moves between them, where lavapipe's own device keeps every image
+      # in the general layout; from the archive and the conformance build of the steps above. The
+      # replay's venue is the one the plain leg names: an image's layout changes no answer.
+      # vulkaninfo is printed first, and the step fails unless it shows llvmpipe without the
+      # extension.
+      - name: Test the runtime without unified image layouts on the CPU Vulkan ICD (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          out=$RUNNER_TEMP/cpu-icd
+          cargo build -p metal2vulkan-devtools --example no_unified_layouts_icd
+          manifest=$PWD/target/no-unified-layouts-icd.json
+          printf '{"file_format_version": "1.0.1", "ICD": {"library_path": "%s", "api_version": "1.3.0"}}\n' \
+            "$PWD/target/debug/examples/libno_unified_layouts_icd.so" > "$manifest"
+          shim=(--env VK_DRIVER_FILES="$manifest" --env M2V_SHIM_DRIVER=/usr/lib/libvulkan_lvp.so)
+          scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-unified.txt"
+          grep -E 'deviceName|unified_image_layouts' "$out/vulkaninfo-unified.txt" | sort -u
+          grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-unified.txt"
+          if grep -q VK_KHR_unified_image_layouts "$out/vulkaninfo-unified.txt"; then
+            echo "the shim's device lists VK_KHR_unified_image_layouts" >&2
+            exit 1
+          fi
+          echo "the shim's device does not list VK_KHR_unified_image_layouts"
+          scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
+          scripts/lavapipe-image/lavapipe-image replay "${shim[@]}" target/debug/conformance
+
+      # The converted two-plane YCbCr textures' test of planes that take no store, on a device whose
+      # linear tiling of the plane formats (R8, RG8, R16 and RG16 unorm) lacks the storage image and
+      # its reads and writes without a format: lavapipe through a driver shim that answers its
+      # format queries so (crates/metal2vulkan-devtools/examples/no_linear_storage_icd.rs), from the
+      # archive of the steps above. A converted texture of Metal's unknown usage there makes its
+      # planes without storage, in place, and a pass into it is refused
+      # (`YCbCrPlanesGap::LinearStorage`). vulkaninfo's device name is printed first, and the step
+      # fails unless it shows llvmpipe and the test prints each of the three formats as one whose
+      # planes take no store.
+      - name: Test converted YCbCr textures without linear storage on the CPU Vulkan ICD (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          out=$RUNNER_TEMP/cpu-icd
+          cargo build -p metal2vulkan-devtools --example no_linear_storage_icd
+          manifest=$PWD/target/no-linear-storage-icd.json
+          printf '{"file_format_version": "1.0.1", "ICD": {"library_path": "%s", "api_version": "1.3.0"}}\n' \
+            "$PWD/target/debug/examples/libno_linear_storage_icd.so" > "$manifest"
+          shim=(--env VK_DRIVER_FILES="$manifest" --env M2V_SHIM_DRIVER=/usr/lib/libvulkan_lvp.so)
+          scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-linear.txt"
+          grep -E 'deviceName' "$out/vulkaninfo-linear.txt" | sort -u
+          grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-linear.txt"
+          grep 'every_device_makes_a_converted_texture_s_planes_with_no_copy_for_their_store' \
+            "$out/device-tests-runtime" > "$out/device-tests-unstored"
+          [ "$(wc -l < "$out/device-tests-unstored")" -eq 1 ]
+          scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-unstored" \
+            --no-fail-fast --no-capture 2>&1 | tee "$out/unstored.txt"
+          grep -q "lacks the storage: \[YCBCR84202P, YCBCR84442P, YCBCR104202P\]" "$out/unstored.txt"
 
       # Machine-specific semantic qualification remains explicit. On lavapipe in the image, it
       # executes the owned public cases with the engine, in both robustness legs, against their

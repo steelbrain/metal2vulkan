@@ -8,9 +8,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::device::description::{
-    AllocationLimits, DeviceDescription, GeneratedCommandsProperties,
-};
+use crate::device::description::{AllocationLimits, DeviceDescription};
 use crate::device::function_storage;
 use crate::device::metal::MetalDeviceProperties;
 use crate::device::profile::{
@@ -37,12 +35,9 @@ struct DeviceInner {
     /// `profile`'s fingerprint, computed once: every key and artifact check takes it.
     fingerprint: crate::cache::Hash256,
     metal: MetalDeviceProperties,
-    /// The description's `generated_commands`, which only the device replay reads. No translation
-    /// reads it, so it is not a profile field: two devices that differ only in it share every
-    /// artifact.
-    generated_commands: Option<GeneratedCommandsProperties>,
-    /// The description's allocation sizes, which the Metal-facing `maxBufferLength` reads; not a
-    /// profile field, as above.
+    /// The description's allocation sizes, which the Metal-facing `maxBufferLength` reads. No
+    /// translation reads them, so they are not a profile field: two devices that differ only in
+    /// them share every artifact.
     allocation: AllocationLimits,
 }
 
@@ -99,7 +94,6 @@ impl Device {
             fingerprint: profile.fingerprint(),
             profile,
             metal,
-            generated_commands: desc.generated_commands,
             allocation: desc.allocation,
         })))
     }
@@ -119,13 +113,6 @@ impl Device {
     /// The Metal device properties the consumer reports to the guest.
     pub fn metal_properties(&self) -> &MetalDeviceProperties {
         &self.0.metal
-    }
-
-    /// `VK_EXT_device_generated_commands` as the description states the consumer enabled it: the
-    /// limits and stages the device replay's generated-commands layout is held to. It is not part
-    /// of [`Device::profile`], so it changes no artifact.
-    pub fn generated_commands(&self) -> Option<&GeneratedCommandsProperties> {
-        self.0.generated_commands.as_ref()
     }
 
     /// The description's allocation sizes: `maxMemoryAllocationSize` and `maxBufferSize`. They are

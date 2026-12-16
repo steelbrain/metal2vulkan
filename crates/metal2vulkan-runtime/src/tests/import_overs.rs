@@ -403,6 +403,9 @@ mod on_device {
             let target = (buffer.new_texture(&d, Some(first), 0, pitch)).unwrap_or_else(|error| {
                 panic!("{name}: a render target over the dma-buf: {error}")
             });
+            // Whether it lies in place over the explicit `DRM_FORMAT_MOD_LINEAR` image, on its own
+            // import of the dma-buf.
+            let explicit = crate::texture::over_imported(&target);
             let queue = device.new_command_queue(4).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder = (command_buffer.render_command_encoder(&pass(&target, None)))
@@ -434,7 +437,8 @@ mod on_device {
             wait_until(&device, "the release", || released.load(Ordering::SeqCst));
             println!(
                 "import_overs draw: {name}: a render target over a dma-buf at pitch {pitch}: \
-                 {taken}, {} copies, {} acquires; the memfd holds the draw exact",
+                 {taken}, on its own import of the dma-buf: {explicit}, {} copies, {} acquires; \
+                 the memfd holds the draw exact",
                 after.over_copies - before.over_copies,
                 after.external_acquires - before.external_acquires,
             );

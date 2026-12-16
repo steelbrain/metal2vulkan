@@ -54,17 +54,19 @@
 //! harness error that reads exactly like a product bug.
 
 use crate::case::{Answer, Failure};
-use crate::work::{Done, Plane, Rect, Resource, Step, Storage, TextureKind, TextureSpec, Work};
+use crate::work::{
+    error_word, Done, Plane, Rect, Resource, Step, Storage, TextureKind, TextureSpec, Work,
+};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::sel;
 use objc2_metal::{
     MTLBlitCommandEncoder, MTLBlitOption, MTLBuffer, MTLClearColor, MTLCommandBuffer,
     MTLCommandEncoder, MTLCommandQueue, MTLComputeCommandEncoder, MTLComputePipelineState,
-    MTLDevice, MTLFence, MTLHeap, MTLHeapDescriptor, MTLHeapType, MTLLoadAction, MTLOrigin,
-    MTLPixelFormat, MTLRegion, MTLRenderPassDescriptor, MTLResource, MTLResourceOptions, MTLSize,
-    MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureType,
-    MTLTextureUsage,
+    MTLDevice, MTLEvent, MTLFence, MTLHeap, MTLHeapDescriptor, MTLHeapType, MTLLoadAction,
+    MTLOrigin, MTLPixelFormat, MTLRegion, MTLRenderPassDescriptor, MTLResource, MTLResourceOptions,
+    MTLSharedEvent, MTLSize, MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor,
+    MTLTextureType, MTLTextureUsage,
 };
 
 /// A per-sample read-back's compute pipeline state, by the kernel it runs.
@@ -136,6 +138,7 @@ enum Made {
     Heap(Retained<ProtocolObject<dyn MTLHeap>>),
     Texture(Retained<ProtocolObject<dyn MTLTexture>>),
     Fence(Retained<ProtocolObject<dyn MTLFence>>),
+    SharedEvent(Retained<ProtocolObject<dyn MTLSharedEvent>>),
     /// The resource a [`Step::Release`] dropped, as the runtime's side's interpreter keeps one.
     Released,
 }
@@ -164,6 +167,8 @@ pub fn run(
         reads: vec![None; work.reads()],
         next_read: 0,
         statuses: Vec::new(),
+        errors: Vec::new(),
+        gpu_times: Vec::new(),
     };
     // One autorelease pool per command buffer's worth of steps, and it is load-bearing rather than
     // tidy. `commandBuffer` and `blitCommandEncoder` answer **autoreleased** objects, so the
@@ -204,6 +209,8 @@ pub fn run(
     Ok(Done {
         reads,
         statuses: state.statuses,
+        errors: state.errors,
+        gpu_times: state.gpu_times,
     })
 }
 
@@ -342,6 +349,11 @@ fn make(
                 Failure::named("NewFence", "returned nil")
             })?))
         }
+        Resource::SharedEvent => {
+            Ok(Made::SharedEvent(device.newSharedEvent().ok_or_else(
+                || Failure::named("NewSharedEvent", "returned nil"),
+            )?))
+        }
         Resource::Heap { size, storage } => heap_of(*size, *storage),
         Resource::HeapForTexture { spec, storage } => {
             let descriptor = descriptor(spec)?;
@@ -472,6 +484,8 @@ struct Run<'a> {
     reads: Vec<Option<Vec<u8>>>,
     next_read: usize,
     statuses: Vec<String>,
+    errors: Vec<String>,
+    gpu_times: Vec<[f64; 2]>,
 }
 
 impl Run<'_> {
@@ -496,6 +510,17 @@ impl Run<'_> {
         match self.made.get(at) {
             Some(Made::Fence(fence)) => Ok(fence.clone()),
             _ => Err(Failure::named("NoSuchResource", format!("fence {at}"))),
+        }
+    }
+
+    /// The shared event resource `at`.
+    fn shared_event(&self, at: usize) -> Answer<Retained<ProtocolObject<dyn MTLSharedEvent>>> {
+        match self.made.get(at) {
+            Some(Made::SharedEvent(event)) => Ok(event.clone()),
+            _ => Err(Failure::named(
+                "NoSuchResource",
+                format!("shared event {at}"),
+            )),
         }
     }
 
@@ -984,6 +1009,20 @@ impl Run<'_> {
                 self.encoder()?.waitForFence(&fence);
                 Ok(())
             }
+            Step::SignalEvent { event, value } => {
+                let event = self.shared_event(*event)?;
+                self.end_encoding();
+                let as_event: &ProtocolObject<dyn MTLEvent> = ProtocolObject::from_ref(&*event);
+                self.command_buffer()?
+                    .encodeSignalEvent_value(as_event, *value);
+                Ok(())
+            }
+            Step::ReadEvent { event } => {
+                let value = self.shared_event(*event)?.signaledValue();
+                let slot = self.slot();
+                self.reads[slot] = Some(value.to_le_bytes().to_vec());
+                Ok(())
+            }
             Step::Commit => self.close(),
         }
     }
@@ -1094,7 +1133,8 @@ impl Run<'_> {
         }
     }
 
-    /// Close the encoder, commit the command buffer, wait for it and record its status.
+    /// Close the encoder, commit the command buffer, wait for it and record its status, error and
+    /// GPU times.
     fn close(&mut self) -> Answer<()> {
         self.end_encoding();
         let Some(command_buffer) = self.command_buffer.take() else {
@@ -1106,6 +1146,12 @@ impl Run<'_> {
         command_buffer.waitUntilCompleted();
         self.statuses
             .push(crate::metal_side::status_word(command_buffer.status()).to_owned());
+        self.errors.push(
+            (command_buffer.error())
+                .map_or_else(|| "None".to_owned(), |error| error_word(error.code())),
+        );
+        self.gpu_times
+            .push([command_buffer.GPUStartTime(), command_buffer.GPUEndTime()]);
         let pending = std::mem::take(&mut self.pending);
         for read in pending {
             let bytes = read_buffer(&read.buffer, 0, read.length)?;

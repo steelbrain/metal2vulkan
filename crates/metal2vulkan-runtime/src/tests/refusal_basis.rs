@@ -12,7 +12,6 @@ fn each_refusal_enum_answers_its_declared_basis() {
     assert_eq!(Refusal::Committed.basis(), MetalDocumented);
     assert_eq!(Refusal::ManagedCopyMissing.basis(), Ours);
     assert_eq!(Limit::DeviceSamplers { max: 16 }.basis(), Device);
-    assert_eq!(Limit::BlockIds.basis(), Ours);
     let cause = StageGap::NoCacheDirectory;
     assert_eq!(Gap::StageSize { weight: 1, cause }.basis(), Device);
     assert_eq!(Gap::IndirectPrivateArena.basis(), Ours);
@@ -27,7 +26,7 @@ fn each_refusal_enum_answers_its_declared_basis() {
 fn an_error_answers_the_basis_of_what_it_carries() {
     let cases = [
         (Error::Refused(Refusal::Committed), Some(MetalDocumented)),
-        (Error::Limit(Limit::BlockIds), Some(Ours)),
+        (Error::Limit(Limit::LevelElements { max: 4096 }), Some(Ours)),
         (Error::Unsupported(Gap::IndirectPrivateArena), Some(Ours)),
         (Error::NoDirectDriverLoading, Some(Device)),
         (Error::translation(Translator::Cancelled), None),

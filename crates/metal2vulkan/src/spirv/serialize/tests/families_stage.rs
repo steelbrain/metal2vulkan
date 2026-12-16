@@ -828,7 +828,7 @@ fn laid(b: &mut ModuleBuilder, rule: LayoutRule, block: bool, members: &[TypeId]
 fn push_constants_uniform_buffers_and_layouts() {
     let mut b = ModuleBuilder::new();
     let t = tys(&mut b);
-    b.push_member(PushField::RootTableAddress, t.u64_, 0)
+    b.push_member(PushField::ArgumentTableAddress, t.u64_, 0)
         .expect("push u64");
     b.push_member(PushField::DispatchRegion, t.uvec4, 16)
         .expect("push uvec4");

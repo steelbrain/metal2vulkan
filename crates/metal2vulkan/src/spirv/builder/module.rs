@@ -563,6 +563,16 @@ impl ModuleBuilder {
         Ok(id)
     }
 
+    /// Declare a `TileImageEXT` fragment color attachment variable at `Location(color)`.
+    pub fn tile_image(&mut self, color: u32, ty: TypeId) -> BResult<GlobalId> {
+        self.add_global(
+            StorageClass::TileImageEXT,
+            ty,
+            None,
+            GlobalKind::TileImage { color },
+        )
+    }
+
     /// Declare a second view of the declared `StorageBuffer` or `Uniform` binding `sym`: a
     /// variable of block type `ty` in the same storage class, bound to the same set and binding as
     /// the first, so both reach the same memory (a typed narrow view of a Metal buffer slot beside

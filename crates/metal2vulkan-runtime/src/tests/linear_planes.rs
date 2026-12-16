@@ -299,6 +299,7 @@ mod on_device {
                             pitch_multiple,
                             start_multiple,
                             planes: &planes,
+                            modifiers: &[],
                         };
                         let form = match device.new_exported_surface(&spec) {
                             Ok((surface, export)) => {
@@ -345,6 +346,7 @@ mod on_device {
             pitch_multiple: 4,
             start_multiple: 1,
             planes: &specs,
+            modifiers: &[],
         };
         let (surface, export) = (device.new_exported_surface(&spec))
             .unwrap_or_else(|error| panic!("{name}: the surface: {error}"));
@@ -846,6 +848,7 @@ entry:
                 pitch_multiple: 4,
                 start_multiple: 1,
                 planes: &specs,
+                modifiers: &[],
             };
             let (surface, export) = (device.new_exported_surface(&spec))
                 .unwrap_or_else(|error| panic!("{name}: the surface: {error}"));

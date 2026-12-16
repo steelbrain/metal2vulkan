@@ -207,10 +207,7 @@ impl Side for StubSide {
     fn work(&mut self, _work: &crate::work::Work) -> Answer<crate::work::Done> {
         match self.refusal("work") {
             Some(failure) => Err(failure),
-            None => Ok(crate::work::Done {
-                reads: Vec::new(),
-                statuses: Vec::new(),
-            }),
+            None => Ok(crate::work::Done::default()),
         }
     }
 
@@ -235,6 +232,8 @@ struct WordsCase {
     input: Vec<u8>,
     /// Whether the output site holds its digest alone, as a case whose probe kept one does.
     digest_only: bool,
+    /// The notices the case asserts its work announces ([`Case::asserted_notices`]).
+    asserted: Vec<Degradation>,
 }
 
 impl WordsCase {
@@ -246,6 +245,7 @@ impl WordsCase {
             allowances: Vec::new(),
             input: vec![0u8; 4],
             digest_only: false,
+            asserted: Vec::new(),
         }
     }
 
@@ -307,6 +307,10 @@ impl Case for WordsCase {
 
     fn allowances(&self) -> Vec<Allowance> {
         self.allowances.clone()
+    }
+
+    fn asserted_notices(&self) -> Vec<Degradation> {
+        self.asserted.clone()
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
@@ -1276,6 +1280,47 @@ fn a_native_note_is_declared_for_every_case() {
     );
     assert_eq!(replayed.allowances.named, 0);
     assert_eq!(replayed.allowances.unfired, Vec::new());
+}
+
+/// A notice the case asserts its work announces holds a known-gaps row to the note it rests on: a
+/// run that announces it, every value Metal's, is announced; the same run without it diverges at
+/// the notices site, naming the code, so a row resting on the note cannot cover that run.
+#[test]
+fn a_run_without_an_asserted_notice_diverges_at_the_notices_site() {
+    let asserted = Degradation::DeviceColorConversion;
+    let bytes = words(&[1, 2]);
+    let case = WordsCase {
+        asserted: vec![asserted],
+        ..WordsCase::new("words", 2)
+    };
+    let recording = recording_of(&case, case.transcript(bytes.clone(), "Completed", &[]), 3);
+    let mut side = StubSide::new(bytes.clone()).announcing(&[asserted]);
+    let replayed = replay_against(&case, &mut side, &recording).unwrap();
+    assert!(
+        matches!(replayed.verdict, Verdict::Announced { .. }),
+        "{}",
+        replayed.verdict
+    );
+
+    let mut side = StubSide::new(bytes);
+    let replayed = replay_against(&case, &mut side, &recording).unwrap();
+    let Verdict::Divergent { found, .. } = &replayed.verdict else {
+        panic!("not divergent: {}", replayed.verdict);
+    };
+    let missing: Vec<(&str, &str)> = found
+        .iter()
+        .filter_map(|divergence| match &divergence.kind {
+            DivergenceKind::AssertedNoticeMissing { code } => {
+                Some((divergence.path.as_str(), code.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        missing,
+        vec![("case/notices", asserted.code())],
+        "{found:?}"
+    );
 }
 
 /// The standing declaration is of the notice and of nothing else. A value the device's answer
@@ -2961,12 +3006,15 @@ fn a_carried_answer_taken_on_another_chip_names_it() {
     //   buffer's named range to its second copy, which the oracle, keeping one copy, cannot give.
     // - `sample-positions-8x-*`: the 5300M's resolved texels of the sample positions family's pass
     //   at 8 samples, which the oracle, rendering no 8 samples, cannot give.
-    const KNOWN: [&str; 5] = [
+    // - `tiled-texture-*`: the 5300M's and the UHD 630's answers for a texture of a buffer's tiled
+    //   form, whose selector the oracle's buffers do not answer.
+    const KNOWN: [&str; 6] = [
         "texture-fills-",
         crate::cases::compute_threadgroups::PAST_METALS_LIMIT,
         "sample-positions-fewer-",
         "managed-named-",
         "sample-positions-8x-",
+        "tiled-texture-",
     ];
     for family in KNOWN {
         assert!(
@@ -3908,7 +3956,7 @@ fn a_row_of_the_loops_answer_covers_the_device_with_the_loop_alone() {
         device: "llvmpipe (LLVM 23.1.1, 256 bits)".to_owned(),
         driver: format!(
             "{} on llvmpipe Mesa 26.2.4",
-            crate::rt_side::runtime_form(looped)
+            crate::rt_side::runtime_form(looped, true, true)
         ),
         api: "1.4".to_owned(),
         lossless_compression: false,
@@ -3927,6 +3975,105 @@ fn a_row_of_the_loops_answer_covers_the_device_with_the_loop_alone() {
     assert!(!looped.covers_venue(&venue(false)), "{}", venue(false));
     let device = row("llvmpipe");
     assert!(device.covers_venue(&venue(true)) && device.covers_venue(&venue(false)));
+}
+
+/// A runtime venue names each form the device lacks as a phrase of its own
+/// (`rt_side::runtime_form`): the attachment feedback loop, and, on a device whose surfaces are
+/// dma-bufs (`rt_side::dma_buf_surfaces`), `VK_EXT_image_drm_format_modifier` (the copy form of a
+/// dma-buf surface), so a row naming one absence covers every device that lacks it, whatever else
+/// it lacks, and no device that has it. Linux's lavapipe is named as before, with modifiers and
+/// through the shim that hides them and the loop; a macOS-shaped device (a Unix host whose driver
+/// enables no `VK_EXT_external_memory_dma_buf`) and a Windows-shaped one (no Unix host), each
+/// without modifiers, name no modifier, and their buffers' export is never asked.
+#[test]
+fn a_venue_names_each_form_its_device_lacks() {
+    use crate::known_gaps::{Expects, KnownGap};
+    use crate::rt_side::{dma_buf_surfaces, runtime_form};
+    use std::ffi::CStr;
+    let unasked = || -> bool { panic!("the dma-buf export asked without the handle's extensions") };
+    let lavapipe: [&CStr; 3] = [
+        ash::khr::external_memory_fd::NAME,
+        ash::ext::external_memory_dma_buf::NAME,
+        ash::ext::queue_family_foreign::NAME,
+    ];
+    let linux = dma_buf_surfaces(true, &lavapipe, || true);
+    assert!(linux, "lavapipe's dma-buf export");
+    assert!(
+        !dma_buf_surfaces(true, &lavapipe, || false),
+        "no export, no dma-buf surface"
+    );
+    let macos: [&CStr; 2] = [
+        ash::khr::portability_subset::NAME,
+        ash::ext::external_memory_host::NAME,
+    ];
+    let windows: [&CStr; 2] = [
+        ash::khr::external_memory_win32::NAME,
+        ash::ext::image_drm_format_modifier::NAME,
+    ];
+    let (macos, windows) = (
+        dma_buf_surfaces(true, &macos, unasked),
+        dma_buf_surfaces(false, &windows, unasked),
+    );
+    assert!(!macos && !windows, "macOS {macos}, Windows {windows}");
+    // Linux: the default lavapipe venue and the shim's, exactly as before.
+    assert_eq!(runtime_form(true, linux, true), "metal2vulkan-runtime");
+    assert_eq!(
+        runtime_form(false, linux, false),
+        "metal2vulkan-runtime without the attachment feedback loop and without format modifiers"
+    );
+    assert_eq!(
+        runtime_form(false, linux, true),
+        "metal2vulkan-runtime without the attachment feedback loop"
+    );
+    assert_eq!(
+        runtime_form(true, linux, false),
+        "metal2vulkan-runtime without format modifiers"
+    );
+    // macOS and Windows, neither with modifiers: no modifier named.
+    for (shape, dma_bufs) in [("macOS", macos), ("Windows", windows)] {
+        assert_eq!(
+            runtime_form(true, dma_bufs, false),
+            "metal2vulkan-runtime",
+            "{shape}"
+        );
+        assert_eq!(
+            runtime_form(false, dma_bufs, false),
+            "metal2vulkan-runtime without the attachment feedback loop",
+            "{shape}"
+        );
+    }
+    let venue = |looped, modifiers| Venue {
+        device: "llvmpipe (LLVM 23.1.1, 256 bits)".to_owned(),
+        driver: format!(
+            "{} on llvmpipe Mesa 26.2.4",
+            runtime_form(looped, linux, modifiers)
+        ),
+        api: "1.4".to_owned(),
+        lossless_compression: false,
+        host: Some("x86-64 AVX2".to_owned()),
+    };
+    let row = |venue: &str| KnownGap {
+        case: "surface-textures-420v-luma-r8".to_owned(),
+        venue: venue.to_owned(),
+        expects: Expects::Refused,
+        site: "case/replace-region".to_owned(),
+        answer: "the CPU reaches no Private or Memoryless texture".to_owned(),
+        waiting_on: "the copy form's planes".to_owned(),
+    };
+    let all = [(true, true), (false, true), (true, false), (false, false)];
+    let covered = |row: &KnownGap| all.map(|(l, m)| row.covers_venue(&venue(l, m)));
+    assert_eq!(
+        covered(&row("without format modifiers on llvmpipe")),
+        [false, false, true, true]
+    );
+    assert_eq!(
+        covered(&row("without the attachment feedback loop")),
+        [false, true, false, true]
+    );
+    assert_eq!(
+        covered(&row("metal2vulkan-runtime on llvmpipe")),
+        [true, false, false, false]
+    );
 }
 
 /// A refused row covers the refusal it names and no other: the same case refused at the same site

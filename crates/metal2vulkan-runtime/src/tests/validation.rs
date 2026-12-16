@@ -6,10 +6,11 @@
 //! layer's own variables, before the process's first Vulkan call: the layer, its report level
 //! (errors and warnings) and its action (a log), with one log file per test process. It checks
 //! that every physical device of the instance lists an active validation tool, so a leg whose
-//! loader found no layer fails rather than running without it. Once the instance is gone (its
-//! guard waits, bounded, on a weak handle of it), the guard reads the process's log, prints each
-//! line with the test's name, fails on any message and removes the file. Nothing of this is in
-//! the product.
+//! loader found no layer fails rather than running without it. Once the instance is destroyed (its
+//! guard waits, bounded, for its devices' teardowns, then for the instance's own share of them,
+//! which drops once `vkDestroyInstance` has returned), the guard reads the process's log, prints
+//! each line with the test's name, fails on any message and removes the file. Nothing of this is
+//! in the product.
 //!
 //! The variables are set once per process, before it starts a thread of its own, and the log
 //! is one file per process: a test process opens one instance at a time. nextest runs each test
@@ -28,21 +29,22 @@
 //!
 //! Also here: a deliberately invalid call, which its log holds exactly.
 
+use crate::device::Teardowns;
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::Instance;
 use std::ffi::CStr;
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Once, Weak};
+use std::sync::{Arc, Once};
 use std::thread;
 use std::time::{Duration, Instant};
 
 /// The layer every instance of the device tests runs under.
 const LAYER: &str = "VK_LAYER_KHRONOS_validation";
 
-/// How long a guard waits for the instance to go once the test lets it go: for the devices and
-/// physical devices made from it, which hold it, to go too.
+/// How long a guard waits for the instance to be destroyed once the test lets it go: for the
+/// devices and physical devices made from it, which hold it, to go too.
 const PATIENCE: Duration = Duration::from_secs(60);
 
 /// The most tools a device's tool query may list: a count past it is no device's, and fails the
@@ -51,6 +53,28 @@ const MOST_TOOLS: u32 = 64;
 
 /// Whether a guard's instance is alive in this process.
 static OPEN: AtomicBool = AtomicBool::new(false);
+
+/// The layer's messages of valid usage: each id, with the last version of the layer that reports
+/// it so, where the next does not. A version is the layer's tool version
+/// (`vkGetPhysicalDeviceToolProperties`), the Vulkan header version it was built with: 363 for
+/// the layer of 1.4.363. The guard counts none of them from a layer at or below that version
+/// ([`counted`]).
+///
+/// `VUID-VkGraphicsPipelineCreateInfo-renderPass-09652`, through 1.4.363: the layer checks the
+/// fragment shader's input attachments of a pipeline linked from graphics pipeline libraries
+/// against dynamic rendering's colour attachments even where the libraries were made against a
+/// render pass object, so it reports the link of every content that reads an input attachment
+/// with `colorAttachmentCount` 0, a render pass object's link included
+/// (`layers/core_checks/cc_shader_interface.cpp` at `vulkan-sdk-1.4.363.0`: the block for a
+/// pipeline that owns neither its fragment output nor its fragment shader state checks no
+/// `UsesDynamicRendering()`). Upstream fixed it in Vulkan-ValidationLayers 65fdd1182a5c ("layers:
+/// Fix 09652 false positive"), which neither `vulkan-sdk-1.4.363.0` nor `vulkan-sdk-1.4.363.1`
+/// holds. The runtime reads input attachments only on a device without the attachment feedback
+/// loop, where every pass renders through a render pass object and every pipeline's create info,
+/// a link's included (`RenderCompiled::link`), names one, so none of its pipelines meets the
+/// VUID's own case.
+const FALSE_POSITIVES: &[(&str, u32)] =
+    &[("VUID-VkGraphicsPipelineCreateInfo-renderPass-09652", 363)];
 
 /// The log of the test process `pid`: the layer writes each error and warning it reports there.
 pub(crate) fn log_of(pid: u32) -> PathBuf {
@@ -111,18 +135,22 @@ pub(crate) fn instance(extensions: &[&CStr]) -> Validated {
     );
     let instance = bare(extensions);
     let watch = Watch {
-        instance: std::sync::Arc::downgrade(&instance.shared),
+        teardowns: Arc::clone(instance.teardowns()),
         test: test.clone(),
         log: log_of(std::process::id()),
         expected: Vec::new(),
+        layer: None,
     };
     // The guard first: a failed check below drops it, which lets the next test of the process
     // open its own.
-    let validated = Validated { instance, watch };
+    let mut validated = Validated { instance, watch };
     let devices = devices_of_the_cfgs_kind(&validated);
     assert!(!devices.is_empty(), "{test}: no device of this cfg's kind");
     for (name, physical) in &devices {
         let tool = validation_tool(&validated, name, physical.raw());
+        // The tool's version is its last word.
+        let version = (tool.as_deref()).and_then(|tool| tool.rsplit(' ').next()?.parse().ok());
+        validated.watch.layer = validated.watch.layer.or(version);
         if unvalidated {
             assert!(
                 tool.is_none(),
@@ -289,24 +317,30 @@ impl Deref for Validated {
 }
 
 /// The check of one instance's log: when it drops, it waits, at most [`PATIENCE`], for the
-/// instance to be gone, then reads the log.
+/// instance to be destroyed, then reads the log.
 pub(crate) struct Watch {
-    instance: Weak<crate::instance::Shared>,
+    /// The instance's teardowns, a share of which each device's core and the instance itself
+    /// hold: the instance's drops once `vkDestroyInstance` has returned, a core's once its
+    /// device is torn down.
+    teardowns: Arc<Teardowns>,
     test: String,
     log: PathBuf,
     /// The message ids the log holds, where a test makes invalid calls on purpose.
     expected: Vec<String>,
+    /// The layer's tool version, read from the instance's first device that lists the layer.
+    layer: Option<u32>,
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
         let deadline = Instant::now() + PATIENCE;
-        let mut leaked = false;
-        while self.instance.strong_count() > 0 {
-            if Instant::now() > deadline {
-                leaked = true;
-                break;
-            }
+        // Every device torn down and the runtime's threads that tore one down joined, then every
+        // share of the teardowns but this one dropped, the instance's among them. A count of the
+        // instance's handles reaches zero before its drop runs `vkDestroyInstance`, which a
+        // guard that returned then would let the test's process end under.
+        let mut leaked = !self.teardowns.wait(Some(deadline));
+        while !leaked && Arc::strong_count(&self.teardowns) > 1 {
+            leaked = Instant::now() > deadline;
             thread::sleep(Duration::from_millis(1));
         }
         OPEN.store(false, Ordering::Release);
@@ -316,12 +350,23 @@ impl Drop for Watch {
         for line in text.lines().filter(|line| !line.trim().is_empty()) {
             println!("M2V-VALIDATION {}: {line}", self.test);
         }
+        let all = ids.len();
+        let ids = counted(ids, self.layer);
+        if ids.len() < all {
+            println!(
+                "M2V-VALIDATION {}: {} of the messages above are the layer's of valid usage at \
+                 its version {:?} (FALSE_POSITIVES), not counted",
+                self.test,
+                all - ids.len(),
+                self.layer
+            );
+        }
         if thread::panicking() {
             return;
         }
         assert!(
             !leaked,
-            "{}: the instance was still held {PATIENCE:?} after the test let it go",
+            "{}: the instance was not destroyed {PATIENCE:?} after the test let it go",
             self.test
         );
         assert_eq!(
@@ -351,6 +396,31 @@ fn message_ids(text: &str) -> Vec<String> {
     ids
 }
 
+/// The ids of `ids` that are not a message of valid usage ([`FALSE_POSITIVES`]) of the layer at
+/// version `layer`; all of them where the version is unknown.
+fn counted(ids: Vec<String>, layer: Option<u32>) -> Vec<String> {
+    let valid = |id: &str| {
+        (FALSE_POSITIVES.iter()).any(|&(of, last)| of == id && layer.is_some_and(|at| at <= last))
+    };
+    ids.into_iter().filter(|id| !valid(id)).collect()
+}
+
+/// A message of valid usage is not counted from a layer at or below the last version that
+/// reports it, and is from a later one or one of no known version; every other id is.
+#[test]
+fn a_layer_s_message_of_valid_usage_is_not_counted_through_its_last_version() {
+    let ids = || {
+        vec![
+            "VUID-VkGraphicsPipelineCreateInfo-renderPass-09652".to_string(),
+            "VUID-x".to_string(),
+        ]
+    };
+    assert_eq!(counted(ids(), Some(363)), ["VUID-x"]);
+    assert_eq!(counted(ids(), Some(341)), ["VUID-x"]);
+    assert_eq!(counted(ids(), Some(364)), ids());
+    assert_eq!(counted(ids(), None), ids());
+}
+
 /// A log's messages are counted by their first lines, and text that begins none is one more.
 #[test]
 fn a_log_s_messages_are_counted_by_their_first_lines() {
@@ -376,9 +446,17 @@ fn a_log_s_messages_are_counted_by_their_first_lines() {
 
 mod on_device {
     use super::{instance, unvalidated, validation_tool, UNVALIDATED};
+    use crate::device::lock;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::{Device, DeviceOptions};
     use ash::vk;
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+    use std::time::Duration;
+
+    /// How long the test of a guard's wait gives a guard to return while its instance's
+    /// destruction is held: a guard that does not wait for it returns at once.
+    const HELD: Duration = Duration::from_millis(200);
 
     /// A sampler whose `maxLod` is below its `minLod` is invalid usage
     /// (`VUID-VkSamplerCreateInfo-maxLod-01973`), and one a driver takes as it takes any clamp:
@@ -409,6 +487,39 @@ mod on_device {
             // SAFETY: the sampler is the device's, unused.
             unsafe { device.core().device.destroy_sampler(sampler, None) };
         }
+    }
+
+    /// A guard returns once its instance is destroyed, not once its last handle drops: the last
+    /// handle, a device's, drops on a thread of the test's own, and the instance's destruction is
+    /// held there before `vkDestroyInstance` (`Shared::park_destroy`); a guard dropped meanwhile
+    /// on another thread has not returned [`HELD`] later, and returns once the destruction is
+    /// released. A guard that returned while the destruction ran would let the test's process end
+    /// under it, in the driver and the layer.
+    #[test]
+    fn a_guard_returns_once_its_instance_is_destroyed() {
+        let (instance, watch) = instance(&[]).split();
+        let devices = devices_of_the_cfgs_kind(&instance);
+        let (name, physical) = &devices[0];
+        let device = Device::new(physical, DeviceOptions::default())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let park = Arc::new(Barrier::new(2));
+        *lock(&instance.shared.park_destroy) = Some(Arc::clone(&park));
+        drop(devices);
+        drop(instance);
+        // The device holds the instance's last handle; its thread meets the test once its
+        // teardown reaches the instance's destruction.
+        let holder = thread::spawn(move || drop(device));
+        park.wait();
+        let guard = thread::spawn(move || drop(watch));
+        thread::sleep(HELD);
+        let returned = guard.is_finished();
+        park.wait();
+        holder.join().expect("the device's teardown");
+        guard.join().expect("the guard's check");
+        assert!(
+            !returned,
+            "the guard returned while its instance's destruction was held"
+        );
     }
 
     /// What makes [`unvalidated_child`] run.

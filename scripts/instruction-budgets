@@ -4,10 +4,12 @@
 #
 #   scripts/instruction-budgets [NEXTEST_ARGS...]
 #
-# It runs `cargo nextest run --release -p metal2vulkan-runtime --all-features` over the budget
-# tests with their output shown. The device cfg (`--cfg m2v_cpu_icd` on lavapipe, `--cfg m2v_gpu`
-# on a card), its target directory and the Vulkan ICD come from RUSTFLAGS, CARGO_TARGET_DIR and
-# VK_DRIVER_FILES, as for the other device tests. NEXTEST_ARGS, where given, replace
+# It runs `cargo-nextest nextest run --release -p metal2vulkan-runtime --all-features` over the
+# budget tests with their output shown: nextest's own command, which needs no cargo for an
+# archive, as in the lavapipe image, where the gate runs on lavapipe (`lavapipe-image budgets`).
+# The device cfg (`--cfg m2v_cpu_icd` on lavapipe, `--cfg m2v_gpu` on a card), its target
+# directory and the Vulkan ICD come from RUSTFLAGS, CARGO_TARGET_DIR and VK_DRIVER_FILES, as for
+# the other device tests. NEXTEST_ARGS, where given, replace
 # `--release -p metal2vulkan-runtime --all-features`: for one, `--archive-file X --workspace-remap
 # DIR` for an archive of a release build. The lock budget's tests (`--cfg m2v_gpu` alone) count the
 # event M2V_LOCK_EVENT names (crates/metal2vulkan-runtime/src/tests/locks.rs).
@@ -27,11 +29,19 @@ tests=(
   every_device_counts_no_instructions_for_a_stage_in_region_a_kernel_does_not_read
   every_device_counts_a_patch_draw_s_instructions
   every_device_draws_stream_shaped_encoders_within_the_instruction_budget
+  every_device_encodes_a_segment_within_the_instruction_budget
+  every_device_sets_and_draws_with_a_four_two_two_texture_alive_within_the_instruction_budget
   every_device_draws_and_dispatches_past_kept_textures_over_buffers_at_no_cost
   every_device_writes_past_many_written_buffers_at_no_cost
+  every_device_tracks_writes_while_a_texture_over_a_buffer_lives_at_little_cost
   every_gpu_adds_no_locked_instruction_per_dispatch
   every_gpu_adds_no_locked_instruction_per_draw
   every_gpu_adds_no_locked_instruction_per_bind
+  every_gpu_adds_no_locked_instruction_per_bind_of_a_plane_in_place
+  every_gpu_adds_no_locked_instruction_per_segment_s_bind_of_a_plane_in_place
+  a_take_and_a_give_back_cost_flat_instructions_in_the_allocations
+  every_device_commits_a_capture_of_sixteen_buffers_within_the_instruction_budget
+  every_device_keeps_a_tiled_texture_owing_nothing_at_no_cost
 )
 filter="package(metal2vulkan-runtime) & test(/::($(IFS='|'; echo "${tests[*]}"))\$/)"
 args=("$@")
@@ -39,7 +49,7 @@ args=("$@")
 
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
-cargo nextest run "${args[@]}" --no-fail-fast --success-output immediate -E "$filter" 2>&1 \
+cargo-nextest nextest run "${args[@]}" --no-fail-fast --success-output immediate -E "$filter" 2>&1 \
   | tee "$out"
 status=${PIPESTATUS[0]}
 

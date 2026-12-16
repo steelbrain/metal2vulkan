@@ -22,7 +22,7 @@ pub(crate) mod partition;
 mod stage_bound;
 #[cfg(test)]
 mod tests;
-mod unbound;
+pub(crate) mod unbound;
 pub(crate) mod weights;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -1838,9 +1838,9 @@ pub(crate) fn compile_bitcode_linked(
     })
 }
 
-/// `compile_bitcode` (no function constants, no linked functions), also returning the plan and
-/// the finished typed module the artifact's words were serialized from: the module after P9 and
-/// the verifier, whose serialization the artifact holds. For the CPU
+/// `compile_bitcode` (no linked functions), also returning the plan and the finished typed module
+/// the artifact's words were serialized from: the module after P9 and the verifier, whose
+/// serialization the artifact holds. For the CPU
 /// interpreter, which then runs the module of the very compile whose words were linked and
 /// validated rather than a second compile of the same source. The kept module and plan are not
 /// charged to `m`; never on a product path. The crate's fuzz executor (`tests::fuzz_interp`) runs
@@ -1849,14 +1849,14 @@ pub(crate) fn compile_bitcode_linked(
 pub(crate) fn compile_bitcode_kept(
     bitcode: &[u8],
     entry: EntryRef<'_>,
+    consts: &FunctionConstantValues,
     p: &DeviceProfile,
     inputs: &LowerInputs,
     m: &mut Meter,
     word_cap: u64,
 ) -> Result<(CompiledFunction, Plan, TypedModule), Error> {
     guarded(|| {
-        let consts = FunctionConstantValues::defaults();
-        let r = Request::bitcode(bitcode, entry, &consts, &[], inputs);
+        let r = Request::bitcode(bitcode, entry, consts, &[], inputs);
         compile_kept(&r, p, m, word_cap, TypedModule::clone)
             .map(|(artifact, plan, module)| (CompiledFunction::new(artifact), plan, module))
     })
@@ -2495,12 +2495,13 @@ pub(crate) fn fragment_inputs(
         crate::pipeline::color_writes::extended_unorm_colors(d.color_attachments);
     out.word_colors =
         crate::pipeline::color_writes::word_colors(d.color_attachments, d.alpha_to_coverage, p);
-    if v.input_attachments {
+    if v.input_attachments || v.tile_image_attachments {
         out.input_attachments = crate::pipeline::color_writes::input_attachments(
             d.color_attachments,
             d.alpha_to_coverage,
             p,
         );
+        out.tile_image_attachments = v.tile_image_attachments;
     }
     out.rotated_colors = crate::pipeline::color_writes::rotated_colors(d.color_attachments, p);
     out.alpha_in_red_colors =
@@ -2921,9 +2922,7 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
     // A partial threadgroups variant runs a direct `dispatchThreads`, whose invocations past the
     // grid it walks: none of the other forms. It is refused first, so the variant asked with
     // another form is refused as itself.
-    if inputs.partial_threadgroups
-        && (inputs.flat_grid || inputs.folded_groups || inputs.replay_bindings)
-    {
+    if inputs.partial_threadgroups && (inputs.flat_grid || inputs.folded_groups) {
         let other_form = crate::error::PartialThreadgroupsCause::OtherForm;
         return Err(Unsupported::partial_threadgroups(other_form).into());
     }
@@ -2939,12 +2938,9 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
     if inputs.flat_grid && !flat_runs {
         return Err(Unsupported::not_representable(Feature::GpuEncodedIndirectCommands).into());
     }
-    // A folded variant runs one threadgroup dispatch of its own threadgroup size: neither a flat
-    // grid nor a device replay's bindings. The call's threadgroups are a flat grid's alone, and
-    // not a device replay's, whose commands' threadgroups its preprocess reads.
-    if inputs.folded_groups && (inputs.flat_grid || inputs.replay_bindings)
-        || inputs.call_threadgroups && (!inputs.flat_grid || inputs.replay_bindings)
-    {
+    // A folded variant runs one threadgroup dispatch of its own threadgroup size, not a flat
+    // grid. The call's threadgroups are a flat grid's alone.
+    if inputs.folded_groups && inputs.flat_grid || inputs.call_threadgroups && !inputs.flat_grid {
         return Err(Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into());
     }
     let linked: Vec<LinkedKey<'_>> = r.linked.iter().map(|s| s.key).collect();
@@ -3405,5 +3401,6 @@ fn stage_interface(
         in_place_textures: (plan.families.texture.in_place.keys().copied()).collect(),
         private_bytes: plan.private_bytes,
         handle_float_images: plan.families.access.heap_extended,
+        handle_image_writes: unbound.image_writes,
     }
 }

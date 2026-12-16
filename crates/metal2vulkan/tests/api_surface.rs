@@ -195,6 +195,7 @@ surface! {
         enum LowerFamily N;
         enum Cause N;
         enum AccessCause N;
+        enum ArithCause N;
         enum TessellationCause N;
         enum ImageblockCause N;
         enum PartialThreadgroupsCause N;
@@ -202,6 +203,7 @@ surface! {
         enum FormatCause N;
         enum StageIoCause N;
         enum VaryingCause N;
+        enum ArgumentBufferCause N;
         enum PrivateRenderField N;
         enum RuntimeInput N;
         enum DescriptorError N;
@@ -224,7 +226,6 @@ surface! {
         struct FormatProperties N;
         struct FormatSupport N;
         struct SubgroupProperties N;
-        struct GeneratedCommandsProperties N;
         struct AllocationLimits N;
         struct EnableSet N;
         enum Exposure N;
@@ -329,10 +330,16 @@ surface! {
         struct ExecutionCounts E;
         enum OwnKernel N;
         fn own_draw;
+        fn own_ycbcr_draw;
         struct OwnDrawModules N;
         enum SampleAspect E;
         struct SampleBytes E;
         enum SampleWrite E;
+        struct VisibilityResults E;
+        enum YCbCrDraw E;
+        enum ConvertedLayout N;
+        struct ConvertedPlanes E;
+        struct YCbCrStoreBlock E;
         struct ComputePipeline N;
         struct ComputePipelineMetalInfo N;
         struct CompileReport N;
@@ -590,6 +597,7 @@ surface! {
         fn writes_dropped;
         fn ycbcr_renders;
         fn ycbcr_pass_refused;
+        fn ycbcr_clear;
         fn extended_unorm_clear;
         fn normalized_color;
         fn second_plane;
@@ -762,7 +770,8 @@ fn with_color_writes(
 
 /// Every channel of an `RGBA8Unorm` attachment: the device's (`ChannelWrite::Device`), since no
 /// device's lowering tells Metal's 8-bit unorm rule from the device's conversion of it
-/// (`LoweringInputs::color_writes`).
+/// (`LoweringInputs::color_writes`). An `RGBA16Float` attachment's at Metal's default rounding
+/// too.
 const UNORM8: [Option<metal2vulkan::pipeline::ChannelWrite>; 4] =
     [Some(metal2vulkan::pipeline::ChannelWrite::Device); 4];
 
@@ -1045,10 +1054,9 @@ fn a_multisampled_pipeline_compiles_the_fragment_for_it() {
         d.raster_sample_count = samples;
         d
     };
-    let half = [Some(metal2vulkan::pipeline::ChannelWrite::FloatTowardZero {
-        mantissa: 10,
-        signed: true,
-    }); 4];
+    // An `RGBA16Float` attachment at Metal's default rounding: every channel the device's
+    // conversion, whose words the function writes as it does an `RGBA8Unorm` attachment's.
+    let half = UNORM8;
     for stem in ["moltenvk-m3", "lavapipe"] {
         let dev = device(stem);
         let mut multisampled = with_color_writes(LoweringInputs::new(), &[(0, half)]);

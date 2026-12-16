@@ -38,7 +38,8 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::device::lock;
+    use crate::tests::command::on_device::{each_device, each_device_in_both_time_forms, finished};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, state, target as color_target, Buffers,
     };
@@ -47,13 +48,14 @@ mod on_device {
     use crate::tests::slot_usage::on_device::{kernel, texels, texture, FILL, TEXEL};
     use crate::texture::TextureObject;
     use crate::{
-        BlitCommandEncoder, BlitOption, BufferLayout, CommandBuffer, CommandBufferError,
+        host_time, BlitCommandEncoder, BlitOption, BufferLayout, CommandBuffer, CommandBufferError,
         CommandBufferStatus, DispatchType, Error, HeapRange, IndexClass, MemoryClass, PixelFormat,
         PrimitiveType, Refusal, Resource, ResourceUsage, SamplerDescriptor, StorageMode,
         TextureDescriptor, TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType,
         TextureUsage,
     };
     use metal2vulkan_devtools::fixtures_dir;
+    use std::sync::{Arc, Mutex};
 
     const SIDE: u32 = 16;
 
@@ -235,6 +237,199 @@ mod on_device {
             }
             let made = private.new_texture_view(format, plane, 0..1, 0..1, Some(1));
             made.unwrap_or_else(|error| panic!("{name}: the Private texture's view: {error}"));
+        });
+    }
+
+    /// A command buffer a memoryless texture's blit fails (`InvalidResource`) whose fill after it
+    /// ran on the GPU, both its timestamps written, adds its run to the GPU run histogram
+    /// (`Metrics::gpu_run`), which counts each command buffer with GPU times: one count, and its
+    /// `gpu_end_time` less its `gpu_start_time` to `Metrics::gpu_run_nanos`; as does the same
+    /// command buffer without the failing blit, which completes.
+    #[test]
+    fn every_device_counts_the_gpu_run_of_a_command_buffer_a_memoryless_texture_failed() {
+        each_device(Label::MemorylessGpuRun, |name, _, device| {
+            let make = |d: &TextureDescriptor| {
+                (device.new_texture_for_views(d))
+                    .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
+            };
+            let memoryless = make(&target(StorageMode::Memoryless, 1));
+            let private = make(&target(StorageMode::Private, 1));
+            let len = (SIDE * SIDE * 4) as usize;
+            let mut buffers = Buffers::new(&device);
+            let filled = buffers.of(&device, &vec![0u8; len]);
+            let (whole, at) = ([SIDE, SIDE, 1], TexturePlace::default());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let runs = || {
+                let metrics = device.counters().metrics();
+                (metrics.gpu_run.iter().sum::<u64>(), metrics.gpu_run_nanos)
+            };
+            for (what, fails, value) in [("failed", true, 0x21_u8), ("completed", false, 0x22)] {
+                let (before, before_nanos) = runs();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut blit = (command_buffer.blit_command_encoder())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                if fails {
+                    (blit.copy_from_texture(&memoryless, at, whole, &private, at))
+                        .unwrap_or_else(|error| panic!("{name}: the blit: {error}"));
+                }
+                (blit.fill_buffer(&filled, 0..len as u64, value))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: the fill: {error}"));
+                blit.end_encoding();
+                ended(name, what, &command_buffer, fails);
+                let contents = filled.contents().expect("a Shared buffer");
+                // SAFETY: the buffer holds `len` bytes, which the finished fill wrote and whose
+                // writes reach the host.
+                let read = unsafe { std::slice::from_raw_parts(contents.as_ptr(), len) };
+                assert!(
+                    read.iter().all(|&byte| byte == value),
+                    "{name}: {what}: the fill ran"
+                );
+                let (after, after_nanos) = runs();
+                let (added, nanos) = (after - before, after_nanos - before_nanos);
+                let span = command_buffer.gpu_end_time() - command_buffer.gpu_start_time();
+                println!(
+                    "{name}: the {what} command buffer added {added} GPU runs of {nanos} ns, its \
+                     GPU times {span} ns apart"
+                );
+                assert_eq!(
+                    (added, nanos),
+                    (1, span),
+                    "{name}: {what}: the GPU run added"
+                );
+            }
+        });
+    }
+
+    /// A command buffer a memoryless texture's blit fails (`InvalidResource`) whose fill after it
+    /// ran on the GPU, both its timestamps written and read at its completion, reports the GPU
+    /// times of that run, as Metal reports a command buffer that ended with an error after the GPU
+    /// ran it: positive, no earlier than `host_time` read before its commit, which its kernel
+    /// start follows and its GPU start never precedes, no later than the host time its completed
+    /// handler reads, which follows the completion the runtime saw, and apart by its two
+    /// timestamps' own span; as the same command buffer without the failing blit reports, which
+    /// completes. In both of the device's forms of GPU times.
+    #[test]
+    fn every_device_gives_a_command_buffer_a_memoryless_texture_failed_the_gpu_times_of_its_run() {
+        each_device_in_both_time_forms(Label::MemorylessErrorTimes, |name, _, device| {
+            let make = |d: &TextureDescriptor| {
+                (device.new_texture_for_views(d))
+                    .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
+            };
+            let memoryless = make(&target(StorageMode::Memoryless, 1));
+            let private = make(&target(StorageMode::Private, 1));
+            let len = (SIDE * SIDE * 4) as usize;
+            let mut buffers = Buffers::new(&device);
+            let filled = buffers.of(&device, &vec![0u8; len]);
+            let (whole, at) = ([SIDE, SIDE, 1], TexturePlace::default());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let core = device.core();
+            for (what, fails, value) in [("failed", true, 0x31_u8), ("completed", false, 0x32)] {
+                lock(&core.stamped).clear();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut blit = (command_buffer.blit_command_encoder())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                if fails {
+                    (blit.copy_from_texture(&memoryless, at, whole, &private, at))
+                        .unwrap_or_else(|error| panic!("{name}: the blit: {error}"));
+                }
+                (blit.fill_buffer(&filled, 0..len as u64, value))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: the fill: {error}"));
+                blit.end_encoding();
+                let handled: Arc<Mutex<Option<u64>>> = Arc::default();
+                let handler = Arc::clone(&handled);
+                command_buffer
+                    .add_completed_handler(move |_| *lock(&handler) = Some(host_time()))
+                    .expect("a completed handler");
+                let before = host_time();
+                ended(name, what, &command_buffer, fails);
+                let handled = lock(&handled).expect("its completed handler ran");
+                let stamped = lock(&core.stamped).clone();
+                let pairs: Vec<_> = stamped.iter().filter(|pair| !pair.own).collect();
+                let [pair] = pairs.as_slice() else {
+                    panic!("{name}: {what}: its one pair of timestamps read: {stamped:?}");
+                };
+                let (start, end) = (
+                    command_buffer.gpu_start_time(),
+                    command_buffer.gpu_end_time(),
+                );
+                println!(
+                    "{name}: the {what} command buffer's GPU times: {start} {end}, committed at \
+                     {before}, its handler at {handled}"
+                );
+                assert!(
+                    0 < before && before <= start && start <= end && end <= handled,
+                    "{name}: {what}: GPU times {start} {end}, committed at {before}, its handler \
+                     at {handled}"
+                );
+                let span = core.ticks.span(pair.start, pair.end);
+                assert_eq!(
+                    end - start,
+                    span,
+                    "{name}: {what}: its timestamps' own span"
+                );
+            }
+        });
+    }
+
+    /// A command buffer whose one command is a memoryless texture's blit, which fails it
+    /// (`InvalidResource`) and records nothing, has nothing for the GPU: it takes no submission
+    /// and has no timestamp read. It reports the GPU times of a command buffer that does no work,
+    /// as Metal reports positive, ordered GPU times for every command buffer measured to end with
+    /// an error (`MTLCommandBuffer.h`: `GPUStartTime` "Returns zero if it has not started"): its
+    /// start and end one time, positive, no earlier than the GPU end of its queue's command buffer
+    /// before it and no earlier than its own kernel end. In both of the device's forms of GPU
+    /// times.
+    #[test]
+    fn every_device_times_a_command_buffer_failed_with_nothing_for_the_gpu_as_an_empty_one() {
+        each_device_in_both_time_forms(Label::MemorylessEmptyErrorTimes, |name, _, device| {
+            let make = |d: &TextureDescriptor| {
+                (device.new_texture_for_views(d))
+                    .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
+            };
+            let memoryless = make(&target(StorageMode::Memoryless, 1));
+            let private = make(&target(StorageMode::Private, 1));
+            let len = (SIDE * SIDE * 4) as usize;
+            let mut buffers = Buffers::new(&device);
+            let filled = buffers.of(&device, &vec![0u8; len]);
+            let (whole, at) = ([SIDE, SIDE, 1], TexturePlace::default());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let core = device.core();
+            // The queue's command buffer before it runs a fill, so it has a GPU end to follow.
+            let first = queue.command_buffer().expect("a command buffer");
+            let mut blit =
+                (first.blit_command_encoder()).unwrap_or_else(|error| panic!("{name}: {error}"));
+            (blit.fill_buffer(&filled, 0..len as u64, 0x41))
+                .unwrap_or_else(|error| panic!("{name}: the fill: {error}"));
+            blit.end_encoding();
+            ended(name, "the one before it", &first, false);
+            lock(&core.stamped).clear();
+            let before = device.counters().metrics().submissions;
+            let failed = queue.command_buffer().expect("a command buffer");
+            let mut blit =
+                (failed.blit_command_encoder()).unwrap_or_else(|error| panic!("{name}: {error}"));
+            (blit.copy_from_texture(&memoryless, at, whole, &private, at))
+                .unwrap_or_else(|error| panic!("{name}: the blit: {error}"));
+            blit.end_encoding();
+            ended(name, "the failed one", &failed, true);
+            let submissions = device.counters().metrics().submissions - before;
+            assert_eq!(submissions, 0, "{name}: it took no submission");
+            let stamped = lock(&core.stamped).clone();
+            assert!(
+                stamped.iter().all(|pair| pair.own),
+                "{name}: it had no timestamp read: {stamped:?}"
+            );
+            let (start, end) = (failed.gpu_start_time(), failed.gpu_end_time());
+            let (previous, kernel_end) = (first.gpu_end_time(), failed.kernel_end_time());
+            println!(
+                "{name}: the failed command buffer's GPU times: {start} {end}, the one before it \
+                 ended at {previous}, its kernel end {kernel_end}"
+            );
+            assert_eq!(start, end, "{name}: one time");
+            assert!(
+                0 < start && previous <= start && kernel_end <= start,
+                "{name}: GPU time {start}, the one before it ended at {previous}, its kernel end \
+                 {kernel_end}"
+            );
         });
     }
 

@@ -57,3 +57,25 @@ fn the_carried_tests_read_the_checkout_where_the_runner_names_it() {
         baked.join("\n")
     );
 }
+
+/// The driver-bug repro's shaders (`examples/pipeline_library_repro/shaders.rs`), as the program
+/// takes them.
+#[path = "../examples/pipeline_library_repro/shaders.rs"]
+mod repro_shaders;
+
+/// Each module of the driver-bug repro is valid SPIR-V for Vulkan 1.3, which the program hands the
+/// driver as it is, and the three fragment shaders that demote lanes (`*_demote.frag`) are the
+/// only ones whose words demote (`OpDemoteToHelperInvocation`), as the GLSL beside them says.
+#[test]
+fn the_pipeline_library_repros_shaders_are_valid_spirv() {
+    for (name, words) in repro_shaders::MODULES {
+        let text = crate::spirv::spirv_dis(words);
+        crate::spirv::spirv_val(words, "vulkan1.3", &[])
+            .unwrap_or_else(|failure| panic!("{name}: {failure}\n{text}"));
+        assert_eq!(
+            text.contains("OpDemoteToHelperInvocation"),
+            name.ends_with("_demote.frag"),
+            "{name}: whether it demotes\n{text}"
+        );
+    }
+}

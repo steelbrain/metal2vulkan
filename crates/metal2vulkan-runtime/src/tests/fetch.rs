@@ -2,26 +2,28 @@
 //! triangle over the whole target, each reading the colour under it and writing a function of
 //! it, which Metal orders draw after draw, so the target holds that function applied N times.
 //! The fetch reads the attachment's texture at the fragment's own pixel: through the attachment
-//! feedback loop, one barrier before each fetching draw after the first; on a device without it,
-//! in place through the attachment's input attachment, one in-pass barrier before each, where
-//! the image takes the input attachment usage; or through the image's shadow, one copy before
-//! each. Every form is counted.
+//! feedback loop, one by-region barrier inside the rendering before each fetching draw after the
+//! first, the rendering not ended; on a device without it, in place through the attachment's
+//! input attachment, one in-pass barrier before each, where the image takes the input attachment
+//! usage; or through the image's shadow, one copy before each, the rendering ended and begun
+//! again around it. Every form is counted.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
+    use crate::floor::ATTACHMENT_READ_EXTENSIONS;
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, read, readable, run, state, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        BufferLayout, ClearColor, CommandQueue, Device, DrawKind, Error, ExportHandle,
-        FunctionDescriptor, Gap, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
-        PlaneSpec, PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor,
-        StageSource, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
-        TextureType, TextureUsage,
+        BufferLayout, ClearColor, CommandQueue, Device, DeviceOptions, DrawKind, Error,
+        ExportHandle, FunctionDescriptor, Gap, IndexClass, Instance, Library, LoadAction,
+        MemoryClass, PixelFormat, PlaneSpec, PrimitiveType, Region, RenderPassDescriptor,
+        RenderPipelineDescriptor, StageSource, SurfaceForm, SurfaceSpec, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::engine_dir;
 
@@ -57,7 +59,7 @@ mod on_device {
     }
 
     /// What a pass of draws changed: barriers, draws through the loop, copies into shadows and
-    /// their bytes.
+    /// their bytes, barriers inside the rendering, and renderings ended and begun again.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     struct Counted {
         barriers: u64,
@@ -65,6 +67,8 @@ mod on_device {
         in_place_reads: u64,
         copies: u64,
         copy_bytes: u64,
+        in_pass_barriers: u64,
+        interrupts: u64,
     }
 
     /// How a fetching draw reads its attachment.
@@ -74,6 +78,8 @@ mod on_device {
         Loop,
         /// In place, through the attachment's input attachment.
         InPlace,
+        /// In place, through coherent `VK_EXT_shader_tile_image` reads.
+        TileImage,
         /// Through a copy into the image's shadow.
         Copy,
     }
@@ -83,6 +89,7 @@ mod on_device {
             match self {
                 Form::Loop => "the feedback loop",
                 Form::InPlace => "the input attachment, in place",
+                Form::TileImage => "shader tile image, in place",
                 Form::Copy => "copies into the shadow",
             }
         }
@@ -91,18 +98,20 @@ mod on_device {
     /// The form of a fetch of a target whose image takes the feedback usage (`looped`), or, on a
     /// device without the loop, the input attachment usage, where the read may go in place
     /// (`inputs`).
-    fn form(looped: bool, inputs: bool) -> Form {
-        match (looped, inputs) {
-            (true, _) => Form::Loop,
-            (false, true) => Form::InPlace,
-            (false, false) => Form::Copy,
+    fn form(device: &Device, looped: bool, inputs: bool) -> Form {
+        match (device.core().tile_image_color_read, looped, inputs) {
+            (true, _, true) => Form::TileImage,
+            (_, true, _) => Form::Loop,
+            (_, false, true) => Form::InPlace,
+            (_, false, false) => Form::Copy,
         }
     }
 
-    /// Whether a fetch of `color` on `device` reads in place where the function's read may: the
-    /// device has no feedback loop and its image takes the input attachment usage.
+    /// Whether a fetch of `color` on `device` reads in place where the function's read may:
+    /// through coherent tile-image reads on a feedback-loop device, or through input attachments
+    /// on a device without the feedback loop.
     fn inputs(device: &Device, color: &Texture) -> bool {
-        !device.core().feedback_loop && color.takes_input()
+        device.core().tile_image_color_read || (!device.core().feedback_loop && color.takes_input())
     }
 
     /// A pass over `color`, cleared to `clear`, of `draws` draws of the triangle over the whole
@@ -115,17 +124,18 @@ mod on_device {
         clear: ClearColor,
         draws: u32,
     ) -> (Result<(), Error>, Counted) {
-        pass_at(at, state, (color, [0, 0]), clear, draws)
+        pass_at(at, state, (color, [0, 0]), clear, draws, 1)
     }
 
     /// [`pass_of`] over `color` from its slice `place[0]`, the pass's
-    /// `render_target_array_length` `place[1]`.
+    /// `render_target_array_length` `place[1]`, with `instances` overlapping triangles per draw.
     fn pass_at(
         (name, device, queue): (&str, &Device, &CommandQueue),
         state: &crate::RenderPipelineState,
         (color, [slice, layers]): (&Texture, [u32; 2]),
         clear: ClearColor,
         draws: u32,
+        instances: u32,
     ) -> (Result<(), Error>, Counted) {
         let mut buffers = Buffers::new(device);
         let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
@@ -153,7 +163,7 @@ mod on_device {
         set(encoder.set_render_pipeline_state(state));
         let mut drew = Ok(());
         for _ in 0..draws {
-            drew = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
+            drew = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, instances, 0);
             if drew.is_err() {
                 break;
             }
@@ -167,6 +177,8 @@ mod on_device {
             in_place_reads: after.attachment_in_place_reads - before.attachment_in_place_reads,
             copies: after.attachment_read_copies - before.attachment_read_copies,
             copy_bytes: after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
+            in_pass_barriers: after.in_pass_barriers - before.in_pass_barriers,
+            interrupts: after.rendering_interrupts - before.rendering_interrupts,
         };
         (drew, counted)
     }
@@ -182,13 +194,17 @@ mod on_device {
             in_place_reads: 0,
             copies: 0,
             copy_bytes: 0,
+            in_pass_barriers: 0,
+            interrupts: 0,
         };
         match form {
-            // One barrier before each fetching draw after the first; every draw through the loop.
+            // One by-region barrier inside the rendering before each fetching draw after the
+            // first, which it does not end; every draw through the loop.
             Form::Loop => (
                 Counted {
                     barriers: later,
                     loop_reads: later,
+                    in_pass_barriers: later,
                     ..none
                 },
                 u64::from(draws),
@@ -198,16 +214,27 @@ mod on_device {
                 Counted {
                     barriers: later,
                     in_place_reads: later,
+                    in_pass_barriers: later,
                     ..none
                 },
                 0,
             ),
-            // One copy of the whole target before each, between two barriers of its own.
+            // Coherent tile-image reads need no barriers; every draw in place.
+            Form::TileImage => (
+                Counted {
+                    in_place_reads: later,
+                    ..none
+                },
+                0,
+            ),
+            // One copy of the whole target before each, between two barriers of its own, the
+            // rendering ended and begun again around it.
             Form::Copy => (
                 Counted {
                     barriers: 2 * later,
                     copies: later,
                     copy_bytes: later * bytes,
+                    interrupts: later,
                     ..none
                 },
                 0,
@@ -262,6 +289,8 @@ mod on_device {
             in_place_reads: a.in_place_reads - b.in_place_reads,
             copies: a.copies - b.copies,
             copy_bytes: a.copy_bytes - b.copy_bytes,
+            in_pass_barriers: a.in_pass_barriers - b.in_pass_barriers,
+            interrupts: a.interrupts - b.interrupts,
         }
     }
 
@@ -269,8 +298,9 @@ mod on_device {
     /// after N draws over a target cleared to `(0, 0, 0, 1)` every texel holds
     /// `c * 3^N + (k + 1)(3^N - 1) / 2` in channel `k`, exact only where each draw read what the
     /// one before it wrote. Through the loop, a pass of N draws records N - 1 barriers more than
-    /// a pass of one and counts N draws through the loop; through the shadow, N - 1 copies of the
-    /// target more, each between two barriers.
+    /// a pass of one, each by region inside the rendering, which none ends, and counts N draws
+    /// through the loop; through the shadow, N - 1 copies of the target more, each between two
+    /// barriers, the rendering ended and begun again around each.
     #[test]
     fn every_device_orders_each_fetching_draw_after_the_draws_before_it() {
         let Some(d) = fetching(
@@ -314,7 +344,7 @@ mod on_device {
                 counts.push(counted);
             }
             let draws = DRAWS[1];
-            let form = form(looped, reads);
+            let form = form(&device, looped, reads);
             let (want, loop_reads) = more(form, draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
@@ -329,6 +359,115 @@ mod on_device {
                 "{name}: {draws} fetching draws exact, {form:?}: {:?} against one draw's {:?}",
                 counts[1], counts[0],
             );
+        });
+    }
+
+    /// Whether `device`'s physical device lists `VK_EXT_rasterization_order_attachment_access` and
+    /// reports its colour feature, read apart from the runtime's floor check: where it does and
+    /// the device lacks the attachment feedback loop, the runtime orders an input attachment read
+    /// within a draw (`floor::Capabilities::raster_order`).
+    pub(crate) fn offers_raster_order(instance: &Instance, device: &Device) -> bool {
+        use ash::vk;
+
+        let physical = device.core().physical;
+        // SAFETY: `physical` is a physical device of this instance.
+        let extensions = unsafe {
+            instance
+                .vk()
+                .enumerate_device_extension_properties(physical)
+        }
+        .expect("the device extensions");
+        let extension = ash::ext::rasterization_order_attachment_access::NAME;
+        if !(extensions.iter()).any(|p| p.extension_name_as_c_str() == Ok(extension)) {
+            return false;
+        }
+        let mut order = vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT::default();
+        let mut query = vk::PhysicalDeviceFeatures2::default().push_next(&mut order);
+        // SAFETY: the device lists the extension, and the structures live through the call.
+        unsafe {
+            instance
+                .vk()
+                .get_physical_device_features2(physical, &mut query)
+        };
+        order.rasterization_order_color_attachment_access == vk::TRUE
+    }
+
+    /// Each instance covers the whole target. No barrier separates the instances of a draw,
+    /// so only the ordered input attachment lets every instance see the preceding one's write.
+    /// In the view of a device without the attachment feedback loop's extensions
+    /// (`DeviceOptions::without`), where the fetch reads in place through an input attachment:
+    /// the runtime orders it within a draw on a device that offers raster order, and on no
+    /// other ([`offers_raster_order`]). Lavapipe offers it, so under `m2v_cpu_icd` the test
+    /// asserts that it runs; elsewhere a device without it, or whose target takes no input
+    /// attachment usage, skips visibly.
+    #[test]
+    fn ordered_input_attachments_fetch_earlier_instances_of_the_same_draw() {
+        let Some(d) = fetching(
+            "exf_fetch_count",
+            "exf_fetch_count",
+            PixelFormat::RGBA32Uint,
+        ) else {
+            return;
+        };
+        let options = || DeviceOptions {
+            without: ATTACHMENT_READ_EXTENSIONS,
+            ..DeviceOptions::default()
+        };
+        each_device_with(Label::FetchOrdered, options, |name, instance, device| {
+            assert!(
+                !device.core().feedback_loop,
+                "{name}: the view without the loop's extensions has the loop"
+            );
+            let offered = offers_raster_order(instance, &device);
+            assert_eq!(
+                device.core().raster_order,
+                offered,
+                "{name}: raster order where the device offers it, and nowhere else"
+            );
+            #[cfg(m2v_cpu_icd)]
+            assert!(offered, "{name}: lavapipe offers raster order");
+            if !offered {
+                println!(
+                    "SKIPPED: {name}: offers no raster order \
+                     (VK_EXT_rasterization_order_attachment_access with its colour feature)"
+                );
+                return;
+            }
+            device
+                .grant_indices(IndexClass::Texture, 4096, 1)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let color = readable(&device, PixelFormat::RGBA32Uint, 1, 4096);
+            if !color.takes_input() {
+                println!("SKIPPED: {name}: an RGBA32Uint target takes no input attachment usage");
+                return;
+            }
+            let state = state(name, &device, &d);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let clear = ClearColor {
+                red: 0.0,
+                green: 0.0,
+                blue: 0.0,
+                alpha: 1.0,
+            };
+            for (draws, instances) in [(1, 2), (1, 4), (2, 2), (1, 8)] {
+                let (drew, counted) = pass_at(
+                    (name, &device, &queue),
+                    &state,
+                    (&color, [0, 0]),
+                    clear,
+                    draws,
+                    instances,
+                );
+                drew.unwrap_or_else(|error| panic!("{name}: {error}"));
+                assert_eq!(counted.in_place_reads, u64::from(draws), "{name}");
+                assert_eq!(counted.copies, 0, "{name}");
+                assert_eq!(
+                    read(&color, 16),
+                    counted_texels(draws * instances),
+                    "{name}: {draws} draws of {instances} instances"
+                );
+                println!("{name}: {draws} draws of {instances} instances exact, {counted:?}");
+            }
         });
     }
 
@@ -417,6 +556,7 @@ mod on_device {
                     (&color, [0, 1]),
                     clear,
                     draws,
+                    1,
                 );
                 drew.unwrap_or_else(|error| {
                     panic!("{name}: one slice, layered, {draws} draws: {error}")
@@ -440,7 +580,7 @@ mod on_device {
             assert_eq!(entries(), 1, "{name}: the map holds its cap");
             let draws = DRAWS[1];
             // An arrayed fetch reads no input attachment.
-            let (want, loop_reads) = more(form(looped, false), draws, 16);
+            let (want, loop_reads) = more(form(&device, looped, false), draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
                 want,
@@ -474,6 +614,7 @@ mod on_device {
                 (&two, [0, 0]),
                 clear,
                 draws,
+                1,
             );
             drew.unwrap_or_else(|error| panic!("{name}: slice 0 of two: {error}"));
             assert_eq!(
@@ -494,7 +635,8 @@ mod on_device {
             // The slices past the first, and more than one layer, stay refused.
             for (what, place) in [("slice 1 of two", [1, 0]), ("both slices of two", [0, 2])] {
                 let two = array(2);
-                let (drew, _) = pass_at((name, &device, &queue), &state, (&two, place), clear, 1);
+                let (drew, _) =
+                    pass_at((name, &device, &queue), &state, (&two, place), clear, 1, 1);
                 assert!(refused(&drew), "{name}: {what}: {drew:?}");
             }
             println!(
@@ -585,7 +727,7 @@ mod on_device {
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
             let draws = DRAWS[1];
-            let (want, loop_reads) = more(form(looped, reads), draws, 16);
+            let (want, loop_reads) = more(form(&device, looped, reads), draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
                 want,
@@ -606,7 +748,7 @@ mod on_device {
                     true => "in place",
                     false => "copied",
                 },
-                form(looped, reads).name(),
+                form(&device, looped, reads).name(),
                 counts[1],
                 counts[0],
             );
@@ -663,6 +805,7 @@ mod on_device {
                         pitch_multiple: 4,
                         start_multiple: 1,
                         planes: &planes,
+                        modifiers: &[],
                     };
                     let (surface, export) = (device.new_exported_surface(&spec))
                         .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -681,7 +824,7 @@ mod on_device {
                         in_place && looped,
                         match readable {
                             false => "nothing (refused)",
-                            true => form(looped, reads).name(),
+                            true => form(&device, looped, reads).name(),
                         },
                     );
                     if format != PixelFormat::RGBA16Float {
@@ -736,7 +879,7 @@ mod on_device {
                         continue;
                     }
                     let draws = DRAWS[1];
-                    let (want, loop_reads) = more(form(looped, reads), draws, 8);
+                    let (want, loop_reads) = more(form(&device, looped, reads), draws, 8);
                     assert_eq!(
                         less(counts[1], counts[0]),
                         want,
@@ -753,6 +896,122 @@ mod on_device {
                     );
                 }
             }
+        });
+    }
+
+    /// A dma-buf plane of the device's own DRM format modifiers (`SurfaceSpec::modifiers`) is
+    /// fetched as a plane of none is: a one-plane `RGBA16Float` shader-read render target, the
+    /// device's list for the format standing in for a compositor's (`DRM_FORMAT_MOD_LINEAR` left
+    /// out where it lists another), printed with its form, the driver's modifier and how a draw
+    /// reads it. `fetch_ordered` halves the colour under it in each of N draws over a target
+    /// cleared to `(1, 0.5, 0.25, 1)`: every texel `2^-N` of it, exact in `half`, through the loop
+    /// where the modifier's image took the feedback usage, counted as on a texture of its own
+    /// image. A device that cannot make the plane in place leaves it the form it takes with no
+    /// modifier, which the surface test above reads.
+    #[cfg(unix)]
+    #[test]
+    fn every_device_fetches_a_modifier_plane_through_the_loop_or_its_shadow() {
+        use crate::tests::surface_modifiers::on_device::{asked, listed, offers};
+        let Some(d) = fetching("fragment_fetch", "fetch_ordered", PixelFormat::RGBA16Float) else {
+            return;
+        };
+        each_device(Label::FetchModifierPlane, |name, _, device| {
+            if !offers(&device) {
+                println!("fetch-modifier-plane: {name}: no dma-buf of a modifier");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = state(name, &device, &d);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let clear = ClearColor {
+                red: 1.0,
+                green: 0.5,
+                blue: 0.25,
+                alpha: 1.0,
+            };
+            let asked = asked(&listed(&device, ash::vk::Format::R16G16B16A16_SFLOAT));
+            let mut descriptor =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA16Float, SIDE, SIDE);
+            descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            let planes = [PlaneSpec {
+                descriptor,
+                index: Some(first),
+                rows_below: 0,
+            }];
+            let mut spec = SurfaceSpec::new(ExportHandle::DmaBuf, &planes);
+            spec.modifiers = &asked;
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let plane = &surface.planes()[0];
+            let looped = plane.looped();
+            let reads = inputs(&device, plane);
+            let readable = plane.attachment_reads() || reads;
+            println!(
+                "fetch-modifier-plane: {name}: asked {} modifiers; form {:?}, modifier {:#018x}, \
+                 the feedback usage {looped}, read through {}",
+                asked.len(),
+                export.form,
+                export.modifier.expect("a dma-buf's modifier"),
+                match readable {
+                    false => "nothing (refused)",
+                    true => form(&device, looped, reads).name(),
+                },
+            );
+            let chosen = export.modifier.expect("a dma-buf's modifier");
+            if export.form != SurfaceForm::InPlace || !asked.contains(&chosen) {
+                println!(
+                    "fetch-modifier-plane: {name}: no plane of an asked modifier, so no fetch here"
+                );
+                return;
+            }
+            if readable {
+                let (drew, _) = pass_of((name, &device, &queue), &state, plane, clear, 1);
+                drew.unwrap_or_else(|error| panic!("{name}: the first pass: {error}"));
+            }
+            let mut counts = Vec::new();
+            for draws in DRAWS {
+                let (drew, counted) = pass_of((name, &device, &queue), &state, plane, clear, draws);
+                if !readable {
+                    assert!(
+                        matches!(
+                            drew,
+                            Err(Error::Unsupported(Gap::Draw {
+                                kind: DrawKind::FetchedAttachment
+                            }))
+                        ),
+                        "{name}: a plane the draw cannot read through: {drew:?}"
+                    );
+                    return;
+                }
+                drew.unwrap_or_else(|error| panic!("{name}: {draws} draws: {error}"));
+                let n = draws as i32;
+                let texel: Vec<u8> = [0, -1, -2, 0]
+                    .into_iter()
+                    .flat_map(|e| half_power(e - n).to_le_bytes())
+                    .collect();
+                let want = texel.repeat((SIDE * SIDE) as usize);
+                assert_eq!(
+                    blitted(name, &device, &queue, plane, 8),
+                    want,
+                    "{name}: {draws} draws, every texel"
+                );
+                counts.push(counted);
+            }
+            let draws = DRAWS[1];
+            let (want, loop_reads) = more(form(&device, looped, reads), draws, 8);
+            assert_eq!(
+                less(counts[1], counts[0]),
+                want,
+                "{name}: {draws} draws against 1"
+            );
+            assert_eq!(counts[1].loop_reads, loop_reads, "{name}: through the loop");
+            println!(
+                "fetch-modifier-plane: {name}: {draws} fetching draws exact: {:?} against one \
+                 draw's {:?}",
+                counts[1], counts[0],
+            );
         });
     }
 
@@ -787,11 +1046,14 @@ mod on_device {
             if feedback {
                 usage |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
             }
-            let info = vk::PhysicalDeviceImageFormatInfo2::default()
-                .format(vk::Format::R32G32B32A32_UINT)
-                .ty(vk::ImageType::TYPE_2D)
-                .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(usage);
+            let info = crate::facts::ImageQuery {
+                format: vk::Format::R32G32B32A32_UINT,
+                ty: vk::ImageType::TYPE_2D,
+                tiling: vk::ImageTiling::OPTIMAL,
+                usage,
+                flags: vk::ImageCreateFlags::empty(),
+                view_formats: Vec::new(),
+            };
             let offered = device.core().image_format_properties(&info).is_some();
             println!(
                 "fetch-render-target: {name}: feedback loop {feedback}; \
@@ -861,7 +1123,7 @@ mod on_device {
                 counts.push(counted);
             }
             let draws = DRAWS[1];
-            let (want, loop_reads) = more(form(looped, reads), draws, 16);
+            let (want, loop_reads) = more(form(&device, looped, reads), draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
                 want,
@@ -874,7 +1136,7 @@ mod on_device {
             println!(
                 "fetch-render-target: {name}: {draws} fetching draws exact through {}: {:?} \
                  against one draw's {:?}",
-                form(looped, reads).name(),
+                form(&device, looped, reads).name(),
                 counts[1],
                 counts[0],
             );
@@ -924,11 +1186,14 @@ mod on_device {
             if feedback {
                 usage |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
             }
-            let info = vk::PhysicalDeviceImageFormatInfo2::default()
-                .format(vk::Format::R32G32B32A32_UINT)
-                .ty(vk::ImageType::TYPE_2D)
-                .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(usage);
+            let info = crate::facts::ImageQuery {
+                format: vk::Format::R32G32B32A32_UINT,
+                ty: vk::ImageType::TYPE_2D,
+                tiling: vk::ImageTiling::OPTIMAL,
+                usage,
+                flags: vk::ImageCreateFlags::empty(),
+                view_formats: Vec::new(),
+            };
             let offered = device.core().image_format_properties(&info).is_some();
             println!(
                 "fetch-storage: {name}: feedback loop {feedback}; \
@@ -1021,7 +1286,7 @@ mod on_device {
                     continue;
                 }
                 let draws = DRAWS[1];
-                let (want, loop_reads) = more(form(looped, reads), draws, 16);
+                let (want, loop_reads) = more(form(&device, looped, reads), draws, 16);
                 assert_eq!(
                     less(counts[1], counts[0]),
                     want,
@@ -1034,7 +1299,7 @@ mod on_device {
                 println!(
                     "fetch-storage: {label}: {draws} fetching draws exact through {}: {:?} \
                      against one draw's {:?}",
-                    form(looped, reads).name(),
+                    form(&device, looped, reads).name(),
                     counts[1],
                     counts[0],
                 );

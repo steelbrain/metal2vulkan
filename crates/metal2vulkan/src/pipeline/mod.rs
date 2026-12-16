@@ -140,8 +140,9 @@ pub use lower_inputs::{
     StorageImageClass, VertexFetch, VertexFetchProjection,
 };
 pub use own::{
-    own_draw, own_kernel, ExecutionCounts, OwnDrawModules, OwnKernel, SampleAspect, SampleBytes,
-    SampleWrite,
+    own_draw, own_kernel, own_ycbcr_draw, ConvertedLayout, ConvertedPlanes, ExecutionCounts,
+    OwnDrawModules, OwnKernel, SampleAspect, SampleBytes, SampleWrite, VisibilityResults,
+    YCbCrDraw, YCbCrStoreBlock,
 };
 pub use table::FunctionHandle;
 // The vocabulary the pipeline surface reaches: render-pipeline keys, runtime facts and their

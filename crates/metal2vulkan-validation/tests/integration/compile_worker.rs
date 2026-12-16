@@ -199,7 +199,10 @@ fn a_vertex_function_and_a_refusal_cross_the_worker_boundary() {
         &Default::default(),
     )
     .unwrap();
-    let Err(NotCompiled::Product(outcome, detail)) = refused.result else {
+    let Err(NotCompiled::Product {
+        outcome, detail, ..
+    }) = refused.result
+    else {
         panic!("no_such_entry compiled");
     };
     assert_eq!(outcome.label(), "invalid_descriptor", "{detail}");

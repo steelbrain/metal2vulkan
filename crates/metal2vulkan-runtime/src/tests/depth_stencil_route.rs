@@ -335,10 +335,14 @@ fn route(
         .filter(|copy| copy.destination.as_raw() == images[2])
         .collect();
     let aspects = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
-    let between = [
-        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-    ];
+    // Under unified image layouts every copy names both images at home, in the general layout.
+    let between = match device.core().unified_layouts {
+        true => [vk::ImageLayout::GENERAL; 2],
+        false => [
+            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+        ],
+    };
     assert_eq!(
         images[0], images[1],
         "{name}: the view's image is its parent's"

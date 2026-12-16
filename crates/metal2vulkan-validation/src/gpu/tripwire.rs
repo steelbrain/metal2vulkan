@@ -1,14 +1,16 @@
 //! The host-wide GPU hang tripwire.
 //!
-//! A GPU submission that times out leaves `~/.cache/m2v-gpu/hang` behind. While that file, or
-//! the legacy `/tmp/m2v-gpu.hang`, exists no GPU entry point in this crate starts new work: the
-//! device may still be executing the stuck submission, and only a human who has followed the
-//! suspected-hang protocol in `docs/VALIDATION.md` may remove it. The writer is the hang protocol
-//! in [`super::wait`].
+//! A GPU submission that times out leaves `$XDG_STATE_HOME/m2v-gpu/hang` behind
+//! (`~/.local/state/m2v-gpu/hang` where `XDG_STATE_HOME` is not an absolute path). While that
+//! file, or one at an older location (`~/.cache/m2v-gpu/hang`, `/tmp/m2v-gpu.hang`), exists no GPU
+//! entry point in this crate starts new work: the device may still be executing the stuck
+//! submission, and only a human who has followed the suspected-hang protocol in
+//! `docs/VALIDATION.md` may remove it. The writer is the hang protocol in [`super::wait`].
 //!
-//! The tripwire lives under the home directory because a peer session on this host has deleted
-//! `/tmp` entries. The legacy path is still read, so a tripwire written before the move keeps
-//! refusing GPU work.
+//! The tripwire is state, so it lives in the user's state directory: not under `/tmp`, where a
+//! peer session on this host has deleted entries, and not under `~/.cache`, whose contents may be
+//! removed at any time. The older locations are still read, never written, so a tripwire written
+//! there keeps refusing.
 
 use super::wait::SubmissionBackend;
 use serde::{Deserialize, Serialize};
@@ -17,31 +19,41 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// The per-user GPU state directory, relative to `$HOME`. It holds the tripwire (`hang`).
-pub const STATE_DIR: &str = ".cache/m2v-gpu";
+/// The GPU state directory's name, under the user's state directory (`$XDG_STATE_HOME`, else
+/// `$HOME/.local/state`). It holds the tripwire (`hang`).
+pub const STATE_DIR: &str = "m2v-gpu";
 
-/// The tripwire location before it moved under [`STATE_DIR`]. Still read; written only when the
-/// current location cannot be.
+/// The tripwire's older location under `$HOME`. Still read, never written.
+pub const CACHE_TRIPWIRE: &str = ".cache/m2v-gpu/hang";
+
+/// The tripwire's oldest location. Still read; written only when the current location cannot be.
 pub const LEGACY_TRIPWIRE_PATH: &str = "/tmp/m2v-gpu.hang";
 
 /// Where the host-wide tripwire is written and read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TripwirePaths {
-    /// `$HOME/.cache/m2v-gpu/hang`: written by the hang protocol, read by every GPU entry point.
+    /// `$XDG_STATE_HOME/m2v-gpu/hang`, else `$HOME/.local/state/m2v-gpu/hang`: written by the
+    /// hang protocol, read by every GPU entry point.
     pub current: PathBuf,
-    /// [`LEGACY_TRIPWIRE_PATH`]: read by every GPU entry point.
-    pub legacy: PathBuf,
+    /// `$HOME/.cache/m2v-gpu/hang` ([`CACHE_TRIPWIRE`]) and [`LEGACY_TRIPWIRE_PATH`]: read by
+    /// every GPU entry point.
+    pub legacy: Vec<PathBuf>,
 }
 
 impl TripwirePaths {
-    /// The paths for this process's `$HOME`.
+    /// The paths for this process's `$HOME` and `$XDG_STATE_HOME`.
     pub fn for_host() -> Result<Self, String> {
-        Self::for_home(std::env::var_os("HOME").as_deref())
+        Self::for_env(
+            std::env::var_os("HOME").as_deref(),
+            std::env::var_os("XDG_STATE_HOME").as_deref(),
+        )
     }
 
-    /// The paths for a `$HOME` value. `HOME` must be an absolute path, so every process resolves
-    /// the same file.
-    pub fn for_home(home: Option<&OsStr>) -> Result<Self, String> {
+    /// The paths for a `$HOME` and an `$XDG_STATE_HOME` value. `HOME` must be an absolute path,
+    /// so every process resolves the same file. An `XDG_STATE_HOME` that is unset, empty or
+    /// relative is ignored, as the XDG Base Directory Specification asks, and the state directory
+    /// is `$HOME/.local/state`.
+    pub fn for_env(home: Option<&OsStr>, state_home: Option<&OsStr>) -> Result<Self, String> {
         let home = home
             .map(Path::new)
             .filter(|home| home.is_absolute())
@@ -50,20 +62,30 @@ impl TripwirePaths {
                  is refused"
                     .to_string()
             })?;
+        let state_home = state_home
+            .map(Path::new)
+            .filter(|state_home| state_home.is_absolute())
+            .map_or_else(|| home.join(".local/state"), Path::to_path_buf);
         Ok(Self {
-            current: home.join(STATE_DIR).join("hang"),
-            legacy: PathBuf::from(LEGACY_TRIPWIRE_PATH),
+            current: state_home.join(STATE_DIR).join("hang"),
+            legacy: vec![
+                home.join(CACHE_TRIPWIRE),
+                PathBuf::from(LEGACY_TRIPWIRE_PATH),
+            ],
         })
     }
 
-    /// Refuse GPU work while either tripwire exists.
+    /// Refuse GPU work while any of the tripwires exists.
     pub fn refuse_if_tripped(&self) -> Result<(), String> {
         refuse_if_present(&self.current)?;
-        refuse_if_present(&self.legacy)
+        self.legacy
+            .iter()
+            .map(PathBuf::as_path)
+            .try_for_each(refuse_if_present)
     }
 }
 
-/// Refuse GPU work while the host-wide tripwire (current or legacy) exists, or while its location
+/// Refuse GPU work while the host-wide tripwire (current or older) exists, or while its location
 /// cannot be resolved.
 pub fn refuse_if_tripped() -> Result<(), String> {
     TripwirePaths::for_host()?.refuse_if_tripped()
@@ -239,16 +261,52 @@ mod tests {
     }
 
     #[test]
-    fn tripwire_paths_follow_home_and_keep_the_legacy_location() {
-        let paths = TripwirePaths::for_home(Some(OsStr::new("/home/someone"))).unwrap();
-        assert_eq!(
-            paths.current,
-            Path::new("/home/someone/.cache/m2v-gpu/hang")
-        );
-        assert_eq!(paths.legacy, Path::new("/tmp/m2v-gpu.hang"));
+    fn tripwire_paths_follow_the_state_home_and_keep_the_older_locations() {
+        let older = [
+            Path::new("/home/someone/.cache/m2v-gpu/hang"),
+            Path::new("/tmp/m2v-gpu.hang"),
+        ];
+        for state_home in [None, Some(""), Some("relative/state")] {
+            let paths = TripwirePaths::for_env(
+                Some(OsStr::new("/home/someone")),
+                state_home.map(OsStr::new),
+            )
+            .unwrap();
+            assert_eq!(
+                paths.current,
+                Path::new("/home/someone/.local/state/m2v-gpu/hang")
+            );
+            assert_eq!(paths.legacy, older);
+        }
+        let paths = TripwirePaths::for_env(
+            Some(OsStr::new("/home/someone")),
+            Some(OsStr::new("/var/state/someone")),
+        )
+        .unwrap();
+        assert_eq!(paths.current, Path::new("/var/state/someone/m2v-gpu/hang"));
+        assert_eq!(paths.legacy, older);
         for home in [None, Some(""), Some("relative/home")] {
-            let error = TripwirePaths::for_home(home.map(OsStr::new)).unwrap_err();
+            let error = TripwirePaths::for_env(home.map(OsStr::new), None).unwrap_err();
             assert!(error.contains("HOME"), "{error}");
+        }
+    }
+
+    /// The shell entry points that start GPU work read the same tripwires as the crate, so a
+    /// tripwire either side writes stops the other.
+    #[test]
+    fn the_scripts_read_the_crates_tripwires() {
+        let root = metal2vulkan_devtools::workspace_dir();
+        for script in ["scripts/rerecord-venue", "scripts/device-lane/device-lane"] {
+            let text = std::fs::read_to_string(root.join(script)).unwrap();
+            for path in [
+                "$XDG_STATE_HOME",
+                "$HOME/.local/state",
+                "/m2v-gpu/hang",
+                "$HOME/.cache/m2v-gpu/hang",
+                LEGACY_TRIPWIRE_PATH,
+            ] {
+                assert!(text.contains(path), "{script} does not read {path}");
+            }
         }
     }
 
@@ -257,10 +315,13 @@ mod tests {
         let scratch = crate::ScratchDir::new("gpu-tripwire-pair").unwrap();
         let paths = TripwirePaths {
             current: scratch.path().join("m2v-gpu").join("hang"),
-            legacy: scratch.path().join("legacy.hang"),
+            legacy: vec![
+                scratch.path().join("cache").join("hang"),
+                scratch.path().join("legacy.hang"),
+            ],
         };
         paths.refuse_if_tripped().unwrap();
-        for path in [&paths.current, &paths.legacy] {
+        for path in std::iter::once(&paths.current).chain(&paths.legacy) {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, "{}").unwrap();
             let error = paths.refuse_if_tripped().unwrap_err();

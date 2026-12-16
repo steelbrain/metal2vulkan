@@ -1,27 +1,29 @@
 //! The over-copies by cause: each counted copy of a texture over a buffer counts in the `Metrics`
 //! pair of the cause the texture's making decided, and in no other, and the counters name each
-//! kind of copied texture (cause, pixel format, size, usage) once, up to their 256 kinds.
+//! kind of copied texture (cause, pixel format, size, usage, pitch) once, up to their 256 kinds.
 //! Device-free, each cause's copy moves its own pair alone, each memory class's its own bytes
-//! alone, and the kinds fill past their bound. Under a device cfg, on every device of the cfg's
-//! kind, five RGBA8Unorm textures over a buffer, each read once by a blit in a command buffer of
-//! its own: one whose rows lie one linear rounding past the device's own pitch, the same over a
-//! Private buffer, one a texel off its linear image's memory alignment, a render target of 3 rows
-//! whose subresource the device may advertise past them, and one over host memory's import
-//! (where the device imports host memory). A copied one moves the totals by its one copy in, its
-//! texels' bytes, its cause's pair and its buffer's memory class's bytes alike, every other
-//! cause's pair and the other class's bytes still; one in place moves nothing. On lavapipe each is
-//! copied for the cause it was made for: pitch (twice), alignment and render reach. The one over
-//! host memory's import is in place there, a CPU device whose external image query offers its
-//! linear image: its move home's save and write-back, which its make runs, move the restore pair
-//! (`OverCause::HostMemoryRestore`) by two copies and no other.
+//! alone, a kind at another pitch is another kind, and the kinds fill past their bound. Under a device cfg, on every device of the cfg's
+//! kind, six RGBA8Unorm textures over a buffer, each read once by a blit in a command buffer of
+//! its own: one whose rows lie one linear rounding past the device's own pitch, one of the same
+//! size two roundings past it, the first again over a Private buffer, one a texel off its linear
+//! image's memory alignment, a render target of 3 rows whose subresource the device may advertise
+//! past them, and one over host memory's import (where the device imports host memory). A copied
+//! one moves the totals by its one copy in, its texels' bytes, its cause's pair and its buffer's
+//! memory class's bytes alike, every other cause's pair and the other class's bytes still; one in
+//! place moves nothing. The two of one size at two pitches, both copied for their pitch, are two
+//! kinds. On lavapipe each is copied for the cause it was made for: pitch (three times),
+//! alignment and render reach. The one over host memory's import is in place there, a CPU device
+//! whose external image query offers its linear image: its move home's save and write-back, which
+//! its make runs, move the restore pair (`OverCause::HostMemoryRestore`) by two copies and no
+//! other.
 //! lavapipe's linear tiling has its optimal tiling's features for every color format (Mesa's
 //! `lvp_formats.c`), so no texture here is copied for a format or usage.
 
-use crate::counters::{Counters, OverCause, OverCopyKind, OVER_COPY_KINDS};
+use crate::counters::{Counters, OverCause, OverCopyKind, PlaneLayoutCause, OVER_COPY_KINDS};
 use crate::{MemoryClass, Metrics, PixelFormat, TextureUsage};
 
 /// Every cause.
-const CAUSES: [OverCause; 14] = [
+const CAUSES: [OverCause; 16] = [
     OverCause::HostMemory,
     OverCause::HostMemoryRestore,
     OverCause::DmaBuf,
@@ -36,6 +38,8 @@ const CAUSES: [OverCause; 14] = [
     OverCause::RenderReach,
     OverCause::Alignment,
     OverCause::ImageMemory,
+    OverCause::PlaneLayout(PlaneLayoutCause::Moved),
+    OverCause::Allocations,
 ];
 
 /// `cause`'s pair of `metrics`: its copies and their bytes.
@@ -62,6 +66,8 @@ fn pair(metrics: &Metrics, cause: OverCause) -> (u64, u64) {
         OverCause::RenderReach => (m.over_copies_render_reach, m.over_copy_bytes_render_reach),
         OverCause::Alignment => (m.over_copies_alignment, m.over_copy_bytes_alignment),
         OverCause::ImageMemory => (m.over_copies_image_memory, m.over_copy_bytes_image_memory),
+        OverCause::PlaneLayout(_) => (m.over_copies_plane_layout, m.over_copy_bytes_plane_layout),
+        OverCause::Allocations => (m.over_copies_allocations, m.over_copy_bytes_allocations),
     }
 }
 
@@ -83,6 +89,8 @@ fn unkept(metrics: &Metrics, cause: OverCause) -> u64 {
         OverCause::RenderReach => m.over_copies_unkept_kind_render_reach,
         OverCause::Alignment => m.over_copies_unkept_kind_alignment,
         OverCause::ImageMemory => m.over_copies_unkept_kind_image_memory,
+        OverCause::PlaneLayout(_) => m.over_copies_unkept_kind_plane_layout,
+        OverCause::Allocations => m.over_copies_unkept_kind_allocations,
     }
 }
 
@@ -97,7 +105,7 @@ fn moved(before: &Metrics, after: &Metrics) -> Vec<(OverCause, (u64, u64))> {
         .collect()
 }
 
-/// A kind of `cause`: an RGBA8Unorm texture of `width` by 4, read by shaders.
+/// A kind of `cause`: an RGBA8Unorm texture of `width` by 4, read by shaders, its rows packed.
 fn kind(cause: OverCause, width: u32) -> OverCopyKind {
     OverCopyKind {
         cause,
@@ -105,6 +113,7 @@ fn kind(cause: OverCause, width: u32) -> OverCopyKind {
         width,
         height: 4,
         usage: TextureUsage::SHADER_READ,
+        bytes_per_row: u64::from(width) * 4,
     }
 }
 
@@ -116,7 +125,7 @@ fn each_cause_counts_in_its_own_pair_alone() {
         let counters = Counters::new();
         let before = counters.metrics();
         let bytes = 64 * (at as u64 + 1);
-        counters.over_copied(bytes, false, None, kind(cause, 16));
+        counters.over_copied(None, bytes, false, None, kind(cause, 16));
         let after = counters.metrics();
         for (other, pair) in moved(&before, &after) {
             let expected = match other == cause {
@@ -134,6 +143,36 @@ fn each_cause_counts_in_its_own_pair_alone() {
     }
 }
 
+/// A copy of each plane layout cause (`PlaneLayoutCause`) counts in the one plane layout pair, and
+/// the counters name the three kinds apart, each with the cause that took its copy.
+#[test]
+fn each_plane_layout_cause_counts_in_the_plane_layout_pair_and_names_its_kind() {
+    let counters = Counters::new();
+    let causes = [
+        PlaneLayoutCause::PastDmaBuf,
+        PlaneLayoutCause::Refused,
+        PlaneLayoutCause::Moved,
+    ];
+    let kinds = causes.map(|cause| kind(OverCause::PlaneLayout(cause), 16));
+    for (at, &kind) in kinds.iter().enumerate() {
+        let before = counters.metrics();
+        counters.over_copied(None, 64, false, None, kind);
+        let after = counters.metrics();
+        for (other, pair) in moved(&before, &after) {
+            let expected = match other {
+                OverCause::PlaneLayout(_) => (1, 64),
+                _ => (0, 0),
+            };
+            assert_eq!(
+                pair, expected,
+                "{:?}'s copy in {other:?}'s pair",
+                causes[at]
+            );
+        }
+    }
+    assert_eq!(counters.over_copy_kinds(0), kinds);
+}
+
 /// A copy over Private memory moves the Private bytes alone, one over Shared memory the Shared
 /// bytes alone, and one over a Managed buffer's device copy neither; each moves the totals.
 #[test]
@@ -144,7 +183,7 @@ fn each_memory_class_counts_its_copies_bytes_alone() {
         (None, 256),
     ] {
         let counters = Counters::new();
-        counters.over_copied(bytes, false, class, kind(OverCause::Pitch, 16));
+        counters.over_copied(None, bytes, false, class, kind(OverCause::Pitch, 16));
         let after = counters.metrics();
         let of = |c| match class == Some(c) {
             true => bytes,
@@ -159,6 +198,23 @@ fn each_memory_class_counts_its_copies_bytes_alone() {
     }
 }
 
+/// A copy of a kind that differs from one named only by its pitch names a kind of its own, after
+/// it, and a second copy at either pitch names none.
+#[test]
+fn a_kind_at_another_pitch_is_another_kind() {
+    let counters = Counters::new();
+    let packed = kind(OverCause::Pitch, 16);
+    let wider = OverCopyKind {
+        bytes_per_row: packed.bytes_per_row + 256,
+        ..packed
+    };
+    for kind in [packed, wider, packed, wider] {
+        counters.over_copied(None, 256, false, None, kind);
+    }
+    assert_eq!(counters.over_copy_kinds(0), [packed, wider]);
+    assert_eq!(counters.metrics().over_copies_unkept_kind, 0);
+}
+
 /// The counters name each kind once, at its first copy, in that order, up to 256 kinds; a read
 /// from a number answers the kinds from it on. Filled past the bound, a copy of a kind first
 /// copied after the 256th counts as unkept, each time, under its cause too, and a copy of a kept
@@ -169,20 +225,20 @@ fn the_counters_name_each_copied_kind_once_up_to_their_bound() {
     let kinds: Vec<OverCopyKind> = (0..OVER_COPY_KINDS as u32 + 3)
         .map(|at| kind(CAUSES[at as usize % CAUSES.len()], 1 + at))
         .collect();
-    counters.over_copied(64, false, None, kinds[0]);
-    counters.over_copied(64, true, None, kinds[1]);
-    counters.over_copied(64, false, None, kinds[0]);
+    counters.over_copied(None, 64, false, None, kinds[0]);
+    counters.over_copied(None, 64, true, None, kinds[1]);
+    counters.over_copied(None, 64, false, None, kinds[0]);
     assert_eq!(counters.over_copy_kinds(0), kinds[..2]);
     assert_eq!(counters.over_copy_kinds(1), kinds[1..2]);
     assert!(counters.over_copy_kinds(2).is_empty());
     assert!(counters.over_copy_kinds(3).is_empty());
     for &kind in &kinds {
-        counters.over_copied(64, false, None, kind);
+        counters.over_copied(None, 64, false, None, kind);
     }
     assert_eq!(counters.over_copy_kinds(0), kinds[..OVER_COPY_KINDS]);
     assert_eq!(counters.metrics().over_copies_unkept_kind, 3);
-    counters.over_copied(64, false, None, kinds[OVER_COPY_KINDS]);
-    counters.over_copied(64, false, None, kinds[OVER_COPY_KINDS - 1]);
+    counters.over_copied(None, 64, false, None, kinds[OVER_COPY_KINDS]);
+    counters.over_copied(None, 64, false, None, kinds[OVER_COPY_KINDS - 1]);
     let m = counters.metrics();
     assert_eq!(m.over_copies_unkept_kind, 4);
     assert_eq!(m.over_copies, kinds.len() as u64 + 5);
@@ -242,14 +298,15 @@ mod on_device {
     /// in, of its texels' bytes, and its cause's pair (and the imported pair, where `imported`)
     /// alike, and the bytes of its buffer's memory class (`class`) alike, every other cause's
     /// pair and the other class's bytes still, and the counters name its kind (its cause,
-    /// RGBA8Unorm, its size and usage) once, where no texture before named it; one in place moves
-    /// nothing and names none. Returns the texture's cause, `None` in place.
+    /// RGBA8Unorm, its size, usage and `pitch`, the one it was made at) once, where no texture
+    /// before named it; one in place moves nothing and names none. Returns the texture's cause,
+    /// `None` in place.
     fn read_once(
         (name, what): (&str, &str),
         device: &Device,
         queue: &CommandQueue,
         texture: &Texture,
-        (height, imported, class): (u32, bool, MemoryClass),
+        (height, pitch, imported, class): (u32, u64, bool, MemoryClass),
     ) -> Option<OverCause> {
         let kind = texture.copied_over().map(|(_, copy)| copy.kind);
         let cause = kind.map(|kind| kind.cause);
@@ -327,10 +384,15 @@ mod on_device {
             );
         }
         if let Some(kind) = kind {
-            let shape = (kind.pixel_format, kind.width, kind.height);
+            let shape = (
+                kind.pixel_format,
+                kind.width,
+                kind.height,
+                kind.bytes_per_row,
+            );
             assert_eq!(
                 shape,
-                (PixelFormat::RGBA8Unorm, WIDTH, height),
+                (PixelFormat::RGBA8Unorm, WIDTH, height, pitch),
                 "{name}: {what}: the kind"
             );
         }
@@ -356,14 +418,14 @@ mod on_device {
             let pitch = ROW.next_multiple_of(answer);
             let queue = device.new_command_queue(4).expect("a queue");
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 5)).expect("a grant");
+            (device.grant_indices(IndexClass::Texture, first, 6)).expect("a grant");
             let lavapipe = cfg!(m2v_cpu_icd);
             let mut found = Vec::new();
 
-            // Rows past the device's pitch, and a place a texel off the linear image's memory
-            // alignment: each over a Shared buffer.
+            // Rows one and two roundings past the device's pitch, and a place a texel off the
+            // linear image's memory alignment: each over a Shared buffer.
             let height = 4;
-            let len = u64::from(height) * (pitch + answer) + 4;
+            let len = u64::from(height) * (pitch + 2 * answer) + 4;
             let block = (device.take_block(MemoryClass::Shared, AT + len))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let buffer = (device.new_buffer(block.id, AT, len, None))
@@ -371,15 +433,29 @@ mod on_device {
             let usage = TextureUsage::SHADER_READ;
             for (what, index, place, made_for) in [
                 ("pitch", first, (0, pitch + answer), OverCause::Pitch),
+                (
+                    "wider pitch",
+                    first + 5,
+                    (0, pitch + 2 * answer),
+                    OverCause::Pitch,
+                ),
                 ("alignment", first + 1, (4, pitch), OverCause::Alignment),
             ] {
                 let texture = over(name, &buffer, (height, usage), index, place);
-                let shared = (height, false, MemoryClass::Shared);
+                let shared = (height, place.1, false, MemoryClass::Shared);
                 let cause = read_once((name, what), &device, &queue, &texture, shared);
                 if lavapipe {
                     assert_eq!(cause, Some(made_for), "{name}: {what}");
                 }
                 found.push((what, cause));
+            }
+            // Copied for their pitches, the two of one size are two kinds, each named once.
+            let pitches = [found[0].1, found[1].1];
+            if pitches == [Some(OverCause::Pitch); 2] {
+                let kinds = (device.counters().over_copy_kinds(0).into_iter())
+                    .filter(|kind| kind.cause == OverCause::Pitch)
+                    .count();
+                assert_eq!(kinds, 2, "{name}: the kinds of one size at two pitches");
             }
 
             // Rows past the device's pitch over a Private buffer: its copies count as Private.
@@ -399,7 +475,7 @@ mod on_device {
                 &device,
                 &queue,
                 &texture,
-                (height, false, MemoryClass::Private),
+                (height, pitch + answer, false, MemoryClass::Private),
             );
             if lavapipe {
                 assert_eq!(cause, Some(OverCause::Pitch), "{name}: private pitch");
@@ -420,7 +496,7 @@ mod on_device {
                 &device,
                 &queue,
                 &target,
-                (height, false, MemoryClass::Shared),
+                (height, pitch, false, MemoryClass::Shared),
             );
             if lavapipe {
                 assert_eq!(cause, Some(OverCause::RenderReach), "{name}: render reach");
@@ -462,7 +538,7 @@ mod on_device {
                     &device,
                     &queue,
                     &texture,
-                    (height, true, MemoryClass::Shared),
+                    (height, pitch, true, MemoryClass::Shared),
                 );
                 if lavapipe {
                     assert_eq!(cause, None, "{name}: host memory, in place");

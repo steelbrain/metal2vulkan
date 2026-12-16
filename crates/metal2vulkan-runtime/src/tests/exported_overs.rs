@@ -257,6 +257,7 @@ entry:
             pitch_multiple: 4096,
             start_multiple: 1,
             planes: &planes,
+            modifiers: &[],
         };
         let addressed = || device.counters().metrics().exported_blocks_addressed;
         let made = addressed();

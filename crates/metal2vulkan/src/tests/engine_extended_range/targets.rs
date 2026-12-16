@@ -736,7 +736,9 @@ fn unmodelled_extended_range_targets_are_refused() {
 /// order past the last attachment (`metal::format::second_plane_attachments`), and writes an
 /// output at each; link gives the planes `R8_UNORM` states there whose red the mask's alpha bit
 /// keeps, attachment 0's blended by Metal's alpha equation under premultiplied source-over and
-/// attachment 2's unblended, and both modules pass L3. Refused, typed: more than one raster sample
+/// attachment 2's unblended, and both modules pass L3. A multiply at attachment 2 uses the spare
+/// lane for XR black, blends its alpha plane natively and reports the mask's precision window.
+/// Refused, typed: more than one raster sample
 /// (`FormatCause::TwoPlaneSamples`, at link), a plane past the device's `maxColorAttachments` (an
 /// `RGB10A8_2P_XR10` attachment at the last index, at link), and a blend reading the destination
 /// alpha (destination-over, `FormatCause::TwoPlaneBlend`, in the lowering).
@@ -745,6 +747,7 @@ fn two_plane_targets_render_their_alpha_planes_past_the_last_attachment() {
     use crate::device::requirements::VkLimit;
     use crate::error::Capability;
     use crate::metal::BlendFactor as F;
+    use crate::pipeline::artifact::PrecisionNote;
     use crate::pipeline::lower_inputs::{ExtendedUnormBlend, ExtendedUnormColor};
     use vk::BlendFactor as V;
     use vk::ColorComponentFlags as C;
@@ -848,6 +851,35 @@ fn two_plane_targets_render_their_alpha_planes_past_the_last_attachment() {
             check_words_valid(&w, &s.requirements, &p)
                 .unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         }
+        // A mask multiplies the two-plane destination. The spare alpha lane carries XR black.
+        let mut mask = r.clone();
+        mask.color_attachments[0] = Some(ColorAttachmentDescriptor::new(two));
+        mask.color_attachments[2] = Some(blended([F::DestinationColor, F::Zero]));
+        let m = compile_with(&groups, "cg_five", &p, &inputs(&mask, &p))
+            .unwrap_or_else(|e| panic!("{stem}: mask: {e}"));
+        for note in [
+            PrecisionNote::ExtendedRangeBlend,
+            PrecisionNote::ExtendedRangeBlendWindow,
+        ] {
+            assert!(m.precision.contains(&note), "{stem}: {note:?}");
+        }
+        let masked = link(&[&v, &m], &render(&mask), &p)
+            .unwrap_or_else(|e| panic!("{stem}: mask link: {e}"));
+        let targets = &masked
+            .graphics
+            .as_ref()
+            .expect("graphics")
+            .color_attachments;
+        for (at, factors) in [
+            (2, (V::SRC_ALPHA, V::ONE_MINUS_SRC_COLOR)),
+            (4, (V::DST_COLOR, V::ZERO)),
+        ] {
+            let blend = targets[at].expect("attachment").blend.expect("blend");
+            assert_eq!((blend.src_color, blend.dst_color), factors, "{stem}: {at}");
+        }
+        let w = relocate(&m, &masked.table).expect("relocate");
+        check_words_valid(&w, &m.requirements, &p)
+            .unwrap_or_else(|e| panic!("{stem}: mask L3: {e}"));
         // More than one raster sample: the alpha plane is an image of one sample.
         let mut multisampled = r.clone();
         multisampled.raster_sample_count = 4;
@@ -876,5 +908,209 @@ fn two_plane_targets_render_their_alpha_planes_past_the_last_attachment() {
         under.color_attachments[0] = Some(blended([F::OneMinusDestinationAlpha, F::One]));
         let e = compile_with(&groups, "cg_five", &p, &inputs(&under, &p)).expect_err(stem);
         assert!(is_cause(&e, FormatCause::TwoPlaneBlend), "{stem}: {e}");
+    }
+}
+
+/// How many of the module's `OpVectorShuffle`s write a multiply's color output: lanes 0 to 2 of
+/// the first vector (the mask's complement) and, in lane 3, lane 3 of a constant whose every lane
+/// is `black`, XR black's code over the field's maximum (`lower::stage_io::extended_unorm_color`).
+fn black_lane_shuffles(words: &[u32], black: f32) -> usize {
+    use crate::spirv_binary::{parse_bytes, Operand};
+    use crate::spv::Op;
+    use std::collections::BTreeSet;
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let module = parse_bytes(&bytes).expect("parse");
+    let ids = |i: &crate::spirv_binary::Instruction| -> Vec<u32> {
+        (i.operands.iter())
+            .filter_map(|o| match o {
+                Operand::IdRef(id) => Some(*id),
+                _ => None,
+            })
+            .collect()
+    };
+    let scalars: BTreeSet<u32> = (module.instructions.iter())
+        .filter(|i| i.opcode == Op::Constant)
+        .filter(|i| i.operands.first() == Some(&Operand::Word(black.to_bits())))
+        .filter_map(|i| i.result_id)
+        .collect();
+    let blacks: BTreeSet<u32> = (module.instructions.iter())
+        .filter(|i| i.opcode == Op::ConstantComposite)
+        .filter(|i| {
+            let parts = ids(i);
+            parts.len() == 4 && parts.iter().all(|part| scalars.contains(part))
+        })
+        .filter_map(|i| i.result_id)
+        .collect();
+    (module.instructions.iter())
+        .filter(|i| i.opcode == Op::VectorShuffle)
+        .filter(|i| {
+            let lanes: Vec<u32> = (i.operands.iter().skip(2))
+                .filter_map(|o| match o {
+                    Operand::Word(w) => Some(*w),
+                    _ => None,
+                })
+                .collect();
+            matches!(i.operands.get(1), Some(Operand::IdRef(b)) if blacks.contains(b))
+                && lanes == [0, 1, 2, 7]
+        })
+        .count()
+}
+
+/// An `RGB10A8_2P_XR10` multiply (`DestinationColor` and `Zero`, added) keeps its color plane's
+/// state and its spare lane whatever else the pipeline asks, and leaves Metal's alpha equation to
+/// the alpha plane, on every venue, beside an `RGBA8Unorm` attachment 1 under `color_groups`'
+/// `cg_five`:
+///
+/// - the color plane blends `SRC_ALPHA` and `ONE_MINUS_SRC_COLOR`, added, its alpha bits by zero
+///   and zero, and the function writes the mask's complement with XR black's code in the alpha
+///   lane once for each multiplying attachment;
+/// - the alpha plane blends Metal's alpha equation: `DST_COLOR` and `ZERO` where the alpha is
+///   multiplied too, `ZERO` and `ONE` where it is kept;
+/// - under a write mask of red and blue, the color plane writes red, blue and its alpha bits and
+///   the alpha plane nothing; under one of green and alpha, green and the alpha bits, and the
+///   plane its red, by the alpha equation;
+/// - two multiplying attachments, 0 and 2, each keep that state and their own plane's,
+///
+/// and every module passes L3.
+#[test]
+fn two_plane_multiplies_keep_their_spare_lane_and_the_alpha_equation() {
+    use crate::metal::BlendFactor as F;
+    use crate::pipeline::artifact::PrecisionNote;
+    use std::collections::BTreeSet;
+    use vk::BlendFactor as V;
+    use vk::ColorComponentFlags as C;
+    let groups = match llvm_assemble(&engine_dir().join("color_groups.ll")) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected color_groups.ll: {why}"),
+    };
+    let two = PixelFormat::RGB10A82PXR10;
+    let rgba = C::R | C::G | C::B | C::A;
+    // A multiply of the color, its alpha by `alpha`, source and destination, under `mask`.
+    let multiply = |alpha: [F; 2], mask: ColorWriteMask| {
+        let mut a = ColorAttachmentDescriptor::new(two);
+        a.blending_enabled = true;
+        a.source_rgb_blend_factor = F::DestinationColor;
+        a.destination_rgb_blend_factor = F::Zero;
+        a.source_alpha_blend_factor = alpha[0];
+        a.destination_alpha_blend_factor = alpha[1];
+        a.write_mask = mask;
+        a
+    };
+    let multiplied = [F::DestinationColor, F::Zero];
+    let kept = [F::Zero, F::One];
+    let all = ColorWriteMask::ALL;
+    let plain = ColorAttachmentDescriptor::new(two);
+    // Each case: its attachments 0 and 2, and for each multiplying attachment its color plane's
+    // write mask, its alpha plane's place, write mask and blend factors.
+    type Plane = (usize, usize, C, C, Option<(V, V)>);
+    let cases: [(
+        &str,
+        ColorAttachmentDescriptor,
+        ColorAttachmentDescriptor,
+        Vec<Plane>,
+    ); 5] = [
+        (
+            "multiplied",
+            plain,
+            multiply(multiplied, all),
+            vec![(2, 4, rgba, C::R, Some((V::DST_COLOR, V::ZERO)))],
+        ),
+        (
+            "kept",
+            plain,
+            multiply(kept, all),
+            vec![(2, 4, rgba, C::R, Some((V::ZERO, V::ONE)))],
+        ),
+        (
+            "red-blue",
+            plain,
+            multiply(multiplied, ColorWriteMask::RED | ColorWriteMask::BLUE),
+            vec![(2, 4, C::R | C::B | C::A, C::empty(), None)],
+        ),
+        (
+            "green-alpha",
+            plain,
+            multiply(multiplied, ColorWriteMask::GREEN | ColorWriteMask::ALPHA),
+            vec![(2, 4, C::G | C::A, C::R, Some((V::DST_COLOR, V::ZERO)))],
+        ),
+        (
+            "two",
+            multiply(multiplied, all),
+            multiply(kept, all),
+            vec![
+                (0, 3, rgba, C::R, Some((V::DST_COLOR, V::ZERO))),
+                (2, 4, rgba, C::R, Some((V::ZERO, V::ONE))),
+            ],
+        ),
+    ];
+    let black = (384.0f64 / 1023.0) as f32;
+    for stem in VENUES {
+        let p = venue(stem);
+        let v = compile(&groups, "cg_cover", &p).expect("vertex");
+        for (name, first, third, planes) in &cases {
+            let mut r = RenderLinkInputs::new();
+            r.color_attachments[0] = Some(*first);
+            r.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+            r.color_attachments[2] = Some(*third);
+            let mut inputs = fragment_inputs(&r, &p);
+            inputs.unattached_colors = BTreeSet::from([3, 4]);
+            let f = compile_with(&groups, "cg_five", &p, &inputs)
+                .unwrap_or_else(|e| panic!("{stem} {name}: {e}"));
+            assert!(
+                f.precision
+                    .contains(&PrecisionNote::ExtendedRangeBlendWindow),
+                "{stem} {name}: the mask's window"
+            );
+            let l = link(&[&v, &f], &render(&r), &p)
+                .unwrap_or_else(|e| panic!("{stem} {name}: link: {e}"));
+            let states = &l.graphics.as_ref().expect("graphics").color_attachments;
+            let state =
+                |at: usize| states[at].unwrap_or_else(|| panic!("{stem} {name}: attachment {at}"));
+            for &(at, place, color_mask, plane_mask, plane_blend) in planes {
+                let color = state(at);
+                assert_eq!(color.write_mask, color_mask, "{stem} {name}: {at}'s mask");
+                let blend = color.blend.expect("the color plane's blend");
+                assert_eq!(
+                    (
+                        blend.src_color,
+                        blend.dst_color,
+                        blend.color_op,
+                        blend.src_alpha,
+                        blend.dst_alpha
+                    ),
+                    (
+                        V::SRC_ALPHA,
+                        V::ONE_MINUS_SRC_COLOR,
+                        vk::BlendOp::ADD,
+                        V::ZERO,
+                        V::ZERO
+                    ),
+                    "{stem} {name}: {at}'s color plane"
+                );
+                let plane = state(place);
+                assert_eq!(plane.format, vk::Format::R8_UNORM, "{stem} {name}: {place}");
+                assert_eq!(
+                    plane.write_mask, plane_mask,
+                    "{stem} {name}: {place}'s mask"
+                );
+                assert_eq!(
+                    plane.blend.map(|b| (b.src_color, b.dst_color)),
+                    plane_blend,
+                    "{stem} {name}: {place}'s alpha equation"
+                );
+            }
+            let w = relocate(&f, &l.table).expect("relocate");
+            assert_eq!(
+                black_lane_shuffles(&w, black),
+                planes.len(),
+                "{stem} {name}: XR black in each multiply's spare lane"
+            );
+            check_words_valid(&w, &f.requirements, &p)
+                .unwrap_or_else(|e| panic!("{stem} {name}: L3: {e}"));
+        }
     }
 }

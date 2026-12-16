@@ -21,7 +21,10 @@
 //! - any other `extractvalue` whose member one `insertvalue` of the chain supplies wholly (a heap
 //!   handle loaded from an argument buffer, a handle with several candidates, a buffer, arena,
 //!   or buffer-table pointer, a non-pointer member) is that inserted value itself
-//!   ([`ArithStrategy::Forward`]), in the representation its own family gave it. The value is
+//!   ([`ArithStrategy::Forward`]), in the representation its own family gave it; one whose
+//!   member a constant aggregate holds where no insertion supplies it (the chain's base, or a
+//!   constant aggregate an insertion inserts) is that constant member, a null or undefined
+//!   pointer one the null pointer as above. The chains are read by [`member`]. The value is
 //!   read where the `extractvalue` stands, so it is carried there like any operand
 //!   ([`forwarded`], which `select` and `emit` consult for the block-crossing values). A pointer's
 //!   value is its provenance's encoding (a root and offset, an arena or table offset, a handle
@@ -41,23 +44,45 @@
 //! it into each extraction of it (`memory::provenance` resolves extractions through phis), so the
 //! extraction's representation is the member's and each value's encoding reads back under it.
 //!
-//! Every other use of such an aggregate (a `select`, `freeze`, store, or return of it) is refused
-//! by its own family, which finds no lowered representation for it. Not implemented
-//! (`Unsupported{Lowering(Arith), NotImplemented}`): an `extractvalue` that no one insertion or
-//! member-wise phi supplies wholly (from a `select`, load, or parameter aggregate, or a member an
-//! inner insertion overwrites in part), one of a handle of a family other than textures and
-//! samplers, which that family lowers, and a member-wise phi whose pointer member two reaching
-//! values give different representations, or whose incoming aggregate has a member no value
-//! supplies in the member's representation.
+//! Any other instruction that makes such an aggregate is refused, not implemented
+//! (`Unsupported{Lowering(Arith), NotImplemented}`), naming it ([`ArithCause`]): a `select` of two
+//! ([`refuse_supplier`], `PointerAggregateSelect`), a load of one (an access's leaf,
+//! [`refuse_load`], `PointerAggregateLoad`), and a `freeze` or any other instruction
+//! (`PointerAggregateOther`); and so is an `extractvalue`, a member-wise phi or a phi's incoming
+//! aggregate whose member such an instruction, or a parameter (`PointerAggregateParameter`),
+//! supplies, wherever the selection meets it first. A member-wise phi that has no composite type is
+//! refused as its planning was, at its own selection, its extractions and the phis it feeds
+//! ([`phi_refusal`]). A store or return of such an aggregate is refused by the memory analysis.
+//! Every other refusal names the structure it met:
+//!
+//! - `PointerAggregateOther` too: a member of an aggregate holding no pointer, reached past that
+//!   aggregate's own value; an extraction of a member that insertions supply member by member, or
+//!   of a member that is no pointer of an undefined or null aggregate, where no member-wise phi
+//!   holds it; a pointer constant other than null or undefined (a constant global's address), and
+//!   a null pointer of no representation (a threadgroup or private one); an incoming member that
+//!   has no lowered value, or that a member-wise phi holds in another representation; and a
+//!   pointer provenance did not reach;
+//! - `Lowering(Access)`, `HandleClass`: an extraction of a handle of a class other than a
+//!   texture's or a sampler's;
+//! - `Lowering(Access)`, `PointerJoin`: a member-wise phi's pointer member that values of two
+//!   representations reach, or only null and undefined pointers, and an extraction or incoming
+//!   member whose value is in a representation other than the one it is read in;
+//! - `Lowering(Access)`, `PointerInAggregate`: a member-wise phi with a vector of pointers as a
+//!   member;
+//! - `AggregateSize`: a member-wise phi nested deeper than [`legal::MAX_DEPTH`] levels or of more
+//!   than [`legal::MAX_SCALARS`] leaves, the arith family's bounds on any aggregate value;
+//! - `LimitExceeded(WorkUnits)`: a walk of more than `MAX_STEPS` steps along the insertion,
+//!   extraction and phi chains.
 
 use std::collections::{BTreeMap, HashSet};
 
 use crate::air::ir::{
-    AddrSpace, BlockId, Body, Const, ConstId, Inst, InstId, InstKind, Type, TypeId, Value, ValueId,
+    AddrSpace, BlockId, Const, ConstId, Inst, InstId, InstKind, Type, TypeId, TypeTable, Value,
+    ValueId,
 };
 use crate::budget::Meter;
-use crate::error::Error;
-use crate::lower::arith::legal::{self, not_lowered, LoweredConst};
+use crate::error::{AccessCause, ArithCause, Error, Limit, Unsupported};
+use crate::lower::arith::legal::{self, oversized, LoweredConst};
 use crate::lower::arith::{ArithPlan, ArithStrategy};
 use crate::lower::emit::EmitCx;
 use crate::lower::raytracing;
@@ -79,8 +104,9 @@ pub fn involved(cx: &SelectCx<'_>, inst: &Inst) -> bool {
         .is_some_and(|t| cx.entry.module.types().holds_pointer(t))
 }
 
-/// The most `insertvalue`/`extractvalue` steps [`source`] follows for one `extractvalue`; a
-/// longer chain is not implemented (a bound on selection work, never a semantic limit).
+/// The most steps [`member`] follows for one `extractvalue`, and [`pointer_member`] for one
+/// member of a member-wise phi; a longer walk is the work-units cap's refusal
+/// (`LimitExceeded(WorkUnits)`), a bound on selection work, never a semantic limit.
 const MAX_STEPS: usize = 4096;
 
 /// Select the strategy of `insertvalue` or `extractvalue` `inst` (at `at`) on an aggregate that
@@ -99,28 +125,34 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<ArithStr
             return Ok(ArithStrategy::Handle(k));
         }
     }
-    let Some(src) = source(cx.body, *agg, indices) else {
-        return member_extract(cx, at, inst, *agg, indices);
+    // The value or constant that holds the member wholly, along the insertion and extraction
+    // chains (a constant aggregate's element where no insertion supplies it); any other member
+    // (a member-wise phi's, an undefined or null aggregate's) is a member extraction.
+    let src = match member(cx, *agg, indices)? {
+        Member::Value(v) => v,
+        Member::Const(c) => Value::Const(c),
+        found => return member_extract(cx, at, inst, found),
     };
     // A null or undefined pointer constant is the null pointer in the result's representation,
     // as it is a member-wise phi's member.
     if is_ptr && null_constant(cx, src, inst.ty) {
         return null_member(cx, at, inst.ty);
     }
-    // The inserted value must be one emission produces, in the representation the result has.
+    // The inserted value must be one emission produces (a constant of no lowered form, such as a
+    // constant global's address, has none), in the representation the result has.
     let here = cx.lowered_repr(Value::Inst(at), inst.ty)?;
     let there = match src {
-        Value::Const(_) if cx.constant(src).is_none() => return Err(not_lowered()),
+        Value::Const(_) if cx.constant(src).is_none() => return Err(other()),
         _ => cx.lowered_repr(src, inst.ty)?,
     };
     if here != there {
-        return Err(not_lowered());
+        return Err(joined());
     }
     // A pointer's value is its provenance's encoding (a root and offset, an arena or table
     // offset, a handle index): the inserted pointer's value is the result's only when both have
     // one representation, which provenance gives an extraction whose one source is that pointer.
     if is_ptr && cx.memory.repr(Value::Inst(at)) != cx.memory.repr(src) {
-        return Err(not_lowered());
+        return Err(joined());
     }
     let id = cx
         .values
@@ -138,7 +170,9 @@ pub fn forwarded(plan: &ArithPlan, at: InstId) -> Option<Value> {
 }
 
 /// The constant handle index of `extractvalue` `at` when it reads a texture or sampler handle
-/// whose provenance is one static candidate; `None` for a heap handle or several candidates.
+/// whose provenance is one static candidate; `None` for a heap handle or several candidates. A
+/// handle of another class is refused (`HandleClass`), as is a pointer provenance did not reach
+/// (`PointerAggregateOther`).
 fn static_handle(cx: &SelectCx<'_>, at: InstId) -> Result<Option<u32>, Error> {
     let v = Value::Inst(at);
     let class = match cx.memory.repr(v) {
@@ -147,9 +181,13 @@ fn static_handle(cx: &SelectCx<'_>, at: InstId) -> Result<Option<u32>, Error> {
         {
             class
         }
-        // A handle of another family is that family's to lower, and a pointer has a
-        // representation whenever provenance reached it.
-        Some(Repr::Handle { .. }) | None => return Err(not_lowered()),
+        // A handle of another class (an acceleration structure, a function table, a command
+        // buffer, a pipeline state, ...) is not followed out of an aggregate.
+        Some(Repr::Handle { .. }) => {
+            return Err(Unsupported::access(AccessCause::HandleClass).into())
+        }
+        // A pointer has a representation whenever provenance reached it.
+        None => return Err(other()),
         // Every other pointer (a buffer, arena, or table pointer) is forwarded.
         Some(_) => return Ok(None),
     };
@@ -159,49 +197,6 @@ fn static_handle(cx: &SelectCx<'_>, at: InstId) -> Result<Option<u32>, Error> {
             handles::DomainKind::Heap => None,
         },
     )
-}
-
-/// The value that supplies the member at `path` of aggregate `agg` wholly: the latest
-/// `insertvalue` of the chain whose indices are `path` or a prefix of it (the rest of the path
-/// then inside its inserted value), seen through `extractvalue`s of aggregates. `None` when no
-/// insertion supplies it (the chain's base does), when a later insertion overwrites only part of
-/// it, or past `MAX_STEPS`.
-pub fn source(body: &Body, agg: Value, path: &[u32]) -> Option<Value> {
-    let mut agg = agg;
-    let mut path: Vec<u32> = path.to_vec();
-    for _ in 0..MAX_STEPS {
-        let Value::Inst(id) = agg else { return None };
-        match &body.insts.get(id)?.kind {
-            InstKind::InsertValue {
-                agg: base,
-                val,
-                indices,
-            } => {
-                if path.starts_with(indices) {
-                    if indices.len() == path.len() {
-                        return Some(*val);
-                    }
-                    path.drain(..indices.len());
-                    agg = *val;
-                } else if indices.starts_with(&path) {
-                    return None;
-                } else {
-                    agg = *base;
-                }
-            }
-            InstKind::ExtractValue {
-                agg: inner,
-                indices,
-            } => {
-                let mut full = indices.to_vec();
-                full.extend_from_slice(&path);
-                path = full;
-                agg = *inner;
-            }
-            _ => return None,
-        }
-    }
-    None
 }
 
 // ---- Member-wise phis ----
@@ -222,11 +217,19 @@ enum Member {
     /// An aggregate member that holds a pointer and that insertions (or an aggregate constant)
     /// supply member by member.
     Parts,
+    /// A member of an aggregate that holds a pointer and that the instruction or parameter the
+    /// cause names supplies, whose members are not followed; or a member of an aggregate that
+    /// holds none, reached past that aggregate's own value (`PointerAggregateOther`).
+    Opaque(ArithCause),
 }
 
 /// Whether AIR type `t` is an aggregate that holds a pointer (and so has no arith value).
 fn pointer_aggregate(cx: &SelectCx<'_>, t: TypeId) -> bool {
-    let types = cx.entry.module.types();
+    holds_pointer_aggregate(cx.entry.module.types(), t)
+}
+
+/// Whether AIR type `t` of `types` is an aggregate (or vector) that holds a pointer.
+fn holds_pointer_aggregate(types: &TypeTable, t: TypeId) -> bool {
     !matches!(types.get(t), Some(Type::Ptr { .. })) && types.holds_pointer(t)
 }
 
@@ -239,31 +242,43 @@ fn is_member_phi(cx: &SelectCx<'_>, id: InstId) -> bool {
 }
 
 /// Where the member at `path` of aggregate `agg` comes from: through `insertvalue` and
-/// `extractvalue` chains to the value, constant, or member-wise phi that holds it wholly, or
-/// `Parts` when insertions below it supply it member by member. `None` for an aggregate with no
-/// model (a load, `select`, or parameter of one), or past `MAX_STEPS`.
-fn member(cx: &SelectCx<'_>, agg: Value, path: &[u32]) -> Option<Member> {
+/// `extractvalue` chains to the value, constant, or member-wise phi that holds it wholly, `Parts`
+/// when insertions below it supply it member by member, or `Opaque` when an aggregate that holds a
+/// pointer and has no model supplies it (a load, `select` or other instruction, or a parameter),
+/// or an aggregate that holds none supplies it past its own value. A walk of more than
+/// `MAX_STEPS` steps is the work-units cap's refusal.
+fn member(cx: &SelectCx<'_>, agg: Value, path: &[u32]) -> Result<Member, Error> {
     let mut agg = agg;
     let mut path: Vec<u32> = path.to_vec();
     for _ in 0..MAX_STEPS {
-        let whole = path.is_empty() && !pointer_aggregate(cx, cx.value_ty(agg)?);
+        let whole = path.is_empty() && !pointer_aggregate(cx, typed(cx, agg)?);
         match agg {
-            Value::Const(c) if whole => return Some(Member::Const(c)),
-            Value::Const(c) => match &cx.entry.module.consts().get(c)?.value {
-                Const::Undef | Const::Poison => return Some(Member::Undef),
-                Const::Null => return Some(Member::Zero),
-                Const::Aggregate(elems) => {
+            Value::Const(c) if whole => return Ok(Member::Const(c)),
+            Value::Const(c) => match cx.entry.module.consts().get(c).map(|k| &k.value) {
+                Some(Const::Undef | Const::Poison) => return Ok(Member::Undef),
+                Some(Const::Null) => return Ok(Member::Zero),
+                Some(Const::Aggregate(elems)) => {
                     let Some((&first, rest)) = path.split_first() else {
-                        return Some(Member::Parts);
+                        return Ok(Member::Parts);
                     };
-                    agg = Value::Const(*elems.get(first as usize)?);
+                    let Some(&elem) = elems.get(first as usize) else {
+                        return Err(cx.invariant("a member past an aggregate constant"));
+                    };
+                    agg = Value::Const(elem);
                     path = rest.to_vec();
                 }
-                _ => return None,
+                // LLVM has no other aggregate constant (no aggregate constant expression).
+                _ => return Err(cx.invariant("a member of a constant that is no aggregate")),
             },
-            _ if whole => return Some(Member::Value(agg)),
-            Value::Arg(_) => return None,
-            Value::Inst(id) => match &cx.body.insts.get(id)?.kind {
+            _ if whole => return Ok(Member::Value(agg)),
+            Value::Arg(_) => return opaque(cx, agg, ArithCause::PointerAggregateParameter),
+            Value::Inst(id) => match &cx
+                .body
+                .insts
+                .get(id)
+                .ok_or_else(|| cx.invariant("an aggregate out of range"))?
+                .kind
+            {
                 InstKind::InsertValue {
                     agg: base,
                     val,
@@ -273,7 +288,7 @@ fn member(cx: &SelectCx<'_>, agg: Value, path: &[u32]) -> Option<Member> {
                         path.drain(..indices.len());
                         agg = *val;
                     } else if indices.starts_with(&path) {
-                        return Some(Member::Parts);
+                        return Ok(Member::Parts);
                     } else {
                         agg = *base;
                     }
@@ -288,13 +303,76 @@ fn member(cx: &SelectCx<'_>, agg: Value, path: &[u32]) -> Option<Member> {
                     agg = *inner;
                 }
                 InstKind::Phi { .. } if is_member_phi(cx, id) => {
-                    return Some(Member::Phi { phi: id, path })
+                    return Ok(Member::Phi { phi: id, path })
                 }
-                _ => return None,
+                InstKind::Select { .. } => {
+                    return opaque(cx, agg, ArithCause::PointerAggregateSelect)
+                }
+                InstKind::Load { .. } => return opaque(cx, agg, ArithCause::PointerAggregateLoad),
+                _ => return opaque(cx, agg, ArithCause::PointerAggregateOther),
             },
         }
     }
-    None
+    Err(Error::LimitExceeded(Limit::WorkUnits))
+}
+
+/// The AIR type of value `v`.
+fn typed(cx: &SelectCx<'_>, v: Value) -> Result<TypeId, Error> {
+    cx.value_ty(v)
+        .ok_or_else(|| cx.invariant("an aggregate of no type"))
+}
+
+/// [`Member::Opaque`] of `cause` when `agg` is an aggregate that holds a pointer; of
+/// `PointerAggregateOther` when it holds none, whose member is reached past its own value.
+fn opaque(cx: &SelectCx<'_>, agg: Value, cause: ArithCause) -> Result<Member, Error> {
+    Ok(Member::Opaque(
+        match pointer_aggregate(cx, typed(cx, agg)?) {
+            true => cause,
+            false => ArithCause::PointerAggregateOther,
+        },
+    ))
+}
+
+/// The arith family's refusal of the structure `cause` names.
+fn refused(cause: ArithCause) -> Error {
+    Unsupported::arith(cause).into()
+}
+
+/// The refusal of a member the arith family has no model for (`PointerAggregateOther`).
+fn other() -> Error {
+    refused(ArithCause::PointerAggregateOther)
+}
+
+/// The refusal of a pointer member whose values no one representation holds (`PointerJoin`).
+fn joined() -> Error {
+    Unsupported::access(AccessCause::PointerJoin).into()
+}
+
+/// Refuse `inst` when it is a `select` (`PointerAggregateSelect`) or a `freeze`
+/// (`PointerAggregateOther`) of an aggregate that holds a pointer, which no SPIR-V value holds and
+/// whose members [`member`] does not follow through it.
+pub fn refuse_supplier(cx: &SelectCx<'_>, inst: &Inst) -> Result<(), Error> {
+    let cause = match inst.kind {
+        InstKind::Select { .. } => ArithCause::PointerAggregateSelect,
+        InstKind::Freeze(_) => ArithCause::PointerAggregateOther,
+        _ => return Ok(()),
+    };
+    match pointer_aggregate(cx, inst.ty) {
+        true => Err(refused(cause)),
+        false => Ok(()),
+    }
+}
+
+/// Refuse a load of AIR type `ty` of `types` when `ty` is an aggregate that holds a pointer
+/// (`PointerAggregateLoad`): an access's leaf (`memory::leaf::leaf_of`) is a value the arith
+/// family holds, and no SPIR-V value holds such an aggregate. The leaf refuses it where its form
+/// would, so a refusal an access meets before its leaf (its pointer's roots) keeps its kind. A
+/// store of one never reaches a leaf: provenance refuses it first.
+pub fn refuse_load(types: &TypeTable, ty: TypeId) -> Result<(), Error> {
+    match holds_pointer_aggregate(types, ty) {
+        true => Err(refused(ArithCause::PointerAggregateLoad)),
+        false => Ok(()),
+    }
 }
 
 /// The member type of AIR aggregate type `t` at index `i`.
@@ -330,7 +408,8 @@ fn at_path<'d>(d: &'d DemoteTy, path: &[u32]) -> Option<&'d DemoteTy> {
 /// The composite representation of member-wise phi `phi`: per member of its AIR type, a pointer's
 /// representation (the one every value reaching it has), a member that holds no pointer the arith
 /// family's, and an aggregate that holds one a composite of its members. At most
-/// [`legal::MAX_SCALARS`] leaves and [`legal::MAX_DEPTH`] levels, as an arith aggregate.
+/// [`legal::MAX_SCALARS`] leaves and [`legal::MAX_DEPTH`] levels, as an arith aggregate
+/// (`AggregateSize` past them); a vector of pointers is refused (`PointerInAggregate`).
 pub fn phi_type(cx: &SelectCx<'_>, phi: InstId, m: &mut Meter) -> Result<DemoteTy, Error> {
     let ty = cx
         .body
@@ -352,7 +431,7 @@ fn member_type(
 ) -> Result<DemoteTy, Error> {
     m.tick(1)?;
     if path.len() > legal::MAX_DEPTH as usize {
-        return Err(not_lowered());
+        return Err(oversized());
     }
     if matches!(cx.entry.module.types().get(ty), Some(Type::Ptr { .. })) {
         *leaves = leaves.saturating_add(1);
@@ -369,20 +448,30 @@ fn member_type(
         *leaves = leaves.saturating_add(u64::from(super::leaves(&d)));
         return Ok(d);
     }
-    let n = member_count(cx, ty).ok_or_else(not_lowered)?;
+    let Some(n) = member_count(cx, ty) else {
+        // A vector of pointers; or an array of more members than a `u32` counts, past the
+        // bound on leaves.
+        return Err(match cx.entry.module.types().get(ty) {
+            Some(Type::Vector { .. }) => {
+                Unsupported::access(AccessCause::PointerInAggregate).into()
+            }
+            _ => oversized(),
+        });
+    };
+    // Every member has a leaf.
     if u64::from(n).saturating_add(*leaves) > legal::MAX_SCALARS {
-        return Err(not_lowered());
+        return Err(oversized());
     }
     let mut parts = Vec::with_capacity(n as usize);
     for i in 0..n {
-        let t = member_ty(cx, ty, i).ok_or_else(not_lowered)?;
+        let t = member_ty(cx, ty, i).ok_or_else(|| cx.invariant("a member past its count"))?;
         path.push(i);
         let d = member_type(cx, phi, path, t, leaves, m);
         path.pop();
         parts.push(d?);
     }
     if *leaves > legal::MAX_SCALARS {
-        return Err(not_lowered());
+        return Err(oversized());
     }
     Ok(DemoteTy::Composite(parts.into()))
 }
@@ -390,7 +479,8 @@ fn member_type(
 /// The representation of pointer member `path` (of AIR type `ty`) of member-wise phi `phi`: the
 /// one every value that can reach it has, through the incoming aggregates' insertion chains and
 /// the member-wise phis they come from. A null or undefined pointer takes any representation
-/// ([`Build::Zero`]); a member only they reach, and two representations, are not implemented.
+/// ([`Build::Zero`]); a member only they reach, and one two representations reach, are refused
+/// as a join of pointers no one form holds (`PointerJoin`).
 /// An intersection's primitive-data pointer has no value: the member carries zeros for it, which
 /// nothing reads (its extraction is the ray tracing family's, which reads none), and a member only
 /// primitive-data and null pointers reach is a narrow fat pointer that is always zero.
@@ -410,7 +500,7 @@ fn pointer_member(
         m.tick(1)?;
         steps += 1;
         if steps > MAX_STEPS {
-            return Err(not_lowered());
+            return Err(Error::LimitExceeded(Limit::WorkUnits));
         }
         if !seen.insert((p, path.clone())) {
             continue;
@@ -419,29 +509,32 @@ fn pointer_member(
             return Err(cx.invariant("a member-wise phi that is no phi"));
         };
         for (v, _) in incoming.iter() {
-            match member(cx, *v, &path) {
-                Some(Member::Value(x)) if raytracing::is_primitive_data(cx, x) => valueless = true,
-                Some(Member::Value(x)) => {
+            match member(cx, *v, &path)? {
+                Member::Value(x) if raytracing::is_primitive_data(cx, x) => valueless = true,
+                Member::Value(x) => {
                     let d = cx.lowered_repr(x, ty)?;
                     if found.as_ref().is_some_and(|f| *f != d) {
-                        return Err(not_lowered());
+                        return Err(joined());
                     }
                     found = Some(d);
                 }
-                Some(Member::Phi { phi: q, path: r }) => work.push((q, r)),
-                Some(Member::Const(_) | Member::Undef | Member::Zero) => {}
-                Some(Member::Parts) | None => return Err(not_lowered()),
+                Member::Phi { phi: q, path: r } => work.push((q, r)),
+                Member::Const(_) | Member::Undef | Member::Zero => {}
+                Member::Opaque(cause) => return Err(refused(cause)),
+                // A pointer has no members.
+                Member::Parts => return Err(cx.invariant("a pointer supplied in parts")),
             }
         }
     }
     found
         .or(valueless.then_some(DemoteTy::FatPtr))
-        .ok_or_else(not_lowered)
+        .ok_or_else(joined)
 }
 
 /// Plan every member-wise phi of the body before its instructions are selected (so a use in any
-/// block reads the phi's representation): its composite type, or nothing when that is not
-/// implemented (the phi's own selection then refuses it, [`phi_type`]).
+/// block reads the phi's representation): its composite type, or, when that is not implemented,
+/// the refusal its planning met ([`phi_type`]), which the phi's selection, its extractions and the
+/// phis it feeds return ([`phi_refusal`]).
 pub fn plan_phis(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     let body = cx.body;
     for (id, inst) in body.insts.iter() {
@@ -453,7 +546,9 @@ pub fn plan_phis(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
             Ok(d) => {
                 cx.families.arith.phis.insert(id, d);
             }
-            Err(Error::Unsupported(_)) => {}
+            Err(Error::Unsupported(u)) => {
+                cx.families.arith.unplanned.insert(id, u);
+            }
             Err(e) => return Err(e),
         }
     }
@@ -464,6 +559,23 @@ pub fn plan_phis(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
 pub fn phi_repr(plan: &ArithPlan, v: Value) -> Option<&DemoteTy> {
     let Value::Inst(id) = v else { return None };
     plan.phis.get(&id)
+}
+
+/// The refusal `v` met while it was planned, when it is a member-wise phi with no composite type
+/// ([`plan_phis`]).
+pub fn phi_refusal(plan: &ArithPlan, v: Value) -> Option<Error> {
+    let Value::Inst(id) = v else { return None };
+    plan.unplanned.get(&id).map(|u| u.clone().into())
+}
+
+/// The composite representation of member-wise phi `phi`, or the refusal its planning met
+/// ([`phi_refusal`]).
+fn planned<'c>(cx: &'c SelectCx<'_>, phi: InstId) -> Result<&'c DemoteTy, Error> {
+    let plan = &cx.families.arith;
+    plan.phis.get(&phi).ok_or_else(|| {
+        phi_refusal(plan, Value::Inst(phi))
+            .unwrap_or_else(|| cx.invariant("a member-wise phi neither planned nor refused"))
+    })
 }
 
 /// How a member-wise phi's value on one edge is assembled: the incoming aggregate's members, each
@@ -540,25 +652,28 @@ fn build(
 ) -> Result<Build, Error> {
     m.tick(1)?;
     let is_ptr = matches!(cx.entry.module.types().get(ty), Some(Type::Ptr { .. }));
-    Ok(match member(cx, v, path).ok_or_else(not_lowered)? {
+    Ok(match member(cx, v, path)? {
         // An intersection's primitive-data pointer has no value; nothing reads the member.
         Member::Value(x) if is_ptr && raytracing::is_primitive_data(cx, x) => zero(want)?,
         Member::Value(x) => {
             if !produced(x) {
-                return Err(not_lowered());
+                return Err(other());
             }
             let have = cx.lowered_repr(x, ty)?;
-            let id = cx.values.id(x).ok_or_else(not_lowered)?;
+            let id = cx
+                .values
+                .id(x)
+                .ok_or_else(|| cx.invariant("an incoming member out of the value range"))?;
             match legal::bool_lanes(cx.entry.module.types(), ty) {
                 _ if have == *want => Build::Value(id),
                 Some(lanes) if legal::as_member(have) == *want => Build::Bools { value: id, lanes },
-                _ => return Err(not_lowered()),
+                _ => return Err(joined()),
             }
         }
         Member::Phi { phi, path: p } => {
-            let whole = cx.families.arith.phis.get(&phi).ok_or_else(not_lowered)?;
+            let whole = planned(cx, phi)?;
             if at_path(whole, &p) != Some(want) {
-                return Err(not_lowered());
+                return Err(other());
             }
             let phi = cx
                 .values
@@ -572,23 +687,26 @@ fn build(
         Member::Const(c) if is_ptr => match cx.entry.module.consts().get(c).map(|k| &k.value) {
             Some(Const::Undef | Const::Poison) => zero(want)?,
             Some(Const::Null) if null_pointer(cx, ty) => zero(want)?,
-            _ => return Err(not_lowered()),
+            _ => return Err(other()),
         },
-        Member::Const(c) => Build::Const(member_constant(cx, c, want).ok_or_else(not_lowered)?),
+        Member::Const(c) => Build::Const(member_constant(cx, c, want).ok_or_else(other)?),
         Member::Undef => zero(want)?,
         Member::Zero if !is_ptr || null_pointer(cx, ty) => zero(want)?,
-        Member::Zero => return Err(not_lowered()),
+        Member::Zero => return Err(other()),
+        Member::Opaque(cause) => return Err(refused(cause)),
+        // The phi's representation is built from the same AIR type, member by member.
         Member::Parts => {
             let DemoteTy::Composite(wants) = want else {
-                return Err(not_lowered());
+                return Err(cx.invariant("members in parts of a member of no composite"));
             };
             if member_count(cx, ty) != u32::try_from(wants.len()).ok() {
-                return Err(not_lowered());
+                return Err(cx.invariant("members in parts of another count"));
             }
             let mut parts = Vec::with_capacity(wants.len());
             for (i, w) in wants.iter().enumerate() {
-                let i = u32::try_from(i).map_err(|_| not_lowered())?;
-                let t = member_ty(cx, ty, i).ok_or_else(not_lowered)?;
+                let i = u32::try_from(i).map_err(|_| cx.invariant("a member past a u32"))?;
+                let t =
+                    member_ty(cx, ty, i).ok_or_else(|| cx.invariant("a member past its count"))?;
                 path.push(i);
                 let b = build(cx, produced, v, path, t, w, m);
                 path.pop();
@@ -619,7 +737,7 @@ fn null_member(cx: &SelectCx<'_>, at: InstId, ty: TypeId) -> Result<ArithStrateg
         | DemoteTy::Address
         | DemoteTy::HandleIndex
         | DemoteTy::ArenaOffset) => Ok(ArithStrategy::Null(d)),
-        _ => Err(not_lowered()),
+        _ => Err(other()),
     }
 }
 
@@ -661,36 +779,39 @@ pub fn incoming(plan: &ArithPlan, phi: InstId, from: BlockId) -> Option<&Build> 
     plan.incoming.get(&(phi, from))
 }
 
-/// Select the extraction `at` of member `path` of aggregate `agg`, when no insertion supplies
-/// the member wholly. A member that comes from a member-wise phi is a composite extract of the
-/// phi's value, in the member's representation, which must be the extraction's own (for a
-/// pointer, provenance's representation of it). A pointer member of an undefined aggregate (an
-/// insertion chain's `undef` or `poison` base), or a device or constant pointer member of a
-/// null one, is the null pointer, as such a member of a member-wise phi is.
+/// Select the extraction `at`, whose member no value or constant holds wholly, from where the
+/// member comes from (`found`, [`member`]). A member that comes from a member-wise phi is a
+/// composite extract of the phi's value, in the member's representation, which must be the
+/// extraction's own (for a pointer, provenance's representation of it). A pointer member of an
+/// undefined aggregate (an insertion chain's `undef` or `poison` base), or a device or constant
+/// pointer member of a null one, is the null pointer, as such a member of a member-wise phi is.
 fn member_extract(
     cx: &mut SelectCx<'_>,
     at: InstId,
     inst: &Inst,
-    agg: Value,
-    path: &[u32],
+    found: Member,
 ) -> Result<ArithStrategy, Error> {
     let is_ptr = matches!(cx.entry.module.types().get(inst.ty), Some(Type::Ptr { .. }));
-    let (phi, path) = match member(cx, agg, path) {
-        Some(Member::Phi { phi, path }) => (phi, path),
-        Some(Member::Undef) if is_ptr => return null_member(cx, at, inst.ty),
-        Some(Member::Zero) if is_ptr && null_pointer(cx, inst.ty) => {
-            return null_member(cx, at, inst.ty)
-        }
-        _ => return Err(not_lowered()),
+    let (phi, path) = match found {
+        Member::Phi { phi, path } => (phi, path),
+        Member::Undef if is_ptr => return null_member(cx, at, inst.ty),
+        Member::Zero if is_ptr && null_pointer(cx, inst.ty) => return null_member(cx, at, inst.ty),
+        Member::Opaque(cause) => return Err(refused(cause)),
+        // A member insertions supply member by member, one that is no pointer of an undefined or
+        // null aggregate, or a null pointer of no representation, where no member-wise phi holds
+        // it.
+        _ => return Err(other()),
     };
-    let whole = cx.families.arith.phis.get(&phi).ok_or_else(not_lowered)?;
-    let there = at_path(whole, &path).cloned().ok_or_else(not_lowered)?;
+    let whole = planned(cx, phi)?;
+    let there = at_path(whole, &path)
+        .cloned()
+        .ok_or_else(|| cx.invariant("an extraction past its member-wise phi"))?;
     let have = cx.lowered_repr(Value::Inst(at), inst.ty)?;
     // A member `bool` vector is held as `u32` lanes (`legal::as_member`).
     let bools = match legal::bool_lanes(cx.entry.module.types(), inst.ty) {
         _ if have == there => None,
         Some(lanes) if legal::as_member(have) == there => Some(lanes),
-        _ => return Err(not_lowered()),
+        _ => return Err(joined()),
     };
     let of = cx
         .values

@@ -104,7 +104,6 @@ RUNTIME_FLOOR = {
     "extensions": {
         "VK_KHR_swapchain": 1,
         "VK_EXT_robustness2": 1,
-        "VK_EXT_calibrated_timestamps": 1,
         "VK_EXT_line_rasterization": 1,
     },
     "features": {
@@ -398,7 +397,6 @@ UNMODELLED_PROPERTY_STRUCTS = {
     "VkPhysicalDevicePushDescriptorProperties",
     "VkPhysicalDevicePortabilitySubsetPropertiesKHR",
     "VkPhysicalDeviceAccelerationStructurePropertiesKHR",
-    "VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT",
 }
 
 # Capability blocks holding the Vulkan 1.2 Required Format Support tables: every unconditional

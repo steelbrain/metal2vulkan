@@ -90,10 +90,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         RuntimeFact::AmplificationDraws { .. } => Mechanism::Variant,
         // A pipeline compiled under the folded-groups variant; its plans state it.
         RuntimeFact::FoldedGroups => Mechanism::Variant,
-        // A render pipeline compiled under the replay-bindings variant; its plans state it.
-        RuntimeFact::ReplayBindings => Mechanism::Variant,
-        // A render pipeline compiled under the merged-draws variant; its plans state it.
-        RuntimeFact::MergedDraws => Mechanism::Variant,
         RuntimeFact::QuadPrimitiveIds => Mechanism::Variant,
         RuntimeFact::PrivateList => Mechanism::Variant,
         RuntimeFact::RegionViewports => Mechanism::Variant,

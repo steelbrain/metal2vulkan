@@ -150,7 +150,8 @@ fn a_case_with_visible_function_references_compiles_linked_through_the_worker() 
         let device = WorkerDevice::new(load_description(stem).unwrap()).unwrap();
         let profile = device.device().profile();
         let compile = |linked: &[LinkedModule]| {
-            let (request, libraries) = kernel_request(&retained(&caller), linked, &compute);
+            let (request, libraries) =
+                kernel_request(&retained(&caller), linked, &compute).unwrap();
             compile_compute_request(&worker, &device, &libraries, &request)
                 .unwrap_or_else(|error| panic!("{stem}: {error:?}"))
                 .result

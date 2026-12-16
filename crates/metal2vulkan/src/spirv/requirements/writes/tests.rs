@@ -144,5 +144,5 @@ fn record_store(address: PushField) -> TypedModule {
 /// Stores through a pushed `u64` address plus an offset that is not a constant are the function's.
 #[test]
 fn stores_through_a_pushed_address_are_the_functions_writes() {
-    assert!(writes_memory(&record_store(PushField::RootTableAddress)).expect("an address"));
+    assert!(writes_memory(&record_store(PushField::ArgumentTableAddress)).expect("an address"));
 }

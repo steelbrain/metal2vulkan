@@ -9,6 +9,20 @@
 //! - One depth and stencil attachment, of the depth format where it is set, else the stencil's.
 //! - The begin again loads every attachment but a resolve's.
 //! - The device keeps the last 64 objects: past them the least recently used goes.
+//!
+//! Under a device cfg, on every device of the cfg's kind (lavapipe through the driver shim that
+//! hides the loop for the form without it; a device with the loop holds no render pass object or
+//! framebuffer):
+//!
+//! - A device without the loop keeps a pass's framebuffer for its views: 200 passes over the same
+//!   target make one, the gauge 1 at the 100th and the 200th, 0 at the device's drop.
+//! - A target dropped and its views freed, a new one of the same descriptor makes a framebuffer of
+//!   its own, whether or not Vulkan gave its view the freed one's handle, and renders right.
+//! - Past 64 targets the least recently used framebuffer goes from the device's list, but one a
+//!   command buffer in flight began through lives until that command buffer retires; once the
+//!   targets go, the next pass's miss drops every framebuffer of theirs.
+//! - The begin's twin that loads every attachment is made at the encoder's first early end of its
+//!   rendering, not as the pass begins.
 
 use crate::render_pass::{Form, Kept, Shape, KEPT};
 use ash::vk;
@@ -118,17 +132,85 @@ fn the_device_keeps_the_last_sixty_four() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, within};
+    use crate::device::Core;
+    use crate::reaper::Job;
+    use crate::render_pass::KEPT;
+    use crate::tests::command::on_device::{each_device, finished, shared_event, within, PATIENCE};
     use crate::tests::draw::on_device::{
-        descriptor, examples, pass, read, run, state, target, texels, vertices, Buffers, BLUE,
+        descriptor, examples, library, pass, read, run, state, target, texels, vertices, Buffers,
+        BLACK, BLUE, GREEN, SIDE,
     };
     use crate::tests::labels::Label;
-    use crate::{Error, PixelFormat, PrimitiveType, TextureUsage};
+    use crate::texture::TextureObject;
+    use crate::{
+        ClearColor, CommandBuffer, CommandBufferStatus, CommandQueue, CullMode, Device, Error,
+        PixelFormat, PrimitiveType, Texture, TextureUsage,
+    };
+    use std::sync::{mpsc, Arc};
+
+    /// The framebuffers this thread's passes made (`crate::render_pass::FRAMEBUFFERS_MADE`).
+    fn made() -> u64 {
+        crate::render_pass::FRAMEBUFFERS_MADE.with(std::cell::Cell::get)
+    }
+
+    /// An `RGBA8Unorm` render target of the draw tests' side.
+    fn color(device: &Device) -> Texture {
+        target(device, PixelFormat::RGBA8Unorm, TextureUsage::RENDER_TARGET)
+    }
+
+    /// One pass in `command_buffer` that clears `texture` to `clear` and draws nothing.
+    fn clear(name: &str, command_buffer: &CommandBuffer, texture: &Texture, clear: [f32; 4]) {
+        let mut d = pass(texture, None);
+        let [r, g, b, a] = clear.map(f64::from);
+        d.color_attachments[0].clear_color = ClearColor::new(r, g, b, a);
+        (command_buffer.render_command_encoder(&d))
+            .unwrap_or_else(|error| panic!("{name}: {error}"))
+            .end_encoding();
+    }
+
+    /// [`clear`] in a command buffer of its own on `queue`, committed and complete with no error.
+    fn cleared(name: &str, queue: &CommandQueue, texture: &Texture, color: [f32; 4]) {
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        clear(name, &command_buffer, texture, color);
+        run(name, &command_buffer);
+    }
+
+    /// Holds `device`'s reaper at a job of the test's until the sender this returns drops, at the
+    /// test's word or in its panic: the frees given it meanwhile wait, and the gauges they lower
+    /// with them.
+    fn held_reaper(device: &Device) -> mpsc::Sender<()> {
+        let (resume, parked) = mpsc::channel::<()>();
+        (device.core().reaper).give(Job::Teardown(Box::new(move |_: &Arc<Core>| {
+            let _ = parked.recv();
+        })));
+        resume
+    }
+
+    /// Waits for `device`'s reaper to do every job given it before this call: it does its queue
+    /// in order, one job at a time (`crate::reaper::run`), so the job this gives it runs after
+    /// them, each free's gauge lowered.
+    fn reaped(device: &Device) {
+        let (done, at) = mpsc::channel::<()>();
+        (device.core().reaper).give(Job::Teardown(Box::new(move |_: &Arc<Core>| {
+            let _ = done.send(());
+        })));
+        (at.recv_timeout(PATIENCE)).expect("the reaper at the test's job");
+    }
+
+    /// A device with the loop: a pass made no framebuffer (`made_by_it`) and the gauge reads 0.
+    fn none_with_the_loop(name: &str, device: &Device, made_by_it: u64) {
+        assert_eq!(
+            made_by_it, 0,
+            "{name}: a device with the loop makes no framebuffer"
+        );
+        assert_eq!(device.counters().gauges().framebuffers, 0, "{name}");
+        println!("{name}: the loop: no framebuffer");
+    }
 
     /// A device with the attachment feedback loop renders through dynamic rendering alone, so it
     /// holds no render pass object or framebuffer; one without it renders each pass through a
-    /// render pass object and a framebuffer of the pass's views, which its command buffer holds
-    /// until it retires. At the device's drop both gauges read zero.
+    /// render pass object and a framebuffer of the pass's views, which it keeps past the pass's
+    /// command buffer. At the device's drop both gauges read zero.
     #[test]
     fn every_device_renders_through_render_pass_objects_only_without_the_loop() {
         let Some(library) = examples() else {
@@ -169,20 +251,22 @@ mod on_device {
                     "{name}: a device with the loop renders through dynamic rendering alone"
                 ),
                 false => {
-                    // At least the state's object, the pass's begin and its twin that loads, as
-                    // the pass clears its colour.
-                    assert!(encoded.render_passes >= 3, "{name}: render pass objects");
-                    assert!(encoded.framebuffers >= 1, "{name}: the pass's framebuffer");
+                    // At least the state's object and the pass's begin.
+                    assert!(encoded.render_passes >= 2, "{name}: render pass objects");
+                    assert_eq!(encoded.framebuffers, 1, "{name}: the pass's framebuffer");
                 }
             }
             run(name, &command_buffer);
             assert_eq!(read(&color, 4), texels(|_, _| BLUE), "{name}");
             drop(command_buffer);
-            // A pass's framebuffer lives while its command buffer does, and no longer.
-            within("the framebuffer's free", || {
-                counters.gauges().framebuffers == 0
-            });
-            // The render pass objects the device keeps go with it.
+            // The device keeps the pass's framebuffer past its command buffer, for its views.
+            let kept = counters.gauges().framebuffers;
+            assert_eq!(
+                kept,
+                u64::from(!looped),
+                "{name}: the framebuffer the device keeps"
+            );
+            // The render pass objects and the framebuffer the device keeps go with it.
             drop((drawn, buffers, positions, colors, color, queue));
             drop(device);
             let dropped = counters.gauges();
@@ -197,6 +281,273 @@ mod on_device {
                 (0, 0),
                 "{name}: the render pass objects' gauges at the device's drop"
             );
+        });
+    }
+
+    /// 200 passes over one target, each cleared in a command buffer of its own, run and retired:
+    /// a device without the loop makes one framebuffer, which it keeps, so the gauge reads 1 at
+    /// the 100th pass and at the 200th, and 0 at the device's drop. The target reads the last
+    /// pass's clear.
+    #[test]
+    fn every_device_without_the_loop_makes_one_framebuffer_for_two_hundred_passes_over_one_target()
+    {
+        each_device(Label::FramebuffersKept, |name, _, device| {
+            let looped = device.core().feedback_loop;
+            let counters = device.counters();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let target = color(&device);
+            let before = made();
+            let mut gauged = Vec::new();
+            for n in 1..=200 {
+                let clear = [BLUE, GREEN][n % 2];
+                cleared(name, &queue, &target, clear);
+                if n % 100 == 0 {
+                    gauged.push(counters.gauges().framebuffers);
+                }
+            }
+            let made_by_it = made() - before;
+            println!("{name}: loop {looped}: 200 passes made {made_by_it} framebuffers, gauged {gauged:?}");
+            assert_eq!(
+                read(&target, 4),
+                texels(|_, _| BLUE),
+                "{name}: the last clear"
+            );
+            if looped {
+                return none_with_the_loop(name, &device, made_by_it);
+            }
+            assert_eq!(made_by_it, 1, "{name}: framebuffers made");
+            assert_eq!(
+                gauged,
+                [1, 1],
+                "{name}: the gauge at the 100th and the 200th pass"
+            );
+        });
+    }
+
+    /// A target cleared, then dropped and its views freed, then a target of the same descriptor
+    /// cleared, eight times: each pass makes a framebuffer of its own, the device's kept one of
+    /// the dropped target's views matching it never, and each target reads its clear. Whether
+    /// Vulkan gave the new view the freed one's handle is printed, and gates nothing.
+    #[test]
+    fn every_device_without_the_loop_makes_a_framebuffer_for_a_new_view_on_a_freed_handle() {
+        each_device(Label::FramebuffersFreedHandles, |name, _, device| {
+            let looped = device.core().feedback_loop;
+            let counters = device.counters();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let views = counters.gauges().attachment_views;
+            let before = made();
+            let mut freed = Vec::new();
+            let mut reused = 0;
+            for round in 0..8 {
+                let target = color(&device);
+                let clear = [BLUE, GREEN][round % 2];
+                cleared(name, &queue, &target, clear);
+                assert_eq!(
+                    read(&target, 4),
+                    texels(|_, _| clear),
+                    "{name}: round {round}"
+                );
+                let handles = target.attachment_view_handles();
+                reused += usize::from(handles.iter().any(|h| freed.contains(h)));
+                assert_eq!(
+                    made() - before,
+                    if looped { 0 } else { round as u64 + 1 },
+                    "{name}: round {round}: one framebuffer for each new target's pass"
+                );
+                freed = handles;
+                drop(target);
+                within("the target's views freed", || {
+                    counters.gauges().attachment_views == views
+                });
+            }
+            println!(
+                "{name}: loop {looped}: {reused} of 7 new views took the handle of the view freed \
+                 before them"
+            );
+            if looped {
+                none_with_the_loop(name, &device, made() - before);
+            }
+        });
+    }
+
+    /// 65 targets, each cleared once: the first by a command buffer that then waits at an event,
+    /// in flight, the other 64 on another queue, each retired before the next. The device's list
+    /// keeps the last 64 framebuffers; the first, the least recently used, goes from it, but its
+    /// command buffer keeps it, so the gauge reads 65 while that command buffer is in flight and
+    /// 64 once it retires, and the first target reads its clear. With every target dropped, the
+    /// next pass, over a new target, finds no framebuffer of its views and drops every one of the
+    /// targets' as it keeps its own. Each goes to the reaper, whose free lowers the gauge: with
+    /// the reaper held over that pass the gauge reads 65, and 1 once the reaper has done the jobs
+    /// given it before one of the test's.
+    #[test]
+    fn every_device_without_the_loop_keeps_64_framebuffers_and_one_in_flight_past_them() {
+        each_device(Label::FramebuffersPastBound, |name, _, device| {
+            let looped = device.core().feedback_loop;
+            let counters = device.counters();
+            let gauge = || counters.gauges().framebuffers;
+            let queue = device.new_command_queue(4).expect("a queue");
+            let other = device.new_command_queue(4).expect("a queue");
+            let views = counters.gauges().attachment_views;
+            let targets: Vec<Texture> = (0..=KEPT).map(|_| color(&device)).collect();
+            let (ran, release) = (shared_event(&device), shared_event(&device));
+            let before = made();
+
+            let held = queue.command_buffer().expect("a command buffer");
+            clear(name, &held, &targets[0], BLUE);
+            (held.encode_signal_event(ran.as_event(), 1)).expect("a signal");
+            (held.encode_wait_for_event(release.as_event(), 1)).expect("a wait");
+            held.commit().expect("a commit");
+            assert!(
+                (ran.wait_until_signaled_value(1, PATIENCE)).expect("a wait"),
+                "{name}: the held command buffer's pass ran"
+            );
+            for target in &targets[1..] {
+                cleared(name, &other, target, GREEN);
+            }
+            let (in_flight, made_by_them) = (gauge(), made() - before);
+            println!(
+                "{name}: loop {looped}: {made_by_them} framebuffers for {} targets, {in_flight} \
+                 live with one in flight",
+                KEPT + 1
+            );
+            assert_eq!(
+                held.status(),
+                CommandBufferStatus::Committed,
+                "{name}: in flight"
+            );
+            if !looped {
+                assert_eq!(
+                    made_by_them,
+                    KEPT as u64 + 1,
+                    "{name}: one framebuffer a target"
+                );
+                assert_eq!(
+                    in_flight,
+                    KEPT as u64 + 1,
+                    "{name}: the list's {KEPT} and the one the command buffer in flight keeps"
+                );
+            }
+            release.set_signaled_value(1);
+            finished(name, &held);
+            assert_eq!(held.error(), None, "{name}");
+            drop(held);
+            if !looped {
+                within("the held framebuffer's free", || gauge() == KEPT as u64);
+            }
+            assert_eq!(
+                read(&targets[0], 4),
+                texels(|_, _| BLUE),
+                "{name}: the held pass"
+            );
+            drop(targets);
+            within("the targets' views freed", || {
+                counters.gauges().attachment_views == views
+            });
+            let last = color(&device);
+            let resume = held_reaper(&device);
+            cleared(name, &other, &last, BLUE);
+            let held = gauge();
+            drop(resume);
+            reaped(&device);
+            let after = gauge();
+            println!(
+                "{name}: {held} with the reaper held, {after} once it went on, after the targets \
+                 went and one more pass"
+            );
+            if looped {
+                return none_with_the_loop(name, &device, made() - before);
+            }
+            assert_eq!(
+                held,
+                KEPT as u64 + 1,
+                "{name}: the dead framebuffers' frees wait for the reaper"
+            );
+            assert_eq!(
+                after, 1,
+                "{name}: the dead framebuffers dropped at the next miss"
+            );
+        });
+    }
+
+    /// A pass that clears its target and draws, its rendering never ended early, makes one render
+    /// pass object past its state's, its begin; a pass of the same descriptor whose memory barrier
+    /// after a draw that writes memory (`rvc_draw_bases.ll`'s `draw_bases_in_a_vertex_function`,
+    /// rasterization disabled) ends its rendering and begins it again makes one more, the twin
+    /// that loads every attachment. Both read green over the clear's black.
+    #[test]
+    fn every_device_without_the_loop_makes_a_begin_s_twin_at_its_first_early_end() {
+        use crate::{
+            ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
+        };
+        let Some(examples) = examples() else {
+            return;
+        };
+        let Some(engine) = library(&metal2vulkan_devtools::engine_dir().join("rvc_draw_bases.ll"))
+        else {
+            return;
+        };
+        let plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let mut storing =
+            RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+                (engine.function("draw_bases_in_a_vertex_function")).expect("the function"),
+            )));
+        storing.color_attachments[0] =
+            Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        storing.rasterization_enabled = false;
+        each_device(Label::RenderPassTwin, |name, _, device| {
+            let looped = device.core().feedback_loop;
+            let counters = device.counters();
+            let plain = state(name, &device, &plain);
+            let storing = state(name, &device, &storing);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let out = buffers.of(&device, &[0u8; 32 * 16]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let target = color(&device);
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // The top half green over the clear's black; where `interrupted`, a draw that writes
+            // memory and a barrier after it end the rendering and begin it again.
+            let encoded = |interrupted: bool| {
+                let objects = counters.gauges().render_passes;
+                let interrupts = counters.metrics().rendering_interrupts;
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&target, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                encoder.set_cull_mode(CullMode::None);
+                draw(encoder.set_render_pipeline_state(&plain));
+                draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                if interrupted {
+                    draw(encoder.set_render_pipeline_state(&storing));
+                    draw(encoder.set_vertex_buffer(Some(&out), 0, 0));
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    draw(encoder.memory_barrier());
+                }
+                encoder.end_encoding();
+                let made = counters.gauges().render_passes - objects;
+                run(name, &command_buffer);
+                let want = texels(|_, y| if y < SIDE / 2 { GREEN } else { BLACK });
+                assert_eq!(read(&target, 4), want, "{name}: interrupted {interrupted}");
+                let ended = counters.metrics().rendering_interrupts - interrupts;
+                assert_eq!(
+                    ended,
+                    u64::from(interrupted),
+                    "{name}: renderings ended early"
+                );
+                made
+            };
+            let begun = encoded(false);
+            let resumed = encoded(true);
+            println!(
+                "{name}: loop {looped}: render pass objects made: {begun} by a pass, {resumed} by \
+                 one of its shape ended early"
+            );
+            let want = if looped { [0, 0] } else { [1, 1] };
+            assert_eq!([begun, resumed], want, "{name}: the begin, then its twin");
+            drop((
+                plain, storing, buffers, positions, colors, out, target, queue,
+            ));
         });
     }
 }

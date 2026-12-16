@@ -96,7 +96,7 @@ use crate::air::ir::{
 use crate::air::Entry;
 use crate::budget::Meter;
 use crate::device::{DeviceProfile, FloatWidth};
-use crate::error::Error;
+use crate::error::{Error, Unsupported};
 use crate::lower::access;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
@@ -271,6 +271,18 @@ pub enum ArithStrategy {
         form: Form,
         contract: Contraction,
     },
+    /// `pow`, `fast::pow`, `powr` or `fast::powr` raised to a constant integer exponent `k`
+    /// (`2..=16`): a chain of products by binary exponentiation ([`math::pow_const_int`]), with no
+    /// transcendental and no test of the exponent.
+    PowConstInt {
+        k: math::PowExponent,
+        /// Precise `powr` on `float` lanes, decided by the intrinsic and the type alone: a negative
+        /// base answers a NaN and `-0` at an odd `k` answers `+0`, Metal's answer there; every
+        /// other form answers the chain's signed power and signed zero, as Metal does.
+        precise_powr: bool,
+        form: Form,
+        contract: Contraction,
+    },
     /// A fused multiply-add on `float` or `half` lanes ([`fma`]): the device's 16-bit `Fma`, or
     /// the device's `Fma`.
     Fma(fma::Fma),
@@ -438,6 +450,8 @@ impl FamilyStrategy for ArithStrategy {
                 FloatPrecision::DeviceArithmetic => "arith.float_fn.device_arithmetic",
                 FloatPrecision::DeviceTranscendental => "arith.float_fn.device_transcendental",
             },
+            S::PowConstInt { form, .. } if form.is_narrow() => "arith.float_fn.narrow",
+            S::PowConstInt { .. } => "arith.float_fn.pow_const_int",
             S::Fma(f) => f.name(),
             S::FastFmod { .. } => FAST_FMOD,
             S::Convert {
@@ -537,6 +551,7 @@ impl FamilyStrategy for ArithStrategy {
             }
             S::IntFn { f, form } | S::IntFnBy { f, form, .. } => f.words(form.bits()),
             S::FloatFn { f, form, .. } => f.words(*form),
+            S::PowConstInt { form, .. } => 96 + narrow::round_words(*form),
             S::Fma(f) => f.words(),
             // The device's division, the truncation, its negation, and the fused multiply-add.
             S::FastFmod { fma } => 80 + fma.words(),
@@ -672,6 +687,10 @@ pub struct ArithPlan {
     /// The composite representation of each member-wise phi: a `phi` of an aggregate that holds
     /// a pointer ([`aggregate::phi_type`]).
     pub phis: BTreeMap<InstId, DemoteTy>,
+    /// The refusal each member-wise phi that has no composite type met while it was planned,
+    /// which the phi's selection, its extractions and the phis it feeds return
+    /// ([`aggregate::phi_refusal`]).
+    pub unplanned: BTreeMap<InstId, Unsupported>,
     /// How each member-wise phi's value on the edge from a block is assembled from its incoming
     /// aggregate's members ([`aggregate::incoming`]).
     pub incoming: BTreeMap<(InstId, BlockId), aggregate::Build>,
@@ -866,6 +885,37 @@ fn const_int(cx: &SelectCx<'_>, v: Value) -> Option<u64> {
         Const::Int(b) => Some(b),
         _ => None,
     }
+}
+
+/// The exponent `v` is, as [`math::pow_const_int`] takes one: a constant of `f`'s format (`float`
+/// or `half`) whose every lane holds one integer from 2 to 16. The AIR front end decodes a vector
+/// constant of one value in each lane, whichever record spells it (a data vector, an aggregate of
+/// scalar constants, or a scalar record of the vector's type), as an aggregate of lane constants,
+/// and the all-zero one as `zeroinitializer`, whose zero is no such exponent; any other value,
+/// shape or format is `None`, and the call keeps its own lowering.
+fn const_pow_exponent(cx: &SelectCx<'_>, v: Value, f: Form) -> Option<math::PowExponent> {
+    let fmt = match f.float_fmt()? {
+        fmt @ (FloatFmt::F32 | FloatFmt::Half) => fmt,
+        _ => return None,
+    };
+    let Value::Const(c) = v else { return None };
+    let consts = cx.entry.module.consts();
+    let value = |c| match &consts.get(c)?.value {
+        Const::Float(b) => {
+            let bits = u32::try_from(fmt.widen_bits(*b)).ok()?;
+            Some(f64::from(f32::from_bits(bits)))
+        }
+        _ => None,
+    };
+    let v = match &consts.get(c)?.value {
+        Const::Aggregate(lanes) => {
+            let (&first, rest) = lanes.split_first()?;
+            let x = value(first)?;
+            rest.iter().all(|&l| value(l) == Some(x)).then_some(x)?
+        }
+        _ => value(c)?,
+    };
+    math::PowExponent::of_value(v)
 }
 
 /// The lane count of vector value `v`.
@@ -1149,6 +1199,7 @@ pub fn select(
     if aggregate::involved(cx, inst) {
         return aggregate::select(cx, at, inst);
     }
+    aggregate::refuse_supplier(cx, inst)?;
     if chunk::involved(cx, inst) {
         return chunk::select(cx, at, inst, m);
     }
@@ -1807,7 +1858,34 @@ fn select_call(
                 None => ArithStrategy::IntFn { f: op, form: f },
             }
         }
-        Fun::Float(op) => select_float_fn(cx, (op, fast), call.fmf, f)?,
+        Fun::Float(op) => {
+            let s = select_float_fn(cx, (op, fast), call.fmf, f)?;
+            if let ArithStrategy::FloatFn {
+                f: refined,
+                form,
+                contract,
+            } = s
+            {
+                if matches!(
+                    refined,
+                    FloatFn::Pow | FloatFn::FastPow | FloatFn::Powr | FloatFn::FastPowr
+                ) {
+                    // The chain keeps the notes `select_float_fn` recorded for the call,
+                    // `NativeTranscendentals` among them: its products are the device's, where
+                    // Metal's precise `float` `pow` and `powr` are its own routine.
+                    if let Some(k) = args.get(1).and_then(|v| const_pow_exponent(cx, *v, form)) {
+                        return Ok(ArithStrategy::PowConstInt {
+                            k,
+                            precise_powr: refined == FloatFn::Powr
+                                && form.float_fmt() == Some(FloatFmt::F32),
+                            form,
+                            contract,
+                        });
+                    }
+                }
+            }
+            s
+        }
     })
 }
 
@@ -2562,6 +2640,7 @@ fn arity(s: &ArithStrategy) -> Option<usize> {
         // The constant amount is the last operand, and the shifts take it from `k`.
         S::IntFnBy { f, .. } => Some(f.arity() - 1),
         S::FloatFn { f, .. } => Some(f.arity()),
+        S::PowConstInt { .. } => Some(1),
         // A constant element index is a literal, never materialized.
         S::Copy
         | S::Freeze(_)
@@ -2761,6 +2840,15 @@ fn value(
         S::FloatFn { f, form, contract } => {
             let lib = lib(cx);
             math::float_fn(fb, *f, *form, *contract, xs, &lib)?
+        }
+        S::PowConstInt {
+            k,
+            precise_powr,
+            form,
+            contract,
+        } => {
+            let x = a(cx, 0)?;
+            math::pow_const_int(fb, *form, x, *k, *precise_powr, *contract)?
         }
         S::Fma(f) => fma::emit(fb, *f, xs)?,
         S::FastFmod { fma: f } => {

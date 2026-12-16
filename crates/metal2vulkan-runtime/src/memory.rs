@@ -71,7 +71,7 @@ pub(crate) const IDLE_AGE_NANOS: u64 = 250_000_000;
 /// The idle events: what the device keeps idle is passed over, and due, once this many of the
 /// device's events ([`Pool::event`]) have come since it went idle, as well as the idle age. The
 /// events are the program's own calls that take memory or commit work: each take of a block of
-/// the pool, each span of the staging region a copy takes, and each command buffer committed
+/// the pool, each span of a staging region a copy takes, and each command buffer committed
 /// (Metal's `commit`, one each, not the runtime's submissions, which may carry several). So the
 /// rule follows the program's pace, not the device's: a program that takes a length again within
 /// these events keeps its allocation however slowly the device runs each frame, where a rule of
@@ -86,13 +86,34 @@ pub(crate) const IDLE_EVENTS: u64 = 1024;
 
 /// The quiet time, in nanoseconds of [`host_time`](crate::host_time): a second. Once the device
 /// has had no command buffer in flight and no event ([`IDLE_EVENTS`]) for this long, it is quiet:
-/// the block-maker thread frees everything it keeps idle, each class's reserve, the staging
-/// region and the parameter ring's blocks past the first included, and makes nothing ahead of
-/// need until the device's next event. So a program that stops gives back what it held within a
-/// second of its last call; the clock runs only while nothing is in flight, so no device's frame
-/// time starts it. The price: the first take of each class after a quiet second, and the first
-/// copy, make their memory on their own thread.
+/// the block-maker thread frees everything it keeps idle, the further staging regions and the
+/// parameter ring's blocks past the first included, and makes nothing ahead of need until the
+/// device's next event. A class that holds a block keeps its reserve, one unit of 16 MiB, and the
+/// device keeps its first staging region, 16 MiB, while it holds a block of the pool: at most
+/// 48 MiB a device kept through a quiet second, so the take that ends the quiet and the copy that
+/// ends it make nothing on their threads. A class's reserve goes once the device is quiet and
+/// the class holds no block, and the first region once the device holds none. So a program that
+/// stops and gives its blocks back gives back what it held within a second of its last call; the
+/// clock runs only while nothing is in flight, so no device's frame time starts it. The price:
+/// the first take of a class that held no block, after a quiet second, and the first copy after
+/// one with no block held, make their memory on their own thread. A further staging region goes
+/// once no span of it has been live for this long, whether or not the device is in use
+/// ([`crate::submit::Work::idle_region`]).
 pub(crate) const QUIET_NANOS: u64 = 1_000_000_000;
+
+/// The long bound: the bytes a class's idle long allocations, each made for a take longer than
+/// [`ALLOCATION_LEN`], hold at most while the device is in use. Past it the idle rule frees the
+/// oldest of them but the newest, whatever its age, once the work committed before it went idle
+/// retired ([`Cause::OverBound`]), one a pass; the newest goes only as the rule frees any, so a
+/// program that takes one long length again each frame keeps it whatever its length. 256 MiB,
+/// sixteen units.
+pub(crate) const IDLE_LONG_BYTES: u64 = 256 << 20;
+
+/// How soon the block-maker thread reads again a sparse bind that an imported block given back
+/// waits for ([`bound`]): a bind completes with no retirement round to wake the thread where no
+/// submission waited for it, so the thread looks again this often, and only while such a block is
+/// the oldest owned one given back.
+const BIND_POLL_NANOS: u64 = 1_000_000;
 
 /// How soon after a free of its class, in nanoseconds of [`host_time`](crate::host_time), an
 /// allocation of the pool is counted as one remade
@@ -220,8 +241,9 @@ pub(crate) enum Pass {
     /// rules of their own weigh, whatever their age, for a call short of memory
     /// ([`Pool::free_idle_now`], [`free_idle_inline`]); each class's reserve stays.
     Short,
-    /// Everything idle, each class's reserve, the staging region and every idle ring block past
-    /// the first included: the device is quiet ([`QUIET_NANOS`]).
+    /// Everything idle, the further staging regions and every idle ring block past the first
+    /// included, and the reserve of a class that holds no block and the first staging region
+    /// where the device holds no block of the pool: the device is quiet ([`QUIET_NANOS`]).
     Quiet,
 }
 
@@ -338,11 +360,11 @@ impl MemoryClass {
 /// No Metal counterpart: a block's number. Numbers start at 1 and are never reused during the
 /// device's life: each take is a new number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct BlockId(pub(crate) u32);
+pub struct BlockId(pub(crate) u64);
 
 impl BlockId {
     /// The number.
-    pub fn get(self) -> u32 {
+    pub fn get(self) -> u64 {
         self.0
     }
 }
@@ -350,11 +372,11 @@ impl BlockId {
 /// No Metal counterpart: an allocation's number, the `VkDeviceMemory` blocks are ranges of.
 /// Numbers start at 1 and are never reused during the device's life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct AllocationId(u32);
+pub struct AllocationId(u64);
 
 impl AllocationId {
     /// The number.
-    pub fn get(self) -> u32 {
+    pub fn get(self) -> u64 {
         self.0
     }
 }
@@ -599,6 +621,11 @@ impl Memory {
         (self.buffer, self.base + offset)
     }
 
+    /// Whether its memory type is device-local.
+    pub(crate) fn device_local(&self) -> bool {
+        self.device_local
+    }
+
     /// Whether it is a Private block in another memory type than the Private one.
     pub(crate) fn spilled(&self) -> bool {
         self.spilled
@@ -725,6 +752,14 @@ pub(crate) struct Block {
     /// memory, which its planes alias and which a part hands over whole
     /// (`crate::handed::Aliases`). `None` for every other block.
     pub(crate) aliases: Option<Arc<crate::handed::Aliases>>,
+    /// Of a dma-buf's one import (`crate::Device::import_dma_buf`) on a device that may lay a
+    /// texture over it as an explicit `DRM_FORMAT_MOD_LINEAR` image (the foreign queue family and
+    /// the modifier extension): a duplicate of the dma-buf's fd, the block's own, from which each
+    /// such texture's own import of the dma-buf is made (`crate::texture`'s `Bind::InPlace`).
+    /// Closed with the block, once the consumer's hold, its buffers and the textures over them
+    /// are gone. `None` for every other block.
+    #[cfg(unix)]
+    pub(crate) dma_buf: Option<std::os::fd::OwnedFd>,
 }
 
 impl Block {
@@ -739,6 +774,8 @@ impl Block {
             _under: None,
             _chunks: Vec::new(),
             aliases: None,
+            #[cfg(unix)]
+            dma_buf: None,
         }
     }
 
@@ -765,7 +802,17 @@ impl Block {
             addressed: None,
             unseen_writers: AtomicBool::new(false),
             aliases: None,
+            #[cfg(unix)]
+            dma_buf: None,
         }
+    }
+
+    /// This dma-buf import's block, holding `fd`, a duplicate of the dma-buf's fd
+    /// ([`dma_buf`](Self::dma_buf)).
+    #[cfg(unix)]
+    pub(crate) fn holding_dma_buf(mut self, fd: Option<std::os::fd::OwnedFd>) -> Block {
+        self.dma_buf = fd;
+        self
     }
 
     /// A surface's buffer on the allocation `under` holds ([`surface_view`]).
@@ -780,6 +827,8 @@ impl Block {
             addressed: None,
             unseen_writers: AtomicBool::new(false),
             aliases: None,
+            #[cfg(unix)]
+            dma_buf: None,
         }
     }
 }
@@ -878,6 +927,64 @@ impl Allocation {
     }
 }
 
+/// What one allocation adds to its class's gauges ([`Pool::settle`]): its bytes where it is idle;
+/// one where it holds a block; its bytes where it is a long allocation a later take reused; where
+/// it holds a block and no texture block, its bytes, its blocks' bytes, and its bytes and one
+/// where those blocks fill less than a sixteenth of it ([`SPARSE`]); and where it is a unit that
+/// holds a block, one, and its blocks' bytes but a texture block's. Each change to an allocation
+/// moves its class's sum by the difference ([`State::shares`]), so a gauge is set with no walk of
+/// the allocations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Share {
+    idle: u64,
+    in_use: u64,
+    reused: u64,
+    held: u64,
+    placed: u64,
+    sparse_bytes: u64,
+    sparse: u64,
+    units: u64,
+    unit_bytes: u64,
+}
+
+impl Share {
+    /// What `allocation` adds.
+    fn of(allocation: &Allocation) -> Share {
+        let live = allocation.live > 0;
+        let consumer = live && !allocation.texture;
+        let sparse = consumer && allocation.placed < allocation.len / SPARSE;
+        let unit = live && allocation.unit();
+        let bytes = |counted: bool, bytes: u64| if counted { bytes } else { 0 };
+        Share {
+            idle: bytes(!live, allocation.len),
+            in_use: u64::from(live),
+            reused: bytes(allocation.reused, allocation.len),
+            held: bytes(consumer, allocation.len),
+            placed: bytes(consumer, allocation.placed),
+            sparse_bytes: bytes(sparse, allocation.len),
+            sparse: u64::from(sparse),
+            units: u64::from(unit),
+            unit_bytes: bytes(unit && !allocation.texture, allocation.placed),
+        }
+    }
+
+    /// The sum `self` with `out` taken out of it and `in_` put in.
+    fn moved(self, out: Share, in_: Share) -> Share {
+        let field = |sum: u64, out: u64, in_: u64| sum - out + in_;
+        Share {
+            idle: field(self.idle, out.idle, in_.idle),
+            in_use: field(self.in_use, out.in_use, in_.in_use),
+            reused: field(self.reused, out.reused, in_.reused),
+            held: field(self.held, out.held, in_.held),
+            placed: field(self.placed, out.placed, in_.placed),
+            sparse_bytes: field(self.sparse_bytes, out.sparse_bytes, in_.sparse_bytes),
+            sparse: field(self.sparse, out.sparse, in_.sparse),
+            units: field(self.units, out.units, in_.units),
+            unit_bytes: field(self.unit_bytes, out.unit_bytes, in_.unit_bytes),
+        }
+    }
+}
+
 /// The pool: every allocation of each class, and the ranges of each that no block holds.
 ///
 /// A take is the first free range of the class's allocations that fits it, in the order the
@@ -896,11 +1003,11 @@ impl Allocation {
 /// [`IDLE_EVENTS`] past it: it frees each idle allocation that both have passed ([`idle_due`]),
 /// one at a time, once the work committed before it went idle completed ([`Wait`]); so wait the
 /// frees of imported and exported blocks, and the objects released under work in flight
-/// ([`Pool::release`]). Once the device is quiet ([`QUIET_NANOS`]) it frees every idle
-/// allocation, each class's reserve included, and makes none ahead until the next event. An
+/// ([`Pool::release`]). Once the device is quiet ([`QUIET_NANOS`]) it frees every idle allocation
+/// but the reserve of a class that holds a block, and makes none ahead until the next event. An
 /// allocation that failed for want of memory, a take's on the consumer's thread or the thread's
-/// own, frees every idle allocation it weighs at once, whatever its age, on its own thread ahead
-/// of its retry ([`allocate_spilling`]); a submission or a recording that failed so asks the
+/// own, frees every idle allocation it weighs at once, whatever its age, on its own thread ahead of
+/// its retry ([`allocate_spilling`]); a submission or a recording that failed so asks the
 /// thread to ([`Pool::free_idle_now`]).
 pub(crate) struct Pool {
     state: Mutex<State>,
@@ -922,6 +1029,12 @@ pub(crate) struct Pool {
     /// clock ([`clock`](Self::clock)): the quiet time runs from it, or from the last event, the
     /// later.
     last_end: AtomicU64,
+    /// The latest time of the device's events ([`event`](Self::event)), each the time its caller
+    /// read, on the idle rule's clock ([`clock`](Self::clock)): the quiet time runs from it, or
+    /// from the last command buffer's end, the later, however late the block-maker thread first
+    /// looks. Each event raises it before it adds to the count, so a pass that reads a count reads
+    /// a time no older than its events'.
+    last_event: AtomicU64,
     /// The place in the commit order of the last command buffer committed that may reach past
     /// what it keeps (`crate::command::Unbound`), which memory given back notes, and those not yet
     /// retired.
@@ -964,14 +1077,38 @@ pub(crate) struct Pool {
     /// meets once before its own pass ([`gate_failed`](Self::gate_failed)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     failed: Mutex<Option<WindowGate>>,
+    /// For the device tests: the gate the give-back of one block meets once, before it takes the
+    /// pool's lock ([`gate_give_back`](Self::gate_give_back)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    give_back_gate: Mutex<Option<(BlockId, WindowGate)>>,
+    /// For the device tests: the gate a release's mark meets once between its two reads
+    /// ([`gate_mark`](Self::gate_mark)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    mark_gate: Mutex<Option<WindowGate>>,
+    /// For the device tests: the gate the block-maker thread meets once with the oldest release
+    /// waiting taken out and the pool's lock dropped ([`gate_held`](Self::gate_held)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    held_gate: Mutex<Option<WindowGate>>,
+    /// For the device tests: the gates a release of each kind meets once as it begins
+    /// ([`gate_release`](Self::gate_release)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    release_gates: Mutex<Vec<ReleaseGate>>,
 }
 
 /// For the device tests: a gate in a window of the pool's, where a step of the idle rule
-/// ([`idle_step`]) has dropped the pool's lock to learn whether an allocation's wait is over, or
-/// where an allocation's first call failed ([`allocate_spilling`]): the thread there sends on the
+/// ([`idle_step`]) has dropped the pool's lock to learn whether an allocation's wait is over,
+/// where an allocation's first call failed ([`allocate_spilling`]), where a block's give-back
+/// has not yet taken the pool's lock ([`Pool::give_back`]), between a mark's two reads
+/// ([`Pool::mark`]), where the block-maker thread has the oldest release waiting out of its queue
+/// ([`ripe`]), or where a release begins ([`Pool::release_marked`]): the thread there sends on the
 /// first as it arrives, then waits on the second until the test sends or drops its end.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) type WindowGate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
+
+/// For the device tests: a gate a release meets as it begins, for the objects the function holds
+/// true for ([`Pool::gate_release`]).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+type ReleaseGate = (fn(&Free) -> bool, WindowGate);
 
 /// For the device tests: meets the gate in `slot`, where one is set, and takes it away.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1009,8 +1146,8 @@ impl Drop for IdleClockHold<'_> {
     fn drop(&mut self) {
         // The quiet time runs from now on the host's clock, not from the held time: set under
         // the pool's lock before the clock goes on, so no pass reads the one without the other.
-        let mut state = self.0.lock();
-        state.seen.at = crate::host_time();
+        let state = self.0.lock();
+        (self.0.last_event).store(crate::host_time(), Ordering::SeqCst);
         self.0.held_clock.store(0, Ordering::SeqCst);
         drop(state);
         self.0.nudge();
@@ -1039,7 +1176,7 @@ impl Drop for AheadHold<'_> {
 /// while it is asked waits for its make ([`Pool::await_made`]), counted in
 /// [`Metrics::maker_waits`](crate::Metrics::maker_waits); where the make failed, or the thread had
 /// stopped, the call makes it on its own thread with the same function, counted at its [`Site`].
-/// The staging region is made by the first copy that needs it ([`crate::staging`]).
+/// The staging regions are made by the copies that need them ([`crate::staging`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Internal {
     /// The zero source of the fills' and new textures' copies ([`crate::fill::Filler`]).
@@ -1099,6 +1236,9 @@ pub(crate) enum Cause {
     /// A spilled allocation emptied, freed at once so the next allocation tries device-local
     /// memory again.
     Spilled,
+    /// The class's idle long allocations held more than [`IDLE_LONG_BYTES`]: the oldest of them
+    /// but the newest, whatever its age.
+    OverBound,
 }
 
 /// Memory of its own that an object of another thread held, given back for the block-maker thread
@@ -1116,22 +1256,22 @@ pub(crate) enum Loose {
         memory: vk::DeviceMemory,
         bytes: u64,
     },
-    /// A copy's staging buffer of its own and its memory of `bytes` (`crate::staging::Staging`).
-    Staging {
-        buffer: vk::Buffer,
-        memory: vk::DeviceMemory,
-        bytes: u64,
-    },
+    /// A texture's own import of the dma-buf its buffer lies in
+    /// (`crate::texture::Backing::OverImport`), whose pages the dma-buf's import counts.
+    OverImport { memory: vk::DeviceMemory },
     /// An idle preprocess region of `bytes`, its buffer and memory (`crate::indirect::Region`).
     Preprocess {
         buffer: vk::Buffer,
         memory: vk::DeviceMemory,
         bytes: u64,
     },
-    /// An idle parameter ring block, its buffer and memory (`crate::ring::Ring::due`).
+    /// A parameter ring block of `bytes`, its buffer and memory: an idle one of the ring
+    /// (`crate::ring::Ring::due`), or a long write's own after its command buffer
+    /// (`crate::ring::Writes`).
     RingBlock {
         buffer: vk::Buffer,
         memory: vk::DeviceMemory,
+        bytes: u64,
     },
 }
 
@@ -1142,9 +1282,10 @@ impl Loose {
         match self {
             Loose::Texture { bytes, .. }
             | Loose::SurfaceImport { bytes, .. }
-            | Loose::Staging { bytes, .. }
-            | Loose::Preprocess { bytes, .. } => *bytes,
-            Loose::RingBlock { .. } => crate::ring::BLOCK,
+            | Loose::Preprocess { bytes, .. }
+            | Loose::RingBlock { bytes, .. } => *bytes,
+            // Its pages are the dma-buf import's, counted there.
+            Loose::OverImport { .. } => 0,
         }
     }
 }
@@ -1170,10 +1311,6 @@ struct State {
     /// ([`Limit::HostMemory`]). It tries again once the charge is below it, or after the class's
     /// next take or give-back. The class is not marked failed for it.
     limited: [Option<u64>; 2],
-    /// The device's events counted as the block-maker thread last looked, and when it saw them
-    /// change, on the idle rule's clock: the quiet time runs from then, or from the last command
-    /// buffer's end, the later ([`QUIET_NANOS`]).
-    seen: Stamp,
     /// Per class, when the block-maker thread's last free of an idle allocation of it ended, in
     /// nanoseconds of [`host_time`](crate::host_time); 0 before one.
     freed_at: [u64; 2],
@@ -1201,18 +1338,19 @@ struct State {
     /// would sleep passes again, for a wake given while the pass had the lock dropped met no
     /// thread waiting.
     wakes: u64,
-    next_id: u32,
-    next_allocation: u32,
+    next_id: u64,
+    next_allocation: u64,
     /// The allocations [`BlockMappings::map`] accepted whose unmap has not run.
     mapped: HashSet<AllocationId>,
     /// The unmap hook has run for every allocation mapped ([`Pool::unmap_all`]); no hook runs
     /// again.
     unmapped: bool,
+    /// Per class, the sum of its allocations' shares ([`Share`]), moved by each change to one
+    /// ([`push`](Self::push), [`fit`](Self::fit), [`take_out`](Self::take_out),
+    /// [`Pool::give_back`]).
+    shares: [Share; 2],
     /// Per class, the idle allocations' bytes the class's gauge shows.
     idle_bytes: [u64; 2],
-    /// Per class, the allocations that hold a block in use, which
-    /// [`Gauges::allocations_in_use`](crate::Gauges::allocations_in_use) sums.
-    in_use: [u64; 2],
     /// Of [`held`](Self::held) and [`owned`](Self::owned), in that order, the entries waiting
     /// behind a command buffer committed and not yet submitted as the block-maker thread last
     /// looked ([`ripe`]), which
@@ -1392,11 +1530,6 @@ impl Pool {
                 held: VecDeque::new(),
                 failed: [false, false],
                 limited: [None, None],
-                // The quiet time runs from the device's making.
-                seen: Stamp {
-                    at: crate::host_time(),
-                    events: 0,
-                },
                 freed_at: [0, 0],
                 freeing: Vec::new(),
                 free_next: 0,
@@ -1413,8 +1546,8 @@ impl Pool {
                 next_allocation: 1,
                 mapped: HashSet::new(),
                 unmapped: false,
+                shares: [Share::default(); 2],
                 idle_bytes: [0, 0],
-                in_use: [0, 0],
                 behind: [0, 0],
                 unit_take_bytes: 0,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1440,6 +1573,8 @@ impl Pool {
             due_events: AtomicU64::new(u64::MAX),
             quiet: AtomicBool::new(false),
             last_end: AtomicU64::new(0),
+            // The quiet time runs from the device's making.
+            last_event: AtomicU64::new(crate::host_time()),
             unbound_commits: AtomicU64::new(0),
             unbound_in_flight: AtomicU64::new(0),
             frees_done: AtomicU64::new(0),
@@ -1457,6 +1592,14 @@ impl Pool {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             failed: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            give_back_gate: Mutex::new(None),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            mark_gate: Mutex::new(None),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            held_gate: Mutex::new(None),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            release_gates: Mutex::new(Vec::new()),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             held_clock: AtomicU64::new(0),
         }
     }
@@ -1465,23 +1608,29 @@ impl Pool {
         lock(&self.state)
     }
 
-    /// A command buffer took place `seq` in the commit order; `unbound` where it may reach past
-    /// what it keeps, which the releases from now wait for ([`Wait`]). It is one of the device's
-    /// events ([`event`](Self::event)).
-    pub(crate) fn committed(&self, seq: u64, unbound: bool) {
+    /// A command buffer took place `seq` in the commit order, at host time `at`
+    /// ([`host_time`](crate::host_time)); `unbound` where it may reach past what it keeps, which
+    /// the releases from now wait for ([`Wait`]). It is one of the device's events
+    /// ([`event`](Self::event)).
+    pub(crate) fn committed(&self, seq: u64, unbound: bool, at: u64) {
         self.in_flight.fetch_add(1, Ordering::SeqCst);
         if unbound {
             self.unbound_in_flight.fetch_add(1, Ordering::SeqCst);
             self.unbound_commits.fetch_max(seq, Ordering::SeqCst);
         }
-        self.event();
+        self.event(at);
     }
 
-    /// One more of the device's events ([`IDLE_EVENTS`]): a take of a block of the pool, a span
-    /// of the staging region a copy takes, or a command buffer committed. It wakes the block-maker
+    /// One more of the device's events ([`IDLE_EVENTS`]), at host time `at`
+    /// ([`host_time`](crate::host_time)), which its caller read: a take of a block of the pool
+    /// (which [`take`](Self::take) counts itself), a span of a staging region a copy takes, or
+    /// a command buffer committed. The quiet time runs from the latest such time
+    /// ([`last_event`](Self::last_event)), raised before the count. It wakes the block-maker
     /// thread only where that thread waits for this count ([`due_events`](Self::due_events)) or
-    /// gave back what it kept as the device went quiet: one relaxed add and two loads otherwise.
-    pub(crate) fn event(&self) {
+    /// gave back what it kept as the device went quiet: one max and one add, and two loads,
+    /// otherwise.
+    pub(crate) fn event(&self, at: u64) {
+        (self.last_event).fetch_max(self.clock_at(at), Ordering::SeqCst);
         let events = self.events.fetch_add(1, Ordering::SeqCst) + 1;
         let due = events >= self.due_events.load(Ordering::SeqCst);
         if due || self.quiet.load(Ordering::SeqCst) {
@@ -1503,6 +1652,12 @@ impl Pool {
     /// The idle rule's clock: [`host_time`](crate::host_time), or, in the device tests, the time
     /// they hold it at (`hold_idle_clock`, built only in the device tests).
     pub(crate) fn clock(&self) -> u64 {
+        self.clock_at(crate::host_time())
+    }
+
+    /// The idle rule's clock at host time `now` ([`host_time`](crate::host_time)), which the
+    /// caller read: `now`, or, in the device tests, the time they hold the clock at.
+    fn clock_at(&self, now: u64) -> u64 {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
             let held = self.held_clock.load(Ordering::SeqCst);
@@ -1510,7 +1665,7 @@ impl Pool {
                 return held;
             }
         }
-        crate::host_time()
+        now
     }
 
     /// The command buffers committed and not yet retired.
@@ -1634,12 +1789,20 @@ impl Pool {
     }
 
     /// What a release noted now waits for, with the place in the commit order it is noted at
-    /// ([`Mark`]): the last command buffer's that may reach past what it keeps.
+    /// ([`Mark`]): the last command buffer's that may reach past what it keeps. The place is read
+    /// first, and the mark waits for the command buffers up to it, or for nothing where none is in
+    /// flight after: each command buffer the place counts was counted in flight before it
+    /// ([`committed`](Self::committed)), so a mark never waits for nothing at a place that counts
+    /// a command buffer still in flight, and the later of two marks ([`Mark::later`]) waits for
+    /// every command buffer either does.
     pub(crate) fn mark(&self) -> Mark {
-        let wait = self.noted();
-        let commits = match wait {
-            Wait::Commits(commits) => commits,
-            Wait::Progress(_) => self.unbound_commits.load(Ordering::SeqCst),
+        let commits = self.unbound_commits.load(Ordering::SeqCst);
+        // The device tests' gate between the two reads, where they set one.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        meet(&self.mark_gate);
+        let wait = match self.unbound_in_flight.load(Ordering::SeqCst) {
+            0 => Wait::Progress(0),
+            _ => Wait::Commits(commits),
         };
         Mark { wait, commits }
     }
@@ -1660,6 +1823,9 @@ impl Pool {
     /// it, and goes among the releases waiting in the order of their marks' commits, after those
     /// noted at as many.
     pub(crate) fn release_marked(&self, core: &Core, object: Free, marked: Option<Mark>) {
+        // The device tests' gate for a release of this kind, where they set one.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.meet_release(&object);
         let wait = marked.map_or_else(|| self.noted(), |mark| mark.wait);
         let now = matches!(wait, Wait::Progress(0));
         if now
@@ -1779,6 +1945,15 @@ impl Pool {
             .count()
     }
 
+    /// For the device tests: the next block number and the next allocation number drawn are
+    /// `start`, and each after it one more.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn number_from(&self, start: u32) {
+        let mut state = self.lock();
+        state.next_id = start.into();
+        state.next_allocation = start.into();
+    }
+
     /// For the device tests: the class's allocations, as each one's number, length, live blocks
     /// and free bytes, in the order they were made.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1817,11 +1992,11 @@ impl Pool {
     pub(crate) fn hold_idle_clock(&self) -> IdleClockHold<'_> {
         // The quiet time runs from the held time, set under the pool's lock with the hold, so no
         // pass reads the one without the other.
-        let mut state = self.lock();
+        let state = self.lock();
         let at = crate::host_time().max(1);
         let was = (self.held_clock).swap(at, Ordering::SeqCst);
         assert_eq!(was, 0, "the idle clock is held already");
-        state.seen.at = at;
+        self.last_event.store(at, Ordering::SeqCst);
         drop(state);
         IdleClockHold(self)
     }
@@ -1930,6 +2105,69 @@ impl Pool {
         *lock(&self.failed) = Some(gate);
     }
 
+    /// For the device tests: the give-back of `block` ([`give_back`](Self::give_back)) meets
+    /// `gate` once, before it takes the pool's lock, as [`gate_window`](Self::gate_window)'s step
+    /// meets its gate; the give-back of any other block passes.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gate_give_back(&self, block: BlockId, gate: WindowGate) {
+        *lock(&self.give_back_gate) = Some((block, gate));
+    }
+
+    /// For the device tests: meets the gate of [`gate_give_back`](Self::gate_give_back), where
+    /// one is set for `block`, and takes it away.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    fn meet_give_back(&self, block: BlockId) {
+        let gate = lock(&self.give_back_gate).take_if(|(at, _)| *at == block);
+        if let Some((_, (arrived, go))) = gate {
+            let _ = arrived.send(());
+            let _ = go.recv();
+        }
+    }
+
+    /// For the device tests: the next release's mark ([`mark`](Self::mark)) meets `gate` once,
+    /// between its two reads, as [`gate_window`](Self::gate_window)'s step meets its gate.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gate_mark(&self, gate: WindowGate) {
+        *lock(&self.mark_gate) = Some(gate);
+    }
+
+    /// For the device tests: the block-maker thread meets `gate` once, the next time it takes the
+    /// oldest release waiting out of its queue to learn whether its wait is over, with the pool's
+    /// lock dropped ([`ripe`]), as [`gate_window`](Self::gate_window)'s step meets its gate.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gate_held(&self, gate: WindowGate) {
+        *lock(&self.held_gate) = Some(gate);
+    }
+
+    /// For the device tests: the next release of an object that `of` holds true for
+    /// ([`release_marked`](Self::release_marked)) meets `gate` once, as it begins, as
+    /// [`gate_window`](Self::gate_window)'s step meets its gate.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gate_release(&self, of: fn(&Free) -> bool, gate: WindowGate) {
+        lock(&self.release_gates).push((of, gate));
+    }
+
+    /// For the device tests: meets the first gate of [`gate_release`](Self::gate_release) set
+    /// for `object`, where one is, and takes it away.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    fn meet_release(&self, object: &Free) {
+        let gate = {
+            let mut gates = lock(&self.release_gates);
+            (gates.iter().position(|(of, _)| of(object))).map(|at| gates.remove(at))
+        };
+        if let Some((_, (arrived, go))) = gate {
+            let _ = arrived.send(());
+            let _ = go.recv();
+        }
+    }
+
+    /// For the device tests: the releases waiting in the pool's queue for the work committed
+    /// before them, the one the block-maker thread has out of it to weigh not counted.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn releases_queued(&self) -> usize {
+        self.lock().held.len()
+    }
+
     /// The length and alignment of a block for a take of `len` bytes: `len` rounded up to the
     /// granule, at a multiple of that rounded up to a power of two (at most [`BASE_ALIGN`]), of
     /// the alignment of the pool's buffers and of the granule. No Vulkan call.
@@ -1947,7 +2185,7 @@ impl Pool {
     /// [`BlockMappings::map`] maps first, counted at `site`. A block's bytes are undefined.
     ///
     /// Err: [`Limit::BlockLen`] past the device's longest allocation or buffer;
-    /// [`Limit::BlockIds`]; what [`make_allocation`] returns, [`Limit::AllocationAddress`] among
+    /// what [`make_allocation`] returns, [`Limit::AllocationAddress`] among
     /// it; [`Limit::AllocationNotMapped`] where the consumer did not map the allocation the take
     /// made; [`Error::Quiesced`] once the pool is stopped.
     pub(crate) fn take(
@@ -1960,28 +2198,59 @@ impl Pool {
     ) -> Result<Memory, Error> {
         let started = crate::host_time();
         let (len, align) = self.shape(len, max)?;
+        let id = match self.land(class, len, align, site, started)? {
+            Ok(memory) => return Ok(memory),
+            Err(id) => id,
+        };
+        let memory = self.own(core, class, len, align, id, site)?;
+        let mut state = self.lock();
+        self.settle(&mut state, class);
+        self.wake(&mut state);
+        Ok(self.took(class, memory, started, true))
+    }
+
+    /// A take's block counted: its bytes placed, and its time from `started`, `made` where the
+    /// take made its allocation.
+    fn took(&self, class: MemoryClass, memory: Memory, started: u64, made: bool) -> Memory {
+        self.counters.rise_by(class.placed_gauge(), memory.len);
+        let nanos = crate::host_time() - started;
+        (self.counters).timed(Part::Take, memory.len, nanos, made);
+        memory
+    }
+
+    /// The part of [`take`](Self::take) that needs no device: a block of `len` bytes at a multiple
+    /// of `align`, shaped, landed in the first free range that fits; else, where none does, the
+    /// block's number, for the caller to make an allocation of its own.
+    ///
+    /// Err: [`Error::Quiesced`] once the pool is stopped.
+    fn land(
+        &self,
+        class: MemoryClass,
+        len: u64,
+        align: u64,
+        site: Site,
+        started: u64,
+    ) -> Result<Result<Memory, BlockId>, Error> {
         let index = class.index();
         let mut state = self.lock();
         let locked = crate::host_time();
         self.counters
             .timed(Part::TakeLock, 0, locked.saturating_sub(started), false);
-        let took = |memory: Memory, made: bool| {
-            self.counters.rise_by(class.placed_gauge(), memory.len);
-            let nanos = crate::host_time() - started;
-            (self.counters).timed(Part::Take, memory.len, nanos, made);
-            memory
-        };
         // A take is a pool event: the block-maker thread tries a failed allocation again.
+        let cleared = state.failed[index] || state.limited[index].is_some();
         state.failed[index] = false;
         state.limited[index] = None;
-        let id = number(&mut state)?;
+        let id = number(&mut state);
         if state.stop {
             return Err(Error::Quiesced);
         }
-        // One of the device's events ([`Pool::event`]), counted under the lock: the block-maker
-        // thread, which this take wakes below, weighs it, and makes ahead again if it was quiet.
-        self.events.fetch_add(1, Ordering::SeqCst);
-        self.quiet.store(false, Ordering::SeqCst);
+        // One of the device's events ([`Pool::event`]), at the time the take began, counted under
+        // the lock: the block-maker thread, which this take wakes where it is owed below, weighs
+        // it, and makes ahead again if it was quiet.
+        (self.last_event).fetch_max(self.clock_at(started), Ordering::SeqCst);
+        let events = self.events.fetch_add(1, Ordering::SeqCst) + 1;
+        let due = events >= self.due_events.load(Ordering::SeqCst);
+        let quiet = self.quiet.swap(false, Ordering::SeqCst);
         let texture = matches!(site, Site::TextureBlock);
         if let Some((carve, idle_since, long, ahead)) = state.fit(class, len, align, texture) {
             if ahead {
@@ -1995,17 +2264,70 @@ impl Pool {
             }
             self.counters.carved();
             self.settle(&mut state, class);
-            // The block-maker thread runs the idle rule on this take, and makes an allocation
-            // where it took the class's last wholly free unit.
-            self.wake(&mut state);
-            return Ok(took(carve.block(id, class, len), false));
+            // The block-maker thread looks where the take is owed a look: it landed in an idle
+            // allocation (the class's last wholly free unit among them, which the thread makes
+            // again), a failed class tries again, the events reached the count the thread waits
+            // for, or the device was quiet.
+            if idle_since.is_some() || cleared || due || quiet {
+                self.wake(&mut state);
+            }
+            drop(state);
+            return Ok(Ok(self.took(
+                class,
+                carve.block(id, class, len),
+                started,
+                false,
+            )));
         }
-        drop(state);
-        let memory = self.own(core, class, len, align, id, site)?;
+        Ok(Err(id))
+    }
+
+    /// For the instruction budget's tests: a take of `len` bytes of `class` that lands in the
+    /// allocations the pool holds ([`land`](Self::land)), with no device; `None` where none fits.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn land_for_test(&self, class: MemoryClass, len: u64) -> Option<Memory> {
+        let (len, align) = self.shape(len, u64::MAX).ok()?;
+        let site = match class {
+            MemoryClass::Shared => Site::SharedTake,
+            MemoryClass::Private => Site::PrivateTake,
+        };
+        self.land(class, len, align, site, crate::host_time())
+            .ok()?
+            .ok()
+    }
+
+    /// For the instruction budget's tests: `count` idle unit allocations of `class`, of
+    /// [`ALLOCATION_LEN`] each, made up of handles no Vulkan call is given: a pool that holds them
+    /// is never given a device, and its takes land in them ([`land_for_test`](Self::land_for_test)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn stock_for_test(&self, class: MemoryClass, count: u64) {
+        use ash::vk::Handle;
         let mut state = self.lock();
+        for _ in 0..count {
+            let id = allocation_number(&mut state);
+            state.push(Allocation {
+                id,
+                class,
+                memory: vk::DeviceMemory::from_raw(id.0),
+                buffer: vk::Buffer::from_raw(id.0),
+                address: id.0 * ALLOCATION_LEN,
+                len: ALLOCATION_LEN,
+                mapping: None,
+                device_local: true,
+                spilled: false,
+                free: Ranges::new(ALLOCATION_LEN),
+                live: 0,
+                placed: 0,
+                texture: false,
+                idle_since: self.stamp(),
+                wait: Wait::Progress(0),
+                made: (0, 0),
+                retiring: false,
+                reused: false,
+                ahead: false,
+            });
+        }
         self.settle(&mut state, class);
-        self.wake(&mut state);
-        Ok(took(memory, true))
     }
 
     /// Makes block `id` of `len` bytes at a multiple of `align` at the start of an allocation of
@@ -2040,7 +2362,7 @@ impl Pool {
         allocation.live = 1;
         allocation.placed = len;
         allocation.texture = matches!(site, Site::TextureBlock);
-        self.lock().allocations[class.index()].push(allocation);
+        self.lock().push(allocation);
         Ok(memory)
     }
 
@@ -2116,83 +2438,67 @@ impl Pool {
         }
     }
 
-    /// Sets the class's idle gauges: its idle allocations' bytes, when the oldest idle one the
-    /// idle rule weighs became idle, its reserve's bytes, and the bytes of its long allocations
-    /// that hold a block of a later take; and the allocations that hold a block in use, with the
-    /// other class's.
+    /// Sets the class's gauges from the sum of its allocations' shares ([`State::shares`]), with
+    /// no walk of them: its idle allocations' bytes and the bytes of its long allocations that
+    /// hold a block of a later take; the allocations that hold a block in use, with the other
+    /// class's; and the Private class's blocks the consumer took. The idle rule's own gauges, its
+    /// oldest idle time and its reserve, are the block-maker thread's ([`age`](Self::age)).
     fn settle(&self, state: &mut State, class: MemoryClass) {
         let index = class.index();
-        let idle: u64 = (state.allocations[index].iter())
-            .filter(|allocation| allocation.live == 0)
-            .map(|allocation| allocation.len)
-            .sum();
+        let share = state.shares[index];
         let was = state.idle_bytes[index];
-        if idle > was {
-            self.counters.rise_by(class.idle_gauge(), idle - was);
+        if share.idle > was {
+            self.counters.rise_by(class.idle_gauge(), share.idle - was);
         } else {
-            self.counters.fall_by(class.idle_gauge(), was - idle);
+            self.counters.fall_by(class.idle_gauge(), was - share.idle);
         }
-        state.idle_bytes[index] = idle;
-        state.in_use[index] = (state.allocations[index].iter())
-            .filter(|allocation| allocation.live > 0)
-            .count() as u64;
-        (self.counters).set(Gauge::AllocationsInUse, state.in_use.iter().sum());
-        let (weighed, reserve) = state.aging(class, false);
-        let oldest = weighed.first().map_or(0, |&(since, _)| since.at);
+        state.idle_bytes[index] = share.idle;
+        let in_use = state.shares.iter().map(|share| share.in_use).sum();
+        (self.counters).set(Gauge::AllocationsInUse, in_use);
         let shared = class == MemoryClass::Shared;
-        (self.counters).idle_since(shared, oldest);
-        (self.counters).reserve_bytes(shared, reserve);
-        let reused: u64 = (state.allocations[index].iter())
-            .filter(|allocation| allocation.reused)
-            .map(|allocation| allocation.len)
-            .sum();
-        (self.counters).long_reused_bytes(shared, reused);
+        (self.counters).long_reused_bytes(shared, share.reused);
         // The consumer's Private allocations: those holding a block it took, which no texture
-        // block shares.
+        // block shares; and the units that hold a block, and the consumer's bytes in them: a
+        // texture block's places count in `crate::places`, as its block fills its unit.
         if class == MemoryClass::Private {
-            let (mut held, mut placed, mut sparse_bytes, mut sparse) = (0, 0, 0, 0);
-            // The units that hold a block, and the consumer's bytes in them: a texture block's
-            // places count in `crate::places`, as its block fills its unit.
-            let (mut units, mut unit_bytes) = (0, 0);
-            for allocation in (state.allocations[index].iter())
-                .filter(|allocation| allocation.live > 0 && allocation.unit())
-            {
-                units += 1;
-                if !allocation.texture {
-                    unit_bytes += allocation.placed;
-                }
-            }
-            for allocation in (state.allocations[index].iter())
-                .filter(|allocation| allocation.live > 0 && !allocation.texture)
-            {
-                held += allocation.len;
-                placed += allocation.placed;
-                if allocation.placed < allocation.len / SPARSE {
-                    sparse_bytes += allocation.len;
-                    sparse += 1;
-                }
-            }
             let counters = &self.counters;
-            counters.set(Gauge::PrivateTakeHeldBytes, held);
-            counters.set(Gauge::PrivateTakeBytes, placed);
-            counters.set(Gauge::PrivateTakeSparseBytes, sparse_bytes);
-            counters.set(Gauge::PrivateTakeSparseAllocations, sparse);
-            counters.set(Gauge::PrivateUnits, units);
+            counters.set(Gauge::PrivateTakeHeldBytes, share.held);
+            counters.set(Gauge::PrivateTakeBytes, share.placed);
+            counters.set(Gauge::PrivateTakeSparseBytes, share.sparse_bytes);
+            counters.set(Gauge::PrivateTakeSparseAllocations, share.sparse);
+            counters.set(Gauge::PrivateUnits, share.units);
             let was = state.unit_take_bytes;
-            if unit_bytes > was {
-                counters.rise_by(Gauge::PrivateUnitUsedBytes, unit_bytes - was);
+            if share.unit_bytes > was {
+                counters.rise_by(Gauge::PrivateUnitUsedBytes, share.unit_bytes - was);
             } else {
-                counters.fall_by(Gauge::PrivateUnitUsedBytes, was - unit_bytes);
+                counters.fall_by(Gauge::PrivateUnitUsedBytes, was - share.unit_bytes);
             }
-            state.unit_take_bytes = unit_bytes;
+            state.unit_take_bytes = share.unit_bytes;
+        }
+    }
+
+    /// Sets the idle rule's gauges of each class: when the oldest idle allocation the rule weighs
+    /// became idle, and its reserve's bytes ([`State::aging`]). The block-maker thread sets them at
+    /// the start of each pass, which follows each change that moves them (an allocation gone idle,
+    /// or taken again, wakes it), and the device's making as it stocks the pool, so a take or a
+    /// give-back sorts no allocations.
+    fn age(&self, state: &State) {
+        for class in MemoryClass::ALL {
+            let (weighed, reserve) = state.aging(class, false);
+            let oldest = weighed.first().map_or(0, |&(since, _)| since.at);
+            let shared = class == MemoryClass::Shared;
+            (self.counters).idle_since(shared, oldest);
+            (self.counters).reserve_bytes(shared, reserve);
         }
     }
 
     /// The idle rule for `class` in `pass`: its next allocation to free is a retiring one, a
-    /// spilled one that emptied, so the next allocation tries device-local memory again; else the
-    /// oldest idle one it weighs ([`State::aging`]), once it is due ([`idle_due`]), whatever its
-    /// age for a call short of memory, and with the class's reserve weighed too once the device is
-    /// quiet.
+    /// spilled one that emptied, so the next allocation tries device-local memory again; else,
+    /// while the device is in use, the oldest idle long allocation but the newest where the
+    /// class's idle long allocations hold more than [`IDLE_LONG_BYTES`] ([`State::over_bound`]),
+    /// whatever its age; else the oldest idle one it weighs ([`State::aging`]), once it is due
+    /// ([`idle_due`]), whatever its age for a call short of memory, and with the class's reserve
+    /// weighed too once the device is quiet and the class holds no block.
     fn rule(&self, state: &State, class: MemoryClass, pass: Pass) -> Rule {
         let allocations = &state.allocations[class.index()];
         if let Some(retiring) = (allocations.iter()).find(|allocation| allocation.retiring) {
@@ -2204,9 +2510,10 @@ impl Pool {
         match pass {
             Pass::Short => Rule::Free(memory, Cause::Short),
             Pass::Quiet => Rule::Free(memory, Cause::Quiet),
-            Pass::At(now) => match idle_due(since, now) {
-                Due::Now => Rule::Free(memory, Cause::PassedOver),
-                due => Rule::KeepUntil(Wake::of(due)),
+            Pass::At(now) => match (state.over_bound(class), idle_due(since, now)) {
+                (Some(long), _) => Rule::Free(long, Cause::OverBound),
+                (None, Due::Now) => Rule::Free(memory, Cause::PassedOver),
+                (None, due) => Rule::KeepUntil(Wake::of(due)),
             },
         }
     }
@@ -2247,7 +2554,7 @@ impl Pool {
             if state.stop {
                 return Err(Error::Quiesced);
             }
-            let id = number(&mut state)?;
+            let id = number(&mut state);
             let want_base = cap.gpu_address.saturating_sub(cap.offset);
             if let Some(alloc) = state.allocations[index].iter_mut().find(|a| {
                 a.address == want_base
@@ -2294,7 +2601,7 @@ impl Pool {
                 }
             });
             if let Some(carve) = hit {
-                let id = number(&mut state)?;
+                let id = number(&mut state);
                 state.replaying = false;
                 self.counters.rise_by(cap.class.placed_gauge(), cap.len);
                 self.settle(&mut state, cap.class);
@@ -2353,7 +2660,7 @@ impl Pool {
         let ok = allocation.free.take_at(cap.offset, cap.len);
         debug_assert!(ok, "fresh allocation must contain captured block range");
         let mut state = self.lock();
-        let id = number(&mut state)?;
+        let id = number(&mut state);
         let memory = allocation.carve(cap.offset).block(id, cap.class, cap.len);
         allocation.live = 1;
         allocation.placed = cap.len;
@@ -2369,12 +2676,18 @@ impl Pool {
     /// allocation at once.
     pub(crate) fn give_back(&self, memory: Memory) {
         let class = memory.class;
-        let wait = self.noted();
+        // The device tests' gate before the pool's lock, where they set one for this block.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.meet_give_back(memory.id);
         self.counters.fall_by(class.placed_gauge(), memory.len);
         let mut state = self.lock();
-        state.failed[class.index()] = false;
-        state.limited[class.index()] = None;
-        if let Some(allocation) = state.find(class, memory.memory) {
+        let index = class.index();
+        // A failed or limited class tries again.
+        let cleared = state.failed[index] || state.limited[index].is_some();
+        state.failed[index] = false;
+        state.limited[index] = None;
+        let moved = (state.find(class, memory.memory)).map(|allocation| {
+            let out = Share::of(allocation);
             allocation.free.give(memory.base, memory.len);
             allocation.live -= 1;
             allocation.placed -= memory.len;
@@ -2382,15 +2695,28 @@ impl Pool {
                 allocation.texture = false;
                 // Its idle time starts now, however long ago the block was released.
                 allocation.idle_since = self.stamp();
-                allocation.wait = wait;
+                // Noted under the lock, by the give-back that makes it idle: each earlier
+                // give-back of its blocks held the lock before this one, so the work committed
+                // before any of them was committed before this read, which waits for it.
+                allocation.wait = self.noted();
                 allocation.retiring = allocation.spilled;
                 allocation.reused = false;
             }
+            (out, Share::of(allocation), allocation.live == 0)
+        });
+        let mut idle = false;
+        if let Some((out, in_, went_idle)) = moved {
+            state.shares[index] = state.shares[index].moved(out, in_);
+            idle = went_idle;
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         state.returned.insert(memory.id);
         self.settle(&mut state, class);
-        self.wake(&mut state);
+        // The block-maker thread runs the idle rule where an allocation went idle, and makes again
+        // what its class failed to make.
+        if idle || cleared {
+            self.wake(&mut state);
+        }
     }
 
     /// Takes back an imported or exported block, for the block-maker thread to free, and then to
@@ -2429,11 +2755,10 @@ impl Pool {
         self.wake(&mut state);
     }
 
-    /// An import's or an export's numbers: its block's, and its allocation's. Err:
-    /// [`Limit::BlockIds`].
-    pub(crate) fn own_numbers(&self) -> Result<(BlockId, AllocationId), Error> {
+    /// An import's or an export's numbers: its block's, and its allocation's.
+    pub(crate) fn own_numbers(&self) -> (BlockId, AllocationId) {
         let mut state = self.lock();
-        Ok((number(&mut state)?, allocation_number(&mut state)?))
+        (number(&mut state), allocation_number(&mut state))
     }
 
     /// Stops the block-maker thread once it finishes what it is doing.
@@ -2453,6 +2778,21 @@ impl Pool {
         state.asked[internal.index()] = true;
         self.wake(&mut state);
         true
+    }
+
+    /// A take of `internal` that finds the block-maker thread has not taken up its ask (busy with
+    /// a free, or with another make): true where the ask is still there, which it withdraws, for
+    /// the caller to make `internal` on its own thread; false where the thread took it up, made it
+    /// or stopped, for the caller to wait as before.
+    pub(crate) fn claim(&self, internal: Internal) -> bool {
+        let mut state = self.lock();
+        let asked = state.asked[internal.index()];
+        if asked {
+            state.asked[internal.index()] = false;
+            // A wait for the internals ([`await_made`](Self::await_made)) looks again.
+            self.changed.notify_all();
+        }
+        asked
     }
 
     /// Waits while `internal` is asked of the block-maker thread or being made there: until it has
@@ -2566,11 +2906,13 @@ impl State {
     /// Vulkan call. The block-maker thread makes the class's next allocation while it holds none
     /// ([`run`]), and the idle rule keeps the last such unit in the order made, the reserve
     /// ([`aging`](Self::aging)): once the class's other idle allocations are due ([`idle_due`]),
-    /// it holds that one wholly free unit and no other, and once the device is quiet
-    /// ([`QUIET_NANOS`]) none, until the device's next event. The trade: a small take that breaks the class's last whole
-    /// unit sets off an allocation beside the consumer's next calls, where a rule on the class's
-    /// free bytes would wait until they ran low; in return a take of up to a unit, the 16 MiB
-    /// ones among them, lands in memory made ahead once the block-maker thread has made it.
+    /// it holds that one wholly free unit and no other, and so it does through a quiet second
+    /// ([`QUIET_NANOS`]) while it holds a block; a class that holds no block holds none once the
+    /// device is quiet, until the device's next event. The trade: a small take that breaks the
+    /// class's last whole unit sets off an allocation beside the consumer's next calls, where a
+    /// rule on the class's free bytes would wait until they ran low; in return a take of up to a
+    /// unit, the 16 MiB ones among them, lands in memory made ahead once the block-maker thread
+    /// has made it, the take that ends a quiet second among them.
     fn whole(&self, class: MemoryClass) -> bool {
         (self.allocations[class.index()].iter())
             .any(|allocation| allocation.unit() && !allocation.retiring && allocation.live == 0)
@@ -2594,12 +2936,14 @@ impl State {
         align: u64,
         texture: bool,
     ) -> Option<(Carve, Option<Stamp>, bool, bool)> {
-        let (allocation, base) = (self.allocations[class.index()].iter_mut())
+        let index = class.index();
+        let (allocation, base) = (self.allocations[index].iter_mut())
             .filter(|allocation| allocation.serves(len))
             .find_map(|allocation| {
                 let base = allocation.free.take(len, align)?;
                 Some((allocation, base))
             })?;
+        let out = Share::of(allocation);
         let idle_since = (allocation.live == 0).then_some(allocation.idle_since);
         allocation.live += 1;
         allocation.placed += len;
@@ -2610,6 +2954,7 @@ impl State {
         }
         let ahead = allocation.ahead;
         allocation.ahead = false;
+        self.shares[index] = self.shares[index].moved(out, Share::of(allocation));
         Some((allocation.carve(base), idle_since, long, ahead))
     }
 
@@ -2621,12 +2966,16 @@ impl State {
     /// they reach last, and a class whose takes come and go within a unit's bytes keeps its reserve
     /// with no allocation made or freed. A long allocation, which a take longer than the unit made
     /// for itself, is never the reserve: the rule frees it once it is due, so it is not held for
-    /// the device's life. Where `quiet`, the device is quiet ([`QUIET_NANOS`]): there is no
-    /// reserve, and the rule weighs every idle allocation.
+    /// the device's life. Where `quiet`, the device is quiet ([`QUIET_NANOS`]): a class that holds
+    /// a block keeps its reserve, so the take that ends the quiet lands in memory made ahead, and
+    /// a class that holds none has no reserve, and the rule weighs every idle allocation of it.
     fn aging(&self, class: MemoryClass, quiet: bool) -> (Vec<(Stamp, vk::DeviceMemory)>, u64) {
-        let idle = (self.allocations[class.index()].iter())
+        let index = class.index();
+        let idle = (self.allocations[index].iter())
             .filter(|allocation| allocation.live == 0 && !allocation.retiring);
-        let reserve = (idle.clone().rfind(|allocation| allocation.unit())).filter(|_| !quiet);
+        let in_use = self.shares[index].in_use > 0;
+        let reserve =
+            (idle.clone().rfind(|allocation| allocation.unit())).filter(|_| !quiet || in_use);
         let mut weighed: Vec<(Stamp, vk::DeviceMemory)> = idle
             .filter(|allocation| reserve.is_none_or(|reserve| reserve.memory != allocation.memory))
             .map(|allocation| (allocation.idle_since, allocation.memory))
@@ -2635,13 +2984,47 @@ impl State {
         (weighed, reserve.map_or(0, |reserve| reserve.len))
     }
 
+    /// Whether an allocation of the pool holds a block: the device holds a block of the pool (a
+    /// block the consumer took, a texture block, or one of the runtime's own), which keeps the
+    /// first staging region through a quiet second
+    /// ([`Work::idle_region`](crate::submit::Work::idle_region)).
+    fn holds_blocks(&self) -> bool {
+        self.shares.iter().any(|share| share.in_use > 0)
+    }
+
+    /// Where the idle long allocations of `class`, each longer than [`ALLOCATION_LEN`], hold more
+    /// than [`IDLE_LONG_BYTES`]: the oldest of them, never the newest.
+    fn over_bound(&self, class: MemoryClass) -> Option<vk::DeviceMemory> {
+        let idle_long = (self.allocations[class.index()].iter()).filter(|allocation| {
+            allocation.live == 0 && !allocation.retiring && !allocation.unit()
+        });
+        let bytes: u64 = idle_long.clone().map(|allocation| allocation.len).sum();
+        if bytes <= IDLE_LONG_BYTES {
+            return None;
+        }
+        let age =
+            |allocation: &&Allocation| (allocation.idle_since.at, allocation.idle_since.events);
+        let oldest = idle_long.clone().min_by_key(age)?;
+        let newest = idle_long.max_by_key(age)?;
+        (oldest.memory != newest.memory).then_some(oldest.memory)
+    }
+
     /// Takes the allocation of `class` whose memory is `memory` out of the pool, for the caller to
     /// free.
     fn take_out(&mut self, class: MemoryClass, memory: vk::DeviceMemory) -> Option<Allocation> {
         let index = class.index();
         let at =
             (self.allocations[index].iter()).position(|allocation| allocation.memory == memory)?;
-        Some(self.allocations[index].remove(at))
+        let allocation = self.allocations[index].remove(at);
+        self.shares[index] = self.shares[index].moved(Share::of(&allocation), Share::default());
+        Some(allocation)
+    }
+
+    /// Puts `allocation` in its class's allocations, the last made, its share in the class's sum.
+    fn push(&mut self, allocation: Allocation) {
+        let index = allocation.class.index();
+        self.shares[index] = self.shares[index].moved(Share::default(), Share::of(&allocation));
+        self.allocations[index].push(allocation);
     }
 }
 
@@ -2700,16 +3083,19 @@ pub(crate) fn base_align(len: u64, alignment: u64, granule: u64) -> u64 {
         .max(granule)
 }
 
-fn number(state: &mut State) -> Result<BlockId, Error> {
+/// The next block number. A 64-bit count drawn once per take does not run out in a device's
+/// life: at a billion takes a second it lasts more than 500 years.
+fn number(state: &mut State) -> BlockId {
     let id = state.next_id;
-    state.next_id = id.checked_add(1).ok_or(Error::Limit(Limit::BlockIds))?;
-    Ok(BlockId(id))
+    state.next_id += 1;
+    BlockId(id)
 }
 
-fn allocation_number(state: &mut State) -> Result<AllocationId, Error> {
+/// The next allocation number, which lasts as [`number`]'s does.
+fn allocation_number(state: &mut State) -> AllocationId {
     let id = state.next_allocation;
-    state.next_allocation = id.checked_add(1).ok_or(Error::Limit(Limit::BlockIds))?;
-    Ok(AllocationId(id))
+    state.next_allocation += 1;
+    AllocationId(id)
 }
 
 /// The alignment of a buffer of the pool's usage on `device`, the same for every such buffer.
@@ -2758,10 +3144,11 @@ pub(crate) fn stock(core: &Core) {
         let made = ahead(core, class);
         let mut state = core.pool.lock();
         match made {
-            Ok(allocation) => state.allocations[class.index()].push(allocation),
+            Ok(allocation) => state.push(allocation),
             Err(limited) => state.unmade(class, limited),
         }
         core.pool.settle(&mut state, class);
+        core.pool.age(&state);
     }
     make_ahead_here(None);
 }
@@ -2774,18 +3161,20 @@ pub(crate) fn stock(core: &Core) {
 /// allocation of a class that holds no wholly free unit ([`State::whole`]), having the consumer
 /// map it before it joins the pool; and it frees an idle allocation that is due ([`idle_due`]),
 /// after the consumer's unmap of it, or a preprocess region or parameter ring block the idle rules
-/// of their own give it ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]). Each
+/// of their own give it ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]), or a
+/// further staging region that is due ([`crate::submit::Work::idle_region`]). Each
 /// pass frees at most one thing given back and then weighs the idle rule, so what is idle goes
-/// while releases keep coming, one free a pass of each. Once the device is quiet ([`QUIET_NANOS`]) it frees everything
-/// idle, the reserves, the staging region and the ring's idle blocks past the first included, and
-/// makes nothing ahead of need until the device's next event. Each of its allocations and frees
-/// starts once the submit calls inside the driver as its previous one returned have returned
-/// ([`maker_call`]), and what it made is handed on as its call returns. It sleeps until the next
-/// change, until what is idle is due by the clock, until the device's events reach the count at
-/// which it is due ([`Pool::event`]), or until the device would be quiet. Stopped, it makes
-/// nothing more: what is asked of it and not made, the calls that need it make. It ends as a stop
-/// however it ends, a panic of what it runs (one of the consumer's [`BlockMappings`] hooks) too
-/// ([`Ends`]).
+/// while releases keep coming, one free a pass of each. Once the device is quiet ([`QUIET_NANOS`])
+/// it frees everything idle, the further staging regions and the ring's idle blocks past the first
+/// included, but the reserve of a class that holds a block, and the first staging region while the
+/// device holds a block of the pool, and makes nothing ahead of need until the device's next event.
+/// Each of its allocations and frees starts once the submit calls inside the driver as its previous
+/// one returned have returned ([`maker_call`]), and what it made is handed on as its call returns.
+/// It sleeps until the next change, until what is idle is due by the clock, until the device's
+/// events reach the count at which it is due ([`Pool::event`]), or until the device would be quiet.
+/// Stopped, it makes nothing more: what is asked of it and not made, the calls that need it make.
+/// It ends as a stop however it ends, a panic of what it runs (one of the consumer's
+/// [`BlockMappings`] hooks) too ([`Ends`]).
 pub(crate) fn run(core: Arc<Core>) {
     let _ends = Ends(&core);
     make_ahead_here(Some(Arc::clone(&core.submit_calls)));
@@ -2798,6 +3187,11 @@ pub(crate) fn run(core: Arc<Core>) {
     }
     let pool = &core.pool;
     let mut state = pool.lock();
+    // Since when the oldest imported block given back has waited for its sparse bind ([`bound`]),
+    // in nanoseconds of [`host_time`](crate::host_time), where it has: recorded in
+    // [`Metrics::sparse_bind_pending_max_nanos`](crate::Metrics::sparse_bind_pending_max_nanos)
+    // as it is freed.
+    let mut bind_since = None;
     loop {
         // A free whose wait is not over holds, and a retirement round wakes it then.
         let mut held = false;
@@ -2811,6 +3205,7 @@ pub(crate) fn run(core: Arc<Core>) {
         {
             state.passes_begun += 1;
         }
+        pool.age(&state);
         // An ask to free every idle allocation now ([`Pool::free_idle_now`]) made before this
         // pass, which the pass answers where it finds nothing to do.
         let asked = state.free_asked;
@@ -2819,15 +3214,14 @@ pub(crate) fn run(core: Arc<Core>) {
         let passes = state.passes_asked;
         // Awake, the thread weighs every event as it looks: none needs to wake it.
         pool.due_events.store(u64::MAX, Ordering::SeqCst);
-        // The device's events since the thread last looked, and whether the device is quiet: no
-        // command buffer in flight, and no event for the quiet time since the later of the last
-        // event it saw and the last command buffer's end.
+        // The device's events counted, and whether the device is quiet: no command buffer in
+        // flight, and no event for the quiet time since the later of the last event's time and
+        // the last command buffer's end. The time is read after the count, so it is no older than
+        // the events counted there, however late this pass looks at them.
         let clock = pool.clock();
         let events = pool.events.load(Ordering::SeqCst);
-        if events != state.seen.events {
-            state.seen = Stamp { at: clock, events };
-        }
-        let calm = (state.seen.at).max(pool.last_end.load(Ordering::SeqCst));
+        let calm =
+            (pool.last_event.load(Ordering::SeqCst)).max(pool.last_end.load(Ordering::SeqCst));
         let quiet_at = (pool.in_flight() == 0).then(|| calm.saturating_add(QUIET_NANOS));
         let quiet = quiet_at.is_some_and(|at| clock >= at);
         if quiet != pool.quiet.load(Ordering::SeqCst) {
@@ -2851,10 +3245,39 @@ pub(crate) fn run(core: Arc<Core>) {
             pool.changed.notify_all();
             continue;
         }
-        // One free of memory given back a pass, at most: the owned blocks, then the loose memory,
-        // then the objects held for work. The idle rule takes its turn in the same pass, so idle
-        // memory goes while releases keep coming.
+        // Whether the oldest imported block given back waits for its sparse bind ([`bound`]),
+        // which no retirement round may follow: the thread looks again within [`BIND_POLL_NANOS`].
+        let mut binding = false;
+        // One thing given back a pass, at most: the objects held for work first, which go to the
+        // reaper with no free here, so no free of memory holds them; then the owned blocks, then
+        // the loose memory. The idle rule takes its turn in the same pass, so idle memory goes
+        // while releases keep coming.
         let gave = 'given: {
+            let object;
+            (state, object) = ripe(
+                &core,
+                state,
+                |state| &mut state.held,
+                HELD,
+                &mut held,
+                false,
+                |_| true,
+            );
+            if let Some(((object, _), _)) = object {
+                drop(state);
+                // An index goes here, before the gauge falls, so every released index is vacated
+                // once nothing waits; an object goes to the reaper.
+                match object {
+                    Free::TextureIndex(..)
+                    | Free::TexelIndex(..)
+                    | Free::SamplerIndex(..)
+                    | Free::LevelElements(_) => crate::reaper::free(&core, object),
+                    _ => core.reaper.give(Job::Free(object)),
+                }
+                core.counters.fall(Gauge::ReleasesWaiting);
+                state = pool.lock();
+                break 'given true;
+            }
             let own;
             (state, own) = ripe(
                 &core,
@@ -2863,9 +3286,21 @@ pub(crate) fn run(core: Arc<Core>) {
                 OWNED,
                 &mut held,
                 true,
+                |(memory, _)| {
+                    let done = bound(&core, memory);
+                    binding = !done;
+                    done
+                },
             );
+            if binding {
+                core.counters.count(Metric::SparseBindReads);
+                bind_since.get_or_insert_with(crate::host_time);
+            }
             if let Some(((memory, release), free)) = own {
                 drop(state);
+                if let Some(since) = bind_since.take() {
+                    (core.counters).bind_pending(crate::host_time().saturating_sub(since));
+                }
                 free_own(&core, &memory, release);
                 if let Some(free) = free {
                     free.ended();
@@ -2884,30 +3319,6 @@ pub(crate) fn run(core: Arc<Core>) {
                 free.ended();
                 core.counters.fall(Gauge::ReleasesWaiting);
                 core.counters.fall_by(Gauge::UnfreedBytes, bytes);
-                state = pool.lock();
-                break 'given true;
-            }
-            let object;
-            (state, object) = ripe(
-                &core,
-                state,
-                |state| &mut state.held,
-                HELD,
-                &mut held,
-                false,
-            );
-            if let Some(((object, _), _)) = object {
-                drop(state);
-                // An index goes here, before the gauge falls, so every released index is vacated
-                // once nothing waits; an object goes to the reaper.
-                match object {
-                    Free::TextureIndex(..)
-                    | Free::TexelIndex(..)
-                    | Free::SamplerIndex(..)
-                    | Free::LevelElements(_) => crate::reaper::free(&core, object),
-                    _ => core.reaper.give(Job::Free(object)),
-                }
-                core.counters.fall(Gauge::ReleasesWaiting);
                 state = pool.lock();
                 break 'given true;
             }
@@ -2946,7 +3357,7 @@ pub(crate) fn run(core: Arc<Core>) {
                 // Idle from now: the reserve, which the idle rule does not weigh.
                 Ok(mut allocation) => {
                     allocation.ahead = true;
-                    state.allocations[class.index()].push(allocation);
+                    state.push(allocation);
                     state.limited[class.index()] = None;
                 }
                 Err(limited) => state.unmade(class, limited),
@@ -2955,8 +3366,8 @@ pub(crate) fn run(core: Arc<Core>) {
             pool.changed.notify_all();
             continue;
         }
-        // The idle rule. Quiet, everything idle is due; asked to free them now, every idle one
-        // but the reserves.
+        // The idle rule. Quiet, everything idle is due but the reserve of a class that holds a
+        // block; asked to free them now, every idle one but the reserves.
         let pass = match (quiet, asked > state.free_answered) {
             (true, _) => Pass::Quiet,
             (false, true) => Pass::Short,
@@ -2968,6 +3379,12 @@ pub(crate) fn run(core: Arc<Core>) {
             Idle::Freed => continue,
             Idle::Wake(wake) => wake,
         };
+        if binding {
+            wake = wake.min(Wake {
+                at: Some(clock.saturating_add(BIND_POLL_NANOS)),
+                events: None,
+            });
+        }
         // A pass that freed memory given back did something: the next looks again, and no ask is
         // answered before a pass that finds nothing to do.
         if gave {
@@ -3045,8 +3462,9 @@ const HELD: usize = 0;
 /// [`State::behind`]'s place of the imported and exported blocks given back.
 const OWNED: usize = 1;
 
-/// The oldest entry of a queue of memory given back, taken out where its [`Wait`] is over; where
-/// it is not, it stays first, and `held` is set. The pool's lock is dropped for the check. The
+/// The oldest entry of a queue of memory given back, taken out where its [`Wait`] is over and
+/// `ready` holds for it; where either does not, it stays first, and `held` is set. The pool's lock
+/// is dropped for both checks. The
 /// waits are in the order they were noted in, by their marks' commits for the releases
 /// ([`Mark`]), and a later one waits for no less, so no entry behind one that holds is over: the
 /// thread, taking one after another, hands on each that is in one round. Where the oldest still
@@ -3062,6 +3480,7 @@ fn ripe<'a, T>(
     slot: usize,
     held: &mut bool,
     frees: bool,
+    ready: impl FnOnce(&T) -> bool,
 ) -> (MutexGuard<'a, State>, Option<(T, Option<Freeing<'a>>)>) {
     let Some((item, mut wait)) = queue(&mut state).pop_front() else {
         state.set_behind(&core.counters, slot, 0);
@@ -3070,7 +3489,12 @@ fn ripe<'a, T>(
     let free = frees.then(|| state.free_begin(&core.pool.counters));
     core.pool.awaiting.store(true, Ordering::SeqCst);
     drop(state);
-    let over = wait.over(core);
+    // The device tests' gate for the releases' queue, where they set one.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if slot == HELD {
+        meet(&core.pool.held_gate);
+    }
+    let over = wait.over(core) && ready(&item);
     let mut state = core.pool.lock();
     if over {
         return (
@@ -3095,7 +3519,7 @@ fn ripe<'a, T>(
 
 /// What a step of the idle rule did ([`idle_step`]).
 enum Idle {
-    /// It freed one thing: a preprocess region, a parameter ring block, an idle allocation or the
+    /// It freed one thing: a preprocess region, a parameter ring block, an idle allocation or a
     /// staging region.
     Freed,
     /// It freed nothing: the next is due at this wake, or nothing it weighs is idle (no part).
@@ -3106,10 +3530,15 @@ enum Idle {
 /// ([`crate::indirect::Indirect::due`]); else a parameter ring block past the first that is due
 /// ([`crate::ring::Ring::due`]); else the next allocation the rule gives ([`Pool::rule`]) whose
 /// wait is over, a class whose next one waits for work moving on to the other and setting `held`;
-/// else, where the device is quiet, the staging region where no copy uses it
-/// ([`crate::submit::Work::idle_region`]). The pool's lock is dropped for each free. In the
-/// block-maker thread's pass ([`run`]), and in the pass of an allocation that failed for want of
-/// memory, on its own thread ([`free_idle_inline`]).
+/// else a staging region that is due ([`crate::submit::Work::idle_region`]): a further one that
+/// has had no span live for the quiet time, or at once for a call short of memory, and, once the
+/// device is quiet and holds no block of the pool, the first too. The pool's lock is dropped for
+/// each free, and to learn whether an allocation's wait is over (`Wait::over`): the allocation goes
+/// only where it is still in the idle time whose wait was checked, by its stamp, so one that a take
+/// landed in meanwhile and whose last block came back is weighed again in a later pass, by the wait
+/// that give-back noted, and the older wait is never written over it. In the block-maker thread's
+/// pass ([`run`]), and in the pass of an allocation that failed for want of memory, on its own
+/// thread ([`free_idle_inline`]).
 fn idle_step<'a>(
     core: &'a Core,
     mut state: MutexGuard<'a, State>,
@@ -3148,7 +3577,9 @@ fn idle_step<'a>(
     for class in MemoryClass::ALL {
         let due = match pool.rule(&state, class, pass) {
             Rule::Free(memory, cause) => {
-                let Some(mut wait) = state.find(class, memory).map(|a| a.wait) else {
+                let Some((since, mut wait)) =
+                    (state.find(class, memory)).map(|a| (a.idle_since, a.wait))
+                else {
                     continue;
                 };
                 pool.awaiting.store(true, Ordering::SeqCst);
@@ -3158,15 +3589,23 @@ fn idle_step<'a>(
                 pool.meet_window();
                 let over = wait.over(core);
                 state = pool.lock();
+                // Its idle time is the one the wait was read in while its stamp is the same: a
+                // take counts one of the device's events under the lock, so the give-back that
+                // makes it idle again stamps a later idle time, with the wait it noted.
                 match state.find(class, memory) {
-                    // Still idle: no take landed in it while the lock was dropped.
-                    Some(allocation) if allocation.live == 0 && over => {}
-                    Some(allocation) => {
+                    // Idle since the wait was read, and the work it waits for completed.
+                    Some(allocation)
+                        if allocation.idle_since == since && allocation.live == 0 && over => {}
+                    // The same idle time, its work not complete, or a take that still holds a
+                    // block in it: the wait checked is this idle time's, moved on by the check.
+                    Some(allocation) if allocation.idle_since == since => {
                         allocation.wait = wait;
                         *held |= allocation.live == 0;
                         continue;
                     }
-                    None => continue,
+                    // A take landed in it and its last block came back while the lock was
+                    // dropped: a later idle time, whose own wait stays and the next pass weighs.
+                    Some(_) | None => continue,
                 }
                 gone = (state.take_out(class, memory)).map(|allocation| (allocation, cause));
                 pool.settle(&mut state, class);
@@ -3178,13 +3617,18 @@ fn idle_step<'a>(
         wake = wake.min(due);
     }
     let Some((allocation, cause)) = gone else {
-        if pass != Pass::Quiet {
-            return (state, Idle::Wake(wake));
-        }
-        // Without the pool's lock, which the work lock is never taken under.
+        // The first staging region goes only once the device is quiet and holds no block of the
+        // pool, read under the pool's lock.
+        let first = pass == Pass::Quiet && !state.holds_blocks();
+        // Without the pool's lock, which the staging lock is never taken under. A further region's
+        // spans retire in a retirement round, which wakes the thread where `held` is set: stored
+        // before the region's look at the completed work, as `ripe` stores it.
         drop(state);
-        let Some(region) = core.work.idle_region(core) else {
-            return (pool.lock(), Idle::Wake(wake));
+        pool.awaiting.store(true, Ordering::SeqCst);
+        let region = match core.work.idle_region(core, pass, first, held) {
+            Some(Ok(region)) => region,
+            Some(Err(due)) => return (pool.lock(), Idle::Wake(wake.min(due))),
+            None => return (pool.lock(), Idle::Wake(wake)),
         };
         let mut state = pool.lock();
         let free = Freeing::begin(pool, &mut state);
@@ -3503,10 +3947,7 @@ fn make_allocation_ex(
     let device = &core.device;
     let (id, freed_at) = {
         let mut state = core.pool.lock();
-        (
-            allocation_number(&mut state)?,
-            state.freed_at[class.index()],
-        )
+        (allocation_number(&mut state), state.freed_at[class.index()])
     };
     let mut buf_opaque = vk::BufferOpaqueCaptureAddressCreateInfo::default()
         .opaque_capture_address(replay.map_or(0, |(b, _)| b));
@@ -3745,7 +4186,7 @@ pub(crate) unsafe fn import(
             result,
         }));
     }
-    let (id, allocation) = core.pool.own_numbers().map_err(undo)?;
+    let (id, allocation) = core.pool.own_numbers();
     let address = vk::BufferDeviceAddressInfo::default().buffer(buffer);
     // SAFETY: the buffer has device-address usage and is bound.
     let address = unsafe { device.get_buffer_device_address(&address) };
@@ -3925,6 +4366,8 @@ pub(crate) fn sparse_block(
         addressed: None,
         unseen_writers: AtomicBool::new(false),
         aliases: None,
+        #[cfg(unix)]
+        dma_buf: None,
     }
 }
 
@@ -3937,7 +4380,7 @@ pub(crate) fn sparse_block(
 ///
 /// Err: [`Limit::BlockLen`] past the device's longest allocation or buffer; [`Limit::ExportType`]
 /// where the buffer's memory requirements do not list the Private type;
-/// [`Limit::MemoryAllocations`]; [`Limit::BlockIds`]; [`Error::Vulkan`] where the buffer, the
+/// [`Limit::MemoryAllocations`]; [`Error::Vulkan`] where the buffer, the
 /// allocation or its binding fails.
 ///
 /// # Safety
@@ -4015,7 +4458,7 @@ pub(crate) unsafe fn export(
             result,
         }));
     }
-    let (id, allocation) = core.pool.own_numbers().map_err(undo)?;
+    let (id, allocation) = core.pool.own_numbers();
     let address = vk::BufferDeviceAddressInfo::default().buffer(buffer);
     // SAFETY: the buffer has device-address usage and is bound.
     let address = unsafe { device.get_buffer_device_address(&address) };
@@ -4040,52 +4483,53 @@ pub(crate) unsafe fn export(
     Ok((memory, needs.size))
 }
 
-/// Makes an opaque handle's surface allocation in place ([`crate::surface`]): `len` bytes rounded
-/// up to 64 KiB of memory type `index`, exportable as `handle`, dedicated to nothing and with
-/// device addresses, counted against the device's allocations ([`allocate`]), and its numbers. It
-/// holds no buffer: the surface's plane images are bound in it, and its block's buffer is null
-/// and its address 0. The surface's buffer, where the consumer asks for one, is bound in it later
+/// Makes a surface's allocation in place ([`crate::surface`]): `len` bytes rounded up to 64 KiB
+/// of memory type `index`, exportable as `handle`, with device addresses, counted against the
+/// device's allocations ([`allocate`]), and its numbers: an opaque handle's, dedicated to nothing,
+/// which the surface's plane images are bound in, or, where `dedicated` names an image, a
+/// dma-buf's of the consumer's modifiers, dedicated to that one image
+/// (`VkMemoryDedicatedAllocateInfo`). It holds no buffer: its block's buffer is null and its
+/// address 0. An opaque surface's buffer, where the consumer asks for one, is bound in it later
 /// ([`surface_view`]). Counted as an export; its `vkAllocateMemory` timed in
 /// [`Metrics::surface_allocations`](crate::Metrics::surface_allocations).
 ///
 /// Err: [`Limit::BlockLen`] past the device's longest allocation; [`Limit::MemoryAllocations`];
-/// [`Limit::BlockIds`]; [`Error::Vulkan`] where the allocation fails.
+/// [`Error::Vulkan`] where the allocation fails.
 ///
 /// # Safety
 ///
-/// Every image bound in it is made for `handle`, and none requires an allocation of its own.
+/// Every image bound in it is made for `handle`; without `dedicated`, none requires an
+/// allocation of its own, and with it, that image alone is bound in it, at its first byte.
 pub(crate) unsafe fn export_surface(
     core: &Core,
     len: u64,
     index: u32,
     handle: crate::ExportHandle,
+    dedicated: Option<vk::Image>,
 ) -> Result<Memory, Error> {
     let device = &core.device;
     let len = round(len, GRANULE, core.max_block_len)?;
     let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(handle.vk());
+    let mut image = vk::MemoryDedicatedAllocateInfo::default();
     // A buffer bound in it later takes a device address
     // (`VUID-vkBindBufferMemory-bufferDeviceAddress-03339`).
     let mut flags =
         vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
-    let info = vk::MemoryAllocateInfo::default()
+    let mut info = vk::MemoryAllocateInfo::default()
         .allocation_size(len)
         .memory_type_index(index)
         .push_next(&mut export)
         .push_next(&mut flags);
+    if let Some(dedicated) = dedicated {
+        image = image.image(dedicated);
+        info = info.push_next(&mut image);
+    }
     let started = crate::host_time();
     // SAFETY: the caller's; the type is the images'.
     let memory = unsafe { allocate(device, &core.counters, core.max_allocations, &info, None) }?;
     let nanos = crate::host_time() - started;
     (core.counters).timed(Part::SurfaceAllocation, len, nanos, true);
-    let (id, allocation) = match core.pool.own_numbers() {
-        Ok(numbers) => numbers,
-        Err(error) => {
-            // SAFETY: nothing is bound to the memory.
-            unsafe { device.free_memory(memory, None) };
-            core.counters.fall(Gauge::Blocks);
-            return Err(error);
-        }
-    };
+    let (id, allocation) = core.pool.own_numbers();
     core.counters.exported(len);
     Ok(Memory {
         id,
@@ -4111,7 +4555,7 @@ pub(crate) unsafe fn export_surface(
 ///
 /// Err: [`Limit::ExportType`] where the buffer's memory requirements do not list the
 /// allocation's type `index`, ask more than its length or require an allocation of its own;
-/// [`Limit::BlockIds`]; [`Error::Vulkan`] where the buffer or its binding fails.
+/// [`Error::Vulkan`] where the buffer or its binding fails.
 ///
 /// # Safety
 ///
@@ -4167,13 +4611,7 @@ pub(crate) unsafe fn surface_view(
             result,
         });
     }
-    let (id, allocation) = match core.pool.own_numbers() {
-        Ok(numbers) => numbers,
-        Err(error) => {
-            destroy();
-            return Err(error);
-        }
-    };
+    let (id, allocation) = core.pool.own_numbers();
     let address = vk::BufferDeviceAddressInfo::default().buffer(buffer);
     // SAFETY: the buffer has device-address usage and is bound.
     let address = unsafe { device.get_buffer_device_address(&address) };
@@ -4201,23 +4639,20 @@ pub(crate) unsafe fn surface_view(
 /// Frees an imported or exported block given back: its buffer, then its memory, then runs an
 /// import's release, as the bytes are the consumer's alone again; of a surface's buffer on the
 /// opaque handle's allocation, the buffer alone; of an import over several dma-bufs, the sparse
-/// buffer alone, once its bind completed, and of each of its chunks, the memory alone, the last
-/// one's release after it. The submissions made during the `vkFreeMemory` are counted.
+/// buffer alone, its bind complete ([`bound`]), and of each of its chunks, the memory alone, the
+/// last one's release after it. The submissions made during the `vkFreeMemory` are counted.
 fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
     (core.spans).freed(memory.buffer, core.pool.in_flight(), None);
     match memory.own {
         // An import over several dma-bufs' buffer: its bind, the one use of it no command buffer
-        // held, completes before it goes (`VUID-vkDestroyBuffer-buffer-00922`), and its chunks,
-        // given back after it, free the memory.
+        // held, completed before it was taken out of the queue, or before the teardown that frees
+        // it (`VUID-vkDestroyBuffer-buffer-00922`); its chunks, given back after it and freed in
+        // that order, free the memory.
         #[cfg(unix)]
-        Some(Own::Sparse { bind, space }) => {
-            let sparse = core.imports.sparse.as_ref();
-            if let Some(sparse) = sparse {
-                sparse.wait(core, bind);
-            }
+        Some(Own::Sparse { space, .. }) => {
             // SAFETY: as below, and the bind completed.
             unsafe { core.device.destroy_buffer(memory.buffer, None) };
-            if let Some(sparse) = sparse {
+            if let Some(sparse) = core.imports.sparse.as_ref() {
                 sparse.unreserve(space);
             }
             return;
@@ -4252,6 +4687,27 @@ fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
     }
 }
 
+/// Whether an imported or exported block given back may be freed as far as Vulkan's own work on it
+/// goes: for an import over several dma-bufs, once its bind completed, which no command buffer
+/// orders and none of the block's may have waited for, read on the host without waiting
+/// ([`Sparse::reached`](crate::import::Sparse::reached)); for every other block, at once. Its
+/// chunks, given back after it, wait behind it in the queue.
+#[cfg(unix)]
+fn bound(core: &Core, memory: &Memory) -> bool {
+    match memory.own {
+        Some(Own::Sparse { bind, .. }) => {
+            (core.imports.sparse.as_ref()).is_none_or(|sparse| sparse.reached(core, bind))
+        }
+        _ => true,
+    }
+}
+
+/// Whether a block given back may be freed: at once, where no import is over several dma-bufs.
+#[cfg(not(unix))]
+fn bound(_: &Core, _: &Memory) -> bool {
+    true
+}
+
 /// Frees memory of its own another thread's object held ([`Loose`]): the buffer, then the memory,
 /// then its gauges fall. On the block-maker thread, the free is in its form of every free
 /// ([`free`]), and the submissions made during it are counted.
@@ -4282,13 +4738,11 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
             counters.fall(Gauge::Blocks);
             counters.surface_import_freed(bytes);
         }
-        Loose::Staging { buffer, memory, .. } => {
-            // SAFETY: the caller's; freeing the memory unmaps it.
-            unsafe {
-                core.device.destroy_buffer(buffer, None);
-                free(&core.device, memory);
-            }
+        Loose::OverImport { memory } => {
+            // SAFETY: the caller's.
+            unsafe { free(&core.device, memory) };
             counters.fall(Gauge::Blocks);
+            counters.fall(Gauge::OverImports);
         }
         Loose::Preprocess {
             buffer,
@@ -4304,7 +4758,7 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
             counters.fall(Gauge::Blocks);
             counters.fall_by(Gauge::PreprocessIdleBytes, bytes);
         }
-        Loose::RingBlock { buffer, memory } => {
+        Loose::RingBlock { buffer, memory, .. } => {
             (core.spans).freed(buffer, core.pool.in_flight(), None);
             // SAFETY: the caller's; freeing the memory unmaps it.
             unsafe {
@@ -4329,7 +4783,7 @@ fn free_idle(core: &Core, allocation: Allocation, cause: Cause) {
         let class = allocation.class;
         let mut state = core.pool.lock();
         state.stop = true;
-        state.allocations[class.index()].push(allocation);
+        state.push(allocation);
         core.pool.settle(&mut state, class);
         drop(state);
         panic::resume_unwind(panicked);
@@ -4416,7 +4870,7 @@ pub(crate) fn free_all(core: &mut Core) {
             allocations.append(&mut state.allocations[index]);
             idle[index] = state.idle_bytes[index];
             state.idle_bytes[index] = 0;
-            state.in_use[index] = 0;
+            state.shares[index] = Share::default();
         }
         state.unit_take_bytes = 0;
     }

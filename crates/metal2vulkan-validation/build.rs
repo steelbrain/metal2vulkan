@@ -82,6 +82,7 @@ fn main() {
         "src/air/text.rs",
         "src/air/visible_references.rs",
         "src/executor_contract.rs",
+        "src/executor_contract/layoutless_handles.rs",
         "src/executor_contract/mesh.rs",
         "src/executor_contract/min_lod_clamp.rs",
         "src/executor_contract/rate_map.rs",
@@ -113,13 +114,13 @@ fn main() {
     // The product's runtime: the modules that act on a compiled pipeline after the compile, whose
     // behaviour C3's currency holds to `metal2vulkan::cache::RUNTIME_VERSION` beside an artifact's
     // content digest. That is `src/bind` (argument-buffer layouts, the texel decoders, rate maps,
-    // indirect-command records, the device replay's helpers, the heap classes and status words),
+    // indirect-command records, the heap classes and status words),
     // the device a run opens and what it enables (`src/device`,
     // `src/ash_interop`), the Vulkan and Metal vocabularies the runtime maps (`src/vk`,
     // `src/metal`, and the AIR front end's `metal2vulkan-air/src/metal`, whose `MTLDataType`
     // `metal` re-exports), the record and table formats it writes (indirect commands, the rate
     // map, function tables; the rate map's and function table's words are the AIR front end's
-    // `metal2vulkan-air/src/canon` formats), root tables, handles and the threadgroup regions'
+    // `metal2vulkan-air/src/canon` formats), the wide roots, handles and the threadgroup regions'
     // alignment (`src/memory`), the dispatch-region encoding (`src/lower/dispatch.rs`, and the
     // used-parameter walk it reads, `src/lower/users.rs`), a patch's factor bytes
     // (`src/lower/tessellation/factors.rs`),

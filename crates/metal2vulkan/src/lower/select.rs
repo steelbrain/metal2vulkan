@@ -500,9 +500,13 @@ impl SelectCx<'_> {
     /// family's, every other value's the arith family's. Both families own their legality, so
     /// this routing never changes when they grow.
     pub fn lowered_repr(&self, v: Value, ty: TypeId) -> Result<DemoteTy, Error> {
-        // A member-wise phi is the composite of its members' representations.
+        // A member-wise phi is the composite of its members' representations, or, with none,
+        // refused as its planning was.
         if let Some(d) = arith::aggregate::phi_repr(&self.families.arith, v) {
             return Ok(d.clone());
+        }
+        if let Some(e) = arith::aggregate::phi_refusal(&self.families.arith, v) {
+            return Err(e);
         }
         // An intersect result is the ray tracing family's record.
         if let Some(record) = raytracing::result_repr(self, v) {
@@ -1562,7 +1566,6 @@ fn finish(
         .into());
     }
 
-    stage_io::finish_merged(&mut cx)?;
     let placement = push::place(stage, push::base(&cx), p.push_window(), &cx.push);
     access::accept_placement(&cx, &placement)?;
     // On the floor every stage that pushes more than one short field ends with its tail, a hole
@@ -1755,6 +1758,8 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::TextureLevels(_)
         | PushField::TextureLevelBase(_)
         | PushField::BicubicTexels(_)
+        | PushField::TextureRows(_)
+        | PushField::RowsTable
         | PushField::ConstexprSampler(_)
         | PushField::StageInRegion
         | PushField::StageInStride(_)
@@ -1770,9 +1775,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::IndirectRange
         | PushField::IndirectSequence
         | PushField::IndirectBase => true,
-        PushField::RootTableAddress
-        | PushField::CaptureIndexAddress
-        | PushField::MergedDrawAddress
+        PushField::CaptureIndexAddress
         | PushField::AmplificationId
         | PushField::AmplificationLayerOffset
         | PushField::AmplificationViewportOffset

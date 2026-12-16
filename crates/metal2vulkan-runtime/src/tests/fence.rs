@@ -10,10 +10,10 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::submit::IN_FLIGHT;
+    use crate::submit::{GROUP_RUN, IN_FLIGHT};
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
-        behind_busy, each_device, finished, two_queues, within, word,
+        behind_busy, each_device, finished, two_queues, within, word, BODY_RUN,
     };
     use crate::tests::draw::on_device::{pass, target};
     use crate::tests::labels::Label;
@@ -60,7 +60,15 @@ mod on_device {
             let counters = device.counters();
             // The first command buffer fills `filled` and updates the fence from a blit and a
             // compute encoder; the second waits on it from both, then copies `filled` through the
-            // texture into `out`. Both are committed before either completes.
+            // texture into `out`. Both are committed with the submit thread paused, so it finds
+            // both committed whatever the timing: a group that goes for room takes the command
+            // buffers already committed and ready behind it (`submit::WorkState::takes_next`), so
+            // a pair committed while the thread runs would make one submission or two by timing
+            // alone. Their queue's expected GPU run is then set to `BODY_RUN`, the test's own
+            // input: the second joins the first's group only while their runs, summed, stay
+            // within `GROUP_RUN` (`submit::joins`), and a group past it goes member by member
+            // (`submit::apart`), so the run the queue's timestamps measured, which a loaded host
+            // can raise past half the bound, would make one submission or two by load alone.
             let pair = |value: u8, fence: Option<&Fence>| {
                 let first = queue.command_buffer().expect("a command buffer");
                 let mut blit = first.blit_command_encoder().expect("an encoder");
@@ -98,10 +106,16 @@ mod on_device {
                 ))
                 .expect("a copy");
                 blit.end_encoding();
+                let work = &device.core().work;
+                work.pause();
+                first.queue().set_run_for_test(BODY_RUN);
                 first.commit().expect("a commit");
-                run(name, &second);
-                finished(name, &first);
-                assert_eq!(first.error(), None, "{name}");
+                second.commit().expect("a commit");
+                work.resume();
+                for command_buffer in [&first, &second] {
+                    finished(name, command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{name}");
+                }
             };
             // Once to move the texture home, outside the counts.
             pair(1, None);
@@ -119,6 +133,12 @@ mod on_device {
                 "{name}: the wait sees the fill"
             );
             settled(&device);
+            // The run a loaded host measured of the fenced pair (lavapipe at 128 bits under the
+            // suite's load): past half `GROUP_RUN`, which would part the pair without the fence.
+            // The pair sets its own run as it commits, so this one decides nothing.
+            let probe = queue.command_buffer().expect("a command buffer");
+            probe.queue().set_run_for_test(GROUP_RUN / 2 + 1);
+            drop(probe);
             let before = counters.metrics();
             pair(0x5b, None);
             let without = delta(&before, &counters.metrics());

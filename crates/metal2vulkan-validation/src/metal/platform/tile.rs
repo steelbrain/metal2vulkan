@@ -141,7 +141,13 @@ pub(super) fn execute_tile(
         pipelines,
     )?;
     encode_indirect_commands(&function, &buffers, &indirect_commands.commands, interface)?;
-    encode_argument_buffer_textures(&function, &buffers, &argument_buffer_textures, interface)?;
+    encode_argument_buffer_textures(
+        &function,
+        case,
+        &buffers,
+        &argument_buffer_textures,
+        interface,
+    )?;
     let _argument_buffer_samplers =
         encode_argument_buffer_samplers(device, &function, case, &buffers, interface)?;
     encode_argument_buffer_function_tables(&function, &buffers, &metal_function_tables, interface)?;

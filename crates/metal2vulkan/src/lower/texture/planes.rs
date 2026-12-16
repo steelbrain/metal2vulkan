@@ -1,7 +1,8 @@
 //! The two-plane formats held as their planes (`metal::format::plane_formats`: `YCBCR10_420_2P`,
-//! `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`): a function's reads, samples and gathers of such
-//! a texture, its texels read from its two planes as Metal reads them. And `RGB10A8_2P_XR10`, whose
-//! own image is its color plane and whose second plane (`metal::format::second_plane`, an
+//! `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`): a function's reads, samples
+//! and gathers of such a texture, its texels read from its two planes as Metal reads them.
+//! And `RGB10A8_2P_XR10`, whose own image is its color plane and whose second plane
+//! (`metal::format::second_plane`, an
 //! `R8Unorm` image read with its byte in every lane) its alpha: at the same sites a texel's alpha
 //! is that plane's read, sample, gather or fetch with the site's own operands, beside the device's
 //! access at a sample of the fragment's implicit level ([`with_alpha`]) and elsewhere in a branch
@@ -45,15 +46,15 @@
 //!
 //! **Addressing** (measured, the conformance cases `ycbcr-plane-samples-*`): a texture of codes
 //! clamps to the edge under a border mode, and a texture whose chroma plane is subsampled under
-//! every other mode but a mirror one; a sample of either takes each plane's coordinate within its
+//! every other mode; a sample of either takes each plane's coordinate within its
 //! edge texels' centres, and a nearest one the edge texel. A converted texture honours both border
 //! modes (which read the sampler's border colour), its texels past a border edge the border colour
 //! itself, alpha 1: a nearest sample there reads that colour, and a linear one weighs its taps
 //! within the texture by their own converted values and the rest by the colour, a subsampled
 //! texture's chroma taps by their weight on the chroma plane's grid scaled to the luma taps'
-//! ([`converted_bordered`]). A 4:4:4 converted texture honours every other mode too. A mirror
-//! mode, unmeasured on these formats, is the mode's own. An implicit-level sample's level comes
-//! from the derivatives of the coordinate it takes.
+//! ([`converted_bordered`]). A 4:4:4 converted texture honours every other mode too, and a 4:4:4
+//! texture's mirror modes mirror, where a subsampled one clamps to its edge under both. An
+//! implicit-level sample's level comes from the derivatives of the coordinate it takes.
 //!
 //! **Where a function converts.** The function is lowered for its bindings
 //! (`LoweringInputs::two_plane_slots` at a slot, `LoweringInputs::two_plane_handles` through a
@@ -293,13 +294,11 @@ impl Flag {
 
 /// One axis of the sampler a sample of a texture held as its planes reads
 /// (`metal::sampler::SamplerWord`): its address mode (`MTLSamplerAddressMode`'s value, a `u32`),
-/// whether that is a border mode (clamp to zero, clamp to the border colour), and whether a mirror
-/// mode (mirror clamp to edge, mirrored repeat).
+/// and whether that is a border mode (clamp to zero, clamp to the border colour).
 #[derive(Clone, Copy)]
 pub(crate) struct Axis {
     pub(crate) mode: SValue,
     pub(crate) border: Flag,
-    pub(crate) mirror: Flag,
 }
 
 /// What a sample of a texture held as its planes reads of its sampler: whether both its filters
@@ -587,9 +586,22 @@ pub(crate) fn chroma_image(
     fb.load(p, MemAccess::default())
 }
 
-/// The `(kb, kr)` of red, green and blue as two `ivec3`s, of the range `full` selects and the
-/// matrix `matrix` (`TextureWord::YCBCR_MATRIX`'s value: 0 BT.601, 1 BT.709, 2 BT.2020), as the
-/// measured model holds them (`bind::ycbcr_convert::coefficients`); in floats where `float`.
+/// The coefficients of `range` and `matrix` (`coefficients`), green's negated where not `float`:
+/// green's two coefficients are negative for every range and matrix, so the integer form selects
+/// their magnitudes and [`converted_codes`] subtracts the green term from the luma term, on every
+/// device. The floating-point filter keeps the signed coefficients and its order of operations.
+fn selected_coefficients(range: YCbCrRange, matrix: YCbCrMatrix, float: bool) -> [(i32, i32); 3] {
+    let mut c = coefficients(range, matrix);
+    if !float {
+        let (kb, kr) = c[1];
+        c[1] = (-kb, -kr);
+    }
+    c
+}
+
+/// The `(kb, kr)` of red, green and blue as two three-lane vectors, of the range `full` selects
+/// and the matrix `matrix` (`TextureWord::YCBCR_MATRIX`'s value: 0 BT.601, 1 BT.709, 2 BT.2020).
+/// Only integer green uses magnitudes (see [`selected_coefficients`]).
 fn weights(fb: &mut FunctionBuilder<'_>, held: &Held, float: bool) -> BResult<[SValue; 2]> {
     let elem = match float {
         true => f32_ty(fb)?,
@@ -610,7 +622,7 @@ fn weights(fb: &mut FunctionBuilder<'_>, held: &Held, float: bool) -> BResult<[S
     let mut weight = |blue: bool| -> BResult<SValue> {
         let mut of_range = |range| -> BResult<SValue> {
             let mut of = |matrix| -> BResult<SValue> {
-                let c = coefficients(range, matrix);
+                let c = selected_coefficients(range, matrix, float);
                 let v = c.map(|(kb, kr)| bits(if blue { kb } else { kr }));
                 lanes(fb, elem, &v)
             };
@@ -684,7 +696,8 @@ fn as_ten(fb: &mut FunctionBuilder<'_>, eight: Flag, c: SValue) -> BResult<SValu
 /// (`u32`s, bytes where `eight`, else 10-bit): the codes counted as 10-bit, `(c << u)` with
 /// `u = 10 - b`; the luma term of the range, `9576 ((Y << u) - 64)` or
 /// `256 floor((32768 Y + floor(m / 2)) / m)` with `m = 2^b - 1`; the sums
-/// `T = L + kb Cb' + kr Cr'` in integers, `Cb' = (Cb << u) - 512`; each channel
+/// `T = L + kb Cb' + kr Cr'` in integers, green's as `L - (|kb| Cb' + |kr| Cr')`
+/// ([`selected_coefficients`]), `Cb' = (Cb << u) - 512`; each channel
 /// `clamp((T + 2048) >> 12, 0, 2048) / 2048`, alpha 1 (`bind::ycbcr_convert`).
 fn converted_codes(
     fb: &mut FunctionBuilder<'_>,
@@ -727,8 +740,14 @@ fn converted_codes(
     let cri = fb.composite_construct(iv3, &[cri; 3])?;
     let b = fb.binary(BinOp::IMul, kb, cbi)?;
     let r = fb.binary(BinOp::IMul, kr, cri)?;
-    let t = fb.binary(BinOp::IAdd, l, b)?;
-    let t = fb.binary(BinOp::IAdd, t, r)?;
+    // Green subtracts the sum of its magnitudes' products where red and blue add theirs: the
+    // same sum, exact in `i32`. |Cb'| and |Cr'| are at most 512 and a lane's two coefficient
+    // magnitudes sum to at most 17615 (green's to at most 9904), so a chroma sum is within
+    // 17615 * 512 and the luma term within 9576 * 959, far inside `i32`.
+    let chroma = fb.binary(BinOp::IAdd, b, r)?;
+    let added = fb.binary(BinOp::IAdd, l, chroma)?;
+    let subtracted = fb.binary(BinOp::ISub, l, chroma)?;
+    let t = fb.vector_shuffle(added, subtracted, &[0, 4, 2])?;
     let half = lanes(fb, i, &[2048; 3])?;
     let t = fb.binary(BinOp::IAdd, t, half)?;
     let twelve = lanes(fb, i, &[12; 3])?;
@@ -973,13 +992,12 @@ fn converted_bordered(
 
 /// How an axis of a texture held as its planes addresses a texel past its edge, by the format's
 /// shape and the axis's mode (module docs, **Addressing**): whether it clamps to the edge
-/// (`clamp`, a texture of codes under a border mode, a subsampled texture under every other mode
-/// but a mirror one), whether it does not (`open`), and whether its texels past the edge are the
-/// border colour (`lone`, a border axis that does not clamp).
+/// (`clamp`, a texture of codes under a border mode, a subsampled texture under every other
+/// mode), and whether its texels past the edge are the border colour (`lone`, a border axis
+/// that does not clamp).
 #[derive(Clone, Copy)]
 struct Class {
     clamp: Flag,
-    open: Flag,
     lone: Flag,
 }
 
@@ -990,15 +1008,13 @@ fn class(
     axis: Axis,
     (subsampled, codes): (Flag, Flag),
 ) -> BResult<Class> {
-    let keep = axis.mirror.not(fb)?;
     let unbordered = axis.border.not(fb)?;
-    let keep = keep.and(fb, unbordered)?;
-    let edge = subsampled.and(fb, keep)?;
+    let edge = subsampled.and(fb, unbordered)?;
     let codes_border = codes.and(fb, axis.border)?;
     let clamp = edge.or(fb, codes_border)?;
     let open = clamp.not(fb)?;
     let lone = axis.border.and(fb, open)?;
-    Ok(Class { clamp, open, lone })
+    Ok(Class { clamp, lone })
 }
 
 /// The texel (a `u32`) a texel index `i` (an `f32` holding an integer) reads on axis `axis` of
@@ -1043,6 +1059,9 @@ fn texel_index(
     let top_i = fb.convert(ConvOp::Bitcast, top, i32_)?;
     let edged = fb.glsl(GlslOp::SClamp, &[k, none, top_i])?;
     let edged = fb.convert(ConvOp::Bitcast, edged, u32_)?;
+    if let Flag::Known(true) = class.clamp {
+        return Ok((edged, Flag::Known(false)));
+    }
     let mirrored = fb.select(negative, flipped, bits)?;
     let mirrored = fb.glsl(GlslOp::UMin, &[mirrored, top])?;
     let wrapped = wrap(fb, n)?;
@@ -1058,20 +1077,11 @@ fn texel_index(
     };
     let mirror_clamp = is(fb, SamplerAddressMode::MirrorClampToEdge)?;
     let at = fb.select(mirror_clamp, mirrored, edged)?;
-    let at = match class.open {
-        Flag::Known(false) => at,
-        Flag::Known(true) => {
-            let repeat = is(fb, SamplerAddressMode::Repeat)?;
-            fb.select(repeat, wrapped, at)?
-        }
-        Flag::Read(o) => {
-            let repeat = is(fb, SamplerAddressMode::Repeat)?;
-            let repeat = fb.binary(BinOp::LogicalAnd, repeat, o)?;
-            fb.select(repeat, wrapped, at)?
-        }
-    };
+    let repeat = is(fb, SamplerAddressMode::Repeat)?;
+    let at = fb.select(repeat, wrapped, at)?;
     let mirror_repeat = is(fb, SamplerAddressMode::MirrorRepeat)?;
     let at = fb.select(mirror_repeat, swung, at)?;
+    let at = either(fb, class.clamp, 1, |_| Ok(edged), |_| Ok(at))?;
     let outside = match class.lone {
         Flag::Known(false) => Flag::Known(false),
         lone => {
@@ -1644,10 +1654,33 @@ mod tests {
     use crate::metal::format::ycbcr_format;
     use crate::metal::PixelFormat;
 
+    #[test]
+    fn only_integer_green_subtracts_the_magnitudes_of_its_weights() {
+        use super::{coefficients, selected_coefficients, YCbCrMatrix, YCbCrRange};
+        for range in [YCbCrRange::Full, YCbCrRange::Video] {
+            for matrix in [YCbCrMatrix::Bt601, YCbCrMatrix::Bt709, YCbCrMatrix::Bt2020] {
+                let signed = coefficients(range, matrix);
+                assert_eq!(selected_coefficients(range, matrix, true), signed);
+                let integer = selected_coefficients(range, matrix, false);
+                assert_eq!(integer[0], signed[0]);
+                assert_eq!(integer[2], signed[2]);
+                let (b, r) = integer[1];
+                let (kb, kr) = signed[1];
+                assert!(b > 0 && r > 0 && b + r <= 9904);
+                for cb in [-512, 0, 511] {
+                    for cr in [-512, 0, 511] {
+                        assert_eq!(-(b * cb + r * cr), kb * cb + kr * cr);
+                    }
+                }
+            }
+        }
+    }
+
     /// The two-plane formats whose handles carry shape bits: those held as their planes and those
     /// the next to be held, by raw value.
-    const SHAPED: [(PixelFormat, u32); 4] = [
+    const SHAPED: [(PixelFormat, u32); 5] = [
         (PixelFormat::YCBCR104202P, 0),
+        (PixelFormat::YCBCR84202P, 1 << 19),
         (PixelFormat::RGB84202P, 1 << 19 | 1 << 22),
         (
             PixelFormat::RGB84442P,
@@ -1671,6 +1704,7 @@ mod tests {
             handle_kind(&f).1 | HANDLE_FULL_RANGE | 5
         };
         assert_eq!(vector(PixelFormat::YCBCR104202P), 0x3001_0005);
+        assert_eq!(vector(PixelFormat::YCBCR84202P), 0x3009_0005);
         assert_eq!(vector(PixelFormat::RGB84202P), 0x3049_0005);
         assert_eq!(vector(PixelFormat::RGB84442P), 0x3079_0005);
         assert_eq!(vector(PixelFormat::YCBCR84442P), 0x3039_0005);
@@ -1758,12 +1792,10 @@ mod tests {
         }
     }
 
-    /// Each two-plane format addresses an axis past its edge as Metal does (module docs,
-    /// **Addressing**; measured by the conformance cases `ycbcr-plane-samples-*`): whether the axis
-    /// clamps to the edge, and whether its texels past the edge are the border colour, under each
-    /// address mode. `RGB8_420_2P` clamps under every mode but a mirror one, `RGB8_444_2P` under a
-    /// border mode, `YCBCR8_444_2P` honours every mode, and `YCBCR10_420_2P` honours both border
-    /// modes and clamps under clamp to edge and repeat.
+    /// The addressing of each format under every mode. On an M4 Pro, nearest and linear
+    /// samples two texels past either edge of an 8 x 4 4:2:0 surface still read the edge
+    /// under both mirror modes, as under repeat. A converted format alone takes the border
+    /// colour under the two border modes.
     #[test]
     fn each_two_plane_format_addresses_an_axis_past_its_edge_as_metal_does() {
         use super::{class, ku, reads_codes, Axis, Flag};
@@ -1771,7 +1803,6 @@ mod tests {
         use crate::spirv::builder::ModuleBuilder;
         use crate::spirv::ir::Type as SType;
         const BORDER: [M; 2] = [M::ClampToZero, M::ClampToBorderColor];
-        const MIRROR: [M; 2] = [M::MirrorClampToEdge, M::MirrorRepeat];
         const MODES: [M; 6] = [
             M::ClampToEdge,
             M::MirrorClampToEdge,
@@ -1783,24 +1814,18 @@ mod tests {
         let among = |modes: &[M], mode: M| modes.iter().any(|m| m.as_raw() == mode.as_raw());
         // Each format, the modes under which an axis clamps, and those whose texels past the edge
         // are the border colour.
-        let rows: [(PixelFormat, &[M], &[M]); 4] = [
-            (
-                PixelFormat::RGB84202P,
-                &[
-                    M::ClampToEdge,
-                    M::Repeat,
-                    M::ClampToZero,
-                    M::ClampToBorderColor,
-                ],
-                &[],
-            ),
+        let non_border = &[
+            M::ClampToEdge,
+            M::MirrorClampToEdge,
+            M::Repeat,
+            M::MirrorRepeat,
+        ];
+        let rows: [(PixelFormat, &[M], &[M]); 5] = [
+            (PixelFormat::RGB84202P, &MODES, &[]),
             (PixelFormat::RGB84442P, &BORDER, &[]),
             (PixelFormat::YCBCR84442P, &[], &BORDER),
-            (
-                PixelFormat::YCBCR104202P,
-                &[M::ClampToEdge, M::Repeat],
-                &BORDER,
-            ),
+            (PixelFormat::YCBCR84202P, non_border, &BORDER),
+            (PixelFormat::YCBCR104202P, non_border, &BORDER),
         ];
         let mut b = ModuleBuilder::new();
         let void = b.ty(SType::Void).expect("void");
@@ -1813,7 +1838,6 @@ mod tests {
                 let axis = Axis {
                     mode: ku(&mut fb, mode.as_raw()).expect("the mode"),
                     border: Flag::Known(among(&BORDER, mode)),
-                    mirror: Flag::Known(among(&MIRROR, mode)),
                 };
                 let got = class(&mut fb, axis, shape).expect("the class");
                 let known = |flag: Flag, what: &str| match flag {

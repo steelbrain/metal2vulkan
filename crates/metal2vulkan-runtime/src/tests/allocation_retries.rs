@@ -70,7 +70,7 @@ use std::time::{Duration, Instant};
 
 /// Waits until the device made its internals and holds a wholly free unit of each class, so the
 /// block-maker thread makes nothing while the test runs.
-fn settle(device: &Device) {
+pub(crate) fn settle(device: &Device) {
     let core = device.core();
     core.pool.await_internals();
     within("a wholly free unit in each class", || {
@@ -80,7 +80,7 @@ fn settle(device: &Device) {
 
 /// Takes a block of `class` and `len` bytes, longer than a unit, so an allocation of its own, and
 /// gives it back: the allocation is idle, and the idle rule weighs it. Its number.
-fn idle(name: &str, device: &Device, class: MemoryClass, len: u64) -> AllocationId {
+pub(crate) fn idle(name: &str, device: &Device, class: MemoryClass, len: u64) -> AllocationId {
     let block = (device.take_block(class, len))
         .unwrap_or_else(|error| panic!("{name}: a block to give back: {error}"));
     let (id, allocation) = (block.id, block.allocation);
@@ -96,7 +96,7 @@ fn late() {
 }
 
 /// Whether the pool still holds `allocation` of `class`.
-fn holds(device: &Device, class: MemoryClass, allocation: AllocationId) -> bool {
+pub(crate) fn holds(device: &Device, class: MemoryClass, allocation: AllocationId) -> bool {
     (device.core().pool.allocations(class).iter()).any(|&(id, ..)| id == allocation)
 }
 
@@ -501,10 +501,10 @@ fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
 
 /// The block-maker thread's frees held (`SubmitCalls::hold_frees`) until this drops, at a test's
 /// end or in its panic, so the device's teardown never waits on a held one.
-struct HeldFrees<'a>(&'a SubmitCalls);
+pub(crate) struct HeldFrees<'a>(&'a SubmitCalls);
 
 impl<'a> HeldFrees<'a> {
-    fn new(calls: &'a SubmitCalls) -> HeldFrees<'a> {
+    pub(crate) fn new(calls: &'a SubmitCalls) -> HeldFrees<'a> {
         calls.hold_frees(true);
         HeldFrees(calls)
     }
@@ -702,7 +702,7 @@ fn a_shared_allocation_out_of_memory_waits_for_a_free_in_flight_and_goes_on_its_
 
 /// (j) A Shared take whose first call fails once out of host memory, with nothing idle, while the
 /// block-maker thread's free of memory given back to it is in flight: a buffer and its own
-/// allocation, given back as a staging buffer of a copy's own (`Pool::give_back_loose`), which the
+/// allocation, given back as a parameter ring block is (`Pool::give_back_loose`), which the
 /// thread took from its queue and is held inside the free of (`SubmitCalls::hold_frees`). The
 /// take's own pass finds nothing to free; it waits for that free to end, which the test lets go
 /// once the take waits for it (`Pool::free_waiters`) or has returned, and its second call
@@ -745,7 +745,7 @@ fn a_shared_allocation_out_of_memory_waits_for_a_given_back_free_in_flight() {
             .expect("its memory");
             // SAFETY: the memory is the buffer's own, of its length.
             unsafe { vk_device.bind_buffer_memory(buffer, memory, 0) }.expect("a bind");
-            let loose = crate::memory::Loose::Staging {
+            let loose = crate::memory::Loose::RingBlock {
                 buffer,
                 memory,
                 bytes: needs.size,
@@ -869,7 +869,7 @@ fn a_shared_allocation_out_of_memory_retries_after_a_free_ended_before_its_pass(
 /// Wakes the block-maker thread as it drops (`Pool::nudge`): a test that ends in a panic with the
 /// thread asleep through a wake it missed lets the thread go on, so the device's teardown, which
 /// joins it, returns.
-struct Nudge<'a>(&'a Pool);
+pub(crate) struct Nudge<'a>(pub(crate) &'a Pool);
 
 impl Drop for Nudge<'_> {
     fn drop(&mut self) {

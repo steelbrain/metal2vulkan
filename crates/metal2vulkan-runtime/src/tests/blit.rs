@@ -63,19 +63,16 @@
 //!   too, each byte of the range and no other, as plain Metal's copy (probe
 //!   `blit_buffer_copy_unaligned.m`, jobs m3-max-69613 and m3-max-69614); a copy into a Managed
 //!   buffer lands in the bytes shaders reach, which a synchronize brings to the host.
-//! - A fill takes a range of whole words inside the buffer: an empty range or one past the end is
-//!   `Refusal::FillRange`, one of no whole words `Gap::FillAlignment`. Under a device cfg its
-//!   bytes are plain Metal's (probe `blit_fill_rules.m`, job m3-max-43571), at one submission and
-//!   three barriers alone.
+//! - A fill takes any range inside the buffer: an empty range or one past the end is
+//!   `Refusal::FillRange`. Under a device cfg its bytes are plain Metal's (probe
+//!   `blit_fill_rules.m`, job m3-max-43571), at one submission and three barriers alone, a range
+//!   off whole words too, each byte of the range and no other.
 //! - Under a device cfg: a synchronize brings the host's bytes of a Managed buffer up to date with
 //!   a fill before it, to plain Metal's bytes (probe `blit_synchronize_rules.m`, job
 //!   m3-max-43632): by one copy between two barriers where the buffer has a device copy, which
 //!   the fill alone does not reach; by nothing where it has none. Each is counted and is no
-//!   submission of its own; one of a texture without named bytes records nothing. A synchronize
-//!   of a Managed texture copies each level of its image into its place in the named bytes,
-//!   level 0 plain Metal's getBytes after a synchronize (job m3-max-43667), between one pair of
-//!   barriers. A blit's segment ends reaching the host exactly where it wrote Shared memory or
-//!   synchronized a device copy or a Managed texture.
+//!   submission of its own; one of a texture over no buffer records nothing. A blit's segment
+//!   ends reaching the host exactly where it wrote Shared memory or synchronized a device copy.
 
 use crate::blit::{
     buffer_copy, buffer_to_buffer, fill_range, texture_copy, BufferChunks, BufferCopy,
@@ -1391,9 +1388,10 @@ fn a_copy_between_buffers_takes_ranges_inside_both_and_cuts_two_buffers_bytes_th
 }
 
 #[test]
-fn a_fill_takes_whole_words_of_a_range_inside_the_buffer() {
-    // The range's offset is the buffer's in its block plus its own.
-    assert!(matches!(fill_range(256, 64, 4..12), Ok((260, 8))));
+fn a_fill_takes_any_range_inside_the_buffer() {
+    // The range's first byte and the byte after its last, in the block: the buffer's offset
+    // there plus the range's own.
+    assert!(matches!(fill_range(256, 64, 4..12), Ok((260, 268))));
     for (start, end) in [(8, 8), (60, 68), (12, 4)] {
         assert!(
             matches!(
@@ -1403,11 +1401,12 @@ fn a_fill_takes_whole_words_of_a_range_inside_the_buffer() {
             "{start}..{end}"
         );
     }
-    for (base, start, end) in [(0, 1, 9), (0, 4, 10), (2, 4, 12)] {
+    // Off whole words, as Metal fills them byte by byte.
+    for (base, start, end) in [(0, 1, 9), (0, 4, 10), (2, 4, 12), (0, 5, 7)] {
         assert!(
             matches!(
                 fill_range(base, 64, start..end),
-                Err(Error::Unsupported(Gap::FillAlignment { .. }))
+                Ok(range) if range == (base + start, base + end)
             ),
             "{base}: {start}..{end}"
         );
@@ -1421,10 +1420,9 @@ pub(crate) mod on_device {
     };
     use crate::tests::labels::Label;
     use crate::{
-        BlitCommandEncoder, Buffer, BufferLayout, BytesPlace, CommandBuffer, CommandBufferStatus,
-        Device, DispatchType, Error, Gap, HeapRange, IndexClass, MemoryClass, PixelFormat, Refusal,
-        Region, Resource, StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage,
+        BlitCommandEncoder, Buffer, BufferLayout, CommandBuffer, CommandBufferStatus, Device,
+        DispatchType, Error, Gap, HeapRange, IndexClass, MemoryClass, PixelFormat, Refusal, Region,
+        Resource, StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
@@ -2557,6 +2555,7 @@ pub(crate) mod on_device {
                     pitch_multiple,
                     start_multiple: 1,
                     planes: &planes,
+                    modifiers: &[],
                 };
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -3089,8 +3088,64 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A fill whose whole words are fewer than 64 KiB and start at a nonzero multiple of 64 KiB
+    /// of the `VkBuffer` its bytes lie in, whose first word one `vkCmdUpdateBuffer` writes
+    /// (`crate::fill::record`), writes every byte of its range and no other: 4, 8 and 65,532
+    /// bytes at 64 KiB, 4,096 at 128 KiB, and 10 from the byte before 64 KiB, the buffer starting
+    /// at a multiple of 64 KiB of its `VkBuffer` (asserted). So do the fills beside that shape:
+    /// 64 KiB at 64 KiB, and 4 bytes a word past it.
+    #[test]
+    fn every_device_fills_short_ranges_on_later_64_kib_boundaries() {
+        each_device(Label::BlitFillBoundary, |name, _, device| {
+            const UNIT: u64 = 64 << 10;
+            let len = 3 * UNIT + 8;
+            let block = device
+                .take_block(MemoryClass::Shared, len)
+                .expect("a Shared block");
+            let buffer = device.new_buffer(block.id, 0, len, None).expect("a buffer");
+            let (_, base) = crate::buffer::BufferObject::device_range(&buffer);
+            assert!(
+                base.is_multiple_of(UNIT),
+                "{name}: the buffer starts at byte {base} of its VkBuffer"
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let before = vec![0x5a; len as usize];
+            for (start, size) in [
+                (UNIT, 4),
+                (UNIT, 8),
+                (2 * UNIT, 4096),
+                (UNIT, UNIT - 4),
+                (UNIT, UNIT),
+                (UNIT + 4, 4),
+                (UNIT - 1, 10),
+            ] {
+                write(&buffer, &before);
+                let cb = queue.command_buffer().expect("a command buffer");
+                let mut blit = cb.blit_command_encoder().expect("an encoder");
+                let range = start..start + size;
+                blit.fill_buffer(&buffer, range.clone(), 0xab)
+                    .expect("a fill");
+                blit.end_encoding();
+                cb.commit().expect("a commit");
+                finished(name, &cb);
+                assert_eq!(cb.error(), None, "{name}: {range:?}");
+                for (i, byte) in read(&buffer).into_iter().enumerate() {
+                    let want = if range.contains(&(i as u64)) {
+                        0xab
+                    } else {
+                        0x5a
+                    };
+                    assert_eq!(byte, want, "{name}: {range:?} at byte {i}");
+                }
+            }
+        });
+    }
+
     /// A fill's bytes are plain Metal's, everything around the range kept, at one submission and
-    /// three barriers alone, the segment's end reaching the host.
+    /// three barriers alone, the segment's end reaching the host; so are a fill's of a range that
+    /// starts or ends off a whole 4-byte word, or both, the rows of the probe `blit_fill_rules.m`
+    /// that Metal fills byte by byte (`offset-byte` 1..9, `length-byte` 4..10, `bytes` 3..13), and
+    /// one of 2 bytes inside a word, each byte of the range and no other.
     #[test]
     fn every_device_fills_a_range_of_a_buffer() {
         each_device(Label::BlitFill, |name, _, device| {
@@ -3129,6 +3184,35 @@ pub(crate) mod on_device {
                 metal(want, 0x5d28_bc84_b408_472d),
                 "{name}: the fill"
             );
+            for (start, end) in [(1, 9), (4, 10), (3, 13), (5, 7)] {
+                let before = pattern(64, 21);
+                write(&buffer, &before);
+                settled(&device);
+                let metrics = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                encoder
+                    .fill_buffer(&buffer, start..end, 0xab)
+                    .unwrap_or_else(|error| panic!("{name}: {start}..{end}: {error}"));
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}: {start}..{end}");
+                let after = counters.metrics();
+                assert_eq!(
+                    (
+                        after.submissions - metrics.submissions,
+                        after.barriers - metrics.barriers,
+                        after.bytes_copied - metrics.bytes_copied,
+                        after.passes - metrics.passes,
+                    ),
+                    (1, 3, 0, 1),
+                    "{name}: {start}..{end}: submissions, barriers, bytes copied, passes"
+                );
+                let mut want = before;
+                want[start as usize..end as usize].fill(0xab);
+                assert_eq!(read(&buffer), want, "{name}: the fill of {start}..{end}");
+            }
         });
     }
 
@@ -3380,7 +3464,7 @@ pub(crate) mod on_device {
     /// alone leaves the host's bytes as they were, and the synchronize is one copy between two
     /// barriers; where it has none the host reads the fill's bytes at once and the synchronize
     /// records nothing. Either way it is counted, is no submission of its own, and the segment's
-    /// end reaches the host. A synchronize of a texture without named bytes records nothing.
+    /// end reaches the host. A synchronize of a texture over no buffer records nothing.
     #[test]
     fn every_device_synchronizes_a_managed_buffer() {
         each_device_in_both_forms(Label::BlitSynchronize, |name, _, device| {
@@ -3463,7 +3547,7 @@ pub(crate) mod on_device {
                 "{name}: the synchronized fill (device copy: {copied})"
             );
 
-            // A synchronize of a texture without named bytes records nothing: the command buffer
+            // A synchronize of a texture over no buffer records nothing: the command buffer
             // has nothing for the GPU, and takes no submission and no barrier.
             settled(&device);
             let metrics = counters.metrics();
@@ -3563,100 +3647,6 @@ pub(crate) mod on_device {
             }
             // The copy out of the texture brought the Private buffer's fill to the host.
             assert_eq!(read(&shared), vec![1; 256], "{name}: the bytes");
-        });
-    }
-
-    /// A synchronize of a Managed texture copies each level of its image into its place in the
-    /// consumer's named bytes, rows 256 bytes apart, everything between them kept, level 0 plain
-    /// Metal's: one submission, two barriers and the segment's end reaching the host, no byte of
-    /// the runtime's own. Copies into the texture alone leave the named bytes as they were.
-    #[test]
-    fn every_device_synchronizes_a_managed_texture_into_its_named_bytes() {
-        each_device(Label::BlitSynchronizeTexture, |name, _, device| {
-            let block = (device.take_block(MemoryClass::Shared, 8192)).expect("a Shared block");
-            let named = (device.new_buffer(block.id, 0, 2048, Some(0))).expect("a buffer");
-            let source = (device.new_buffer(block.id, 4096, 128, Some(0))).expect("a buffer");
-            let (level0, level1) = (pattern(64, 21), pattern(16, 99));
-            write(&source, &[level0.clone(), level1.clone()].concat());
-            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
-            d.mipmap_level_count = 2;
-            d.usage = TextureUsage::RENDER_TARGET;
-            let place = |offset| BytesPlace {
-                offset,
-                bytes_per_row: 256,
-                bytes_per_image: 0,
-            };
-            // A colour render target takes an index.
-            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
-            let places = [place(0), place(1024)];
-            let texture = (device.new_managed_texture(&d, Some(4096), &named, &places))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let queue = device.new_command_queue(4).expect("a queue");
-            let counters = device.counters();
-
-            // The copies into the image alone.
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
-            for (offset, bytes_per_row, side, level) in [(0, 16, 4, 0), (64, 8, 2, 1)] {
-                let layout = BufferLayout {
-                    offset,
-                    bytes_per_row,
-                    bytes_per_image: 0,
-                };
-                let at = TexturePlace {
-                    level,
-                    ..TexturePlace::default()
-                };
-                encoder
-                    .copy_from_buffer(&source, layout, [side, side, 1], &texture, at)
-                    .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
-            }
-            encoder.end_encoding();
-            run(name, &command_buffer);
-            assert_eq!(read(&named), vec![0; 2048], "{name}: the copies alone");
-
-            // The synchronize.
-            settled(&device);
-            let metrics = counters.metrics();
-            let reaches = counters.host_reaches();
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
-            encoder
-                .synchronize_resource(Resource::Texture(&texture))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            encoder.end_encoding();
-            run(name, &command_buffer);
-            let after = counters.metrics();
-            assert_eq!(
-                (
-                    after.submissions - metrics.submissions,
-                    after.barriers - metrics.barriers,
-                    after.bytes_copied - metrics.bytes_copied,
-                    after.synchronizations - metrics.synchronizations,
-                    counters.host_reaches() - reaches,
-                ),
-                (1, 3, 0, 1, 1),
-                "{name}: submissions, barriers, bytes copied, synchronizations, host reaches"
-            );
-            let got = read(&named);
-            let rows = |at: usize, row: usize, count: usize| -> Vec<u8> {
-                (0..count)
-                    .flat_map(|y| got[at + y * 256..at + y * 256 + row].to_vec())
-                    .collect()
-            };
-            assert_eq!(
-                rows(0, 16, 4),
-                metal(level0, 0xa918_a78f_c82c_bba5),
-                "{name}: level 0"
-            );
-            assert_eq!(rows(1024, 8, 2), level1, "{name}: level 1");
-            let mut between = got.clone();
-            for (at, row, count) in [(0, 16, 4), (1024, 8, 2)] {
-                for y in 0..count {
-                    between[at + y * 256..at + y * 256 + row].fill(0);
-                }
-            }
-            assert_eq!(between, vec![0; 2048], "{name}: the bytes between the rows");
         });
     }
 }

@@ -4,7 +4,9 @@
 use crate::air::abi::Access as AbiAccess;
 use crate::air::intrinsics::{ImageDim, ImageShape};
 use crate::device::requirements::{FormatUsage, VkFeature};
-use crate::error::{Capability, Error, Feature, IdentityCause, LowerFamily, Unsupported};
+use crate::error::{
+    ArgumentBufferCause, Capability, Cause, Error, Feature, IdentityCause, LowerFamily, Unsupported,
+};
 use crate::lower::select::SelectCx;
 use crate::memory::contain;
 use crate::metal::TextureType;
@@ -75,6 +77,8 @@ pub struct Uses {
     /// An integer texel's write reads the widths of the bound texture's channels
     /// (`IntRange::SlotWord`): the slot's storage choice declares no format.
     pub int_channels: bool,
+    /// Read through a sampler (Metal 4.1 `read(sampler s, ...)`, `super::Through`).
+    pub through: bool,
 }
 
 /// The `OpTypeImage` a slot is declared as, and the conversion a storage image's class needs.
@@ -157,7 +161,7 @@ pub struct SlotPlan {
     pub oob_alpha: bool,
     /// The device is left both an out-of-bounds store and an out-of-bounds load of the set-1 array
     /// the slot's class indexes, through any slot or group of any of its classes (`array_of`),
-    /// so its variable is decorated `Volatile`; set by [`finish`].
+    /// so accesses to that array must be volatile. Set by [`finish`].
     pub volatile: bool,
     /// An access of the slot places a texel offset by Metal's rule on an axis that may repeat or
     /// mirror (`sampler::position::offset_dropped`), which reads a view's parent's base-level size:
@@ -174,6 +178,8 @@ pub struct SlotPlan {
     /// its word names a format held as its planes, its `float` 2D sampled reads and samples read
     /// Metal's texels from both planes (`super::planes`).
     pub two_plane: bool,
+    /// The slot is rows-capable (`TextureSlot::rows`), set by [`finish`] ([`rows_capable`]).
+    pub rows: bool,
 }
 
 impl SlotPlan {
@@ -191,6 +197,7 @@ impl SlotPlan {
             decl: None,
             chroma: false,
             two_plane: false,
+            rows: false,
         }
     }
 
@@ -243,6 +250,7 @@ impl SlotPlan {
             declared_format: (self.decl.as_ref()).is_some_and(|d| {
                 d.usage == ImageUsage::Storage && d.format != crate::spv::ImageFormat::Unknown
             }),
+            rows: self.rows,
         })
     }
 }
@@ -272,8 +280,8 @@ pub struct HeapPlan {
     /// element.
     pub levels: Option<(ImageHandleClass, ImageDecl)>,
     /// Some group or slot of its set-1 array, through any of the array's classes (`array_of`),
-    /// is left out-of-bounds stores and some out-of-bounds loads by the device, so the group's
-    /// variables (its class's and its `R32` class's) are decorated `Volatile`; set by [`finish`].
+    /// leaves both out-of-bounds stores and loads to the device. Accesses through the group's
+    /// class and its `R32` class must both be volatile. Set by [`finish`].
     pub volatile: bool,
 }
 
@@ -312,7 +320,8 @@ impl HeapPlan {
 /// sampled through a separate heap sampler), checked on the profile: the descriptor-indexing
 /// features the heap array needs (a runtime array, partially bound, indexed non-uniformly, updated
 /// after bind), and a storage class's formatless access. What the profile lacks is one
-/// `Unsupported{ArgumentBufferTextures}` naming all of it.
+/// `Unsupported{ArgumentBufferTextures}` naming all of it, its cause `HeapFeatures`; a cube group
+/// read, written or updated by face is not implemented (`HeapCube`).
 fn declare_heap(cx: &SelectCx<'_>, h: &HeapPlan, shape: ImageShape) -> Result<HeapDecl, Error> {
     if !(h.access == ImageAccess::Storage && h.uses.atomic) {
         return Ok((declare_heap_as(cx, h, shape, false)?, None));
@@ -366,7 +375,7 @@ fn declare_heap_as(
             (Dim::Cube, SymDim::Cube)
         }
         ImageDim::Cube => {
-            return Err(Unsupported::not_implemented(Feature::ArgumentBufferTextures).into())
+            return Err(Unsupported::argument_buffer(ArgumentBufferCause::HeapCube).into())
         }
     };
     let buffer = shape.dim == ImageDim::Buffer;
@@ -522,9 +531,11 @@ fn declare_heap_as(
         }
     }
     if !missing.is_empty() {
-        return Err(
-            Unsupported::needs_any_of(Feature::ArgumentBufferTextures, vec![missing]).into(),
-        );
+        return Err(Unsupported {
+            cause: Some(Cause::ArgumentBuffer(ArgumentBufferCause::HeapFeatures)),
+            ..Unsupported::needs_any_of(Feature::ArgumentBufferTextures, vec![missing])
+        }
+        .into());
     }
     // A heap `ulong` texture would need a heap class of its own (its `RG32` declaration is not
     // the formatless class's); not implemented.
@@ -636,8 +647,8 @@ pub(super) fn write_guard(cx: &SelectCx<'_>, buffer: bool) -> bool {
 }
 
 /// Whether the device's robustness is left both an out-of-bounds store and an out-of-bounds
-/// load of one resource variable with `uses` (`buffer`: a texel buffer), so that variable must be
-/// `Volatile`.
+/// load of one resource variable with `uses` (`buffer` indicates a texel buffer), so accesses
+/// through that variable must be volatile.
 ///
 /// Vulkan's robust image and texel-buffer access discard an out-of-bounds store and read zero out
 /// of bounds, but "if a value was previously written to the same out of bounds location in the
@@ -663,7 +674,7 @@ fn forwards(cx: &SelectCx<'_>, uses: &Uses, buffer: bool) -> bool {
 /// whose element at an index is the one texture there in its own view. A view's type and numeric
 /// type must be its class's, so the classes of one shape and numeric type are the ones whose
 /// accesses may meet at an element: a load through one may meet a store through another there.
-/// These are the arrays [`forwards`] decides `Volatile`.
+/// These are the arrays [`forwards`] decides volatile.
 fn array_of(class: ImageHandleClass) -> ImageHandleClass {
     let format = match class.format {
         StorageFormatClass::Format(_) => StorageFormatClass::Unknown,
@@ -725,20 +736,6 @@ fn storage_format(
     let images = &cx.profile.fields().images;
     let formatless_ok = (!s.uses.read || images.storage_read_without_format)
         && (!s.uses.write || images.storage_write_without_format);
-    // An 8-bit sRGB texture's storage element is its UNORM twin's view, which the slot converts
-    // to and from the format's codes (`LoweringInputs::srgb_storage`).
-    if srgb_storage(cx.inputs, s) {
-        if !cx
-            .profile
-            .accesses_without_format(s.uses.read, s.uses.write)
-        {
-            return Err(Unsupported::not_implemented(Feature::Format).into());
-        }
-        return Ok((
-            crate::spv::ImageFormat::Unknown,
-            StorageImageClass::SrgbEncode,
-        ));
-    }
     let Some(choice) = cx.inputs.storage_images.get(&s.slot) else {
         if formatless_ok {
             return Ok((
@@ -1024,7 +1021,9 @@ pub fn max_levels(profile: &crate::device::DeviceProfile, dim: ImageDim) -> u32 
 /// The level views of storage slot `s`, checked on the profile, with their facts and push fields:
 /// `None` for a slot without them. The views are the run of set 1's storage array the slot's
 /// `PushField::TextureLevelBase` names, and no fact is stated: the consumer pushes the bound
-/// texture's level count and its run's first element.
+/// texture's level count and its run's first element. A slot that holds its texture through a
+/// view of the texture's storage alias ([`aliased`]) has them whatever its levels: the run is the
+/// only place that view is.
 fn level_views(
     cx: &SelectCx<'_>,
     s: &SlotPlan,
@@ -1032,10 +1031,11 @@ fn level_views(
     push: &mut Vec<PushField>,
 ) -> Result<Option<u32>, Error> {
     let u = &s.uses;
-    if u.levels || u.level_views {
+    let views = u.level_views || (aliased(cx.inputs, s) && shape.dim != ImageDim::Buffer);
+    if u.levels || views {
         push.push(PushField::TextureLevels(s.slot));
     }
-    if !u.level_views {
+    if !views {
         return Ok(None);
     }
     // An image texel pointer into an element is not modelled (the atomics take no level).
@@ -1062,13 +1062,15 @@ pub(crate) fn image_class(s: &SlotPlan) -> TexelClass {
     s.texel.unwrap_or(TexelClass::Float)
 }
 
-/// Whether storage slot `s` holds an 8-bit sRGB texture's UNORM twin, which converts its texels to
-/// and from the format's codes (`LoweringInputs::srgb_storage`, `StorageImageClass::SrgbEncode`): a
-/// `float` or `half` slot of the set that no storage choice names.
-pub(crate) fn srgb_storage(inputs: &crate::pipeline::LoweringInputs, s: &SlotPlan) -> bool {
-    inputs.srgb_storage.contains(&s.slot)
-        && !inputs.storage_images.contains_key(&s.slot)
-        && image_class(s) == TexelClass::Float
+/// Whether storage slot `s` holds its bound texture through a view of the texture's storage
+/// alias, which the runtime places in the run of set 1's storage array the slot's
+/// `PushField::TextureLevelBase` names and never at the element the texture's resource ID holds
+/// (an argument buffer's write of such a texture finds no element there): a storage choice that
+/// does so (`StorageImageChoice::through_alias`), or an extended-range format's raw texels
+/// (`LoweringInputs::extended_range`).
+pub(crate) fn aliased(inputs: &crate::pipeline::LoweringInputs, s: &SlotPlan) -> bool {
+    let converts = (inputs.storage_images.get(&s.slot)).is_some_and(|c| c.through_alias());
+    s.storage() && (converts || inputs.extended_range.contains_key(&s.slot))
 }
 
 /// The declaration of slot `s`, checked on the profile, with the facts, push fields, and
@@ -1315,6 +1317,26 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             s.volatile = volatile;
         }
     }
+    if !volatile_arrays.is_empty() {
+        crate::lower::sync::memory_model::volatile_images(cx);
+    }
+    // Which slots are rows-capable, now that each one's uses and declaration are whole; under
+    // `LoweringInputs::texture_rows` each pushes its rows (`PushField::TextureRows`).
+    let capable: Vec<u32> = (cx.families.texture.slots.iter())
+        .filter(|(index, s)| rows_capable(cx, **index, s))
+        .map(|(index, _)| *index)
+        .collect();
+    for index in capable {
+        let Some(s) = cx.families.texture.slots.get_mut(&index) else {
+            continue;
+        };
+        s.rows = true;
+        if cx.inputs.texture_rows {
+            push.push(PushField::TextureRows(s.slot));
+            let (texel, uses) = (s.texel, (s.uses.read, s.uses.write, s.storage()));
+            super::rows::plan_slot(&mut cx.families.texture.rows, texel, uses);
+        }
+    }
     cx.facts.extend(facts);
     cx.push.extend(push);
     // A slot's texture is the element of the set-1 array of its declaration's class
@@ -1324,6 +1346,42 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         cx.push.insert(PushField::SlotGuestBase(s.slot));
     }
     Ok(())
+}
+
+/// Whether slot `s` (at `index`), its uses and declaration whole, is rows-capable
+/// (`TextureSlot::rows`): a plain 2D slot that is read, written or queried, never sampled,
+/// gathered, compared, updated by an atomic, read through a sampler, offset by a sampler's rule,
+/// or accessed at a level other than the constant 0 through level views, whose texels keep their
+/// own form (its declaration's class `Identity`, with no extended range, RGBX channel, level
+/// views, 4:2:2 decode, two planes or in-place read), of a `float`, `int` or `uint` texel class
+/// where it has one; and a storage slot the device reads and writes without a format as it does
+/// (`DeviceProfile::accesses_without_format`), as its rows are a storage texel buffer declared
+/// without one.
+fn rows_capable(cx: &SelectCx<'_>, index: u32, s: &SlotPlan) -> bool {
+    let u = &s.uses;
+    let plain = s.shape.is_some_and(|shape| {
+        shape.dim == ImageDim::D2 && !shape.array && !shape.ms && !shape.depth
+    });
+    let accessed = u.read || u.write || u.query;
+    let image_only = u.sample
+        || u.compare
+        || u.atomic
+        || u.level_views
+        || u.dynamic_level
+        || u.faces
+        || u.through
+        || s.offset_base;
+    let own_form = s.decl.is_some_and(|d| {
+        d.class == StorageImageClass::Identity
+            && d.extended.is_none()
+            && !d.x_channel
+            && d.level_views.is_none()
+    }) && !s.chroma
+        && !s.two_plane
+        && !cx.families.texture.in_place.contains_key(&index);
+    let texel = !matches!(s.texel, Some(TexelClass::Uint64));
+    let arrays = super::rows::arrays_held(cx.profile, (s.storage(), false), (u.read, u.write));
+    plain && accessed && !image_only && own_form && texel && arrays
 }
 
 impl SlotPlan {
@@ -1364,19 +1422,19 @@ impl SlotPlan {
 /// elements of the same array, the run its `PushField::TextureLevelBase` names. A sampled cube or
 /// cube array, read by face or not, is its cube view's ([`samples_cube_element`]). `None` for a
 /// declaration the identity arrays hold no element of yet: a sampled cube viewed as an array (a
-/// cube whose faces an emulated filter fetches), a texture buffer's parts, an extended-range or
-/// RGBX form, or a storage image with another format or a conversion. A storage image without a
-/// format whose class converts 8-bit sRGB codes (`SrgbEncode`, `LoweringInputs::srgb_storage`) is
-/// an element of the array without a format: the runtime holds such a texture's UNORM twin there.
+/// cube whose faces an emulated filter fetches), a texture buffer's parts, or a storage image of
+/// an extended-range or RGBX form, another format or a conversion that does not read its run of
+/// level elements. A storage slot that holds its texture through a view of the texture's storage
+/// alias ([`aliased`]) always reads that run, whose elements hold views of the alias's format: its
+/// class is the array's of the alias's format, declared or without one.
 pub(crate) fn identity_class(decl: &ImageDecl) -> Option<ImageHandleClass> {
     let storage = decl.usage == ImageUsage::Storage;
-    let srgb = storage
-        && decl.class == StorageImageClass::SrgbEncode
-        && decl.format == crate::spv::ImageFormat::Unknown;
+    let run = storage && decl.level_views.is_some();
     let plain = !(decl.cube_as_array && !storage)
-        && decl.extended.is_none()
-        && !decl.x_channel
-        && (decl.class == StorageImageClass::Identity || srgb);
+        && (run
+            || (decl.extended.is_none()
+                && !decl.x_channel
+                && decl.class == StorageImageClass::Identity));
     let dim = match decl.dim {
         Dim::D1 => SymDim::D1,
         Dim::D2 => SymDim::D2,
@@ -1392,6 +1450,9 @@ pub(crate) fn identity_class(decl: &ImageDecl) -> Option<ImageHandleClass> {
         (true, crate::spv::ImageFormat::R32i) => StorageFormatClass::Format(vk::Format::R32_SINT),
         (true, crate::spv::ImageFormat::Rg32ui) => {
             StorageFormatClass::Format(vk::Format::R32G32_UINT)
+        }
+        (true, format) if run => {
+            StorageFormatClass::Format(crate::metal::format::image_format_vk(format)?)
         }
         (true, _) => return None,
     };

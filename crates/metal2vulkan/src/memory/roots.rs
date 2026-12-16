@@ -1,4 +1,4 @@
-//! Dynamic roots: which roots are wide, and the root table's entries.
+//! Dynamic roots: which roots are wide.
 //!
 //! **Wide roots.** A buffer pointer whose root set contains `Dynamic` (a pointer loaded from
 //! memory or made from an integer) is a *wide* fat pointer `(root, at, host, size: u64)`, `at`
@@ -10,11 +10,7 @@
 //! ([`wide_roots`]). A pointer is wide exactly when one of its roots is (the null root joins no
 //! component: every set may hold it). Operands and results of one pointer operation are
 //! therefore always of one width, and a static slot reached by a wide pointer is only ever
-//! reached by wide pointers, through the root table (`BufferForm::Psb`).
-//!
-//! **The root table** is read at the device address in `PushField::RootTableAddress`: 32-byte
-//! entries `{host, guest, size, bind_offset}: u64` ([`ENTRY_BYTES`], [`GUEST`], [`BIND_OFFSET`]),
-//! entry `2 + n` being `[[buffer(n)]]` ([`entry_field`]).
+//! reached by wide pointers (`BufferForm::Psb`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,14 +21,8 @@ use crate::error::{Error, InternalError, InternalKind};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, MemAccess, Type};
+use crate::spirv::ir::{ConstBits, Constant, Type};
 
-/// Bytes of one root-table entry.
-pub const ENTRY_BYTES: u64 = 32;
-/// Byte offset of an entry's `guest` field (the allocation's Metal address).
-pub const GUEST: u64 = 8;
-/// Byte offset of an entry's `bind_offset` field (parameter slots only; 0 in the resident set).
-pub const BIND_OFFSET: u64 = 24;
 /// The wide roots (the module docs' rule): every root of a component, over the given buffer
 /// pointer root sets, that holds `Dynamic`.
 ///
@@ -129,33 +119,6 @@ pub fn k64(fb: &mut FunctionBuilder<'_>, v: u64) -> BResult<Value> {
         bits: ConstBits(v),
     })?;
     fb.module().const_value(c)
-}
-
-/// The `u64` field at byte `field` of entry `root` (a `u64`) of the root table at `table`.
-pub fn entry_field(
-    fb: &mut FunctionBuilder<'_>,
-    table: Value,
-    root: Value,
-    field: u64,
-) -> BResult<Value> {
-    let stride = k64(fb, ENTRY_BYTES)?;
-    let at = fb.binary(BinOp::IMul, root, stride)?;
-    let at = if field == 0 {
-        at
-    } else {
-        let f = k64(fb, field)?;
-        fb.binary(BinOp::IAdd, at, f)?
-    };
-    let addr = fb.binary(BinOp::IAdd, table, at)?;
-    let u64_ = u64_ty(fb)?;
-    let p = fb.device_place(addr, u64_)?;
-    fb.load(
-        p,
-        MemAccess {
-            aligned: Some(8),
-            ..MemAccess::default()
-        },
-    )
 }
 
 #[cfg(test)]

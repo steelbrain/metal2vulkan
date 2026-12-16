@@ -1698,6 +1698,38 @@ pub trait Side {
         Err(Failure::unavailable("plane_texture"))
     }
 
+    /// [`plane_texture`](Side::plane_texture) of a texture over a surface's planes that a render
+    /// pass attaches, of `usage` ([`TargetUsage`]). The surface holds what a pass stores, which
+    /// [`Side::read_plane`] reads back through the texture's handle. A [`PlaneTexture`] over the
+    /// buffer itself is not this call's.
+    fn plane_target(
+        &mut self,
+        buffer: Handle,
+        over: &PlaneTexture,
+        usage: TargetUsage,
+    ) -> Answer<Handle> {
+        let _ = (buffer, over, usage);
+        Err(Failure::unavailable("plane_target"))
+    }
+
+    /// [`Side::plane_texture`] over a surface's planes (`over.ostype` named), with the
+    /// descriptor's usage `usage` in place of the read [`Side::plane_texture`] asks for.
+    fn plane_texture_of_usage(
+        &mut self,
+        buffer: Handle,
+        over: &PlaneTexture,
+        usage: metal2vulkan::metal::TextureUsage,
+    ) -> Answer<Handle> {
+        let _ = (buffer, over, usage);
+        Err(Failure::unavailable("plane_texture_of_usage"))
+    }
+
+    /// `usage` of the texture `texture` names, by its raw `MTLTextureUsage`.
+    fn texture_usage(&mut self, texture: Handle) -> Answer<u64> {
+        let _ = texture;
+        Err(Failure::unavailable("texture_usage"))
+    }
+
     /// `newTextureWithDescriptor:iosurface:plane:` of a surface the side makes as `surface` states
     /// ([`SurfaceTexture`]): a 2D texture of the plane's format and extent, Shared, that shaders
     /// read, over that plane.
@@ -2182,6 +2214,22 @@ pub trait Side {
         Err(Failure::unavailable("managed_naming"))
     }
 
+    /// The sequence of [`crate::tiled_textures`]'s `row`: a texture of a buffer's tiled form
+    /// (`newTiledTextureWithDescriptor:offset:bytesPerRow:`, not in Metal's public headers), and
+    /// the uses, writes and calls around it the row names, its kernel `invert_texels` of `examples`
+    /// where the row writes by one ([`crate::tiled_textures::Row::kernel`]). Answers each site
+    /// the row emits and what it held, in order ([`crate::tiled_textures::Row::metal`]). A side
+    /// whose device keeps the other number of copies of a Managed buffer than an over-Managed row
+    /// asks about answers that row with the venue's gap.
+    fn tiled_texture(
+        &mut self,
+        row: crate::tiled_textures::Row,
+        examples: Option<Handle>,
+    ) -> Answer<Vec<(&'static str, crate::tiled_textures::Seen)>> {
+        let _ = (row, examples);
+        Err(Failure::unavailable("tiled_texture"))
+    }
+
     /// A command queue's limit on uncompleted command buffers, by the probe both sides run
     /// ([`crate::queue_slots`]): the queue is made with `max` as its
     /// `maxCommandBufferCount` (`newCommandQueue` where `max` is `None`), and at most `cap` command
@@ -2263,6 +2311,10 @@ pub trait Side {
 
     /// Every byte of the plane a target lies over, read back by the host after the GPU is done
     /// with it: the whole stride of every row, so the bytes between the rows are observed too.
+    /// For a texture over a surface's planes ([`Side::plane_target`]), every byte of the surface
+    /// the case's buffer stood for, as long as that buffer: the IOSurface's own bytes on the
+    /// Metal side, which hold what a pass stored, and the buffer's on the runtime's, where the
+    /// texture lies.
     fn read_plane(&mut self, target: Handle) -> Answer<Vec<u8>> {
         let _ = target;
         Err(Failure::unavailable("read_plane"))
@@ -3084,6 +3136,28 @@ pub struct PlaneTexture {
     )>,
 }
 
+/// The usage of a texture [`Side::plane_target`] makes over a surface's planes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetUsage {
+    /// `MTLTextureUsageRenderTarget` beside `MTLTextureUsageShaderRead`.
+    RenderTarget,
+    /// `MTLTextureUsageUnknown`, under which Metal lets the texture be put to every use.
+    Unknown,
+}
+
+impl TargetUsage {
+    /// The descriptor's usage.
+    pub const fn usage(self) -> metal2vulkan::metal::TextureUsage {
+        use metal2vulkan::metal::TextureUsage;
+        match self {
+            TargetUsage::RenderTarget => {
+                TextureUsage::SHADER_READ.union(TextureUsage::RENDER_TARGET)
+            }
+            TargetUsage::Unknown => TextureUsage::UNKNOWN,
+        }
+    }
+}
+
 /// One fill of a texture, as the probe encoded it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fill {
@@ -3588,6 +3662,18 @@ pub trait Case {
         Vec::new()
     }
 
+    /// The notices the case's own work announces on the runtime's side on every venue, which a
+    /// known-gaps row of the case rests on: a row that says a difference is the device's own
+    /// answer under a note holds only while the note is announced. A replay whose run announces
+    /// none of one diverges at the notices site
+    /// ([`DivergenceKind::AssertedNoticeMissing`](crate::diff::DivergenceKind::AssertedNoticeMissing)),
+    /// so the row cannot outlive the note. It loosens nothing: each code is still declared as
+    /// any other is, by the case or by the suite ([`crate::replay::NATIVE_NOTES`]). Empty is the
+    /// default.
+    fn asserted_notices(&self) -> Vec<crate::degradation::Degradation> {
+        Vec::new()
+    }
+
     /// How many runs record mode takes the case's Metal answer over.
     ///
     /// The default ([`crate::run::RECORD_RUNS`]) is enough for a case whose behaviour is settled:
@@ -3608,6 +3694,36 @@ pub trait Case {
     /// shape the case emits, so it compares through the same path a recorded run does.
     fn carried_transcript(&self) -> Result<Option<(u32, Transcript)>, String> {
         Ok(None)
+    }
+
+    /// What the case holds of its last run beyond its transcript, which a replay prints on every
+    /// run beside the runtime's whole metrics delta across the case ([`crate::diagnosis`]); `None`
+    /// for a case that asks for no such print, which is every case but the one a diagnosis names.
+    /// `opened` is when the replay opened the device.
+    ///
+    /// A diagnostic, never a site: nothing compares it, against Metal or another run.
+    fn diagnostic(&self, _opened: std::time::Instant) -> Option<Vec<String>> {
+        None
+    }
+
+    /// The colour targets of the case's last run that a replay reads back after the case and
+    /// prints a hash of on every run ([`crate::diagnosis::colours`]): each as its pass's site, its
+    /// handle and its size, a single-sample `RGBA8Unorm` texture the host reads. Empty for every
+    /// case but the one a diagnosis names.
+    ///
+    /// The replay reads them, never the case's own run, so the case's calls on Metal stay as they
+    /// were, and the read is never a site and never compared.
+    fn diagnostic_targets(&self) -> Vec<(String, Handle, [u32; 2])> {
+        Vec::new()
+    }
+
+    /// What the case holds of its last run that bears on a divergence, given `ours`, the
+    /// transcript that diverged, and `opened`, when the replay opened the device: a line each,
+    /// printed only where the known-gaps ledger does not expect the divergence
+    /// ([`crate::report::Report::divergences`]). Empty for a case that holds nothing beyond its
+    /// transcript.
+    fn diverged(&self, _ours: &Transcript, _opened: std::time::Instant) -> Vec<String> {
+        Vec::new()
     }
 }
 

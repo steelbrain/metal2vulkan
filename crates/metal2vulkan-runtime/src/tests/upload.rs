@@ -4,19 +4,22 @@
 //!
 //! - textures made and released are freed at once: their moves to a home layout wait for a
 //!   submission, and hold nothing until one;
-//! - `replace_region` calls of twice the staging region's bytes into four textures stage every
-//!   copy in the region: no call allocates, the ring wraps, the upload goes each time its copies
-//!   take half the region, and each texture reads its last call's bytes; once the reads have
-//!   waited for every copy, the next copy's span starts at the region's start;
+//! - `replace_region` calls of twice a staging region's bytes into four textures stage every
+//!   copy in the staging regions: no call takes from the pool, the upload goes each time its
+//!   copies take half a region, the first two halves, written with the submit thread paused, in
+//!   two regions and one submission, no copy stages past the four regions, the calls left unsent
+//!   take less than half a region once every flushed upload is submitted, and each texture reads
+//!   its last call's bytes; once the reads have waited for every copy, the next copy's span starts
+//!   at the first region's start;
 //! - textures released while the upload holds them for a copy, and a block released while it
 //!   holds it for a zero fill, each send it: each is freed with no later call;
 //! - zero fills past [`UPLOAD_ENTRIES`] submit it;
-//! - the staging gauge counts the region once a copy made it, and a copy larger than the region's
-//!   staging buffer of its own until the upload that copies through it is gone;
-//! - that staging buffer, given back, counts in the given-back gauge until the block-maker thread
-//!   frees it, which holding the thread's frees delays;
-//! - a copy that finds the region full behind a `get_bytes`'s span sleeps until the read ends:
-//!   once, with no spin, waking at the read's end, and a quiesce ends the sleep;
+//! - a call finds an object the upload holds in one look, however many it holds;
+//! - the staging gauge counts the first region once a copy made it, a further region for a copy
+//!   larger than the first's room, written with the submit thread paused, and nothing more for
+//!   that copy's read;
+//! - a copy that finds all four regions full, each behind a `get_bytes`'s span, sleeps until a
+//!   read ends: once, with no spin, waking at a read's end, and a quiesce ends the sleep;
 //! - a quiesce past its deadline, a `get_bytes`'s copy in flight behind busy work, leaves the
 //!   completion thread to end alone once the copy completes, and the device then frees itself;
 //! - a `replace_region` and a new texture made after a commit held at an event wait go in the
@@ -31,10 +34,11 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::staging::REGION_LEN;
+    use crate::staging::{At, BAND_LEN, REGIONS, REGION_LEN};
     use crate::submit::{HOMES_PRUNE, UPLOAD_BYTES, UPLOAD_ENTRIES};
     use crate::tests::command::on_device::{
-        behind_busy, each_device, each_device_in_both_forms, finished, within, Busy, PATIENCE,
+        behind_busy, each_device, each_device_in_both_forms, finished, within, Busy, Resume,
+        PATIENCE,
     };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
@@ -154,6 +158,13 @@ mod on_device {
                     .collect()
             };
             let waits = counters.metrics().upload_waits;
+            // The submit thread paused over the copies of the first two halves, as a thread that
+            // lags: their flushes wake no pass, and a copy that finds no room in the regions made
+            // makes a further one (`Work::stage`), with no wait, so the pass after the resume takes
+            // both halves in one submission.
+            let lagged = 2 * per_upload;
+            core.work.pause();
+            let mut paused = Some(Resume(&core.work));
             let before = submissions();
             for seed in 0..calls {
                 let target = &targets[(seed % 4) as usize];
@@ -172,20 +183,54 @@ mod on_device {
                     blocks <= ceiling,
                     "{name}: copy {seed}: {blocks} allocations live, at most {ceiling} expected"
                 );
-                let (_, bytes, _) = core.work.pending();
-                assert_eq!(bytes, 0, "{name}: copy {seed}: staging of its own");
+                let (entries, bytes, _) = core.work.pending();
+                assert_eq!(
+                    bytes, 0,
+                    "{name}: copy {seed}: memory the uploads alone keep"
+                );
+                // However far the submit thread lags, the copies stage in at most the four
+                // regions: past them a copy waits for an upload (`Work::stage`, filled past in
+                // `every_device_waits_past_four_regions_and_makes_no_fifth`).
+                let staged = counters.gauges().staging_bytes;
+                assert!(
+                    staged <= REGIONS as u64 * REGION_LEN,
+                    "{name}: copy {seed}: {staged} bytes staged, past the {REGIONS} regions"
+                );
+                if seed + 1 == lagged {
+                    // The first region holds the first four copies, and a further one the next
+                    // two, their spans all live while nothing is sent.
+                    let regions = lagged.div_ceil(REGION_LEN / call);
+                    assert_eq!(
+                        (
+                            entries as u64,
+                            core.work.flushing(),
+                            submissions() - before,
+                            staged
+                        ),
+                        (lagged, true, 0, regions * REGION_LEN),
+                        "{name}: the calls unsent, a flush, the submissions and the bytes staged, \
+                         paused"
+                    );
+                    drop(paused.take());
+                }
             }
+            drop(paused);
             let waited = counters.metrics().upload_waits - waits;
             // The call whose copies reach half the region wakes the submit thread and does not
-            // wait for its submission (`Work::upload`), so the last uploads flushed may not be
-            // submitted yet, and a thread that lags takes every upload flushed since its last
-            // pass in one submission. Each submission carries at most the four copies the region
-            // holds at once, and the copies left unflushed take less than half of it: once the
-            // flushed ones are submitted, the copies went in at least `calls / per_upload`.
-            let least = calls / per_upload;
+            // wait for its submission (`Work::upload`), and a thread that lags takes every upload
+            // flushed since its last pass in one submission, however many copies it carries: a
+            // copy that finds no room makes a further region rather than wait. So no count of
+            // submissions is bound; once the thread has taken every flushed upload, the calls
+            // left unsent are those since the last flush, which take less than half the region.
             wait_until(
-                &format!("{name}: {calls} copies of {call} bytes in at least {least} submissions"),
-                || submissions() - before >= least,
+                &format!("{name}: the flushed uploads of {calls} copies of {call} bytes submitted"),
+                || !core.work.flushing() && submissions() > before,
+            );
+            let (unsent, _, _) = core.work.pending();
+            assert!(
+                (unsent as u64) < per_upload,
+                "{name}: {unsent} of {calls} copies unsent once the flushed ones went, fewer than \
+                 {per_upload} expected"
             );
             for (index, target) in targets.iter().enumerate() {
                 let last = calls - 1 - (calls - 1 - index as u64) % 4;
@@ -223,7 +268,7 @@ mod on_device {
                     call,
                 )
                 .unwrap_or_else(|error| panic!("{name}: the copy after the reads: {error}"));
-            let spans = core.work.staging_spans();
+            let spans = core.work.staging_spans(core);
             assert_eq!(
                 spans
                     .iter()
@@ -319,57 +364,93 @@ mod on_device {
         }
     }
 
-    /// A `get_bytes` of the region's whole 16 MiB holds the ring's one span, read, while its copy
-    /// waits behind busy work the host holds ([`Busy`]); a `replace_region` on another thread then
-    /// finds no room behind it. The write sleeps once (`staging_sleeps` rises by one and no more,
-    /// so the loop turned once to sleep and once on waking) and returns only after the read ends.
+    /// Four `get_bytes` calls of one band each, 4 MiB, on threads of their own, each hold the first
+    /// span of a staging region of its own, read, while their copies wait behind busy work the host
+    /// holds ([`Busy`]): the first takes the first region, three `replace_region` calls of one band
+    /// fill the rest of it, and each next read finds no room and makes a further region, which
+    /// three more calls fill. A `replace_region` of one band on another thread then finds no room
+    /// in any region, every region's oldest span a read's, and no region more to make: it sleeps
+    /// once (`staging_sleeps` rises by one and no more, so the loop turned once to sleep and once
+    /// on waking) and returns only after a read ends, which frees its region's first span.
     /// In the second round a quiesce on a third thread ends the sleep instead: the write is
     /// refused, and the quiesce goes idle once the busy work opens.
     #[test]
-    fn every_device_sleeps_a_staging_call_behind_a_read_until_it_ends() {
+    fn every_device_sleeps_a_staging_call_behind_reads_until_one_ends() {
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
-        let side = 2048;
+        let side = 1024;
         let len = u64::from(side) * u64::from(side) * 4;
-        assert_eq!(len, REGION_LEN, "the read's span takes the region");
+        assert_eq!(len, BAND_LEN, "each call is one band");
+        let fills = (REGION_LEN / BAND_LEN - 1) as usize;
         for (name, physical) in &devices {
             for quiesce in [false, true] {
                 let device = Device::new(physical, DeviceOptions::default())
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let counters = device.counters();
                 device
-                    .grant_indices(IndexClass::Texture, 4096, 2)
+                    .grant_indices(IndexClass::Texture, 4096, REGIONS as u32 + 2)
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let read = (device.new_texture(&square(side), Some(4096)))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let write = (device.new_texture(&square(4), Some(4097)))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let made = |index: usize| {
+                    (device.new_texture(&square(side), Some(4096 + index as u32)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                };
+                let reads: Vec<Texture> = (0..REGIONS).map(made).collect();
+                let fill = made(REGIONS);
+                let write = made(REGIONS + 1);
                 // What the device and the textures' making left pending goes and completes, so
-                // the next submission is the read's.
+                // the regions start empty.
                 let core = device.core();
                 let value = core.work.flush();
                 (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: {error}"));
-                let submitted = counters.metrics().submissions;
                 let busy = Busy::new(&device);
-                let reader = thread::spawn(move || {
-                    let mut bytes = vec![0; len as usize];
-                    read.get_bytes(&mut bytes, u64::from(side * 4), len, whole(side), 0, 0)
+                let bytes = vec![7; len as usize];
+                let replace = |texture: &Texture| {
+                    let host = crate::HostBytes::from(&bytes[..]);
+                    (texture.replace_region(whole(side), 0, 0, host, u64::from(side * 4), len))
+                        .unwrap_or_else(|error| panic!("{name}: replace_region: {error}"))
+                };
+                let mut readers = Vec::new();
+                for (index, read) in reads.into_iter().enumerate() {
+                    readers.push(thread::spawn(move || {
+                        let mut bytes = vec![0; len as usize];
+                        read.get_bytes(&mut bytes, u64::from(side * 4), len, whole(side), 0, 0)
+                    }));
+                    // The read's span taken, the first of a region of its own, its copy behind
+                    // the busy work; then the rest of the region filled.
+                    let spans = index * (fills + 1);
+                    wait_until("the read's span", || {
+                        core.work.staging_spans(core).len() > spans
+                    });
+                    for _ in 0..fills {
+                        replace(&fill);
+                    }
+                }
+                // Each region's first span a read's, sent: a call that finds no room finds every
+                // region's oldest span held by its read, not an upload to send.
+                let per = fills + 1;
+                wait_until("the reads' copies sent", || {
+                    let spans = core.work.staging_spans(core);
+                    spans.len() == REGIONS * per
+                        && (spans.iter().step_by(per))
+                            .all(|&(_, _, at)| matches!(at, At::Submitted(_)))
                 });
-                // Submitted behind the busy work: the read's span stays the ring's front, read,
-                // until the read ends.
-                wait_until("the read's submission", || {
-                    counters.metrics().submissions > submitted
-                });
+                let staged = counters.gauges().staging_bytes;
+                assert_eq!(
+                    staged,
+                    REGIONS as u64 * REGION_LEN,
+                    "{name}: every region made, behind a read"
+                );
                 let sleeps = counters.metrics().staging_sleeps;
                 let writer = thread::spawn(move || {
+                    let bytes = vec![7; len as usize];
                     write.replace_region(
-                        whole(4),
+                        whole(side),
                         0,
                         0,
-                        crate::HostBytes::from(&[7; 64][..]),
-                        16,
-                        64,
+                        crate::HostBytes::from(&bytes[..]),
+                        u64::from(side * 4),
+                        len,
                     )
                 });
                 wait_until("the write's sleep", || {
@@ -378,7 +459,7 @@ mod on_device {
                 thread::sleep(Duration::from_millis(50));
                 assert!(
                     !writer.is_finished(),
-                    "{name}: the write returned while the read held the region"
+                    "{name}: the write returned while the reads held every region's first span"
                 );
                 assert_eq!(
                     counters.metrics().staging_sleeps - sleeps,
@@ -402,23 +483,27 @@ mod on_device {
                         quiescing.join().expect("the quiesce"),
                         "{name}: the device went idle once the busy work opened"
                     );
-                    let _ = reader.join().expect("the reader");
+                    for reader in readers {
+                        let _ = reader.join().expect("a reader");
+                    }
                     drop(busy);
-                    drop(device);
+                    drop((fill, device));
                     continue;
                 }
                 busy.open();
-                (reader.join().expect("the reader"))
-                    .unwrap_or_else(|error| panic!("{name}: get_bytes: {error}"));
+                for reader in readers {
+                    (reader.join().expect("a reader"))
+                        .unwrap_or_else(|error| panic!("{name}: get_bytes: {error}"));
+                }
                 (writer.join().expect("the writer"))
                     .unwrap_or_else(|error| panic!("{name}: replace_region: {error}"));
                 assert_eq!(
                     counters.metrics().staging_sleeps - sleeps,
                     1,
-                    "{name}: the write woke at the read's end and slept no more"
+                    "{name}: the write woke at a read's end and slept no more"
                 );
                 drop(busy);
-                drop(device);
+                drop((fill, device));
                 wait_until("the teardown", || counters.gauges() == Gauges::default());
             }
         }
@@ -484,6 +569,8 @@ mod on_device {
                 .grant_indices(IndexClass::Texture, 4096, 8)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let staged = || counters.gauges().staging_bytes;
+            // Held, so the device does not go quiet and give the regions back meanwhile.
+            let clock = device.core().pool.hold_idle_clock();
             // No region before the first copy, which makes it.
             device.core().pool.await_internals();
             assert_eq!(staged(), 0, "{name}: before any copy");
@@ -502,102 +589,65 @@ mod on_device {
                     bytes.len() as u64,
                 )
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert_eq!(staged(), REGION_LEN, "{name}: the region");
-            // A copy of 2304 texels square, 21,233,664 bytes, larger than the region: a staging
-            // buffer of its own besides, until the upload that copies through it is gone.
+            assert_eq!(staged(), REGION_LEN, "{name}: the first region");
+            // A copy of 2304 texels square, 21,233,664 bytes, six bands, larger than the first
+            // region's room, with the submit thread paused, so no span of the first region frees:
+            // four bands in it and two in a further region, with no staging of its own.
             let large = 2304;
             let big = (device.new_texture(&square(large), Some(4097)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            let value = core.work.flush();
+            (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            wait_until("the completion thread's mark at the wait", || {
+                core.done.completed() >= value
+            });
             let bytes: Vec<u8> = (0..large * large * 4).map(|i| (i % 251) as u8).collect();
             let len = bytes.len() as u64;
-            big.replace_region(
-                whole(large),
-                0,
-                0,
-                crate::HostBytes::from(&bytes[..]),
-                u64::from(large * 4),
-                len,
-            )
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            core.work.pause();
+            thread::scope(|scope| {
+                let _resume = Resume(&core.work);
+                let call = scope.spawn(|| {
+                    big.replace_region(
+                        whole(large),
+                        0,
+                        0,
+                        crate::HostBytes::from(&bytes[..]),
+                        u64::from(large * 4),
+                        len,
+                    )
+                });
+                within("the call's return, the submit thread paused", || {
+                    call.is_finished()
+                });
+                (call.join().expect("the call")).unwrap_or_else(|error| panic!("{name}: {error}"));
+            });
             assert_eq!(
                 staged(),
-                REGION_LEN + len,
-                "{name}: a staging buffer of its own"
+                2 * REGION_LEN,
+                "{name}: the first region and a further one, past a large write"
             );
+            // The write's spans free on the completion thread's mark before the read looks for
+            // room, so the read's bands find it in the two regions.
+            let value = core.work.flush();
+            (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            wait_until("the completion thread's mark at the write", || {
+                core.done.completed() >= value
+            });
             let mut read = vec![0; len as usize];
             big.get_bytes(&mut read, u64::from(large * 4), len, whole(large), 0, 0)
                 .unwrap_or_else(|error| panic!("{name}: get_bytes: {error}"));
             assert!(read == bytes, "{name}: the large copy's bytes");
-            wait_until("the staging buffers gone", || staged() == REGION_LEN);
+            assert_eq!(
+                staged(),
+                2 * REGION_LEN,
+                "{name}: the two regions alone, past a large read"
+            );
+            drop(clock);
             drop((texture, big));
             drop(device);
             wait_until("the teardown", || counters.gauges() == Gauges::default());
         }
-    }
-
-    /// Memory given back to the block-maker thread counts in `Gauges::unfreed_bytes` until its
-    /// free: with the thread's frees held, a copy larger than the staging region, then a read
-    /// whose wait takes the upload that copies through it, gives its staging buffer back as that
-    /// upload retires. `staging_bytes` falls at the give-back, and `unfreed_bytes` holds the
-    /// buffer's allocation, at least the copy's bytes, until the frees go on; then it reads 0.
-    #[test]
-    fn every_device_counts_given_back_memory_until_its_free() {
-        each_device(Label::UnfreedStaging, |name, _, device| {
-            let counters = device.counters();
-            let core = device.core();
-            device
-                .grant_indices(IndexClass::Texture, 4096, 1)
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            core.pool.await_internals();
-            let unfreed = || counters.gauges().unfreed_bytes;
-            wait_until("nothing given back", || unfreed() == 0);
-            let large = 2304;
-            let big = (device.new_texture(&square(large), Some(4096)))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let bytes: Vec<u8> = (0..large * large * 4).map(|i| (i % 251) as u8).collect();
-            let len = bytes.len() as u64;
-            // The frees go on again however the test ends, so the device's teardown never waits on
-            // a held one.
-            struct Held<'a>(&'a crate::submit_calls::SubmitCalls);
-            impl Drop for Held<'_> {
-                fn drop(&mut self) {
-                    self.0.hold_frees(false);
-                }
-            }
-            core.submit_calls.hold_frees(true);
-            let held_frees = Held(&core.submit_calls);
-            big.replace_region(
-                whole(large),
-                0,
-                0,
-                crate::HostBytes::from(&bytes[..]),
-                u64::from(large * 4),
-                len,
-            )
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let mut texel = [0u8; 4];
-            let one = Region {
-                origin: [0; 3],
-                size: [1, 1, 1],
-            };
-            big.get_bytes(&mut texel, 4, 4, one, 0, 0)
-                .unwrap_or_else(|error| panic!("{name}: get_bytes: {error}"));
-            assert_eq!(texel, bytes[..4], "{name}: the copy's first texel");
-            wait_until("the staging buffer given back", || {
-                counters.gauges().staging_bytes == REGION_LEN
-            });
-            let held = unfreed();
-            println!(
-                "unfreed staging: {name}: {held} bytes given back and held for a {len}-byte copy"
-            );
-            assert!(
-                held >= len,
-                "{name}: {held} bytes given back, under the {len} of the staging buffer"
-            );
-            drop(held_frees);
-            wait_until("the given-back memory freed", || unfreed() == 0);
-            drop(big);
-        });
     }
 
     /// The uploads are cut at commits: a `replace_region` and a new texture made after a commit
@@ -744,8 +794,6 @@ mod on_device {
             .expect("a scheduled handler");
             carrier.commit().expect("a commit");
             (carried.recv_timeout(PATIENCE)).expect("the carrier's scheduled handler");
-            let zeroed = counters.metrics().texture_clear_bytes - cleared;
-            assert!(zeroed > 0, "{name}: the carrier's upload zeroes the image");
             drop(texture);
             // The later one's scheduled handler holds the submit thread past its close until `go`
             // drops.
@@ -759,6 +807,10 @@ mod on_device {
             .expect("a scheduled handler");
             later.commit().expect("a commit");
             (inside.recv_timeout(PATIENCE)).expect("the later's scheduled handler");
+            // The carrier's submission, which records its upload's moves home off the work lock,
+            // went before the later one's close.
+            let zeroed = counters.metrics().texture_clear_bytes - cleared;
+            assert!(zeroed > 0, "{name}: the carrier's upload zeroes the image");
             drop(resume);
             finished(name, &first);
             finished(name, &carrier);
@@ -889,6 +941,53 @@ mod on_device {
     /// copy, the copy-in of the range `didModifyRange:` named: two, or one on a device of unified
     /// memory. Then a `get_bytes` of the texture, whose upload goes alone, counts one more. On
     /// lavapipe each pair is read, none untimed or read as not available, and each adds GPU time.
+    /// An upload finds an object it holds in one look however many it holds: 1,024 textures are
+    /// each written by a `replace_region` into the one upload not yet submitted (no commit, and
+    /// their copies far short of half a staging region), and the last call looks for its texture
+    /// among what the upload holds at most twice (`submit::HELD_LOOKS`), where a walk of the
+    /// upload's list would look at each texture it holds.
+    #[test]
+    fn every_device_s_upload_finds_a_held_object_in_one_look() {
+        const TEXTURES: usize = 1024;
+        each_device(Label::UploadHeldLooks, |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            let count = TEXTURES as u32;
+            (device.grant_indices(IndexClass::Texture, 1, count))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let textures: Vec<Texture> = (1..=count)
+                .map(|index| {
+                    (device.new_texture(&square(4), Some(index)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                })
+                .collect();
+            let submissions = counters.metrics().submissions;
+            for (at, texture) in textures.iter().enumerate().take(TEXTURES - 1) {
+                replace(name, texture, 4, at as u8);
+            }
+            let looks = || crate::submit::HELD_LOOKS.load(Ordering::Relaxed);
+            let before = looks();
+            replace(name, &textures[TEXTURES - 1], 4, 0xff);
+            let last = looks() - before;
+            let (entries, _, _) = core.work.pending();
+            assert_eq!(
+                counters.metrics().submissions,
+                submissions,
+                "{name}: the submissions meanwhile"
+            );
+            assert!(
+                entries >= TEXTURES,
+                "{name}: the calls of the upload not yet submitted: {entries}"
+            );
+            assert!(
+                last <= 2,
+                "{name}: the looks of the last call among the {TEXTURES} textures the upload \
+                 holds: {last}"
+            );
+            drop((textures, device));
+        });
+    }
+
     #[test]
     fn every_device_counts_and_times_its_own_command_buffers() {
         use crate::tests::managed::on_device::new_managed;

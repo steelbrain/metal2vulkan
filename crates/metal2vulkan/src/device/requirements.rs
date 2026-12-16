@@ -380,6 +380,11 @@ pub enum VkFeature {
     /// buffer arguments are bound as storage buffers is made with robust buffer access 2 for its
     /// storage buffers (`RuntimeFact::RobustStorageBuffers`).
     PipelineRobustness,
+    // Appended.
+    /// `VK_EXT_shader_tile_image`'s `shaderTileImageColorReadAccess`: a fragment function reads a
+    /// colour attachment at its own pixel through its tile image (`OpColorAttachmentReadEXT`), in
+    /// rasterization order (`LoweringInputs::tile_image_attachments`).
+    ShaderTileImageColorReadAccess,
 }
 
 /// A Vulkan device extension the new core can require.
@@ -516,6 +521,9 @@ pub enum VkExtension {
     // Appended.
     /// `VK_EXT_pipeline_robustness` (core in 1.4): [`VkFeature::PipelineRobustness`].
     ExtPipelineRobustness,
+    // Appended.
+    /// `VK_EXT_shader_tile_image` (never promoted): [`VkFeature::ShaderTileImageColorReadAccess`].
+    ExtShaderTileImage,
 }
 
 /// One subgroup operation class (`VkSubgroupFeatureFlagBits`).
@@ -951,6 +959,8 @@ pub enum SpirvExtension {
     KhrPostDepthCoverage,
     // Appended.
     ExtFloat8,
+    // Appended.
+    ExtShaderTileImage,
 }
 
 /// The SPIR-V capabilities a module's [`Requirements`] list without the feature that enables them,

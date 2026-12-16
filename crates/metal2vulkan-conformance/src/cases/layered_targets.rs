@@ -15,13 +15,17 @@
 //! | `layered-render-target-array-length` | `renderTargetArrayLength` 0, 1 and 2 by a layered and a non-layered draw, at the attachment's slice 0 and slice 1 |
 //! | `layered-resolve-places` | `resolveSlice` and `resolveLevel` past the first, the shape no resolve case could state |
 //! | `layered-depth-other-slice` | the depth attachment's slice crossed with the colour attachment's, which is where a side that takes one slice for the whole pass is wrong |
+//! | `layered-volume-array-length` | `renderTargetArrayLength` 1, 2 and 3 over a 3D target's four planes, by a layered and a non-layered draw, at the attachment's `depthPlane` 0 and 1 |
+//! | `layered-volume-beside-depth` | a layered pass over a 3D target's planes with a 2D array depth attachment beside it, the second attachment Apple's layered-rendering article says a 3D target cannot have |
+//! | `layered-volume-past-depth` | a layered pass whose layers run past a 3D target's last plane: two layers from the last of four |
 //!
 //! # The targets the cases make
 //!
 //! Four of Metal's texture types, which is what gives the planes a case renders into: an
-//! `MTLTextureType2DArray` of three slices, an `MTLTextureType3D` of three planes, an
-//! `MTLTextureType2D` of a three-level mip chain, and an `MTLTextureType2DMultisampleArray` of
-//! three slices for the resolve the array case needs. The type comes **with** the shape
+//! `MTLTextureType2DArray` of three slices (four for the layer-count case), an `MTLTextureType3D`
+//! of three planes (four for the volume crosses, so two layers from plane 1 leave a plane on
+//! either side), an `MTLTextureType2D` of a three-level mip chain, and an
+//! `MTLTextureType2DMultisampleArray` of three slices for the resolve the array case needs. The type comes **with** the shape
 //! ([`TargetShape`]) rather than beside it, so no case can state a type and a count that
 //! disagree, and which field of the attachment then selects a plane -- `slice` for an array,
 //! `depthPlane` for a volume -- is what the places case crosses.
@@ -47,6 +51,18 @@
 //!   texture's other slices and levels as they were.
 //! - The depth attachment's `slice` is its own: a pass whose colour attachment is at slice 2 and
 //!   whose depth attachment is at slice 0 writes both, each at its own slice.
+//! - A 3D target's layers are its **depth planes from the attachment's `depthPlane`**: at 2 or
+//!   more the shader's layer `i` reaches plane `depthPlane + i`, the load and store actions cover
+//!   every one of them, and the planes outside keep their texels; at 1 the layer output is
+//!   ignored there too. Metal's API validation passes all of it.
+//! - A 3D target's layered pass with a depth attachment beside it is stopped by Metal's API
+//!   validation ("Mixing MTLTextureType3D with other attachment types is not allowed when
+//!   renderTargetArrayLength is not zero"), and plain Metal renders both attachments layered, each
+//!   from its own plane or slice.
+//! - A layered pass whose layers run past a 3D target's last plane is stopped by Metal's API
+//!   validation ("depth plane + renderTargetArrayLength is 5, but the texture has a depth of 4 at
+//!   mip level 0."), and plain Metal renders the planes in range, dropping the layer past the
+//!   depth: no other plane changes, and the command buffer completes.
 //!
 //! # Why a cell's answer cannot be read the wrong way
 //!
@@ -130,6 +146,11 @@ const PLANES: u32 = 3;
 /// layer past the pass's own count is told from one inside it.
 const RTAL_SLICES: u32 = 4;
 
+/// The planes the 3D target of the volume crosses holds: as many as the layer-count case's
+/// slices, so a pass of two layers from plane 1 leaves a plane on either side of it, and a pass of
+/// three layers from plane 1 ends at the last.
+const RTAL_PLANES: u32 = 4;
+
 /// The samples the resolve case renders at. Four, the count every venue we run answers.
 const SAMPLES: u32 = 4;
 
@@ -174,6 +195,10 @@ const DRAWN_DEPTH: f64 = 0.0;
 /// The depth a test pass's `Clear` load gives the plane it renders: `3/4`, which no prior and no
 /// fragment's depth states.
 const CLEAR_DEPTH: f64 = 3072.0 / 4096.0;
+
+/// The depth a fragment of the layered draw leaves where it ran: `rt6_layered_vertex` places its
+/// triangle at `z` 0.5.
+const LAYERED_DEPTH: f64 = 2048.0 / 4096.0;
 
 /// The unsigned value the plain fill fragment writes into texel `at`: `4096 + at`, which no
 /// layered fragment's `tag << 8 | layer` and no prior of the layer-count case reaches.
@@ -385,7 +410,7 @@ impl Draw {
     }
 }
 
-/// Which of the family's five crosses a case states.
+/// Which of the family's eight crosses a case states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Cross {
     /// The attachment's `slice` over an array target, and its `depthPlane` over a 3D one.
@@ -398,6 +423,13 @@ enum Cross {
     Resolves,
     /// The depth attachment's slice crossed with the colour attachment's.
     DepthSlice,
+    /// `renderTargetArrayLength` over a 3D target's planes, by the draw's own layer output and by
+    /// the attachment's `depthPlane`.
+    VolumeLayers,
+    /// A layered pass over a 3D target's planes with a depth attachment beside it.
+    VolumeBesideDepth,
+    /// A layered pass whose layers run past a 3D target's last plane.
+    VolumePastDepth,
 }
 
 impl Cross {
@@ -409,7 +441,22 @@ impl Cross {
             Cross::ArrayLength => "layered-render-target-array-length",
             Cross::Resolves => "layered-resolve-places",
             Cross::DepthSlice => "layered-depth-other-slice",
+            Cross::VolumeLayers => "layered-volume-array-length",
+            Cross::VolumeBesideDepth => "layered-volume-beside-depth",
+            Cross::VolumePastDepth => "layered-volume-past-depth",
         }
+    }
+
+    /// Whether the cross's draws name a layer through the layer buffer, which its inputs then
+    /// state.
+    fn names_layers(self) -> bool {
+        matches!(
+            self,
+            Cross::ArrayLength
+                | Cross::VolumeLayers
+                | Cross::VolumeBesideDepth
+                | Cross::VolumePastDepth
+        )
     }
 }
 
@@ -636,7 +683,65 @@ fn cells(cross: Cross) -> Vec<Cell> {
                 )
             })
             .collect(),
+        Cross::VolumeLayers => {
+            // The layer-count cross's question over a 3D target's planes: whether the layers
+            // start at the attachment's `depthPlane`, whether a count of 1 ignores the layer
+            // output there too, whether the load and store actions cover every plane of the
+            // count, and a count that ends at the target's last plane.
+            [
+                (2, Draw::Layered, 0),
+                (2, Draw::Layered, 1),
+                (1, Draw::Layered, 1),
+                (2, Draw::Word, 1),
+                (RTAL_PLANES - 1, Draw::Layered, 1),
+            ]
+            .into_iter()
+            .map(|(layers, draw, plane)| {
+                let which = match draw {
+                    Draw::Layered => "layered",
+                    _ => "plain",
+                };
+                Cell {
+                    layers,
+                    ..base(
+                        format!("rtal-{layers}/{which}/plane-{plane}"),
+                        volume_words(),
+                        AttachmentPlace::plane(plane),
+                        draw,
+                    )
+                }
+            })
+            .collect()
+        }
+        Cross::VolumeBesideDepth => vec![Cell {
+            layers: 2,
+            depth: Some((
+                TargetSpec::plain(DEPTH, [SIDE; 2]).shaped(TargetShape::array(SLICES)),
+                AttachmentPlace::slice(0),
+            )),
+            ..base(
+                "rtal-2/layered/plane-1+depth-slice-0".to_owned(),
+                volume_words(),
+                AttachmentPlace::plane(1),
+                Draw::Layered,
+            )
+        }],
+        Cross::VolumePastDepth => vec![Cell {
+            layers: 2,
+            ..base(
+                format!("rtal-2/layered/plane-{}", RTAL_PLANES - 1),
+                volume_words(),
+                AttachmentPlace::plane(RTAL_PLANES - 1),
+                Draw::Layered,
+            )
+        }],
     }
+}
+
+/// The 3D target of the volume crosses: [`RTAL_PLANES`] planes of the unsigned format the layered
+/// fragment returns into, of plain render-target usage.
+fn volume_words() -> TargetSpec {
+    TargetSpec::plain(WORDS, [SIDE; 2]).shaped(TargetShape::volume(RTAL_PLANES))
 }
 
 /// The handles one cell's program names. A side's handle numbers are its own and none reaches a
@@ -828,13 +933,16 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Cross::ArrayLength,
         Cross::Resolves,
         Cross::DepthSlice,
+        Cross::VolumeLayers,
+        Cross::VolumeBesideDepth,
+        Cross::VolumePastDepth,
     ]
     .into_iter()
     .map(|cross| Box::new(LayeredTargets { cross }) as Box<dyn Case>)
     .collect()
 }
 
-/// One of the family's five crosses over where a pass renders.
+/// One of the family's eight crosses over where a pass renders.
 pub struct LayeredTargets {
     cross: Cross,
 }
@@ -909,11 +1017,17 @@ impl Case for LayeredTargets {
                 });
             }
         }
-        if self.cross == Cross::ArrayLength {
+        if self.cross.names_layers() {
             inputs.push(Input::bytes("layers", &layer_bytes()));
         }
-        if self.cross == Cross::DepthSlice {
+        if matches!(self.cross, Cross::DepthSlice | Cross::VolumeBesideDepth) {
             inputs.push(Input::bytes("depth-state", &state_words(&writing_state())));
+        }
+        if self.cross == Cross::VolumeBesideDepth {
+            inputs.push(Input::bytes(
+                "layered-depth",
+                &LAYERED_DEPTH.to_bits().to_le_bytes(),
+            ));
         }
         // Both tables of values a texel can take, by their own bits, so a value that moves by one
         // step is a change to the case's inputs rather than a quiet pass against another grid's
@@ -1170,6 +1284,7 @@ fn values_bytes(cell: &Cell, extent: [u32; 2], samples: u32) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use metal2vulkan::metal::TextureType;
     use std::collections::BTreeSet;
 
     /// The value `rt6_layered_fragment` leaves for instance `instance` naming layer `layer`:
@@ -1184,31 +1299,65 @@ mod tests {
     }
 
     /// Every cross of the family, so a test states the whole grid rather than one case's.
-    const EVERY: [Cross; 5] = [
+    const EVERY: [Cross; 8] = [
         Cross::Places,
         Cross::Levels,
         Cross::ArrayLength,
         Cross::Resolves,
         Cross::DepthSlice,
+        Cross::VolumeLayers,
+        Cross::VolumeBesideDepth,
+        Cross::VolumePastDepth,
     ];
 
-    /// Which slices of the colour target a cell's pass covers -- what its load and store actions
-    /// reach -- which is the attachment's own slice at a layer count of 0 or 1 and the `layers`
-    /// slices from it at 2 or more, as measured on this M3 Max.
-    fn covered(cell: &Cell) -> Vec<u32> {
-        match cell.layers >= 2 {
-            true => (0..cell.layers).map(|i| cell.place.slice + i).collect(),
-            false => vec![cell.place.slice],
+    /// Whether the cell's colour target is a 3D texture, whose layers are its depth planes from
+    /// the attachment's `depthPlane` rather than slices from its `slice`.
+    fn volume(cell: &Cell) -> bool {
+        (cell.target.shape).is_some_and(|shape| shape.texture_type == TextureType::Type3D)
+    }
+
+    /// The colour attachment's first layer: its depth plane on a 3D target, its slice otherwise.
+    fn first(cell: &Cell) -> u32 {
+        match volume(cell) {
+            true => cell.place.depth_plane,
+            false => cell.place.slice,
         }
     }
 
-    /// The layer the shader's instance `instance` asks for, and the slice it reaches: relative to
-    /// the attachment's own slice at a layer count of 2 or more, and the attachment's slice itself
-    /// at 0 or 1, where the layer output is ignored.
+    /// The layer plane `at` of the colour target is: its depth plane on a 3D target, its slice
+    /// otherwise.
+    fn layer_of(cell: &Cell, at: ReadAt) -> u32 {
+        match volume(cell) {
+            true => at.depth_plane,
+            false => at.slice,
+        }
+    }
+
+    /// Which layers of the colour target a cell's pass covers -- what its load and store actions
+    /// reach -- which is the attachment's own layer at a layer count of 0 or 1 and the `layers`
+    /// layers from it at 2 or more, as measured on this M3 Max over an array's slices.
+    fn covered(cell: &Cell) -> Vec<u32> {
+        match cell.layers >= 2 {
+            true => (0..cell.layers).map(|i| first(cell) + i).collect(),
+            false => vec![first(cell)],
+        }
+    }
+
+    /// The layer the shader's instance `instance` asks for, and the layer it reaches: relative to
+    /// the attachment's own at a layer count of 2 or more, and the attachment's own at 0 or 1,
+    /// where the layer output is ignored.
     fn reached(cell: &Cell, instance: usize) -> u32 {
         match cell.layers >= 2 {
-            true => cell.place.slice + LAYERS[instance],
-            false => cell.place.slice,
+            true => first(cell) + LAYERS[instance],
+            false => first(cell),
+        }
+    }
+
+    /// The depth a fragment of the cell's draw leaves where it ran.
+    fn drawn_depth(cell: &Cell) -> f64 {
+        match cell.draw {
+            Draw::Layered => LAYERED_DEPTH,
+            _ => DRAWN_DEPTH,
         }
     }
 
@@ -1227,12 +1376,19 @@ mod tests {
                 .depth
                 .as_ref()
                 .expect("a depth plane has a depth target");
-            if at.slice != place.slice || at.level != place.level {
+            // The depth attachment's layers are slices from its own, as many as the colour
+            // attachment's.
+            let count = cell.layers.max(1);
+            if at.level != place.level || !(place.slice..place.slice + count).contains(&at.slice) {
                 return prior;
             }
+            let reached = match (cell.draw, cell.layers >= 2) {
+                (Draw::Layered, true) => LAYERS.contains(&(at.slice - place.slice)),
+                _ => at.slice == place.slice,
+            };
             let extent = cell.pass_extent();
-            return match inside(extent, x, y) {
-                true => DRAWN_DEPTH,
+            return match inside(extent, x, y) && reached {
+                true => drawn_depth(cell),
                 false => CLEAR_DEPTH,
             };
         }
@@ -1248,10 +1404,17 @@ mod tests {
                 false => clear_of(cell),
             };
         }
-        if at.level != cell.place.level || at.depth_plane != cell.place.depth_plane {
+        // The plane is off the pass's layers on the axis its layers do not run along: the level,
+        // and the slice of a 3D target or the depth plane of any other.
+        let across = match volume(cell) {
+            true => at.slice != cell.place.slice,
+            false => at.depth_plane != cell.place.depth_plane,
+        };
+        if at.level != cell.place.level || across {
             return prior;
         }
-        if !covered(cell).contains(&at.slice) {
+        let layer = layer_of(cell, at);
+        if !covered(cell).contains(&layer) {
             return prior;
         }
         let extent = cell.pass_extent();
@@ -1259,23 +1422,23 @@ mod tests {
             return clear_of(cell);
         }
         match cell.draw {
-            // The later instance wins where two reach one slice, which is what a layer count of 0
+            // The later instance wins where two reach one layer, which is what a layer count of 0
             // or 1 makes them do.
             Draw::Layered => {
-                let last = (0..LAYERS.len()).rfind(|instance| reached(cell, *instance) == at.slice);
+                let last = (0..LAYERS.len()).rfind(|instance| reached(cell, *instance) == layer);
                 match last {
                     Some(instance) => f64::from(layered_word(instance as u32, LAYERS[instance])),
-                    // A slice the pass covers that no instance reached keeps the pass's clear.
+                    // A layer the pass covers that no instance reached keeps the pass's clear.
                     None => clear_of(cell),
                 }
             }
-            Draw::Word => match at.slice == cell.place.slice {
+            Draw::Word => match layer == first(cell) {
                 true => f64::from(drawn_word(y * extent[0] + x)),
                 // A non-layered draw lands in layer 0 alone; the layers past it carry the clear
                 // the pass's load action gave them.
                 false => clear_of(cell),
             },
-            Draw::Float => match at.slice == cell.place.slice {
+            Draw::Float => match layer == first(cell) {
                 true => f64::from(drawn(y * extent[0] + x)),
                 false => clear_of(cell),
             },
@@ -1324,11 +1487,13 @@ mod tests {
             );
             assert!(floats.insert(value.to_bits()), "{value} is stated twice");
         }
-        // The depths: the fragment's own, the pass's clear, and every prior, all apart.
+        // The depths: each draw's own, the pass's clear, and every prior, all apart.
         exact(CLEAR_DEPTH);
         exact(DRAWN_DEPTH);
+        exact(LAYERED_DEPTH);
         assert!(floats.insert((CLEAR_DEPTH as f32).to_bits()));
         assert!(floats.insert((DRAWN_DEPTH as f32).to_bits()));
+        assert!(floats.insert((LAYERED_DEPTH as f32).to_bits()));
         // The unsigned band: the priors, the clear, the plain draw's values and every value the
         // layered fragment can leave, all distinct.
         let mut words: BTreeSet<u32> = BTreeSet::new();
@@ -1420,6 +1585,12 @@ mod tests {
             for cell in cells(cross) {
                 let mut seen: Vec<(Vec<u64>, String)> = Vec::new();
                 for (at, is_depth) in cell.read_planes() {
+                    // The layered draw's fragments all lie at one depth, so the depth layers its
+                    // instances reach hold one contents; the colour layers beside them, each
+                    // tagged with its instance, are what tell a layer from another there.
+                    if is_depth && cell.draw == Draw::Layered {
+                        continue;
+                    }
                     let extent = cell.read_extent(at, is_depth);
                     let mut contents: Vec<u64> = Vec::new();
                     for y in 0..extent[1] {

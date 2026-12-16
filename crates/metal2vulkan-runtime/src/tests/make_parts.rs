@@ -1,10 +1,12 @@
 //! The timed parts of a texture's and an exported surface's make (`Metrics::image_creates` and
 //! the others'), under a device cfg, on every device of the cfg's kind: a texture made at an index
-//! is one image create and one bind, each of its image's bytes, one view create for its sampled
-//! view, one wait for the arrays' lock and one for the work lock, and no surface part; a surface
-//! of one plane made in place is, beside its plane's image, bind, view and wait for the work lock,
-//! one allocation and one export of its handle (an opaque one) or three (a dma-buf, which makes its
-//! plane's image twice), each of the allocation's bytes. A surface of the copy form is printed.
+//! is one plan, one image create and one bind, each of its image's bytes, one view create for its
+//! sampled view, one placement of its elements with its one wait for the arrays' lock, one wait
+//! for the work lock, and no surface part; a surface of one plane made in place is, beside its
+//! plane's image, bind, view and wait for the work lock, two plans (the surface's of the plane and
+//! the plane texture's), no placement (the plane has no index), one allocation and one export of
+//! its handle (an opaque one) or three (a dma-buf, which makes its plane's image twice), each of
+//! the allocation's bytes. A surface of the copy form is printed.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -16,7 +18,7 @@ mod on_device {
     };
 
     /// The calls and bytes each make part added from `before` to `after`, by name.
-    fn added(before: &Metrics, after: &Metrics) -> [(&'static str, u64, u64); 7] {
+    fn added(before: &Metrics, after: &Metrics) -> [(&'static str, u64, u64); 9] {
         let parts = |m: &Metrics| {
             [
                 ("image creates", m.image_creates),
@@ -26,6 +28,8 @@ mod on_device {
                 ("home lock waits", m.home_lock_waits),
                 ("surface allocations", m.surface_allocations),
                 ("surface handles", m.surface_handles),
+                ("texture plans", m.texture_plans),
+                ("texture elements", m.texture_elements),
             ]
         };
         let (was, now) = (parts(before), parts(after));
@@ -60,6 +64,8 @@ mod on_device {
                     ("home lock waits", 1, 0),
                     ("surface allocations", 0, 0),
                     ("surface handles", 0, 0),
+                    ("texture plans", 1, 0),
+                    ("texture elements", 1, 0),
                 ],
                 "{name}"
             );
@@ -88,6 +94,7 @@ mod on_device {
                     pitch_multiple: 1,
                     start_multiple: 1,
                     planes: &planes,
+                    modifiers: &[],
                 };
                 let counters = device.counters();
                 let before = counters.metrics();
@@ -115,6 +122,8 @@ mod on_device {
                         ("home lock waits", 1),
                         ("surface allocations", 1),
                         ("surface handles", handles),
+                        ("texture plans", 2),
+                        ("texture elements", 0),
                     ],
                     "{name}: {handle:?}"
                 );

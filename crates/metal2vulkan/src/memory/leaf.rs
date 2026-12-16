@@ -55,9 +55,9 @@
 //! bytes end inside a word keeps the word path, which merges that word.
 //!
 //! **Size**. Address arithmetic on translation-time constants is folded ([`u32_op`]), so a constant
-//! offset costs no instruction; a vector's lanes are converted to or from their words as one vector
-//! (one bitcast, one exact narrow-float conversion, one shift placing sub-word lanes), not lane by
-//! lane.
+//! offset costs no instruction. A vector's lanes are converted to or from their words as one
+//! vector (a bitcast, an exact narrow-float conversion, a shift placing sub-word lanes), except
+//! that the builder splits each 64-bit integer lane into its two words by conversion and shift.
 //!
 //! **Sub-word stores** without a narrow unit replace only the leaf's bits of a word through
 //! [`WordMem::write_bits`]: two relaxed word atomics in shared memory, `and(~mask | v)` then
@@ -85,8 +85,8 @@
 //! view and 8-byte units through a typed `uvec2` view ([`WordMem::read_vec`]; a descriptor slot's
 //! `{ uvec4[] }` and `{ uvec2[] }` views, `memory::views`).
 //! There a [`Path::Vec4`] leaf is one unit at index `off / 16` and a [`Path::Vec2`] leaf one at
-//! `off / 8`, its register value one bitcast of the vector (32-bit lanes, or 64-bit ones) or the
-//! composition of its words: one load or store where the aligned path moves four or two words. A
+//! `off / 8`. The builder converts between the register value and the vector of words on either
+//! side of one load or store where the aligned path moves four or two words. A
 //! device that merges neighbouring word accesses only where it can prove the wider alignment
 //! (RADV under `robustBufferAccess2`, Mesa 26.2.6) then moves the leaf in one access, not two or
 //! four.
@@ -345,6 +345,8 @@ pub fn leaf_of(
     align: u64,
     proven: u64,
 ) -> Result<Leaf, Error> {
+    // An aggregate that holds a pointer, which no form holds: refused naming its load.
+    crate::lower::arith::aggregate::refuse_load(e.module.types(), ty)?;
     let form = match legal::chunked(e.module.types(), ty) {
         Some((held, lanes)) => Form {
             held: legal::held_on(p, held)?,
@@ -1156,7 +1158,8 @@ fn vec_bits(leaf: &Leaf) -> bool {
         }
 }
 
-/// `v` as type `to` of the same bits: itself, or one bitcast.
+/// `v` as type `to` of the same bits. The builder splits 64-bit integer lanes into words
+/// with a shift and two conversions per lane.
 fn as_bits(fb: &mut FunctionBuilder<'_>, v: Value, to: TypeId) -> BResult<Value> {
     if fb.value_ty(v)? == to {
         return Ok(v);
@@ -1180,7 +1183,7 @@ fn value_of_vec(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, v: Value) -> BResult<
 }
 
 /// The `uvec2` or `uvec4` of 8- or 16-byte `leaf`'s register value `v`, its little-endian words:
-/// one bitcast where its bits are the vector's ([`vec_bits`]), else [`words_of`] gathered.
+/// [`as_bits`] where its bits are the vector's ([`vec_bits`]), else [`words_of`] gathered.
 fn vec_of(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, v: Value) -> BResult<Value> {
     let lanes = u8::try_from(leaf.words()).map_err(|_| dangling())?;
     let ty = uvec_ty(fb, lanes)?;

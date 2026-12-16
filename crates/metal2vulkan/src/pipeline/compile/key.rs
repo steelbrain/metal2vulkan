@@ -11,8 +11,7 @@
 //!   hash, and constant values. A stage without linked functions keeps the key it had before
 //!   linking existed, and one
 //!   compiled without `emulated_simdgroups`,
-//!   `signed_color_attachments`, `multisampled` or `replay_bindings` the key it had before those
-//!   inputs existed. A stage that links dynamic libraries records each library
+//!   `signed_color_attachments` or `multisampled` the key it had before those inputs existed. A stage that links dynamic libraries records each library
 //!   its imports are searched in, in order (install name and content hash), and the install name
 //!   not loaded; one that links none keeps its key.
 //! - [`pipeline_key`] (`PipelineKey`): the profile fingerprint, each stage's `FunctionCompileKey`
@@ -211,19 +210,6 @@ pub fn function_key(
     // Appended only when set.
     if inputs.multisampled {
         h.bytes(b"multisampled");
-    }
-    // Appended only when set.
-    if inputs.replay_bindings {
-        h.bytes(b"replay-bindings");
-    }
-    // Appended only when set.
-    if inputs.merged_draws {
-        h.bytes(b"merged-draws");
-    }
-    // Appended only when set, as `signed_color_attachments`.
-    if !inputs.srgb_storage.is_empty() {
-        h.bytes(b"srgb-storage")
-            .bytes(format!("{:?}", inputs.srgb_storage).as_bytes());
     }
     // Appended only when set, as `signed_color_attachments`.
     if !inputs.extended_range.is_empty() {
@@ -487,6 +473,13 @@ pub fn function_key(
     if !inputs.input_attachments.is_empty() {
         h.bytes(b"input-attachments")
             .bytes(format!("{:?}", inputs.input_attachments).as_bytes());
+    }
+    if inputs.tile_image_attachments {
+        h.bytes(b"tile-image-attachments");
+    }
+    // Appended only when set: a function compiled without the rows form keeps its key.
+    if inputs.texture_rows {
+        h.bytes(b"texture-rows");
     }
     // Appended only when present, so a stage that links nothing keeps its key: the tag's length
     // prefix keeps the encoding unambiguous.

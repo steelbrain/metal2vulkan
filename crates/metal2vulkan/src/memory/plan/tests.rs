@@ -1974,11 +1974,9 @@ fn spike_analysis_at_the_largest_row_size() {
 
 mod gaps;
 
-/// A kernel whose argument buffer holds one sampled texture member at byte 8, loaded `n + 1`
-/// times; the loads are merged by a chain of `n` selects, `h{i+1} = select c, h{i}, l{i}`. Every
-/// load and select is a heap texture handle, and all of them form one group: `n + 1` loads of one
-/// member, and `2n` merged values.
-fn heap_chain_kernel(n: usize) -> (Entry, Value) {
+/// A kernel whose argument buffer holds one sampled texture member at byte 8, and whose second
+/// parameter is a device buffer of 16 bytes, with the body `body` builds from the member's address.
+fn heap_member_kernel(body: impl FnOnce(&mut FunctionBuilder<'_>, Value)) -> Entry {
     let mut k = Kernel::new();
     k.structs.push(StructInfo {
         members: vec![Member {
@@ -2010,31 +2008,45 @@ fn heap_chain_kernel(n: usize) -> (Entry, Value) {
             raster_order_group: None,
         }),
     );
-    let mut end = Value::Arg(crate::air::ir::ArgIdx::new(0));
-    let e = k.build(|fb| {
-        let i1 = fb.module().int(1);
+    k.param(AddrSpace::Device, buffer(1, AddrSpace::Device, Some(16)));
+    k.build(|fb| {
         let i8t = fb.module().int(8);
         let i64t = fb.module().int(64);
-        let ptr = fb.module().ptr(AddrSpace::Device);
-        let c = fb.module().const_int(i1, 1);
         let eight = fb.module().const_int(i64t, 8);
         let at = gep(fb, i8t, fb.arg(0), &[eight]);
-        let handle = |fb: &mut FunctionBuilder<'_>| {
-            fb.push(
-                ptr,
-                InstKind::Load {
-                    ptr: at,
-                    align: align(8),
-                    volatile: false,
-                    atomic: None,
-                    range: None,
-                    speculative: false,
-                },
-            )
-        };
-        end = handle(fb);
+        body(fb, at);
+    })
+}
+
+/// A load of [`heap_member_kernel`]'s texture member at `at`.
+fn heap_member_load(fb: &mut FunctionBuilder<'_>, at: Value) -> Value {
+    let ptr = fb.module().ptr(AddrSpace::Device);
+    fb.push(
+        ptr,
+        InstKind::Load {
+            ptr: at,
+            align: align(8),
+            volatile: false,
+            atomic: None,
+            range: None,
+            speculative: false,
+        },
+    )
+}
+
+/// A kernel whose argument buffer holds one sampled texture member at byte 8, loaded `n + 1`
+/// times; the loads are merged by a chain of `n` selects, `h{i+1} = select c, h{i}, l{i}`. Every
+/// load and select is a heap texture handle, and all of them form one group: `n + 1` loads of one
+/// member, and `2n` merged values.
+fn heap_chain_kernel(n: usize) -> (Entry, Value) {
+    let mut end = Value::Arg(crate::air::ir::ArgIdx::new(0));
+    let e = heap_member_kernel(|fb, at| {
+        let i1 = fb.module().int(1);
+        let ptr = fb.module().ptr(AddrSpace::Device);
+        let c = fb.module().const_int(i1, 1);
+        end = heap_member_load(fb, at);
         for _ in 0..n {
-            let l = handle(fb);
+            let l = heap_member_load(fb, at);
             end = fb.push(
                 ptr,
                 InstKind::Select {
@@ -2098,6 +2110,159 @@ fn heap_handle_groups_are_metered_by_the_handles_they_join() {
     assert!(
         twice * 10 < work * 22,
         "{twice} units for 512 selects, {work} for 256"
+    );
+}
+
+/// What `HeapGroups::analyze` refuses as `HandleDefinition`: a heap handle the groups cannot
+/// follow, one body per arm that refuses it. No IR is known to reach any of them through provenance
+/// and access (the argument-buffer cause test's `UNREACHED`), so each body is handed to the groups
+/// directly, after the plan accepts it:
+/// - a member of an aggregate a load reads from the argument buffer, merged with the member's load:
+///   the extraction's member, which provenance resolves to that load (`dynamic`);
+/// - an integer made a texture, merged with the member's load: the cast's operand, which is neither
+///   a heap handle nor a null handle (`link`);
+/// - a heap handle that an instruction the groups do not follow defines: the plan gives a heap
+///   handle's representation only to a load, a merge, a cast and an extraction (a `getelementptr`
+///   makes its base bytes, and an intrinsic's handle is rooted at its call), so the groups read the
+///   planned body with its `freeze` of the member's load replaced by a `getelementptr` of it.
+#[test]
+fn a_heap_handle_the_groups_cannot_follow_is_a_handle_definition() {
+    let body_of = |e: &Entry| {
+        e.module
+            .func(e.func)
+            .and_then(|f| f.body.as_ref())
+            .cloned()
+            .expect("body")
+    };
+    let groups = |e: &Entry, plan: &MemoryPlan, body: &crate::air::ir::Body| {
+        crate::memory::handles::HeapGroups::analyze(e, body, plan, &mut meter()).map(|g| g.len())
+    };
+    let heap = crate::memory::handles::heap_handle;
+    let handle_definition = |what: &str, r: Result<usize, Error>| match r {
+        Err(Error::Unsupported(u)) => assert_eq!(
+            (u.feature, u.cause),
+            (
+                Feature::ArgumentBufferTextures,
+                Some(Cause::ArgumentBuffer(
+                    crate::error::ArgumentBufferCause::HandleDefinition
+                ))
+            ),
+            "{what}"
+        ),
+        other => panic!("{what}: {other:?}"),
+    };
+    let load = |ptr: Value| InstKind::Load {
+        ptr,
+        align: align(8),
+        volatile: false,
+        atomic: None,
+        range: None,
+        speculative: false,
+    };
+
+    // The member of an aggregate a load reads.
+    let mut member = None;
+    let e = heap_member_kernel(|fb, at| {
+        let i1 = fb.module().int(1);
+        let ptr = fb.module().ptr(AddrSpace::Device);
+        let one = fb.module().struct_ty(&[ptr]);
+        let c = fb.module().const_int(i1, 1);
+        let h = heap_member_load(fb, at);
+        let agg = fb.push(one, load(at));
+        let x = fb.push(
+            ptr,
+            InstKind::ExtractValue {
+                agg,
+                indices: [0u32].into(),
+            },
+        );
+        fb.push(
+            ptr,
+            InstKind::Select {
+                c,
+                t: h,
+                f: x,
+                fmf: FastMath::NONE,
+            },
+        );
+        member = Some(x);
+        fb.ret(None);
+    });
+    let plan = ok(&e);
+    let x = member.expect("the member");
+    assert_eq!(heap(&plan, x), Some(HandleClass::Texture));
+    handle_definition(
+        "the member of a loaded aggregate",
+        groups(&e, &plan, &body_of(&e)),
+    );
+
+    // An integer made a texture.
+    let mut made = None;
+    let e = heap_member_kernel(|fb, at| {
+        let i1 = fb.module().int(1);
+        let i64t = fb.module().int(64);
+        let ptr = fb.module().ptr(AddrSpace::Device);
+        let c = fb.module().const_int(i1, 1);
+        let one = fb.module().const_int(i64t, 1);
+        let h = heap_member_load(fb, at);
+        let bits = fb.push(i64t, load(fb.arg(1)));
+        let more = fb.bin(crate::air::ir::BinOp::Add, bits, one);
+        let i = fb.push(
+            ptr,
+            InstKind::Cast {
+                op: CastOp::IntToPtr,
+                v: more,
+            },
+        );
+        fb.push(
+            ptr,
+            InstKind::Select {
+                c,
+                t: h,
+                f: i,
+                fmf: FastMath::NONE,
+            },
+        );
+        made = Some(i);
+        fb.ret(None);
+    });
+    let plan = ok(&e);
+    let i = made.expect("the integer's texture");
+    assert_eq!(heap(&plan, i), Some(HandleClass::Texture));
+    handle_definition("an integer made a texture", groups(&e, &plan, &body_of(&e)));
+
+    // An instruction the groups do not follow.
+    let mut frozen = None;
+    let e = heap_member_kernel(|fb, at| {
+        let i8t = fb.module().int(8);
+        let i64t = fb.module().int(64);
+        let ptr = fb.module().ptr(AddrSpace::Device);
+        let zero = fb.module().const_int(i64t, 0);
+        let h = heap_member_load(fb, at);
+        let f = fb.push(ptr, InstKind::Freeze(h));
+        frozen = Some((h, f, i8t, zero));
+        fb.ret(None);
+    });
+    let plan = ok(&e);
+    let (h, f, i8t, zero) = frozen.expect("the freeze");
+    assert_eq!(heap(&plan, f), Some(HandleClass::Texture));
+    assert_eq!(
+        groups(&e, &plan, &body_of(&e)).expect("the planned body's groups"),
+        1
+    );
+    let Value::Inst(id) = f else {
+        panic!("the freeze is an instruction");
+    };
+    let mut body = body_of(&e);
+    body.insts.get_mut(id).expect("the freeze").kind = InstKind::Gep {
+        src_ty: i8t,
+        base: h,
+        indices: [zero].into(),
+        inbounds: true,
+    };
+    handle_definition(
+        "a getelementptr of the member's load",
+        groups(&e, &plan, &body),
     );
 }
 

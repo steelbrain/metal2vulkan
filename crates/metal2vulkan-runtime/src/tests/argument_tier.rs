@@ -575,7 +575,41 @@ pub(crate) mod on_device {
             device,
             &u32_bytes((0..THREADS + 2).map(|k| 0xA000_0000 | k)),
         );
-        let held = shared.of(device, &(read_from.gpu_address() + 8).to_le_bytes());
+        read_at(
+            name,
+            device,
+            read,
+            command_buffer,
+            &mut shared,
+            read_from.gpu_address() + 8,
+        )
+    }
+
+    /// Encodes in `command_buffer` a dispatch of `read`, `ab_address`'s state, that reads the
+    /// [`THREADS`] words at device address `address`, which the program wrote into a buffer and no
+    /// encoder call names, so the command buffer may reach past what it keeps
+    /// (`crate::command::Unbound::Pipeline`). Returns the buffer it writes the words to.
+    pub(crate) fn read_through(
+        name: &str,
+        device: &Device,
+        read: &ComputePipelineState,
+        command_buffer: &CommandBuffer,
+        address: u64,
+    ) -> Buffer {
+        let mut shared = Shared::new(device);
+        read_at(name, device, read, command_buffer, &mut shared, address)
+    }
+
+    /// [`read_through`], its two buffers placed in `shared`.
+    fn read_at(
+        name: &str,
+        device: &Device,
+        read: &ComputePipelineState,
+        command_buffer: &CommandBuffer,
+        shared: &mut Shared,
+        address: u64,
+    ) -> Buffer {
+        let held = shared.of(device, &address.to_le_bytes());
         let out = shared.of(device, &u32_bytes((0..THREADS).map(|_| 0)));
         let mut encoder =
             (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
@@ -583,6 +617,31 @@ pub(crate) mod on_device {
         encoder.set_buffer(Some(&held), 0, 0).expect("held");
         encoder.set_buffer(Some(&out), 0, 1).expect("out");
         (encoder.dispatch_threadgroups([2, 1, 1], [THREADS / 2, 1, 1]))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        encoder.end_encoding();
+        out
+    }
+
+    /// Encodes in `command_buffer` a dispatch of `read`, `ab_tier2`'s `ab_read` state, that reads
+    /// texel (0, 0) of the texture whose resource ID's bits are `id`, which the program wrote into
+    /// an argument buffer and no encoder call names, so the command buffer may reach past what it
+    /// keeps (`crate::command::Unbound::Pipeline`). Returns the buffer it writes the texel to.
+    pub(crate) fn read_texture_through(
+        name: &str,
+        device: &Device,
+        read: &ComputePipelineState,
+        command_buffer: &CommandBuffer,
+        id: u64,
+    ) -> Buffer {
+        let mut shared = Shared::new(device);
+        let held = shared.of(device, &id.to_le_bytes());
+        let out = shared.of(device, &[0; 16]);
+        let mut encoder =
+            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+        encoder.set_compute_pipeline_state(read).expect("a state");
+        encoder.set_buffer(Some(&held), 0, 0).expect("held");
+        encoder.set_buffer(Some(&out), 0, 1).expect("out");
+        (encoder.dispatch_threadgroups([1, 1, 1], [1, 1, 1]))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         encoder.end_encoding();
         out
@@ -616,7 +675,7 @@ pub(crate) mod on_device {
     /// A texture at index 1 and a 17 MiB Shared block, an allocation of its own, with that
     /// allocation's number and length; a command buffer completed after them carries and retires
     /// what their making left in flight.
-    fn released(name: &str, device: &Device, queue: &CommandQueue) -> (Texture, Block, u32, u64) {
+    fn released(name: &str, device: &Device, queue: &CommandQueue) -> (Texture, Block, u64, u64) {
         const LEN: u64 = 17 << 20;
         let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 2, 2);
         d.usage = TextureUsage::SHADER_READ;
@@ -640,7 +699,7 @@ pub(crate) mod on_device {
 
     /// Whether the pool still holds Shared allocation `allocation`, once the block-maker thread
     /// was asked to free every idle allocation whose wait is over and answered.
-    fn kept(name: &str, device: &Device, allocation: u32) -> bool {
+    fn kept(name: &str, device: &Device, allocation: u64) -> bool {
         use crate::tests::command::on_device::PATIENCE;
         let pool = &device.core().pool;
         assert!(

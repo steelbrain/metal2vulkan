@@ -135,16 +135,21 @@ declare void @air.write_texture_2d.{suffix}(ptr addrspace(1), <2 x i32>, {vec4},
     )
 }
 
-/// The lowering inputs holding texture slot 0 as an 8-bit sRGB texture's UNORM twin
-/// (`LoweringInputs::srgb_storage`), as the runtime gives them.
-fn srgb_twin() -> LowerInputs {
+/// The lowering inputs holding texture slot 0 as an `RGBA8Unorm_sRGB` texture's UNORM twin on
+/// profile `p` (its storage choice, `metal::format::storage_image_choice`, class `SrgbEncode`), as
+/// the runtime gives them.
+fn srgb_twin(p: &crate::device::DeviceProfile) -> LowerInputs {
+    let choice =
+        crate::metal::format::storage_image_choice(crate::metal::PixelFormat::RGBA8UnormSRGB, p)
+            .expect("an sRGB storage choice");
+    assert_eq!(choice.class, crate::pipeline::StorageImageClass::SrgbEncode);
     let mut inputs = LowerInputs::new();
-    inputs.srgb_storage.insert(SLOT);
+    inputs.storage_images.insert(SLOT, choice);
     inputs
 }
 
-/// A `read_write` read of an 8-bit sRGB texture's codes through its UNORM twin
-/// (`LoweringInputs::srgb_storage`) decodes the codes the view reads by the MSL transfer through
+/// A `read_write` read of an 8-bit sRGB texture's codes through its UNORM twin ([`srgb_twin`])
+/// decodes the codes the view reads by the MSL transfer through
 /// the device's `Pow`, declaring no Metal table, and records `PrecisionNote::SrgbTexelDecode`
 /// (Metal decodes each code through its twelve-bit table), `float` and `half`, on every committed
 /// profile; each module validates.
@@ -159,7 +164,7 @@ fn an_srgb_storage_read_takes_the_devices_transfer() {
         };
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{what} on {stem}");
-            let a = crate::pipeline::testing::compile_with(&bc, "k", &p, &srgb_twin())
+            let a = crate::pipeline::testing::compile_with(&bc, "k", &p, &srgb_twin(&p))
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             let words = &a.module.words;
@@ -175,7 +180,7 @@ fn an_srgb_storage_read_takes_the_devices_transfer() {
     assert!(ran > 0);
 }
 
-/// A write of an 8-bit sRGB texture through its UNORM twin (`LoweringInputs::srgb_storage`),
+/// A write of an 8-bit sRGB texture through its UNORM twin ([`srgb_twin`]),
 /// `access::write` and `read_write`, of `float` and of `half` texels, encodes each color channel by
 /// the MSL transfer through the device's `Pow` and `PackUnorm4x8` (`pack::pack`'s
 /// `unorm4x8_srgb`), declaring no Metal table, and records `PrecisionNote::DevicePackConversion`
@@ -193,7 +198,7 @@ fn an_srgb_storage_write_takes_the_devices_conversion() {
             };
             for (stem, p) in committed_profiles().expect("profiles") {
                 let what = format!("{what} on {stem}");
-                let a = crate::pipeline::testing::compile_with(&bc, "k", &p, &srgb_twin())
+                let a = crate::pipeline::testing::compile_with(&bc, "k", &p, &srgb_twin(&p))
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
                 link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
                 let words = &a.module.words;
@@ -210,15 +215,17 @@ fn an_srgb_storage_write_takes_the_devices_conversion() {
     assert!(ran > 0);
 }
 
-/// Under the identity domains, an `access::write` slot of `LoweringInputs::srgb_storage` (an 8-bit
-/// sRGB texture held through its UNORM twin's storage element) writes through the formatless
-/// storage array's element, encoding each color channel by the MSL transfer through the device's
-/// `Pow`, with no Metal table, and records `PrecisionNote::DevicePackConversion`, `float` and
-/// `half`, on every committed profile the identity domains derive; each module validates. The same
-/// kernel without the input keeps its own key and module, with no `Pow`, and an integer slot of the
-/// set is lowered as without it.
+/// Under the identity domains, an `access::write` slot of an 8-bit sRGB texture held through its
+/// UNORM twin ([`srgb_twin`]) writes through the twin's view in the run of the storage array its
+/// `PushField::TextureLevelBase` names (`lower::texture::slot::aliased`), encoding each color
+/// channel by the MSL transfer through the device's `Pow`, with no Metal table, and records
+/// `PrecisionNote::DevicePackConversion`, `float` and `half`, on every committed profile the
+/// identity domains derive; each module validates. The same kernel without the input keeps its
+/// own key and module, with no `Pow` and no run; an integer slot under the choice is refused as
+/// not representable, as for any converting class.
 #[test]
 fn an_srgb_twin_write_under_the_identity_domains_encodes() {
+    use crate::pipeline::sym::PushField;
     use crate::pipeline::PrecisionNote;
     let mut ran = 0;
     for texel in [Texel::Float, Texel::Half, Texel::Uint] {
@@ -226,25 +233,35 @@ fn an_srgb_twin_write_under_the_identity_domains_encodes() {
         let Some(bc) = assemble(&what, &write_kernel(texel, "write")) else {
             return;
         };
-        let srgb = srgb_twin();
         for (stem, p) in super::engine_word_phases::identity_profiles() {
             let what = format!("{what} on {stem}");
-            let compile = |inputs: &LowerInputs| {
-                crate::pipeline::testing::compile_with(&bc, "k", &p, inputs)
-                    .unwrap_or_else(|e| panic!("{what}: {e}"))
-            };
-            let plain = compile(&LowerInputs::new());
-            let a = compile(&srgb);
+            let compiled =
+                |inputs: &LowerInputs| crate::pipeline::testing::compile_with(&bc, "k", &p, inputs);
+            let plain = compiled(&LowerInputs::new()).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let srgb = srgb_twin(&p);
+            if texel == Texel::Uint {
+                match compiled(&srgb) {
+                    Err(crate::error::Error::Unsupported(u)) => assert_eq!(
+                        u.needs,
+                        crate::error::Needs::NotRepresentable,
+                        "{what}: {u}"
+                    ),
+                    other => panic!("{what}: {:?}", other.map(|_| ())),
+                }
+                continue;
+            }
+            let a = compiled(&srgb).unwrap_or_else(|e| panic!("{what}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             assert_ne!(a.key, plain.key, "{what}");
+            let [run, plain_run] = [&a, &plain].map(|a| {
+                (a.interface.push.fields.iter())
+                    .any(|f| matches!(f.field, PushField::TextureLevelBase(_)))
+            });
+            assert!(run && !plain_run, "{what}: the run");
             let words = &plain.module.words;
             assert!(!super::engine_srgb_decode::takes_pow(words), "{what}");
             let note = PrecisionNote::DevicePackConversion;
             let words = &a.module.words;
-            if texel == Texel::Uint {
-                assert_eq!(words, &plain.module.words, "{what}");
-                continue;
-            }
             assert!(super::engine_srgb_decode::takes_pow(words), "{what}");
             assert!(!super::engine_fragment::holds_srgb_table(words), "{what}");
             assert!(a.precision.contains(&note), "{what}");

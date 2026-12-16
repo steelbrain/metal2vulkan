@@ -18,9 +18,10 @@
 //! then copies every plane of both levels and the one-deep texture into a Shared buffer, and samples
 //! each texel's centre through a nearest sampler state (the owned `msf_slot3d_linear_zero`): level
 //! 0 through the texture, level 1 through a 3D view of it. Every texel is the texture's own answer,
-//! the planes no pass named included. Two passes are refused as they begin: a plane past level 1's
-//! depth ([`Refusal::AttachmentPlace`]) and a pass of two layers on a 3D texture
-//! ([`RenderPassKind::TextureType`]).
+//! the planes no pass named included. Two passes are refused as they begin, each
+//! [`Refusal::AttachmentPlace`]: a plane past level 1's depth, and a pass of two layers from level
+//! 0's last plane, whose second layer is past the depth, as Metal's validation layer stops it
+//! (conformance recording `layered-volume-past-depth`).
 //!
 //! Recorded (`tests::layouts`): each rendering's colour attachment on a 3D image is a 2D view of one
 //! layer, the plane, at its level, of an image made `VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT`; the
@@ -35,14 +36,14 @@ use crate::tests::draw::on_device::{
 use crate::tests::labels::Label;
 use crate::tests::layouts::{rendered, Recording};
 use crate::texture::TextureObject;
+use crate::Refusal;
 use crate::{
     Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
     Error, FunctionDescriptor, HostBytes, IndexClass, LoadAction, NumberedSampler, PixelFormat,
-    PrimitiveType, Region, RenderPassDescriptor, RenderPassKind, RenderPipelineState,
-    SamplerDescriptor, SamplerState, StageSource, StorageMode, StoreAction, Texture,
-    TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+    PrimitiveType, Region, RenderPassDescriptor, RenderPipelineState, SamplerDescriptor,
+    SamplerState, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace,
+    TextureType, TextureUsage,
 };
-use crate::{Gap, Refusal};
 use ash::vk::{self, Handle};
 use metal2vulkan_devtools::engine_dir;
 
@@ -331,7 +332,8 @@ fn cell(
     };
 
     let queue = device.new_command_queue(4).expect("a queue");
-    // Refused as they begin: a plane past level 1's two, and a pass of two layers.
+    // Refused as they begin: a plane past level 1's two, and a pass of two layers from level 0's
+    // last plane.
     let refused = queue.command_buffer().expect("a command buffer");
     let mut past = attachment(&passes[1]);
     past.color_attachments[0].depth_plane = 2;
@@ -341,13 +343,12 @@ fn cell(
         Ok(_) => panic!("{name}: a plane past the level's depth began"),
     }
     let mut layered = attachment(&passes[0]);
+    layered.color_attachments[0].depth_plane = DEPTH - 1;
     layered.render_target_array_length = 2;
     match refused.render_command_encoder(&layered) {
-        Err(Error::Unsupported(Gap::RenderPass {
-            kind: RenderPassKind::TextureType,
-        })) => {}
-        Err(error) => panic!("{name}: a layered pass on a 3D texture: {error}"),
-        Ok(_) => panic!("{name}: a layered pass on a 3D texture began"),
+        Err(Error::Refused(Refusal::AttachmentPlace { level: 0, slice })) if slice == DEPTH => {}
+        Err(error) => panic!("{name}: a layered pass past the level's depth: {error}"),
+        Ok(_) => panic!("{name}: a layered pass past the level's depth began"),
     }
     drop(refused);
 

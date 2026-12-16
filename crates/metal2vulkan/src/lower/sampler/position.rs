@@ -186,8 +186,13 @@ pub const MODE_POSITION_WORDS: u32 = 64;
 /// [`position`] on an axis whose address mode is `mode`, a `u32` holding `MTLSamplerAddressMode`'s
 /// value (a runtime sampler's, read from its `SamplerWord` in the function): the period starts at
 /// `floor(u)` under `Repeat` and at `2 floor(u / 2)` under `MirrorRepeat`, and at 0 under every
-/// other mode, where the wrap is `u` itself (`u - 0` and its sum with 0 are `u`, so the rounding's
-/// step is 0) and the product scales `u`, as a clamping axis's does.
+/// other mode, where the wrap is `u` itself and the product scales `u`, as a clamping axis's does:
+/// `u - 0` is `u`, and its sum with 0 compares equal to `u` (`-0 + 0` is `+0`), so the rounding's
+/// step is 0. A subnormal `u` wraps to itself, or to the zero the device flushes it to, where the
+/// device flushes it in the subtraction, the sum and the comparisons alike or in none. Vulkan lets
+/// each instruction choose: one that flushed the difference and not the comparisons' operand would
+/// step a positive one up a unit from zero at a size that is not a power of two, and a negative one
+/// down from a zero to a NaN at a power-of-two size.
 pub fn position_by_mode(
     fb: &mut FunctionBuilder<'_>,
     u: SValue,

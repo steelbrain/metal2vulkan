@@ -5,8 +5,8 @@
 //! emulated for dispatches with a partial simdgroup, whether a vertex function's `Layer` output is
 //! dropped for a pass of one layer, a kernel's stage-input descriptor, the read-only slots Profile
 //! F's per-stage storage-buffer fallback keeps as storage views, a fragment function's
-//! signed-integer color attachments, and whether a kernel compiles as a device-replay variant, the
-//! texture slots bound in an sRGB format whose raw codes the function reads, the texture slots and
+//! signed-integer color attachments, the texture slots bound in an sRGB format whose raw codes the
+//! function reads, the texture slots and
 //! handles that may hold a 4:2:2 texture, and how a fragment
 //! function's color outputs reach attachments whose formats convert them. Local size is never one.
 //! Every field is part of the `FunctionCompileKey`.
@@ -27,7 +27,14 @@ use crate::vk;
 pub struct LoweringInputs {
     /// How each vertex attribute is fetched; `None` for non-vertex functions.
     pub vertex_fetch: Option<VertexFetchProjection>,
-    /// The representation chosen for each storage texture slot whose format is a variant.
+    /// The representation chosen for each storage texture slot whose format is a variant. A slot
+    /// whose choice converts (a class other than `Identity`, `StorageImageChoice::x_channel`) or
+    /// views another format (`StorageImageChoice::alias`), and a storage slot of `extended_range`,
+    /// holds the bound texture through a view of the texture's storage alias, which it reads from
+    /// the run of set 1's storage array its `PushField::TextureLevelBase` names, whatever its
+    /// levels, and never at the element the texture's resource ID holds: the runtime places that
+    /// view in the run alone (an 8-bit sRGB texture's UNORM twin, `RGB9E5Float`'s `R32_UINT`,
+    /// `BGRA8Unorm`'s `R8G8B8A8_UNORM` where the device does not store the format).
     #[cfg_attr(feature = "serde", serde(with = "crate::pipeline::serde_pairs"))]
     pub storage_images: BTreeMap<SlotRef, StorageImageChoice>,
     /// A kernel's simdgroups run in the emulated tier whatever tier the profile's subgroups give
@@ -82,43 +89,6 @@ pub struct LoweringInputs {
     /// without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub multisampled: bool,
-    /// A kernel compiles as a device-replay variant of an indirect-command template: every buffer
-    /// slot it reaches is a device-address slot (`BufferForm::Psb`), read through its entry of the
-    /// root table at `PushField::RootTableAddress`, and a slot's Metal address (a pointer compare's
-    /// or a `memmove`'s) is its entry's `guest + bind_offset`, never a `SlotGuestBase` push field.
-    /// So everything the function reads of its buffers is in the root table, which the device
-    /// replay's preprocess writes per replayed command from the command's record (`bind::replay`).
-    /// A vertex or fragment function compiles so too, for a replayed draw: its buffers are the
-    /// command's, in the slot table at its own stage's `RootTableAddress`. A tile, object or mesh
-    /// function, a kernel with a stage-input descriptor, and a vertex function that fetches an
-    /// attribute in fixed function are `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`
-    /// under it (a replayed command is a compute dispatch with no stage-in region, or a draw whose
-    /// buffers no fixed-function input reads: a pulled attribute reads its slot table).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub replay_bindings: bool,
-    /// With `replay_bindings`, the vertex function of a draw replay merged into one draw
-    /// (`bind::replay`'s `merged.rs`): it reads its header's device address
-    /// at `PushField::MergedDrawAddress` in place of `RootTableAddress`, finds the command its
-    /// corner (`InstanceIndex` and `VertexIndex`) falls in, and runs that command's vertex: its
-    /// `[[vertex_id]]`, `[[instance_id]]`, `[[base_vertex]]` and `[[base_instance]]` are the
-    /// command's draw's, its pulled attributes step by the command's vertex and instance, and its
-    /// buffers are in the command's vertex slot table. A fragment
-    /// function under it reads no buffer and no `[[primitive_id]]`, which a merged draw does not
-    /// keep per command: one that does is `Unsupported{GpuEncodedIndirectCommands,
-    /// NotImplemented}`, and so is a vertex function that writes the primitive ID's varying or
-    /// draws amplifications as draws of their own. The vertex function
-    /// states `RuntimeFact::MergedDraws`. Any other stage compiles as without it.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub merged_draws: bool,
-    /// Storage texture slots bound to an 8-bit sRGB texture whose storage element is a view of
-    /// the format's UNORM twin (`metal::format::srgb_raw_twin`), as Vulkan stores no sRGB format
-    /// through a storage image on the devices it is built for: each such slot a `half` or `float`
-    /// function writes or reads is declared without a format, of class `SrgbEncode`, so its
-    /// writes encode red, green and blue by the device's linear-to-sRGB conversion and keep alpha
-    /// linear (the MSL specification, 8.7.7), recording `PrecisionNote::DevicePackConversion`, and
-    /// its reads decode. A slot of no such access, or of another numeric type, is ignored.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub srgb_storage: BTreeSet<SlotRef>,
     /// The fragment function's render pipeline has a vertex function that writes
     /// `[[viewport_array_index]]`. That function stores `ViewportIndex` as 0 for an index at or
     /// past the draw's viewport count, where Metal draws through viewport 0 and its fragment
@@ -162,10 +132,8 @@ pub struct LoweringInputs {
     /// `thread_position_in_grid` and `threads_per_grid`. Any other function is
     /// `Unsupported{GpuEncodedIndirectCommands, NotRepresentable}` under it, but a kernel that
     /// observes its partition through its simdgroups alone under
-    /// [`call_threadgroups`](Self::call_threadgroups). Under
-    /// `replay_bindings` the replay's preprocess writes the record per command; otherwise the
-    /// kernel binds as any other, and a preprocess writes
-    /// the record beside its dispatch's group counts. The identity domains refuse it
+    /// [`call_threadgroups`](Self::call_threadgroups). The kernel binds as any other, and a
+    /// preprocess writes the record beside its dispatch's group counts. The identity domains refuse it
     /// (`Unsupported{IdentityDomains}`). It needs device addresses, and refuses a
     /// stage-input region, a tile function and `emulated_simdgroups`
     /// (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). Its tangled instructions take
@@ -190,7 +158,7 @@ pub struct LoweringInputs {
     /// a module that would hold a workgroup barrier (a simdgroup barrier or fence emitted at
     /// workgroup scope, in a tier whose subgroup is not the simdgroup) is
     /// `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`, and so is the input without
-    /// `flat_grid` or with `replay_bindings`. The caller states the dispatch's shape: nothing in
+    /// `flat_grid`. The caller states the dispatch's shape: nothing in
     /// the module checks it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub call_threadgroups: bool,
@@ -311,18 +279,17 @@ pub struct LoweringInputs {
     pub amplification_draws: Option<AmplificationDraws>,
     /// How each color attachment the fragment function writes takes each channel of its float
     /// output (red, green, blue, alpha; `None` for a channel the format lacks), where the
-    /// attachment's format converts it (a normalized, sRGB or small float format): Metal's
-    /// [`ChannelWrite`] rule where the attachment stores the output as written, which the device's
-    /// conversion stores, the function recording `PrecisionNote::DeviceColorConversion` where the
-    /// device is not measured to convert it as Metal does; [`ChannelWrite::Device`] where the
-    /// device's conversion of another value stays (blending other than factors one and zero, the
-    /// alpha alpha-to-coverage reads, or a format whose conversion Metal was not measured with),
-    /// recorded alike; and a half-float channel's rule under
-    /// `TextureWriteRoundingMode::NearestEven`, which the function rounds itself. A rule
-    /// of Metal's the function's lowering on the device does not tell from the device's
-    /// conversion (an 8-bit unorm channel's on a device not measured to store it as Metal does,
-    /// say) is named [`ChannelWrite::Device`], so pipelines that differ only there, as a blend
-    /// sweep over one fragment function does, compile it once.
+    /// attachment's format converts it (a normalized, sRGB or small float format), as far as that
+    /// changes the function's words: a half-float channel's rule under
+    /// `TextureWriteRoundingMode::NearestEven` ([`ChannelWrite::FloatNearestEven`]), which the
+    /// function rounds itself, and [`ChannelWrite::Device`] for every other channel, which the
+    /// device's conversion stores as the function writes it. So pipelines that differ only in
+    /// those other rules compile one fragment function once: a sweep of blend states over it, and
+    /// formats whose writes lower to the same words (`BGRA8Unorm` and `RGBA16Float` at Metal's
+    /// default rounding). The notes of each pipeline's own conversions
+    /// (`PrecisionNote::DeviceColorConversion`, `PrecisionNote::BlendedWriteRounding`,
+    /// `PrecisionNote::DeviceNanEncoding`) are its linked fragment stage's, which link derives from
+    /// Metal's rules for its attachments, not the function's.
     /// `Device::compile_render_pipeline` sets it for a `Function` fragment stage from the
     /// pipeline's color attachments, blend states and alpha-to-coverage, and a fragment compiled
     /// on its own for such a pipeline compiles under the same map: link refuses one compiled under
@@ -363,8 +330,8 @@ pub struct LoweringInputs {
     /// and every grid builtin reads its region from that record (`MultiRegion` 1). A workgroup past
     /// Metal's last threadgroup returns before the body, as a whole. So a kernel that observes its
     /// threadgroup partition runs any group counts on one variant of the call's threadgroup size.
-    /// It needs device addresses, and refuses a stage-input region, a tile function, `flat_grid`
-    /// and `replay_bindings` (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). An object
+    /// It needs device addresses, and refuses a stage-input region, a tile function and
+    /// `flat_grid` (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). An object
     /// function is folded whatever this says, its one grid form: it reads its draw's group counts
     /// at its `PushField::GroupCountsAddress` and the rest of its region from its own
     /// `PushField::DispatchRegion`, and its draws run its grid in pieces within the task stage's
@@ -390,7 +357,7 @@ pub struct LoweringInputs {
     /// `imageblock_slice_past_the_grid`). It declares `MultiRegion` and reads the
     /// region whatever builtins it reads, and states `RuntimeFact::PartialThreadgroups`. A tile
     /// function, compute derivatives,
-    /// `flat_grid`, `folded_groups` and `replay_bindings` are `Unsupported{PartialThreadgroups,
+    /// `flat_grid` and `folded_groups` are `Unsupported{PartialThreadgroups,
     /// NotImplemented}`, and a body whose uniform barriers' vote word its workgroup memory cannot
     /// hold is `Unsupported{PartialThreadgroups}` needing the `Limit` of
     /// `maxComputeSharedMemorySize` the word passes, each naming its cause
@@ -695,9 +662,7 @@ pub struct LoweringInputs {
     /// index is the same at every vertex of a draw, so of a primitive. It needs the device to
     /// store `ViewportIndex` from a vertex function (`shaderOutputViewportIndex`), to read
     /// `DrawIndex` (`shaderDrawParameters`) and to take several viewports (`multiViewport`):
-    /// `Unsupported(RasterizationRateMap)` names them otherwise. A merged draw's vertex function
-    /// (`merged_draws`) takes it too, its corner from its `VertexIndex` and `InstanceIndex` as
-    /// without it, and so does a draw replay's of one draw per command (`replay_bindings`). A
+    /// `Unsupported(RasterizationRateMap)` names them otherwise. A
     /// function that writes its own `[[viewport_array_index]]` or
     /// `[[render_target_array_index]]`, one compiled under `amplification_draws`, and a
     /// post-tessellation vertex function, is
@@ -843,6 +808,23 @@ pub struct LoweringInputs {
     /// `c`. Any other stage, and a colour past the bound, ignores it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub input_attachments: BTreeMap<u32, SampledType>,
+    /// Whether the colours of `input_attachments` are read through their tile images
+    /// (`SPV_EXT_shader_tile_image`): each a `TileImageEXT` variable at `Location(c)` that a
+    /// coherent `OpColorAttachmentReadEXT` reads, where without it each is an input attachment.
+    /// Only `[[color(n)]]` reads take it: a texture slot read at its own pixel keeps its element
+    /// (`VariantKey::tile_image_attachments`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tile_image_attachments: bool,
+    /// Lower each rows-capable texture slot's reads, writes and size queries
+    /// (`TextureSlot::rows`), and each read and write of a 2D texture through a handle where the
+    /// function writes no texture through a handle in a way only the texture's image serves
+    /// (`StageInterface::handle_image_writes`), with a second form beside the image's: the
+    /// texture as rows of its buffer, under the stage's `SpecKey::TextureRows`
+    /// (`lower::texture::rows`). Where that constant is false, as it is by default, the rows arms
+    /// are dead code at pipeline creation and the module answers as the one compiled without this
+    /// input; a function with no such access compiles as without it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub texture_rows: bool,
 }
 
 /// How a fragment function writes a color attachment of `BGR10_XR` or `BGRA10_XR`
@@ -1060,13 +1042,15 @@ pub enum ChannelWrite {
         /// The channel has a sign bit.
         signed: bool,
     },
-    /// The device converts the channel: a near-equivalent the function records as
-    /// `PrecisionNote::DeviceColorConversion`.
+    /// The device converts the channel: a near-equivalent a render pipeline's fragment stage
+    /// records as `PrecisionNote::DeviceColorConversion`.
     Device,
     /// A floating-point channel as [`ChannelWrite::FloatTowardZero`]'s, rounded to nearest even:
     /// a finite value from the midpoint past the largest up to infinity, an infinity kept, a NaN
     /// to the quiet NaN; where unsigned, a negative value to 0. A render pipeline's half-float
-    /// channel under `TextureWriteRoundingMode::NearestEven`.
+    /// channel under `TextureWriteRoundingMode::NearestEven`, and the red, green and blue of a
+    /// two-plane YCbCr attachment a pass renders through its image of `half`s at either mode
+    /// (`metal::format::ycbcr_renders`).
     FloatNearestEven {
         /// The channel's fraction bits.
         mantissa: u8,
@@ -1077,7 +1061,7 @@ pub enum ChannelWrite {
     /// to nearest even after blending (a render pipeline's half-float channel under
     /// `TextureWriteRoundingMode::NearestEven` that blends with factors other than one and zero),
     /// which only the device's blend can compute here: the device converts its result by its own
-    /// rounding, a near-equivalent the function records as
+    /// rounding, a near-equivalent a render pipeline's fragment stage records as
     /// `PrecisionNote::BlendedWriteRounding`.
     BlendedNearestEven {
         /// The channel's fraction bits.
@@ -1223,6 +1207,16 @@ impl StorageImageChoice {
             numeric: None,
             x_channel: false,
         }
+    }
+
+    /// Whether a slot under the choice holds the bound texture through a view of its storage
+    /// alias: the choice converts the slot's texels (a class other than
+    /// [`StorageImageClass::Identity`], [`x_channel`](Self::x_channel)) or views another format
+    /// ([`alias`](Self::alias)). Under the identity domains such a slot reads that view from the
+    /// run of set 1's storage array its `PushField::TextureLevelBase` names, never at the element
+    /// the texture's resource ID holds (`LoweringInputs::storage_images`).
+    pub fn through_alias(&self) -> bool {
+        self.class != StorageImageClass::Identity || self.x_channel || self.alias.is_some()
     }
 }
 

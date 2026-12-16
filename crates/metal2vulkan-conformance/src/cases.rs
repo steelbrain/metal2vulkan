@@ -58,11 +58,13 @@ pub mod buffer_texture_blits;
 pub mod buffer_textures;
 pub mod chroma_pairs;
 pub mod color_write_masks;
+pub mod command_buffer_errors;
 pub mod command_buffer_facts;
 pub mod command_queues;
 pub mod compressed_blits;
 pub mod compressed_decode;
 pub mod compressed_moves;
+pub mod compressed_render_targets;
 pub mod compressed_small_levels;
 pub mod compressed_views;
 pub mod compute_encoder_commands;
@@ -88,6 +90,7 @@ pub mod extended_range_blends;
 pub mod extended_range_fetch;
 pub mod extended_range_gamut;
 pub mod extended_range_gradients;
+pub mod extended_range_multiply;
 pub mod extended_range_plane_pair;
 pub mod extended_range_planes;
 pub mod extended_range_targets;
@@ -200,6 +203,7 @@ pub mod stage_in_regions;
 pub mod stage_in_unread;
 pub mod stencil_resolve_pairs;
 pub mod stencil_resolved_sample;
+pub mod storage_alias_writes;
 pub mod surface_fills;
 pub mod surface_textures;
 pub mod swizzled_storage;
@@ -220,10 +224,12 @@ pub mod threadgroup_start;
 pub mod tile_pipeline_descriptors;
 pub mod tile_pipeline_reflection;
 pub mod tile_threadgroups;
+pub mod tiled_textures;
 pub mod topology_classes;
 pub mod two_plane_copies;
 pub mod two_plane_heap_blits;
 pub mod two_plane_samples;
+pub mod two_plane_usages;
 pub mod unmatched_varyings;
 pub mod vector_word_phases;
 pub mod vertex_attribute_strides;
@@ -234,13 +240,16 @@ pub mod vertex_step_rate;
 pub mod vertex_stride_binds;
 pub mod viewport_cuts;
 pub mod visibility;
+pub mod visibility_fetches;
 pub mod visible_tables;
 pub mod wide_int_attributes;
 pub mod wide_points;
 pub mod xr10_surface_planes;
+pub mod ycbcr_converted_targets;
 pub mod ycbcr_gathers;
 pub mod ycbcr_minify;
 pub mod ycbcr_plane_samples;
+pub mod ycbcr_plane_targets;
 pub mod ycbcr_textures;
 
 use crate::case::Case;
@@ -269,6 +278,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     for case in astc_textures::all() {
         cases.push(Box::new(case));
     }
+    cases.extend(compressed_render_targets::all());
     for case in argument_encoders::all() {
         cases.push(Box::new(case));
     }
@@ -447,6 +457,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
     for case in extended_range_blends::all() {
         cases.push(Box::new(case));
     }
+    for case in extended_range_multiply::all() {
+        cases.push(Box::new(case));
+    }
     for case in extended_range_plane_pair::all() {
         cases.push(Box::new(case));
     }
@@ -560,6 +573,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
     for case in visibility::all() {
         cases.push(Box::new(case));
     }
+    for case in visibility_fetches::all() {
+        cases.push(Box::new(case));
+    }
     for case in textures::all() {
         cases.push(Box::new(case));
     }
@@ -581,11 +597,16 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.push(Box::new(scheduled_handlers::handler_order()));
     cases.extend(chroma_pairs::all());
     cases.extend(ycbcr_textures::all());
+    for case in two_plane_usages::all() {
+        cases.push(Box::new(case));
+    }
     for case in ycbcr_minify::all() {
         cases.push(Box::new(case));
     }
     cases.extend(ycbcr_gathers::all());
     cases.extend(ycbcr_plane_samples::all());
+    cases.extend(ycbcr_plane_targets::all());
+    cases.extend(ycbcr_converted_targets::all());
     cases.extend(xr10_surface_planes::all());
     cases.extend(compute_threadgroups::all());
     cases.extend(buffer_blits::all());
@@ -617,8 +638,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
     }
     cases.extend(sparse_mappings::all());
     cases.extend(command_buffer_facts::all());
+    cases.extend(command_buffer_errors::all());
     cases.extend(empty_command_buffers::all());
     cases.extend(managed_naming::all());
+    cases.extend(tiled_textures::all());
     cases.extend(fresh_contents::all());
     cases.extend(sample_positions::all());
     cases.extend(
@@ -636,6 +659,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             .into_iter()
             .map(|case| Box::new(case) as Box<dyn Case>),
     );
+    cases.push(Box::new(shader_stencil::counted()));
 
     for case in extended_swizzles::all() {
         cases.push(Box::new(case));
@@ -653,6 +677,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.push(Box::new(
         srgb_storage_fragment_writes::SrgbStorageFragmentWrites,
     ));
+    cases.push(Box::new(storage_alias_writes::StorageAliasWrites));
     cases.extend(norm_storage_writes::NormStorageWrites::all());
     cases.extend(texel_swizzles::all());
     cases.extend(texel_views::all());

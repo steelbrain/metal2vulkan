@@ -22,16 +22,11 @@
 //!   fragment `PrimitiveId`, which the pipeline's vertex function computes for the primitive each
 //!   vertex provokes. A flat `uint` varying for link, one key ([`VaryingKey::primitive_id`]) on
 //!   both sides.
-//! - [`IoRole::MergedCommand`]: the command a merged draw's vertex runs, carried to its fragment
-//!   function, which reads that command's slot table. A flat `uint` varying for link, one key
-//!   ([`VaryingKey::merged_command`]) on both sides.
 //!
 //! The roles live in disjoint key namespaces ([`VaryingKey::user`], [`VaryingKey::attribute`],
 //! [`VaryingKey::color`], [`VaryingKey::viewport_index`],
 //! [`VaryingKey::render_target_array_index`],
-//! [`VaryingKey::primitive_id`],
-//! [`VaryingKey::merged_command`]): the key bytes start with a
-//! namespace tag, so no AIR user key can collide with another role's key. Keys stay opaque to
+//! [`VaryingKey::primitive_id`]): the key bytes start with a namespace tag, so no AIR user key can collide with another role's key. Keys stay opaque to
 //! link; it reads the role here, never the bytes.
 //!
 //! Every interface variable is 32-bit (narrow varyings and `half` color outputs are widened at the
@@ -62,7 +57,6 @@ const COLOR: u8 = 2;
 const VIEWPORT_INDEX: u8 = 3;
 const RENDER_TARGET_ARRAY_INDEX: u8 = 4;
 const PRIMITIVE_ID: u8 = 9;
-const MERGED_COMMAND: u8 = 10;
 
 impl VaryingKey {
     /// The key of the user varying with AIR user key `k` (vertex output and fragment input).
@@ -105,12 +99,22 @@ impl VaryingKey {
     pub fn primitive_id() -> VaryingKey {
         VaryingKey(AirUserKey(vec![PRIMITIVE_ID].into()))
     }
+}
 
-    /// The key of the command a merged draw's vertex function writes and its fragment function
-    /// reads its command's slot table at (`IoRole::MergedCommand`).
-    pub fn merged_command() -> VaryingKey {
-        VaryingKey(AirUserKey(vec![MERGED_COMMAND].into()))
-    }
+/// A fragment function's `float` or `half` output to a color attachment whose format converts it
+/// (`StageIo::float_colors`): what link reads to note the device's conversion of it under a
+/// pipeline's attachment (`color_writes::conversion_notes`).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct FloatColor {
+    /// The output's lanes.
+    pub lanes: u8,
+    /// The output is a `half` (else a `float`).
+    pub half: bool,
+    /// Every value the function returns there is a constant none of whose lanes is a NaN
+    /// (`stage_io::returns_no_nan`), so the output stores no NaN.
+    pub nan_free: bool,
 }
 
 /// The stage-IO interface of one function (empty for kernels).
@@ -162,6 +166,13 @@ pub struct StageIo {
     /// pipeline's (`NeedsInput(ColorWrites)`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub color_writes: BTreeMap<u32, [Option<ChannelWrite>; 4]>,
+    /// The `float` and `half` outputs the fragment function writes to the attachments of
+    /// `color_writes` through output variables, by color index ([`FloatColor`]). Link reads them
+    /// to note the device's conversion of each output under the pipeline's own attachment
+    /// (`color_writes::conversion_notes`). Those notes are the pipeline's, outside the module that
+    /// pipelines of other formats of the same words share.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub float_colors: BTreeMap<u32, FloatColor>,
     /// The attachments among `color_writes` whose float writes the function rounds in the shader,
     /// sorted: those with a half-float channel under `TextureWriteRoundingMode::NearestEven`
     /// (`color_writes::HALF_NEAREST`), which no device's conversion gives
@@ -724,17 +735,11 @@ pub enum IoRole {
     /// count per primitive (`PushField::VerticesPerPrimitive`): Metal's count of the draw's
     /// primitives in each instance (Metal probes on the M3 Max, macOS 27.0.1).
     PrimitiveId,
-    /// The index of the command a merged draw replay's vertex runs:
-    /// the flat `uint` output of a vertex function compiled under `LoweringInputs::merged_draws`,
-    /// the same at every vertex of a primitive (each primitive is one command's), and the input of
-    /// a fragment function compiled under that field that reads a command's buffers, which finds
-    /// the command's fragment slot table at it.
-    MergedCommand,
 }
 
 impl IoRole {
     /// Whether the role is a varying: a user varying, a raw index a vertex function writes for its
-    /// fragment function, the primitive ID, or a merged draw's command. Link numbers these, and packs those a vertex
+    /// fragment function, or the primitive ID. Link numbers these, and packs those a vertex
     /// function writes.
     pub(crate) fn is_varying(&self) -> bool {
         matches!(
@@ -743,7 +748,6 @@ impl IoRole {
                 | IoRole::ViewportIndex
                 | IoRole::RenderTargetArrayIndex
                 | IoRole::PrimitiveId
-                | IoRole::MergedCommand
         )
     }
 }

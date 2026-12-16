@@ -18,7 +18,8 @@
 //!
 //! The owned fixture `tns_mm_left` (built for macOS 27) gives the product a cooperative left input
 //! filled by coordinate, over 16 x 32 x 32 and 32 x 32 x 32 with B transposed or not, in device or
-//! threadgroup memory or a cooperative right input: its float sums are the same reference's.
+//! threadgroup memory or a cooperative right input: its float sums are the same reference's, in
+//! three tests per profile, one per input format.
 //!
 //! The owned fixture `tns_mm_fp8` (built for macOS 27) multiplies 8-bit floats (e4m3 and e5m2)
 //! into float over 32 x 32 x 32 on one simdgroup, B transposed or not, accumulating C or not, A or
@@ -51,7 +52,7 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_specialized,
+    compile_kept_specialized, engine_dir, link_and_validate, llvm_assemble, meter, profile,
     AssembleError, Scratch,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
@@ -112,18 +113,48 @@ fn v2_float_products_are_metals_sequential_fused_sums_on_lavapipe() {
 }
 
 #[test]
-fn left_cooperative_float_products_are_metals_sequential_fused_sums_on_moltenvk() {
-    left_cooperative_fused_sums(MOLTENVK);
+fn left_cooperative_float_products_are_metals_sequential_fused_sums_on_moltenvk_part_1_of_3() {
+    left_cooperative_fused_sums(MOLTENVK, 0);
 }
 
 #[test]
-fn left_cooperative_float_products_are_metals_sequential_fused_sums_on_radv() {
-    left_cooperative_fused_sums(RADV);
+fn left_cooperative_float_products_are_metals_sequential_fused_sums_on_moltenvk_part_2_of_3() {
+    left_cooperative_fused_sums(MOLTENVK, 1);
 }
 
 #[test]
-fn left_cooperative_float_products_are_metals_sequential_fused_sums_on_lavapipe() {
-    left_cooperative_fused_sums(LAVAPIPE);
+fn left_cooperative_float_products_are_metals_sequential_fused_sums_on_moltenvk_part_3_of_3() {
+    left_cooperative_fused_sums(MOLTENVK, 2);
+}
+
+#[test]
+fn left_cooperative_float_products_are_metals_sequential_fused_sums_on_radv_part_1_of_3() {
+    left_cooperative_fused_sums(RADV, 0);
+}
+
+#[test]
+fn left_cooperative_float_products_are_metals_sequential_fused_sums_on_radv_part_2_of_3() {
+    left_cooperative_fused_sums(RADV, 1);
+}
+
+#[test]
+fn left_cooperative_float_products_are_metals_sequential_fused_sums_on_radv_part_3_of_3() {
+    left_cooperative_fused_sums(RADV, 2);
+}
+
+#[test]
+fn left_cooperative_float_products_are_metals_sequential_fused_sums_on_lavapipe_part_1_of_3() {
+    left_cooperative_fused_sums(LAVAPIPE, 0);
+}
+
+#[test]
+fn left_cooperative_float_products_are_metals_sequential_fused_sums_on_lavapipe_part_2_of_3() {
+    left_cooperative_fused_sums(LAVAPIPE, 1);
+}
+
+#[test]
+fn left_cooperative_float_products_are_metals_sequential_fused_sums_on_lavapipe_part_3_of_3() {
+    left_cooperative_fused_sums(LAVAPIPE, 2);
 }
 
 #[test]
@@ -223,24 +254,14 @@ impl Rng {
 }
 
 /// Kernel `entry` of `bc` specialized to variant `v` for profile `stem`, checked through L3: its
-/// plan and typed module.
+/// plan and the typed module whose serialization the artifact L3 validated holds, from one
+/// compile.
 fn kernel(bc: &[u8], entry: &str, v: u32, stem: &str) -> Kernel {
     let p = profile(stem).expect("profile");
-    let consts = variant(v);
     let what = format!("{entry} variant {v} on {stem}");
-    let a = compile_bitcode(
-        bc,
-        EntryRef::Name(entry),
-        &consts,
-        &p,
-        &LoweringInputs::new(),
-        &mut meter(),
-        SPIRV_WORDS,
-    )
-    .unwrap_or_else(|e| panic!("{what}: {e}"));
+    let (a, plan, module) = compile_kept_specialized(bc, entry, &p, &variant(v))
+        .unwrap_or_else(|e| panic!("{what}: {e}"));
     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-    let (plan, module) =
-        typed_module_specialized(bc, entry, &p, &consts).unwrap_or_else(|e| panic!("{what}: {e}"));
     Kernel {
         what,
         plan,
@@ -672,15 +693,17 @@ fn left_variant(v: u32) -> (Format, usize, bool) {
 
 /// Float, half, and bfloat products into float with a cooperative left input are Metal's
 /// sequential fused sums on `profile`, B in device or threadgroup memory or a cooperative right
-/// input, transposed or not, for M of 16 and 32 (`tns_mm_left`, one tile).
-fn left_cooperative_fused_sums((stem, widths): (&str, &[SubgroupSize])) {
+/// input, transposed or not, for M of 16 and 32 (`tns_mm_left`, one tile). Part `part` runs the
+/// twelve variants of one input format (`left_variant`: float, half, bfloat); every part draws
+/// the inputs of every variant, so each variant's are the same in whichever part runs it.
+fn left_cooperative_fused_sums((stem, widths): (&str, &[SubgroupSize]), part: u32) {
     let Some(bc) = bitcode("tns_mm_left") else {
         return;
     };
     let mut rng = Rng(0x1ef7);
     for v in 0..36 {
         let (format, m, tr) = left_variant(v);
-        let kernel = kernel(&bc, "tns_mm_left", v, stem);
+        let kernel = (v / 12 == part).then(|| kernel(&bc, "tns_mm_left", v, stem));
         for spread in [3, 12] {
             // One block each: A m x 32, B 32 x 32 (its rows B's columns when transposed), C m x 32.
             let a: Vec<u32> = (0..m * 32)
@@ -690,6 +713,9 @@ fn left_cooperative_fused_sums((stem, widths): (&str, &[SubgroupSize])) {
             let c: Vec<f32> = (0..m * 32)
                 .map(|_| f32::from_bits(Format::Float.random(&mut rng, spread)))
                 .collect();
+            let Some(kernel) = &kernel else {
+                continue;
+            };
             let mut want = vec![0u32; m * 32];
             for row in 0..m {
                 for col in 0..32 {

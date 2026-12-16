@@ -330,8 +330,10 @@ fn seeded_bytes(seed: u64, count: usize) -> Vec<u8> {
         .collect()
 }
 
-/// The fixture's LLVM text `ll` with `kernel` its only entry point: every other kernel's
-/// definition, its `!air.kernel` node and the threadgroup globals named after it left out.
+/// The fixture's LLVM text `ll` with `kernel` its only entry point: every other entry point's
+/// definition, its node in its stage's entry list (`!air.kernel`, `!air.vertex` or
+/// `!air.fragment`) and the threadgroup globals named after it left out, and a list it leaves
+/// empty dropped.
 fn single_entry(ll: &str, kernel: &str) -> String {
     /// The name of the function `line` defines, where it starts a definition.
     fn defined(line: &str) -> Option<&str> {
@@ -362,12 +364,17 @@ fn single_entry(ll: &str, kernel: &str) -> String {
         if other_global || (line.starts_with('!') && names_other_entry(line)) {
             continue;
         }
-        match (line.strip_prefix("!air.kernel = !{")).and_then(|list| list.strip_suffix('}')) {
-            Some(list) => {
+        let list = (line.split_once(" = !{"))
+            .filter(|(name, _)| name.starts_with("!air."))
+            .and_then(|(name, list)| Some((name, list.strip_suffix('}')?)));
+        match list {
+            Some((name, list)) => {
                 let kept: Vec<&str> = (list.split(", "))
                     .filter(|node| !dropped.contains(node))
                     .collect();
-                out.push_str(&format!("!air.kernel = !{{{}}}\n", kept.join(", ")));
+                if !kept.is_empty() {
+                    out.push_str(&format!("{name} = !{{{}}}\n", kept.join(", ")));
+                }
             }
             None => {
                 out.push_str(line);

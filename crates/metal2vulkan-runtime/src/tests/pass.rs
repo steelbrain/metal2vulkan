@@ -7,6 +7,9 @@
 //!   format and for `A8Unorm` held in `R8_UNORM`; an integer channel's is truncated toward zero
 //!   and saturated to its width, NaN 0; a format only a shader clears (extended range, bfloat)
 //!   has none.
+//! - A pass holds its colour formats in order, inline up to Metal's eight colour attachments, in
+//!   an allocation of their own past them; under a device cfg, a pass of one to eight colour
+//!   attachments, checked and readied as a render encoder begins it, holds them inline.
 //! - A pass over images that render as linear colour attachments alone (surface planes,
 //!   `crate::tests::linear_planes`) renders them in place where every colour attachment is one and
 //!   nothing else is set; a resolve into one, one beside a depth or stencil attachment, and one
@@ -30,10 +33,26 @@
 //!   rectangle set, the scissor is Metal's area.
 
 use crate::error::{Error, Gap, RenderPassKind};
-use crate::pass::{clear_color, ops};
+use crate::pass::{clear_color, ops, Formats, MAX_COLOR_ATTACHMENTS};
 use crate::{ClearColor, LoadAction, PixelFormat, StoreAction};
 use ash::vk;
 use metal2vulkan::metal::format::FormatEmulation;
+
+/// A pass holds its colour formats in order, inline up to Metal's eight colour attachments and,
+/// past them (which only second planes reach), in an allocation of their own.
+#[test]
+fn a_pass_holds_its_colour_formats_inline_up_to_eight() {
+    // ash's vk::Format has no Debug here, so the formats are compared as their raw values.
+    let formats = |n: usize| (0..n).map(|k| vk::Format::from_raw(37 + k as i32));
+    for n in [0, 1, MAX_COLOR_ATTACHMENTS, MAX_COLOR_ATTACHMENTS + 1, 16] {
+        let held = Formats::held(formats(n));
+        let raw: Vec<i32> = held.as_slice().iter().map(|f| f.as_raw()).collect();
+        let expected: Vec<i32> = formats(n).map(|f| f.as_raw()).collect();
+        assert_eq!(raw, expected, "{n} formats");
+        let inline = matches!(held, Formats::Inline { .. });
+        assert_eq!(inline, n <= MAX_COLOR_ATTACHMENTS, "{n} formats");
+    }
+}
 
 /// Each load action is Vulkan's of the same name, and every store action but
 /// `CustomSampleDepthStore`, a gap, stores.
@@ -259,12 +278,69 @@ mod on_device {
         assert_eq!(command_buffer.error(), None, "{name}");
     }
 
+    /// A pass of one to eight colour attachments, checked and readied as a render encoder begins
+    /// it (`Pass::check`, then `Pass::floats`), holds its colour formats inline, each attachment's
+    /// in order, so beginning a segment's render pass allocates nothing for them. This holds the
+    /// allocation a pass once made and freed at each render encoder for its formats out of every
+    /// build; the segment-encode instruction budget, whose processes' counts spread as far as that
+    /// allocation costs, no longer tells the two apart.
+    #[test]
+    fn every_device_holds_a_pass_s_colour_formats_inline_up_to_eight_attachments() {
+        use crate::pass::{Formats, Pass};
+        use crate::tests::draw::on_device::target;
+        let formats = [
+            PixelFormat::RGBA8Unorm,
+            PixelFormat::BGRA8Unorm,
+            PixelFormat::R8Unorm,
+            PixelFormat::RG8Unorm,
+            PixelFormat::RGBA16Float,
+            PixelFormat::R32Float,
+            PixelFormat::RGBA8Uint,
+            PixelFormat::R16Float,
+        ];
+        each_device(Label::RenderPassFormatsInline, |name, _, device| {
+            let targets: Vec<Texture> = (formats.iter())
+                .map(|&format| target(&device, format, TextureUsage::RENDER_TARGET))
+                .collect();
+            for count in 1..=targets.len() {
+                let mut d = RenderPassDescriptor::default();
+                for (attachment, texture) in d.color_attachments.iter_mut().zip(&targets[..count]) {
+                    attachment.texture = Some(texture.clone());
+                    attachment.load_action = LoadAction::Clear;
+                }
+                let mut pass = (Pass::check(device.core(), &d))
+                    .unwrap_or_else(|error| panic!("{name}: {count} attachments: {error}"));
+                (pass.floats(&device))
+                    .unwrap_or_else(|error| panic!("{name}: {count} attachments: {error}"));
+                // ash's vk::Format has no Debug here, so the formats are compared as raw values.
+                let held: Vec<i32> = pass.formats.as_slice().iter().map(|f| f.as_raw()).collect();
+                let each: Vec<i32> = (pass.colors.iter())
+                    .map(|t| t.as_ref().map_or(0, |t| t.attachment.format.as_raw()))
+                    .collect();
+                assert_eq!(held, each, "{name}: {count} attachments' formats, in order");
+                let inline = matches!(pass.formats, Formats::Inline { .. });
+                assert!(
+                    inline && held.len() == count,
+                    "{name}: a pass of {count} colour attachments holds {} formats, {}",
+                    held.len(),
+                    if inline {
+                        "inline"
+                    } else {
+                        "in an allocation of their own"
+                    }
+                );
+            }
+            println!("{name}: passes of 1 to 8 colour attachments hold their formats inline");
+        });
+    }
+
     /// Clears and stores land, loads keep, the area cuts, a slice of an array is its own; a pass
     /// alone is one submission, three barriers and one pass where an attachment moves (a
     /// shader-read texture's), and one barrier, its command buffer's end, where every attachment
     /// renders at home, colour targets made for rendering alone among them (they take an index and
-    /// the attachment-read usages, and a pass that does not fetch does not move them); each view is
-    /// made once and freed with its texture.
+    /// the attachment-read usages, and a pass that does not fetch does not move them), as every
+    /// attachment does under unified image layouts (`floor::Capabilities::unified_layouts`); each
+    /// view is made once and freed with its texture.
     #[test]
     fn every_device_clears_loads_and_stores_render_attachments() {
         each_device(Label::RenderPasses, |name, _, device| {
@@ -349,6 +425,7 @@ mod on_device {
                 .end_encoding();
             run(name, &command_buffer);
             let after = counters.metrics();
+            let unified = device.core().unified_layouts;
             assert_eq!(
                 (
                     after.submissions - before.submissions,
@@ -356,7 +433,7 @@ mod on_device {
                     after.bytes_copied - before.bytes_copied,
                     after.passes - before.passes,
                 ),
-                (1, 3, 0, 1),
+                (1, if unified { 1 } else { 3 }, 0, 1),
                 "{name}: submissions, barriers, bytes copied, passes"
             );
             assert_eq!(
@@ -386,7 +463,8 @@ mod on_device {
             }
 
             // A load and store keeps the texels; a clear cut to 2x1 reaches 32 pixels a side, cut
-            // to the 4x2 level: the whole level. Two passes, two barriers each, and no new view.
+            // to the 4x2 level: the whole level. Two passes, two barriers each, and no new view;
+            // under unified image layouts the second pass's start and the command buffer's end.
             let mut keep = RenderPassDescriptor::default();
             keep.color_attachments[0].texture = Some(colors.clone());
             keep.color_attachments[0].level = 1;
@@ -413,7 +491,7 @@ mod on_device {
                     after.barriers - before.barriers,
                     after.passes - before.passes,
                 ),
-                (1, 5, 2),
+                (1, if unified { 2 } else { 5 }, 2),
                 "{name}: submissions, barriers, passes"
             );
             assert_eq!(
@@ -851,6 +929,29 @@ mod on_device {
                 d.color_attachments[0].level = level;
                 d
             };
+            // Where the device samples BC1, declaring RenderTarget still makes the texture.
+            // Actually attaching it fails at the pass, before any attachment view is made.
+            let pf = PixelFormat::BC1RGBA;
+            let mut bc = TextureDescriptor::new(TextureType::Type2D, pf, 8, 8);
+            bc.usage = TextureUsage::SHADER_READ;
+            match device.new_texture(&bc, Some(4098)) {
+                Ok(_sampled) => {
+                    bc.usage |= TextureUsage::RENDER_TARGET;
+                    let image = device.new_texture(&bc, Some(4099)).expect("sampleable BC1");
+                    assert_eq!(image.descriptor().usage, bc.usage);
+                    assert!(
+                        matches!(
+                            command_buffer.render_command_encoder(&color(&image, 0)),
+                            Err(Error::Refused(Refusal::AttachmentFormat {
+                                pixel_format: PixelFormat::BC1RGBA,
+                            }))
+                        ),
+                        "{name}: BC1 as a colour attachment"
+                    );
+                }
+                Err(Error::Unsupported(Gap::TextureFormat { .. })) => {}
+                Err(error) => panic!("{name}: BC1: {error}"),
+            }
             let mut store = color(&colors, 0);
             store.color_attachments[0].store_action = StoreAction::CustomSampleDepthStore;
             let mut depth_of_color = color(&colors, 0);

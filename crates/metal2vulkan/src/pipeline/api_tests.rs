@@ -99,8 +99,6 @@ mod serde_round_trips {
             emulated_simdgroups: true,
             flat_grid: true,
             call_threadgroups: true,
-            replay_bindings: true,
-            merged_draws: true,
             amplification_draws: Some(AmplificationDraws::new(true, false)),
             folded_groups: true,
             partial_threadgroups: true,
@@ -121,6 +119,7 @@ mod serde_round_trips {
             region_viewports: true,
             depth_range_fold: true,
             input_attachments: true,
+            tile_image_attachments: true,
         });
         round_trip(&SpecializationKey {
             data: vec![1, 0, 0, 0],
@@ -170,9 +169,6 @@ mod serde_round_trips {
                 (3, metal::PixelFormat::R32Uint),
             ])),
             multisampled: true,
-            replay_bindings: true,
-            merged_draws: true,
-            srgb_storage: BTreeSet::from([slot(Stage::Kernel, SlotClass::Texture, 3)]),
             viewport_index_varying: true,
             max_call_stack_depth: Some(8),
             open_cl_mode: true,
@@ -286,6 +282,8 @@ mod serde_round_trips {
             two_plane_slots: BTreeSet::from([slot(Stage::Fragment, SlotClass::Texture, 3)]),
             two_plane_handles: true,
             input_attachments: BTreeMap::from([(0, SampledType::Float), (2, SampledType::Uint)]),
+            tile_image_attachments: true,
+            texture_rows: true,
         });
     }
 
@@ -425,6 +423,7 @@ mod serde_round_trips {
                 access: TextureAccess::new(false, true, true),
                 storage: true,
                 declared_format: false,
+                rows: true,
             }),
         );
         slots.insert(
@@ -471,6 +470,7 @@ mod serde_round_trips {
                 index: None,
             }],
             handle_float_images: true,
+            handle_image_writes: true,
         });
         round_trip(&RuntimeDependency {
             fact: RuntimeFact::StorageTextureNumericType {

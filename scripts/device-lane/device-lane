@@ -74,8 +74,11 @@ esac
 [ "$cfg_target" != "$plain_target" ] || die "the two legs need separate target directories"
 
 # The hang tripwire: while it exists every GPU open in the validation crate is refused, so a
-# sweep would spend its whole wall on refusals. A person removes it (docs/VALIDATION.md).
-for tripwire in "$HOME/.cache/m2v-gpu/hang" /tmp/m2v-gpu.hang; do
+# sweep would spend its whole wall on refusals. A person removes it (docs/VALIDATION.md). It is
+# where the crate writes it (src/gpu/tripwire.rs: a relative or empty XDG_STATE_HOME is ignored),
+# or at an older location the crate still reads.
+case ${XDG_STATE_HOME:-} in /*) state_home=$XDG_STATE_HOME ;; *) state_home=$HOME/.local/state ;; esac
+for tripwire in "$state_home/m2v-gpu/hang" "$HOME/.cache/m2v-gpu/hang" /tmp/m2v-gpu.hang; do
   [ -e "$tripwire" ] && die "the hang tripwire $tripwire exists: read it, then a person removes it"
 done
 

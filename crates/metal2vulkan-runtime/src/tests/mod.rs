@@ -12,6 +12,7 @@ mod barycentrics;
 mod bicubic;
 mod bicubic_draw;
 mod bicubic_line;
+mod bind_order;
 mod bind_without_index;
 mod blit;
 mod blit_options;
@@ -31,6 +32,7 @@ pub(crate) mod command;
 mod completion_orders;
 mod compute;
 mod constant_views;
+mod content_memo;
 mod copy_cause;
 mod copy_out;
 mod copy_over;
@@ -47,8 +49,10 @@ mod depth_stencil_copy;
 mod depth_stencil_route;
 mod device;
 mod dispatch_tiles;
+mod dma_buf_modifier;
 mod dma_bufs;
 pub(crate) mod draw;
+mod driver_bugs;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod event_values;
 mod export;
@@ -69,6 +73,9 @@ mod first_use_sites;
 mod flat_center;
 mod float_depth;
 mod floor;
+mod formed_makes;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod free_windows;
 mod function_tables;
 mod gpu_span;
 mod half_simd_reductions;
@@ -106,8 +113,12 @@ mod later_cells;
 mod layered;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod layouts;
+mod library_parts;
+mod line_first_draw;
+mod line_first_draw_cost;
 mod linear_planes;
 mod linear_view_atomics;
+mod lock_spread;
 #[cfg(m2v_gpu)]
 mod locks;
 mod lost_writes;
@@ -123,6 +134,7 @@ mod mesh_state;
 mod min_lod;
 mod mipmaps;
 mod mismatched_varyings;
+mod moltenvk_semaphores;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod multisample_bytes;
 mod narrow;
@@ -153,6 +165,7 @@ mod over_reads;
 mod pass;
 mod pass_counts;
 mod patch;
+mod pipeline_libraries;
 mod pixel_format_info;
 mod pixel_interlock;
 mod places;
@@ -166,6 +179,7 @@ mod private_sinks;
 mod push_window;
 mod quad_control;
 mod query_only_textures;
+mod queue_stage_barriers;
 mod raster;
 mod read_write_tier;
 mod readback;
@@ -182,6 +196,7 @@ mod resolve;
 mod restore_batch;
 mod restore_waits;
 mod ring;
+mod rows_attend;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod sample_interpolation;
 mod sample_positions;
@@ -202,6 +217,7 @@ mod staging;
 mod stamps;
 mod state_answers;
 mod stencil_export;
+mod storage_alias;
 mod storage_element;
 mod storage_levels;
 mod stored_slot_pointers;
@@ -209,6 +225,10 @@ mod subgroup_sizes;
 mod submit_infos;
 mod surface;
 mod surface_chroma;
+#[cfg(unix)]
+mod surface_modifiers;
+#[cfg(target_os = "linux")]
+mod surface_release;
 mod suspend;
 mod swizzle;
 mod take_split;
@@ -217,11 +237,15 @@ mod texture_accesses;
 mod texture_buffer_views;
 mod texture_buffer_words;
 mod texture_buffers;
+mod texture_facts;
+mod texture_rows;
+mod tiled_copies;
 mod times;
 mod translate;
 mod translator_fields;
 mod two_plane_targets;
 mod unattached_colors;
+mod unsubmitted;
 mod upload;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod validation;
@@ -234,7 +258,9 @@ mod wg_lattice;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod whole_copy_in;
 mod word_targets;
+mod ycbcr_converted;
 mod ycbcr_planes;
+mod ycbcr_render;
 
 /// This crate's directory: the test process's `CARGO_MANIFEST_DIR` where it holds the crate's
 /// sources (cargo and nextest set it for each test, and an archive run elsewhere remaps it to the

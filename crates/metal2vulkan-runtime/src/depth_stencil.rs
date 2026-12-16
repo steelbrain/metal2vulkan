@@ -205,6 +205,20 @@ impl BitDraws {
     pub(crate) fn draws(&self) -> &[BitDraw] {
         &self.draws[..self.len]
     }
+
+    /// Which of the draws a visibility result counts, Metal counting its one draw's samples that
+    /// pass the depth and stencil tests: the last, which writes the depth, where there is one, as
+    /// it starts from the depth from before the draw and each of its fragments is tested against
+    /// the depth its earlier fragments wrote, as Metal's are; else the first, which takes every
+    /// fragment under the tests and writes the depth where they write it. Every other draw takes
+    /// a repeated part of the first's fragments, under the same compare where it is `Always` or
+    /// `Never` on both faces, so the counted draw passes the samples Metal's does.
+    pub(crate) fn counted(&self) -> usize {
+        match self.draws()[1..].last() {
+            Some(last) if last.bit == EVERY_FRAGMENT => self.len - 1,
+            _ => 0,
+        }
+    }
 }
 
 impl Device {

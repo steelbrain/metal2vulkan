@@ -3,8 +3,9 @@
 //! `[[render_target_array_index]]` `i` renders slice `slice + i` of a layered pass, an index at or
 //! past the pass's length renders its first slice, the pass's clear covers every layer, a pass of
 //! one layer renders its slice whatever index the vertex function writes, and the fragment
-//! function reads the index as written, in each, over a 2D array, a cube and a cube array (its
-//! faces counted across its cubes). A vertex function that reads its slice and viewport per
+//! function reads the index as written, in each, over a 2D array, a cube, a cube array (its
+//! faces counted across its cubes) and a 3D texture, whose layers are its depth planes from the
+//! attachment's `depth_plane` (an Apple M3 Max, recording `layered-volume-array-length`). A vertex function that reads its slice and viewport per
 //! triangle from a device buffer renders each triangle into the slice and through the viewport it
 //! reads, the index stored as the function writes it.
 //!
@@ -40,7 +41,8 @@ mod on_device {
         (instance + 1) << 8 | index
     }
 
-    /// One pass and what each slice of its target holds after it.
+    /// One pass and what each slice of its target holds after it: each depth plane, for a 3D
+    /// target, whose attachment takes `slice` as its `depth_plane`.
     struct Layered {
         what: &'static str,
         texture_type: TextureType,
@@ -53,7 +55,7 @@ mod on_device {
         expect: &'static [u32],
     }
 
-    const PASSES: [Layered; 5] = [
+    const PASSES: [Layered; 8] = [
         // Slices 1 to 3 of four: instance 0 renders layer 1 (slice 2), instance 1 layer 0
         // (slice 1), and instance 2's index 5, past the length, layer 0 too, over instance 1;
         // layer 2 (slice 3) keeps the clear, slice 0 its prior.
@@ -121,14 +123,47 @@ mod on_device {
             layers: &[3],
             expect: &[word(0, 3)],
         },
+        // A 3D texture's planes 1 to 3 of four, as the 2D array's slices 1 to 3 above: the layers
+        // start at the attachment's depth plane, and plane 0 keeps its prior.
+        Layered {
+            what: "a 3D texture's planes 1 to 3",
+            texture_type: TextureType::Type3D,
+            slices: 4,
+            slice: 1,
+            length: 3,
+            layers: &[1, 0, 5],
+            expect: &[PRIOR, word(2, 5), word(0, 1), CLEAR],
+        },
+        // Planes 0 and 1 of four, both drawn; planes 2 and 3 keep their prior.
+        Layered {
+            what: "a 3D texture's planes 0 and 1",
+            texture_type: TextureType::Type3D,
+            slices: 4,
+            slice: 0,
+            length: 2,
+            layers: &[0, 1],
+            expect: &[word(0, 0), word(1, 1), PRIOR, PRIOR],
+        },
+        // A pass of one layer at plane 2: index 3 renders the attachment's plane.
+        Layered {
+            what: "a 3D texture's plane 2 alone, its vertex function writing index 3",
+            texture_type: TextureType::Type3D,
+            slices: 4,
+            slice: 2,
+            length: 1,
+            layers: &[3],
+            expect: &[PRIOR, PRIOR, word(0, 3), PRIOR],
+        },
     ];
 
-    /// A Shared render target of `R32Uint`, `SIDE` a side, every slice primed to [`PRIOR`].
+    /// A Shared render target of `R32Uint`, `SIDE` a side, every slice (a 3D target's every depth
+    /// plane) primed to [`PRIOR`].
     fn target(device: &Device, texture_type: TextureType, slices: u32) -> Texture {
         let mut d = TextureDescriptor::new(texture_type, PixelFormat::R32Uint, SIDE, SIDE);
         match texture_type {
             TextureType::Type2DArray => d.array_length = slices,
             TextureType::CubeArray => d.array_length = slices / 6,
+            TextureType::Type3D => d.depth = slices,
             _ => {}
         }
         d.usage = TextureUsage::RENDER_TARGET;
@@ -137,10 +172,26 @@ mod on_device {
         let row = (SIDE * 4) as u64;
         let prior: Vec<u8> = (0..SIDE * SIDE).flat_map(|_| PRIOR.to_le_bytes()).collect();
         for slice in 0..slices {
-            (texture.replace_region(whole(), 0, slice, HostBytes::from(&prior[..]), row, 0))
+            let (region, slice) = place(texture_type, slice);
+            (texture.replace_region(region, 0, slice, HostBytes::from(&prior[..]), row, 0))
                 .expect("a primed slice");
         }
         texture
+    }
+
+    /// The region and slice that name slice `slice` of a target of `texture_type`: a 3D target's
+    /// depth plane `slice`, at its one slice.
+    fn place(texture_type: TextureType, slice: u32) -> (Region, u32) {
+        match texture_type {
+            TextureType::Type3D => (
+                Region {
+                    origin: [0, 0, slice],
+                    ..whole()
+                },
+                0,
+            ),
+            _ => (whole(), slice),
+        }
     }
 
     fn whole() -> Region {
@@ -150,11 +201,12 @@ mod on_device {
         }
     }
 
-    /// The words of slice `slice` of `texture`.
+    /// The words of slice `slice` of `texture`, a 3D texture's depth plane `slice`.
     fn words(texture: &Texture, slice: u32) -> Vec<u32> {
         let row = (SIDE * 4) as u64;
         let mut bytes = vec![0; (row * u64::from(SIDE)) as usize];
-        (texture.get_bytes(&mut bytes, row, 0, whole(), 0, slice)).expect("get_bytes");
+        let (region, slice) = place(texture.descriptor().texture_type, slice);
+        (texture.get_bytes(&mut bytes, row, 0, region, 0, slice)).expect("get_bytes");
         (bytes.as_chunks::<4>().0.iter())
             .map(|w| u32::from_le_bytes(*w))
             .collect()
@@ -169,7 +221,10 @@ mod on_device {
         let mut d = RenderPassDescriptor::default();
         let c = &mut d.color_attachments[0];
         c.texture = Some(texture.clone());
-        c.slice = pass.slice;
+        match pass.texture_type {
+            TextureType::Type3D => c.depth_plane = pass.slice,
+            _ => c.slice = pass.slice,
+        }
         c.load_action = LoadAction::Clear;
         c.clear_color = ClearColor {
             red: f64::from(CLEAR),

@@ -7,7 +7,8 @@ use crate::air::ir::{BinOp, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::requirements::{VkFeature, VkLimit};
 use crate::error::{
-    Capability, Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported,
+    ArgumentBufferCause, Capability, Error, Feature, InternalError, InternalKind, LowerFamily,
+    Unsupported,
 };
 use crate::lower::access::handle::HandleTarget;
 use crate::lower::select::SelectCx;
@@ -293,7 +294,9 @@ pub fn select_sampling(
     // A static texture sampled through an argument buffer's sampler would pair the slot's own
     // image with the heap sampler; it is not implemented.
     if crate::lower::access::handle::heap_sampler_target(cx, smp)?.is_some() {
-        return Err(Unsupported::not_implemented(Feature::ArgumentBufferTextures).into());
+        return Err(
+            Unsupported::argument_buffer(ArgumentBufferCause::HeapSamplerOnSlotTexture).into(),
+        );
     }
     let sampler = crate::lower::access::handle::sampler_target(cx, smp, m)?;
     // A sampling through the absent sampler is the absent read too.
@@ -1777,12 +1780,6 @@ fn select_one(
             _ => {}
         }
     }
-    // A cube's level of detail from the fragment's derivatives (an implicit-level sample, a
-    // hoisted one, or an LOD query) is the device's, taken of the direction with its ties broken
-    // as Metal breaks them: a near-equivalent, as an explicit gradient's is.
-    if cube && tangled {
-        cx.precision.insert(PrecisionNote::CubeGradientFootprint);
-    }
     // An argument buffer's sampler is scaled behind its handle's pixel-coordinate flag.
     let pixel = match sampler {
         _ if matches!(
@@ -1943,7 +1940,9 @@ fn select_one(
             }
         }
         (ImageRef::Slot(_), SamplerArg::Heap(_)) => {
-            return Err(Unsupported::not_implemented(Feature::ArgumentBufferTextures).into())
+            return Err(
+                Unsupported::argument_buffer(ArgumentBufferCause::HeapSamplerOnSlotTexture).into(),
+            )
         }
     };
     // A depth comparison, the device's, reads the texture's depth image, which Vulkan may hold

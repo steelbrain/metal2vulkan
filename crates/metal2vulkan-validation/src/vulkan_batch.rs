@@ -1495,11 +1495,18 @@ pub fn family(case: &AuthoredCase) -> String {
 /// `selected` cases (what [`qualified_cases`] selects in `metal_environment_id`, narrowed by
 /// [`requested_cases`]: a run of any other case is not counted), for the operator's
 /// `environment_id` (restricted to the profile `restricted_to`, if any: its rows and refusals are
-/// in that profile's slots). Lines:
+/// in that profile's slots), and, with `base`, an earlier batch's output of the same venue
+/// (`--base-out`), against which its noted differences are set. Lines:
 ///
 /// - `batch-report selected=N ran=N pending=N match=N mismatch=N noted_difference=N refusal=N
 ///   failure=N`, then the count of each refusal and failure [`Outcome`] (`not_supported=N ...
-///   failed=N`);
+///   failed=N`), and with `base`, `noted_change=N`: the selected cases noted now whose run the
+///   base did not note, or whose output differs from the base's;
+/// - with `base`, `batch-noted-change case=ID name=NAME base=O[:SHA] now=O[:SHA]` for each
+///   selected case noted in either output whose outcome or output differs between them (`O` an
+///   [`Outcome`]'s label, `none` where the base ran no engine pass of the case, `SHA` the first 12
+///   hex digits of the row's output digest), and `changed_words=DIFFERING/TOTAL
+///   first=I:BASE/NOW` where both outputs have a row;
 /// - `batch-family family=F cases=N match=N mismatch=N noted_difference=N refusal=N failure=N`
 ///   per [`family`], and `batch-scope scope=S ...` the same per [`scope`];
 /// - `batch-run case=ID scope=S family=F outcome=O seconds=S name=NAME detail=D` for every
@@ -1529,6 +1536,7 @@ pub fn report(
     environment_id: &str,
     restricted_to: Option<&str>,
     output: &BatchOutput,
+    base: Option<&BatchOutput>,
 ) -> Vec<String> {
     let BatchOutput {
         done,
@@ -1588,6 +1596,8 @@ pub fn report(
                 .map(|(_, count)| count)
                 .sum::<usize>()
         };
+        let slot = engine_slot(environment_id, restricted_to);
+        let changes = base.map(|base| noted_changes(&runs, &row_of, base, &slot, &by_id));
         let mut line = format!(
             "batch-report selected={} ran={} pending={}",
             selected.len(),
@@ -1615,7 +1625,13 @@ pub fn report(
                 outcomes.get(&outcome).copied().unwrap_or(0)
             ));
         }
+        if let Some((_, count)) = &changes {
+            line.push_str(&format!(" noted_change={count}"));
+        }
         lines.push(line);
+        if let Some((changed, _)) = changes {
+            lines.extend(changed);
+        }
         for ((kind, name), classes) in &groups {
             let mut line = format!(
                 "batch-{kind} {kind}={name} cases={}",
@@ -1630,7 +1646,6 @@ pub fn report(
             }
             lines.push(line);
         }
-        let slot = engine_slot(environment_id, restricted_to);
         let judged = |case_id: &str| {
             let row = row_of.get(&(case_id, slot.as_str()))?;
             let metal = metal_of.get(case_id)?;
@@ -1716,6 +1731,83 @@ pub fn report(
         ));
     }
     lines
+}
+
+/// The noted differences of `runs` (the engine pass's last run of each selected case, `rows` their
+/// rows by case and slot) set against `base`, an earlier batch's output of the same venue, in the
+/// slot `slot`: a `batch-noted-change` line ([`report`]) for each case noted in either output whose
+/// outcome or output differs between the two, and how many of those are noted now. A noted
+/// difference is never a match, and nothing bounds its words, so a change to a noted row's output
+/// (a value a new build answers otherwise, or a case newly noted) shows nowhere else: the count
+/// asks for it to be read. A case that left the noted class is named but not counted; it shows in
+/// its new class.
+fn noted_changes(
+    runs: &[&DoneRun],
+    rows: &HashMap<(&str, &str), &CandidateObservation>,
+    base: &BatchOutput,
+    slot: &str,
+    by_id: &HashMap<&str, &AuthoredCase>,
+) -> (Vec<String>, usize) {
+    let mut before = BTreeMap::<&str, Outcome>::new();
+    for run in base.done.iter().filter(|run| run.pass == Pass::Engine) {
+        before.insert(run.case_id.as_str(), run.outcome);
+    }
+    let base_rows = base
+        .rows
+        .iter()
+        .filter(|row| row.environment_id == slot)
+        .map(|row| (row.case_id.as_str(), row))
+        .collect::<HashMap<_, _>>();
+    // A row stands for a run that records one: a refusal or a failure after an earlier recorded
+    // run leaves that run's row behind.
+    let records = |outcome: Outcome| {
+        matches!(
+            outcome,
+            Outcome::Match | Outcome::Mismatch | Outcome::NotedDifference
+        )
+    };
+    let side = |outcome: Option<Outcome>, row: Option<&CandidateObservation>| match (outcome, row) {
+        (None, _) => "none".to_string(),
+        (Some(outcome), Some(row)) => {
+            format!("{}:{:.12}", outcome.label(), row.candidate_output_sha256)
+        }
+        (Some(outcome), None) => outcome.label().to_string(),
+    };
+    let mut lines = Vec::new();
+    let mut count = 0;
+    for run in runs {
+        let case_id = run.case_id.as_str();
+        let was = before.get(case_id).copied();
+        let noted = run.outcome == Outcome::NotedDifference;
+        if !noted && was != Some(Outcome::NotedDifference) {
+            continue;
+        }
+        let now_row = (rows.get(&(case_id, slot)).copied()).filter(|_| records(run.outcome));
+        let base_row = was
+            .filter(|was| records(*was))
+            .and_then(|_| base_rows.get(case_id).copied());
+        if was == Some(run.outcome)
+            && matches!((now_row, base_row), (Some(now), Some(then))
+                if now.candidate_output_sha256 == then.candidate_output_sha256)
+        {
+            continue;
+        }
+        count += usize::from(noted);
+        let mut line = format!(
+            "batch-noted-change case={case_id} name={} base={} now={}",
+            by_id[case_id].name,
+            side(was, base_row),
+            side(Some(run.outcome), now_row)
+        );
+        if let (Some(now), Some(then)) = (now_row, base_row) {
+            line.push_str(&format!(
+                " changed_{}",
+                word_difference(&then.output_b64, &now.output_b64)
+            ));
+        }
+        lines.push(line);
+    }
+    (lines, count)
 }
 
 /// `judged=E/B/N/U`, then `bounded=NOTE:W,...`, `noted=NOTE:W,...` and `fallback=W` where any.
