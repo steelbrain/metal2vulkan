@@ -1,0 +1,857 @@
+//! A minimal repro for an explicit `DRM_FORMAT_MOD_LINEAR` image whose row pitch the driver takes
+//! and reports back but does not read at (`VK_EXT_image_drm_format_modifier`). Linux alone: it
+//! loads the system's Vulkan loader and takes the first physical device the loader lists. Its one
+//! shader is `shaders.rs`, SPIR-V words with the GLSL they were compiled from.
+//!
+//! ```text
+//! linear_pitch_repro
+//! ```
+//!
+//! For each case of `CASES` (a format and a width, 4 rows), it prints the row pitch the driver
+//! lays the format's `VK_IMAGE_TILING_LINEAR` image at, and its `DRM_FORMAT_MOD_LINEAR` image made
+//! from a modifier list, then makes the explicit `DRM_FORMAT_MOD_LINEAR` image
+//! (`VkImageDrmFormatModifierExplicitCreateInfoEXT`, one plane at offset 0) at each pitch of
+//! `pitches`: the row rounded up to 64 and to 128 bytes, the driver's own pitch, and that plus 64,
+//! 128, 256 and 512 bytes. A pitch the driver refuses is said so. For one it takes, it reads the
+//! plane back (`vkGetImageSubresourceLayout`), binds host-visible, host-coherent memory, writes
+//! every texel-sized slot of the memory with its own index (slot `t` holds `t` in its first
+//! component), then copies the image to a buffer (`vkCmdCopyImageToBuffer`, rows packed) and, for
+//! an integer format, fetches every texel with a compute shader (`texelFetch`), and compares both
+//! with the slot each texel lies at by the plane's pitch. A wrong texel names the slot it came
+//! from, and so the pitch the device read rows at. A `SUMMARY` line counts the layouts.
+//!
+//! On a Radeon RX 550 (1002:699f, POLARIS12, GFX8), RADV of Mesa 26.3.2: see the runtime's
+//! driver-bug table (`metal2vulkan-runtime/src/driver_bugs.rs`) for what it printed.
+
+#[cfg(target_os = "linux")]
+mod shaders;
+
+#[cfg(target_os = "linux")]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    repro::main()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn main() {
+    eprintln!("linear_pitch_repro runs on Linux alone");
+    std::process::exit(2);
+}
+
+#[cfg(target_os = "linux")]
+mod repro {
+    use ash::vk;
+    use std::error::Error;
+    use std::io::Write;
+
+    /// The rows of every image.
+    const HEIGHT: u32 = 4;
+
+    /// A format the repro lays: its texel's bytes, its components' bytes, and whether the compute
+    /// shader fetches it (an unsigned integer format, read through `utexture2D`).
+    #[derive(Clone, Copy)]
+    struct Format {
+        format: vk::Format,
+        texel: u64,
+        component: u64,
+        fetched: bool,
+    }
+
+    const fn format(format: vk::Format, texel: u64, component: u64, fetched: bool) -> Format {
+        Format {
+            format,
+            texel,
+            component,
+            fetched,
+        }
+    }
+
+    /// The cases: each format at 1,831 texels wide, and `B8G8R8A8_UNORM` at 3,662 as well.
+    const CASES: [(Format, u32); 7] = [
+        (format(vk::Format::R8_UINT, 1, 1, true), 1831),
+        (format(vk::Format::R16_UINT, 2, 2, true), 1831),
+        (format(vk::Format::R8G8B8A8_UINT, 4, 1, true), 1831),
+        (format(vk::Format::B8G8R8A8_UNORM, 4, 1, false), 1831),
+        (format(vk::Format::B8G8R8A8_UNORM, 4, 1, false), 3662),
+        (format(vk::Format::R16G16B16A16_UINT, 8, 2, true), 1831),
+        (format(vk::Format::R32G32B32A32_UINT, 16, 4, true), 1831),
+    ];
+
+    /// The usage of every image: sampled, and copied from.
+    const USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
+        vk::ImageUsageFlags::SAMPLED.as_raw() | vk::ImageUsageFlags::TRANSFER_SRC.as_raw(),
+    );
+
+    /// The bytes of memory slot `t` (bytes `t * texel` to `(t + 1) * texel`): `t` in its first
+    /// component, then other words of it.
+    fn slot(t: u64, texel: u64) -> Vec<u8> {
+        let t = t as u32;
+        match texel {
+            1 => vec![t as u8],
+            2 => (t as u16).to_le_bytes().to_vec(),
+            _ => [t, !t, t ^ 0x5a5a_5a5a, t.wrapping_mul(2_654_435_761)]
+                .iter()
+                .flat_map(|word| word.to_le_bytes())
+                .take(texel as usize)
+                .collect(),
+        }
+    }
+
+    /// The slot a texel's bytes name, where its first component holds the whole index (texels of
+    /// 2 bytes and more).
+    fn named(bytes: &[u8], texel: u64) -> Option<u64> {
+        match texel {
+            1 => None,
+            2 => Some(u64::from(u16::from_le_bytes([bytes[0], bytes[1]]))),
+            _ => Some(u64::from(u32::from_le_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3],
+            ]))),
+        }
+    }
+
+    fn say(line: &str) {
+        println!("{line}");
+        let _ = std::io::stdout().flush();
+    }
+
+    fn find_type(
+        memory: &vk::PhysicalDeviceMemoryProperties,
+        bits: u32,
+        want: vk::MemoryPropertyFlags,
+    ) -> Option<u32> {
+        (0..memory.memory_type_count).find(|&i| {
+            bits & (1 << i) != 0
+                && memory.memory_types[i as usize]
+                    .property_flags
+                    .contains(want)
+        })
+    }
+
+    const HOST: vk::MemoryPropertyFlags = vk::MemoryPropertyFlags::from_raw(
+        vk::MemoryPropertyFlags::HOST_VISIBLE.as_raw()
+            | vk::MemoryPropertyFlags::HOST_COHERENT.as_raw(),
+    );
+
+    struct Gpu {
+        instance: ash::Instance,
+        phys: vk::PhysicalDevice,
+        device: ash::Device,
+        queue: vk::Queue,
+        memory: vk::PhysicalDeviceMemoryProperties,
+        pool: vk::CommandPool,
+        set_layout: vk::DescriptorSetLayout,
+        layout: vk::PipelineLayout,
+        pipeline: vk::Pipeline,
+        descriptors: vk::DescriptorPool,
+    }
+
+    /// A buffer with its memory, mapped.
+    struct Mapped {
+        buffer: vk::Buffer,
+        memory: vk::DeviceMemory,
+        bytes: *mut u8,
+        len: u64,
+    }
+
+    impl Gpu {
+        fn new(entry: &ash::Entry) -> Result<Gpu, Box<dyn Error>> {
+            let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3);
+            // SAFETY: the create info and the application info it points to live through the call.
+            let instance = unsafe {
+                entry.create_instance(
+                    &vk::InstanceCreateInfo::default().application_info(&app),
+                    None,
+                )?
+            };
+            // SAFETY: `instance` is live.
+            let phys = unsafe { instance.enumerate_physical_devices()? }
+                .into_iter()
+                .next()
+                .ok_or("no device")?;
+            let mut driver = vk::PhysicalDeviceDriverProperties::default();
+            let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
+            // SAFETY: `phys` is one of `instance`'s; Vulkan 1.3 defines the chained structure,
+            // which lives through the call.
+            unsafe { instance.get_physical_device_properties2(phys, &mut props2) };
+            let props = props2.properties;
+            say(&format!(
+                "device {} ({:04x}:{:04x}), driver {} {}, Vulkan {}.{}",
+                props.device_name_as_c_str()?.to_string_lossy(),
+                props.vendor_id,
+                props.device_id,
+                driver.driver_name_as_c_str()?.to_string_lossy(),
+                driver.driver_info_as_c_str()?.to_string_lossy(),
+                vk::api_version_major(props.api_version),
+                vk::api_version_minor(props.api_version),
+            ));
+            if vk::api_version_minor(props.api_version) < 3 {
+                return Err("the device is below Vulkan 1.3".into());
+            }
+            let modifiers = ash::ext::image_drm_format_modifier::NAME;
+            // SAFETY: `phys` is one of `instance`'s.
+            let listed = unsafe { instance.enumerate_device_extension_properties(phys)? }
+                .iter()
+                .any(|e| e.extension_name_as_c_str().is_ok_and(|n| n == modifiers));
+            if !listed {
+                return Err("the device lists no VK_EXT_image_drm_format_modifier".into());
+            }
+            // SAFETY: `phys` is one of `instance`'s.
+            let family = unsafe { instance.get_physical_device_queue_family_properties(phys) }
+                .iter()
+                .position(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS))
+                .ok_or("no graphics queue")? as u32;
+            let priority = [1.0f32];
+            let queue_info = vk::DeviceQueueCreateInfo::default()
+                .queue_family_index(family)
+                .queue_priorities(&priority);
+            let extensions = [modifiers.as_ptr()];
+            // SAFETY: `phys` is one of `instance`'s; every structure the create info points to
+            // lives through the call.
+            let device = unsafe {
+                instance.create_device(
+                    phys,
+                    &vk::DeviceCreateInfo::default()
+                        .queue_create_infos(std::slice::from_ref(&queue_info))
+                        .enabled_extension_names(&extensions),
+                    None,
+                )?
+            };
+            // SAFETY: the device was made with one queue of `family`.
+            let queue = unsafe { device.get_device_queue(family, 0) };
+            // SAFETY: `phys` is one of `instance`'s.
+            let memory = unsafe { instance.get_physical_device_memory_properties(phys) };
+            // SAFETY: `device` is live; the create infos live through each call.
+            let pool = unsafe {
+                device.create_command_pool(
+                    &vk::CommandPoolCreateInfo::default()
+                        .queue_family_index(family)
+                        .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+                    None,
+                )?
+            };
+            let bindings = [
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(0)
+                    .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                    .descriptor_count(1)
+                    .stage_flags(vk::ShaderStageFlags::COMPUTE),
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(1)
+                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                    .descriptor_count(1)
+                    .stage_flags(vk::ShaderStageFlags::COMPUTE),
+            ];
+            // SAFETY: as above.
+            let set_layout = unsafe {
+                device.create_descriptor_set_layout(
+                    &vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings),
+                    None,
+                )?
+            };
+            let range = vk::PushConstantRange {
+                stage_flags: vk::ShaderStageFlags::COMPUTE,
+                offset: 0,
+                size: 8,
+            };
+            // SAFETY: as above.
+            let layout = unsafe {
+                device.create_pipeline_layout(
+                    &vk::PipelineLayoutCreateInfo::default()
+                        .set_layouts(std::slice::from_ref(&set_layout))
+                        .push_constant_ranges(std::slice::from_ref(&range)),
+                    None,
+                )?
+            };
+            // SAFETY: as above; the words are a valid SPIR-V module for Vulkan 1.3.
+            let module = unsafe {
+                device.create_shader_module(
+                    &vk::ShaderModuleCreateInfo::default().code(super::shaders::FETCH),
+                    None,
+                )?
+            };
+            let stage = vk::PipelineShaderStageCreateInfo::default()
+                .stage(vk::ShaderStageFlags::COMPUTE)
+                .module(module)
+                .name(c"main");
+            // SAFETY: as above.
+            let pipeline = unsafe {
+                device.create_compute_pipelines(
+                    vk::PipelineCache::null(),
+                    &[vk::ComputePipelineCreateInfo::default()
+                        .stage(stage)
+                        .layout(layout)],
+                    None,
+                )
+            }
+            .map_err(|(_, result)| result)?[0];
+            // SAFETY: the pipeline is made; nothing else holds the module.
+            unsafe { device.destroy_shader_module(module, None) };
+            let sizes = [
+                vk::DescriptorPoolSize {
+                    ty: vk::DescriptorType::SAMPLED_IMAGE,
+                    descriptor_count: 1,
+                },
+                vk::DescriptorPoolSize {
+                    ty: vk::DescriptorType::STORAGE_BUFFER,
+                    descriptor_count: 1,
+                },
+            ];
+            // SAFETY: as above.
+            let descriptors = unsafe {
+                device.create_descriptor_pool(
+                    &vk::DescriptorPoolCreateInfo::default()
+                        .max_sets(1)
+                        .pool_sizes(&sizes)
+                        .flags(vk::DescriptorPoolCreateFlags::FREE_DESCRIPTOR_SET),
+                    None,
+                )?
+            };
+            Ok(Gpu {
+                instance,
+                phys,
+                device,
+                queue,
+                memory,
+                pool,
+                set_layout,
+                layout,
+                pipeline,
+                descriptors,
+            })
+        }
+
+        /// Whether the device offers the explicit `DRM_FORMAT_MOD_LINEAR` image of `format` at
+        /// `width` for the repro's usage.
+        fn offered(&self, format: vk::Format, width: u32) -> bool {
+            let mut modifier = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
+                .drm_format_modifier(0)
+                .sharing_mode(vk::SharingMode::EXCLUSIVE);
+            let info = vk::PhysicalDeviceImageFormatInfo2::default()
+                .format(format)
+                .ty(vk::ImageType::TYPE_2D)
+                .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+                .usage(USAGE)
+                .push_next(&mut modifier);
+            let mut properties = vk::ImageFormatProperties2::default();
+            // SAFETY: `phys` is one of the instance's; the chained structures live through the
+            // call, and the device lists the modifier extension.
+            let answer = unsafe {
+                self.instance.get_physical_device_image_format_properties2(
+                    self.phys,
+                    &info,
+                    &mut properties,
+                )
+            };
+            answer.is_ok()
+                && properties.image_format_properties.max_extent.width >= width
+                && properties.image_format_properties.max_extent.height >= HEIGHT
+        }
+
+        /// The image info of `format` at `width`, of `tiling`.
+        fn info<'a>(
+            format: vk::Format,
+            width: u32,
+            tiling: vk::ImageTiling,
+        ) -> vk::ImageCreateInfo<'a> {
+            vk::ImageCreateInfo::default()
+                .image_type(vk::ImageType::TYPE_2D)
+                .format(format)
+                .extent(vk::Extent3D {
+                    width,
+                    height: HEIGHT,
+                    depth: 1,
+                })
+                .mip_levels(1)
+                .array_layers(1)
+                .samples(vk::SampleCountFlags::TYPE_1)
+                .tiling(tiling)
+                .usage(USAGE)
+                .sharing_mode(vk::SharingMode::EXCLUSIVE)
+                .initial_layout(vk::ImageLayout::PREINITIALIZED)
+        }
+
+        /// The plane of `image`, of `aspect`.
+        fn plane(&self, image: vk::Image, aspect: vk::ImageAspectFlags) -> vk::SubresourceLayout {
+            let subresource = vk::ImageSubresource {
+                aspect_mask: aspect,
+                mip_level: 0,
+                array_layer: 0,
+            };
+            // SAFETY: the image is the device's, of one level and one layer, and `aspect` is its
+            // one plane.
+            unsafe { self.device.get_image_subresource_layout(image, subresource) }
+        }
+
+        /// The row pitch the driver lays `format` at `width` at: its `VK_IMAGE_TILING_LINEAR`
+        /// image's, and its `DRM_FORMAT_MOD_LINEAR` image's from a modifier list, `None` for one
+        /// it does not make.
+        fn own_pitches(&self, format: vk::Format, width: u32) -> (Option<u64>, Option<u64>) {
+            let linear = Self::info(format, width, vk::ImageTiling::LINEAR);
+            // SAFETY: the create info is complete.
+            let linear = unsafe { self.device.create_image(&linear, None) }
+                .ok()
+                .map(|image| {
+                    let pitch = self.plane(image, vk::ImageAspectFlags::COLOR).row_pitch;
+                    // SAFETY: nothing holds the image, bound to nothing.
+                    unsafe { self.device.destroy_image(image, None) };
+                    pitch
+                });
+            let modifiers = [0u64];
+            let mut list = vk::ImageDrmFormatModifierListCreateInfoEXT::default()
+                .drm_format_modifiers(&modifiers);
+            let listed = Self::info(format, width, vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+                .push_next(&mut list);
+            // SAFETY: the create info and its chain live through the call.
+            let listed = unsafe { self.device.create_image(&listed, None) }
+                .ok()
+                .map(|image| {
+                    let pitch = self
+                        .plane(image, vk::ImageAspectFlags::MEMORY_PLANE_0_EXT)
+                        .row_pitch;
+                    // SAFETY: nothing holds the image, bound to nothing.
+                    unsafe { self.device.destroy_image(image, None) };
+                    pitch
+                });
+            (linear, listed)
+        }
+
+        fn mapped(&self, len: u64, usage: vk::BufferUsageFlags) -> Result<Mapped, Box<dyn Error>> {
+            let device = &self.device;
+            // SAFETY: `device` is live; the create info lives through the call.
+            let buffer = unsafe {
+                device.create_buffer(
+                    &vk::BufferCreateInfo::default().size(len).usage(usage),
+                    None,
+                )?
+            };
+            // SAFETY: the buffer is the device's.
+            let needs = unsafe { device.get_buffer_memory_requirements(buffer) };
+            let ty = find_type(&self.memory, needs.memory_type_bits, HOST)
+                .ok_or("no host-visible, host-coherent type for a buffer")?;
+            // SAFETY: as above.
+            let memory = unsafe {
+                device.allocate_memory(
+                    &vk::MemoryAllocateInfo::default()
+                        .allocation_size(needs.size)
+                        .memory_type_index(ty),
+                    None,
+                )?
+            };
+            // SAFETY: the memory is the device's, unbound, of the buffer's type and size.
+            unsafe { device.bind_buffer_memory(buffer, memory, 0)? };
+            // SAFETY: the memory is host-visible and not mapped.
+            let bytes = unsafe { device.map_memory(memory, 0, len, vk::MemoryMapFlags::empty())? };
+            Ok(Mapped {
+                buffer,
+                memory,
+                bytes: bytes.cast(),
+                len,
+            })
+        }
+
+        fn free(&self, mapped: Mapped) {
+            // SAFETY: the device is idle; nothing else holds them.
+            unsafe {
+                self.device.unmap_memory(mapped.memory);
+                self.device.destroy_buffer(mapped.buffer, None);
+                self.device.free_memory(mapped.memory, None);
+            }
+        }
+    }
+
+    /// The pitches the repro asks for a row of `row` bytes of texels of `texel` bytes, where the
+    /// driver's own pitch is `own`: whole texels, each at least the row, in order.
+    fn pitches(row: u64, texel: u64, own: u64) -> Vec<u64> {
+        let mut pitches: Vec<u64> = [
+            row.next_multiple_of(64),
+            row.next_multiple_of(128),
+            own,
+            own + 64,
+            own + 128,
+            own + 256,
+            own + 512,
+        ]
+        .into_iter()
+        .filter(|&p| p >= row && p % texel == 0)
+        .collect();
+        pitches.sort_unstable();
+        pitches.dedup();
+        pitches
+    }
+
+    /// How the texels read from `got` (`width` by `HEIGHT`, each `stride` bytes apart in `got`,
+    /// its first `compare` bytes compared) differ from the slots they lie at by `pitch`: `None`
+    /// where all are right, else the count and the first.
+    fn wrong(
+        got: impl Fn(u64, u64) -> Vec<u8>,
+        (width, texel, pitch): (u32, u64, u64),
+    ) -> Option<String> {
+        let mut count = 0u64;
+        let mut first = None;
+        for y in 0..u64::from(HEIGHT) {
+            for x in 0..u64::from(width) {
+                let t = (y * pitch + x * texel) / texel;
+                let want = slot(t, texel);
+                let read = got(x, y);
+                if read != want {
+                    count += 1;
+                    first.get_or_insert((x, y, read));
+                }
+            }
+        }
+        let (x, y, read) = first?;
+        let from = match named(&read, texel) {
+            Some(t) if y > 0 && t * texel >= x * texel && (t * texel - x * texel) % y == 0 => {
+                format!(
+                    ", which holds slot {t} (byte {}): rows read {} bytes apart",
+                    t * texel,
+                    (t * texel - x * texel) / y
+                )
+            }
+            Some(t) => format!(", which holds slot {t} (byte {})", t * texel),
+            None => String::new(),
+        };
+        let all = u64::from(width) * u64::from(HEIGHT);
+        Some(format!(
+            "WRONG: {count} of {all} texels, the first at ({x}, {y}){from}"
+        ))
+    }
+
+    /// The explicit image of `case` at `pitch`: made, filled, copied and fetched, and compared.
+    /// `Ok(None)` where the driver refuses its plane.
+    fn layout(
+        gpu: &Gpu,
+        (f, width): (Format, u32),
+        pitch: u64,
+    ) -> Result<Option<bool>, Box<dyn Error>> {
+        let device = &gpu.device;
+        let planes = [vk::SubresourceLayout {
+            offset: 0,
+            size: 0,
+            row_pitch: pitch,
+            array_pitch: 0,
+            depth_pitch: 0,
+        }];
+        let mut explicit = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default()
+            .drm_format_modifier(0)
+            .plane_layouts(&planes);
+        let info = Gpu::info(f.format, width, vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+            .push_next(&mut explicit);
+        let what = format!("{:?} {width}x{HEIGHT} at pitch {pitch}", f.format);
+        // SAFETY: the create info and its chain live through the call; the device offers the
+        // modifier's image for the format and usage.
+        let image = match unsafe { device.create_image(&info, None) } {
+            Ok(image) => image,
+            Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT) => {
+                say(&format!(
+                    "  {what}: refused (VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT)"
+                ));
+                return Ok(None);
+            }
+            Err(result) => return Err(format!("{what}: vkCreateImage: {result:?}").into()),
+        };
+        let laid = gpu.plane(image, vk::ImageAspectFlags::MEMORY_PLANE_0_EXT);
+        // SAFETY: the image is the device's.
+        let needs = unsafe { device.get_image_memory_requirements(image) };
+        let ty = find_type(&gpu.memory, needs.memory_type_bits, HOST)
+            .ok_or("no host-visible, host-coherent type for the linear image")?;
+        let len = needs
+            .size
+            .max(laid.offset + laid.row_pitch * u64::from(HEIGHT));
+        // SAFETY: `device` is live; the allocate info lives through the call.
+        let memory = unsafe {
+            device.allocate_memory(
+                &vk::MemoryAllocateInfo::default()
+                    .allocation_size(len)
+                    .memory_type_index(ty),
+                None,
+            )?
+        };
+        // SAFETY: the memory is unbound, of a type the image takes, at least its size.
+        unsafe { device.bind_image_memory(image, memory, 0)? };
+        // SAFETY: the memory is host-visible and not mapped.
+        let bytes: *mut u8 =
+            unsafe { device.map_memory(memory, 0, len, vk::MemoryMapFlags::empty())? }.cast();
+        let slots = len / f.texel;
+        for t in 0..slots {
+            let s = slot(t, f.texel);
+            // SAFETY: slot `t` lies within the mapping of `len` bytes.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    s.as_ptr(),
+                    bytes.add((t * f.texel) as usize),
+                    s.len(),
+                )
+            };
+        }
+        let texels = u64::from(width) * u64::from(HEIGHT);
+        let copied = gpu.mapped(texels * f.texel, vk::BufferUsageFlags::TRANSFER_DST)?;
+        let fetched = gpu.mapped(texels * 16, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+        let view = match f.fetched {
+            false => None,
+            // SAFETY: the image is bound and was made with sampled usage.
+            true => Some(unsafe {
+                device.create_image_view(
+                    &vk::ImageViewCreateInfo::default()
+                        .image(image)
+                        .view_type(vk::ImageViewType::TYPE_2D)
+                        .format(f.format)
+                        .subresource_range(vk::ImageSubresourceRange {
+                            aspect_mask: vk::ImageAspectFlags::COLOR,
+                            base_mip_level: 0,
+                            level_count: 1,
+                            base_array_layer: 0,
+                            layer_count: 1,
+                        }),
+                    None,
+                )?
+            }),
+        };
+        let set = match view {
+            None => None,
+            Some(view) => {
+                // SAFETY: the pool holds one set, given back after each layout.
+                let set = unsafe {
+                    device.allocate_descriptor_sets(
+                        &vk::DescriptorSetAllocateInfo::default()
+                            .descriptor_pool(gpu.descriptors)
+                            .set_layouts(std::slice::from_ref(&gpu.set_layout)),
+                    )?
+                }[0];
+                let image_info = vk::DescriptorImageInfo {
+                    sampler: vk::Sampler::null(),
+                    image_view: view,
+                    image_layout: vk::ImageLayout::GENERAL,
+                };
+                let buffer_info = vk::DescriptorBufferInfo {
+                    buffer: fetched.buffer,
+                    offset: 0,
+                    range: fetched.len,
+                };
+                let writes = [
+                    vk::WriteDescriptorSet::default()
+                        .dst_set(set)
+                        .dst_binding(0)
+                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                        .image_info(std::slice::from_ref(&image_info)),
+                    vk::WriteDescriptorSet::default()
+                        .dst_set(set)
+                        .dst_binding(1)
+                        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                        .buffer_info(std::slice::from_ref(&buffer_info)),
+                ];
+                // SAFETY: the set, view and buffer are live and unused by any submission.
+                unsafe { device.update_descriptor_sets(&writes, &[]) };
+                Some(set)
+            }
+        };
+        // SAFETY: the pool is the device's.
+        let cmd = unsafe {
+            device.allocate_command_buffers(
+                &vk::CommandBufferAllocateInfo::default()
+                    .command_pool(gpu.pool)
+                    .level(vk::CommandBufferLevel::PRIMARY)
+                    .command_buffer_count(1),
+            )?
+        }[0];
+        let color = vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        // SAFETY: every handle recorded is live through the submission, which is waited on
+        // below; the host's writes precede the submission.
+        unsafe {
+            device.begin_command_buffer(cmd, &vk::CommandBufferBeginInfo::default())?;
+            // The host's bytes, kept: the image leaves the preinitialized layout for the general
+            // one, in which a linear image's memory is host-accessible.
+            let to_general = vk::ImageMemoryBarrier::default()
+                .src_access_mask(vk::AccessFlags::HOST_WRITE)
+                .dst_access_mask(vk::AccessFlags::TRANSFER_READ | vk::AccessFlags::SHADER_READ)
+                .old_layout(vk::ImageLayout::PREINITIALIZED)
+                .new_layout(vk::ImageLayout::GENERAL)
+                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .image(image)
+                .subresource_range(color);
+            device.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::HOST,
+                vk::PipelineStageFlags::TRANSFER | vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[to_general],
+            );
+            device.cmd_copy_image_to_buffer(
+                cmd,
+                image,
+                vk::ImageLayout::GENERAL,
+                copied.buffer,
+                &[vk::BufferImageCopy {
+                    buffer_offset: 0,
+                    buffer_row_length: 0,
+                    buffer_image_height: 0,
+                    image_subresource: vk::ImageSubresourceLayers {
+                        aspect_mask: vk::ImageAspectFlags::COLOR,
+                        mip_level: 0,
+                        base_array_layer: 0,
+                        layer_count: 1,
+                    },
+                    image_offset: vk::Offset3D { x: 0, y: 0, z: 0 },
+                    image_extent: vk::Extent3D {
+                        width,
+                        height: HEIGHT,
+                        depth: 1,
+                    },
+                }],
+            );
+            if let Some(set) = set {
+                device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, gpu.pipeline);
+                device.cmd_bind_descriptor_sets(
+                    cmd,
+                    vk::PipelineBindPoint::COMPUTE,
+                    gpu.layout,
+                    0,
+                    &[set],
+                    &[],
+                );
+                let mut size = [0u8; 8];
+                size[0..4].copy_from_slice(&width.to_ne_bytes());
+                size[4..8].copy_from_slice(&HEIGHT.to_ne_bytes());
+                device.cmd_push_constants(cmd, gpu.layout, vk::ShaderStageFlags::COMPUTE, 0, &size);
+                device.cmd_dispatch(cmd, (texels as u32).div_ceil(64), 1, 1);
+            }
+            let to_host = vk::MemoryBarrier::default()
+                .src_access_mask(vk::AccessFlags::TRANSFER_WRITE | vk::AccessFlags::SHADER_WRITE)
+                .dst_access_mask(vk::AccessFlags::HOST_READ);
+            device.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::TRANSFER | vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::HOST,
+                vk::DependencyFlags::empty(),
+                &[to_host],
+                &[],
+                &[],
+            );
+            device.end_command_buffer(cmd)?;
+            let fence = device.create_fence(&vk::FenceCreateInfo::default(), None)?;
+            device.queue_submit(
+                gpu.queue,
+                &[vk::SubmitInfo::default().command_buffers(std::slice::from_ref(&cmd))],
+                fence,
+            )?;
+            device.wait_for_fences(&[fence], true, u64::MAX)?;
+            device.destroy_fence(fence, None);
+        }
+        let shape = (width, f.texel, laid.row_pitch);
+        let copy = wrong(
+            |x, y| {
+                let at = ((y * u64::from(width) + x) * f.texel) as usize;
+                // SAFETY: the copy's rows are packed in the mapping, done and visible to the
+                // host.
+                unsafe { std::slice::from_raw_parts(copied.bytes.add(at), f.texel as usize) }
+                    .to_vec()
+            },
+            shape,
+        );
+        let fetch = set.map(|_| {
+            wrong(
+                |x, y| {
+                    let at = ((y * u64::from(width) + x) * 16) as usize;
+                    // SAFETY: the shader's texels are packed in the mapping, done and visible
+                    // to the host.
+                    let words = unsafe {
+                        std::slice::from_raw_parts(fetched.bytes.add(at).cast::<u32>(), 4)
+                    };
+                    let components = (f.texel / f.component) as usize;
+                    words[..components]
+                        .iter()
+                        .flat_map(|w| w.to_le_bytes()[..f.component as usize].to_vec())
+                        .collect()
+                },
+                shape,
+            )
+        });
+        let right = copy.is_none() && fetch.as_ref().is_none_or(Option::is_none);
+        let fetch_said = match &fetch {
+            None => "not fetched (not an integer format)".to_string(),
+            Some(None) => "right".to_string(),
+            Some(Some(said)) => said.clone(),
+        };
+        say(&format!(
+            "  {what}: laid at {}, pitch {}; copy {}; fetch {fetch_said}",
+            laid.offset,
+            laid.row_pitch,
+            copy.as_deref().unwrap_or("right"),
+        ));
+        // SAFETY: the submission is done; nothing else holds these.
+        unsafe {
+            device.free_command_buffers(gpu.pool, &[cmd]);
+            if let Some(set) = set {
+                device.free_descriptor_sets(gpu.descriptors, &[set])?;
+            }
+            if let Some(view) = view {
+                device.destroy_image_view(view, None);
+            }
+            device.unmap_memory(memory);
+            device.destroy_image(image, None);
+            device.free_memory(memory, None);
+        }
+        gpu.free(copied);
+        gpu.free(fetched);
+        Ok(Some(right))
+    }
+
+    pub(crate) fn main() -> Result<(), Box<dyn Error>> {
+        // SAFETY: the loader is the system's Vulkan loader, loaded once and kept for the
+        // process.
+        let entry = unsafe { ash::Entry::load()? };
+        let gpu = Gpu::new(&entry)?;
+        let (mut right, mut wrong, mut refused) = (0, 0, 0);
+        for (f, width) in CASES {
+            let row = u64::from(width) * f.texel;
+            if !gpu.offered(f.format, width) {
+                say(&format!(
+                    "{:?} {width}x{HEIGHT}: the modifier's image not offered",
+                    f.format
+                ));
+                continue;
+            }
+            let (linear, listed) = gpu.own_pitches(f.format, width);
+            let shown = |pitch: Option<u64>| pitch.map_or("none".to_string(), |p| p.to_string());
+            say(&format!(
+                "{:?} {width}x{HEIGHT}, row {row} bytes: the driver's own pitch {} (LINEAR tiling), \
+                 {} (DRM_FORMAT_MOD_LINEAR from a list)",
+                f.format,
+                shown(linear),
+                shown(listed)
+            ));
+            let own = listed.or(linear).unwrap_or(row.next_multiple_of(256));
+            for pitch in pitches(row, f.texel, own) {
+                match layout(&gpu, (f, width), pitch)? {
+                    None => refused += 1,
+                    Some(true) => right += 1,
+                    Some(false) => wrong += 1,
+                }
+            }
+        }
+        say(&format!(
+            "SUMMARY {wrong} layouts taken and read wrong, {right} taken and read right, {refused} \
+             refused"
+        ));
+        // SAFETY: the device is idle; nothing else holds these.
+        unsafe {
+            gpu.device.destroy_descriptor_pool(gpu.descriptors, None);
+            gpu.device.destroy_pipeline(gpu.pipeline, None);
+            gpu.device.destroy_pipeline_layout(gpu.layout, None);
+            gpu.device
+                .destroy_descriptor_set_layout(gpu.set_layout, None);
+            gpu.device.destroy_command_pool(gpu.pool, None);
+            gpu.device.destroy_device(None);
+            gpu.instance.destroy_instance(None);
+        }
+        Ok(())
+    }
+}
