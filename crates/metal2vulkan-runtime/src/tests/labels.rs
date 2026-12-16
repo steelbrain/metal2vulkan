@@ -892,6 +892,8 @@ labels! {
     RenderSampleId = "render_sample_id",
     RenderShared = "render_shared",
     ReportedLossAsGiven = "reported_loss_as_given",
+    ReportedLossIdleWait = "reported_loss_idle_wait",
+    ReportedLossUploadWait = "reported_loss_upload_wait",
     ResolveColor = "resolve_color",
     ResolveDepth = "resolve_depth",
     ResolveOver = "resolve_over",
