@@ -11,6 +11,20 @@ device against the floor below.
 Every fallible call returns an `Error`, and `Error::basis` says where a refusal's belief comes from:
 Metal's own refusal, measured or in Apple's words, the device's lack, or this crate's own gap or cap.
 
+## The macOS release
+
+The runtime answers as the Metal of one macOS release, 27.3 (26C62), on every device and every
+host. It reads no host's release.
+
+### Known gaps of the macOS release
+
+- The Metal answers in this tree are not yet re-taken on 27.3. Those of an Apple M3 Max are
+  answers of macOS 27.0.1 (26A434): the conformance suite's recordings, the measurements this
+  README, docs/API.md and the refusals cite, and the tables taken from them,
+  `Device::pixel_format_info`'s among them. A measurement on another Mac names that Mac's release
+  beside it. Where 27.3's Metal answers otherwise, the runtime answers as the measured release
+  does.
+
 ## What the consumer implements
 
 Ten of Metal's objects and getters have no counterpart here by design. The consumer implements
@@ -3446,9 +3460,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   copy without a plane option), for the depth of `Depth24Unorm_Stencil8` held in a 24-bit depth,
   and for a multisample texture by `replace_region` or `get_bytes`; what a blit's copy of a
   multisample texture refuses is in the known gaps of blit encoders.
-- `Device::pixel_format_info` answers as an Apple M3 Max under macOS 27.0.1, which describes
-  none of the values from 630 to 645 (`BGRA10Unorm`, its packed, sRGB, PQ and HLG forms,
-  `R10UintX6`, `RG10UintX12` and the rest); an Apple M4 under that release describes them.
+- `Device::pixel_format_info` answers as an Apple M3 Max under macOS 27.0.1, not yet re-taken on
+  27.3 (the known gaps of the macOS release), which describes none of the values from 630 to 645
+  (`BGRA10Unorm`, its packed, sRGB, PQ and HLG forms, `R10UintX6`, `RG10UintX12` and the rest); an
+  Apple M4 under 27.0.1 describes them.
 - On a device with unified memory, a texture in a Shared heap is placed only where the device's
   optimal image of it takes the Shared memory type with no allocation of its own; elsewhere its
   placement is `Gap::HeapTexture`, which the consumer counts. lavapipe, the Radeon 780M and the
