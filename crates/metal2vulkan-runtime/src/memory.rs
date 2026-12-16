@@ -2311,6 +2311,8 @@ impl Pool {
                 memory: vk::DeviceMemory::from_raw(id.0),
                 buffer: vk::Buffer::from_raw(id.0),
                 address: id.0 * ALLOCATION_LEN,
+                opaque_buffer_address: 0,
+                opaque_memory_address: 0,
                 len: ALLOCATION_LEN,
                 mapping: None,
                 device_local: true,
@@ -2556,6 +2558,8 @@ impl Pool {
             }
             let id = number(&mut state);
             let want_base = cap.gpu_address.saturating_sub(cap.offset);
+            let mut taken = None;
+            let mut moved = None;
             if let Some(alloc) = state.allocations[index].iter_mut().find(|a| {
                 a.address == want_base
                     && a.opaque_buffer_address == cap.opaque_buffer_address
@@ -2563,15 +2567,23 @@ impl Pool {
                     && a.len == cap.alloc_len
             }) {
                 if alloc.free.take_at(cap.offset, cap.len) {
+                    let out = Share::of(alloc);
                     let carve = alloc.carve(cap.offset);
                     alloc.live += 1;
                     alloc.placed += cap.len;
                     alloc.ahead = false;
-                    self.counters.rise_by(cap.class.placed_gauge(), cap.len);
-                    self.settle(&mut state, cap.class);
-                    self.changed.notify_all();
-                    return Ok(carve.block(id, cap.class, cap.len));
+                    moved = Some((out, Share::of(alloc)));
+                    taken = Some(carve);
                 }
+            }
+            if let Some((out, in_)) = moved {
+                state.shares[index] = state.shares[index].moved(out, in_);
+            }
+            if let Some(carve) = taken {
+                self.counters.rise_by(cap.class.placed_gauge(), cap.len);
+                self.settle(&mut state, cap.class);
+                self.wake(&mut state);
+                return Ok(carve.block(id, cap.class, cap.len));
             }
         }
         // 2. Pause block-maker ahead allocations, wait for any in-flight ahead make,
@@ -2584,6 +2596,7 @@ impl Pool {
             }
             // Re-check if an ahead allocation that just finished landed at the exact target VA!
             let want_base = cap.gpu_address.saturating_sub(cap.offset);
+            let mut moved = None;
             let hit = state.allocations[index].iter_mut().find_map(|a| {
                 if a.address == want_base
                     && a.opaque_buffer_address == cap.opaque_buffer_address
@@ -2591,43 +2604,65 @@ impl Pool {
                     && a.len == cap.alloc_len
                     && a.free.take_at(cap.offset, cap.len)
                 {
+                    let out = Share::of(a);
                     let carve = a.carve(cap.offset);
                     a.live += 1;
                     a.placed += cap.len;
                     a.ahead = false;
+                    moved = Some((out, Share::of(a)));
                     Some(carve)
                 } else {
                     None
                 }
             });
+            if let Some((out, in_)) = moved {
+                state.shares[index] = state.shares[index].moved(out, in_);
+            }
             if let Some(carve) = hit {
                 let id = number(&mut state);
                 state.replaying = false;
                 self.counters.rise_by(cap.class.placed_gauge(), cap.len);
                 self.settle(&mut state, cap.class);
-                self.changed.notify_all();
+                self.wake(&mut state);
                 return Ok(carve.block(id, cap.class, cap.len));
             }
             let mut drained = Vec::new();
             for c in MemoryClass::ALL {
                 let ci = c.index();
-                let mut kept = Vec::new();
-                for a in state.allocations[ci].drain(..) {
-                    if a.live == 0 {
+                let idle: Vec<vk::DeviceMemory> = state.allocations[ci]
+                    .iter()
+                    .filter(|a| a.live == 0)
+                    .map(|a| a.memory)
+                    .collect();
+                for memory in idle {
+                    if let Some(a) = state.take_out(c, memory) {
                         drained.push(a);
-                    } else {
-                        kept.push(a);
                     }
                 }
-                state.allocations[ci] = kept;
                 self.settle(&mut state, c);
             }
             drained
         };
-        for a in idle_allocs {
+        for mut a in idle_allocs {
             // Counted as [`Cause::Short`]: this call, short of its exact-address allocation,
-            // frees every idle allocation whatever its age.
+            // frees every idle allocation whatever its age. Its work must be over, as the idle
+            // rule's frees wait for theirs; one still in flight goes back to the pool.
+            if !a.wait.over(core) {
+                let class = a.class;
+                let mut state = self.lock();
+                state.push(a);
+                self.settle(&mut state, class);
+                continue;
+            }
+            let class = a.class;
+            let mut state = self.lock();
+            let free = Freeing::begin(self, &mut state);
+            drop(state);
+            let _paced = Paced::here(core);
             free_idle(core, a, Cause::Short);
+            free.ended();
+            let mut state = self.lock();
+            state.freed_at[class.index()] = crate::host_time();
         }
         // 3. Allocate at the exact captured opaque buffer + memory addresses.
         let alloc_res = make_allocation_ex(
@@ -2642,7 +2677,7 @@ impl Pool {
             Err(e) => {
                 let mut state = self.lock();
                 state.replaying = false;
-                self.changed.notify_all();
+                self.wake(&mut state);
                 return Err(e);
             }
         };
@@ -2651,7 +2686,7 @@ impl Pool {
             free_allocation(core, allocation);
             let mut state = self.lock();
             state.replaying = false;
-            self.changed.notify_all();
+            self.wake(&mut state);
             return Err(Error::Limit(Limit::AllocationNotMapped {
                 class: cap.class,
                 len: cap.alloc_len,
@@ -2664,11 +2699,11 @@ impl Pool {
         let memory = allocation.carve(cap.offset).block(id, cap.class, cap.len);
         allocation.live = 1;
         allocation.placed = cap.len;
-        state.allocations[index].push(allocation);
+        state.push(allocation);
         state.replaying = false;
         self.counters.rise_by(cap.class.placed_gauge(), cap.len);
         self.settle(&mut state, cap.class);
-        self.changed.notify_all();
+        self.wake(&mut state);
         Ok(memory)
     }
 
