@@ -842,7 +842,8 @@ mod tests {
         }
     }
 
-    /// Each row makes the two pipelines it draws with, and draws with both.
+    /// Each row makes the two pipelines it draws with, draws with both, and sets the target as the
+    /// vertex function's texture a single time.
     #[test]
     fn every_row_draws_with_the_pipelines_it_makes() {
         for row in &ROWS {
@@ -873,7 +874,9 @@ mod tests {
                 }
             }
             assert_eq!(drawn, BTreeSet::from([1, 2]), "{}", row.case);
-            assert_eq!(vertex_reads, row.reads(), "{}", row.case);
+            // The target is set once per pass, however many draws read it: a second set of the
+            // same texture is one Metal's validation names redundant.
+            assert_eq!(vertex_reads, 1, "{}", row.case);
         }
     }
 
