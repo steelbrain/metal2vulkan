@@ -364,6 +364,7 @@ one.
 | `unmatched_varyings` | Whether a render pipeline links whose fragment input reads a varying at another numeric class, bit width or component count than its vertex function writes it, or at a key no output writes, and the bits such an input reads where it links | run on Metal |
 | `shared_exponent_draws` | The `RGB9E5Float` word a draw stores for a `half4` output converted from a `float4`, a `half4` output loaded as it is (every bit pattern), and a `float4` output, with and without fast math | run on Metal |
 | `storage_alias_writes` | The bytes a kernel's and a fragment function's `access::write` store into a `BGRA8Unorm`, `A8Unorm`, `BGR10A2Unorm`, `RGBX8Unorm`, `RGBX16Float`, `BGR10_XR` and `BGRA10_XR` texture, the formats the runtime writes through a storage alias where the device does not store them | run on Metal |
+| `vertex_attachment_reads` | What a vertex function reads of the texture its own pass renders at colour 0, at the level and slice the pass renders, handed to the fragment stage and written to colour 1: beside the pass's earlier draws, a barrier over the render targets after the fragment stage and before the vertex stage, a clear, the fragment function reading the same texels, the reading pipeline's colour 0 write mask none, and a level the pass does not render; and the target's texels after the pass | run on Metal |
 
 A carried answer is our own measurement of this chip, stated in the shape the case emits, and its
 case forbids re-recording with the reason why. Record mode refuses such a case rather than
