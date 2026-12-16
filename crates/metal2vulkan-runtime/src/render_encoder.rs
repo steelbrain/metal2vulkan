@@ -5450,8 +5450,13 @@ impl RenderCommandEncoder {
             }
             found.reads |= reaches;
             found.looped = true;
-            // A fragment function's slot, as one that reaches the attachment is.
-            found.beyond |= reaches && !(regions && draws.own_pixel.binary_search(&slot).is_ok());
+            // Beyond the fragments' own pixels: a slot that reaches the attachment but the
+            // fragment function's slots it reads only at its own pixel (`Draws::own_pixel`, the
+            // fragment table's alone), in a pass whose regions order such a read. A vertex
+            // function's slot of the same index is beyond them: no barrier inside a rendering
+            // reaches the vertex stage.
+            let own_pixel = table == FRAGMENT && draws.own_pixel.binary_search(&slot).is_ok();
+            found.beyond |= reaches && !(regions && own_pixel);
             if !moved {
                 found.moves.push(Move {
                     moved: Moved {
