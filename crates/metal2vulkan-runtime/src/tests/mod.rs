@@ -165,6 +165,7 @@ mod over_reads;
 mod pass;
 mod pass_counts;
 mod patch;
+mod payload_flags;
 mod pipeline_creations;
 mod pipeline_libraries;
 mod pixel_format_info;
