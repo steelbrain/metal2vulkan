@@ -8,14 +8,15 @@
 //! so its destruction makes the command buffer invalid (Vulkan 1.4, section 6.1, Command Buffer
 //! Lifecycle), and its submission is `VUID-vkQueueSubmit2-commandBuffer-03874`.
 //!
-//! The kernels `reuse_wide`, which reads `a` (constant space, slot 0) and `b` (device space, slot
-//! 1) and writes both words to `out` (slot 2), and `reuse_narrow`, which writes a word to `out`
-//! (slot 0), run in three command buffers, each committed once the one before completed, so each
-//! takes the pool's first set again: wide, narrow, wide. The narrow write nulls the wide write's
-//! bindings past its own; where `a` is a uniform view (binding 31), the second wide write nulls
-//! the narrow write's binding 0. Two forms, each a liberty, a device described so that it binds a
-//! kernel's buffers (`DeviceOptions::described`): storage views alone, and uniform views of the
-//! constant-space argument (skipped, visibly, where the device's other answers do not allow it).
+//! The kernels `reuse_wide`, which reads `a` (constant space, slot 0) and `b` (device space,
+//! slot 1) and writes both words to `out` (slot 2), and `reuse_narrow`, which writes a word to
+//! `out` (slot 0), run in three command buffers, each committed once the one before completed, so
+//! each takes the pool's first set again: wide, narrow, wide. The narrow write nulls the wide
+//! write's bindings past its own; where `a` is a uniform view (binding 31), the second wide write
+//! nulls the narrow write's binding 0. Two forms, each a liberty, a device described so that it
+//! binds a kernel's buffers (`DeviceOptions::described`): storage views alone, and uniform views of
+//! the constant-space argument (skipped, visibly, where the device's other answers do not allow
+//! it).
 //!
 //! Then, under the validation layer, `b` in a host-memory import: once the wide command buffer
 //! completed, a narrow one binds the set, the import is let go and freed (its release runs), and
