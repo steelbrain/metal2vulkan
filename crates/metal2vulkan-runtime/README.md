@@ -228,10 +228,15 @@ driver (`submit_call_nanos`, with the calls over 100 ms counted) and the submit 
 for the queue's lock before a submission's calls (`queue_lock_wait_nanos`), which is also the
 wait behind the consumer's presents (`Device::with_present_queue`);
 a pipeline make's two sides, the time inside `vkCreateComputePipelines` and
-`vkCreateGraphicsPipelines` (`pipeline_creation_nanos`) and inside the translator's calls, its
+`vkCreateGraphicsPipelines` (`pipeline_creation_nanos`, with the longest call in
+`pipeline_creation_max_nanos`) and inside the translator's calls, its
 lowerings from AIR to SPIR-V and its links and plans (`translation_nanos`), of which the calls
 for render contents (`render_translation_nanos`), and of those the fragment functions lowered, by
 count and time (`fragment_lowerings`, `fragment_lowering_nanos`);
+the pipelines made whose creation feedback (`VkPipelineCreationFeedbackCreateInfo`, which each of
+those calls chains) the driver marked valid, by whether it found the pipeline in the pipeline
+cache the call named (`pipeline_cache_hits`, `pipeline_cache_misses`), a call whose feedback the
+driver left invalid counted in neither;
 the `vkQueueSubmit2` calls that met one of the block-maker thread's frees, made during it or
 inside the driver as it began (`submissions_during_frees`), and their time inside the driver
 (`submit_call_nanos_during_frees`), the time a driver may have held them behind the frees; the

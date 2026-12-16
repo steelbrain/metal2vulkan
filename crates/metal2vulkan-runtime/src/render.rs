@@ -3218,9 +3218,10 @@ impl RenderCompiled {
             ordered_blend: false,
         });
         let began = host_time();
-        let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
+        let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+            let info = info.push_next(feedback);
             // SAFETY: the libraries are the content's, live, of one form, its layout and render
-            // pass, and together hold every state subset once.
+            // pass, and together hold every state subset once; the feedback is Vulkan 1.3's.
             unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
         })?;
         core.counters.link(host_time().saturating_sub(began));
@@ -3457,16 +3458,19 @@ impl RenderCompiled {
             ),
         });
         if subset.is_empty() {
-            return made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
+            return made_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+                let info = info.push_next(feedback);
                 // SAFETY: the modules, the layout and the cache are the device's; each module
                 // holds its constants fixed; the formats are the attachments' the translator maps
-                // for the device, for the features device creation enabled.
+                // for the device, for the features device creation enabled; the feedback is
+                // Vulkan 1.3's.
                 unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
             });
         }
         let mut library = vk::GraphicsPipelineLibraryCreateInfoEXT::default().flags(subset);
         let info = (info.flags(vk::PipelineCreateFlags::LIBRARY_KHR)).push_next(&mut library);
-        created_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
+        created_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+            let info = info.push_next(feedback);
             // SAFETY: as for a whole pipeline; device creation enabled graphics pipeline
             // libraries (`Core::pipeline_libraries`), whose subset this is.
             unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }

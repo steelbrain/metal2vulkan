@@ -66,8 +66,10 @@ impl OwnKernels {
         let info = vk::ComputePipelineCreateInfo::default()
             .stage(stage)
             .layout(core.layout);
-        let pipeline = made_through_cache(core, "vkCreateComputePipelines", |cache| {
-            // SAFETY: the module, the layout and the cache are the device's.
+        let pipeline = made_through_cache(core, "vkCreateComputePipelines", |cache, feedback| {
+            let info = info.push_next(feedback);
+            // SAFETY: the module, the layout and the cache are the device's; the feedback is
+            // Vulkan 1.3's.
             unsafe { core.device.create_compute_pipelines(cache, &[info], None) }
         });
         match pipeline {
@@ -177,9 +179,11 @@ impl OwnKernels {
             .dynamic_state(&dynamic)
             .layout(core.layout)
             .push_next(&mut rendering);
-        let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
+        let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+            let info = info.push_next(feedback);
             // SAFETY: the modules, the layout and the cache are the device's; the rendering's
-            // formats are the attachment's, which renders `key`'s samples.
+            // formats are the attachment's, which renders `key`'s samples; the feedback is
+            // Vulkan 1.3's.
             unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
         });
         match pipeline {
@@ -278,8 +282,10 @@ impl OwnKernels {
             .dynamic_state(&dynamic)
             .layout(layout)
             .push_next(&mut rendering);
-        let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
-            // SAFETY: the modules, layout and cache are the device's.
+        let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+            let info = info.push_next(feedback);
+            // SAFETY: the modules, layout and cache are the device's; the feedback is Vulkan
+            // 1.3's.
             unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
         });
         match pipeline {

@@ -1901,17 +1901,26 @@ impl Counters {
 
     /// A `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call of one pipeline that took
     /// `nanos` nanoseconds ([`Metrics::pipeline_creation_nanos`],
-    /// [`Metrics::pipeline_creation_max_nanos`]), its creation feedback's flags `_feedback`
+    /// [`Metrics::pipeline_creation_max_nanos`]), its creation feedback's flags `feedback`
     /// ([`Metrics::pipeline_cache_hits`], [`Metrics::pipeline_cache_misses`]): empty for a call
-    /// that made no pipeline.
+    /// that made no pipeline, and without the valid bit where the driver left the feedback
+    /// invalid, each of which counts neither a hit nor a miss.
     pub(crate) fn pipeline_creation(
         &self,
         nanos: u64,
-        _feedback: ash::vk::PipelineCreationFeedbackFlags,
+        feedback: ash::vk::PipelineCreationFeedbackFlags,
     ) {
-        self.atomics
-            .pipeline_creation_nanos
-            .fetch_add(nanos, Relaxed);
+        use ash::vk::PipelineCreationFeedbackFlags as Flags;
+        let a = &self.atomics;
+        a.pipeline_creation_nanos.fetch_add(nanos, Relaxed);
+        a.pipeline_creation_max_nanos.fetch_max(nanos, Relaxed);
+        if feedback.contains(Flags::VALID) {
+            let cache = match feedback.contains(Flags::APPLICATION_PIPELINE_CACHE_HIT) {
+                true => &a.pipeline_cache_hits,
+                false => &a.pipeline_cache_misses,
+            };
+            cache.fetch_add(1, Relaxed);
+        }
     }
 
     /// A call into the translator for `call` that took `nanos` nanoseconds

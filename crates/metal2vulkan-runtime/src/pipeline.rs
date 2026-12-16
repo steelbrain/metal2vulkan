@@ -1852,14 +1852,19 @@ pub(crate) fn translating<T>(core: &Core, of: TranslatorCall, call: impl FnOnce(
     answer
 }
 
+/// What a `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call of one pipeline
+/// answers: its pipeline, or with the error what the call left.
+pub(crate) type Created = Result<Vec<vk::Pipeline>, (Vec<vk::Pipeline>, vk::Result)>;
+
 /// The one `VkPipeline` that `create` makes through the cache it is given: the device's one
 /// `VkPipelineCache` (`crate::cache`), which a creation before the reaper made it empty waits for.
-/// `call` names `create`'s Vulkan call. Counted as made, and its call's time
-/// (`Metrics::pipeline_creation_nanos`).
+/// `call` names `create`'s Vulkan call, whose create info chains the creation feedback `create`
+/// is given ([`timed_creation`]). Counted as made, and its call's time and feedback
+/// (`Metrics::pipeline_creation_nanos` and the fields after it).
 pub(crate) fn made_through_cache(
     core: &Core,
     call: &'static str,
-    create: impl FnOnce(vk::PipelineCache) -> Result<Vec<vk::Pipeline>, (Vec<vk::Pipeline>, vk::Result)>,
+    create: impl FnOnce(vk::PipelineCache, &mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
 ) -> Result<vk::Pipeline, Error> {
     let pipeline = created_through_cache(core, call, create)?;
     core.counters.count(Metric::PipelinesCreated);
@@ -1867,22 +1872,43 @@ pub(crate) fn made_through_cache(
     Ok(pipeline)
 }
 
-/// As [`made_through_cache`], counting only its call's time: for a graphics pipeline library,
-/// which its caller counts as one.
+/// As [`made_through_cache`], counting only its call's time and feedback: for a graphics pipeline
+/// library, which its caller counts as one.
 pub(crate) fn created_through_cache(
     core: &Core,
     call: &'static str,
-    create: impl FnOnce(vk::PipelineCache) -> Result<Vec<vk::Pipeline>, (Vec<vk::Pipeline>, vk::Result)>,
+    create: impl FnOnce(vk::PipelineCache, &mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
 ) -> Result<vk::Pipeline, Error> {
     let creation = cache::creation(core);
-    let began = host_time();
-    let made = create(creation.handle());
-    core.counters.pipeline_creation(
-        host_time().saturating_sub(began),
-        vk::PipelineCreationFeedbackFlags::empty(),
-    );
+    let cache = creation.handle();
+    let made = timed_creation(core, |feedback| create(cache, feedback));
     drop(creation);
     Ok(made.map_err(|(_, result)| Error::Vulkan { call, result })?[0])
+}
+
+/// `create`'s `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call of one pipeline, its
+/// create info chaining the `VkPipelineCreationFeedbackCreateInfo` it is given (Vulkan 1.3's, so
+/// every device of the floor takes it), which asks for the whole pipeline's feedback and no
+/// stage's and changes nothing the call makes. The call's time is counted
+/// (`Metrics::pipeline_creation_nanos`, `Metrics::pipeline_creation_max_nanos`), and where it
+/// made the pipeline, its feedback's flags (`Metrics::pipeline_cache_hits`,
+/// `Metrics::pipeline_cache_misses`), which count nothing where the driver left them invalid.
+pub(crate) fn timed_creation(
+    core: &Core,
+    create: impl FnOnce(&mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
+) -> Created {
+    let mut feedback = vk::PipelineCreationFeedback::default();
+    let mut chained =
+        vk::PipelineCreationFeedbackCreateInfo::default().pipeline_creation_feedback(&mut feedback);
+    let began = host_time();
+    let made = create(&mut chained);
+    let nanos = host_time().saturating_sub(began);
+    let flags = match made {
+        Ok(_) => feedback.flags,
+        Err(_) => vk::PipelineCreationFeedbackFlags::empty(),
+    };
+    core.counters.pipeline_creation(nanos, flags);
+    made
 }
 
 /// Whether `error` is a refusal of a kernel past the stage bound: a make that only the consumer's
@@ -3390,11 +3416,14 @@ impl Kernel {
             vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo::default()
                 .required_subgroup_size(size)
         });
-        // The pipeline's one create, of `module` through `cache` with `flags`. The module holds
-        // the variant's values as literals (`Create::specialize`), so the create names no
-        // specialization.
+        // The pipeline's one create, of `module` through `cache` with `flags`, chaining
+        // `feedback` (`timed_creation`). The module holds the variant's values as literals
+        // (`Create::specialize`), so the create names no specialization.
         let mut create =
-            |module: vk::ShaderModule, cache: vk::PipelineCache, flags: vk::PipelineCreateFlags| {
+            |module: vk::ShaderModule,
+             cache: vk::PipelineCache,
+             flags: vk::PipelineCreateFlags,
+             feedback: &mut vk::PipelineCreationFeedbackCreateInfo<'_>| {
                 let mut stage = vk::PipelineShaderStageCreateInfo::default()
                     .flags(self.interface.stage_flags)
                     .stage(vk::ShaderStageFlags::COMPUTE)
@@ -3411,9 +3440,10 @@ impl Kernel {
                 if let Some(robustness) = &mut robustness {
                     info = info.push_next(robustness);
                 }
+                let info = info.push_next(feedback);
                 // SAFETY: the module, the layout and the cache are the device's; the robustness is
                 // the `pipelineRobustness` feature's, which device creation enabled where the
-                // profile binds a kernel's buffers.
+                // profile binds a kernel's buffers; the feedback is Vulkan 1.3's.
                 unsafe { core.device.create_compute_pipelines(cache, &[info], None) }
             };
         match &self.code {
@@ -3423,9 +3453,10 @@ impl Kernel {
                 // fixed, for the features device creation enabled.
                 let module = unsafe { core.device.create_shader_module(&info, None) }
                     .map_err(Error::vulkan("vkCreateShaderModule"))?;
-                let made = made_through_cache(core, "vkCreateComputePipelines", |cache| {
-                    create(module, cache, vk::PipelineCreateFlags::empty())
-                });
+                let made =
+                    made_through_cache(core, "vkCreateComputePipelines", |cache, feedback| {
+                        create(module, cache, vk::PipelineCreateFlags::empty(), feedback)
+                    });
                 // SAFETY: the module is the device's, and the create that used it has returned; a
                 // module may be destroyed while pipelines made of it are in use.
                 unsafe { core.device.destroy_shader_module(module, None) };
@@ -3434,9 +3465,9 @@ impl Kernel {
             Code::Heavy(heavy) => {
                 // The cache is made of the pipeline's entry alone, and the module of the
                 // kernel's words for this create alone.
-                crate::stage::made(core, heavy, &stage, words, |cache, module| {
+                crate::stage::made(core, heavy, &stage, words, |cache, module, feedback| {
                     let flags = vk::PipelineCreateFlags::FAIL_ON_PIPELINE_COMPILE_REQUIRED;
-                    create(module, cache, flags)
+                    create(module, cache, flags, feedback)
                 })
             }
         }
