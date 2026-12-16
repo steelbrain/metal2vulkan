@@ -218,6 +218,7 @@ mod engine_unattached_colors;
 mod engine_undefined_imageblock_gate;
 mod engine_uniform_varyings;
 mod engine_unmeasured_speculation;
+mod engine_unreached_texture_slots;
 mod engine_unread_attribute;
 mod engine_unspecialized;
 mod engine_untyped_buffer_handles;
