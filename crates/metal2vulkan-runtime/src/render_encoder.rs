@@ -36,11 +36,13 @@
 //! from its vertex function or its fragment function, on every device: through the attachment
 //! feedback loop where the device has it, else through a copy. A mesh draw's object or mesh
 //! function's read of the level and layer the pass renders is refused
-//! ([`AttachmentReadCause::ObjectRead`], [`AttachmentReadCause::MeshRead`]). Its image is a colour
-//! render target not in place over a buffer, whose home is general where it has a storage view,
-//! shader-read-only where shaders read it, else the attachment layout, and general whatever its
-//! usage under unified image layouts. An attachment renders at home general or attachment, and a
-//! move to the feedback layout and back is from and to its home.
+//! ([`AttachmentReadCause::ObjectRead`], [`AttachmentReadCause::MeshRead`]). A slot a function only
+//! queries (its width, height, depth, array length, level count or sample count) reads no texel and
+//! is no such read: it moves, copies and refuses nothing. Its image is a colour render target not
+//! in place over a buffer, whose home is general where it has a storage view, shader-read-only
+//! where shaders read it, else the attachment layout, and general whatever its usage under unified
+//! image layouts. An attachment renders at home general or attachment, and a move to the feedback
+//! layout and back is from and to its home.
 //!
 //! Through the feedback loop: at the pass's first draw that reads the image, the rendering ends,
 //! one barrier moves the whole image to the feedback layout (its rendered level and layer from the
@@ -5351,7 +5353,9 @@ impl RenderCommandEncoder {
     /// neither reads its image at home, or, once the pass moved the image, in the feedback layout,
     /// never written, and the pass's first draw that reads an attachment moves its image. Without
     /// the loop, one that reaches the attachment reads the image's shadow, into which the draw
-    /// copies what it reads first, and one that reaches neither reads its image at home.
+    /// copies what it reads first, and one that reaches neither reads its image at home. A slot
+    /// the function only queries (`Draws::queried`) reads no texel and is none of these, in every
+    /// stage: its element is the one a slot that reaches neither names.
     ///
     /// A colour attachment the fragment function reads (`Draws::fetched`) is read so through its
     /// texture, at the fragment's own pixel, and an `RGB10A8_2P_XR10` one whose alpha it reads
@@ -5375,6 +5379,16 @@ impl RenderCommandEncoder {
         };
         let regions = self.pixel_regions();
         for &(table, slot, access) in &draws.textures {
+            // A slot the function only queries reads no texel ("Query operations do not access
+            // any texels in the image", vkspec 1.4.366, SPIR-V Image Query Instructions): no read
+            // of an attachment. Its element names the texture's home, or the feedback layout once
+            // the pass moved the image (`fill_push`); a query performs no memory access through
+            // it, so the descriptor is not dynamically used ("A descriptor is dynamically used if
+            // any shader invocation executes an instruction that performs any memory access using
+            // the descriptor", VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT).
+            if draws.queried.binary_search(&(table, slot)).is_ok() {
+                continue;
+            }
             let Some(texture) = tables[table].texture(slot) else {
                 continue;
             };

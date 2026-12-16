@@ -7184,6 +7184,10 @@ cache is answered compile-required on both.
   else through a copy. The texture reaches the
   attachment's level and layer, the vertex function or the fragment function reads it and nothing
   writes it, and its image is a colour render target, which one attachment of the pass renders. A
+  slot a function of any stage only queries (its width, height, depth, array length, level count
+  or sample count, which the translator lists with no access) reads no texel and is no such read:
+  it moves nothing, copies nothing and is refused nothing, and its element names the texture's
+  home, or the feedback layout once the pass moved the image. A
   texture in place over a buffer is read through the loop where its linear image took the
   feedback usage, else
   through a copy (Memory blocks and buffers); its home is general. Any other image's home is

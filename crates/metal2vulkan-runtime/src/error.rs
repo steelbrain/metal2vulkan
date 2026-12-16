@@ -2305,7 +2305,9 @@ pub enum DrawKind {
     /// stencil attachment, of an image the device takes neither the feedback usage nor a shadow
     /// for, of an image two attachments of the pass render, through a shadow that cannot hold what
     /// it reads, and of a plane the pass renders in its stand-in or stores as it ends, among the
-    /// rest [`AttachmentReadCause`] lists. Metal reads a render target through a texture.
+    /// rest [`AttachmentReadCause`] lists. A slot a function only queries (its width, height,
+    /// depth, array length, level count or sample count) reads no texel and is never refused so.
+    /// Metal reads a render target through a texture.
     AttachmentRead {
         /// Why the draw cannot read the attachment, named where the render encoder found it.
         cause: AttachmentReadCause,
