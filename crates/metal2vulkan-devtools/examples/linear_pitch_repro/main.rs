@@ -33,6 +33,21 @@
 //! read right at every pitch the driver took, in every read it ran (the two draws of
 //! `R8G8B8A8_UNORM` and `B8G8R8A8_UNORM` among them); the driver refused `R32G32B32A32_UINT` at
 //! 29,504 bytes.
+//!
+//! Its 7-row layouts read 29 taken and read wrong, 21 taken and read right, 1 refused. Every layout
+//! whose pitch in texels times its 7 rows is no multiple of the larger of 64 texels and 256 bytes'
+//! texels read wrong in every read, its rows at the next pitch at which that product is:
+//! `B8G8R8A8_UNORM` 3662x7 at 14,656 and 14,720 bytes read 14,848 apart and at 14,912 and 14,976
+//! read 15,104 apart; `B8G8R8A8_UNORM` 1831x7 at 7,360 read 7,424 apart; `R16G16B16A16_UINT` 1831x7
+//! at 15,104 bytes, a multiple of 256, read 15,360 apart; `R16_UINT` 1831x7 at 3,712 read 3,840
+//! apart; `R8_UINT` 1831x7 at 1,856 and 2,112 read wrong. Every layout whose product is such a
+//! multiple read right (`B8G8R8A8_UNORM` 3662x7 at 14,848 and 15,104, `R8_UINT` 1831x7 at 2,048 and
+//! 2,304). The same pitches at 4 rows read right where the product is a multiple. The driver
+//! refused `R32G32B32A32_UINT` 1831x7 at 29,760 bytes.
+//!
+//! Over both heights the driver took 100 layouts: 33 read wrong and 67 right, and each one read
+//! wrong exactly where the product of its pitch in texels and its rows is no multiple of
+//! max(64, 256 / bpe) texels: 0 mismatches.
 
 #[cfg(target_os = "linux")]
 mod shaders;
