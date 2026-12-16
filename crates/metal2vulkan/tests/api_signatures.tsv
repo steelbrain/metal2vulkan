@@ -673,6 +673,7 @@ enum	metal2vulkan-air::tensor_ops::Mode	#[derive(Clone, Copy, Debug, PartialEq, 
 enum	metal2vulkan-air::tensor_ops::OperandForm	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum OperandForm
 enum	metal2vulkan-air::tensor_ops::OperandIndex	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum OperandIndex
 enum	metal2vulkan-air::tensor_ops::TensorSpace	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum TensorSpace
+enum	metal2vulkan-runtime::AttachmentReadCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AttachmentReadCause
 enum	metal2vulkan-runtime::BlitOption	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub enum BlitOption
 enum	metal2vulkan-runtime::BoundState	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum BoundState
 enum	metal2vulkan-runtime::BufferTextureClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum BufferTextureClass
@@ -8791,6 +8792,16 @@ variant	metal2vulkan-air::tensor_ops::OperandIndex::Right	Right
 variant	metal2vulkan-air::tensor_ops::TensorSpace::Device	Device
 variant	metal2vulkan-air::tensor_ops::TensorSpace::Thread	Thread
 variant	metal2vulkan-air::tensor_ops::TensorSpace::Threadgroup	Threadgroup
+variant	metal2vulkan-runtime::AttachmentReadCause::DepthPlaneShadow	DepthPlaneShadow
+variant	metal2vulkan-runtime::AttachmentReadCause::DepthStencil	DepthStencil
+variant	metal2vulkan-runtime::AttachmentReadCause::ImageWithoutReads	ImageWithoutReads
+variant	metal2vulkan-runtime::AttachmentReadCause::LayeredShadow	LayeredShadow
+variant	metal2vulkan-runtime::AttachmentReadCause::NoShadowView	NoShadowView
+variant	metal2vulkan-runtime::AttachmentReadCause::PreRasterizationRead	PreRasterizationRead
+variant	metal2vulkan-runtime::AttachmentReadCause::SharedImage	SharedImage
+variant	metal2vulkan-runtime::AttachmentReadCause::StandIn	StandIn
+variant	metal2vulkan-runtime::AttachmentReadCause::StoredPlane	StoredPlane
+variant	metal2vulkan-runtime::AttachmentReadCause::Written	Written
 variant	metal2vulkan-runtime::BlitOption::DepthFromDepthStencil	DepthFromDepthStencil
 variant	metal2vulkan-runtime::BlitOption::None	None
 variant	metal2vulkan-runtime::BlitOption::StencilFromDepthStencil	StencilFromDepthStencil
@@ -8843,7 +8854,7 @@ variant	metal2vulkan-runtime::DrawInputCause::RuntimeFact	RuntimeFact { fact: &'
 variant	metal2vulkan-runtime::DrawInputCause::Slot	Slot
 variant	metal2vulkan-runtime::DrawInputCause::Stage	Stage
 variant	metal2vulkan-runtime::DrawKind::AttachmentFormats	AttachmentFormats
-variant	metal2vulkan-runtime::DrawKind::AttachmentRead	AttachmentRead
+variant	metal2vulkan-runtime::DrawKind::AttachmentRead	AttachmentRead { cause: AttachmentReadCause }
 variant	metal2vulkan-runtime::DrawKind::DividedBaseInstance	DividedBaseInstance
 variant	metal2vulkan-runtime::DrawKind::FetchedAttachment	FetchedAttachment
 variant	metal2vulkan-runtime::DrawKind::FillMode	FillMode

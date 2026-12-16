@@ -94,7 +94,7 @@
 //! memory, or executes an indirect command buffer), or the pass wrote memory outside its draws or
 //! resolves into the image, the barrier leaves the shadow holding nothing instead. It records
 //! nothing itself. A shadow's copies are of layers, so a draw that reads this way a 3D texture
-//! whose depth plane its pass renders is refused ([`DrawKind::AttachmentRead`]).
+//! whose depth plane its pass renders is refused ([`AttachmentReadCause::DepthPlaneShadow`]).
 //!
 //! A `Boolean` or `Counting` visibility result mode counts the draws after it in precise
 //! occlusion queries, the first begun before its first draw and the last ended in the rendering as
@@ -134,8 +134,8 @@ use crate::encoder::{
     SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{
-    ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit, Refusal, RenderPassKind,
-    TwoPlaneGap,
+    AttachmentReadCause, ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit,
+    Refusal, RenderPassKind, TwoPlaneGap,
 };
 use crate::fence::Fence;
 use crate::hazard::Access;
@@ -3369,17 +3369,15 @@ impl RenderCommandEncoder {
     /// nothing is recorded. The copies' bytes count by read and by when they come
     /// (`crate::shadow::Copied`).
     ///
-    /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a texture with no view of a shadow;
-    /// [`Error::Vulkan`] where a shadow or a view cannot be made or the command buffer cannot
-    /// record; [`Error::Quiesced`].
+    /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a texture with no view of a shadow
+    /// ([`AttachmentReadCause::NoShadowView`]); [`Error::Vulkan`] where a shadow or a view cannot
+    /// be made or the command buffer cannot record; [`Error::Quiesced`].
     fn shadow_copies(&mut self, reads: &[ShadowRead]) -> Result<(), Error> {
         // Every shadow first: a failure leaves what each holds as it was.
         let mut places = Vec::with_capacity(reads.len());
         for ShadowRead { texture, .. } in reads {
             let Some(shadow) = texture.shadow()? else {
-                return Err(Error::Unsupported(Gap::Draw {
-                    kind: DrawKind::AttachmentRead,
-                }));
+                return Err(attachment_read(AttachmentReadCause::NoShadowView));
             };
             let hazard = texture.hazard_id();
             let known = (self.shadowed.iter()).position(|s| s.hazard == hazard);
@@ -5357,9 +5355,9 @@ impl RenderCommandEncoder {
     /// (`Draws::planes_fetched`) through its alpha plane's set-2 element too, the plane at home in
     /// the feedback layout, in which the pass renders it.
     ///
-    /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a read the device cannot make, and of
-    /// [`DrawKind::FetchedAttachment`] for a colour attachment the fragment function cannot read
-    /// through its texture.
+    /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a read the device cannot make, its
+    /// [`AttachmentReadCause`] naming why, and of [`DrawKind::FetchedAttachment`] for a colour
+    /// attachment the fragment function cannot read through its texture.
     fn attachment_reads(&self, draws: &Draws) -> Result<AttachmentReads, Error> {
         let drawn = self.drawn(draws);
         let tables = &self.tables;
@@ -5389,12 +5387,11 @@ impl RenderCommandEncoder {
                 let planes = t.ycbcr.as_deref().map_or(&[][..], |y| &y.planes[..]);
                 planes.iter().any(|p| Some(p.image) == image)
             };
-            if (shared().filter_map(|t| t.stand_in.as_ref())).any(|s| Some(s.plane) == image)
-                || shared().any(stored)
-            {
-                return Err(Error::Unsupported(Gap::Draw {
-                    kind: DrawKind::AttachmentRead,
-                }));
+            if (shared().filter_map(|t| t.stand_in.as_ref())).any(|s| Some(s.plane) == image) {
+                return Err(attachment_read(AttachmentReadCause::StandIn));
+            }
+            if shared().any(stored) {
+                return Err(attachment_read(AttachmentReadCause::StoredPlane));
             }
             let mut rendered = shared().filter(|t| t.stand_in.is_none() && t.ycbcr.is_none());
             let Some(target) = rendered.next() else {
@@ -5416,19 +5413,16 @@ impl RenderCommandEncoder {
                 && (table == FRAGMENT || !reaches)
                 && rendered.next().is_none();
             if !readable {
-                return Err(Error::Unsupported(Gap::Draw {
-                    kind: DrawKind::AttachmentRead,
-                }));
+                return Err(attachment_read(AttachmentReadCause::ImageWithoutReads));
             }
             if !texture.looped() {
                 // A shadow holds what one layer of its attachment rendered, and no depth plane of
                 // a 3D texture's: its copies are of layers at the plane 0 (`region`).
-                if a.layers > 1
-                    || target.texture.descriptor().texture_type == crate::TextureType::Type3D
-                {
-                    return Err(Error::Unsupported(Gap::Draw {
-                        kind: DrawKind::AttachmentRead,
-                    }));
+                if a.layers > 1 {
+                    return Err(attachment_read(AttachmentReadCause::LayeredShadow));
+                }
+                if target.texture.descriptor().texture_type == crate::TextureType::Type3D {
+                    return Err(attachment_read(AttachmentReadCause::DepthPlaneShadow));
                 }
                 // What the slot reads: at the fragment's own pixel, or all its texture reaches.
                 let own = (table == FRAGMENT && draws.own_pixel.binary_search(&slot).is_ok())
@@ -6866,6 +6860,14 @@ fn around(
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// The refusal of a draw's read of an attachment of its own pass through a texture, for `cause`
+/// ([`DrawKind::AttachmentRead`]).
+fn attachment_read(cause: AttachmentReadCause) -> Error {
+    Error::Unsupported(Gap::Draw {
+        kind: DrawKind::AttachmentRead { cause },
+    })
 }
 
 /// A store action an encoder sets for an attachment its pass left unknown, `target` where the

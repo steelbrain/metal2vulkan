@@ -2300,17 +2300,16 @@ pub enum DrawKind {
     /// ([`RenderCommandEncoder::set_render_pipeline_state`](crate::RenderCommandEncoder::set_render_pipeline_state)).
     AttachmentFormats,
     /// A draw that binds a texture whose image the pass renders, where neither the attachment
-    /// feedback loop nor a copy into the image's shadow reads it: from the vertex function at the
-    /// rendered level and layer, written, of a depth or stencil attachment, of an image the device
-    /// takes neither the feedback usage nor a shadow for (its format's image, or in place over a
-    /// buffer its linear image), or of an image two attachments of the pass render; through a
-    /// shadow, which holds one layer, an attachment of a layered pass or a 3D texture's depth
-    /// plane; and a surface plane the pass renders in its stand-in, an optimal image of the
-    /// runtime's that holds what the pass renders until its end copies it into the plane (a plane
-    /// whose format the device's `LINEAR` tiling renders only beside other such planes, in a pass
-    /// that sets another attachment beside it or resolves into it).
-    /// Metal reads a render target through a texture.
-    AttachmentRead,
+    /// feedback loop nor a copy into the image's shadow reads it, `cause` naming why: from the
+    /// vertex function at the rendered level and layer, written, of a depth or stencil
+    /// attachment, of an image the device takes neither the feedback usage nor a shadow for, of
+    /// an image two attachments of the pass render, through a shadow that cannot hold what it
+    /// reads, and of a plane the pass renders in its stand-in or stores as it ends, among the rest
+    /// [`AttachmentReadCause`] lists. Metal reads a render target through a texture.
+    AttachmentRead {
+        /// Why the draw cannot read the attachment, named where the render encoder found it.
+        cause: AttachmentReadCause,
+    },
     /// A draw through a pipeline state whose fragment function reads a colour attachment
     /// (`[[color(n)]]`, framebuffer fetch) whose texture the draw cannot read it through: one that
     /// is neither a 2D texture (a 2D multisample texture in a multisampled pass) whose first level
@@ -2366,6 +2365,63 @@ pub enum DrawKind {
     /// reading the bytes it reaches (`vertex-stride-*-misaligned`), and a state made for indirect
     /// command buffers, which fetches every attribute in the shader, draws at them too.
     VertexStride,
+}
+
+/// Why a draw cannot read an attachment of its own pass through a texture it binds
+/// ([`DrawKind::AttachmentRead`]), named where the render encoder finds it: one cause, the first it
+/// meets. Metal reads a render target through a texture in each case: every variant names its
+/// Metal counterpart.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AttachmentReadCause {
+    /// A plane of a surface that the pass renders in its stand-in: an optimal image of the
+    /// runtime's that holds what the pass renders until the pass's end copies it into the plane
+    /// (a plane whose format the device's `LINEAR` tiling renders only beside other such planes, in
+    /// a pass that sets another attachment beside it or resolves into it), so the plane holds what
+    /// the pass rendered only after its end. A read of another plane of the surface is not
+    /// refused. Metal's counterpart is a texture over an `IOSurface` plane that the pass renders.
+    StandIn,
+    /// A plane of a two-plane RGB or converted YCbCr texture that the pass renders through its
+    /// image of floats: the pass's end stores that image into the planes. Metal's counterpart is a
+    /// texture of the two-plane format that the pass renders.
+    StoredPlane,
+    /// A depth or stencil attachment's image: a draw reads only a colour attachment through a
+    /// texture. Metal's counterpart is a depth or stencil render target bound as a texture.
+    DepthStencil,
+    /// A colour attachment's image that takes neither the attachment feedback usage nor a shadow:
+    /// the device's image format query does not make the image with the feedback usage or the
+    /// shadow's usage at its sample count, a linear image in place over a buffer takes neither,
+    /// or the image is a drawable's, a swapchain's image, which takes no feedback usage; and a
+    /// texture buffer whose bytes are a buffer that a texture the pass renders lies in place in.
+    /// Metal's counterpart is a colour render target bound as a texture.
+    ImageWithoutReads,
+    /// On a device without the attachment feedback loop, or for an image that takes no feedback
+    /// usage, a texture with no view of its image's shadow: one with no sampled view, or with no
+    /// index in the device's texture array. Metal's counterpart is a render target bound as a
+    /// texture.
+    NoShadowView,
+    /// A function that writes the texture, a texture atomic's update included. Metal's counterpart
+    /// is a texture argument the function writes, bound to a render target of its pass.
+    Written,
+    /// The vertex function, or a mesh draw's object or mesh function, reaching the level and layer
+    /// the pass renders. The runtime reads an attachment of the pass through a texture from the
+    /// fragment function alone, on every device, through the feedback loop and through a shadow
+    /// alike; the fragment function's binding of the same texture is not refused for it. Metal's
+    /// counterpart is `setVertexTexture:atIndex:` (`setObjectTexture:atIndex:`,
+    /// `setMeshTexture:atIndex:`) of a texture the pass renders.
+    PreRasterizationRead,
+    /// Two attachments of the pass that share the texture's hazards: its image at two attachments
+    /// (two levels or slices of it among them), two planes of one surface, or two textures in
+    /// place over one buffer. Metal's counterpart is a texture bound beside two render targets
+    /// that share its storage.
+    SharedImage,
+    /// Through a shadow, an attachment of a layered pass (`renderTargetArrayLength` above 1): a
+    /// shadow holds what one layer of its attachment rendered. Metal's counterpart is a render
+    /// target of a layered pass bound as a texture.
+    LayeredShadow,
+    /// Through a shadow, a 3D texture whose depth plane the pass renders: a shadow's copies are of
+    /// layers. Metal's counterpart is a 3D render target (`depthPlane`) bound as a texture.
+    DepthPlaneShadow,
 }
 
 /// What a render pass asks that the runtime does not build ([`Gap::RenderPass`]).

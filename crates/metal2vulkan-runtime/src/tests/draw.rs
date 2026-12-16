@@ -142,13 +142,13 @@ pub(crate) mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Block, Buffer, ColorAttachmentDescriptor, CommandBuffer, CompareFunction, CullMode,
-        DepthStencilDescriptor, Device, DeviceOptions, DrawKind, Error, FunctionDescriptor, Gap,
-        IndexBuffer, IndexClass, IndexType, Library, MemoryClass, NumberedSampler, PixelFormat,
-        PrimitiveType, Refusal, RefusalBasis, Region, RenderCommandEncoder, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, ScissorRect, StageSource, StencilOperation,
-        StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
-        VisibilityResultMode,
+        AttachmentReadCause, Block, Buffer, ColorAttachmentDescriptor, CommandBuffer,
+        CompareFunction, CullMode, DepthStencilDescriptor, Device, DeviceOptions, DrawKind, Error,
+        FunctionDescriptor, Gap, IndexBuffer, IndexClass, IndexType, Library, MemoryClass,
+        NumberedSampler, PixelFormat, PrimitiveType, Refusal, RefusalBasis, Region,
+        RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
+        ScissorRect, StageSource, StencilOperation, StorageMode, Texture, TextureDescriptor,
+        TextureType, TextureUsage, Viewport, VisibilityResultMode,
     };
     use ash::vk;
     use metal2vulkan::error::Feature;
@@ -4381,9 +4381,11 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// A state whose vertex function reads a texture draws, over a texture no attachment of the
     /// pass renders, with the attachment feedback loop's enable none, where device creation
     /// enabled the loop: its draw reads that texture's blue into every pixel. A draw that hands
-    /// the vertex function the attachment its pass renders is refused on every device,
-    /// `Gap::Draw { AttachmentRead }`, before it records anything: only a fragment function reads
-    /// an attachment of its pass through a texture. A device without the loop sets no enable.
+    /// the vertex function the attachment its pass renders, at the rendered level and slice, is
+    /// refused on every device, `Gap::Draw` of `AttachmentRead` naming
+    /// `AttachmentReadCause::PreRasterizationRead`, before it records anything: only a fragment
+    /// function reads an attachment of its pass through a texture. A device without the loop sets
+    /// no enable.
     #[test]
     fn every_device_draws_a_vertex_texture_read_with_the_loop_enable_none() {
         let Some(library) = library(&fixtures_dir().join("examples/icb_direct_arguments.ll"))
@@ -4469,7 +4471,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 format!(
                     "{:?}",
                     Err::<(), _>(Error::Unsupported(Gap::Draw {
-                        kind: DrawKind::AttachmentRead
+                        kind: DrawKind::AttachmentRead {
+                            cause: AttachmentReadCause::PreRasterizationRead
+                        }
                     }))
                 ),
                 "{name}: the vertex function's read of the attachment its pass renders"
