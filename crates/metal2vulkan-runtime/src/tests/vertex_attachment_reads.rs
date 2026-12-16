@@ -1,0 +1,257 @@
+//! A vertex function that reads, through a texture, the colour target its own pass renders, as a
+//! fragment function's read beyond its own pixel reads it: through the attachment feedback loop,
+//! the pass's first reading draw moves the image to the feedback layout, which orders every
+//! earlier command before it, and a reading draw after a memory barrier pays what the barrier
+//! owes by ending the rendering around one global barrier, never by a by-region barrier inside
+//! it, whose destination is the fragment stage alone; without the loop, each reading draw copies
+//! into the image's shadow what it reads, all its texture reaches.
+//!
+//! The functions are the owned fixture `engine/var_reads`: `var_probe_read` reads its texture at
+//! the texel its buffer names and hands what it read to `var_seen_own`, which writes the colour
+//! its buffer names to colour 0, what the vertex function read to colour 1 and its own read of
+//! its texture, at the fragment's own pixel, to colour 2; `var_rect` with `var_solid` draws a
+//! rectangle of one colour. `llvm-as` assembles them; without it the tests skip visibly.
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::tests::blit::on_device::settled;
+    use crate::tests::command::on_device::each_device;
+    use crate::tests::draw::on_device::{
+        floats, library, read, readable, run, state, target, texels, SIDE,
+    };
+    use crate::tests::labels::Label;
+    use crate::{
+        ColorAttachmentDescriptor, Error, FunctionDescriptor, IndexClass, LoadAction, PixelFormat,
+        PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor, StageSource,
+        StoreAction, Texture, TextureUsage,
+    };
+    use metal2vulkan::metal::ColorWriteMask;
+    use metal2vulkan_devtools::engine_dir;
+
+    /// What the target holds before the pass.
+    const PRE: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+    /// What the solid draw writes at the probed texel.
+    const SOLID: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
+    /// What a reading draw writes into the target over its own rectangle.
+    const DRAWN: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+    /// The texel each reading draw's vertex function reads.
+    const PROBED: [u32; 2] = [1, 1];
+
+    /// The `RGBA8Unorm` texel of a colour of 0 or 1 channels.
+    fn rgba8(color: [f32; 4]) -> [u8; 4] {
+        color.map(|c| (c * 255.0) as u8)
+    }
+
+    /// The clip-space corners of the target's pixels `x[0]..x[1]` by `y[0]..y[1]`, rows down, as
+    /// `var_rect` and a probe take them.
+    fn corners(x: [u32; 2], y: [u32; 2]) -> [f32; 4] {
+        let across = |p: u32| p as f32 / SIDE as f32 * 2.0 - 1.0;
+        let down = |p: u32| 1.0 - p as f32 / SIDE as f32 * 2.0;
+        [across(x[0]), down(y[0]), across(x[1]), down(y[1])]
+    }
+
+    /// One probe's bytes, `var_reads`' `VarProbe`: the rectangle's corners, then the texel each of
+    /// its vertices reads, at level 0.
+    fn probe(rect: [f32; 4], texel: [u32; 2]) -> Vec<u8> {
+        let mut bytes = floats(&rect);
+        for word in [texel[0], texel[1], 0, 0] {
+            bytes.extend(word.to_le_bytes());
+        }
+        bytes
+    }
+
+    /// Whether `(x, y)` lies in the pixels `x[0]..x[1]` by `y[0]..y[1]`.
+    fn inside(x: u32, y: u32, area: ([u32; 2], [u32; 2])) -> bool {
+        (area.0[0]..area.0[1]).contains(&x) && (area.1[0]..area.1[1]).contains(&y)
+    }
+
+    /// `texture` filled with `color`.
+    fn filled(name: &str, texture: &Texture, color: [f32; 4]) {
+        let bytes = texels(|_, _| color);
+        let row = u64::from(SIDE * 4);
+        let whole = Region {
+            origin: [0; 3],
+            size: [SIDE, SIDE, 1],
+        };
+        (texture.replace_region(
+            whole,
+            0,
+            0,
+            crate::HostBytes::from(&bytes[..]),
+            row,
+            row * u64::from(SIDE),
+        ))
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+    }
+
+    /// `var_reads`' function `name` as a stage of a pipeline.
+    fn function(library: &crate::Library, name: &str) -> StageSource {
+        StageSource::Function(FunctionDescriptor::new(
+            library.function(name).expect("the function"),
+        ))
+    }
+
+    /// Three `RGBA8Unorm` colours, colour 0 written where `writes_all`, colours 1 and 2 written
+    /// where `writes_all` and their masks none elsewhere.
+    fn colors(d: &mut RenderPipelineDescriptor, writes_all: bool) {
+        for at in 0..3 {
+            let mut c = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
+            if at > 0 && !writes_all {
+                c.write_mask = ColorWriteMask::NONE;
+            }
+            d.color_attachments[at] = Some(c);
+        }
+    }
+
+    /// A pass whose vertex function and fragment function both read, through texture slot 0, the
+    /// target the pass renders at colour 0, a shader-read `RGBA8Unorm` render target holding
+    /// `PRE`, loaded: a reading draw reads the probed texel from its vertex function (into colour
+    /// 1 over its rectangle) and its own pixel from its fragment function (into colour 2), and
+    /// writes `DRAWN` into the target over its rectangle; then a solid draw writes `SOLID` at the
+    /// probed texel; then a memory barrier; then a second reading draw over another rectangle. No
+    /// rectangle covers another's pixel. The first read sees `PRE`, and the read after the barrier
+    /// sees `SOLID`, on every device. Through the loop the first reading draw moves the image to
+    /// the feedback layout before the rendering begins, the pass loading it, and the second pays
+    /// the barrier by the rendering ended and begun again around one global barrier, though its
+    /// fragment function reads its own pixel alone, as its vertex function reads beyond it: one
+    /// rendering interrupt and no in-pass barrier (`Metrics::rendering_interrupts`,
+    /// `Metrics::in_pass_barriers`), both draws through the loop
+    /// (`Metrics::attachment_loop_reads` 2). Without the loop, as colours 1 and 2 take no input
+    /// attachment usage, the pass is of the no inputs form, and every read goes through the
+    /// image's shadow, each reading draw copying the whole texture for its vertex function's read.
+    /// Each device prints its counts.
+    #[test]
+    fn every_device_orders_a_vertex_read_after_a_memory_barrier_by_ending_the_rendering() {
+        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
+            return;
+        };
+        let mut reading = RenderPipelineDescriptor::new(function(&library, "var_probe_read"));
+        reading.fragment = Some(function(&library, "var_seen_own"));
+        colors(&mut reading, true);
+        let mut solid = RenderPipelineDescriptor::new(function(&library, "var_rect"));
+        solid.fragment = Some(function(&library, "var_solid"));
+        colors(&mut solid, false);
+        // The probed texel, the solid draw's pixel, and the two reading draws' rectangles.
+        let point = ([PROBED[0], PROBED[0] + 1], [PROBED[1], PROBED[1] + 1]);
+        let first = ([4, 6], [0, 2]);
+        let second = ([4, 6], [4, 6]);
+        each_device(Label::VertexReadBarrier, |name, _, device| {
+            let looped = device.core().feedback_loop;
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let reading = state(name, &device, &reading);
+            let solid = state(name, &device, &solid);
+            let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+            filled(name, &color, PRE);
+            let seen = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let own = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let mut d = RenderPassDescriptor::default();
+            for (at, texture) in [&color, &seen, &own].into_iter().enumerate() {
+                let c = &mut d.color_attachments[at];
+                c.texture = Some(texture.clone());
+                c.load_action = match at {
+                    0 => LoadAction::Load,
+                    _ => LoadAction::Clear,
+                };
+                c.store_action = StoreAction::Store;
+            }
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            settled(&device);
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&d))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let read_over = |encoder: &mut crate::RenderCommandEncoder,
+                             area: ([u32; 2], [u32; 2])| {
+                draw(encoder.set_render_pipeline_state(&reading));
+                draw(encoder.set_vertex_bytes(&probe(corners(area.0, area.1), PROBED), 0));
+                draw(encoder.set_vertex_texture(Some(&color), 0));
+                draw(encoder.set_fragment_bytes(&floats(&DRAWN), 0));
+                draw(encoder.set_fragment_texture(Some(&color), 0));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0));
+            };
+            read_over(&mut encoder, first);
+            draw(encoder.set_render_pipeline_state(&solid));
+            draw(encoder.set_vertex_bytes(&floats(&corners(point.0, point.1)), 0));
+            draw(encoder.set_fragment_bytes(&floats(&SOLID), 0));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0));
+            draw(encoder.memory_barrier());
+            read_over(&mut encoder, second);
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            let grown = |m: fn(&crate::Metrics) -> u64| m(&after) - m(&before);
+            let interrupts = grown(|m| m.rendering_interrupts);
+            let in_pass = grown(|m| m.in_pass_barriers);
+            let loop_reads = grown(|m| m.attachment_loop_reads);
+            let whole = grown(|m| m.attachment_read_copy_bytes_whole_texture);
+            let own_pixel = grown(|m| m.attachment_read_copy_bytes_own_pixel);
+            println!(
+                "{name}: the loop {looped}: rendering interrupts {interrupts}, in-pass barriers \
+                 {in_pass}, loop reads {loop_reads}, shadow bytes {whole} whole texture and \
+                 {own_pixel} own pixel"
+            );
+            // What each vertex function read, where its draw wrote colour 1.
+            let seen = read(&seen, 4);
+            let target = read(&color, 4);
+            for (y, x) in (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (y, x))) {
+                let at = 4 * (y * SIDE + x) as usize;
+                let texel = |bytes: &[u8]| <[u8; 4]>::try_from(&bytes[at..at + 4]).unwrap();
+                if inside(x, y, first) {
+                    assert_eq!(
+                        texel(&seen),
+                        rgba8(PRE),
+                        "{name}: the first read at ({x}, {y})"
+                    );
+                }
+                if inside(x, y, second) {
+                    assert_eq!(
+                        texel(&seen),
+                        rgba8(SOLID),
+                        "{name}: the read after the barrier at ({x}, {y})"
+                    );
+                }
+                let want = if inside(x, y, point) {
+                    SOLID
+                } else if inside(x, y, first) || inside(x, y, second) {
+                    DRAWN
+                } else {
+                    PRE
+                };
+                assert_eq!(
+                    texel(&target),
+                    rgba8(want),
+                    "{name}: the target at ({x}, {y})"
+                );
+            }
+            match looped {
+                true => assert_eq!(
+                    (interrupts, in_pass, loop_reads),
+                    (1, 0, 2),
+                    "{name}: rendering interrupts, in-pass barriers and reads through the loop"
+                ),
+                false => {
+                    assert_eq!(
+                        (in_pass, loop_reads),
+                        (0, 0),
+                        "{name}: in-pass barriers and reads through the loop"
+                    );
+                    assert!(
+                        whole > 0,
+                        "{name}: the vertex function's reads copy the whole texture"
+                    );
+                }
+            }
+        });
+    }
+}

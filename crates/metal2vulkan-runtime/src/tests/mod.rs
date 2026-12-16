@@ -250,6 +250,7 @@ mod unsubmitted;
 mod upload;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod validation;
+mod vertex_attachment_reads;
 mod vertex_strides;
 mod view;
 mod view_loop_reads;

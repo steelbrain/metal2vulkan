@@ -1069,6 +1069,7 @@ labels! {
     UseHeap = "use_heap",
     VariantMakes = "variant_makes",
     VertexLoopEnables = "vertex_loop_enables",
+    VertexReadBarrier = "vertex_read_barrier",
     VertexStrides = "vertex_strides",
     ViewLoopReads = "view_loop_reads",
     ViewRetention = "view_retention",
