@@ -1010,7 +1010,8 @@ pub enum PlaneLayoutCause {
     /// The driver takes and lays the plane as asked but reads its rows at another pitch, as a row
     /// of the runtime's driver-bug table says
     /// ([`DriverBug::LinearPlanePitch`](crate::floor::DriverBug::LinearPlanePitch)): on RADV, a
-    /// pitch in texels that is no multiple of 16. Decided once the driver has laid the plane.
+    /// plane whose pitch in texels times its rows is no multiple of 64 texels, nor of 256 bytes'
+    /// texels where those are more. Decided once the driver has laid the plane.
     Misread,
 }
 

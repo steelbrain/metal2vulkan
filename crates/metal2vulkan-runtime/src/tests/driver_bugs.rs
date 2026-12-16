@@ -7,7 +7,7 @@ use ash::vk;
 
 use crate::driver_bugs::applying_to;
 use crate::floor::DriverBug;
-use crate::texture::{misread_pitch, PITCH_TEXELS};
+use crate::texture::{misread_pitch, SLICE_BYTES, SLICE_TEXELS};
 
 /// AMDVLK 2025.Q2.1's `driverVersion`, its last release: the driver's major version, 2, above 22
 /// bits of its build, 349 (xgl's `icd/res/ver.h` at the release, `VULKAN_ICD_MAJOR_VERSION` and
@@ -66,48 +66,66 @@ fn each_row_applies_to_its_own_driver_alone() {
     }
 }
 
-/// The linear plane pitch row's condition: a pitch in texels that is no multiple of
-/// [`PITCH_TEXELS`] (16) is misread, as the repro read 8- and 16-byte texels at pitches 8 texels
-/// past a multiple of 16 on the Radeon RX 550; a multiple of 16 texels is not, nor is any pitch
-/// of a format with no copy unit (0 bytes). The 1-, 2- and 4-byte texel pitches the repro read
-/// right on that card (multiples of 64 bytes) are multiples of 16 texels.
+/// The linear plane pitch row's condition: a plane whose pitch in texels times its rows is no
+/// multiple of the larger of [`SLICE_TEXELS`] (64) and the texels of [`SLICE_BYTES`] (256) is
+/// misread, as the Radeon RX 550 read these, each bytes of pitch, rows and texel bytes: the
+/// repro's 8- and 16-byte texels at pitches 8 texels past a multiple of 16, 4 rows (1,831 texels
+/// wide); `BGRA8Unorm` 3662x7 and 1831x7 and `RGBA16Unorm` 1831x7 and 40x7 at pitches of 16
+/// texels; and an `RGBA16Unorm` 1831x7 at 15,104 bytes, a multiple of 256. The planes it read
+/// right are not: the same pitches at 4 and 8 rows, the 7-row ones at multiples of 64 texels, an
+/// `RGBA16Uint` 40x8 at 48 texels, a `BGRA8Unorm` 64x16 at 80, and the repro's 1-, 2- and 4-byte
+/// texels at 4 rows; nor is any plane of a format with no copy unit (0 bytes).
 #[test]
-fn the_linear_plane_pitch_row_misreads_a_pitch_off_16_texels() {
-    assert_eq!(PITCH_TEXELS, 16);
+fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
+    assert_eq!((SLICE_TEXELS, SLICE_BYTES), (64, 256));
     let misread = [
-        (14656, 8),
-        (14912, 8),
-        (29312, 16),
-        (29568, 16),
-        (320, 8),
-        (128, 16),
+        (14656, 4, 8),
+        (14912, 4, 8),
+        (29312, 4, 16),
+        (29568, 4, 16),
+        (14656, 7, 4),
+        (14720, 7, 4),
+        (7360, 7, 4),
+        (14720, 7, 8),
+        (384, 7, 8),
+        (15104, 7, 8),
     ];
-    for (pitch, texel) in misread {
+    for (pitch, rows, texel) in misread {
         assert!(
-            misread_pitch(pitch, texel),
-            "{pitch} bytes of {texel}-byte texels"
+            misread_pitch(pitch, rows, texel),
+            "{pitch} bytes, {rows} rows of {texel}-byte texels"
         );
     }
     let right = [
-        (14720, 8),
-        (14848, 8),
-        (29440, 16),
-        (29696, 16),
-        (14656, 4),
-        (7360, 4),
-        (15104, 4),
-        (3712, 2),
-        (3904, 2),
-        (1856, 1),
-        (2112, 1),
-        (320, 0),
+        (14656, 4, 4),
+        (14720, 4, 4),
+        (7360, 4, 4),
+        (14720, 4, 8),
+        (384, 4, 8),
+        (14656, 8, 4),
+        (14720, 8, 4),
+        (7360, 8, 4),
+        (14720, 8, 8),
+        (384, 8, 8),
+        (14848, 7, 4),
+        (15104, 7, 4),
+        (7424, 7, 4),
+        (7680, 7, 4),
+        (14848, 7, 8),
+        (320, 16, 4),
+        (3712, 4, 2),
+        (3904, 4, 2),
+        (1856, 4, 1),
+        (2112, 4, 1),
+        (320, 7, 0),
     ];
-    for (pitch, texel) in right {
+    for (pitch, rows, texel) in right {
         assert!(
-            !misread_pitch(pitch, texel),
-            "{pitch} bytes of {texel}-byte texels"
+            !misread_pitch(pitch, rows, texel),
+            "{pitch} bytes, {rows} rows of {texel}-byte texels"
         );
     }
+    assert!(misread_pitch(u64::MAX, 2, 4), "a pitch times rows past u64");
 }
 
 /// Every device of the cfg's kind holds the rows of its driver: the pipeline-library row and no

@@ -19,7 +19,7 @@ mod on_device {
     use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
     use crate::tests::labels::Label;
     use crate::tests::real_size::on_device::{kernel_read, Pack, Readers};
-    use crate::texture::TextureObject;
+    use crate::texture::{misread_pitch, TextureObject};
     use crate::{
         Block, BufferLayout, ColorAttachmentDescriptor, CommandQueue, Device, Error,
         FunctionDescriptor, IndexClass, Limit, LoadAction, MemoryClass, OverCause, PixelFormat,
@@ -570,9 +570,10 @@ mod on_device {
     }
 
     /// The pitches the pitches test tries for the rows a read of a texture of `shape` at `pitch`
-    /// took, in bytes, the asked one first: it rounded up to 16 texels (as the Radeon RX 550 reads
-    /// an explicit linear plane), to 64 texels, and to 256 bytes, and the shape's row rounded up
-    /// to 64 and to 256 bytes (a pitch the driver lays its own linear image at).
+    /// took, in bytes, the asked one first: it rounded up to 16 and to 64 texels (where the Radeon
+    /// RX 550 reads an explicit linear plane of 4 and of 7 rows), and to 256 bytes, and the
+    /// shape's row rounded up to 64 and to 256 bytes (a pitch the driver lays its own linear image
+    /// at).
     fn strides(shape: Shape, pitch: u64) -> Vec<u64> {
         let mut tried = Vec::new();
         for p in [
@@ -1093,11 +1094,17 @@ mod on_device {
         });
     }
 
-    /// The misread test's shapes and pitches: an `RGBA16Uint` 40x8 (8-byte texels) at 40, 48, 56
-    /// and 64 texels, two of them no multiple of 16, as the Radeon RX 550 takes and misreads, and
-    /// a `BGRA8Unorm` 64x16 at 64, 68 and 80 texels, 68 no multiple of 16 nor of 64 bytes, which
-    /// RADV refuses on every GPU before the driver-bug row is asked.
-    const MISREAD: [(Shape, &[u64]); 2] = [
+    /// The misread test's shapes and pitches, by the rule of [`misread_pitch`] (a plane's pitch in
+    /// texels times its rows no multiple of 64 texels, nor of 256 bytes' texels), each as the
+    /// Radeon RX 550 read it: an `RGBA16Uint` 40x8 (8-byte texels) at 40, 48, 56 and 64 texels,
+    /// whose 8 rows make every pitch's slice a multiple of 64 texels; a `BGRA8Unorm` 64x16 at 64,
+    /// 68 and 80 texels, 68 no multiple of 64 bytes, which RADV refuses on every GPU before the
+    /// driver-bug row is asked; the four layouts the repro (`linear_pitch_repro`) read wrong, an
+    /// `RGBA16Uint` 1831x4 at 14,656 and 14,912 bytes and an `RGBA32Uint` 1831x4 at 29,312 and
+    /// 29,568 bytes; and 7 rows: a `BGRA8Unorm` 3662x7 at 14,656 bytes (3,664 texels), read at
+    /// 3,712, and at 14,848, and an `RGBA16Uint` 1831x7 at 14,720 and 15,104 bytes (1,840 and 1,888
+    /// texels, the second a multiple of 256 bytes), read at 1,856 and 1,920, and at 14,848.
+    const MISREAD: [(Shape, &[u64]); 6] = [
         (
             Shape {
                 pixel_format: PixelFormat::RGBA16Uint,
@@ -1109,16 +1116,48 @@ mod on_device {
             &[320, 384, 448, 512],
         ),
         (SHAPES[2], &[256, 272, 320]),
+        (
+            Shape {
+                pixel_format: PixelFormat::RGBA16Uint,
+                format: vk::Format::R16G16B16A16_UINT,
+                texel: 8,
+                width: 1831,
+                height: 4,
+            },
+            &[14656, 14912],
+        ),
+        (
+            Shape {
+                pixel_format: PixelFormat::RGBA32Uint,
+                format: vk::Format::R32G32B32A32_UINT,
+                texel: 16,
+                width: 1831,
+                height: 4,
+            },
+            &[29312, 29568],
+        ),
+        (WIDE[0], &[14656, 14848]),
+        (
+            Shape {
+                pixel_format: PixelFormat::RGBA16Uint,
+                format: vk::Format::R16G16B16A16_UINT,
+                texel: 8,
+                width: 1831,
+                height: 7,
+            },
+            &[14720, 14848, 15104],
+        ),
     ];
 
     /// Where the device's queries give a texture over a dma-buf its explicit modifier image
     /// ([`Route::Explicit`]), in either arm ([`ARMS`]), with the driver-bug row
     /// `DriverBug::LinearPlanePitch` applying (on RADV, `Core::linear_plane_pitch`, and on every
     /// device under the device tests' stand-in `Core::linear_plane_pitch_row`), a texture whose
-    /// plane the driver takes and lays where asked at a pitch in texels that is no multiple of 16
-    /// is the counted copy under `OverCause::PlaneLayout(PlaneLayoutCause::Misread)`, its copies
-    /// counted in `Metrics::over_copies_plane_layout`; at a multiple of 16 it is in place; one the
-    /// driver refuses or lays elsewhere keeps that cause (`Refused`, `Moved`), checked first.
+    /// plane the driver takes and lays where asked, its pitch in texels times its rows no multiple
+    /// of the slice [`misread_pitch`] names, is the counted copy under
+    /// `OverCause::PlaneLayout(PlaneLayoutCause::Misread)`, its copies counted in
+    /// `Metrics::over_copies_plane_layout`; any other is in place; one the driver refuses or lays
+    /// elsewhere keeps that cause (`Refused`, `Moved`), checked first.
     /// Without the row each plane the driver takes and lays where asked is in place. Every texture
     /// reads its texels exact by a blit ([`MISREAD`]'s shapes and pitches, at the dma-buf's first
     /// byte).
@@ -1168,7 +1207,7 @@ mod on_device {
                             None => "refused".into(),
                         };
                         let row = drivers_row || stand;
-                        let off = !pitch.is_multiple_of(16 * shape.texel);
+                        let off = misread_pitch(pitch, u64::from(shape.height), shape.texel);
                         let cause = match answer {
                             None => Some(PlaneLayoutCause::Refused),
                             Some(laid) if laid != (0, pitch) => Some(PlaneLayoutCause::Moved),

@@ -7,32 +7,32 @@
 //! linear_pitch_repro
 //! ```
 //!
-//! For each case of `CASES` (a format and a width, 4 rows), it prints the row pitch the driver
-//! lays the format's `VK_IMAGE_TILING_LINEAR` image at, and its `DRM_FORMAT_MOD_LINEAR` image made
-//! from a modifier list, then makes the explicit `DRM_FORMAT_MOD_LINEAR` image
-//! (`VkImageDrmFormatModifierExplicitCreateInfoEXT`, one plane at offset 0) at each pitch of
-//! `pitches`: the row rounded up to 64 and to 128 bytes, the driver's own pitch, and that plus 64,
-//! 128, 256 and 512 bytes. A pitch the driver refuses is said so. For one it takes, it reads the
-//! plane back (`vkGetImageSubresourceLayout`), binds host-visible, host-coherent memory, writes
-//! every texel-sized slot of the memory with its own index (slot `t` holds `t` in its first
-//! component, or its low byte where a component is one byte), then reads every texel: by a copy
-//! to a buffer (`vkCmdCopyImageToBuffer`, rows packed), by two compute shaders, one by
-//! `texelFetch`, one by `textureLod` through a nearest sampler at the texel's centre, and, of an
-//! 8-bit normalized format, by two draws of one triangle over a viewport of the image's size
-//! (dynamic rendering, no attachment), whose fragment shaders read the texel at their own pixel,
-//! one by `texelFetch`, one by `texture` through the nearest sampler at the pixel's centre, and
-//! store it. It compares each with the slot the texel lies at by the plane's pitch. A wrong texel
-//! names the slot it came from, and so the pitch the device read rows at. A `SUMMARY` line counts
-//! the layouts.
+//! For each case of `CASES` (a format and a width) at each height of `HEIGHTS` (4 and 7 rows), it
+//! prints the row pitch the driver lays the format's `VK_IMAGE_TILING_LINEAR` image at, and its
+//! `DRM_FORMAT_MOD_LINEAR` image made from a modifier list, then makes the explicit
+//! `DRM_FORMAT_MOD_LINEAR` image (`VkImageDrmFormatModifierExplicitCreateInfoEXT`, one plane at
+//! offset 0) at each pitch of `pitches`: the row rounded up to 64 and to 128 bytes, the driver's
+//! own pitch, and that plus 64, 128, 256 and 512 bytes. A pitch the driver refuses is said so. For
+//! one it takes, it reads the plane back (`vkGetImageSubresourceLayout`), binds host-visible,
+//! host-coherent memory, writes every texel-sized slot of the memory with its own index (slot `t`
+//! holds `t` in its first component, or its low byte where a component is one byte), then reads
+//! every texel: by a copy to a buffer (`vkCmdCopyImageToBuffer`, rows packed), by two compute
+//! shaders, one by `texelFetch`, one by `textureLod` through a nearest sampler at the texel's
+//! centre, and, of an 8-bit normalized format, by two draws of one triangle over a viewport of the
+//! image's size (dynamic rendering, no attachment), whose fragment shaders read the texel at their
+//! own pixel, one by `texelFetch`, one by `texture` through the nearest sampler at the pixel's
+//! centre, and store it. It compares each with the slot the texel lies at by the plane's pitch. A
+//! wrong texel names the slot it came from, and so the pitch the device read rows at. A `SUMMARY`
+//! line counts the layouts.
 //!
-//! On a Radeon RX 550 (1002:699f, POLARIS12, GFX8), RADV of Mesa 26.3.2, it printed
-//! `SUMMARY 4 layouts taken and read wrong, 46 taken and read right, 1 refused`. The four wrong
-//! ones read rows at the pitch in texels rounded up to 16, in the copy and both compute reads
-//! alike: `R16G16B16A16_UINT` 1831x4 at 14,656 and 14,912 bytes (read 14,720 and 14,976 apart)
-//! and `R32G32B32A32_UINT` 1831x4 at 29,312 and 29,568 bytes (read 29,440 and 29,696 apart).
-//! Every 1-, 2- and 4-byte texel layout read right at every pitch the driver took, in every read
-//! it ran (the two draws of `R8G8B8A8_UNORM` and `B8G8R8A8_UNORM` among them); the driver refused
-//! `R32G32B32A32_UINT` at 29,504 bytes.
+//! On a Radeon RX 550 (1002:699f, POLARIS12, GFX8), RADV of Mesa 26.3.2, its 4-row layouts read 4
+//! taken and read wrong, 46 taken and read right, 1 refused. The four wrong ones read rows at the
+//! pitch in texels rounded up to 16, in the copy and both compute reads alike: `R16G16B16A16_UINT`
+//! 1831x4 at 14,656 and 14,912 bytes (read 14,720 and 14,976 apart) and `R32G32B32A32_UINT` 1831x4
+//! at 29,312 and 29,568 bytes (read 29,440 and 29,696 apart). Every 1-, 2- and 4-byte texel layout
+//! read right at every pitch the driver took, in every read it ran (the two draws of
+//! `R8G8B8A8_UNORM` and `B8G8R8A8_UNORM` among them); the driver refused `R32G32B32A32_UINT` at
+//! 29,504 bytes.
 
 #[cfg(target_os = "linux")]
 mod shaders;
@@ -54,8 +54,8 @@ mod repro {
     use std::error::Error;
     use std::io::Write;
 
-    /// The rows of every image.
-    const HEIGHT: u32 = 4;
+    /// The rows of the images: each case is laid at each.
+    const HEIGHTS: [u32; 2] = [4, 7];
 
     /// How the shaders read a format's texels.
     #[derive(Clone, Copy)]
@@ -445,8 +445,8 @@ mod repro {
         }
 
         /// Whether the device offers the explicit `DRM_FORMAT_MOD_LINEAR` image of `format` at
-        /// `width` for the repro's usage.
-        fn offered(&self, format: vk::Format, width: u32) -> bool {
+        /// `width` by `height` for the repro's usage.
+        fn offered(&self, format: vk::Format, (width, height): (u32, u32)) -> bool {
             let mut modifier = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
                 .drm_format_modifier(0)
                 .sharing_mode(vk::SharingMode::EXCLUSIVE);
@@ -468,13 +468,13 @@ mod repro {
             };
             answer.is_ok()
                 && properties.image_format_properties.max_extent.width >= width
-                && properties.image_format_properties.max_extent.height >= HEIGHT
+                && properties.image_format_properties.max_extent.height >= height
         }
 
-        /// The image info of `format` at `width`, of `tiling`.
+        /// The image info of `format` at `width` by `height`, of `tiling`.
         fn info<'a>(
             format: vk::Format,
-            width: u32,
+            (width, height): (u32, u32),
             tiling: vk::ImageTiling,
         ) -> vk::ImageCreateInfo<'a> {
             vk::ImageCreateInfo::default()
@@ -482,7 +482,7 @@ mod repro {
                 .format(format)
                 .extent(vk::Extent3D {
                     width,
-                    height: HEIGHT,
+                    height,
                     depth: 1,
                 })
                 .mip_levels(1)
@@ -506,11 +506,15 @@ mod repro {
             unsafe { self.device.get_image_subresource_layout(image, subresource) }
         }
 
-        /// The row pitch the driver lays `format` at `width` at: its `VK_IMAGE_TILING_LINEAR`
-        /// image's, and its `DRM_FORMAT_MOD_LINEAR` image's from a modifier list, `None` for one
-        /// it does not make.
-        fn own_pitches(&self, format: vk::Format, width: u32) -> (Option<u64>, Option<u64>) {
-            let linear = Self::info(format, width, vk::ImageTiling::LINEAR);
+        /// The row pitch the driver lays `format` at `width` by `height` at: its
+        /// `VK_IMAGE_TILING_LINEAR` image's, and its `DRM_FORMAT_MOD_LINEAR` image's from a
+        /// modifier list, `None` for one it does not make.
+        fn own_pitches(
+            &self,
+            format: vk::Format,
+            extent: (u32, u32),
+        ) -> (Option<u64>, Option<u64>) {
+            let linear = Self::info(format, extent, vk::ImageTiling::LINEAR);
             // SAFETY: the create info is complete.
             let linear = unsafe { self.device.create_image(&linear, None) }
                 .ok()
@@ -523,7 +527,7 @@ mod repro {
             let modifiers = [0u64];
             let mut list = vk::ImageDrmFormatModifierListCreateInfoEXT::default()
                 .drm_format_modifiers(&modifiers);
-            let listed = Self::info(format, width, vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+            let listed = Self::info(format, extent, vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
                 .push_next(&mut list);
             // SAFETY: the create info and its chain live through the call.
             let listed = unsafe { self.device.create_image(&listed, None) }
@@ -729,15 +733,15 @@ mod repro {
     }
 
     /// How the texels read by `got` differ from the slots they lie at by `pitch`, the image
-    /// `width` texels of `texel` bytes wide: `None` where all are right, else the count and the
-    /// first.
+    /// `width` texels of `texel` bytes wide and `height` rows: `None` where all are right, else
+    /// the count and the first.
     fn wrong(
         got: impl Fn(u64, u64) -> Vec<u8>,
-        (width, texel, pitch): (u32, u64, u64),
+        (width, height, texel, pitch): (u32, u32, u64, u64),
     ) -> Option<String> {
         let mut count = 0u64;
         let mut first = None;
-        for y in 0..u64::from(HEIGHT) {
+        for y in 0..u64::from(height) {
             for x in 0..u64::from(width) {
                 let t = (y * pitch + x * texel) / texel;
                 let want = slot(t, texel);
@@ -760,7 +764,7 @@ mod repro {
             Some(t) => format!(", which holds slot {t} (byte {})", t * texel),
             None => String::new(),
         };
-        let all = u64::from(width) * u64::from(HEIGHT);
+        let all = u64::from(width) * u64::from(height);
         Some(format!(
             "WRONG: {count} of {all} texels, the first at ({x}, {y}){from}"
         ))
@@ -785,7 +789,7 @@ mod repro {
     /// compared. `Ok(None)` where the driver refuses its plane.
     fn layout(
         gpu: &Gpu,
-        (f, width): (Format, u32),
+        (f, width, height): (Format, u32, u32),
         pitch: u64,
     ) -> Result<Option<bool>, Box<dyn Error>> {
         let device = &gpu.device;
@@ -799,9 +803,13 @@ mod repro {
         let mut explicit = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default()
             .drm_format_modifier(0)
             .plane_layouts(&planes);
-        let info = Gpu::info(f.format, width, vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
-            .push_next(&mut explicit);
-        let what = format!("{} {width}x{HEIGHT} at pitch {pitch}", f.name);
+        let info = Gpu::info(
+            f.format,
+            (width, height),
+            vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT,
+        )
+        .push_next(&mut explicit);
+        let what = format!("{} {width}x{height} at pitch {pitch}", f.name);
         // SAFETY: the create info and its chain live through the call; the device offers the
         // modifier's image for the format and usage.
         let image = match unsafe { device.create_image(&info, None) } {
@@ -821,7 +829,7 @@ mod repro {
             .ok_or("no host-visible, host-coherent type for the linear image")?;
         let len = needs
             .size
-            .max(laid.offset + laid.row_pitch * u64::from(HEIGHT));
+            .max(laid.offset + laid.row_pitch * u64::from(height));
         // SAFETY: `device` is live; the allocate info lives through the call.
         let memory = unsafe {
             device.allocate_memory(
@@ -847,7 +855,7 @@ mod repro {
                 )
             };
         }
-        let texels = u64::from(width) * u64::from(HEIGHT);
+        let texels = u64::from(width) * u64::from(height);
         let copied = gpu.mapped(texels * f.texel, vk::BufferUsageFlags::TRANSFER_DST)?;
         // The compute shaders' reads, and of an 8-bit normalized format the draws' too.
         let reads = match f.read {
@@ -943,14 +951,14 @@ mod repro {
                     image_offset: vk::Offset3D { x: 0, y: 0, z: 0 },
                     image_extent: vk::Extent3D {
                         width,
-                        height: HEIGHT,
+                        height,
                         depth: 1,
                     },
                 }],
             );
             let mut size = [0u8; 8];
             size[0..4].copy_from_slice(&width.to_ne_bytes());
-            size[4..8].copy_from_slice(&HEIGHT.to_ne_bytes());
+            size[4..8].copy_from_slice(&height.to_ne_bytes());
             for (pipeline, &set) in pipelines.iter().zip(&sets) {
                 device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, *pipeline);
                 device.cmd_bind_descriptor_sets(
@@ -967,10 +975,7 @@ mod repro {
             if reads > 2 {
                 let area = vk::Rect2D {
                     offset: vk::Offset2D { x: 0, y: 0 },
-                    extent: vk::Extent2D {
-                        width,
-                        height: HEIGHT,
-                    },
+                    extent: vk::Extent2D { width, height },
                 };
                 let rendering = vk::RenderingInfo::default()
                     .render_area(area)
@@ -980,7 +985,7 @@ mod repro {
                     x: 0.0,
                     y: 0.0,
                     width: width as f32,
-                    height: HEIGHT as f32,
+                    height: height as f32,
                     min_depth: 0.0,
                     max_depth: 1.0,
                 };
@@ -1025,7 +1030,7 @@ mod repro {
             device.wait_for_fences(&[fence], true, u64::MAX)?;
             device.destroy_fence(fence, None);
         }
-        let shape = (width, f.texel, laid.row_pitch);
+        let shape = (width, height, f.texel, laid.row_pitch);
         let copy = wrong(
             |x, y| {
                 let at = ((y * u64::from(width) + x) * f.texel) as usize;
@@ -1081,30 +1086,33 @@ mod repro {
         let entry = unsafe { ash::Entry::load()? };
         let gpu = Gpu::new(&entry)?;
         let (mut right, mut wrong, mut refused) = (0, 0, 0);
-        for (f, width) in CASES {
-            let row = u64::from(width) * f.texel;
-            if !gpu.offered(f.format, width) {
+        for height in HEIGHTS {
+            for (f, width) in CASES {
+                let row = u64::from(width) * f.texel;
+                if !gpu.offered(f.format, (width, height)) {
+                    say(&format!(
+                        "{} {width}x{height}: the modifier's image not offered",
+                        f.name
+                    ));
+                    continue;
+                }
+                let (linear, listed) = gpu.own_pitches(f.format, (width, height));
+                let shown =
+                    |pitch: Option<u64>| pitch.map_or("none".to_string(), |p| p.to_string());
                 say(&format!(
-                    "{} {width}x{HEIGHT}: the modifier's image not offered",
-                    f.name
+                    "{} {width}x{height}, row {row} bytes: the driver's own pitch {} (LINEAR \
+                     tiling), {} (DRM_FORMAT_MOD_LINEAR from a list)",
+                    f.name,
+                    shown(linear),
+                    shown(listed)
                 ));
-                continue;
-            }
-            let (linear, listed) = gpu.own_pitches(f.format, width);
-            let shown = |pitch: Option<u64>| pitch.map_or("none".to_string(), |p| p.to_string());
-            say(&format!(
-                "{} {width}x{HEIGHT}, row {row} bytes: the driver's own pitch {} (LINEAR \
-                 tiling), {} (DRM_FORMAT_MOD_LINEAR from a list)",
-                f.name,
-                shown(linear),
-                shown(listed)
-            ));
-            let own = listed.or(linear).unwrap_or(row.next_multiple_of(256));
-            for pitch in pitches(row, f.texel, own) {
-                match layout(&gpu, (f, width), pitch)? {
-                    None => refused += 1,
-                    Some(true) => right += 1,
-                    Some(false) => wrong += 1,
+                let own = listed.or(linear).unwrap_or(row.next_multiple_of(256));
+                for pitch in pitches(row, f.texel, own) {
+                    match layout(&gpu, (f, width, height), pitch)? {
+                        None => refused += 1,
+                        Some(true) => right += 1,
+                        Some(false) => wrong += 1,
+                    }
                 }
             }
         }

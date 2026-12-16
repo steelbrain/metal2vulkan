@@ -5543,9 +5543,9 @@ fn over_import_bound(core: &Core) -> u64 {
 ///   whose rows are not the texture's bytes ([`PlaneLayoutCause::Moved`]); the image is
 ///   destroyed;
 /// - where the driver-bug row `DriverBug::LinearPlanePitch` applies (`Core::linear_plane_pitch`),
-///   the plane's pitch in texels of `texel` bytes, no multiple of [`PITCH_TEXELS`]: the driver
-///   takes and lays it, and reads its rows at the next multiple ([`misread_pitch`],
-///   [`PlaneLayoutCause::Misread`]); the image is destroyed.
+///   the plane's pitch in elements of `unit` times its rows, no multiple of the slice
+///   [`misread_pitch`] names: the driver takes and lays it, and reads its rows at a pitch of its
+///   own ([`PlaneLayoutCause::Misread`]); the image is destroyed.
 ///
 /// Err: [`Unmade::Unfit`] of [`OverCause::PlaneLayout`] with its [`PlaneLayoutCause`] there (in
 /// the device tests also under their stand-ins `Core::plane_layout_refused`, for the driver's
@@ -5561,7 +5561,7 @@ unsafe fn explicit_image(
     core: &Core,
     info: &vk::ImageCreateInfo,
     bind: Bind,
-    texel: u64,
+    unit: Option<CopyUnit>,
 ) -> Result<(vk::Image, vk::SubresourceLayout), Unmade> {
     let unfit = |cause| Err(Unmade::Unfit(OverCause::PlaneLayout(cause)));
     let asked = explicit_planes(bind);
@@ -5636,7 +5636,11 @@ unsafe fn explicit_image(
     let row = core.linear_plane_pitch;
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     let row = row || (core.linear_plane_pitch_row).load(std::sync::atomic::Ordering::Relaxed);
-    if row && misread_pitch(laid.row_pitch, texel) {
+    let misread = unit.is_some_and(|unit| {
+        let rows = info.extent.height.div_ceil(unit.block[1].max(1));
+        misread_pitch(laid.row_pitch, u64::from(rows), u64::from(unit.bytes))
+    });
+    if row && misread {
         // SAFETY: nothing else holds the image, which is bound to nothing.
         unsafe { core.device.destroy_image(image, None) };
         return unfit(PlaneLayoutCause::Misread);
@@ -5644,18 +5648,30 @@ unsafe fn explicit_image(
     Ok((image, laid))
 }
 
-/// The texels a row pitch the driver-bug row `DriverBug::LinearPlanePitch` names is a multiple
-/// of: the Radeon RX 550 under RADV (Mesa 26.3.2) reads the rows of an explicit
-/// `DRM_FORMAT_MOD_LINEAR` plane at its pitch in texels rounded up to a multiple of 16, where the
-/// driver takes and lays pitches of 8 texels of 8- and 16-byte texels
-/// (`crates/metal2vulkan-devtools/examples/linear_pitch_repro`).
-pub(crate) const PITCH_TEXELS: u64 = 16;
+/// The texels a slice of an explicit `DRM_FORMAT_MOD_LINEAR` plane is a multiple of, at least,
+/// where the driver-bug row `DriverBug::LinearPlanePitch` applies: Mesa lays a linear surface of
+/// the GPUs it lays out as GFX6 to GFX8 so that its pitch in texels times its rows is a multiple of
+/// the larger of this and the texels of [`SLICE_BYTES`] (src/amd/addrlib/src/r800/siaddrlib.cpp,
+/// `SiLib::HwlGetSizeAdjustmentLinear`), and the Radeon RX 550 (Mesa 26.3.2) reads the rows of a
+/// plane laid otherwise at a pitch of its own (the repro
+/// `crates/metal2vulkan-devtools/examples/linear_pitch_repro`, and the `dma_buf_modifier` device
+/// tests).
+pub(crate) const SLICE_TEXELS: u64 = 64;
 
-/// Whether the driver-bug row `DriverBug::LinearPlanePitch` misreads a plane of `texel`-byte
-/// texels laid at `row_pitch`: its pitch is no multiple of [`PITCH_TEXELS`] texels. A texel of
-/// 0 bytes (no copy is built for the format) is never misread.
-pub(crate) fn misread_pitch(row_pitch: u64, texel: u64) -> bool {
-    texel != 0 && !row_pitch.is_multiple_of(PITCH_TEXELS * texel)
+/// The bytes whose texels a slice of [`SLICE_TEXELS`]'s plane is a multiple of, at least: the
+/// GPU's pipe interleave.
+pub(crate) const SLICE_BYTES: u64 = 256;
+
+/// Whether the driver-bug row `DriverBug::LinearPlanePitch` misreads a plane of `rows` rows of
+/// `texel`-byte elements laid at `row_pitch`: its bytes, its pitch times its rows, are no multiple
+/// of `texel` times the larger of [`SLICE_TEXELS`] and [`SLICE_BYTES`] in elements. A pitch times
+/// rows past `u64` is misread; an element of 0 bytes (no copy is built for the format) never is.
+pub(crate) fn misread_pitch(row_pitch: u64, rows: u64, texel: u64) -> bool {
+    if texel == 0 {
+        return false;
+    }
+    let slice = texel * SLICE_TEXELS.max(SLICE_BYTES / texel);
+    (row_pitch.checked_mul(rows)).is_none_or(|bytes| !bytes.is_multiple_of(slice))
 }
 
 /// Why the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind` would not lie in place, as
@@ -5695,8 +5711,7 @@ unsafe fn explicit_fit(
         &mut explicit,
     );
     // SAFETY: the caller's contract: the device's queries offer the modifier's image.
-    let texel = plan.unit.map_or(0, |unit| u64::from(unit.bytes));
-    let (image, laid) = unsafe { explicit_image(core, &info, bind, texel) }?;
+    let (image, laid) = unsafe { explicit_image(core, &info, bind, plan.unit) }?;
     // SAFETY: the image is the device's.
     let requirements = unsafe { device.get_image_memory_requirements(image) };
     let past = explicit_past_reach(&laid, bind);
@@ -6175,12 +6190,11 @@ impl Made {
             Bind::InPlace { handle, .. } => linear_info(info, plan, handle, &mut external),
             Bind::Pooled | Bind::Heap { .. } => info,
         };
-        let texel = plan.unit.map_or(0, |unit| u64::from(unit.bytes));
         let started = crate::host_time();
         let (image, laid) = match planes {
             // SAFETY: the caller's contract: the device's queries offer the modifier's image; its
             // plane is checked against the dma-buf, and the driver judges and lays it.
-            Some(_) => unsafe { explicit_image(core, &info, bind, texel) }
+            Some(_) => unsafe { explicit_image(core, &info, bind, plan.unit) }
                 .map(|(image, laid)| (image, Some(laid)))?,
             // SAFETY: the caller's contract: the device makes such an image.
             None => unsafe { device.create_image(&info, None) }

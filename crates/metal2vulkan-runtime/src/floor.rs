@@ -1274,13 +1274,16 @@ pub enum DriverBug {
     /// extension of [`PIPELINE_LIBRARY_EXTENSIONS`].
     PipelineLibraries,
     /// RADV (`VK_DRIVER_ID_MESA_RADV`), every version: an explicit `DRM_FORMAT_MOD_LINEAR`
-    /// image whose plane's row pitch is 8 texels past a multiple of 16, of 8- or 16-byte texels,
-    /// the driver takes and lays where asked, and the Radeon RX 550 (Mesa 26.3.2) reads its rows
-    /// at the next multiple of 16 texels, in copies, fetches and samples alike. A texture over a
-    /// dma-buf whose pitch in texels is no multiple of 16 takes the counted copy in place of that
-    /// image ([`PlaneLayoutCause::Misread`](crate::PlaneLayoutCause::Misread)). Mesa takes such a
-    /// pitch on the GPUs it lays out as GFX6 to GFX8 and, of 16-byte texels, GFX12; on GFX9 to
-    /// GFX11 it refuses it first.
+    /// image whose plane's pitch in texels times its rows is no multiple of 64 texels, nor of 256
+    /// bytes' texels where those are more, the driver takes and lays where asked, and the Radeon
+    /// RX 550 (Mesa 26.3.2) reads its rows at a larger pitch, in copies, fetches, samples and
+    /// draws alike: a `BGRA8Unorm` 3662x7 at 3,664 texels at 3,712. A texture over a dma-buf whose
+    /// plane is so laid takes the counted copy in place of that image
+    /// ([`PlaneLayoutCause::Misread`](crate::PlaneLayoutCause::Misread)). Mesa lays its own
+    /// linear images so on the GPUs it lays out as GFX6 to GFX8 but checks an asked plane's pitch
+    /// alone. The row copies such a plane on every GPU RADV runs: on GFX9 to GFX11 only one of 8-
+    /// or 16-byte texels, and on GFX12 of any size, where whether the GPU misreads it is not
+    /// measured.
     LinearPlanePitch,
 }
 

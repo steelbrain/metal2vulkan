@@ -1100,10 +1100,11 @@ not the one asked, the image is destroyed and the texture is the counted copy as
 has a driver refuse a plane layout it does not take, and a driver that reads the plane's offset
 alone lays the rows at a pitch of its own. Where the driver-bug row
 `floor::DriverBug::LinearPlanePitch` applies (RADV, `src/driver_bugs.rs`), a plane laid as asked
-whose pitch in texels is no multiple of 16 is destroyed and the texture is the counted copy too,
-as the Radeon RX 550 reads such a plane's rows at the next multiple of 16 texels (Known gaps of
-memory blocks). The cause's `PlaneLayoutCause` says which of the four (`PastDmaBuf`, `Refused`,
-`Moved`, `Misread`) took the copy, in each copied kind's `OverCause` (Counters).
+whose pitch in texels times its rows is no multiple of 64 texels, nor of 256 bytes' texels where
+those are more, is destroyed and the texture is the counted copy too, as the Radeon RX 550 reads
+such a plane's rows at a larger pitch (Known gaps of memory blocks). The cause's
+`PlaneLayoutCause` says which of the four (`PastDmaBuf`, `Refused`, `Moved`, `Misread`) took the
+copy, in each copied kind's `OverCause` (Counters).
 The texture's
 import takes a duplicate of the block's fd, of the
 dma-buf's whole length, dedicated to the image (`VkMemoryDedicatedAllocateInfo`), into the block's
@@ -1773,21 +1774,31 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   pitch of 256 is in place there, and every other one whose plane ends within the dma-buf is the
   counted copy under `PlaneLayoutCause::Moved`.
 - On the Radeon RX 550 (RADV of Mesa 26.3.2) the driver takes an explicit `DRM_FORMAT_MOD_LINEAR`
-  plane of 8- or 16-byte texels at a pitch 8 texels past a multiple of 16, lays it where asked,
-  and reads its rows at the next multiple of 16 texels: an `R16G16B16A16_UINT` 1831x4 at 14,656
-  and 14,912 bytes read 14,720 and 14,976 bytes apart, and an `R32G32B32A32_UINT` 1831x4 at 29,312
-  and 29,568 bytes read 29,440 and 29,696 apart, in a copy, a fetch and a sample alike, where every
-  1-, 2- and 4-byte texel read right at each pitch the driver took
-  (`crates/metal2vulkan-devtools/examples/linear_pitch_repro`). By Mesa's source, the driver
-  takes a linear pitch of `MAX2(8, 64 / bpe)` texels on the GPUs it lays out as GFX6 to GFX8,
-  256 bytes on GFX9 to GFX11 and 128 bytes on GFX12 (`ac_surface_get_pitch_align`). The
-  driver-bug row `floor::DriverBug::LinearPlanePitch` makes a texture at a pitch in texels that is
-  no multiple of 16 the counted copy (`PlaneLayoutCause::Misread`) on RADV at every version, as no
-  fixed driver exists. GFX9 to GFX11 refuse every such pitch first (`PlaneLayoutCause::Refused`),
-  so the row changes nothing there. On GFX12 the row copies a texture of 16-byte texels at an odd
-  multiple of 128 bytes, and whether GFX12 misreads such a plane is not measured: a GFX12 card's
-  measurement revisits it, and only a narrower condition on the plane's structure may narrow the
-  row, never a key on the GPU's generation.
+  plane whose pitch in texels times its rows is no multiple of 64 texels, nor of 256 bytes' texels
+  where those are more, lays it where asked, and reads its rows at a larger pitch, in a copy, a
+  fetch, a sample and a draw alike. At 4 rows an `R16G16B16A16_UINT` 1831 wide at 14,656 and 14,912
+  bytes read 14,720 and 14,976 bytes apart, and an `R32G32B32A32_UINT` 1831 wide at 29,312 and
+  29,568 bytes read 29,440 and 29,696 apart, where every 1-, 2- and 4-byte texel read right at each
+  pitch the driver took (`crates/metal2vulkan-devtools/examples/linear_pitch_repro`). At 7 rows a
+  `BGRA8Unorm` 3662 wide at 14,656 and 14,720 bytes read 14,848 apart, a `BGRA8Unorm` 1831 wide at
+  7,360 read 7,424 apart, and an `RGBA16Unorm` 1831 wide at 14,720 and 15,104 read 14,848 and 15,360
+  apart, the second a multiple of 256 bytes, each at the dma-buf's first byte, where the same planes
+  at multiples of 64 texels read right (the `dma_buf_modifier` pitches test). By Mesa's source, the
+  driver lays its own linear images on the GPUs it lays out as GFX6 to GFX8 so that the pitch times
+  the rows is a multiple of that slice (`SiLib::HwlGetSizeAdjustmentLinear` in addrlib), and checks
+  an asked plane's pitch only against `MAX2(8, 64 / bpe)` texels, 256 bytes on GFX9 to GFX11 and 128
+  bytes on GFX12 (`ac_surface_get_pitch_align`); it reports the asked pitch back
+  (`vkGetImageSubresourceLayout`), so the layout query does not show the misread. The driver-bug row
+  `floor::DriverBug::LinearPlanePitch` makes a texture over such a plane the counted copy
+  (`PlaneLayoutCause::Misread`) on RADV at every version, as no fixed driver exists. On GFX9 to
+  GFX11, where the planes the row names are not measured, it copies a plane of 1-, 2- or 4-byte
+  texels never, of 8-byte texels at an odd multiple of 32 texels with an odd count of rows, and of
+  16-byte texels at a pitch times rows no multiple of 64 texels. On GFX12, whose pitches are
+  multiples of 128 bytes, it copies a plane of any texel size whose pitch times rows breaks that
+  slice (of 4-byte texels, an odd multiple of 128 bytes with an odd count of rows), and whether
+  GFX12 misreads such a plane is not measured. A card's measurement of either revisits the row, and
+  only a narrower condition on the plane's structure may narrow it, never a key on the GPU's
+  generation.
 - On the Iris Xe of RPL-P (ANV, Mesa 26.2.6, the i915 kernel driver) a udmabuf's query offers types
   0 to 6, the first device-local only, and the buffer lists 0 to 2, all of one heap: the dma-buf
   rule takes type 1, device-local, host-visible and host-coherent. There the GPU read 65,536 bytes
