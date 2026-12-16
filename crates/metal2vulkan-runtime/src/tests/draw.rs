@@ -4383,7 +4383,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// enabled the loop: its draw reads that texture's blue into every pixel. A draw that hands
     /// the vertex function the attachment its pass renders, at the rendered level and slice, is
     /// refused on every device, `Gap::Draw` of `AttachmentRead` naming
-    /// `AttachmentReadCause::PreRasterizationRead`, before it records anything: only a fragment
+    /// `AttachmentReadCause::VertexRead`, before it records anything: only a fragment
     /// function reads an attachment of its pass through a texture. A device without the loop sets
     /// no enable.
     #[test]
@@ -4472,7 +4472,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     "{:?}",
                     Err::<(), _>(Error::Unsupported(Gap::Draw {
                         kind: DrawKind::AttachmentRead {
-                            cause: AttachmentReadCause::PreRasterizationRead
+                            cause: AttachmentReadCause::VertexRead
                         }
                     }))
                 ),

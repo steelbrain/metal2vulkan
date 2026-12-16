@@ -2410,6 +2410,19 @@ pub enum AttachmentReadCause {
     /// other cause holds. Metal's counterpart is `setVertexTexture:atIndex:` (`setObjectTexture:atIndex:`,
     /// `setMeshTexture:atIndex:`) of a texture the pass renders.
     PreRasterizationRead,
+    /// The vertex function reaching the level and layer the pass renders. The runtime reads an
+    /// attachment of the pass through a texture from the fragment function alone, on every device,
+    /// through the feedback loop and through a shadow alike. Metal's counterpart is
+    /// `setVertexTexture:atIndex:` of a texture the pass renders.
+    VertexRead,
+    /// A mesh draw's object function reaching the level and layer the pass renders, refused as
+    /// [`VertexRead`](Self::VertexRead) is. Metal's counterpart is `setObjectTexture:atIndex:` of a
+    /// texture the pass renders.
+    ObjectRead,
+    /// A mesh draw's mesh function reaching the level and layer the pass renders, refused as
+    /// [`VertexRead`](Self::VertexRead) is. Metal's counterpart is `setMeshTexture:atIndex:` of a
+    /// texture the pass renders.
+    MeshRead,
     /// Two attachments of the pass that share the texture's hazards: its image at two attachments
     /// (two levels or slices of it among them), two planes of one surface, or two textures in
     /// place over one buffer. Metal's counterpart is a texture bound beside two render targets
