@@ -5409,13 +5409,17 @@ impl RenderCommandEncoder {
                 continue;
             }
             // Read from the fragment function alone, never written, of an image a draw may read
-            // so that one attachment of the pass renders; the first cause that holds is named.
+            // so that one attachment of the pass renders; the first cause that holds is named,
+            // another function's read by its stage.
+            let stage_read = match table {
+                VERTEX => Some(AttachmentReadCause::VertexRead),
+                OBJECT => Some(AttachmentReadCause::ObjectRead),
+                MESH => Some(AttachmentReadCause::MeshRead),
+                _ => None,
+            };
             let cause = (texture.attachment_read_cause())
                 .or_else(|| access.writes().then_some(AttachmentReadCause::Written))
-                .or_else(|| {
-                    (table != FRAGMENT && reaches)
-                        .then_some(AttachmentReadCause::PreRasterizationRead)
-                })
+                .or_else(|| stage_read.filter(|_| reaches))
                 .or_else(|| {
                     (rendered.next().is_some()).then_some(AttachmentReadCause::SharedImage)
                 });

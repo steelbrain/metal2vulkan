@@ -2301,11 +2301,11 @@ pub enum DrawKind {
     AttachmentFormats,
     /// A draw that binds a texture whose image the pass renders, where neither the attachment
     /// feedback loop nor a copy into the image's shadow reads it, `cause` naming why: from the
-    /// vertex function at the rendered level and layer, written, of a depth or stencil
-    /// attachment, of an image the device takes neither the feedback usage nor a shadow for, of
-    /// an image two attachments of the pass render, through a shadow that cannot hold what it
-    /// reads, and of a plane the pass renders in its stand-in or stores as it ends, among the rest
-    /// [`AttachmentReadCause`] lists. Metal reads a render target through a texture.
+    /// vertex, object or mesh function at the rendered level and layer, written, of a depth or
+    /// stencil attachment, of an image the device takes neither the feedback usage nor a shadow
+    /// for, of an image two attachments of the pass render, through a shadow that cannot hold what
+    /// it reads, and of a plane the pass renders in its stand-in or stores as it ends, among the
+    /// rest [`AttachmentReadCause`] lists. Metal reads a render target through a texture.
     AttachmentRead {
         /// Why the draw cannot read the attachment, named where the render encoder found it.
         cause: AttachmentReadCause,
@@ -2403,16 +2403,10 @@ pub enum AttachmentReadCause {
     /// A function that writes the texture, a texture atomic's update included. Metal's counterpart
     /// is a texture argument the function writes, bound to a render target of its pass.
     Written,
-    /// The vertex function, or a mesh draw's object or mesh function, reaching the level and layer
-    /// the pass renders. The runtime reads an attachment of the pass through a texture from the
-    /// fragment function alone, on every device, through the feedback loop and through a shadow
-    /// alike, and a draw that binds the texture to the fragment function alone reads it where no
-    /// other cause holds. Metal's counterpart is `setVertexTexture:atIndex:` (`setObjectTexture:atIndex:`,
-    /// `setMeshTexture:atIndex:`) of a texture the pass renders.
-    PreRasterizationRead,
     /// The vertex function reaching the level and layer the pass renders. The runtime reads an
     /// attachment of the pass through a texture from the fragment function alone, on every device,
-    /// through the feedback loop and through a shadow alike. Metal's counterpart is
+    /// through the feedback loop and through a shadow alike, and a draw that binds the texture to
+    /// the fragment function alone reads it where no other cause holds. Metal's counterpart is
     /// `setVertexTexture:atIndex:` of a texture the pass renders.
     VertexRead,
     /// A mesh draw's object function reaching the level and layer the pass renders, refused as

@@ -7584,17 +7584,17 @@ cache is answered compile-required on both.
   last colour attachment, above), a draw that binds a texture whose image the pass renders, where
   neither the feedback loop nor a copy reads it (`AttachmentRead`, its `AttachmentReadCause`
   naming why): on every device, with the attachment feedback loop or without it, a read from the
-  vertex function (a mesh draw's object or mesh function) at the rendered level and layer
-  (`PreRasterizationRead`), a written one, one of a depth or stencil attachment, one of an image
-  two attachments of the pass render, one of a surface plane the pass renders in its stand-in
-  (below) and one of a two-plane texture's plane the pass stores as it ends; on a device whose
-  format query takes neither the feedback usage nor a shadow for the image (its format's image,
-  or in place over a buffer its linear image), and for a drawable's texture, any read; on a
-  device without the attachment feedback loop, a read through a shadow, which holds one layer, of
-  an attachment of a layered pass or a 3D texture's depth plane; and, on a device that does not
-  report `supportsNonZeroFirstInstance` (lavapipe and the UHD 630 among the lab's), a draw at a
-  base instance other than 0 through a state that steps a layout per instance at a rate above 1
-  (`DividedBaseInstance`: Vulkan's divisor takes `firstInstance` 0 alone there,
+  vertex function at the rendered level and layer (`VertexRead`), or from a mesh draw's object or
+  mesh function (`ObjectRead`, `MeshRead`), a written one, one of a depth or stencil attachment,
+  one of an image two attachments of the pass render, one of a surface plane the pass renders in
+  its stand-in (below) and one of a two-plane texture's plane the pass stores as it ends; on a
+  device whose format query takes neither the feedback usage nor a shadow for the image (its
+  format's image, or in place over a buffer its linear image), and for a drawable's texture, any
+  read; on a device without the attachment feedback loop, a read through a shadow, which holds one
+  layer, of an attachment of a layered pass or a 3D texture's depth plane; and, on a device that
+  does not report `supportsNonZeroFirstInstance` (lavapipe and the UHD 630 among the lab's), a
+  draw at a base instance other than 0 through a state that steps a layout per instance at a rate
+  above 1 (`DividedBaseInstance`: Vulkan's divisor takes `firstInstance` 0 alone there,
   VUID-vkCmdDraw-pNext-09461); the same draw from base instance 0 runs. An indirect draw through
   such a state, whose base instance the GPU reads, is refused alike. Every attachment the replay
   streams read through a texture is a colour render target of `Private` storage, read from the

@@ -4,7 +4,7 @@
 //! The runtime binds, orders and checks only the texture slots a function's interface lists (its
 //! `Draws::textures` and a kernel's `textures`, "each texture slot a function uses"): a draw
 //! whose vertex function lists the slot of a texture its pass renders is refused
-//! (`AttachmentReadCause::PreRasterizationRead`), so a slot listed for a declaration alone would
+//! (`AttachmentReadCause::VertexRead`), so a slot listed for a declaration alone would
 //! refuse a draw Metal runs. A slot enters the interface once an operation of the function's code
 //! uses it (`lower::texture::slot::SlotPlan::interface`), decided from the IR, never from a name.
 //!
