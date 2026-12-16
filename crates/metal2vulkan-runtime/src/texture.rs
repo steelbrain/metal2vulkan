@@ -2068,6 +2068,68 @@ impl Device {
         linear_layout(self.core(), d, &shape, &plan)
     }
 
+    /// For the device tests: the device's image format query of the optimal image of a texture of
+    /// `d` that a draw reads as an attachment of its own pass, as [`planned`] asks it, and the same
+    /// query changed one part at a time, each named, with whether the device makes the image at
+    /// the texture's sample count. On a device with the attachment feedback loop: the image with
+    /// the feedback usage (`planned`), without the storage usage (`without storage`), listing its
+    /// format and its sRGB twin alone (`two formats`, where the format has a twin), and listing
+    /// none, not mutable (`no list`). On one without it: the image (`planned`), and its shadow
+    /// (`shadow`, [`SHADOW_USAGE`]). Empty where the device makes no texture of `d`.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn attachment_read_queries(
+        &self,
+        d: &TextureDescriptor,
+    ) -> Vec<(&'static str, bool)> {
+        let Ok((shape, plan, _)) = self.prepare(d) else {
+            return Vec::new();
+        };
+        let core = self.core();
+        let feedback = vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+        // The usage `planned` asks first: the uses' and the sampled usage, without what its
+        // answers add or take away.
+        let usage = (plan.usage | vk::ImageUsageFlags::SAMPLED)
+            & !(feedback | vk::ImageUsageFlags::INPUT_ATTACHMENT);
+        let takes = |query: &crate::facts::ImageQuery| {
+            (core.image_format_properties(query))
+                .is_some_and(|p| p.sample_counts.contains(plan.samples))
+        };
+        let planned = plan.query(&shape, vk::ImageTiling::OPTIMAL, usage, plan.flags(&shape));
+        if !core.feedback_loop {
+            let shadow = crate::facts::ImageQuery {
+                usage: SHADOW_USAGE,
+                ..planned.clone()
+            };
+            return vec![("planned", takes(&planned)), ("shadow", takes(&shadow))];
+        }
+        let looped = crate::facts::ImageQuery {
+            usage: usage | feedback,
+            ..planned
+        };
+        let mut answers = vec![("planned", takes(&looped))];
+        let unstored = crate::facts::ImageQuery {
+            usage: looped.usage & !vk::ImageUsageFlags::STORAGE,
+            ..looped.clone()
+        };
+        answers.push(("without storage", takes(&unstored)));
+        let twin = formats::srgb_sibling(d.pixel_format).and_then(formats::direct_format);
+        if let Some(twin) = twin {
+            let two = crate::facts::ImageQuery {
+                flags: looped.flags | vk::ImageCreateFlags::MUTABLE_FORMAT,
+                view_formats: vec![plan.format, twin.into()],
+                ..looped.clone()
+            };
+            answers.push(("two formats", takes(&two)));
+        }
+        let unlisted = crate::facts::ImageQuery {
+            flags: looped.flags & !vk::ImageCreateFlags::MUTABLE_FORMAT,
+            view_formats: Vec::new(),
+            ..looped
+        };
+        answers.push(("no list", takes(&unlisted)));
+        answers
+    }
+
     /// `MTLHeap`'s `newTextureWithDescriptor:`, at `index`: a texture as [`Device::new_texture`]
     /// makes it, its image bound at `offset` in `heap`, where the consumer's own placement put it
     /// by [`Device::heap_texture_size_and_align`]. Nothing is allocated, and the bytes are those

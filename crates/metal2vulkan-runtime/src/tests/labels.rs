@@ -1075,6 +1075,7 @@ labels! {
     VertexLoopEnables = "vertex_loop_enables",
     VertexReadAfterDraw = "vertex_read_after_draw",
     VertexReadBarrier = "vertex_read_barrier",
+    VertexReadManagedViewed = "vertex_read_managed_viewed",
     VertexStrides = "vertex_strides",
     ViewLoopReads = "view_loop_reads",
     ViewRetention = "view_retention",

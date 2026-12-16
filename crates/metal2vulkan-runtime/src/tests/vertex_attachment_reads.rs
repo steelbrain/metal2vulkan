@@ -10,20 +10,25 @@
 //! the texel its buffer names and hands what it read to `var_seen_own`, which writes the colour
 //! its buffer names to colour 0, what the vertex function read to colour 1 and its own read of
 //! its texture, at the fragment's own pixel, to colour 2; `var_rect` with `var_solid` draws a
-//! rectangle of one colour. `llvm-as` assembles them; without it the tests skip visibly.
+//! rectangle of one colour. `engine/var_slot_reads` holds the same functions with the vertex
+//! function's read at texture slot 4 (`vsr_probe_read`) and the fragment function reading slot 0
+//! at the vertex function's texel (`vsr_seen_both`). `llvm-as` assembles them; without it the
+//! tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{
-        floats, library, pass, read, readable, run, state, target, texels, SIDE,
+        floats, library, pass, read, readable, run, state, target, texels, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
+    use crate::texture::TextureObject;
     use crate::{
-        ColorAttachmentDescriptor, Error, FunctionDescriptor, IndexClass, LoadAction, PixelFormat,
-        PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor, ScissorRect,
-        StageSource, StoreAction, Texture, TextureUsage,
+        ColorAttachmentDescriptor, Error, FunctionDescriptor, IndexBuffer, IndexClass, IndexType,
+        LoadAction, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
+        RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
@@ -360,6 +365,169 @@ mod on_device {
                     (interrupts, loop_reads),
                     (1, 1),
                     "{name}: rendering interrupts and reads through the loop"
+                ),
+                false => assert!(
+                    loop_reads == 0 && whole > 0,
+                    "{name}: the vertex function's read through the shadow, the whole texture"
+                ),
+            }
+        });
+    }
+
+    /// An `RGBA8Unorm` render target of Managed storage and shader-read, shader-write,
+    /// render-target and pixel-format-view usage (`0x17`), holding `PRE`, read in a draw of 16-bit
+    /// indices through vertex texture slot 4 (`vsr_probe_read`, at the probed texel) and fragment
+    /// slot 0 (`vsr_seen_both`, at the vertex function's texel): a solid draw writes `SOLID` at
+    /// the probed texel, then a memory barrier, then the reading draw, which writes what each
+    /// function read into colours 1 and 2 over its rectangle and `DRAWN` into the target there.
+    /// Both reads see `SOLID` on every device: through the attachment feedback loop where the
+    /// device has it, else through the image's shadow. Each device prints a line for each of its
+    /// image format query's answers for the target (`Device::attachment_read_queries`), the form
+    /// the target's reads take (through the loop, through the shadow, or the cause of their
+    /// refusal), and the counts of the form that ran.
+    #[test]
+    fn every_device_reads_a_managed_viewed_storage_target_through_two_slots_of_an_indexed_draw() {
+        let Some(library) = library(&engine_dir().join("var_slot_reads.ll")) else {
+            return;
+        };
+        let mut reading = RenderPipelineDescriptor::new(function(&library, "vsr_probe_read"));
+        reading.fragment = Some(function(&library, "vsr_seen_both"));
+        colors(&mut reading, true);
+        let mut solid = RenderPipelineDescriptor::new(function(&library, "vsr_rect"));
+        solid.fragment = Some(function(&library, "vsr_solid"));
+        colors(&mut solid, false);
+        // The probed texel, the solid draw's pixel, and the reading draw's rectangle.
+        let point = ([PROBED[0], PROBED[0] + 1], [PROBED[1], PROBED[1] + 1]);
+        let area = ([4, 6], [4, 6]);
+        let indices: Vec<u8> = (0u16..6).flat_map(|i| i.to_le_bytes()).collect();
+        each_device(Label::VertexReadManagedViewed, |name, _, device| {
+            let looped = device.core().feedback_loop;
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let reading = state(name, &device, &reading);
+            let solid = state(name, &device, &solid);
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+            d.usage = TextureUsage::SHADER_READ
+                | TextureUsage::SHADER_WRITE
+                | TextureUsage::RENDER_TARGET
+                | TextureUsage::PIXEL_FORMAT_VIEW;
+            d.storage_mode = StorageMode::Managed;
+            assert_eq!(d.usage.as_raw(), 0x17);
+            for (query, taken) in device.attachment_read_queries(&d) {
+                let answer = match taken {
+                    true => "taken",
+                    false => "refused",
+                };
+                println!("{name}: attachment read query {query}: {answer} (the loop {looped})");
+            }
+            let color = (device.new_texture(&d, Some(4096)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            filled(name, &color, PRE);
+            let form = match (color.attachment_read_cause(), color.looped()) {
+                (Some(cause), _) => format!("refused, {cause:?}"),
+                (None, true) => "through the loop".to_owned(),
+                (None, false) => "through the shadow".to_owned(),
+            };
+            println!(
+                "{name}: attachment read form: {form} (the loop {looped}, input usage {})",
+                color.takes_input()
+            );
+            let seen = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let own = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let mut p = RenderPassDescriptor::default();
+            for (at, texture) in [&color, &seen, &own].into_iter().enumerate() {
+                let c = &mut p.color_attachments[at];
+                c.texture = Some(texture.clone());
+                c.load_action = match at {
+                    0 => LoadAction::Load,
+                    _ => LoadAction::Clear,
+                };
+                c.store_action = StoreAction::Store;
+            }
+            let mut buffers = Buffers::new(&device);
+            let indices = buffers.of(&device, &indices);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            settled(&device);
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&p))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&solid));
+            draw(encoder.set_vertex_bytes(&floats(&corners(point.0, point.1)), 0));
+            draw(encoder.set_fragment_bytes(&floats(&SOLID), 0));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0));
+            draw(encoder.memory_barrier());
+            draw(encoder.set_render_pipeline_state(&reading));
+            draw(encoder.set_vertex_bytes(&probe(corners(area.0, area.1), PROBED), 0));
+            draw(encoder.set_vertex_texture(Some(&color), 4));
+            draw(encoder.set_fragment_bytes(&floats(&DRAWN), 0));
+            draw(encoder.set_fragment_texture(Some(&color), 0));
+            let indexed = IndexBuffer {
+                buffer: &indices,
+                offset: 0,
+                index_type: IndexType::UInt16,
+            };
+            draw(encoder.draw_indexed_primitives(PrimitiveType::Triangle, 6, indexed, 1, 0, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            let grown = |m: fn(&crate::Metrics) -> u64| m(&after) - m(&before);
+            let loop_reads = grown(|m| m.attachment_loop_reads);
+            let copies = grown(|m| m.attachment_read_copies);
+            let whole = grown(|m| m.attachment_read_copy_bytes_whole_texture);
+            let own_pixel = grown(|m| m.attachment_read_copy_bytes_own_pixel);
+            let in_place = grown(|m| m.attachment_in_place_reads);
+            println!(
+                "{name}: attachment read counts: loop reads {loop_reads}, shadow copies {copies} \
+                 ({whole} bytes whole texture, {own_pixel} own pixel), in-place reads {in_place}"
+            );
+            let seen = read(&seen, 4);
+            let own = read(&own, 4);
+            let target = read(&color, 4);
+            for (y, x) in (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (y, x))) {
+                let at = 4 * (y * SIDE + x) as usize;
+                let texel = |bytes: &[u8]| <[u8; 4]>::try_from(&bytes[at..at + 4]).unwrap();
+                if inside(x, y, area) {
+                    assert_eq!(
+                        texel(&seen),
+                        rgba8(SOLID),
+                        "{name}: the vertex function's read at ({x}, {y})"
+                    );
+                    assert_eq!(
+                        texel(&own),
+                        rgba8(SOLID),
+                        "{name}: the fragment function's read at ({x}, {y})"
+                    );
+                }
+                let want = if inside(x, y, point) {
+                    SOLID
+                } else if inside(x, y, area) {
+                    DRAWN
+                } else {
+                    PRE
+                };
+                assert_eq!(
+                    texel(&target),
+                    rgba8(want),
+                    "{name}: the target at ({x}, {y})"
+                );
+            }
+            match color.looped() {
+                true => assert_eq!(
+                    (loop_reads, copies),
+                    (1, 0),
+                    "{name}: reads through the loop and shadow copies"
                 ),
                 false => assert!(
                     loop_reads == 0 && whole > 0,
