@@ -128,6 +128,48 @@ pub(crate) mod on_device {
         }
     }
 
+    /// Where byte `at` of a 4:2:0 surface `width` texels wide lies, its luma plane at byte 0 and
+    /// its chroma plane at `chroma`, both rows [`PITCH`] apart: the plane and row, then the luma
+    /// texel, or the chroma pair and its channel (Cb first, as the planes hold them), or the byte
+    /// past the row's `width` bytes of texels.
+    fn place_420(at: usize, chroma: u64, width: u32) -> String {
+        let at = at as u64;
+        let (plane, offset) = match at < chroma {
+            true => ("luma", at),
+            false => ("chroma", at - chroma),
+        };
+        let (row, column) = (offset / PITCH, offset % PITCH);
+        match (plane, column < u64::from(width)) {
+            (_, false) => format!("{plane} row {row}, byte {column} past its texels"),
+            ("luma", true) => format!("luma row {row}, texel {column}, Y"),
+            _ => {
+                let channel = ["Cb", "Cr"][(column % 2) as usize];
+                format!("chroma row {row}, pair {}, {channel}", column / 2)
+            }
+        }
+    }
+
+    /// Every byte of `got` that is not `want`'s, each with its place in a 4:2:0 surface `width`
+    /// texels wide whose chroma plane is at `chroma` ([`place_420`]) and the note `note` gives
+    /// it, one a line.
+    fn wrong_420(
+        got: &[u8],
+        want: &[u8],
+        (chroma, width): (u64, u32),
+        note: impl Fn(usize) -> &'static str,
+    ) -> Vec<String> {
+        (got.iter().zip(want).enumerate())
+            .filter(|&(_, (byte, code))| byte != code)
+            .map(|(at, (byte, code))| {
+                let place = place_420(at, chroma, width);
+                format!(
+                    "byte {at} ({place}) holds {byte}, expected {code}{}",
+                    note(at)
+                )
+            })
+            .collect()
+    }
+
     /// The runtime's own draws of two-plane RGB attachments so far, loads and stores.
     fn own_draws(device: &Device) -> [u64; 2] {
         let m = device.counters().metrics();
@@ -667,13 +709,15 @@ pub(crate) mod on_device {
                     want[at..at + 2].copy_from_slice(pair);
                 }
                 // Every byte, padding too, exactly: the blue draw's two half-code means,
-                // 151.5 and 183.5, store 152 and 184, the four codes' sum rounded half up.
-                for (i, (&byte, &code)) in bytes.iter().zip(&want).enumerate() {
-                    assert!(
-                        byte == code,
-                        "{name}: {what}: byte {i} holds {byte}, expected {code}"
-                    );
-                }
+                // 151.5 and 183.5, store 152 and 184, the four codes' sum rounded half up. Each
+                // wrong byte is named before the panic, so a failure shows its whole extent.
+                let wrong = wrong_420(bytes, &want, (CHROMA, 8), |_| "");
+                assert!(
+                    wrong.is_empty(),
+                    "{name}: {what}: {} of {len} bytes wrong:\n{}",
+                    wrong.len(),
+                    wrong.join("\n")
+                );
             };
             reset();
             let mut pass = cleared(&texture);
@@ -910,17 +954,18 @@ pub(crate) mod on_device {
                 let contents = (surface.contents()).expect("a Shared buffer's bytes");
                 // SAFETY: the buffer is Shared, `len` bytes long, and its pass completed.
                 let stored = unsafe { std::slice::from_raw_parts(contents.as_ptr(), len) };
-                for (at, (&got, &code)) in stored.iter().zip(&want).enumerate() {
-                    assert!(
-                        got == code,
-                        "{label}: byte {at} holds {got}, where a read predicts {code}{}",
-                        if ties.contains(&at) {
-                            ", a halfway mean rounded up"
-                        } else {
-                            ""
-                        }
-                    );
-                }
+                // Each wrong byte is named before the panic, so a failure shows its whole extent.
+                let tie = |at| match ties.contains(&at) {
+                    true => ", a halfway mean rounded up",
+                    false => "",
+                };
+                let wrong = wrong_420(stored, &want, (chroma, width), tie);
+                assert!(
+                    wrong.is_empty(),
+                    "{label}: {} of {len} bytes not what a read predicts:\n{}",
+                    wrong.len(),
+                    wrong.join("\n")
+                );
                 println!(
                     "{label}: RGB8_420_2P loaded and stored as its read predicts, {} of {} chroma \
                      codes halfway",
