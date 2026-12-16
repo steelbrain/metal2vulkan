@@ -9028,10 +9028,15 @@ storage-buffer limits of set 0 at 31 or more, and `maxStorageBufferRange` at lea
   buffer holds at most 17 pools: 4,352 sets of 31 storage-buffer descriptors, 134,912
   descriptors; on RADV (Mesa's source: 16 bytes of device memory a descriptor, 128 bytes of host
   memory a set) 2.06 MiB of device memory and 0.53 MiB of host memory, and the runtime's own
-  2 KiB a pool for its sets' handles. Pending command buffers hold, besides, the pools their sets
-  are of. One lock orders a pool's making, its sets' allocation, the takes and give-backs, and a
-  pool's destruction; a set is written only while no pending work names it, by the one command
-  buffer that holds it.
+  4 KiB a pool for its sets' handles and the bindings each names. Pending command buffers hold,
+  besides, the pools their sets are of. One lock orders a pool's making, its sets' allocation, the
+  takes and give-backs, and a pool's destruction; a set is written only while no pending work
+  names it, by the one command buffer that holds it. A write of a set taken again nulls each
+  binding the set's last write named a buffer at and it does not write, so a bound set names a
+  buffer only where its command buffer keeps it: set 0's bindings are not partially bound, so
+  Vulkan counts every buffer a bound set names as used, and the destruction of an earlier command
+  buffer's buffer would otherwise leave the command buffer that bound the set invalid
+  (`VUID-vkQueueSubmit2-commandBuffer-03874`).
 
 The dispatches by form, and the sets written and held, are counted (Counters). The containment
 differs from the address form's by bytes the queries state: before a buffer whose first byte is not
