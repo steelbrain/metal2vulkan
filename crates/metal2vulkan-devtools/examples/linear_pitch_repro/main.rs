@@ -46,19 +46,27 @@ mod repro {
     /// The rows of every image.
     const HEIGHT: u32 = 4;
 
-    /// A format the repro lays: its texel's bytes, its components' bytes, and whether the compute
-    /// shader fetches it (an unsigned integer format, read through `utexture2D`).
+    /// A format the repro lays: its Vulkan name, its texel's bytes, its components' bytes, and
+    /// whether the compute shader fetches it (an unsigned integer format, read through
+    /// `utexture2D`).
     #[derive(Clone, Copy)]
     struct Format {
         format: vk::Format,
+        name: &'static str,
         texel: u64,
         component: u64,
         fetched: bool,
     }
 
-    const fn format(format: vk::Format, texel: u64, component: u64, fetched: bool) -> Format {
+    const fn format(
+        (format, name): (vk::Format, &'static str),
+        texel: u64,
+        component: u64,
+        fetched: bool,
+    ) -> Format {
         Format {
             format,
+            name,
             texel,
             component,
             fetched,
@@ -67,13 +75,38 @@ mod repro {
 
     /// The cases: each format at 1,831 texels wide, and `B8G8R8A8_UNORM` at 3,662 as well.
     const CASES: [(Format, u32); 7] = [
-        (format(vk::Format::R8_UINT, 1, 1, true), 1831),
-        (format(vk::Format::R16_UINT, 2, 2, true), 1831),
-        (format(vk::Format::R8G8B8A8_UINT, 4, 1, true), 1831),
-        (format(vk::Format::B8G8R8A8_UNORM, 4, 1, false), 1831),
-        (format(vk::Format::B8G8R8A8_UNORM, 4, 1, false), 3662),
-        (format(vk::Format::R16G16B16A16_UINT, 8, 2, true), 1831),
-        (format(vk::Format::R32G32B32A32_UINT, 16, 4, true), 1831),
+        (format((vk::Format::R8_UINT, "R8_UINT"), 1, 1, true), 1831),
+        (format((vk::Format::R16_UINT, "R16_UINT"), 2, 2, true), 1831),
+        (
+            format((vk::Format::R8G8B8A8_UINT, "R8G8B8A8_UINT"), 4, 1, true),
+            1831,
+        ),
+        (
+            format((vk::Format::B8G8R8A8_UNORM, "B8G8R8A8_UNORM"), 4, 1, false),
+            1831,
+        ),
+        (
+            format((vk::Format::B8G8R8A8_UNORM, "B8G8R8A8_UNORM"), 4, 1, false),
+            3662,
+        ),
+        (
+            format(
+                (vk::Format::R16G16B16A16_UINT, "R16G16B16A16_UINT"),
+                8,
+                2,
+                true,
+            ),
+            1831,
+        ),
+        (
+            format(
+                (vk::Format::R32G32B32A32_UINT, "R32G32B32A32_UINT"),
+                16,
+                4,
+                true,
+            ),
+            1831,
+        ),
     ];
 
     /// The usage of every image: sampled, and copied from.
@@ -536,7 +569,7 @@ mod repro {
             .plane_layouts(&planes);
         let info = Gpu::info(f.format, width, vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
             .push_next(&mut explicit);
-        let what = format!("{:?} {width}x{HEIGHT} at pitch {pitch}", f.format);
+        let what = format!("{} {width}x{HEIGHT} at pitch {pitch}", f.name);
         // SAFETY: the create info and its chain live through the call; the device offers the
         // modifier's image for the format and usage.
         let image = match unsafe { device.create_image(&info, None) } {
@@ -814,17 +847,17 @@ mod repro {
             let row = u64::from(width) * f.texel;
             if !gpu.offered(f.format, width) {
                 say(&format!(
-                    "{:?} {width}x{HEIGHT}: the modifier's image not offered",
-                    f.format
+                    "{} {width}x{HEIGHT}: the modifier's image not offered",
+                    f.name
                 ));
                 continue;
             }
             let (linear, listed) = gpu.own_pitches(f.format, width);
             let shown = |pitch: Option<u64>| pitch.map_or("none".to_string(), |p| p.to_string());
             say(&format!(
-                "{:?} {width}x{HEIGHT}, row {row} bytes: the driver's own pitch {} (LINEAR tiling), \
+                "{} {width}x{HEIGHT}, row {row} bytes: the driver's own pitch {} (LINEAR tiling), \
                  {} (DRM_FORMAT_MOD_LINEAR from a list)",
-                f.format,
+                f.name,
                 shown(linear),
                 shown(listed)
             ));
