@@ -3414,7 +3414,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `BGR10A2Unorm` and `RG11B10Float` among others) is written as any other. A draw or dispatch
   whose function reads it at a slot through its storage image (`access::read_write`) is
   `Gap::StorageElement`. Such a format is outside Metal's read-write tiers, whose reads Metal's
-  documentation defines. A read of one through an argument buffer or a resource ID is not refused,
+  documentation defines. Metal on Apple silicon runs such a texture all the same: a `BGRA8Unorm`
+  texture read and written through `access::read_write` reads and stores each texel right, with
+  Metal's API validation and shader validation silent, though its read-write tiers do not list the
+  format. A read of one through an argument buffer or a resource ID is not refused,
   as no declaration tells it from a sample: it reads the texture's storage element without a
   format, outside Vulkan's valid usage (`VUID-vkCmdDispatch-OpTypeImage-07028`), and Vulkan does
   not define what that read returns.

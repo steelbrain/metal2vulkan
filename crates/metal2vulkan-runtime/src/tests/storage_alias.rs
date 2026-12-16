@@ -18,7 +18,16 @@
 //! - a kernel's `access::read_write` slot then reads each texel back (`fpv_srgb_read_write`) as
 //!   the format's texel read decodes the bytes ([`read`]), within `2^-20`; Metal defines
 //!   `read_write` reads for its read-write tier formats alone, and none of these is one, so the
-//!   reference is the format's `access::read`;
+//!   reference is the format's `access::read`. Where the runtime's own query of the texture at
+//!   that slot rules the read out ([`slot_gap`], `TextureObject::storage_gap` as the compute
+//!   encoder asks it: a storage element read without a format, of a format whose optimal tiling
+//!   lacks `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, as `BGRA8Unorm`'s does on ANV
+//!   before Gfx12.5), the dispatch is that `Gap::StorageElement` at slot 0 instead
+//!   (`StorageElementCase::ReadWithoutFormat`), the runtime README's known gap of textures; and
+//!   only for a texture the device stores in its own format of [`CASES`] whose optimal tiling,
+//!   as the device itself answers, lacks the bit: never for one held through another format (its
+//!   storage alias, which the dispatch's variant declares the slot as, or the RGBA or red view of
+//!   a read-write tier format, whose reads the floor holds, `tests::read_write_tier`);
 //! - the texture's image lists its alias for views ([`CASES`]) exactly where the texture is made
 //!   for shader writes and the device does not store its own format, and lists nothing more than
 //!   a texture of the same format made for shader reads alone does otherwise: a `BGRA8Unorm`
@@ -36,6 +45,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::hazard::Access;
     use crate::tests::command::on_device::{each_device, each_device_with, finished};
     use crate::tests::draw::on_device::Buffers;
     use crate::tests::labels::Label;
@@ -44,11 +54,11 @@ mod on_device {
     };
     use crate::tests::storage_element::on_device::{place_id, ARGUMENT_KERNELS};
     use crate::tests::texture_buffers::on_device::described;
-    use crate::texture::TextureObject;
+    use crate::texture::{StorageGap, TextureObject};
     use crate::{
-        Device, DispatchType, Error, Gap, HostBytes, IndexClass, Library, PixelFormat, Region,
-        Resource, ResourceUsage, StorageElementCase, StorageMode, Texture, TextureBacking,
-        TextureDescriptor, TextureType, TextureUsage,
+        ComputePipelineState, Device, DispatchType, Error, Gap, HostBytes, IndexClass, Library,
+        PixelFormat, Region, Resource, ResourceUsage, StorageElementCase, StorageMode, Texture,
+        TextureBacking, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::device::{DeviceDescription, FormatUsage};
     use metal2vulkan::vk;
@@ -121,6 +131,22 @@ mod on_device {
     /// Whether the device holds a texture of `own` (a case's second field) through its alias.
     fn through_alias(device: &Device, own: Option<vk::Format>) -> bool {
         own.is_none_or(|own| !stores(device, own))
+    }
+
+    /// What the compute encoder's dispatch of `state` answers for `texture` at texture slot 0,
+    /// asked as the encoder asks it of a slot the kernel writes or reads as storage: nothing where
+    /// the texture is written through its storage alias, which the state's variant declares the
+    /// slot as; else [`TextureObject::storage_gap`] of a write and a read without a format where
+    /// the state's interface declares the slot without one.
+    fn slot_gap(state: &ComputePipelineState, texture: &Texture) -> Option<StorageGap> {
+        let interface = &state.inner.compiled.whole.interface;
+        let &(_, access) = interface.textures.iter().find(|&&(slot, _)| slot == 0)?;
+        let read = interface.storage_reads.contains(&0);
+        let formatless = interface.formatless.contains(&0);
+        if (access == Access::Read && !read) || texture.alias().is_some() {
+            return None;
+        }
+        texture.storage_gap(formatless && access.writes(), formatless && read)
     }
 
     /// The 8-bit code Metal stores for `v`.
@@ -302,7 +328,7 @@ mod on_device {
 
     /// Each case written at a kernel's write slot, a fragment function's and a kernel's
     /// `read_write` slot, its bytes compared with Metal's, then read back through the
-    /// `read_write` slot.
+    /// `read_write` slot, or that read refused where [`slot_gap`] rules it out.
     fn writes(name: &str, device: &Device, kernels: &Library, draws: &Library) {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -317,7 +343,7 @@ mod on_device {
             draws,
             ("fpv_srgb_cover", Some("fpv_srgb_fragment_write")),
         );
-        let mut through = Vec::new();
+        let (mut through, mut refused) = (Vec::new(), Vec::new());
         for (format, len, own, _) in CASES {
             let direct = !through_alias(device, own);
             if !direct {
@@ -359,9 +385,42 @@ mod on_device {
             });
             check("written through a read_write slot", &updated);
             let out = buffers.of(device, &vec![0; WIDTH as usize * 16]);
-            (dispatch(device, &read_back, &updated, &out, &width)).unwrap_or_else(|error| {
-                panic!("{name}: {format:?}: the read_write slot's read: {error}")
-            });
+            let gap = slot_gap(&read_back, &updated);
+            match (gap, dispatch(device, &read_back, &updated, &out, &width)) {
+                (None, Ok(())) => {}
+                (
+                    Some(gap),
+                    Err(Error::Unsupported(Gap::StorageElement {
+                        slot: Some(0),
+                        pixel_format,
+                        case,
+                        backing,
+                    })),
+                ) if (pixel_format, case, backing) == (gap.pixel_format, gap.case, gap.backing) => {
+                    // Only a texture held in its own format, never through another, and only
+                    // where the device's own answer for that format lacks the read.
+                    let held = vk::Format::from_raw(updated.format().as_raw());
+                    let (_, optimal) = device.core().format_features(updated.format());
+                    let bit = ash::vk::FormatFeatureFlags2::STORAGE_READ_WITHOUT_FORMAT;
+                    let reads = optimal.contains(bit);
+                    assert!(
+                        case == StorageElementCase::ReadWithoutFormat
+                            && direct
+                            && own == Some(held)
+                            && !reads,
+                        "{name}: {format:?}: the read_write slot's read refused ({case:?}) for a \
+                         texture held in {held:?}, the device storing its own format {direct}, \
+                         its optimal tiling reading it without a format {reads}"
+                    );
+                    refused.push(format);
+                    continue;
+                }
+                (gap, other) => panic!(
+                    "{name}: {format:?}: the read_write slot's read, which the runtime's query \
+                     refuses as {:?}: {other:?}",
+                    gap.map(|gap| gap.case)
+                ),
+            }
             let contents = out.contents().expect("a Shared buffer");
             let mut reads = vec![0u8; WIDTH as usize * 16];
             // SAFETY: the range lies in the buffer, which is alive, and its dispatch finished.
@@ -385,7 +444,9 @@ mod on_device {
         }
         println!(
             "{name}: every format written at a kernel's, a fragment function's and a read_write \
-             slot as Metal stores it and read back; through its storage alias: {through:?}"
+             slot as Metal stores it and read back but where the read is refused; through its \
+             storage alias: {through:?}; read refused (Gap::StorageElement, ReadWithoutFormat): \
+             {refused:?}"
         );
     }
 
