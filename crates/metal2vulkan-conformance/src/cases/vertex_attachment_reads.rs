@@ -402,6 +402,9 @@ impl Row {
                 RECT_DRAW,
             ]
         };
+        // The target is bound to the vertex function's texture 0 at the first read alone: the
+        // encoder keeps it through the second write's pipeline, so a second set would be one of
+        // the same texture, which Metal's validation names redundant.
         let read = |at: usize| {
             let mut steps = vec![
                 RenderStep::Pipeline(h.reader),
@@ -409,15 +412,17 @@ impl Row {
                     bytes: self.probe_bytes(at),
                     index: 0,
                 },
-                RenderStep::VertexTexture {
+            ];
+            if at == 0 {
+                steps.push(RenderStep::VertexTexture {
                     texture: target,
                     index: 0,
-                },
-                RenderStep::FragmentBytes {
-                    bytes: color_bytes(RD),
-                    index: 0,
-                },
-            ];
+                });
+            }
+            steps.push(RenderStep::FragmentBytes {
+                bytes: color_bytes(RD),
+                index: 0,
+            });
             if self.shape == Shape::LoadBothRead {
                 steps.push(RenderStep::FragmentTexture {
                     texture: target,
