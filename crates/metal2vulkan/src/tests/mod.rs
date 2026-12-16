@@ -248,5 +248,6 @@ mod module_version_1;
 mod profile_fingerprint_derived;
 mod public_fixtures_engine;
 mod relocated_once;
+mod size_query_access;
 mod stage_in_unread_key;
 mod stage_input_siblings;

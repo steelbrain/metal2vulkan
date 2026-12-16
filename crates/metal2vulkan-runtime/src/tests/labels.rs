@@ -941,6 +941,7 @@ labels! {
     SharedOverPassingAGroup = "shared_over_passing_a_group",
     SignedZeros = "signed_zeros",
     SimdNanMinMax = "simd_nan_min_max",
+    SizeQueryReads = "size_query_reads",
     SlotUsage = "slot_usage",
     SmallLevels = "small_levels",
     Spill = "spill",

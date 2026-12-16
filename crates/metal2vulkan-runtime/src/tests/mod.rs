@@ -208,6 +208,7 @@ mod shadow;
 mod signed_zeros;
 mod simd_nan;
 mod sites;
+mod size_query_reads;
 mod slot_usage;
 mod small_levels;
 mod spill;
