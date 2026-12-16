@@ -149,16 +149,21 @@ struct Pool {
 pub(crate) struct SetPools {
     kind: Kind,
     pools: Mutex<Pools>,
-    /// For the device tests: each call [`Held::bind`] made to write a set of these pools, each
-    /// element it writes in the call's order ([`SetPools::calls`]).
+    /// For the device tests: each call [`Held::bind`] made to write a set of these pools, the set
+    /// and each element it writes in the call's order ([`SetPools::calls`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    calls: Mutex<Vec<Vec<Written>>>,
+    calls: Mutex<Vec<Call>>,
 }
 
 /// For the device tests: one element a call [`Held::bind`] made writes, its binding, whether it
 /// is a uniform buffer rather than a storage buffer, and whether it writes a null descriptor.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) type Written = (u32, bool, bool);
+
+/// For the device tests: one call [`Held::bind`] made, the set it writes and each element it
+/// writes ([`Written`]) in the call's order.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) type Call = (vk::DescriptorSet, Vec<Written>);
 
 #[derive(Default)]
 struct Pools {
@@ -186,10 +191,10 @@ impl SetPools {
         }
     }
 
-    /// For the device tests: each call [`Held::bind`] made to write a set of these pools, each
-    /// element it writes in the call's order.
+    /// For the device tests: each call [`Held::bind`] made to write a set of these pools, the set
+    /// and each element it writes in the call's order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn calls(&self) -> Vec<Vec<Written>> {
+    pub(crate) fn calls(&self) -> Vec<Call> {
         lock(&self.calls).clone()
     }
 
@@ -461,7 +466,7 @@ impl Held {
                     }
                 }
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                lock(&core.buffer_sets.calls).push(recorded);
+                lock(&core.buffer_sets.calls).push((set, recorded));
                 // SAFETY: the set is the command buffer's, which no pending work names: its pool
                 // came back from a retired command buffer or is new.
                 unsafe { core.device.update_descriptor_sets(&writes[..count], &[]) };

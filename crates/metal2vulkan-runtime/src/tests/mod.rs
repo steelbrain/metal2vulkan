@@ -205,6 +205,7 @@ mod sample_positions;
 mod sampler;
 mod sampling;
 mod set_pools;
+mod set_reuse;
 mod shadow;
 mod signed_zeros;
 mod simd_nan;
