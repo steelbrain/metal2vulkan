@@ -1791,14 +1791,19 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   (`vkGetImageSubresourceLayout`), so the layout query does not show the misread. The driver-bug row
   `floor::DriverBug::LinearPlanePitch` makes a texture over such a plane the counted copy
   (`PlaneLayoutCause::Misread`) on RADV at every version, as no fixed driver exists. On GFX9 to
-  GFX11, where the planes the row names are not measured, it copies a plane of 1-, 2- or 4-byte
-  texels never, of 8-byte texels at an odd multiple of 32 texels with an odd count of rows, and of
-  16-byte texels at a pitch times rows no multiple of 64 texels. On GFX12, whose pitches are
-  multiples of 128 bytes, it copies a plane of any texel size whose pitch times rows breaks that
-  slice (of 4-byte texels, an odd multiple of 128 bytes with an odd count of rows), and whether
-  GFX12 misreads such a plane is not measured. A card's measurement of either revisits the row, and
-  only a narrower condition on the plane's structure may narrow it, never a key on the GPU's
-  generation.
+  GFX11, whose pitches are multiples of 256 bytes, the row copies a plane of 1-, 2- or 4-byte texels
+  never, of 8-byte texels at an odd multiple of 32 texels with an odd count of rows, and of 16-byte
+  texels at a pitch times rows no multiple of 64 texels; whether those GPUs misread such a plane is
+  not measured. A surface's plane reaches the row only over imported pages: where the consumer keeps
+  the surface's GPU copy in a buffer the runtime makes (a device cache in a block of the runtime's
+  own), the plane takes no explicit image, and so no copy. Over imported pages, the surface planes
+  the row copies there are `RGBA16Float` planes of 8-byte texels at such pitches, each copied in the
+  frames that use it, in bursts. On GFX12, whose pitches are multiples of 128 bytes, the row copies
+  a plane of any texel size whose pitch times rows breaks that slice (of 4-byte texels, an odd
+  multiple of 128 bytes with an odd count of rows), and so the same surface planes over imported
+  pages under that wider condition; whether GFX12 misreads such a plane is not measured. A card's
+  measurement of either revisits the row, and only a narrower condition on the plane's structure may
+  narrow it, never a key on the GPU's generation.
 - On the Iris Xe of RPL-P (ANV, Mesa 26.2.6, the i915 kernel driver) a udmabuf's query offers types
   0 to 6, the first device-local only, and the buffer lists 0 to 2, all of one heap: the dma-buf
   rule takes type 1, device-local, host-visible and host-coherent. There the GPU read 65,536 bytes
