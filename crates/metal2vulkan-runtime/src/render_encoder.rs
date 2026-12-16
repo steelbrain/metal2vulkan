@@ -1269,6 +1269,9 @@ pub struct RenderCommandEncoder {
     /// form, with no by-region barrier inside the rendering since: the next draw that reads one of
     /// them in place records that barrier first too.
     cleared: u8,
+    /// The Metal colours written in this rendering by pipelines without the rasterization-order
+    /// blend flag since the last barrier from colour writes to input attachment reads.
+    unflagged: u8,
     /// Bit `c` for each Metal colour `c` that a draw which wrote no colour read at its fragments'
     /// own pixels and that Metal orders before a later draw's write of it, with no barrier since: the
     /// next draw that writes one of them records one by-region barrier inside the rendering first
@@ -1402,6 +1405,7 @@ impl CommandBuffer {
                     in_place: InPlace::default(),
                     pixel_owed: false,
                     cleared: 0,
+                    unflagged: 0,
                     read_alone: 0,
                     sampled_alone: 0,
                     inputs: None,
@@ -3547,6 +3551,7 @@ impl RenderCommandEncoder {
         )?;
         self.pixel_owed = false;
         self.cleared = 0;
+        self.unflagged = 0;
         Ok(())
     }
 
@@ -5147,19 +5152,22 @@ impl RenderCommandEncoder {
             }
         }
         self.rendering();
-        // A read in place through input attachments pays the barrier owed inside the rendering,
-        // which the pass's first draw began here: a colour its load cleared owes one too. Where
-        // the device orders such reads (`Core::raster_order`), the reading pipeline's blend flag is
-        // itself the dependency on the draws before it, its first scope the colour writes "by all
-        // previous fragments (as defined by primitive order)" at the pixel (vkspec 1.4.366,
-        // `VkPipelineColorBlendStateCreateFlagBits`), so the clear alone, which is no fragment's,
-        // owes one. A tile-image read is coherent, in rasterization order after the colour writes
-        // of every earlier fragment, and through the attachment itself, which the load goes
-        // before, so none goes before it.
+        // The blend flag orders an input attachment read after all earlier fragments at its
+        // pixel (VkPipelineColorBlendStateCreateFlagBits). In practice it can miss a
+        // write by a pipeline without the flag. Keep the by-region dependency for such writes
+        // and for the clear. A read of another colour leaves the dependency pending. Coherent
+        // tile-image reads need neither.
         if self.in_place.reads() && !self.core.tile_image_color_read {
-            self.pixel_owed &= !self.core.raster_order;
-            self.pixel_owed |= self.in_place.reads_any(self.cleared);
-            self.pixel_ordered(vk::AccessFlags2::INPUT_ATTACHMENT_READ)?;
+            let clear = self.in_place.reads_any(self.cleared);
+            if clear || !self.core.raster_order || self.in_place.reads_any(self.unflagged) {
+                self.pixel_owed |= clear;
+                self.pixel_ordered(vk::AccessFlags2::INPUT_ATTACHMENT_READ)?;
+            }
+        }
+        // Only a pipeline that reads input attachments takes the blend flag. An execution's
+        // commands may each set a pipeline of their own.
+        if own_inputs && self.core.raster_order && (!inputs || commands) {
+            self.unflagged |= written;
         }
         // The draw writes the pass's attachments, where it rasterizes: an execution's commands
         // may each set a pipeline of their own.
@@ -6892,6 +6900,7 @@ impl RenderCommandEncoder {
         // and what `record` recorded orders itself after the rendering and before the next by
         // barriers of its own.
         unsafe { self.pass.begin(&core.device, self.command, true) };
+        self.unflagged = 0;
         self.wrote = false;
         recorded
     }

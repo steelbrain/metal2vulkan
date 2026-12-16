@@ -690,6 +690,7 @@ labels! {
     ImportViewDmaBufsTime = "import_view_dma_bufs_time",
     ImportedAliases = "imported_aliases",
     InPlaceReads = "in_place_reads",
+    InPlaceReadsBlended = "in_place_reads_blended",
     InPlaceReadsBeyond = "in_place_reads_beyond",
     InPlaceViews = "in_place_views",
     IndexBuffersKept = "index_buffers_kept",

@@ -15,7 +15,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{each_device, each_device_and_without, Without};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, read, readable, run, state, Buffers, BLUE, SIDE,
     };
@@ -23,10 +23,10 @@ mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         ColorAttachmentDescriptor, Error, IndexClass, LoadAction, MemoryClass, PixelFormat,
-        PrimitiveType, RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor,
+        PrimitiveType, Region, RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor,
         TextureType, TextureUsage,
     };
-    use metal2vulkan::metal::ColorWriteMask;
+    use metal2vulkan::metal::{BlendFactor, ColorWriteMask};
 
     /// Every texel at the pass's end: blue read through the texture, plus green.
     const READ_PLUS_GREEN: [u8; 4] = [0, 255, 255, 255];
@@ -42,9 +42,7 @@ mod on_device {
     /// on the rendering ended and begun again (`Metrics::rendering_interrupts` 2). Without it,
     /// where the target's image takes the input attachment usage, the own-pixel reads go in place:
     /// `Metrics::attachment_in_place_reads` grows by 2, the read of the clear and the read after
-    /// the barrier each wait on one in-pass barrier (`Metrics::in_pass_barriers` 2; 1, the clear's,
-    /// where the reading pipeline orders its reads after earlier draws,
-    /// `floor::Capabilities::raster_order`), and nothing is
+    /// the barrier each wait on one in-pass barrier (`Metrics::in_pass_barriers` 2), and nothing is
     /// copied or ends the rendering; the first-texel reads go through the shadow (the first draw
     /// clears it before the rendering begins, the one after the barrier copies the target into it,
     /// the rendering ended and begun again around the copy: one copy, one interrupt) and read
@@ -130,10 +128,7 @@ mod on_device {
                         [2, 0, 1, 0, 0, 0, 1],
                     ),
                     (true, false, _) => ("the feedback loop", [2, 0, 0, 0, 0, 0, 2]),
-                    (false, _, true) => (
-                        "the input attachment, in place",
-                        [0, 2, 2 - u64::from(device.core().raster_order), 0, 0, 0, 0],
-                    ),
+                    (false, _, true) => ("the input attachment, in place", [0, 2, 2, 0, 0, 0, 0]),
                     (false, _, false) => ("its shadow", [0, 0, 0, 1, 0, 0, 1]),
                 };
                 assert_eq!(
@@ -308,8 +303,7 @@ mod on_device {
     /// owed ends the rendering, records one barrier and begins it again
     /// (`Metrics::rendering_interrupts` 2). Without the loop, where the target's image takes the
     /// input attachment usage, the own-pixel reads go in place, each after one in-pass barrier (the
-    /// first's orders the clear before it; the second records none where the reading pipeline
-    /// orders its reads after earlier draws), and the first-texel read copies the target into its
+    /// first's orders the clear before it), and the first-texel read copies the target into its
     /// shadow, the rendering ended and begun again around the copy; where it takes none, every read
     /// goes through the shadow: the first clears it before the rendering begins, the second copies
     /// the target into it, the rendering ended and begun again around the copy, and the third finds
@@ -384,10 +378,7 @@ mod on_device {
             ];
             let (form, want) = match (looped, inputs) {
                 (true, _) => ("the feedback loop", [3, 0, 1, 0, 2]),
-                (false, true) => (
-                    "the input attachment, then its shadow",
-                    [0, 2, 2 - u64::from(device.core().raster_order), 1, 1],
-                ),
+                (false, true) => ("the input attachment, then its shadow", [0, 2, 2, 1, 1]),
                 (false, false) => ("its shadow", [0, 0, 0, 1, 1]),
             };
             assert_eq!(
@@ -403,5 +394,127 @@ mod on_device {
                  texel blue read plus green"
             );
         });
+    }
+
+    /// Three draws add one by native blending, then a draw reads the same attachment through a
+    /// texture at its own pixel and adds one. Only that last draw reads an input attachment on
+    /// the own inputs form. Repeat in a small pass of two colours, where an Adreno 840 lost the
+    /// blended writes after the first read. Check every pixel and the barrier before each read.
+    #[test]
+    fn every_device_reads_in_place_what_the_blended_draws_before_wrote() {
+        const ROUNDS: u32 = 40;
+        const WIDE: u32 = 48;
+        let Some(library) = examples() else {
+            return;
+        };
+        let mut adding = descriptor(&library, "colored_fragment", PixelFormat::R32Float);
+        let c = (adding.color_attachments[0].as_mut()).expect("the colour");
+        c.blending_enabled = true;
+        (c.source_rgb_blend_factor, c.destination_rgb_blend_factor) =
+            (BlendFactor::One, BlendFactor::One);
+        (
+            c.source_alpha_blend_factor,
+            c.destination_alpha_blend_factor,
+        ) = (BlendFactor::One, BlendFactor::One);
+        let mut own = descriptor(&library, "own_pixel_fragment", PixelFormat::R32Float);
+        for d in [&mut adding, &mut own] {
+            let mut c = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
+            c.write_mask = ColorWriteMask::NONE;
+            d.color_attachments[1] = Some(c);
+        }
+        each_device_and_without(
+            Label::InPlaceReadsBlended,
+            Without::FeedbackLoop,
+            |name, _, device| {
+                if !device.core().translator.profile().supports_format(
+                    metal2vulkan::vk::Format::R32_SFLOAT,
+                    metal2vulkan::device::FormatUsage::ColorAttachmentBlend,
+                ) {
+                    println!("SKIPPED: {name}: no native R32Float blending");
+                    return;
+                }
+                (device.grant_indices(IndexClass::Texture, 4096, 2))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let (adding, reading) = (state(name, &device, &adding), state(name, &device, &own));
+                let mut buffers = Buffers::new(&device);
+                let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+                let positions = buffers.of(&device, &floats(&[whole; 2].concat()));
+                let colors = buffers.of(&device, &floats(&[1.0; 6 * 4]));
+                let [color, other] = [
+                    (PixelFormat::R32Float, 4096),
+                    (PixelFormat::RGBA8Unorm, 4097),
+                ]
+                .map(|(format, index)| {
+                    let mut d = TextureDescriptor::new(TextureType::Type2D, format, WIDE, WIDE);
+                    d.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                    d.storage_mode = StorageMode::Shared;
+                    (device.new_texture(&d, Some(index)))
+                        .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"))
+                });
+                let queue = device.new_command_queue(4).expect("a queue");
+                let counters = device.counters();
+                let mut pass = RenderPassDescriptor::default();
+                for (c, texture) in pass.color_attachments.iter_mut().zip([&color, &other]) {
+                    c.texture = Some(texture.clone());
+                    c.load_action = LoadAction::Clear;
+                    c.store_action = StoreAction::Store;
+                }
+                let in_place =
+                    !device.core().feedback_loop && color.takes_input() && other.takes_input();
+                let mut bytes = vec![0; (WIDE * WIDE * 4) as usize];
+                let region = Region {
+                    origin: [0; 3],
+                    size: [WIDE, WIDE, 1],
+                };
+                let (row, image) = (u64::from(WIDE) * 4, bytes.len() as u64);
+                for round in 0..20 {
+                    let before = counters.metrics();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&pass))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    let draw = |result: Result<(), Error>| {
+                        result.unwrap_or_else(|e| panic!("{name}: {e}"))
+                    };
+                    draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    draw(encoder.set_fragment_texture(Some(&color), 0));
+                    for _ in 0..ROUNDS {
+                        draw(encoder.set_render_pipeline_state(&adding));
+                        for _ in 0..3 {
+                            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                        }
+                        draw(encoder.memory_barrier());
+                        draw(encoder.set_render_pipeline_state(&reading));
+                        draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                        draw(encoder.memory_barrier());
+                    }
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                    let after = counters.metrics();
+                    (color.get_bytes(&mut bytes, row, image, region, 0, 0)).expect("get_bytes");
+                    let want = (4 * ROUNDS) as f32;
+                    let wrong = (bytes.as_chunks::<4>().0.iter())
+                        .filter(|t| f32::from_le_bytes(**t) != want)
+                        .count();
+                    assert_eq!(wrong, 0, "{name}: pass {round}: texels that are not {want}");
+                    if in_place {
+                        assert_eq!(
+                            after.attachment_in_place_reads - before.attachment_in_place_reads,
+                            u64::from(ROUNDS),
+                            "{name}: pass {round}: only the last draw of each round reads in place"
+                        );
+                        assert_eq!(
+                            after.in_pass_barriers - before.in_pass_barriers,
+                            u64::from(ROUNDS),
+                            "{name}: pass {round}: one barrier before each read of blended writes"
+                        );
+                    }
+                }
+                println!(
+                    "in_place_reads_blended: {name}: two colours of {WIDE}x{WIDE}, 20 passes of \
+                 {ROUNDS} rounds, in place {in_place}, every texel exact"
+                );
+            },
+        );
     }
 }
