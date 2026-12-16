@@ -15,11 +15,15 @@
 //! 128, 256 and 512 bytes. A pitch the driver refuses is said so. For one it takes, it reads the
 //! plane back (`vkGetImageSubresourceLayout`), binds host-visible, host-coherent memory, writes
 //! every texel-sized slot of the memory with its own index (slot `t` holds `t` in its first
-//! component, or its low byte where a component is one byte), then reads every texel three ways:
-//! a copy to a buffer (`vkCmdCopyImageToBuffer`, rows packed), and two compute shaders, one by
-//! `texelFetch`, one by `textureLod` through a nearest sampler at the texel's centre. It compares
-//! each with the slot the texel lies at by the plane's pitch. A wrong texel names the slot it came
-//! from, and so the pitch the device read rows at. A `SUMMARY` line counts the layouts.
+//! component, or its low byte where a component is one byte), then reads every texel: by a copy
+//! to a buffer (`vkCmdCopyImageToBuffer`, rows packed), by two compute shaders, one by
+//! `texelFetch`, one by `textureLod` through a nearest sampler at the texel's centre, and, of an
+//! 8-bit normalized format, by two draws of one triangle over a viewport of the image's size
+//! (dynamic rendering, no attachment), whose fragment shaders read the texel at their own pixel,
+//! one by `texelFetch`, one by `texture` through the nearest sampler at the pixel's centre, and
+//! store it. It compares each with the slot the texel lies at by the plane's pitch. A wrong texel
+//! names the slot it came from, and so the pitch the device read rows at. A `SUMMARY` line counts
+//! the layouts.
 //!
 //! On a Radeon RX 550 (1002:699f, POLARIS12, GFX8), RADV of Mesa 26.3.2: see the runtime's
 //! driver-bug table (`metal2vulkan-runtime/src/driver_bugs.rs`) for what it printed.
@@ -190,8 +194,15 @@ mod repro {
             | vk::MemoryPropertyFlags::HOST_COHERENT.as_raw(),
     );
 
-    /// The shader reads: by `texelFetch`, and by `textureLod` through the nearest sampler.
-    const READS: [&str; 2] = ["fetch", "sample"];
+    /// The shader reads: by `texelFetch`, and by `textureLod` through the nearest sampler, in a
+    /// compute shader; then, of an 8-bit normalized format, by `texelFetch` and by `texture`
+    /// through the nearest sampler in a draw's fragment shader.
+    const READS: [&str; 4] = ["fetch", "sample", "draw fetch", "draw sample"];
+
+    /// The stages that read the image and write the storage buffer, and push the image's size.
+    const STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
+        vk::ShaderStageFlags::COMPUTE.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
+    );
 
     struct Gpu {
         instance: ash::Instance,
@@ -205,6 +216,8 @@ mod repro {
         layout: vk::PipelineLayout,
         /// `fetch_u`, `sample_u`, `fetch_f` and `sample_f`, in that order.
         pipelines: Vec<vk::Pipeline>,
+        /// The draws of `DRAW_FETCH_F` and `DRAW_SAMPLE_F`, in that order.
+        draws: Vec<vk::Pipeline>,
         descriptors: vk::DescriptorPool,
     }
 
@@ -268,6 +281,10 @@ mod repro {
                 .queue_family_index(family)
                 .queue_priorities(&priority);
             let extensions = [modifiers.as_ptr()];
+            // The draws: dynamic rendering, and stores from fragment shaders.
+            let mut vulkan13 =
+                vk::PhysicalDeviceVulkan13Features::default().dynamic_rendering(true);
+            let features = vk::PhysicalDeviceFeatures::default().fragment_stores_and_atomics(true);
             // SAFETY: `phys` is one of `instance`'s; every structure the create info points to
             // lives through the call.
             let device = unsafe {
@@ -275,7 +292,9 @@ mod repro {
                     phys,
                     &vk::DeviceCreateInfo::default()
                         .queue_create_infos(std::slice::from_ref(&queue_info))
-                        .enabled_extension_names(&extensions),
+                        .enabled_extension_names(&extensions)
+                        .enabled_features(&features)
+                        .push_next(&mut vulkan13),
                     None,
                 )?
             };
@@ -310,17 +329,17 @@ mod repro {
                     .binding(0)
                     .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                     .descriptor_count(1)
-                    .stage_flags(vk::ShaderStageFlags::COMPUTE),
+                    .stage_flags(STAGES),
                 vk::DescriptorSetLayoutBinding::default()
                     .binding(1)
                     .descriptor_type(vk::DescriptorType::SAMPLER)
                     .descriptor_count(1)
-                    .stage_flags(vk::ShaderStageFlags::COMPUTE),
+                    .stage_flags(STAGES),
                 vk::DescriptorSetLayoutBinding::default()
                     .binding(2)
                     .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
                     .descriptor_count(1)
-                    .stage_flags(vk::ShaderStageFlags::COMPUTE),
+                    .stage_flags(STAGES),
             ];
             // SAFETY: as above.
             let set_layout = unsafe {
@@ -330,7 +349,7 @@ mod repro {
                 )?
             };
             let range = vk::PushConstantRange {
-                stage_flags: vk::ShaderStageFlags::COMPUTE,
+                stage_flags: STAGES,
                 offset: 0,
                 size: 8,
             };
@@ -375,25 +394,29 @@ mod repro {
                 unsafe { device.destroy_shader_module(module, None) };
                 pipelines.push(made.map_err(|(_, result)| result)?[0]);
             }
+            let mut draws = Vec::new();
+            for words in [super::shaders::DRAW_FETCH_F, super::shaders::DRAW_SAMPLE_F] {
+                draws.push(draw_pipeline(&device, layout, words)?);
+            }
             let sizes = [
                 vk::DescriptorPoolSize {
                     ty: vk::DescriptorType::SAMPLED_IMAGE,
-                    descriptor_count: 2,
+                    descriptor_count: 4,
                 },
                 vk::DescriptorPoolSize {
                     ty: vk::DescriptorType::SAMPLER,
-                    descriptor_count: 2,
+                    descriptor_count: 4,
                 },
                 vk::DescriptorPoolSize {
                     ty: vk::DescriptorType::STORAGE_BUFFER,
-                    descriptor_count: 2,
+                    descriptor_count: 4,
                 },
             ];
             // SAFETY: as above.
             let descriptors = unsafe {
                 device.create_descriptor_pool(
                     &vk::DescriptorPoolCreateInfo::default()
-                        .max_sets(2)
+                        .max_sets(4)
                         .pool_sizes(&sizes)
                         .flags(vk::DescriptorPoolCreateFlags::FREE_DESCRIPTOR_SET),
                     None,
@@ -410,6 +433,7 @@ mod repro {
                 set_layout,
                 layout,
                 pipelines,
+                draws,
                 descriptors,
             })
         }
@@ -558,7 +582,7 @@ mod repro {
             view: vk::ImageView,
             out: &Mapped,
         ) -> Result<vk::DescriptorSet, Box<dyn Error>> {
-            // SAFETY: the pool holds two sets, given back after each layout.
+            // SAFETY: the pool holds four sets, given back after each layout.
             let set = unsafe {
                 self.device.allocate_descriptor_sets(
                     &vk::DescriptorSetAllocateInfo::default()
@@ -602,6 +626,80 @@ mod repro {
             unsafe { self.device.update_descriptor_sets(&writes, &[]) };
             Ok(set)
         }
+    }
+
+    /// A draw's pipeline of `DRAW_VERT` and the fragment shader `words`, of `layout`, for dynamic
+    /// rendering with no attachment: one triangle list, no culling, one sample, its viewport and
+    /// scissor set at the draw.
+    fn draw_pipeline(
+        device: &ash::Device,
+        layout: vk::PipelineLayout,
+        words: &[u32],
+    ) -> Result<vk::Pipeline, Box<dyn Error>> {
+        let mut modules = Vec::new();
+        for code in [super::shaders::DRAW_VERT, words] {
+            // SAFETY: `device` is live; the words are a valid SPIR-V module for Vulkan 1.3.
+            let module = unsafe {
+                device.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(code), None)
+            };
+            match module {
+                Ok(module) => modules.push(module),
+                Err(result) => {
+                    for &made in &modules {
+                        // SAFETY: nothing else holds the modules made so far.
+                        unsafe { device.destroy_shader_module(made, None) };
+                    }
+                    return Err(result.into());
+                }
+            }
+        }
+        let stages = [
+            vk::PipelineShaderStageCreateInfo::default()
+                .stage(vk::ShaderStageFlags::VERTEX)
+                .module(modules[0])
+                .name(c"main"),
+            vk::PipelineShaderStageCreateInfo::default()
+                .stage(vk::ShaderStageFlags::FRAGMENT)
+                .module(modules[1])
+                .name(c"main"),
+        ];
+        let vertex_input = vk::PipelineVertexInputStateCreateInfo::default();
+        let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
+            .topology(vk::PrimitiveTopology::TRIANGLE_LIST);
+        let viewport = vk::PipelineViewportStateCreateInfo::default()
+            .viewport_count(1)
+            .scissor_count(1);
+        let raster = vk::PipelineRasterizationStateCreateInfo::default()
+            .polygon_mode(vk::PolygonMode::FILL)
+            .cull_mode(vk::CullModeFlags::NONE)
+            .front_face(vk::FrontFace::COUNTER_CLOCKWISE)
+            .line_width(1.0);
+        let multisample = vk::PipelineMultisampleStateCreateInfo::default()
+            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
+        let blend = vk::PipelineColorBlendStateCreateInfo::default();
+        let dynamic = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
+        let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic);
+        let mut rendering = vk::PipelineRenderingCreateInfo::default();
+        let info = vk::GraphicsPipelineCreateInfo::default()
+            .stages(&stages)
+            .vertex_input_state(&vertex_input)
+            .input_assembly_state(&assembly)
+            .viewport_state(&viewport)
+            .rasterization_state(&raster)
+            .multisample_state(&multisample)
+            .color_blend_state(&blend)
+            .dynamic_state(&dynamic)
+            .layout(layout)
+            .push_next(&mut rendering);
+        // SAFETY: every structure the create info points to lives through the call; the device
+        // was made with dynamic rendering.
+        let made =
+            unsafe { device.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None) };
+        for module in modules {
+            // SAFETY: the create returned; nothing else holds the modules.
+            unsafe { device.destroy_shader_module(module, None) };
+        }
+        Ok(made.map_err(|(_, result)| result)?[0])
     }
 
     /// The pitches the repro asks for a row of `row` bytes of texels of `texel` bytes, where the
@@ -745,8 +843,13 @@ mod repro {
         }
         let texels = u64::from(width) * u64::from(HEIGHT);
         let copied = gpu.mapped(texels * f.texel, vk::BufferUsageFlags::TRANSFER_DST)?;
+        // The compute shaders' reads, and of an 8-bit normalized format the draws' too.
+        let reads = match f.read {
+            Read::Uint(_) => 2,
+            Read::Unorm8 { .. } => READS.len(),
+        };
         let mut outs = Vec::new();
-        for _ in READS {
+        for _ in &READS[..reads] {
             outs.push(gpu.mapped(texels * 16, vk::BufferUsageFlags::STORAGE_BUFFER)?);
         }
         // SAFETY: the image is bound and was made with sampled usage.
@@ -808,7 +911,9 @@ mod repro {
             device.cmd_pipeline_barrier(
                 cmd,
                 vk::PipelineStageFlags::HOST,
-                vk::PipelineStageFlags::TRANSFER | vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::TRANSFER
+                    | vk::PipelineStageFlags::COMPUTE_SHADER
+                    | vk::PipelineStageFlags::FRAGMENT_SHADER,
                 vk::DependencyFlags::empty(),
                 &[],
                 &[],
@@ -850,15 +955,54 @@ mod repro {
                     &[set],
                     &[],
                 );
-                device.cmd_push_constants(cmd, gpu.layout, vk::ShaderStageFlags::COMPUTE, 0, &size);
+                device.cmd_push_constants(cmd, gpu.layout, STAGES, 0, &size);
                 device.cmd_dispatch(cmd, (texels as u32).div_ceil(64), 1, 1);
+            }
+            if reads > 2 {
+                let area = vk::Rect2D {
+                    offset: vk::Offset2D { x: 0, y: 0 },
+                    extent: vk::Extent2D {
+                        width,
+                        height: HEIGHT,
+                    },
+                };
+                let rendering = vk::RenderingInfo::default()
+                    .render_area(area)
+                    .layer_count(1);
+                device.cmd_begin_rendering(cmd, &rendering);
+                let viewport = vk::Viewport {
+                    x: 0.0,
+                    y: 0.0,
+                    width: width as f32,
+                    height: HEIGHT as f32,
+                    min_depth: 0.0,
+                    max_depth: 1.0,
+                };
+                device.cmd_set_viewport(cmd, 0, &[viewport]);
+                device.cmd_set_scissor(cmd, 0, &[area]);
+                for (pipeline, &set) in gpu.draws.iter().zip(&sets[2..]) {
+                    device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, *pipeline);
+                    device.cmd_bind_descriptor_sets(
+                        cmd,
+                        vk::PipelineBindPoint::GRAPHICS,
+                        gpu.layout,
+                        0,
+                        &[set],
+                        &[],
+                    );
+                    device.cmd_push_constants(cmd, gpu.layout, STAGES, 0, &size);
+                    device.cmd_draw(cmd, 3, 1, 0, 0);
+                }
+                device.cmd_end_rendering(cmd);
             }
             let to_host = vk::MemoryBarrier::default()
                 .src_access_mask(vk::AccessFlags::TRANSFER_WRITE | vk::AccessFlags::SHADER_WRITE)
                 .dst_access_mask(vk::AccessFlags::HOST_READ);
             device.cmd_pipeline_barrier(
                 cmd,
-                vk::PipelineStageFlags::TRANSFER | vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::TRANSFER
+                    | vk::PipelineStageFlags::COMPUTE_SHADER
+                    | vk::PipelineStageFlags::FRAGMENT_SHADER,
                 vk::PipelineStageFlags::HOST,
                 vk::DependencyFlags::empty(),
                 &[to_host],
@@ -965,7 +1109,7 @@ mod repro {
         // SAFETY: the device is idle; nothing else holds these.
         unsafe {
             gpu.device.destroy_descriptor_pool(gpu.descriptors, None);
-            for &pipeline in &gpu.pipelines {
+            for &pipeline in gpu.pipelines.iter().chain(&gpu.draws) {
                 gpu.device.destroy_pipeline(pipeline, None);
             }
             gpu.device.destroy_pipeline_layout(gpu.layout, None);
