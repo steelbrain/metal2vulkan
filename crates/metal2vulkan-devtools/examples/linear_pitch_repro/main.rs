@@ -25,8 +25,14 @@
 //! names the slot it came from, and so the pitch the device read rows at. A `SUMMARY` line counts
 //! the layouts.
 //!
-//! On a Radeon RX 550 (1002:699f, POLARIS12, GFX8), RADV of Mesa 26.3.2: see the runtime's
-//! driver-bug table (`metal2vulkan-runtime/src/driver_bugs.rs`) for what it printed.
+//! On a Radeon RX 550 (1002:699f, POLARIS12, GFX8), RADV of Mesa 26.3.2, it printed
+//! `SUMMARY 4 layouts taken and read wrong, 46 taken and read right, 1 refused`. The four wrong
+//! ones read rows at the pitch in texels rounded up to 16, in the copy and both compute reads
+//! alike: `R16G16B16A16_UINT` 1831x4 at 14,656 and 14,912 bytes (read 14,720 and 14,976 apart)
+//! and `R32G32B32A32_UINT` 1831x4 at 29,312 and 29,568 bytes (read 29,440 and 29,696 apart).
+//! Every 1-, 2- and 4-byte texel layout read right at every pitch the driver took, in every read
+//! it ran (the two draws of `R8G8B8A8_UNORM` and `B8G8R8A8_UNORM` among them); the driver refused
+//! `R32G32B32A32_UINT` at 29,504 bytes.
 
 #[cfg(target_os = "linux")]
 mod shaders;

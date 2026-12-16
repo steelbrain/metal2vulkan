@@ -1098,8 +1098,12 @@ image's plane is read as the driver laid it (`vkGetImageSubresourceLayout` of
 `VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT`), once, at the making: where its offset or row pitch is
 not the one asked, the image is destroyed and the texture is the counted copy as well, as Vulkan
 has a driver refuse a plane layout it does not take, and a driver that reads the plane's offset
-alone lays the rows at a pitch of its own. The cause's `PlaneLayoutCause` says which of the three
-(`PastDmaBuf`, `Refused`, `Moved`) took the copy, in each copied kind's `OverCause` (Counters).
+alone lays the rows at a pitch of its own. Where the driver-bug row
+`floor::DriverBug::LinearPlanePitch` applies (RADV, `src/driver_bugs.rs`), a plane laid as asked
+whose pitch in texels is no multiple of 16 is destroyed and the texture is the counted copy too,
+as the Radeon RX 550 reads such a plane's rows at the next multiple of 16 texels (Known gaps of
+memory blocks). The cause's `PlaneLayoutCause` says which of the four (`PastDmaBuf`, `Refused`,
+`Moved`, `Misread`) took the copy, in each copied kind's `OverCause` (Counters).
 The texture's
 import takes a duplicate of the block's fd, of the
 dma-buf's whole length, dedicated to the image (`VkMemoryDedicatedAllocateInfo`), into the block's
@@ -1768,6 +1772,20 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   256 and 4,608 and pitches 96, 256 and 512): only a texture at the dma-buf's first byte at a
   pitch of 256 is in place there, and every other one whose plane ends within the dma-buf is the
   counted copy under `PlaneLayoutCause::Moved`.
+- On the Radeon RX 550 (RADV of Mesa 26.3.2) the driver takes an explicit `DRM_FORMAT_MOD_LINEAR`
+  plane of 8- or 16-byte texels at a pitch 8 texels past a multiple of 16, lays it where asked,
+  and reads its rows at the next multiple of 16 texels: an `R16G16B16A16_UINT` 1831x4 at 14,656
+  and 14,912 bytes read 14,720 and 14,976 bytes apart, and an `R32G32B32A32_UINT` 1831x4 at 29,312
+  and 29,568 bytes read 29,440 and 29,696 apart, in a copy, a fetch and a sample alike, where every
+  1-, 2- and 4-byte texel read right at each pitch the driver took
+  (`crates/metal2vulkan-devtools/examples/linear_pitch_repro`). By Mesa's source, the driver
+  takes a linear pitch of `MAX2(8, 64 / bpe)` texels on the GPUs it lays out as GFX6 to GFX8,
+  256 bytes on GFX9 to GFX11 and 128 bytes on GFX12 (`ac_surface_get_pitch_align`). The
+  driver-bug row `floor::DriverBug::LinearPlanePitch` makes a texture at a pitch in texels that is
+  no multiple of 16 the counted copy (`PlaneLayoutCause::Misread`) on RADV at every version, as no
+  fixed driver exists. GFX9 to GFX11 refuse every such pitch first (`PlaneLayoutCause::Refused`),
+  so the row changes nothing there; on GFX12 it copies a texture of 16-byte texels at an odd
+  multiple of 128 bytes, which no card here has read, so whether GFX12 misreads it is not known.
 - On the Iris Xe of RPL-P (ANV, Mesa 26.2.6, the i915 kernel driver) a udmabuf's query offers types
   0 to 6, the first device-local only, and the buffer lists 0 to 2, all of one heap: the dma-buf
   rule takes type 1, device-local, host-visible and host-coherent. There the GPU read 65,536 bytes
@@ -2720,8 +2738,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   start (`_pitch`), a render target's reach (`_render_reach`), the place off its memory
   alignment (`_alignment`) and its other memory requirements (`_image_memory`), and of an explicit
   `DRM_FORMAT_MOD_LINEAR` image over a dma-buf (Imported blocks) the plane that ends past the
-  dma-buf, that its driver refuses or that its driver lays elsewhere (`_plane_layout`, the three
-  together; each kind's `OverCause::PlaneLayout` names its `PlaneLayoutCause`) and its own import
+  dma-buf, that its driver refuses, that its driver lays elsewhere or that a driver-bug row says
+  its driver misreads (`_plane_layout`, the four together; each kind's `OverCause::PlaneLayout`
+  names its `PlaneLayoutCause`) and its own import
   past half the device's
   allocation count, past that count, or with no fd to spare (`_allocations`), each
   with its `over_copy_bytes_` field. A texture in place over host memory's import counts its one restore
@@ -2813,9 +2832,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     SDK says Managed storage has no effect on Apple silicon; the documented contract, not that
     answer, is the rule here.
 - Where the copy's cause is the texture's pitch (`OverCause::Pitch`, or
-  `PlaneLayoutCause::Refused` of an explicit layout over a dma-buf), a kernel reads, writes and
-  sizes the texture as rows of the bytes shaders reach of its buffer, with no copy, at each slot
-  that takes them. Such a texture is 2D, of one level, slice and sample, with no swizzle, of a
+  `PlaneLayoutCause::Refused` or `Misread` of an explicit layout over a dma-buf), a kernel reads,
+  writes and sizes the texture as rows of the bytes shaders reach of its buffer, with no copy, at
+  each slot that takes them. Such a texture is 2D, of one level, slice and sample, with no swizzle, of a
   format and usage the device holds as a texture buffer of the format's own view
   (`metal::format::texel_buffer_form`), its pitch whole texels, its width and height each below
   65,536, its texels from the first to the last no more than `maxTexelBufferElements`, and its

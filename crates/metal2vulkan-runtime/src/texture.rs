@@ -5655,8 +5655,7 @@ pub(crate) const PITCH_TEXELS: u64 = 16;
 /// texels laid at `row_pitch`: its pitch is no multiple of [`PITCH_TEXELS`] texels. A texel of
 /// 0 bytes (no copy is built for the format) is never misread.
 pub(crate) fn misread_pitch(row_pitch: u64, texel: u64) -> bool {
-    let _ = (row_pitch, texel);
-    false
+    texel != 0 && !row_pitch.is_multiple_of(PITCH_TEXELS * texel)
 }
 
 /// Why the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind` would not lie in place, as
