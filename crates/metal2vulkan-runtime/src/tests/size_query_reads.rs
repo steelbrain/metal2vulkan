@@ -26,14 +26,14 @@ mod on_device {
 
     /// A loaded pass over a shader-read `RGBA8Unorm` render target, red before it: a draw whose
     /// vertex function asks the target's sizes, handed the target at its texture 0, writes them
-    /// over every pixel; then one whose fragment function asks them, handed the target likewise;
-    /// then, on a device with mesh shading, a mesh draw whose object function asks its width and
-    /// whose mesh function asks its height and level count, each handed the target. Every texel
-    /// then holds the sizes, 8, 8 and 1, on every device, and the pass moves nothing to the
-    /// feedback layout, reads nothing through the loop, copies nothing into a shadow and ends no
-    /// rendering (`Metrics::attachment_loop_reads`, `Metrics::attachment_read_copies`,
+    /// over every pixel; then one whose fragment function asks them, handed the target likewise.
+    /// Then, on a device with mesh shading, a second such pass of a mesh draw whose object
+    /// function asks its width and whose mesh function asks its height and level count, each
+    /// handed the target. After each pass every texel holds the sizes, 8, 8 and 1, on every
+    /// device, and the pass moved nothing to the feedback layout, read nothing through the loop,
+    /// copied nothing into a shadow and ended no rendering (`Metrics::attachment_loop_reads`, `Metrics::attachment_read_copies`,
     /// `Metrics::attachment_read_copy_bytes`, `Metrics::rendering_interrupts`, and the moves the
-    /// device's table records). Each device prints its form and whether it drew the mesh draw.
+    /// device's table records). Each device prints its form and each pass's counts.
     #[test]
     fn every_device_takes_a_size_query_of_its_attachment_as_no_read() {
         let _recording = Recording::start();
@@ -82,15 +82,6 @@ mod on_device {
                 origin: [0; 3],
                 size: [SIDE, SIDE, 1],
             };
-            (color.replace_region(
-                whole,
-                0,
-                0,
-                crate::HostBytes::from(&red[..]),
-                row,
-                row * u64::from(SIDE),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut d = RenderPassDescriptor::default();
             let c = &mut d.color_attachments[0];
             c.texture = Some(color.clone());
@@ -98,53 +89,79 @@ mod on_device {
             c.store_action = StoreAction::Store;
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
-            settled(&device);
-            let before = counters.metrics();
-            let moves = feedback_moves(handle);
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = (command_buffer.render_command_encoder(&d))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
             let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-            draw(encoder.set_render_pipeline_state(&by_vertex));
-            draw(encoder.set_vertex_texture(Some(&color), 0));
-            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
-            draw(encoder.set_render_pipeline_state(&by_fragment));
-            draw(encoder.set_fragment_texture(Some(&color), 0));
-            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
-            if let Some(by_mesh) = &by_mesh {
-                draw(encoder.set_render_pipeline_state(by_mesh));
-                draw(encoder.set_object_texture(Some(&color), 0));
-                draw(encoder.set_mesh_texture(Some(&color), 0));
-                draw(encoder.draw_mesh_threadgroups([1; 3], [1; 3], [1; 3]));
-            }
-            encoder.end_encoding();
-            run(name, &command_buffer);
-            let after = counters.metrics();
-            let grown = |m: fn(&crate::Metrics) -> u64| m(&after) - m(&before);
-            let seen = (
-                feedback_moves(handle) - moves,
-                grown(|m| m.attachment_loop_reads),
-                grown(|m| m.attachment_read_copies),
-                grown(|m| m.attachment_read_copy_bytes),
-                grown(|m| m.rendering_interrupts),
-            );
-            println!(
-                "{name}: the loop {looped}, the mesh draw {}: feedback moves, loop reads, shadow \
-                 copies, their bytes and rendering interrupts {seen:?}",
-                by_mesh.is_some()
-            );
             let sizes = [SIDE as u8, SIDE as u8, 1, 255].repeat((SIDE * SIDE) as usize);
+            // One loaded pass over the target, red before it, of `record`'s draws: what it moved,
+            // read through the loop, copied and interrupted, once every texel holds the sizes.
+            let pass = |what: &str, record: &dyn Fn(&mut crate::RenderCommandEncoder)| {
+                (color.replace_region(
+                    whole,
+                    0,
+                    0,
+                    crate::HostBytes::from(&red[..]),
+                    row,
+                    row * u64::from(SIDE),
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                settled(&device);
+                let before = counters.metrics();
+                let moves = feedback_moves(handle);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                record(&mut encoder);
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let after = counters.metrics();
+                let grown = |m: fn(&crate::Metrics) -> u64| m(&after) - m(&before);
+                let seen = (
+                    feedback_moves(handle) - moves,
+                    grown(|m| m.attachment_loop_reads),
+                    grown(|m| m.attachment_read_copies),
+                    grown(|m| m.attachment_read_copy_bytes),
+                    grown(|m| m.rendering_interrupts),
+                );
+                println!(
+                    "{name}: the loop {looped}, {what}: feedback moves, loop reads, shadow copies, \
+                     their bytes and rendering interrupts {seen:?}"
+                );
+                assert_eq!(
+                    read(&color, 4),
+                    sizes,
+                    "{name}: {what}: every texel the target's sizes"
+                );
+                seen
+            };
+            let none = (0, 0, 0, 0, 0);
+            let seen = pass("the vertex and the fragment draw", &|encoder| {
+                draw(encoder.set_render_pipeline_state(&by_vertex));
+                draw(encoder.set_vertex_texture(Some(&color), 0));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                draw(encoder.set_render_pipeline_state(&by_fragment));
+                draw(encoder.set_fragment_texture(Some(&color), 0));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            });
             assert_eq!(
-                read(&color, 4),
-                sizes,
-                "{name}: every texel the target's sizes"
+                seen, none,
+                "{name}: the vertex and the fragment draw's feedback moves, loop reads, shadow \
+                 copies, their bytes and rendering interrupts"
             );
-            assert_eq!(
-                seen,
-                (0, 0, 0, 0, 0),
-                "{name}: feedback moves, loop reads, shadow copies, their bytes and rendering \
-                 interrupts"
-            );
+            match &by_mesh {
+                Some(by_mesh) => {
+                    let seen = pass("the mesh draw", &|encoder| {
+                        draw(encoder.set_render_pipeline_state(by_mesh));
+                        draw(encoder.set_object_texture(Some(&color), 0));
+                        draw(encoder.set_mesh_texture(Some(&color), 0));
+                        draw(encoder.draw_mesh_threadgroups([1; 3], [1; 3], [1; 3]));
+                    });
+                    assert_eq!(
+                        seen, none,
+                        "{name}: the mesh draw's feedback moves, loop reads, shadow copies, their \
+                         bytes and rendering interrupts"
+                    );
+                }
+                None => println!("{name}: no mesh shading, so no mesh draw"),
+            }
         });
     }
 }
