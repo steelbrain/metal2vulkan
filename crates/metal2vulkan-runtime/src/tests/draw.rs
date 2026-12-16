@@ -142,13 +142,13 @@ pub(crate) mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        AttachmentReadCause, Block, Buffer, ColorAttachmentDescriptor, CommandBuffer,
-        CompareFunction, CullMode, DepthStencilDescriptor, Device, DeviceOptions, DrawKind, Error,
-        FunctionDescriptor, Gap, IndexBuffer, IndexClass, IndexType, Library, MemoryClass,
-        NumberedSampler, PixelFormat, PrimitiveType, Refusal, RefusalBasis, Region,
-        RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
-        ScissorRect, StageSource, StencilOperation, StorageMode, Texture, TextureDescriptor,
-        TextureType, TextureUsage, Viewport, VisibilityResultMode,
+        Block, Buffer, ColorAttachmentDescriptor, CommandBuffer, CompareFunction, CullMode,
+        DepthStencilDescriptor, Device, DeviceOptions, DrawKind, Error, FunctionDescriptor, Gap,
+        IndexBuffer, IndexClass, IndexType, Library, MemoryClass, NumberedSampler, PixelFormat,
+        PrimitiveType, Refusal, RefusalBasis, Region, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, ScissorRect, StageSource, StencilOperation,
+        StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
+        VisibilityResultMode,
     };
     use ash::vk;
     use metal2vulkan::error::Feature;
@@ -4381,13 +4381,16 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// A state whose vertex function reads a texture draws, over a texture no attachment of the
     /// pass renders, with the attachment feedback loop's enable none, where device creation
     /// enabled the loop: its draw reads that texture's blue into every pixel. A draw that hands
-    /// the vertex function the attachment its pass renders, at the rendered level and slice, is
-    /// refused on every device, `Gap::Draw` of `AttachmentRead` naming
-    /// `AttachmentReadCause::VertexRead`, before it records anything: only a fragment
-    /// function reads an attachment of its pass through a texture. A device without the loop sets
-    /// no enable.
+    /// the vertex function the attachment its pass renders, at the rendered level and slice, in a
+    /// pass that loads it, blue at the texel the function reads and green elsewhere, reads that
+    /// blue into every pixel on every device: through the loop the draw moves the image to the
+    /// feedback layout and draws with the colour aspect's enable set
+    /// (`Metrics::attachment_loop_reads` 1); without it, it copies the whole texture into the
+    /// image's shadow, as its vertex function's read is not at the fragment's own pixel
+    /// (`Metrics::attachment_read_copy_bytes_whole_texture`, none at the own pixel), and sets no
+    /// enable.
     #[test]
-    fn every_device_draws_a_vertex_texture_read_with_the_loop_enable_none() {
+    fn every_device_reads_a_texture_and_its_attachment_from_a_vertex_function() {
         let Some(library) = library(&fixtures_dir().join("examples/icb_direct_arguments.ll"))
         else {
             return;
@@ -4459,35 +4462,78 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 blue,
                 "{name}: the blue the vertex function read"
             );
-            // A pass that hands the vertex function the attachment it renders.
+            // A pass that loads the attachment, blue at the texel the vertex function reads and
+            // green elsewhere, and hands the vertex function the attachment it renders.
+            let first_blue = texels(|x, y| if (x, y) == (0, 0) { BLUE } else { GREEN });
+            (color.replace_region(
+                whole,
+                0,
+                0,
+                crate::HostBytes::from(&first_blue[..]),
+                row,
+                row * u64::from(SIDE),
+            ))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut loaded = pass(&color, None);
+            loaded.color_attachments[0].load_action = crate::LoadAction::Load;
+            let counters = device.counters();
+            settled(&device);
+            let before = counters.metrics();
             let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+            let mut encoder = (command_buffer.render_command_encoder(&loaded))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             draw(encoder.set_vertex_texture(Some(&color), 0));
             draw(encoder.set_render_pipeline_state(&reading));
-            let refused = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
-            assert_eq!(
-                format!("{refused:?}"),
-                format!(
-                    "{:?}",
-                    Err::<(), _>(Error::Unsupported(Gap::Draw {
-                        kind: DrawKind::AttachmentRead {
-                            cause: AttachmentReadCause::VertexRead
-                        }
-                    }))
-                ),
-                "{name}: the vertex function's read of the attachment its pass renders"
-            );
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            assert_eq!(
-                sets(&command_buffer),
-                Vec::new(),
-                "{name}: the refused draw's enables and draws"
-            );
+            let events = sets(&command_buffer);
+            let through = LoopEvent::Draw {
+                decided: true,
+                named: true,
+            };
+            match looped {
+                true => {
+                    let at = (events.iter().position(|event| *event == through))
+                        .unwrap_or_else(|| panic!("{name}: no draw through the loop: {events:?}"));
+                    let set = (events[..at].iter().rev())
+                        .find(|event| matches!(event, LoopEvent::Set(_)));
+                    assert_eq!(
+                        set,
+                        Some(&LoopEvent::Set(vk::ImageAspectFlags::COLOR.as_raw())),
+                        "{name}: the enable the reading draw draws with: {events:?}"
+                    );
+                }
+                false => assert_eq!(
+                    events,
+                    vec![unread],
+                    "{name}: the reading draw's enables, the loop {looped}"
+                ),
+            }
             run(name, &command_buffer);
+            let after = counters.metrics();
+            assert_eq!(
+                read(&color, 4),
+                blue,
+                "{name}: the blue the vertex function read of its pass's attachment"
+            );
+            let grown = |m: fn(&crate::Metrics) -> u64| m(&after) - m(&before);
+            let loop_reads = grown(|m| m.attachment_loop_reads);
+            let whole_bytes = grown(|m| m.attachment_read_copy_bytes_whole_texture);
+            let own_bytes = grown(|m| m.attachment_read_copy_bytes_own_pixel);
+            assert_eq!(
+                loop_reads,
+                u64::from(looped),
+                "{name}: the reading draw through the loop"
+            );
+            assert_eq!(
+                (whole_bytes > 0, own_bytes),
+                (!looped, 0),
+                "{name}: the shadow's bytes, whole texture and own pixel"
+            );
             println!(
-                "{name}: the vertex-reading state's draw with the loop's enable none, the loop \
-                 {looped}; its read of its pass's attachment refused"
+                "{name}: the vertex-reading state's draws, the loop {looped}: with the loop's \
+                 enable none over another texture; over its pass's attachment {loop_reads} \
+                 read through the loop, {whole_bytes} shadow bytes of the whole texture"
             );
         });
     }

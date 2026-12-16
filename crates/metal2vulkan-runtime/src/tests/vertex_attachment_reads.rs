@@ -17,16 +17,16 @@ mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{
-        floats, library, read, readable, run, state, target, texels, SIDE,
+        floats, library, pass, read, readable, run, state, target, texels, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, Error, FunctionDescriptor, IndexClass, LoadAction, PixelFormat,
-        PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor, StageSource,
-        StoreAction, Texture, TextureUsage,
+        PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor, ScissorRect,
+        StageSource, StoreAction, Texture, TextureUsage,
     };
     use metal2vulkan::metal::ColorWriteMask;
-    use metal2vulkan_devtools::engine_dir;
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir};
 
     /// What the target holds before the pass.
     const PRE: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
@@ -84,7 +84,7 @@ mod on_device {
         .unwrap_or_else(|error| panic!("{name}: {error}"));
     }
 
-    /// `var_reads`' function `name` as a stage of a pipeline.
+    /// The library's function `name` as a stage of a pipeline.
     fn function(library: &crate::Library, name: &str) -> StageSource {
         StageSource::Function(FunctionDescriptor::new(
             library.function(name).expect("the function"),
@@ -251,6 +251,116 @@ mod on_device {
                         "{name}: the vertex function's reads copy the whole texture"
                     );
                 }
+            }
+        });
+    }
+
+    /// A pass that loads its target, a shader-read `RGBA8Unorm` render target holding `PRE`: a
+    /// draw of `examples/icb_direct_arguments`' `plain_vertex` with `plain_fragment`, through a
+    /// scissor over the one texel `texture_vertex` reads, (0, 0), writes its colour there; then,
+    /// the scissor over the whole target, a draw of `texture_vertex` with `plain_fragment`, handed
+    /// the target, writes what its vertex function read over every pixel. Every pixel then holds
+    /// the first draw's colour, the colour a draw of `plain_vertex` with `plain_fragment` writes
+    /// over a target of its own, on every device: through the loop the reading draw moves the
+    /// image to the feedback layout, the rendering ended and begun again around the move, which
+    /// orders the first draw before the read (`Metrics::attachment_loop_reads` 1,
+    /// `Metrics::rendering_interrupts` 1); without it, the reading draw copies the whole texture
+    /// into the image's shadow after the first draw. Each device prints its counts.
+    #[test]
+    fn every_device_reads_from_a_vertex_function_what_an_earlier_draw_of_its_pass_rendered() {
+        let Some(library) = library(&fixtures_dir().join("examples/icb_direct_arguments.ll"))
+        else {
+            return;
+        };
+        let pipeline = |vertex: &str| {
+            let mut d = RenderPipelineDescriptor::new(function(&library, vertex));
+            d.fragment = Some(function(&library, "plain_fragment"));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+            d
+        };
+        let plain = pipeline("plain_vertex");
+        let reading = pipeline("texture_vertex");
+        each_device(Label::VertexReadAfterDraw, |name, _, device| {
+            let looped = device.core().feedback_loop;
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let plain = state(name, &device, &plain);
+            let reading = state(name, &device, &reading);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // The colour the plain draw writes, over a target of its own.
+            let reference = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&reference, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            draw(encoder.set_render_pipeline_state(&plain));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let written = read(&reference, 4);
+            assert!(
+                written.chunks(4).all(|texel| texel == &written[..4]),
+                "{name}: the plain draw's one colour"
+            );
+            assert_ne!(
+                written[..4],
+                rgba8(PRE),
+                "{name}: the plain draw's colour is not the target's"
+            );
+            // The pass: the plain draw at the texel the vertex function reads, then the read.
+            let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+            filled(name, &color, PRE);
+            let mut loaded = pass(&color, None);
+            loaded.color_attachments[0].load_action = LoadAction::Load;
+            let counters = device.counters();
+            settled(&device);
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&loaded))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let scissor = |side: u32| ScissorRect {
+                x: 0,
+                y: 0,
+                width: u64::from(side),
+                height: u64::from(side),
+            };
+            draw(encoder.set_render_pipeline_state(&plain));
+            encoder.set_scissor_rect(scissor(1));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.set_scissor_rect(scissor(SIDE));
+            draw(encoder.set_vertex_texture(Some(&color), 0));
+            draw(encoder.set_render_pipeline_state(&reading));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            assert_eq!(
+                read(&color, 4),
+                written,
+                "{name}: every pixel the plain draw's colour, which the vertex function read"
+            );
+            let grown = |m: fn(&crate::Metrics) -> u64| m(&after) - m(&before);
+            let interrupts = grown(|m| m.rendering_interrupts);
+            let loop_reads = grown(|m| m.attachment_loop_reads);
+            let whole = grown(|m| m.attachment_read_copy_bytes_whole_texture);
+            println!(
+                "{name}: the loop {looped}: rendering interrupts {interrupts}, loop reads \
+                 {loop_reads}, shadow bytes {whole} whole texture"
+            );
+            match looped {
+                true => assert_eq!(
+                    (interrupts, loop_reads),
+                    (1, 1),
+                    "{name}: rendering interrupts and reads through the loop"
+                ),
+                false => assert!(
+                    loop_reads == 0 && whole > 0,
+                    "{name}: the vertex function's read through the shadow, the whole texture"
+                ),
             }
         });
     }
