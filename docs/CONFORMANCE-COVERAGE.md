@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1568 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9462 |
+| ledger rows (a case whose gap is recorded) | 9494 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -4850,7 +4850,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads, through the argument buffer, a texture whose storage element this device cannot read without a … |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 lists VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT for B8G8R8A8_UNOR… |
-| `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
@@ -4859,7 +4858,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
-| `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
@@ -8938,9 +8936,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `rate-map-zero-width-with-layer-count-and-layers` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
 | `rate-map-zero-width-with-screen-size-and-layer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
-| `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatBGR10A2Unorm, so rt binds no such texture to a read_write… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 1): the read-write slot reads and writes the texture through its storage alias, `A2B10G10R10_UNORM_PACK32` with red and blue excha… |
+| `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
+| `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
 | `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
 | `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
 | `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
@@ -9199,11 +9198,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `shared-event-handle-round-trip` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no shared event handle). The rt side of the suit… |
-| `shared-exponent-reads` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
-| `shared-exponent-update-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
-| `shared-exponent-update-half` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
-| `shared-exponent-write-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
-| `shared-exponent-write-half` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
 | `sparse-heap-facts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
 | `sparse-mapping-a-level-past-the-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
 | `sparse-mapping-a-slice-past-the-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
@@ -10197,6 +10191,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-multiply-planes-clear-a` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-clear-a` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-clear-a` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-clear-a` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-clear-a` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-clear-b` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-clear-b` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-clear-b` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-clear-b` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-clear-b` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
@@ -10213,6 +10211,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-multiply-planes-clear-c` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-clear-c` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-clear-c` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-clear-c` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-clear-c` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-keep-alpha` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-keep-alpha` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-keep-alpha` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
@@ -10221,6 +10221,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-multiply-planes-keep-alpha` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-keep-alpha` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-keep-alpha` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-keep-alpha` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-keep-alpha` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
+| `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
@@ -10568,6 +10572,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-420f-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
@@ -10580,6 +10586,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-420f-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
@@ -10592,6 +10600,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-420f-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
@@ -10604,6 +10614,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-420f-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420f-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420f-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
@@ -10616,6 +10628,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-420v-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-black` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
@@ -10628,6 +10642,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-420v-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-gradient` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
@@ -10640,6 +10656,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-420v-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-repeat` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
@@ -10652,6 +10670,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-420v-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-white` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
+| `ycbcr-plane-samples-420v-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
 | `ycbcr-plane-samples-420v-zero` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_420_2P texture held as its … |
@@ -10662,6 +10682,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
 | `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
 | `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
 | `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
 | `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
 | `ycbcr-plane-samples-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
@@ -10692,6 +10715,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
 | `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
 | `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_444_2P texture held as its p… |
+| `ycbcr-plane-samples-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR8_444_2P texture held as its … |
+| `ycbcr-plane-samples-x420-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-x420-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-x420-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-x420-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
@@ -10704,12 +10731,15 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-x420-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-x420-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-x420-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-x420-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
+| `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
@@ -11583,6 +11613,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `two-plane-usage-ycbcr8-420-read-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
 | `two-plane-usage-ycbcr8-420-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
 | `two-plane-usage-ycbcr8-420-write` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
+| `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
+| `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
 | `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
 | `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
 | `ycbcr-converted-targets-420f-601-blend` | The device's own answer (rule 1): the case blends a solid colour of alpha 0.3 source-over into the pass's image of floats (`RGBA16Float`). Metal's tile holds th… |
