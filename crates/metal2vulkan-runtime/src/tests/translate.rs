@@ -1162,7 +1162,7 @@ mod on_device {
         let kernels = [
             "a1_bool_from_float",
             "a1_sign_and_division",
-            "icb_replay_grid_template",
+            "a1_sign_and_division_precise",
         ];
         let Some(descriptors) = (kernels.iter())
             .map(|kernel| descriptor(kernel))
