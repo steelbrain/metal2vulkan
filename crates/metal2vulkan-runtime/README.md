@@ -917,8 +917,10 @@ consumer's.
   order. A block given back waits in the block-maker thread's queue until the bind's timeline
   reads its value (`vkGetSemaphoreCounterValue`, read again each millisecond while it waits, as no
   retirement follows a bind that no submission waited for; `Metrics::sparse_bind_reads` counts
-  the reads that found it waiting) or the device is lost, and the thread frees other things
-  meanwhile; then the buffer goes, each import is freed, and `release` runs after the last. The
+  the reads that found it waiting) or that read answers `VK_ERROR_DEVICE_LOST`, and the thread
+  frees other things meanwhile; a loss the runtime only learned of (the consumer's report, a
+  submission's failure for want of memory) ends no wait, as the driver may still run the bind.
+  Then the buffer goes, each import is freed, and `release` runs after the last. The
   longest such wait is recorded in `Metrics::sparse_bind_pending_max_nanos`. Each dma-buf's import is one allocation, counted
   in `Gauges::imports` and `Gauges::blocks`. The fds are taken as `import_dma_buf` takes its one.
   While it lives, each import adds to every submission's host time what one `import_dma_buf`
@@ -4338,7 +4340,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   recording of rt's own that failed, either of which the runtime takes as one), the submit thread ends what it holds, the completion thread ends what is in flight once the device is idle
   (at once on a lost device), and what waited for that work goes as at its completion (memory given
   back is freed, and an import's release runs), host waits for pending signals end false, and every
-  later commit ends at once. `CommandBufferError::DeviceLost { in_flight }` tells the command
+  later commit ends at once. Idle is the driver's answer: its idle wait returning, a call that
+  fails for want of memory made again, never the loss alone, since a loss the runtime only learned
+  of leaves the driver running what it was given. A host wait for the runtime's own work, such as
+  a read's copy, ends the same way once the submit thread has ended its work. `CommandBufferError::DeviceLost { in_flight }` tells the command
   buffers that had passed `vkQueueSubmit2` from the rest. `Device::loss()` names the first loss's
   cause, a `DeviceLoss` of the Vulkan call that failed and its `VkResult`, from before any command
   buffer ends `DeviceLost`; a later loss does not change it. A loss that the consumer's own Vulkan

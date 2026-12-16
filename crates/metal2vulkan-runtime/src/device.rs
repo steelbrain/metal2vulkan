@@ -1632,13 +1632,14 @@ impl Device {
     /// call can meet the loss before any call of the runtime's, which otherwise learns of it only
     /// at its own next submission or wait. The runtime ends the device's work by the path of its
     /// own loss: the submit thread ends what it holds, the completion thread ends what is in
-    /// flight once the device is idle, host waits for pending signals end false, and every
-    /// command buffer the loss reaches, each later commit included, ends
-    /// [`CommandBufferError::DeviceLost`](crate::CommandBufferError::DeviceLost), as at a loss
-    /// the runtime meets itself. [`Device::loss`] then answers `loss`, unless the device was
-    /// already lost: the first loss is kept, and a later report changes nothing. The runtime
-    /// takes `loss` as given and reads nothing of its result, so a report of a result that is no
-    /// error, `SUCCESS` included, ends the device's work all the same, and the loss's
+    /// flight once the device is idle as its driver answers (the report itself says nothing of
+    /// what the driver still runs, so nothing that work uses goes back before), host waits for
+    /// pending signals end false, and every command buffer the loss reaches, each later commit
+    /// included, ends [`CommandBufferError::DeviceLost`](crate::CommandBufferError::DeviceLost),
+    /// as at a loss the runtime meets itself. [`Device::loss`] then answers `loss`, unless the
+    /// device was already lost: the first loss is kept, and a later report changes nothing. The
+    /// runtime takes `loss` as given and reads nothing of its result, so a report of a result
+    /// that is no error, `SUCCESS` included, ends the device's work all the same, and the loss's
     /// [`fault`](DeviceLoss::fault) is the one `loss` carries. As at any loss, the device is not
     /// recovered.
     pub fn report_loss(&self, loss: DeviceLoss) {

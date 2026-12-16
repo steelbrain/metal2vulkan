@@ -317,6 +317,9 @@ pub(crate) struct WorkState {
     closed: bool,
     /// The device's first loss, from which it is lost ([`Work::lose`]).
     loss: Option<DeviceLoss>,
+    /// The submit thread has ended its work at the loss: no submission is made after it
+    /// ([`WorkState::ended_at_loss`]).
+    ended: bool,
     /// The command buffers scheduled while held for room so far ([`WorkState::hold`]).
     holds: u64,
     /// The textures over a buffer no host write reaches in an image of their own, and what each
@@ -1035,6 +1038,7 @@ impl Work {
                 stop: false,
                 closed: false,
                 loss: None,
+                ended: false,
                 holds: 0,
                 private_overs: PrivateOvers::default(),
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2146,6 +2150,14 @@ impl WorkState {
         self.loss.is_some()
     }
 
+    /// Whether the submit thread has ended its work at the device's loss: from then on it makes no
+    /// `vkQueueSubmit2`, as no other thread does, so the driver holds no batch of the runtime's
+    /// but those it was given by then. Not at the loss itself, after which a submission already
+    /// on its way may still be made.
+    pub(crate) fn ended_at_loss(&self) -> bool {
+        self.ended
+    }
+
     /// The device's first loss, None while it is not lost.
     pub(crate) fn loss(&self) -> Option<DeviceLoss> {
         self.loss.clone()
@@ -3247,6 +3259,7 @@ pub(crate) fn run(core: Arc<Core>) {
             state.count_unsubmitted(&core.counters);
             // Nothing more runs: the textures awaiting their home layout need none.
             let uploads = state.drop_uploads(&core);
+            state.ended = true;
             drop(state);
             for upload in uploads {
                 upload.retire(&core, times::OwnEnd::Unsent);

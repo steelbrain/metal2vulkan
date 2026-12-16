@@ -483,15 +483,18 @@ impl Sparse {
     }
 
     /// Whether the bind that signals `value` completed, read on the host with
-    /// `vkGetSemaphoreCounterValue`, which does not wait: its buffer is destroyed only once it
-    /// did (`VUID-vkDestroyBuffer-buffer-00922`). True where a submission waited for it and
-    /// retired, as each that used the buffer did, and on a lost device, after which nothing is
-    /// pending: one the read answers `VK_ERROR_DEVICE_LOST` for, or one the runtime met lost
-    /// elsewhere (a submission's or a wait's loss, or the consumer's report), whatever the
-    /// counter reads. A counter below `value`, or a read that fails for want of memory or with
-    /// `VK_ERROR_UNKNOWN`, which says nothing of the bind, is false on a live device, and the
-    /// block-maker thread reads again (`memory::BIND_POLL_NANOS`), so no buffer whose bind may
-    /// still be pending is destroyed.
+    /// `vkGetSemaphoreCounterValue`, which does not wait: its buffer is destroyed, and its
+    /// memory freed, only once it did (`VUID-vkDestroyBuffer-buffer-00922`,
+    /// `VUID-vkFreeMemory-memory-00677`). True where the counter reaches `value`, as it does once
+    /// a submission waited for it and retired, as each that used the buffer did, and where the
+    /// read itself answers `VK_ERROR_DEVICE_LOST`: the driver's own answer, after which nothing is
+    /// pending (Lost Device: "a return value of VK_ERROR_DEVICE_LOST is equivalent to
+    /// VK_SUCCESS"). A loss the runtime only learned of (a submission's failure for want of
+    /// memory, the consumer's report) says nothing of the bind: the driver may still be running
+    /// it. So a counter below `value`, or a read that fails for want of memory or with
+    /// `VK_ERROR_UNKNOWN`, is false whatever loss the runtime has met, and the block-maker thread
+    /// reads again (`memory::BIND_POLL_NANOS`), so no buffer whose bind may still be pending is
+    /// destroyed. Its reads end at the device's teardown, whose idle wait the driver answers.
     pub(crate) fn reached(&self, core: &Core, value: u64) -> bool {
         let Some(&timeline) = self.timeline.get() else {
             return true;
@@ -509,7 +512,7 @@ impl Sparse {
         match read {
             Ok(counter) if counter >= value => true,
             Err(vk::Result::ERROR_DEVICE_LOST) => true,
-            Ok(_) | Err(_) => core.work.lock().lost(),
+            Ok(_) | Err(_) => false,
         }
     }
 }

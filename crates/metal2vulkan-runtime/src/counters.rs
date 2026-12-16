@@ -4978,13 +4978,15 @@ pub struct Metrics {
     /// The block-maker thread's reads of the bind that the oldest block over several dma-bufs
     /// given back waits for, before it frees the block, that found the bind not yet complete on a
     /// live device: each is followed by another within a millisecond, which no retirement round
-    /// may wake it for, and none follows once the bind completed or the device is lost.
+    /// may wake it for, and none follows once the bind completed or a read answered the device
+    /// lost (`VK_ERROR_DEVICE_LOST`); a loss the runtime only learned of, such as one the consumer
+    /// reports, ends none.
     pub sparse_bind_reads: u64,
     /// The longest time such a block waited for its bind, in nanoseconds of
     /// [`host_time`](crate::host_time): from the first of those reads that found the bind not yet
-    /// complete to the read that found it complete, or the device lost; a maximum since the device
-    /// was made, so the difference of two reads does not apply to it. A record the block-maker
-    /// thread keeps as it frees the block, read by no part of the runtime.
+    /// complete to the read that found it complete, or that answered the device lost; a maximum
+    /// since the device was made, so the difference of two reads does not apply to it. A record
+    /// the block-maker thread keeps as it frees the block, read by no part of the runtime.
     pub sparse_bind_pending_max_nanos: u64,
     /// Resolves of render passes' multisample attachments, each by Vulkan's resolve in the pass's
     /// rendering as it ends (`MTLStoreActionMultisampleResolve` and

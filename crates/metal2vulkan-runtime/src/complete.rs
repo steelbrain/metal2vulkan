@@ -47,11 +47,14 @@ use std::time::{Duration, Instant};
 /// its retry (`crate::submit`, `crate::record`).
 pub(crate) const LOSS_POLL: Duration = Duration::from_millis(100);
 
-/// Calls `wait`, a host wait on what the GPU has pending, again until it succeeds or the device
-/// is lost: a loss it reports, or one the runtime has seen, leaves nothing pending (Lost Device:
-/// "a return value of VK_ERROR_DEVICE_LOST is equivalent to VK_SUCCESS"), while a failure for want
-/// of memory, or `VK_ERROR_UNKNOWN`, says nothing of what is pending, so the next call comes
-/// [`LOSS_POLL`] later. A failure that lasts on a live device waits as long as it lasts.
+/// Calls `wait`, a host wait on what the GPU has pending, again until it succeeds or the driver
+/// answers it `VK_ERROR_DEVICE_LOST`, after which nothing is pending (Lost Device: "a return value
+/// of VK_ERROR_DEVICE_LOST is equivalent to VK_SUCCESS"). A failure for want of memory, or
+/// `VK_ERROR_UNKNOWN`, says nothing of what is pending, whatever loss the runtime has met: a loss
+/// it only learned of (a submission's failure for want of memory, the consumer's report) leaves
+/// the driver running what it was given. So the next call comes [`LOSS_POLL`] later. A failure
+/// that lasts on a live device waits as long as it lasts; on a lost device, the driver answers
+/// each wait with success or `VK_ERROR_DEVICE_LOST` in finite time (Lost Device).
 pub(crate) fn wait_through(core: &Core, mut wait: impl FnMut() -> Result<(), vk::Result>) {
     loop {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -62,13 +65,13 @@ pub(crate) fn wait_through(core: &Core, mut wait: impl FnMut() -> Result<(), vk:
             .is_ok();
         #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
         let failed = false;
+        let _ = core;
         let result = match failed {
             true => Err(vk::Result::ERROR_OUT_OF_HOST_MEMORY),
             false => wait(),
         };
         match result {
             Ok(()) | Err(vk::Result::ERROR_DEVICE_LOST) => return,
-            Err(_) if core.work.lock().lost() => return,
             Err(_) => std::thread::sleep(LOSS_POLL),
         }
     }
@@ -183,16 +186,27 @@ impl Done {
     /// Waits until the progress semaphore reaches `value`, a value [`Work::flush`] gave: once
     /// what that batch carries has completed.
     ///
-    /// `vkWaitSemaphores` fails with `VK_ERROR_DEVICE_LOST`, or for want of memory or with
-    /// `VK_ERROR_UNKNOWN`, which say nothing of the batch: it stays pending, and what it carries
-    /// may still write after the call returns. Such a call is made again ([`wait_through`]) until
-    /// it succeeds or the device is lost, so no caller returns while that batch may still run on
-    /// a live device: a restoring make's write-back of the host's bytes among them
-    /// (`crate::texture`). A lasting failure on a live device so waits.
+    /// `vkWaitSemaphores` fails for want of memory or with `VK_ERROR_UNKNOWN`, which say nothing
+    /// of the batch: it stays pending, and what it carries may still write after the call
+    /// returns. Such a call is made again ([`wait_through`]) until it succeeds or the driver
+    /// answers `VK_ERROR_DEVICE_LOST`, so no caller returns while that batch may still run on a
+    /// live device: a restoring make's write-back of the host's bytes among them
+    /// (`crate::texture`), and a read's copy into its staging span. A lasting failure on a live
+    /// device so waits.
+    ///
+    /// After a loss the batch's signal may never come: its submission may have failed, or never
+    /// been made. A loss the runtime only learned of (a submission's failure for want of memory,
+    /// the consumer's report) leaves the driver running what it was given, so the loss alone ends
+    /// no wait. Once the submit thread has ended its work at the loss
+    /// ([`WorkState::ended_at_loss`]), nothing more is submitted, and once the device's idle wait
+    /// returns as its driver answers it ([`Core::wait_idle`], at once on a lost device), nothing
+    /// of the batch runs: the wait ends then, as the batch's completion where the semaphore
+    /// reached `value`, else as the loss.
     ///
     /// Err: [`Error::Vulkan`] (`VK_ERROR_DEVICE_LOST`) where the device is lost first.
     ///
     /// [`Work::flush`]: crate::submit::Work::flush
+    /// [`WorkState::ended_at_loss`]: crate::submit::WorkState::ended_at_loss
     pub(crate) fn wait(&self, core: &Core, value: u64) -> Result<(), Error> {
         let semaphores = [self.progress];
         let values = [value];
@@ -210,9 +224,18 @@ impl Done {
                     reached = true;
                     return Ok(());
                 }
-                // A lost device's pending batches never signal: the work side ends them.
-                Err(vk::Result::TIMEOUT) if core.work.lock().lost() => {
-                    return Err(vk::Result::ERROR_DEVICE_LOST)
+                // Past a loss, once nothing more is submitted and the device is idle as its
+                // driver answers, nothing of the batch runs.
+                Err(vk::Result::TIMEOUT) if core.work.lock().ended_at_loss() => {
+                    core.wait_idle();
+                    reached = matches!(
+                        reached_by_wait(&core.device, self.progress, value),
+                        Ok(true)
+                    );
+                    return match reached {
+                        true => Ok(()),
+                        false => Err(vk::Result::ERROR_DEVICE_LOST),
+                    };
                 }
                 Err(vk::Result::TIMEOUT) => {}
                 Err(result) => return Err(result),
