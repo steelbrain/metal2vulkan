@@ -1273,6 +1273,15 @@ pub enum DriverBug {
     /// [`Capabilities::pipeline_libraries`] is false and device creation enables neither
     /// extension of [`PIPELINE_LIBRARY_EXTENSIONS`].
     PipelineLibraries,
+    /// RADV (`VK_DRIVER_ID_MESA_RADV`), every version: an explicit `DRM_FORMAT_MOD_LINEAR`
+    /// image whose plane's row pitch is 8 texels past a multiple of 16, of 8- or 16-byte texels,
+    /// the driver takes and lays where asked, and the Radeon RX 550 (Mesa 26.3.2) reads its rows
+    /// at the next multiple of 16 texels, in copies, fetches and samples alike. A texture over a
+    /// dma-buf whose pitch in texels is no multiple of 16 takes the counted copy in place of that
+    /// image ([`PlaneLayoutCause::Misread`](crate::PlaneLayoutCause::Misread)). Mesa takes such a
+    /// pitch on the GPUs it lays out as GFX6 to GFX8 and, of 16-byte texels, GFX12; on GFX9 to
+    /// GFX11 it refuses it first.
+    LinearPlanePitch,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.

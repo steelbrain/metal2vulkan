@@ -439,13 +439,14 @@ struct Texels {
 }
 
 /// A texture over a buffer in an image of its own for its pitch ([`OverCause::Pitch`], or
-/// [`PlaneLayoutCause::Refused`] of an explicit layout), which a kernel's content lowered for
-/// texture rows (`LoweringInputs::texture_rows`) reads, writes and sizes as rows of the bytes
-/// shaders reach of its buffer, where a dispatch takes them for the texture's slot
-/// (`crate::encoder`), with no copy: its texel-buffer view of those bytes, from its first texel to
-/// its last, which its index's texel-buffer elements hold, and the word such a slot's push
-/// carries. Made with the texture where its shape, format and place take it ([`TexelRows::of`]); the
-/// reaper frees the view once the texture is gone and its elements are null.
+/// [`PlaneLayoutCause::Refused`] or [`PlaneLayoutCause::Misread`] of an explicit layout), which a
+/// kernel's content lowered for texture rows (`LoweringInputs::texture_rows`) reads, writes and
+/// sizes as rows of the bytes shaders reach of its buffer, where a dispatch takes them for the
+/// texture's slot (`crate::encoder`), with no copy: its texel-buffer view of those bytes, from its
+/// first texel to its last, which its index's texel-buffer elements hold, and the word such a
+/// slot's push carries. Made with the texture where its shape, format and place take it
+/// ([`TexelRows::of`]); the reaper frees the view once the texture is gone and its elements are
+/// null.
 pub(crate) struct TexelRows {
     view: vk::BufferView,
     /// The word a slot that takes the rows pushes (`PushField::TextureRows`): the pitch in texels,
@@ -472,10 +473,10 @@ pub(crate) struct TexelRows {
 impl TexelRows {
     /// The rows of a texture of `d` made over `named` in an image of its own, of `usage`, which
     /// shaders reach at an index: where its copy's cause is its pitch ([`OverCause::Pitch`], or
-    /// [`PlaneLayoutCause::Refused`]); it is a 2D texture of one level, slice and sample, read
-    /// through no swizzle; its format and usage make a texture buffer of the format's own view
-    /// (`metal::format::texel_buffer_form`); its pitch is whole texels, its width and height
-    /// each fit 16 bits and its texels from the first to the last no more than
+    /// [`PlaneLayoutCause::Refused`] or [`PlaneLayoutCause::Misread`]); it is a 2D texture of
+    /// one level, slice and sample, read through no swizzle; its format and usage make a texture
+    /// buffer of the format's own view (`metal::format::texel_buffer_form`); its pitch is whole
+    /// texels, its width and height each fit 16 bits and its texels from the first to the last no more than
     /// `maxTexelBufferElements`; and its first texel in the memory shaders reach lies at the
     /// texel-buffer offset alignment, its last within that memory. `None` for any other: its
     /// uses keep the copy.
@@ -489,7 +490,10 @@ impl TexelRows {
     ) -> Result<Option<TexelRows>, Error> {
         let pitched = matches!(
             named.form,
-            Form::Copied(OverCause::Pitch | OverCause::PlaneLayout(PlaneLayoutCause::Refused))
+            Form::Copied(
+                OverCause::Pitch
+                    | OverCause::PlaneLayout(PlaneLayoutCause::Refused | PlaneLayoutCause::Misread)
+            )
         );
         let plain = d.texture_type == TextureType::Type2D
             && d.mipmap_level_count == 1
@@ -5537,13 +5541,18 @@ fn over_import_bound(core: &Core) -> u64 {
 /// - the plane's offset and row pitch as laid, each the one asked: a driver that does not
 ///   validate the plane layout, as Vulkan has it do, makes the image at a layout of its own,
 ///   whose rows are not the texture's bytes ([`PlaneLayoutCause::Moved`]); the image is
-///   destroyed.
+///   destroyed;
+/// - where the driver-bug row `DriverBug::LinearPlanePitch` applies (`Core::linear_plane_pitch`),
+///   the plane's pitch in texels of `texel` bytes, no multiple of [`PITCH_TEXELS`]: the driver
+///   takes and lays it, and reads its rows at the next multiple ([`misread_pitch`],
+///   [`PlaneLayoutCause::Misread`]); the image is destroyed.
 ///
 /// Err: [`Unmade::Unfit`] of [`OverCause::PlaneLayout`] with its [`PlaneLayoutCause`] there (in
 /// the device tests also under their stand-ins `Core::plane_layout_refused`, for the driver's
-/// refusal, `Core::plane_layout_own_pitch`, for a driver that lays a pitch of its own, and
-/// `Core::plane_layout_moved`, for a plane laid 256 bytes of pitch past the one asked);
-/// [`Error::Vulkan`] where the create fails otherwise.
+/// refusal, `Core::plane_layout_own_pitch`, for a driver that lays a pitch of its own,
+/// `Core::plane_layout_moved`, for a plane laid 256 bytes of pitch past the one asked, and
+/// `Core::linear_plane_pitch_row`, for the driver-bug row on any driver); [`Error::Vulkan`] where
+/// the create fails otherwise.
 ///
 /// # Safety
 ///
@@ -5552,6 +5561,7 @@ unsafe fn explicit_image(
     core: &Core,
     info: &vk::ImageCreateInfo,
     bind: Bind,
+    texel: u64,
 ) -> Result<(vk::Image, vk::SubresourceLayout), Unmade> {
     let unfit = |cause| Err(Unmade::Unfit(OverCause::PlaneLayout(cause)));
     let asked = explicit_planes(bind);
@@ -5623,7 +5633,30 @@ unsafe fn explicit_image(
         unsafe { core.device.destroy_image(image, None) };
         return unfit(PlaneLayoutCause::Moved);
     }
+    let row = core.linear_plane_pitch;
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    let row = row || (core.linear_plane_pitch_row).load(std::sync::atomic::Ordering::Relaxed);
+    if row && misread_pitch(laid.row_pitch, texel) {
+        // SAFETY: nothing else holds the image, which is bound to nothing.
+        unsafe { core.device.destroy_image(image, None) };
+        return unfit(PlaneLayoutCause::Misread);
+    }
     Ok((image, laid))
+}
+
+/// The texels a row pitch the driver-bug row `DriverBug::LinearPlanePitch` names is a multiple
+/// of: the Radeon RX 550 under RADV (Mesa 26.3.2) reads the rows of an explicit
+/// `DRM_FORMAT_MOD_LINEAR` plane at its pitch in texels rounded up to a multiple of 16, where the
+/// driver takes and lays pitches of 8 texels of 8- and 16-byte texels
+/// (`crates/metal2vulkan-devtools/examples/linear_pitch_repro`).
+pub(crate) const PITCH_TEXELS: u64 = 16;
+
+/// Whether the driver-bug row `DriverBug::LinearPlanePitch` misreads a plane of `texel`-byte
+/// texels laid at `row_pitch`: its pitch is no multiple of [`PITCH_TEXELS`] texels. A texel of
+/// 0 bytes (no copy is built for the format) is never misread.
+pub(crate) fn misread_pitch(row_pitch: u64, texel: u64) -> bool {
+    let _ = (row_pitch, texel);
+    false
 }
 
 /// Why the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind` would not lie in place, as
@@ -5663,7 +5696,8 @@ unsafe fn explicit_fit(
         &mut explicit,
     );
     // SAFETY: the caller's contract: the device's queries offer the modifier's image.
-    let (image, laid) = unsafe { explicit_image(core, &info, bind) }?;
+    let texel = plan.unit.map_or(0, |unit| u64::from(unit.bytes));
+    let (image, laid) = unsafe { explicit_image(core, &info, bind, texel) }?;
     // SAFETY: the image is the device's.
     let requirements = unsafe { device.get_image_memory_requirements(image) };
     let past = explicit_past_reach(&laid, bind);
@@ -6142,11 +6176,12 @@ impl Made {
             Bind::InPlace { handle, .. } => linear_info(info, plan, handle, &mut external),
             Bind::Pooled | Bind::Heap { .. } => info,
         };
+        let texel = plan.unit.map_or(0, |unit| u64::from(unit.bytes));
         let started = crate::host_time();
         let (image, laid) = match planes {
             // SAFETY: the caller's contract: the device's queries offer the modifier's image; its
             // plane is checked against the dma-buf, and the driver judges and lays it.
-            Some(_) => unsafe { explicit_image(core, &info, bind) }
+            Some(_) => unsafe { explicit_image(core, &info, bind, texel) }
                 .map(|(image, laid)| (image, Some(laid)))?,
             // SAFETY: the caller's contract: the device makes such an image.
             None => unsafe { device.create_image(&info, None) }

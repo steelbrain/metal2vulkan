@@ -8988,6 +8988,7 @@ variant	metal2vulkan-runtime::PartialThreadgroupsSite::SimdGroups	SimdGroups { w
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::Structure	Structure { cause: PartialThreadgroupsCause }
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::Translator	Translator
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::VoteWord	VoteWord { static_length: u32, max: u32 }
+variant	metal2vulkan-runtime::PlaneLayoutCause::Misread	Misread
 variant	metal2vulkan-runtime::PlaneLayoutCause::Moved	Moved
 variant	metal2vulkan-runtime::PlaneLayoutCause::PastDmaBuf	PastDmaBuf
 variant	metal2vulkan-runtime::PlaneLayoutCause::Refused	Refused
@@ -9324,6 +9325,7 @@ variant	metal2vulkan-runtime::YCbCrPlanesGap::Swizzle	Swizzle
 variant	metal2vulkan-runtime::YCbCrPlanesGap::View	View
 variant	metal2vulkan-runtime::YCbCrRange::Full	Full
 variant	metal2vulkan-runtime::YCbCrRange::Video	Video
+variant	metal2vulkan-runtime::floor::DriverBug::LinearPlanePitch	LinearPlanePitch
 variant	metal2vulkan-runtime::floor::DriverBug::PipelineLibraries	PipelineLibraries
 variant	metal2vulkan-runtime::floor::Missing::Extension	Extension(&'static CStr)
 variant	metal2vulkan-runtime::floor::Missing::Feature	Feature { structure: &'static str, member: String }

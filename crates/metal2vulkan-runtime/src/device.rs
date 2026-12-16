@@ -312,6 +312,11 @@ pub(crate) struct Core {
     /// (`floor::Capabilities::pipeline_libraries`): every render content is made as libraries,
     /// each of its `VkPipeline`s a fast link of them (`crate::render`).
     pub(crate) pipeline_libraries: bool,
+    /// The driver-bug row `floor::DriverBug::LinearPlanePitch` applies to the device's driver
+    /// (`floor::Capabilities::driver_bugs`): a texture over a dma-buf whose explicit
+    /// `DRM_FORMAT_MOD_LINEAR` plane's pitch the driver misreads is the counted copy
+    /// (`texture::explicit_image`).
+    pub(crate) linear_plane_pitch: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
     pub(crate) fault: Option<ash::ext::device_fault::Device>,
@@ -467,6 +472,11 @@ pub(crate) struct Core {
     /// alone, and so does its read (`texture::explicit_image`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) plane_layout_moved: AtomicBool,
+    /// For the device tests: the driver-bug row `floor::DriverBug::LinearPlanePitch` applies, as
+    /// on RADV, whatever the device's driver (`linear_plane_pitch`). It exists in device test
+    /// builds alone, and so does its read (`texture::explicit_image`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) linear_plane_pitch_row: AtomicBool,
     /// For the device tests: where not 0, the driver lays the plane of each explicit
     /// `DRM_FORMAT_MOD_LINEAR` image of a texture over a dma-buf at this row pitch of its own,
     /// whatever pitch was asked, as AMDVLK 2025.Q2.1 lays a plane whose asked pitch is not its own:
@@ -1206,6 +1216,8 @@ impl Device {
             raster_order: capabilities.raster_order,
             render_passes,
             pipeline_libraries: capabilities.pipeline_libraries,
+            linear_plane_pitch: (capabilities.driver_bugs)
+                .contains(&crate::floor::DriverBug::LinearPlanePitch),
             fault,
             mesh,
             indirect,
@@ -1262,6 +1274,8 @@ impl Device {
             plane_layout_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             plane_layout_moved: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            linear_plane_pitch_row: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             plane_layout_own_pitch: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]

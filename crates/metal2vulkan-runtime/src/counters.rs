@@ -949,8 +949,9 @@ pub enum OverCause {
     /// in the dma-buf and at its `bytes_per_row`, ends past the dma-buf (its place plus its height
     /// of rows at that pitch), or the driver refuses
     /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), or the driver makes but lays at
-    /// another offset or row pitch: which of the three, its [`PlaneLayoutCause`]
-    /// ([`Metrics::over_copies_plane_layout`], which counts the three together).
+    /// another offset or row pitch, or a driver-bug row says the driver reads at another pitch:
+    /// which of the four, its [`PlaneLayoutCause`] ([`Metrics::over_copies_plane_layout`], which
+    /// counts the four together).
     PlaneLayout(PlaneLayoutCause),
     /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose own import of the dma-buf would
     /// pass half the device's `maxMemoryAllocationCount` in such imports
@@ -963,7 +964,7 @@ pub enum OverCause {
 
 impl OverCause {
     /// Its place in the counters' arrays by cause ([`Metrics`]' pair and unkept kinds of each
-    /// cause): the three [`PlaneLayoutCause`]s share [`OverCause::PlaneLayout`]'s.
+    /// cause): the four [`PlaneLayoutCause`]s share [`OverCause::PlaneLayout`]'s.
     const fn index(self) -> usize {
         match self {
             OverCause::HostMemory => 0,
@@ -1006,6 +1007,11 @@ pub enum PlaneLayoutCause {
     /// asked, where Vulkan has it validate the plane layout and refuse one it does not take
     /// (`VkImageDrmFormatModifierExplicitCreateInfoEXT`).
     Moved,
+    /// The driver takes and lays the plane as asked but reads its rows at another pitch, as a row
+    /// of the runtime's driver-bug table says
+    /// ([`DriverBug::LinearPlanePitch`](crate::floor::DriverBug::LinearPlanePitch)): on RADV, a
+    /// pitch in texels that is no multiple of 16. Decided once the driver has laid the plane.
+    Misread,
 }
 
 /// The kinds of counted copy [`Counters::over_copy_kinds`] keeps: the first this many copied.
@@ -4530,9 +4536,9 @@ pub struct Metrics {
     /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a dma-buf's one import
     /// whose explicit `DRM_FORMAT_MOD_LINEAR` image's one plane, at the texture's place in the
     /// dma-buf and its `bytes_per_row`, ends past the dma-buf, the driver refuses
-    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) or the driver lays elsewhere
-    /// ([`OverCause::PlaneLayout`]); each copied kind's cause names which
-    /// ([`PlaneLayoutCause`], [`OverCopyKind::cause`]).
+    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), the driver lays elsewhere, or a
+    /// driver-bug row says the driver reads elsewhere ([`OverCause::PlaneLayout`]); each copied
+    /// kind's cause names which ([`PlaneLayoutCause`], [`OverCopyKind::cause`]).
     pub over_copies_plane_layout: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_plane_layout: u64,

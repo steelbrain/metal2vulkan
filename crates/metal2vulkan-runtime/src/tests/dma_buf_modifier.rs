@@ -1046,6 +1046,137 @@ mod on_device {
         });
     }
 
+    /// The misread test's shapes and pitches: an `RGBA16Uint` 40x8 (8-byte texels) at 40, 48, 56
+    /// and 64 texels, two of them no multiple of 16, as the Radeon RX 550 takes and misreads, and
+    /// a `BGRA8Unorm` 64x16 at 64, 68 and 80 texels, 68 no multiple of 16 nor of 64 bytes, which
+    /// RADV refuses on every GPU before the driver-bug row is asked.
+    const MISREAD: [(Shape, &[u64]); 2] = [
+        (
+            Shape {
+                pixel_format: PixelFormat::RGBA16Uint,
+                format: vk::Format::R16G16B16A16_UINT,
+                texel: 8,
+                width: 40,
+                height: 8,
+            },
+            &[320, 384, 448, 512],
+        ),
+        (SHAPES[2], &[256, 272, 320]),
+    ];
+
+    /// Where the device's queries give a texture over a dma-buf its explicit modifier image
+    /// ([`Route::Explicit`]), in either arm ([`ARMS`]), with the driver-bug row
+    /// `DriverBug::LinearPlanePitch` applying (on RADV, `Core::linear_plane_pitch`, and on every
+    /// device under the device tests' stand-in `Core::linear_plane_pitch_row`), a texture whose
+    /// plane the driver takes and lays where asked at a pitch in texels that is no multiple of 16
+    /// is the counted copy under `OverCause::PlaneLayout(PlaneLayoutCause::Misread)`, its copies
+    /// counted in `Metrics::over_copies_plane_layout`; at a multiple of 16 it is in place; one the
+    /// driver refuses or lays elsewhere keeps that cause (`Refused`, `Moved`), checked first.
+    /// Without the row each plane the driver takes and lays where asked is in place. Every texture
+    /// reads its texels exact by a blit ([`MISREAD`]'s shapes and pitches, at the dma-buf's first
+    /// byte).
+    #[test]
+    fn a_texture_over_a_dma_buf_at_a_pitch_its_driver_misreads_is_copied_under_misread() {
+        each_device(Label::DmaBufModifierMisread, |name, _, device| {
+            let test = "dma_buf_modifier misread";
+            let len = (MISREAD.iter())
+                .flat_map(|(shape, pitches)| {
+                    pitches.iter().map(|pitch| pitch * u64::from(shape.height))
+                })
+                .max()
+                .expect("a pitch")
+                .next_multiple_of(4096);
+            let cases: usize = MISREAD.iter().map(|(_, pitches)| pitches.len()).sum();
+            let first = IndexClass::Texture.range().start;
+            let count = u32::try_from(2 * 2 * cases).expect("a count");
+            (device.grant_indices(IndexClass::Texture, first, count)).expect("a grant");
+            let mut index = first;
+            let drivers_row = device.core().linear_plane_pitch;
+            for (refused, arm) in ARMS {
+                refusing(&device, refused);
+                let Some((block, file, released)) =
+                    imported(test, name, &device, &round_bytes(len, 0))
+                else {
+                    refusing(&device, false);
+                    return;
+                };
+                let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+                let queue = device.new_command_queue(4).expect("a queue");
+                let counters = device.counters();
+                for (shape, pitches) in MISREAD {
+                    let routed = route(&device, shape, refused);
+                    if routed != Route::Explicit {
+                        println!(
+                            "{test}: {name}: {arm}: {:?}: route {routed:?}, not the explicit \
+                             image; not run",
+                            shape.pixel_format
+                        );
+                        continue;
+                    }
+                    for (&pitch, stand) in pitches.iter().flat_map(|p| [(p, false), (p, true)]) {
+                        let core = device.core();
+                        let answer = drivers_answer(name, &device, shape, 0, pitch);
+                        let said = match answer {
+                            Some((at, laid_pitch)) => format!("laid at {at}, pitch {laid_pitch}"),
+                            None => "refused".into(),
+                        };
+                        let row = drivers_row || stand;
+                        let off = !pitch.is_multiple_of(16 * shape.texel);
+                        let cause = match answer {
+                            None => Some(PlaneLayoutCause::Refused),
+                            Some(laid) if laid != (0, pitch) => Some(PlaneLayoutCause::Moved),
+                            Some(_) if row && off => Some(PlaneLayoutCause::Misread),
+                            Some(_) => None,
+                        };
+                        let before = counters.metrics();
+                        (core.linear_plane_pitch_row).store(stand, Ordering::Relaxed);
+                        let made = buffer.new_texture(&shape.descriptor(), Some(index), 0, pitch);
+                        (core.linear_plane_pitch_row).store(false, Ordering::Relaxed);
+                        let texture = made.unwrap_or_else(|error| {
+                            panic!("{name}: a texture over the dma-buf: {error}")
+                        });
+                        index += 1;
+                        let taken = form(&texture);
+                        let what = format!(
+                            "{name}: {arm}: {:?} {}x{} at pitch {pitch} ({} texels), the \
+                             driver's row {drivers_row}, the stand-in {stand}",
+                            shape.pixel_format,
+                            shape.width,
+                            shape.height,
+                            pitch / shape.texel
+                        );
+                        let want = match cause {
+                            None => "in place".to_string(),
+                            Some(cause) => format!("copied, {:?}", OverCause::PlaneLayout(cause)),
+                        };
+                        let got = read(name, &device, &queue, &texture, shape);
+                        let right = got == texels(shape, 0, pitch, 0);
+                        let after = counters.metrics();
+                        let counted =
+                            after.over_copies_plane_layout - before.over_copies_plane_layout;
+                        println!(
+                            "{test}: {what}: the driver's answer: {said}; {taken}, {counted} \
+                             copies under PlaneLayout; the blit read {}",
+                            if right { "right" } else { "WRONG" }
+                        );
+                        assert_eq!(taken, want, "{what}: the driver's answer: {said}");
+                        assert!(right, "{what}: {taken}: the blit read the CPU's texels");
+                        match cause {
+                            None => assert_eq!(counted, 0, "{what}"),
+                            Some(_) => {
+                                assert!(counted >= 1, "{what}: {counted} copies under PlaneLayout")
+                            }
+                        }
+                    }
+                }
+                refusing(&device, false);
+                drop((queue, buffer, block));
+                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+                drop(file);
+            }
+        });
+    }
+
     /// Sets the device tests' stand-in for a process with no fd to spare, which refuses each
     /// duplicate the runtime makes of a dma-buf's fd while it is set
     /// (`Core::dma_buf_dups_refused`).
