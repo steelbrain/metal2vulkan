@@ -94,12 +94,12 @@ mod on_device {
     /// Three `RGBA8Unorm` colours, colour 0 written where `writes_all`, colours 1 and 2 written
     /// where `writes_all` and their masks none elsewhere.
     fn colors(d: &mut RenderPipelineDescriptor, writes_all: bool) {
-        for at in 0..3 {
+        for (at, color) in d.color_attachments.iter_mut().take(3).enumerate() {
             let mut c = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
             if at > 0 && !writes_all {
                 c.write_mask = ColorWriteMask::NONE;
             }
-            d.color_attachments[at] = Some(c);
+            *color = Some(c);
         }
     }
 
