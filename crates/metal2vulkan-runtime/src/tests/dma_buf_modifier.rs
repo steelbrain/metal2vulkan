@@ -278,9 +278,14 @@ mod on_device {
         }
     }
 
-    /// The byte at `at` of the dma-buf in `round`.
+    /// The byte at `at` of the dma-buf in `round`: the low byte of a mix of the two (SplitMix64's
+    /// finalizer), so the bytes repeat at no period, and a texture read at one pitch never matches
+    /// its texels at another, as a pattern of period 256 bytes would at a pitch 256 bytes off.
     fn byte(at: u64, round: u32) -> u8 {
-        (at.wrapping_mul(7) + u64::from(round) * 101) as u8
+        let mut x = at.wrapping_add(u64::from(round).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (x ^ (x >> 31)) as u8
     }
 
     /// The dma-buf's `len` bytes in `round`.
@@ -564,6 +569,27 @@ mod on_device {
         pitches
     }
 
+    /// The pitches the pitches test tries for the rows a read of a texture of `shape` at `pitch`
+    /// took, in bytes, the asked one first: it rounded up to 16 texels (as the Radeon RX 550 reads
+    /// an explicit linear plane), to 64 texels, and to 256 bytes, and the shape's row rounded up
+    /// to 64 and to 256 bytes (a pitch the driver lays its own linear image at).
+    fn strides(shape: Shape, pitch: u64) -> Vec<u64> {
+        let mut tried = Vec::new();
+        for p in [
+            pitch,
+            pitch.next_multiple_of(16 * shape.texel),
+            pitch.next_multiple_of(64 * shape.texel),
+            pitch.next_multiple_of(256),
+            shape.row().next_multiple_of(64),
+            shape.row().next_multiple_of(256),
+        ] {
+            if !tried.contains(&p) {
+                tried.push(p);
+            }
+        }
+        tried
+    }
+
     /// `texels`, tightly packed `BGRA8Unorm` texels, as a reader of [`real_size`]'s kernels packs
     /// each into its word: red, green, blue and alpha from the lowest byte up.
     ///
@@ -594,8 +620,10 @@ mod on_device {
     /// runtime's counters say it took: the form, the over imports it holds
     /// (`Gauges::over_imports`: 1 in place over the explicit image's own import, 0 over the
     /// linear image or copied) and its copies (`Metrics::over_copies`, those under
-    /// `OverCause::PlaneLayout` among them); then each read's answer. The test fails once every
-    /// case has printed, naming each wrong read.
+    /// `OverCause::PlaneLayout` among them); then each read's answer, with the pitch its rows were
+    /// read at in texels: the asked one where it is right, else the first of [`strides`] whose
+    /// texels it read, or none. The test fails once every case has printed, naming each wrong
+    /// read.
     #[test]
     fn a_texture_over_a_dma_buf_reads_its_rows_at_its_pitch_in_every_read() {
         let Some(examples) = examples() else {
@@ -690,15 +718,29 @@ mod on_device {
                             i128::from(counters.gauges().over_imports) - i128::from(imports);
                         let taken = form(&texture);
                         let want = texels(shape, at, pitch, 0);
-                        let mut reads =
-                            vec![("blit", read(name, &device, &queue, &texture, shape) == want)];
+                        // The pitch in texels a read's rows were read at, of `got` as `expect`
+                        // gives a read of the texels at each of the pitches tried.
+                        let tried = strides(shape, pitch);
+                        let stride = |got: &[u8], expect: &dyn Fn(Vec<u8>) -> Vec<u8>| {
+                            let read_at =
+                                (tried.iter()).find(|&&p| expect(texels(shape, at, p, 0)) == got);
+                            match read_at {
+                                Some(p) => format!("rows {} texels apart", p / shape.texel),
+                                None => "rows at none of the pitches tried".to_string(),
+                            }
+                        };
+                        let same = |bytes: Vec<u8>| bytes;
+                        let blit = read(name, &device, &queue, &texture, shape);
+                        let mut reads = vec![("blit", blit == want, stride(&blit, &same))];
                         if shape.pixel_format == PixelFormat::BGRA8Unorm {
                             let on = (&device, &queue);
                             let size = [shape.width, shape.height];
                             let pack = Pack::unorm(8, 4);
                             let words = packed_rgba(&want);
+                            let packed = |bytes: Vec<u8>| packed_rgba(&bytes);
                             let kernel = |got: Result<Vec<u8>, String>| {
-                                got.unwrap_or_else(|error| panic!("{what}: {error}")) == words
+                                let got = got.unwrap_or_else(|error| panic!("{what}: {error}"));
+                                (got == words, stride(&got, &packed))
                             };
                             let by_read = kernel_read(
                                 name,
@@ -708,7 +750,8 @@ mod on_device {
                                 &pack,
                                 &words,
                             );
-                            reads.push(("kernel read()", kernel(by_read)));
+                            let (right, rows) = kernel(by_read);
+                            reads.push(("kernel read()", right, rows));
                             let by_sample = kernel_read(
                                 name,
                                 on,
@@ -717,7 +760,8 @@ mod on_device {
                                 &pack,
                                 &words,
                             );
-                            reads.push(("kernel sample", kernel(by_sample)));
+                            let (right, rows) = kernel(by_sample);
+                            reads.push(("kernel sample", right, rows));
                         }
                         let (_, reading, sampling) = (states.iter())
                             .find(|(format, _, _)| *format == shape.pixel_format)
@@ -729,7 +773,7 @@ mod on_device {
                             encoder.set_render_pipeline_state(reading)?;
                             encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
                         });
-                        reads.push(("draw read()", by_draw == want));
+                        reads.push(("draw read()", by_draw == want, stride(&by_draw, &same)));
                         // One, then the reciprocals of the width and the height.
                         let constants = floats(&[
                             1.0,
@@ -749,16 +793,19 @@ mod on_device {
                             encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
                         });
                         // One less a normalized channel is its complement, at 8 bits and at 16.
-                        let complement: Vec<u8> = want.iter().map(|byte| !byte).collect();
-                        reads.push(("draw sample", by_sample == complement));
+                        let complemented =
+                            |bytes: Vec<u8>| bytes.iter().map(|byte| !byte).collect::<Vec<u8>>();
+                        let complement = complemented(want.clone());
+                        let rows = stride(&by_sample, &complemented);
+                        reads.push(("draw sample", by_sample == complement, rows));
                         let after = counters.metrics();
                         let copies = after.over_copies - before.over_copies;
                         let plane =
                             after.over_copies_plane_layout - before.over_copies_plane_layout;
                         let answers = (reads.iter())
-                            .map(|(read, right)| match right {
-                                true => format!("{read} right"),
-                                false => format!("{read} WRONG"),
+                            .map(|(read, right, rows)| match right {
+                                true => format!("{read} right ({rows})"),
+                                false => format!("{read} WRONG ({rows})"),
                             })
                             .collect::<Vec<_>>()
                             .join(", ");
@@ -767,7 +814,7 @@ mod on_device {
                              {taken}, {imported} over imports, {copies} copies ({plane} under \
                              PlaneLayout); {answers}"
                         );
-                        if reads.iter().any(|&(_, right)| !right) {
+                        if reads.iter().any(|(_, right, _)| !right) {
                             wrong.push(format!(
                                 "{what}: {taken}, the driver's answer: {said}: {answers}"
                             ));
