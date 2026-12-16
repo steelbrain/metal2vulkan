@@ -372,6 +372,7 @@ labels! {
     DmaBufModifierForms = "dma_buf_modifier_forms",
     DmaBufModifierImportFailure = "dma_buf_modifier_import_failure",
     DmaBufModifierNoSpareFd = "dma_buf_modifier_no_spare_fd",
+    DmaBufModifierPitches = "dma_buf_modifier_pitches",
     DmaBufModifierPlaneLayout = "dma_buf_modifier_plane_layout",
     DmaBufRule = "dma_buf_rule",
     DmaBufsSubmitCost = "dma_bufs_submit_cost",
