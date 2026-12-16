@@ -36,7 +36,10 @@ const PAYLOAD: [&str; 4] = [
 const ONE_PLACE: &str = "payload_flags()";
 
 /// The chains that push a payload's structure without the one place's flags, each its file and
-/// the structure, one chain each: a Direct3D 11 texture's import (the module's docs).
+/// the structure, one chain each: a Direct3D 11 texture's import (the module's docs). It is the
+/// exception because nothing else in the runtime allocates or imports a Direct3D 11 texture's
+/// memory, so no second allocation of that payload can ask other flags, and the import is bound
+/// to an image alone, which needs no device address.
 const OUTSIDE: [(&str, &str); 1] = [("d3d11.rs", "vk::ImportMemoryWin32HandleInfoKHR::")];
 
 /// One chain: its line, the payload structures it pushes, whether it pushes the one place's
