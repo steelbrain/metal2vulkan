@@ -1090,6 +1090,9 @@ struct Atomics {
     submit_call_nanos: AtomicU64,
     submit_call_max_nanos: AtomicU64,
     pipeline_creation_nanos: AtomicU64,
+    pipeline_creation_max_nanos: AtomicU64,
+    pipeline_cache_hits: AtomicU64,
+    pipeline_cache_misses: AtomicU64,
     translation_nanos: AtomicU64,
     render_translation_nanos: AtomicU64,
     /// The render descriptors' fragment functions lowered: their count and total nanoseconds
@@ -1896,9 +1899,16 @@ impl Counters {
         }
     }
 
-    /// A `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call that took `nanos`
-    /// nanoseconds ([`Metrics::pipeline_creation_nanos`]).
-    pub(crate) fn pipeline_creation(&self, nanos: u64) {
+    /// A `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call of one pipeline that took
+    /// `nanos` nanoseconds ([`Metrics::pipeline_creation_nanos`],
+    /// [`Metrics::pipeline_creation_max_nanos`]), its creation feedback's flags `_feedback`
+    /// ([`Metrics::pipeline_cache_hits`], [`Metrics::pipeline_cache_misses`]): empty for a call
+    /// that made no pipeline.
+    pub(crate) fn pipeline_creation(
+        &self,
+        nanos: u64,
+        _feedback: ash::vk::PipelineCreationFeedbackFlags,
+    ) {
         self.atomics
             .pipeline_creation_nanos
             .fetch_add(nanos, Relaxed);
@@ -2829,6 +2839,9 @@ impl Counters {
             submit_call_nanos: a.submit_call_nanos.load(Relaxed),
             submit_call_max_nanos: a.submit_call_max_nanos.load(Relaxed),
             pipeline_creation_nanos: a.pipeline_creation_nanos.load(Relaxed),
+            pipeline_creation_max_nanos: a.pipeline_creation_max_nanos.load(Relaxed),
+            pipeline_cache_hits: a.pipeline_cache_hits.load(Relaxed),
+            pipeline_cache_misses: a.pipeline_cache_misses.load(Relaxed),
             translation_nanos: a.translation_nanos.load(Relaxed),
             render_translation_nanos: a.render_translation_nanos.load(Relaxed),
             fragment_lowerings: fragment_lowerings[0],
@@ -3790,6 +3803,27 @@ pub struct Metrics {
     /// failed among them: the driver's side of a pipeline's make. Calls on several threads at once
     /// each count their own time, so where they overlap the total passes the time that went by.
     pub pipeline_creation_nanos: u64,
+    /// No Metal counterpart: the longest of those calls, in nanoseconds, a compute or a graphics
+    /// pipeline's, a graphics pipeline library's and a link's included, one that failed too: the
+    /// driver's longest single pipeline make. A maximum since the device was made, so the
+    /// difference of two reads does not apply to it.
+    pub pipeline_creation_max_nanos: u64,
+    /// No Metal counterpart: of those calls, the ones that made their pipeline and whose creation
+    /// feedback (`VkPipelineCreationFeedbackCreateInfo`, which each call chains, Vulkan 1.3's)
+    /// the driver marked valid and set
+    /// `VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT` in: the driver found the
+    /// pipeline in the cache the call named (the device's one `VkPipelineCache`, or for a kernel
+    /// past the stage bound the cache of its own entry) and skipped most of the make's work. A
+    /// call whose feedback the driver left invalid counts here and in
+    /// [`pipeline_cache_misses`](Self::pipeline_cache_misses) not at all, so the two may sum to
+    /// fewer than the pipelines and libraries made; and Vulkan asks a driver to set the bit only
+    /// where it can ("should"), so a driver may count every call as a miss.
+    pub pipeline_cache_hits: u64,
+    /// No Metal counterpart: of those calls, the ones that made their pipeline and whose creation
+    /// feedback the driver marked valid without the cache-hit bit: makes the driver did not take
+    /// from the cache the call named, as [`pipeline_cache_hits`](Self::pipeline_cache_hits)
+    /// counts the ones it took.
+    pub pipeline_cache_misses: u64,
     /// First-use waits: encoding calls that waited while the `VkPipeline` they needed was made,
     /// for a workgroup size (a threadgroup size, or the tile of an image-only kernel's grid more
     /// than one deep) or threadgroup memory lengths no state of the kernel's content had run with

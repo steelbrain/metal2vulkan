@@ -482,8 +482,10 @@ pub(crate) fn made(
     };
     let began = host_time();
     let created = make(cache, module);
-    core.counters
-        .pipeline_creation(host_time().saturating_sub(began));
+    core.counters.pipeline_creation(
+        host_time().saturating_sub(began),
+        vk::PipelineCreationFeedbackFlags::empty(),
+    );
     // SAFETY: the cache and the module are the device's, and the create that used them has
     // returned; a module may be destroyed while pipelines made of it are in use.
     unsafe {

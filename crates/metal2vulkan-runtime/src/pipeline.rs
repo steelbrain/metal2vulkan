@@ -1877,8 +1877,10 @@ pub(crate) fn created_through_cache(
     let creation = cache::creation(core);
     let began = host_time();
     let made = create(creation.handle());
-    core.counters
-        .pipeline_creation(host_time().saturating_sub(began));
+    core.counters.pipeline_creation(
+        host_time().saturating_sub(began),
+        vk::PipelineCreationFeedbackFlags::empty(),
+    );
     drop(creation);
     Ok(made.map_err(|(_, result)| Error::Vulkan { call, result })?[0])
 }

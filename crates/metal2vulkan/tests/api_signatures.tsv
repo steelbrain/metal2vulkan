@@ -1791,12 +1791,15 @@ field	metal2vulkan-runtime::Metrics.partial_variant_whole_grids	pub partial_vari
 field	metal2vulkan-runtime::Metrics.pass_home_barriers	pub pass_home_barriers: u64
 field	metal2vulkan-runtime::Metrics.pass_start_barriers	pub pass_start_barriers: u64
 field	metal2vulkan-runtime::Metrics.passes	pub passes: u64
+field	metal2vulkan-runtime::Metrics.pipeline_cache_hits	pub pipeline_cache_hits: u64
 field	metal2vulkan-runtime::Metrics.pipeline_cache_lock_wait_max_nanos	pub pipeline_cache_lock_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipeline_cache_lock_wait_nanos	pub pipeline_cache_lock_wait_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipeline_cache_lock_waits	pub pipeline_cache_lock_waits: u64
 field	metal2vulkan-runtime::Metrics.pipeline_cache_looks_skipped	pub pipeline_cache_looks_skipped: u64
+field	metal2vulkan-runtime::Metrics.pipeline_cache_misses	pub pipeline_cache_misses: u64
 field	metal2vulkan-runtime::Metrics.pipeline_cache_writes_skipped	pub pipeline_cache_writes_skipped: u64
 field	metal2vulkan-runtime::Metrics.pipeline_caches_replaced	pub pipeline_caches_replaced: u64
+field	metal2vulkan-runtime::Metrics.pipeline_creation_max_nanos	pub pipeline_creation_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipeline_creation_nanos	pub pipeline_creation_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipeline_link_max_nanos	pub pipeline_link_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipeline_link_nanos	pub pipeline_link_nanos: u64
