@@ -21,10 +21,11 @@ mod on_device {
     use crate::tests::real_size::on_device::{kernel_read, Pack, Readers};
     use crate::texture::TextureObject;
     use crate::{
-        Block, Buffer, BufferLayout, CommandQueue, Device, Error, IndexClass, Limit, LoadAction,
-        MemoryClass, OverCause, PixelFormat, PlaneLayoutCause, PrimitiveType, RenderPassDescriptor,
-        RenderPipelineState, StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace,
-        TextureType, TextureUsage,
+        Block, BufferLayout, ColorAttachmentDescriptor, CommandQueue, Device, Error,
+        FunctionDescriptor, IndexClass, Limit, LoadAction, MemoryClass, OverCause, PixelFormat,
+        PlaneLayoutCause, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, StageSource, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
     use std::fs::File;
@@ -582,9 +583,12 @@ mod on_device {
     /// ([`wide_pitches`]), at the dma-buf's first byte and [`FAR`] into it (at the first byte of a
     /// buffer there), in each arm ([`ARMS`]), reads its texels at
     /// its own pitch in every read that reaches it: a blit out, and of the `BGRA8Unorm` shapes a
-    /// kernel's `read()`, a kernel's sample (nearest, normalized, at each texel's centre) and a
-    /// draw that reads each texel at its fragment's own pixel (`own_pixel_fragment`, with no
-    /// colour added) into a `BGRA8Unorm` target of the texture's size, which a blit then reads.
+    /// kernel's `read()`, a kernel's sample (nearest, normalized, at each texel's centre), and two
+    /// draws into a `BGRA8Unorm` target of the texture's size that a blit then reads: one that
+    /// reads each texel at its fragment's own pixel (`own_pixel_fragment`, with no colour added),
+    /// and one that samples it there (nearest, normalized, at the pixel's centre:
+    /// `real_size_overs`' `loop_fragment`, which draws one less the texel, so the target holds
+    /// each byte's complement).
     /// Each case prints the route the device's queries give ([`route`]), the driver's answer to
     /// the explicit image's plane where that is the route ([`drivers_answer`]), and what the
     /// runtime's counters say it took: the form, the over imports it holds
@@ -600,7 +604,18 @@ mod on_device {
         let Some(kernels) = crate::tests::real_size::on_device::library() else {
             return;
         };
+        let Some(overs) = crate::tests::real_size_overs::on_device::library() else {
+            return;
+        };
         let own_pixel = descriptor(&examples, "own_pixel_fragment", PixelFormat::BGRA8Unorm);
+        let function = |f: &str| {
+            StageSource::Function(FunctionDescriptor::new(
+                overs.function(f).expect("the function"),
+            ))
+        };
+        let mut centre = RenderPipelineDescriptor::new(function("cover"));
+        centre.fragment = Some(function("loop_fragment"));
+        centre.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::BGRA8Unorm));
         each_device(Label::DmaBufModifierPitches, |name, _, device| {
             let test = "dma_buf_modifier pitches";
             let span = (WIDE.iter())
@@ -620,6 +635,7 @@ mod on_device {
             (device.grant_indices(IndexClass::Texture, first, count)).expect("a grant");
             let readers = Readers::new(name, &device, &kernels);
             let drawing = state(name, &device, &own_pixel);
+            let sampling = state(name, &device, &centre);
             let whole = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
             let far = (device.new_buffer(block.id, FAR, len - FAR, None)).expect("a buffer");
             let queue = device.new_command_queue(4).expect("a queue");
@@ -690,15 +706,34 @@ mod on_device {
                                 &words,
                             );
                             reads.push(("kernel sample", kernel(by_sample)));
-                            let drawn = draw_read(
-                                &what,
-                                (&device, &queue),
-                                &drawing,
-                                (&positions, &colors),
-                                &texture,
-                                shape,
-                            );
-                            reads.push(("draw read()", drawn == want));
+                            let by_draw = drawn(&what, (&device, &queue), shape, |encoder| {
+                                encoder.set_vertex_buffer(Some(&positions), 0, 0)?;
+                                encoder.set_vertex_buffer(Some(&colors), 0, 1)?;
+                                encoder.set_fragment_texture(Some(&texture), 0)?;
+                                encoder.set_render_pipeline_state(&drawing)?;
+                                encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                            });
+                            reads.push(("draw read()", by_draw == want));
+                            // One, then the reciprocals of the width and the height.
+                            let constants = floats(&[
+                                1.0,
+                                1.0,
+                                1.0,
+                                1.0,
+                                1.0 / shape.width as f32,
+                                1.0 / shape.height as f32,
+                                0.0,
+                                0.0,
+                            ]);
+                            let by_sample = drawn(&what, (&device, &queue), shape, |encoder| {
+                                encoder.set_render_pipeline_state(&sampling)?;
+                                encoder.set_fragment_texture(Some(&texture), 0)?;
+                                encoder.set_fragment_sampler_state(Some(&readers.sampler), 0)?;
+                                encoder.set_fragment_bytes(&constants, 0)?;
+                                encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                            });
+                            let complement: Vec<u8> = want.iter().map(|byte| !byte).collect();
+                            reads.push(("draw sample", by_sample == complement));
                         }
                         let after = counters.metrics();
                         let copies = after.over_copies - before.over_copies;
@@ -738,16 +773,13 @@ mod on_device {
         });
     }
 
-    /// `texture`'s texels, of `shape`, read by a draw of `drawing` (`own_pixel_fragment` over
-    /// `colored_vertex`, `vertices` one triangle over the whole target with no colour) into a
-    /// `BGRA8Unorm` target of its size, cleared first, then read by a blit, tightly packed.
-    fn draw_read(
+    /// What a draw that `encode` encodes (its state, its resources and the draw) writes into a
+    /// `BGRA8Unorm` target of `shape`'s size, cleared first, read by a blit, tightly packed.
+    fn drawn(
         what: &str,
         (device, queue): (&Device, &CommandQueue),
-        drawing: &RenderPipelineState,
-        (positions, colors): (&Buffer, &Buffer),
-        texture: &Texture,
         shape: Shape,
+        encode: impl FnOnce(&mut RenderCommandEncoder) -> Result<(), Error>,
     ) -> Vec<u8> {
         let mut d = TextureDescriptor::new(
             TextureType::Type2D,
@@ -766,12 +798,7 @@ mod on_device {
         c.store_action = StoreAction::Store;
         let mut encoder = (command_buffer.render_command_encoder(&pass))
             .unwrap_or_else(|error| panic!("{what}: {error}"));
-        let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{what}: {e}"));
-        draw(encoder.set_vertex_buffer(Some(positions), 0, 0));
-        draw(encoder.set_vertex_buffer(Some(colors), 0, 1));
-        draw(encoder.set_fragment_texture(Some(texture), 0));
-        draw(encoder.set_render_pipeline_state(drawing));
-        draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+        encode(&mut encoder).unwrap_or_else(|error| panic!("{what}: the draw: {error}"));
         encoder.end_encoding();
         run(what, &command_buffer);
         let target_shape = Shape {
