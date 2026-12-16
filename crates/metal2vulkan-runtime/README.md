@@ -3731,7 +3731,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   function samples through a constexpr sampler of such a border, among its `precision_notes`.
 - A drawable's texture (see "Presenting") has no view of another pixel format
   (`Gap::TextureView`), and a draw that reads it as an attachment of its own pass is `Gap::Draw`
-  of `AttachmentRead`: the swapchain's image lists no other format and has no feedback usage.
+  of `AttachmentRead` (`ImageWithoutReads`): the swapchain's image lists no other format and has
+  no feedback usage.
 - A texture of Metal's 4:2:2 chroma-pair formats, `GBGR422` and `BGRG422`, is held as its bytes,
   an `R8G8_UNORM` image at its full width, since Vulkan's 4:2:2 formats (`G8B8G8R8_422_UNORM`,
   `B8G8R8G8_422_UNORM`) are viewed only through a sampler Y′CbCr conversion, whose chroma
@@ -3839,8 +3840,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   rendering begins. The
   image of floats, the load's draw, the store's draws (one for `RGB8_444_2P`, two for
   `RGB8_420_2P`) and the band's clear are copies Metal does not make. A draw's read of the
-  planes inside the pass is refused (`Gap::Draw` of `AttachmentRead`), and so is a pass into the
-  texture once a texture made later took its index (`YCbCrPlanesGap::Displaced`).
+  planes inside the pass is refused (`Gap::Draw` of `AttachmentRead`, `StoredPlane`), and so is a
+  pass into the texture once a texture made later took its index (`YCbCrPlanesGap::Displaced`).
 - A texture of `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` held as its planes, of
   render-target usage or Metal's unknown usage, renders through an image of floats as a two-plane
   RGB texture does (above), its planes made for shader read and write, never as attachments. A
@@ -7580,15 +7581,20 @@ cache is answered compile-required on both.
   `[[viewport_array_index]]` under viewports of different ranges, for a vertex function the
   consumer compiled, or for a mesh draw: above, and the depth range twin's known gap below); a
   pipeline state whose formats are not the pass's attachments' (but for colours past the pass's
-  last colour attachment, above), a draw that binds a texture whose image the pass
-  renders, where neither the feedback loop nor a copy reads it: on a device without the attachment
-  reads, from the vertex function at the rendered level and layer, written, of a depth or stencil
-  attachment, of an image the device takes neither the feedback usage nor a shadow for (its format's
-  image, or in place over a buffer its linear image), or of an image two attachments of the pass
-  render; on every device, of a surface plane the pass renders in its stand-in (below); and, on a
-  device that does not report `supportsNonZeroFirstInstance` (lavapipe and the UHD 630 among the
-  lab's), a draw at a base instance other than 0 through a state that steps a layout per instance at
-  a rate above 1 (`DividedBaseInstance`: Vulkan's divisor takes `firstInstance` 0 alone there,
+  last colour attachment, above), a draw that binds a texture whose image the pass renders, where
+  neither the feedback loop nor a copy reads it (`AttachmentRead`, its `AttachmentReadCause`
+  naming why): on every device, with the attachment feedback loop or without it, a read from the
+  vertex function (a mesh draw's object or mesh function) at the rendered level and layer
+  (`PreRasterizationRead`), a written one, one of a depth or stencil attachment, one of an image
+  two attachments of the pass render, one of a surface plane the pass renders in its stand-in
+  (below) and one of a two-plane texture's plane the pass stores as it ends; on a device whose
+  format query takes neither the feedback usage nor a shadow for the image (its format's image,
+  or in place over a buffer its linear image), and for a drawable's texture, any read; on a
+  device without the attachment feedback loop, a read through a shadow, which holds one layer, of
+  an attachment of a layered pass or a 3D texture's depth plane; and, on a device that does not
+  report `supportsNonZeroFirstInstance` (lavapipe and the UHD 630 among the lab's), a draw at a
+  base instance other than 0 through a state that steps a layout per instance at a rate above 1
+  (`DividedBaseInstance`: Vulkan's divisor takes `firstInstance` 0 alone there,
   VUID-vkCmdDraw-pNext-09461); the same draw from base instance 0 runs. An indirect draw through
   such a state, whose base instance the GPU reads, is refused alike. Every attachment the replay
   streams read through a texture is a colour render target of `Private` storage, read from the
@@ -7666,10 +7672,10 @@ cache is answered compile-required on both.
   pass, made at the first and freed with the plane (`Gauges::plane_stand_ins`,
   `plane_stand_in_bytes`); that recording's eight rotating surfaces held at most 8 stand-ins,
   59,768,832 bytes. A draw of such a pass that reads the plane
-  through a texture is `Gap::Draw` of `AttachmentRead`, and one whose fragment function fetches it
-  (`[[color(n)]]`) of `FetchedAttachment`: the plane holds what the pass rendered only after its
-  end. A device whose linear tiling offers the plane's format as a colour attachment renders it in
-  place in every pass, with no copy and no stand-in.
+  through a texture is `Gap::Draw` of `AttachmentRead` (`StandIn`), and one whose fragment function
+  fetches it (`[[color(n)]]`) of `FetchedAttachment`: the plane holds what the pass rendered only
+  after its end. A device whose linear tiling offers the plane's format as a colour attachment
+  renders it in place in every pass, with no copy and no stand-in.
 - A surface plane whose texture's usage holds `ShaderRead` and `RenderTarget`, where the handle's
   image format query (`vkGetPhysicalDeviceImageFormatProperties2`: the plane's format, the
   handle's linear tiling, external as the handle, with the feedback usage added) refuses the
@@ -7881,13 +7887,13 @@ cache is answered compile-required on both.
   (`Refusal::AttachmentPlace`, naming the last slice or plane the pass would render; Metal's
   validation layer stops the second, and plain Metal renders the planes in range and drops the
   layers past the depth), and a draw that reads one of its pass's attachments through a texture
-  on a device without the attachment feedback loop (`Gap::Draw`, `AttachmentRead`: an
-  attachment's shadow holds one layer, and no 3D texture's depth plane, which a pass of one layer
-  refuses the same way). A vertex function's `[[render_target_array_index]]` and
-  `[[viewport_array_index]]` are stored as the function writes them. Metal requires the same value
-  at every vertex of a primitive; where a program breaks that, the layer or viewport is the
-  device's choice. An index the function declares and never writes, which Metal gives no value,
-  is stored as 0, the same at every vertex.
+  on a device without the attachment feedback loop (`Gap::Draw`, `AttachmentRead` of
+  `LayeredShadow`: an attachment's shadow holds one layer, and no 3D texture's depth plane, which a
+  pass of one layer refuses the same way, `DepthPlaneShadow`). A vertex function's
+  `[[render_target_array_index]]` and `[[viewport_array_index]]` are stored as the function writes
+  them. Metal requires the same value at every vertex of a primitive; where a program breaks that,
+  the layer or viewport is the device's choice. An index the function declares and never writes,
+  which Metal gives no value, is stored as 0, the same at every vertex.
 - A `Clear` pass of one layer that encodes no draw clears Metal's render area rounded up to 32
   pixels a side, where a Mac clears the whole level and slice of a texture it keeps losslessly
   compressed, which no Vulkan query tells. A pass whose attachments differ in size reaches the

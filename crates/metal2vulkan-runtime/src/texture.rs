@@ -45,9 +45,9 @@ use crate::counters::{
 };
 use crate::device::{lock, Core, Device};
 use crate::error::{
-    BufferTextureClass, ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit, Refusal,
-    RenderPassKind, StorageElementCase, TextureBacking, TextureBytesCause, TextureFormatCause,
-    TextureViewKind, TwoPlaneGap, YCbCrPlanesGap,
+    AttachmentReadCause, BufferTextureClass, ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit,
+    Refusal, RenderPassKind, StorageElementCase, TextureBacking, TextureBytesCause,
+    TextureFormatCause, TextureViewKind, TwoPlaneGap, YCbCrPlanesGap,
 };
 use crate::handed::Aliases;
 use crate::hazard::{Access, HeapId};
@@ -8267,9 +8267,29 @@ pub(crate) trait TextureObject {
     /// `attachment_reads`): its image in the feedback layout, or, on a device without the
     /// attachment feedback loop, its view of its image's shadow.
     fn attachment_reads(&self) -> bool {
-        self.object().image_of().is_some_and(|image| {
-            image.attachment_reads && (image.looped() || self.object().shadow.is_some())
-        })
+        self.attachment_read_cause().is_none()
+    }
+
+    /// Why a draw may not read an attachment of its own pass through it, where
+    /// [`attachment_reads`](Self::attachment_reads) says it may not; `None` where it may. An image
+    /// that takes neither the feedback usage nor a shadow is a depth or stencil attachment's, by
+    /// its aspects, or a colour one's ([`AttachmentReadCause::DepthStencil`],
+    /// [`AttachmentReadCause::ImageWithoutReads`]), and a texture buffer, which has no image, is
+    /// the latter; an image read through its shadow needs the texture's view of it
+    /// ([`AttachmentReadCause::NoShadowView`]).
+    fn attachment_read_cause(&self) -> Option<AttachmentReadCause> {
+        let Some(image) = self.object().image_of() else {
+            return Some(AttachmentReadCause::ImageWithoutReads);
+        };
+        if !image.attachment_reads {
+            let depth_stencil = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
+            return Some(match image.aspects.intersects(depth_stencil) {
+                true => AttachmentReadCause::DepthStencil,
+                false => AttachmentReadCause::ImageWithoutReads,
+            });
+        }
+        (!image.looped() && self.object().shadow.is_none())
+            .then_some(AttachmentReadCause::NoShadowView)
     }
 
     /// Whether a draw reads an attachment of its own pass through it in the feedback layout

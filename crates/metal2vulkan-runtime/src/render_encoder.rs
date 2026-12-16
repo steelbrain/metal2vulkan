@@ -5408,12 +5408,19 @@ impl RenderCommandEncoder {
                 found.in_place.slots.push((slot, color));
                 continue;
             }
-            let readable = texture.attachment_reads()
-                && !access.writes()
-                && (table == FRAGMENT || !reaches)
-                && rendered.next().is_none();
-            if !readable {
-                return Err(attachment_read(AttachmentReadCause::ImageWithoutReads));
+            // Read from the fragment function alone, never written, of an image a draw may read
+            // so that one attachment of the pass renders; the first cause that holds is named.
+            let cause = (texture.attachment_read_cause())
+                .or_else(|| access.writes().then_some(AttachmentReadCause::Written))
+                .or_else(|| {
+                    (table != FRAGMENT && reaches)
+                        .then_some(AttachmentReadCause::PreRasterizationRead)
+                })
+                .or_else(|| {
+                    (rendered.next().is_some()).then_some(AttachmentReadCause::SharedImage)
+                });
+            if let Some(cause) = cause {
+                return Err(attachment_read(cause));
             }
             if !texture.looped() {
                 // A shadow holds what one layer of its attachment rendered, and no depth plane of

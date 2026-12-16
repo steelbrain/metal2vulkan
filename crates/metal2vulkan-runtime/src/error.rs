@@ -2406,8 +2406,8 @@ pub enum AttachmentReadCause {
     /// The vertex function, or a mesh draw's object or mesh function, reaching the level and layer
     /// the pass renders. The runtime reads an attachment of the pass through a texture from the
     /// fragment function alone, on every device, through the feedback loop and through a shadow
-    /// alike; the fragment function's binding of the same texture is not refused for it. Metal's
-    /// counterpart is `setVertexTexture:atIndex:` (`setObjectTexture:atIndex:`,
+    /// alike, and a draw that binds the texture to the fragment function alone reads it where no
+    /// other cause holds. Metal's counterpart is `setVertexTexture:atIndex:` (`setObjectTexture:atIndex:`,
     /// `setMeshTexture:atIndex:`) of a texture the pass renders.
     PreRasterizationRead,
     /// Two attachments of the pass that share the texture's hazards: its image at two attachments
