@@ -33,12 +33,14 @@
 //! such draw records nothing: everything before the pass is ordered before it.
 //!
 //! A draw may read an attachment of its own pass through a texture, as Metal reads a render target,
-//! on every device: through the attachment feedback loop where the device has it, else through a
-//! copy. Its image is a colour render target not in place over a
-//! buffer, whose home is general where it has a storage view, shader-read-only where shaders read
-//! it, else the attachment layout, and general whatever its usage under unified image layouts. An
-//! attachment renders at home general or attachment, and a move to the feedback layout and back is
-//! from and to its home.
+//! from its vertex function or its fragment function, on every device: through the attachment
+//! feedback loop where the device has it, else through a copy. A mesh draw's object or mesh
+//! function's read of the level and layer the pass renders is refused
+//! ([`AttachmentReadCause::ObjectRead`], [`AttachmentReadCause::MeshRead`]). Its image is a colour
+//! render target not in place over a buffer, whose home is general where it has a storage view,
+//! shader-read-only where shaders read it, else the attachment layout, and general whatever its
+//! usage under unified image layouts. An attachment renders at home general or attachment, and a
+//! move to the feedback layout and back is from and to its home.
 //!
 //! Through the feedback loop: at the pass's first draw that reads the image, the rendering ends,
 //! one barrier moves the whole image to the feedback layout (its rendered level and layer from the
@@ -68,7 +70,8 @@
 //! barrier between the two, and a colour read after every earlier fragment of its pixel. A memory
 //! barrier after draws that wrote no memory, where the pass moved an image, is owed to the next
 //! draw that reads an attachment, and so is a colour read's order. A draw whose reads through the
-//! loop are at its fragments' own pixels alone, in a pass of one layer and one sample, pays it by
+//! loop are at its fragments' own pixels alone (its fragment function's slots that read only there;
+//! a vertex function's read is beyond them), in a pass of one layer and one sample, pays it by
 //! one by-region barrier inside the rendering, from the colour attachments' writes to the fragment
 //! shader's sampled reads, which `dynamicRenderingLocalRead` allows in a dynamic rendering (it is
 //! enabled with the loop): a global memory barrier, as an image barrier there names no image in
@@ -5343,12 +5346,12 @@ impl RenderCommandEncoder {
 
     /// What a draw of `draws` reads of its pass's attachments through textures. A texture whose
     /// image the pass renders and that reaches the attachment's level and layer reads the
-    /// attachment: from the fragment function, never written, of an image a draw may read so that
-    /// one attachment of the pass renders. Through the feedback loop, one that reaches neither
-    /// reads its image at home, or, once the pass moved the image, in the feedback layout, never
-    /// written, and the pass's first draw that reads an attachment moves its image. Without the
-    /// loop, one that reaches the attachment reads the image's shadow, into which the draw copies
-    /// what it reads first, and one that reaches neither reads its image at home.
+    /// attachment: from the vertex or the fragment function, never written, of an image a draw may
+    /// read so that one attachment of the pass renders. Through the feedback loop, one that reaches
+    /// neither reads its image at home, or, once the pass moved the image, in the feedback layout,
+    /// never written, and the pass's first draw that reads an attachment moves its image. Without
+    /// the loop, one that reaches the attachment reads the image's shadow, into which the draw
+    /// copies what it reads first, and one that reaches neither reads its image at home.
     ///
     /// A colour attachment the fragment function reads (`Draws::fetched`) is read so through its
     /// texture, at the fragment's own pixel, and an `RGB10A8_2P_XR10` one whose alpha it reads
@@ -5408,11 +5411,10 @@ impl RenderCommandEncoder {
                 found.in_place.slots.push((slot, color));
                 continue;
             }
-            // Read from the fragment function alone, never written, of an image a draw may read
-            // so that one attachment of the pass renders; the first cause that holds is named,
-            // another function's read by its stage.
+            // Read from the vertex or the fragment function, never written, of an image a draw may
+            // read so that one attachment of the pass renders; the first cause that holds is
+            // named, an object or mesh function's read by its stage.
             let stage_read = match table {
-                VERTEX => Some(AttachmentReadCause::VertexRead),
                 OBJECT => Some(AttachmentReadCause::ObjectRead),
                 MESH => Some(AttachmentReadCause::MeshRead),
                 _ => None,

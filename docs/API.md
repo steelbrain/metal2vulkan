@@ -3283,15 +3283,21 @@ named states the rule in full.
   attachment's texture reads the texels from before the pass, whatever the pass's load action or
   draws wrote before the barrier. The runtime orders the draws before such a barrier ahead of the
   next draw that reads an attachment of the pass, which reads what they rendered (the runtime's
-  README, Render encoders). The conformance cases `pass-start-barrier-*` keep the M3 Max's texels
-  and take the Mac2 answer as the one other.
+  README, Render encoders). A draw whose vertex function reads the attachment is ordered so too:
+  the runtime pays the barrier before it by ending the rendering around one global barrier, as no
+  barrier inside a rendering reaches the vertex stage
+  (`VUID-vkCmdPipelineBarrier2-srcStageMask-09556`). The conformance cases `pass-start-barrier-*`
+  keep the M3 Max's texels and take the Mac2 answer as the one other.
 - **A draw that reads its own pass's color attachment with no barrier reads, at the pass's first
   such draw, what the load and the draws before it rendered**: the runtime orders them ahead of
   that draw (the runtime's README, Render encoders). Metal defines no answer here, and the Macs
   disagree: an M3 Max (macOS 27.0.1) read the texels from before the pass at every pixel, in a
   pass that clears too; an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 (macOS 26.7.1) read
   the earlier draw's texels at 98.6% and 99.99% of the pixels, and at all of them after a barrier
-  over the render targets; the rest read the load's or the clear's texels.
+  over the render targets; the rest read the load's or the clear's texels. A draw whose vertex
+  function reads the attachment reads so too, at the pass's first such draw; a texel a later draw
+  of the pass writes with no barrier before a vertex function's read of it races that read, on
+  Metal and in Vulkan alike, and neither defines what the read returns there.
 - **A loaded pass into a converted two-plane YCbCr texture stores the box its draws cover.** A
   pass whose load action is `Load` into a texture of `YCBCR8_420_2P`, `YCBCR8_444_2P` or
   `YCBCR10_420_2P` held as its planes stores codes inside the box its draws' scissors cover,

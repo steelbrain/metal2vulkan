@@ -3,10 +3,12 @@
 //!
 //! The runtime binds, orders and checks only the texture slots a function's interface lists (its
 //! `Draws::textures` and a kernel's `textures`, "each texture slot a function uses"): a draw
-//! whose vertex function lists the slot of a texture its pass renders is refused
-//! (`AttachmentReadCause::VertexRead`), so a slot listed for a declaration alone would
-//! refuse a draw Metal runs. A slot enters the interface once an operation of the function's code
-//! uses it (`lower::texture::slot::SlotPlan::interface`), decided from the IR, never from a name.
+//! whose object or mesh function lists the slot of a texture its pass renders is refused
+//! (`AttachmentReadCause::ObjectRead`, `AttachmentReadCause::MeshRead`), and one whose vertex or
+//! fragment function lists it moves the image or copies it into a shadow, so a slot listed for a
+//! declaration alone would refuse or slow a draw Metal runs. A slot enters the interface once an
+//! operation of the function's code uses it (`lower::texture::slot::SlotPlan::interface`),
+//! decided from the IR, never from a name.
 //!
 //! Each function below declares four `texture2d<float>` arguments: one it reads at slot 0, one at
 //! slot 4 that Metal's compiler marks `air.arg_unused`, one at slot 5 that its code never

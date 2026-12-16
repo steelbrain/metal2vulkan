@@ -7182,9 +7182,10 @@ cache is answered compile-required on both.
 - A draw may read an attachment of its own pass through a texture, as Metal reads a render
   target (Floor, Attachment reads): through the attachment feedback loop where the device has it,
   else through a copy. The texture reaches the
-  attachment's level and layer, the fragment function reads it and nothing writes it, and its
-  image is a colour render target, which one attachment of the pass renders. A texture in place
-  over a buffer is read through the loop where its linear image took the feedback usage, else
+  attachment's level and layer, the vertex function or the fragment function reads it and nothing
+  writes it, and its image is a colour render target, which one attachment of the pass renders. A
+  texture in place over a buffer is read through the loop where its linear image took the
+  feedback usage, else
   through a copy (Memory blocks and buffers); its home is general. Any other image's home is
   general where it has a storage view (made for shader writes, or of an
   unknown usage, where the device stores its format), shader-read-only where shaders read it,
@@ -7247,7 +7248,8 @@ cache is answered compile-required on both.
   holds (`attachment_read_copy_bytes_first_in_pass`, `attachment_read_copy_bytes_after_barrier`
   and `attachment_read_copy_bytes_beyond_held`). A slot the fragment
   function reads only at its own pixel reads the draw's scissor, a pixel wider each way, clamped
-  into its level; any other slot reads every level and layer its texture reaches. What is new to the shadow is copied as one
+  into its level; any other slot, a vertex function's among them, reads every level and layer its
+  texture reaches. What is new to the shadow is copied as one
   area where it is one (a wider scissor's band), else as the whole read, with no look-ahead. At the
   pass's first draw, where the pass cleared the attachment and every read of its level and layer
   lies in it alone and inside Metal's render area, and the shadow is of the attachment's format,
@@ -7370,7 +7372,9 @@ cache is answered compile-required on both.
   barrier and begins the rendering again, loading what it stored. After draws that only rendered,
   in a pass that moved an image to the feedback layout, the barrier is owed to the next draw that
   reads an attachment through the loop. A draw whose every such read is at its fragments' own
-  pixels (a slot the fragment function reads only at its own pixel, or a colour read), in a pass
+  pixels (a slot the fragment function reads only at its own pixel, or a colour read; a vertex
+  function's read is beyond them, as no barrier inside a rendering reaches the vertex stage,
+  VUID-vkCmdPipelineBarrier2-srcStageMask-09556), in a pass
   of one layer and one sample, records one global memory barrier inside the rendering, by region,
   from the colour attachments' writes to the fragment shader's sampled reads
   (`Metrics::in_pass_barriers`, of `Metrics::other_barriers`), which `dynamicRenderingLocalRead`
@@ -7583,9 +7587,9 @@ cache is answered compile-required on both.
   pipeline state whose formats are not the pass's attachments' (but for colours past the pass's
   last colour attachment, above), a draw that binds a texture whose image the pass renders, where
   neither the feedback loop nor a copy reads it (`AttachmentRead`, its `AttachmentReadCause`
-  naming why): on every device, with the attachment feedback loop or without it, a read from the
-  vertex function at the rendered level and layer (`VertexRead`), or from a mesh draw's object or
-  mesh function (`ObjectRead`, `MeshRead`), a written one, one of a depth or stencil attachment,
+  naming why): on every device, with the attachment feedback loop or without it, a read from a
+  mesh draw's object or mesh function at the rendered level and layer (`ObjectRead`, `MeshRead`),
+  a written one, one of a depth or stencil attachment,
   one of an image two attachments of the pass render, one of a surface plane the pass renders in
   its stand-in (below) and one of a two-plane texture's plane the pass stores as it ends; on a
   device whose format query takes neither the feedback usage nor a shadow for the image (its
