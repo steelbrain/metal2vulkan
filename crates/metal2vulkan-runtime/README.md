@@ -1784,8 +1784,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   driver-bug row `floor::DriverBug::LinearPlanePitch` makes a texture at a pitch in texels that is
   no multiple of 16 the counted copy (`PlaneLayoutCause::Misread`) on RADV at every version, as no
   fixed driver exists. GFX9 to GFX11 refuse every such pitch first (`PlaneLayoutCause::Refused`),
-  so the row changes nothing there; on GFX12 it copies a texture of 16-byte texels at an odd
-  multiple of 128 bytes, which no card here has read, so whether GFX12 misreads it is not known.
+  so the row changes nothing there. On GFX12 the row copies a texture of 16-byte texels at an odd
+  multiple of 128 bytes, and whether GFX12 misreads such a plane is not measured: a GFX12 card's
+  measurement revisits it, and only a narrower condition on the plane's structure may narrow the
+  row, never a key on the GPU's generation.
 - On the Iris Xe of RPL-P (ANV, Mesa 26.2.6, the i915 kernel driver) a udmabuf's query offers types
   0 to 6, the first device-local only, and the buffer lists 0 to 2, all of one heap: the dma-buf
   rule takes type 1, device-local, host-visible and host-coherent. There the GPU read 65,536 bytes
