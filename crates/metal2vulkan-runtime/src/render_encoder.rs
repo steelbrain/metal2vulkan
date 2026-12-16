@@ -3253,33 +3253,17 @@ impl RenderCommandEncoder {
             .expect("an encoder holds its command buffer's recording until it ends");
         if self.inputs.is_none() {
             let set = building.input_set(core)?;
-            // Binding `c` the view of colour `c` where the pass renders it as its own input, in
-            // the general layout it renders it in; the others stay unwritten, as no read takes
-            // them (a partially bound binding).
-            let infos: Vec<(u32, [vk::DescriptorImageInfo; 1])> = self
-                .pass
-                .input_colors()
-                .enumerate()
-                .filter_map(|(color, t)| {
-                    let t = t.filter(|t| crate::render_pass::own_input(t))?;
-                    let info = vk::DescriptorImageInfo::default()
-                        .image_view(t.attachment.view)
-                        .image_layout(vk::ImageLayout::GENERAL);
-                    Some((color as u32, [info]))
-                })
-                .collect();
-            let writes: Vec<vk::WriteDescriptorSet> = (infos.iter())
-                .map(|(color, info)| {
-                    vk::WriteDescriptorSet::default()
-                        .dst_set(set)
-                        .dst_binding(*color)
-                        .descriptor_type(vk::DescriptorType::INPUT_ATTACHMENT)
-                        .image_info(info)
-                })
-                .collect();
-            // SAFETY: the set is the command buffer's, which no pending work names; each view is
-            // a colour attachment's of the pass, which the command buffer keeps until it retires.
-            unsafe { core.device.update_descriptor_sets(&writes, &[]) };
+            // Keep the holes in the pass's colours, including through its second planes.
+            let views = self.pass.input_colors().map(|target| {
+                target
+                    .filter(|t| crate::render_pass::own_input(t))
+                    .map(|t| t.attachment.view)
+            });
+            with_input_writes(set, views, |writes| {
+                // SAFETY: the set is the command buffer's, which no pending work names. It keeps
+                // the pass's attachments and their views until it retires.
+                unsafe { core.device.update_descriptor_sets(writes, &[]) };
+            });
             self.inputs = Some(set);
             self.inputs_bound = false;
         }
@@ -6679,6 +6663,32 @@ mod offset_tests;
 #[cfg(test)]
 #[path = "tests/input_writes.rs"]
 mod input_tests;
+
+/// Set 3, binding `c` for colour `c` where the pass renders it as its own input, in the general
+/// layout it renders it in. Leave the other bindings unwritten. `Pass::input_colors` yields at
+/// most `IN_PLACE_COLORS` entries, holes included. The image infos live through `update`.
+fn with_input_writes(
+    set: vk::DescriptorSet,
+    views: impl Iterator<Item = Option<vk::ImageView>>,
+    update: impl FnOnce(&[vk::WriteDescriptorSet<'_>]),
+) {
+    let mut infos = [vk::DescriptorImageInfo::default(); IN_PLACE_COLORS as usize];
+    let mut writes = [vk::WriteDescriptorSet::default(); IN_PLACE_COLORS as usize];
+    let mut count = 0;
+    for (color, (view, info)) in views.zip(&mut infos).enumerate() {
+        let Some(view) = view else { continue };
+        *info = vk::DescriptorImageInfo::default()
+            .image_view(view)
+            .image_layout(vk::ImageLayout::GENERAL);
+        writes[count] = vk::WriteDescriptorSet::default()
+            .dst_set(set)
+            .dst_binding(color as u32)
+            .descriptor_type(vk::DescriptorType::INPUT_ATTACHMENT)
+            .image_info(std::slice::from_ref(info));
+        count += 1;
+    }
+    update(&writes[..count]);
+}
 
 impl Drop for RenderCommandEncoder {
     fn drop(&mut self) {
