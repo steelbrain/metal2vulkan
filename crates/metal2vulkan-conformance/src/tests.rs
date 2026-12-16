@@ -43,6 +43,8 @@ struct StubSide {
     device: &'static str,
     /// The macOS release and build the side stands for (`Side::macos_release`): the oracle's,
     /// so record mode's logic runs on any Mac, where a test does not move it (`on_release`).
+    /// Record mode holds the device too, so a test that records states the oracle's
+    /// (`on(ORACLE_DEVICE)`).
     #[cfg(target_os = "macos")]
     release: (&'static str, &'static str),
     made: u32,
@@ -2377,7 +2379,9 @@ fn record_mode_refuses_a_case_whose_metal_run_stopped() {
     {
         // A refusal at the site the case makes with `made`: the run stops, and no recording is
         // written. The site is named, and the refusal in the words a ledger row uses.
-        let mut stops = StubSide::new(words(&[7])).refusing("library", refusal.clone());
+        let mut stops = StubSide::new(words(&[7]))
+            .on(ORACLE_DEVICE)
+            .refusing("library", refusal.clone());
         let error = record(&case, &mut stops, 1, Validated::Ran).unwrap_err();
         let RecordError::Refused {
             case: named,
@@ -2398,7 +2402,9 @@ fn record_mode_refuses_a_case_whose_metal_run_stopped() {
         // The other direction, so this cannot become a blanket ban on recording a refusal: the
         // same case, the same refusal, at the site it carries past. The transcript is the whole
         // case with one query Metal answered nil for, which is Metal's answer, so it records.
-        let mut carries = StubSide::new(words(&[7])).refusing("texture", refusal);
+        let mut carries = StubSide::new(words(&[7]))
+            .on(ORACLE_DEVICE)
+            .refusing("texture", refusal);
         let answer = record(&case, &mut carries, 1, Validated::Ran)
             .expect("a refusal a sweep carries past is Metal's answer, not a truncated run");
         assert_eq!(answer.provenance, Provenance::MetalRun);
@@ -2430,7 +2436,7 @@ fn record_mode_counts_the_outcomes_it_saw_with_their_runs() {
     #[cfg(target_os = "macos")]
     {
         let case = WordsCase::new("words", 2);
-        let mut side = StubSide::new(words(&[1, 2]));
+        let mut side = StubSide::new(words(&[1, 2])).on(ORACLE_DEVICE);
         let answer = record(&case, &mut side, 3, Validated::Ran).unwrap();
         assert_eq!(answer.runs, 3);
         assert_eq!(
