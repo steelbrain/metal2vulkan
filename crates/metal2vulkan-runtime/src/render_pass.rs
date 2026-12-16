@@ -200,12 +200,20 @@ impl Shape {
         }
     }
 
-    /// Only the multisample colours change. Colour slots may have holes. The resolve
-    /// attachments, packed after the colours, still store the result.
+    /// Discard the transient colours, depth and stencil. An aspect the pass did not attach
+    /// keeps its NONE store. The resolves still store their results.
     fn discarding_sources(&self) -> Shape {
         let mut shape = self.clone();
         for &at in self.colors.iter().flatten() {
             shape.attachments[at as usize].store = vk::AttachmentStoreOp::DONT_CARE;
+        }
+        if let Some(at) = self.depth_stencil {
+            let a = &mut shape.attachments[at as usize];
+            for op in [&mut a.store, &mut a.stencil_store] {
+                if *op == vk::AttachmentStoreOp::STORE {
+                    *op = vk::AttachmentStoreOp::DONT_CARE;
+                }
+            }
         }
         shape
     }
@@ -578,7 +586,7 @@ impl RenderPasses {
     /// For the device tests: this thread's begins since [`log_begins`], whose log ends here, while
     /// the device still keeps their objects. Each reads as its contents, `inline` or `secondary`,
     /// then each attachment's load and store, in the object's order: the colours by index with the
-    /// holes skipped, then the resolves.
+    /// holes skipped, then depth and stencil (the two stores in that order), then the resolves.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn begins(&self) -> Vec<String> {
         let kept = lock(&self.kept);
@@ -592,17 +600,21 @@ impl RenderPasses {
                     vk::SubpassContents::SECONDARY_COMMAND_BUFFERS => "secondary",
                     _ => "inline",
                 });
-                for a in &shape.attachments {
+                let store = |op| match op {
+                    vk::AttachmentStoreOp::STORE => "/store",
+                    vk::AttachmentStoreOp::DONT_CARE => "/discard",
+                    _ => "/none",
+                };
+                for (at, a) in shape.attachments.iter().enumerate() {
                     text.push_str(match a.load {
                         vk::AttachmentLoadOp::LOAD => " load",
                         vk::AttachmentLoadOp::CLEAR => " clear",
                         _ => " any",
                     });
-                    text.push_str(match a.store {
-                        vk::AttachmentStoreOp::STORE => "/store",
-                        vk::AttachmentStoreOp::DONT_CARE => "/discard",
-                        _ => "/none",
-                    });
+                    text.push_str(store(a.store));
+                    if shape.depth_stencil == Some(at as u32) {
+                        text.push_str(store(a.stencil_store));
+                    }
                 }
                 text
             })
@@ -707,13 +719,25 @@ pub(crate) fn own_inputs(pass: &Pass) -> bool {
 
 /// Transient multisample colours, each resolved into a persistent texture. A copy out of a
 /// resolve image or a stand-in reads only that single-sample image, which [`resolved`] always
-/// stores. A rendering which might be resumed still has to keep every sample.
+/// stores. Depth and stencil may accompany the colours where they too are transient and the
+/// pass does not keep them. A rendering which might be resumed still has to keep every sample.
 pub(crate) fn transient_resolve(pass: &Pass, descriptor: &RenderPassDescriptor) -> bool {
+    let transient = |t: &Target| {
+        t.writes_whole(pass.reach)
+            && t.attachment
+                .view_usage
+                .contains(vk::ImageUsageFlags::TRANSIENT_ATTACHMENT)
+    };
+    let scratch = |target: &Option<Target>, action| {
+        target
+            .as_ref()
+            .is_none_or(|t| action == StoreAction::DontCare && t.resolve.is_none() && transient(t))
+    };
     pass.resolving
         && pass.objects.is_some()
         && pass.layers == 1
-        && pass.depth.is_none()
-        && pass.stencil.is_none()
+        && scratch(&pass.depth, descriptor.depth_attachment.store_action)
+        && scratch(&pass.stencil, descriptor.stencil_attachment.store_action)
         && pass.planes.is_empty()
         && descriptor.visibility_result_buffer.is_none()
         && pass
@@ -723,10 +747,7 @@ pub(crate) fn transient_resolve(pass: &Pass, descriptor: &RenderPassDescriptor) 
             .all(|(target, a)| {
                 let Some(t) = target else { return true };
                 a.store_action == StoreAction::MultisampleResolve
-                    && t.writes_whole(pass.reach)
-                    && t.attachment
-                        .view_usage
-                        .contains(vk::ImageUsageFlags::TRANSIENT_ATTACHMENT)
+                    && transient(t)
                     && t.stand_in.is_none()
                     && t.ycbcr.is_none()
                     && t.resolve.as_ref().is_some_and(|r| {
@@ -821,7 +842,7 @@ impl Begun {
     }
 
     /// Begins the first rendering for a transient resolve. Only the uninterrupted final
-    /// rendering can discard the multisample colours. If its object cannot be made, store.
+    /// rendering can discard the transient samples. If its object cannot be made, store.
     ///
     /// # Safety
     ///

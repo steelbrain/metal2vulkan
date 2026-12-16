@@ -3535,9 +3535,9 @@ same colour with the larger mantissas.
   memory, a Private texture's image, where Metal's on an Apple GPU holds none: Metal keeps its
   contents in tile memory for its render pass. A rendering interrupted mid-encoder stores every
   attachment so the next rendering can load it. Even a transient lazily allocated attachment
-  may then need backing. An uninterrupted resolve can omit the final store of the multisample
-  colours (Render encoders below). Each
-  non-transient memoryless texture alive holds its image's bytes. At 1920 x 1080, one sample and `RenderTarget`
+  may then need backing. An uninterrupted colour resolve can omit the final store of the
+  transient colours, depth and stencil (Render encoders below). Each non-transient memoryless
+  texture alive holds its image's bytes. At 1920 x 1080, one sample and `RenderTarget`
   usage, `RG16Float` and `BGRA8Unorm` take 7.9 MiB (lavapipe) to 8.5 MiB (the RX 7900 XTX),
   `RGBA16Float` 15.8 MiB (lavapipe) to 16.9 MiB (the RTX 3090), and `Depth32Float_Stencil8`
   10.7 MiB (the RX 550) to 16.9 MiB (the RTX 3090); at 3840 x 2160 about four times as much
@@ -7690,10 +7690,12 @@ cache is answered compile-required on both.
   where an encoder sets it later) and an integer format's resolve (`Refusal::ResolveFormat`).
   `Metrics::resolves` counts the attachments passes resolved.
 - On a device without the attachment feedback loop, a pass can resolve into persistent textures
-  and discard the samples (`VK_ATTACHMENT_STORE_OP_DONT_CARE`). The pass has one layer and only
+  and discard the samples (`VK_ATTACHMENT_STORE_OP_DONT_CARE`). The pass has one layer and
   transient `Memoryless` colours, each with a `Clear` or `DontCare` load of the whole level and
   `MultisampleResolve`. It has no visibility results. Where a resolve uses a resolve image or a
   plane's stand-in, the copy at the end reads only the stored single-sample image.
+  Depth and stencil may accompany the colours if each attached aspect is transient, clears
+  or discards the whole level on load and has a `DontCare` store.
   The first draw starts a secondary command buffer. When the encoder ends, the primary begins
   a compatible render pass that stores only the resolve targets, then executes the secondary.
   A late store action or an interruption keeps every sample. The resumed rendering records
@@ -8701,8 +8703,9 @@ cache is answered compile-required on both.
   for such a pass, decided by its descriptor). Two clears of the same kind carry no note yet: a
   `Depth16Unorm` depth clear, which Vulkan converts the same way, and a clear of a half-float or
   small-float colour channel, which the device narrows from `f32` by its own rounding.
-- A `DontCare` store action stores (`VK_ATTACHMENT_STORE_OP_STORE`), as `Store` does, and so
-  does an `Unknown` one. Vulkan fixes a rendering's store operation as the rendering begins, and
+- Outside the depth and stencil exception above (Render encoders), a `DontCare` store action
+  stores (`VK_ATTACHMENT_STORE_OP_STORE`), as `Store` does. An `Unknown` one always stores.
+  Vulkan fixes a rendering's store operation as the rendering begins, and
   a pass may become several renderings: it ends its rendering before the encoder ends and begins
   it again, loading what it stored, for commands the encoder meets after the pass begins (a
   memory barrier after a draw that wrote memory, or a copy a draw needs first). So on a
@@ -8712,9 +8715,10 @@ cache is answered compile-required on both.
   80,906 passes over 1,115 frames, 7.9%, and 4,886 of 73,212 over 1,036 frames, 6.7%); each of
   those passes stores one colour attachment and does not care about a second one or its stencil
   attachment. The secondary command buffer above (Render encoders) is confined to transient colour
-  resolves. Its contributor measured it on an Adreno 840; those figures are theirs, and we have not
-  repeated them. A pass that resolves one `Memoryless` 4-sample `BGRA8Unorm_sRGB` colour of 1170 x
-  2532 took 1.687 ms of GPU time against 2.986 ms with the samples stored for one draw, and 1.838
+  resolves, with or without transient depth and stencil. Its contributor measured colour alone
+  on an Adreno 840. We have not repeated those measurements. A pass that resolves one
+  `Memoryless` 4-sample `BGRA8Unorm_sRGB` colour of 1170 x 2532
+  took 1.687 ms of GPU time against 2.986 ms with the samples stored for one draw, and 1.838
   ms against 3.127 ms for 100. At 128 x 192 one draw took 0.299 ms against 0.317 ms, and its
   encoding 47.2 us against 41.6 us. Resolved over a Private buffer through the resolve image and its
   copy, the 1170 x 2532 pass took 3.405 ms against 4.772 ms for one draw and 3.459 ms against 4.842
