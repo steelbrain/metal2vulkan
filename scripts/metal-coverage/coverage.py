@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 TABLE = HERE / "coverage.tsv"
 DOC = ROOT / "docs" / "METAL-COVERAGE.md"
-SDK = "macOS 27.2 SDK (Xcode 27.2, 27B52)"
+SDK = "macOS 27.3 SDK (Xcode 27.3, 27C47)"
 
 STATUS = OrderedDict([("I", "implemented"), ("M", "missing"), ("O", "out of scope")])
 SIZES = ["S", "M", "L", "XL"]
