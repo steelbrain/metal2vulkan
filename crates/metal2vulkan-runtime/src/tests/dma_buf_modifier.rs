@@ -524,7 +524,7 @@ mod on_device {
     /// The pitches test's shapes: rows no multiple of 64 bytes, each wider than a row of 256
     /// bytes, so the pitches past a row that a driver may take for an explicit image (multiples of
     /// 64 bytes and more) are not all its own linear image's: two `BGRA8Unorm` (3662 and 1831
-    /// texels wide), and an `RGBA16Uint` of 8-byte texels.
+    /// texels wide), and an `RGBA16Unorm` of 8-byte texels.
     const WIDE: [Shape; 3] = [
         Shape {
             pixel_format: PixelFormat::BGRA8Unorm,
@@ -541,8 +541,8 @@ mod on_device {
             height: 7,
         },
         Shape {
-            pixel_format: PixelFormat::RGBA16Uint,
-            format: vk::Format::R16G16B16A16_UINT,
+            pixel_format: PixelFormat::RGBA16Unorm,
+            format: vk::Format::R16G16B16A16_UNORM,
             texel: 8,
             width: 1831,
             height: 7,
@@ -582,13 +582,13 @@ mod on_device {
     /// A texture over a dma-buf, of each shape of [`WIDE`] at each of its pitches
     /// ([`wide_pitches`]), at the dma-buf's first byte and [`FAR`] into it (at the first byte of a
     /// buffer there), in each arm ([`ARMS`]), reads its texels at
-    /// its own pitch in every read that reaches it: a blit out, and of the `BGRA8Unorm` shapes a
-    /// kernel's `read()`, a kernel's sample (nearest, normalized, at each texel's centre), and two
-    /// draws into a `BGRA8Unorm` target of the texture's size that a blit then reads: one that
+    /// its own pitch in every read that reaches it: a blit out; of the `BGRA8Unorm` shapes a
+    /// kernel's `read()` and a kernel's sample (nearest, normalized, at each texel's centre); and
+    /// two draws into a target of the texture's size and format that a blit then reads, one that
     /// reads each texel at its fragment's own pixel (`own_pixel_fragment`, with no colour added),
     /// and one that samples it there (nearest, normalized, at the pixel's centre:
     /// `real_size_overs`' `loop_fragment`, which draws one less the texel, so the target holds
-    /// each byte's complement).
+    /// each byte's complement), each exact in a float at 8 and 16 bits a channel.
     /// Each case prints the route the device's queries give ([`route`]), the driver's answer to
     /// the explicit image's plane where that is the route ([`drivers_answer`]), and what the
     /// runtime's counters say it took: the form, the over imports it holds
@@ -607,15 +607,23 @@ mod on_device {
         let Some(overs) = crate::tests::real_size_overs::on_device::library() else {
             return;
         };
-        let own_pixel = descriptor(&examples, "own_pixel_fragment", PixelFormat::BGRA8Unorm);
         let function = |f: &str| {
             StageSource::Function(FunctionDescriptor::new(
                 overs.function(f).expect("the function"),
             ))
         };
-        let mut centre = RenderPipelineDescriptor::new(function("cover"));
-        centre.fragment = Some(function("loop_fragment"));
-        centre.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::BGRA8Unorm));
+        // Each shape's format's two draws: the read at the pixel, and the sample at its centre.
+        let mut formats: Vec<PixelFormat> = WIDE.iter().map(|shape| shape.pixel_format).collect();
+        formats.dedup();
+        let draws: Vec<_> = (formats.into_iter())
+            .map(|format| {
+                let own_pixel = descriptor(&examples, "own_pixel_fragment", format);
+                let mut centre = RenderPipelineDescriptor::new(function("cover"));
+                centre.fragment = Some(function("loop_fragment"));
+                centre.color_attachments[0] = Some(ColorAttachmentDescriptor::new(format));
+                (format, own_pixel, centre)
+            })
+            .collect();
         each_device(Label::DmaBufModifierPitches, |name, _, device| {
             let test = "dma_buf_modifier pitches";
             let span = (WIDE.iter())
@@ -634,8 +642,12 @@ mod on_device {
             let count = u32::try_from(2 * cases * ARMS.len()).expect("a count");
             (device.grant_indices(IndexClass::Texture, first, count)).expect("a grant");
             let readers = Readers::new(name, &device, &kernels);
-            let drawing = state(name, &device, &own_pixel);
-            let sampling = state(name, &device, &centre);
+            let states: Vec<_> = (draws.iter())
+                .map(|(format, own_pixel, centre)| {
+                    let reading = state(name, &device, own_pixel);
+                    (*format, reading, state(name, &device, centre))
+                })
+                .collect();
             let whole = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
             let far = (device.new_buffer(block.id, FAR, len - FAR, None)).expect("a buffer");
             let queue = device.new_command_queue(4).expect("a queue");
@@ -706,35 +718,39 @@ mod on_device {
                                 &words,
                             );
                             reads.push(("kernel sample", kernel(by_sample)));
-                            let by_draw = drawn(&what, (&device, &queue), shape, |encoder| {
-                                encoder.set_vertex_buffer(Some(&positions), 0, 0)?;
-                                encoder.set_vertex_buffer(Some(&colors), 0, 1)?;
-                                encoder.set_fragment_texture(Some(&texture), 0)?;
-                                encoder.set_render_pipeline_state(&drawing)?;
-                                encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
-                            });
-                            reads.push(("draw read()", by_draw == want));
-                            // One, then the reciprocals of the width and the height.
-                            let constants = floats(&[
-                                1.0,
-                                1.0,
-                                1.0,
-                                1.0,
-                                1.0 / shape.width as f32,
-                                1.0 / shape.height as f32,
-                                0.0,
-                                0.0,
-                            ]);
-                            let by_sample = drawn(&what, (&device, &queue), shape, |encoder| {
-                                encoder.set_render_pipeline_state(&sampling)?;
-                                encoder.set_fragment_texture(Some(&texture), 0)?;
-                                encoder.set_fragment_sampler_state(Some(&readers.sampler), 0)?;
-                                encoder.set_fragment_bytes(&constants, 0)?;
-                                encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
-                            });
-                            let complement: Vec<u8> = want.iter().map(|byte| !byte).collect();
-                            reads.push(("draw sample", by_sample == complement));
                         }
+                        let (_, reading, sampling) = (states.iter())
+                            .find(|(format, _, _)| *format == shape.pixel_format)
+                            .expect("the shape's draws");
+                        let by_draw = drawn(&what, (&device, &queue), shape, |encoder| {
+                            encoder.set_vertex_buffer(Some(&positions), 0, 0)?;
+                            encoder.set_vertex_buffer(Some(&colors), 0, 1)?;
+                            encoder.set_fragment_texture(Some(&texture), 0)?;
+                            encoder.set_render_pipeline_state(reading)?;
+                            encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                        });
+                        reads.push(("draw read()", by_draw == want));
+                        // One, then the reciprocals of the width and the height.
+                        let constants = floats(&[
+                            1.0,
+                            1.0,
+                            1.0,
+                            1.0,
+                            1.0 / shape.width as f32,
+                            1.0 / shape.height as f32,
+                            0.0,
+                            0.0,
+                        ]);
+                        let by_sample = drawn(&what, (&device, &queue), shape, |encoder| {
+                            encoder.set_render_pipeline_state(sampling)?;
+                            encoder.set_fragment_texture(Some(&texture), 0)?;
+                            encoder.set_fragment_sampler_state(Some(&readers.sampler), 0)?;
+                            encoder.set_fragment_bytes(&constants, 0)?;
+                            encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                        });
+                        // One less a normalized channel is its complement, at 8 bits and at 16.
+                        let complement: Vec<u8> = want.iter().map(|byte| !byte).collect();
+                        reads.push(("draw sample", by_sample == complement));
                         let after = counters.metrics();
                         let copies = after.over_copies - before.over_copies;
                         let plane =
@@ -774,7 +790,7 @@ mod on_device {
     }
 
     /// What a draw that `encode` encodes (its state, its resources and the draw) writes into a
-    /// `BGRA8Unorm` target of `shape`'s size, cleared first, read by a blit, tightly packed.
+    /// target of `shape`'s size and format, cleared first, read by a blit, tightly packed.
     fn drawn(
         what: &str,
         (device, queue): (&Device, &CommandQueue),
@@ -783,7 +799,7 @@ mod on_device {
     ) -> Vec<u8> {
         let mut d = TextureDescriptor::new(
             TextureType::Type2D,
-            PixelFormat::BGRA8Unorm,
+            shape.pixel_format,
             shape.width,
             shape.height,
         );
@@ -801,12 +817,7 @@ mod on_device {
         encode(&mut encoder).unwrap_or_else(|error| panic!("{what}: the draw: {error}"));
         encoder.end_encoding();
         run(what, &command_buffer);
-        let target_shape = Shape {
-            pixel_format: PixelFormat::BGRA8Unorm,
-            format: vk::Format::B8G8R8A8_UNORM,
-            ..shape
-        };
-        read(what, device, queue, &target, target_shape)
+        read(what, device, queue, &target, shape)
     }
 
     /// The driver's answer to an explicit `DRM_FORMAT_MOD_LINEAR` image of `shape` for the
