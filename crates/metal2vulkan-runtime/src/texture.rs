@@ -5776,13 +5776,14 @@ fn dma_buf_types(core: &Core, fd: i32) -> Result<u32, Error> {
 }
 
 /// The explicit `DRM_FORMAT_MOD_LINEAR` image `image`'s own import of the dma-buf `fd` names, of
-/// the dma-buf import's `len` bytes, dedicated to the image, in `memory_type` where the fd's
-/// query and the image take it, else the first type both take: the dma-buf's pages, imported
-/// once more, counted in the over imports and blocks gauges and in no bytes gauge (the block's
-/// import counts them). The import takes a duplicate of `fd` ([`crate::import::duplicate`]),
-/// which Vulkan owns once it succeeds; where it fails, the duplicate is closed where its number
-/// still names the dma-buf, as [`crate::Device::import_dma_buf`] closes the fd it was given: a
-/// driver may have closed it, and the number may name another file since.
+/// the dma-buf import's `len` bytes, dedicated to the image, with the block's import's allocate
+/// flags ([`memory::payload_flags`]), in `memory_type` where the fd's query and the image take it,
+/// else the first type both take: the dma-buf's pages, imported once more, counted in the over
+/// imports and blocks gauges and in no bytes gauge (the block's import counts them). The import
+/// takes a duplicate of `fd` ([`crate::import::duplicate`]), which Vulkan owns once it succeeds;
+/// where it fails, the duplicate is closed where its number still names the dma-buf, as
+/// [`crate::Device::import_dma_buf`] closes the fd it was given: a driver may have closed it, and
+/// the number may name another file since.
 ///
 /// Err: [`Unmade::Unfit`] of [`OverCause::ImageMemory`] where the image's size passes `len` or no
 /// type both take, and of [`OverCause::Allocations`] where the import would pass the over
@@ -5831,11 +5832,14 @@ unsafe fn explicit_import(
             .handle_type(handle)
             .fd(raw);
         let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
+        // The block's import's flags: one payload's allocations in one device ask the same.
+        let mut flags = memory::payload_flags();
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(len)
             .memory_type_index(index)
             .push_next(&mut import)
-            .push_next(&mut dedicated);
+            .push_next(&mut dedicated)
+            .push_next(&mut flags);
         let max = over_import_max(core);
         // SAFETY: an import of the dma-buf, dedicated to the image, in a type the fd's query and
         // the image take, at least the image's size (`VUID-VkMemoryDedicatedAllocateInfo-image-02964`).

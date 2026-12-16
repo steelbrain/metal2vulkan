@@ -1641,11 +1641,11 @@ impl Device {
             }
         };
         let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(spec.handle.vk());
-        // The allocation, each plane's import and the buffer's ([`Surface::buffer`]) take device
-        // addresses alike: one payload's allocations in one device take one set of flags (ANV, of
-        // Mesa 26.2, refused the buffer's import with device addresses beside planes' imports
-        // without them, `VK_ERROR_INVALID_EXTERNAL_HANDLE`).
-        let mut flags = address_flags();
+        // The allocation, each plane's import and the buffer's ([`Surface::buffer`]) take
+        // `memory::payload_flags`: one payload's allocations in one device take one set of flags
+        // (ANV, of Mesa 26.2, refused the buffer's import with device addresses beside planes'
+        // imports without them, `VK_ERROR_INVALID_EXTERNAL_HANDLE`).
+        let mut flags = memory::payload_flags();
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(len)
             .memory_type_index(index)
@@ -1735,7 +1735,7 @@ impl Device {
                 .handle_type(spec.handle.vk())
                 .fd(fd.as_raw_fd());
             let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
-            let mut flags = address_flags();
+            let mut flags = memory::payload_flags();
             let info = vk::MemoryAllocateInfo::default()
                 .allocation_size(size)
                 .memory_type_index(import_type)
@@ -2209,11 +2209,4 @@ impl Surface {
     pub(crate) fn release_pending(&self) -> bool {
         self.release.release.pending()
     }
-}
-
-/// The flags every allocation of a dma-buf surface's memory takes: device addresses, which its
-/// buffer needs (`VUID-vkBindBufferMemory-bufferDeviceAddress-03339`).
-#[cfg(unix)]
-fn address_flags() -> vk::MemoryAllocateFlagsInfo<'static> {
-    vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS)
 }

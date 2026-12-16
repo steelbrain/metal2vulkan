@@ -670,8 +670,7 @@ impl Device {
         let mut import = vk::ImportMemoryFdInfoKHR::default()
             .handle_type(handle.vk())
             .fd(raw);
-        let mut flags =
-            vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+        let mut flags = memory::payload_flags();
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(len)
             .memory_type_index(index)
@@ -866,8 +865,7 @@ impl Device {
             let mut import = vk::ImportMemoryFdInfoKHR::default()
                 .handle_type(handle.vk())
                 .fd(raw);
-            let mut flags = vk::MemoryAllocateFlagsInfo::default()
-                .flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+            let mut flags = memory::payload_flags();
             let info = vk::MemoryAllocateInfo::default()
                 .allocation_size(chunk)
                 .memory_type_index(index)
@@ -1015,8 +1013,7 @@ impl Device {
         let mut import = vk::ImportMemoryHostPointerInfoEXT::default()
             .handle_type(handle.vk())
             .host_pointer(pointer.as_ptr().cast());
-        let mut flags =
-            vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+        let mut flags = memory::payload_flags();
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(len)
             .memory_type_index(index)
@@ -1083,8 +1080,7 @@ pub(crate) fn surface_import(
     let mut import = vk::ImportMemoryFdInfoKHR::default()
         .handle_type(handle.vk())
         .fd(raw);
-    let mut flags =
-        vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+    let mut flags = memory::payload_flags();
     let info = vk::MemoryAllocateInfo::default()
         .allocation_size(len)
         .memory_type_index(index)

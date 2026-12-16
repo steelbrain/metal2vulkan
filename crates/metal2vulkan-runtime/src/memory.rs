@@ -4152,6 +4152,19 @@ pub(crate) fn sparse_block(
     }
 }
 
+/// The allocate flags of every allocation of a payload that another allocation of the device may
+/// make or import: each export's allocation ([`export`], [`export_surface`], a dma-buf surface's),
+/// and each import of a dma-buf or of host memory, a texture's own import of a block's dma-buf
+/// included. Device addresses, which an import's buffer needs
+/// (`VUID-vkBindBufferMemory-bufferDeviceAddress-03339`). Vulkan lets one payload be imported many
+/// times into one device, and has an import fail with `VK_ERROR_INVALID_EXTERNAL_HANDLE` where the
+/// handle and its payload do not give a valid memory object "when used as allowed according to its
+/// allocation parameters"; so each allocation of one payload in one device asks the same flags,
+/// these.
+pub(crate) fn payload_flags() -> vk::MemoryAllocateFlagsInfo<'static> {
+    vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS)
+}
+
 /// Makes an export's block: a buffer of `len` bytes rounded up to 64 KiB, as a take's are, that
 /// exports `handle`, its dedicated allocation in the Private memory type, exportable as `handle`
 /// (counted against the device's allocations, [`allocate`]), bound at its first byte, the
@@ -4202,8 +4215,7 @@ pub(crate) unsafe fn export(
     }
     let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(handle_type);
     let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().buffer(buffer);
-    let mut flags =
-        vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+    let mut flags = payload_flags();
     let info = vk::MemoryAllocateInfo::default()
         .allocation_size(needs.size)
         .memory_type_index(index)
@@ -4294,8 +4306,7 @@ pub(crate) unsafe fn export_surface(
     let mut image = vk::MemoryDedicatedAllocateInfo::default();
     // A buffer bound in it later takes a device address
     // (`VUID-vkBindBufferMemory-bufferDeviceAddress-03339`).
-    let mut flags =
-        vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+    let mut flags = payload_flags();
     let mut info = vk::MemoryAllocateInfo::default()
         .allocation_size(len)
         .memory_type_index(index)

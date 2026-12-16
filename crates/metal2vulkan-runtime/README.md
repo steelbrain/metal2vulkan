@@ -1112,9 +1112,12 @@ such a plane's rows at a larger pitch (Known gaps of memory blocks). The cause's
 copy, in each copied kind's `OverCause` (Counters).
 The texture's
 import takes a duplicate of the block's fd, of the
-dma-buf's whole length, dedicated to the image (`VkMemoryDedicatedAllocateInfo`), into the block's
-memory type where the fd's query (`vkGetMemoryFdPropertiesKHR`) and the image's memory
-requirements both take it, else the first type both take, and the image is bound at its start.
+dma-buf's whole length, dedicated to the image (`VkMemoryDedicatedAllocateInfo`), with device
+addresses as the block's own import asks (each allocation of one payload in one device asks one set
+of flags; Vulkan has an import fail with `VK_ERROR_INVALID_EXTERNAL_HANDLE` where its payload does
+not give a valid memory object as its allocation parameters ask), into the block's memory type
+where the fd's query (`vkGetMemoryFdPropertiesKHR`) and the image's memory requirements both take
+it, else the first type both take, and the image is bound at its start.
 That import is one allocation, counted in `Gauges::blocks` and `Gauges::over_imports`, and its
 pages count in no bytes gauge, since the dma-buf's one import counts them in
 `Gauges::import_bytes`. The over-imports are bounded at half the device's
