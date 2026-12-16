@@ -116,10 +116,12 @@ mod on_device {
     /// fragment function reads its own pixel alone, as its vertex function reads beyond it: one
     /// rendering interrupt and no in-pass barrier (`Metrics::rendering_interrupts`,
     /// `Metrics::in_pass_barriers`), both draws through the loop
-    /// (`Metrics::attachment_loop_reads` 2). Without the loop, as colours 1 and 2 take no input
-    /// attachment usage, the pass is of the no inputs form, and every read goes through the
-    /// image's shadow, each reading draw copying the whole texture for its vertex function's read.
-    /// Each device prints its counts.
+    /// (`Metrics::attachment_loop_reads` 2). Without the loop the vertex function's reads go
+    /// through the image's shadow, each reading draw copying the whole texture for it; the
+    /// fragment function's reads of its own pixel go in place where the pass is of the own inputs
+    /// form, the second after one in-pass barrier (`Metrics::attachment_in_place_reads`,
+    /// `Metrics::in_pass_barriers`), else through the shadow too, with no in-pass barrier. Each
+    /// device prints its counts.
     #[test]
     fn every_device_orders_a_vertex_read_after_a_memory_barrier_by_ending_the_rendering() {
         let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
@@ -196,10 +198,11 @@ mod on_device {
             let loop_reads = grown(|m| m.attachment_loop_reads);
             let whole = grown(|m| m.attachment_read_copy_bytes_whole_texture);
             let own_pixel = grown(|m| m.attachment_read_copy_bytes_own_pixel);
+            let in_place = grown(|m| m.attachment_in_place_reads);
             println!(
                 "{name}: the loop {looped}: rendering interrupts {interrupts}, in-pass barriers \
-                 {in_pass}, loop reads {loop_reads}, shadow bytes {whole} whole texture and \
-                 {own_pixel} own pixel"
+                 {in_pass}, loop reads {loop_reads}, in-place reads {in_place}, shadow bytes \
+                 {whole} whole texture and {own_pixel} own pixel"
             );
             // What each vertex function read, where its draw wrote colour 1.
             let seen = read(&seen, 4);
@@ -243,8 +246,9 @@ mod on_device {
                 false => {
                     assert_eq!(
                         (in_pass, loop_reads),
-                        (0, 0),
-                        "{name}: in-pass barriers and reads through the loop"
+                        (u64::from(in_place > 0), 0),
+                        "{name}: in-pass barriers, one where the fragment function reads in \
+                         place, and reads through the loop"
                     );
                     assert!(
                         whole > 0,
