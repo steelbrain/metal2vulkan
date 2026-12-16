@@ -1,7 +1,7 @@
 //! A minimal repro for an explicit `DRM_FORMAT_MOD_LINEAR` image whose row pitch the driver takes
 //! and reports back but does not read at (`VK_EXT_image_drm_format_modifier`). Linux alone: it
-//! loads the system's Vulkan loader and takes the first physical device the loader lists. Its one
-//! shader is `shaders.rs`, SPIR-V words with the GLSL they were compiled from.
+//! loads the system's Vulkan loader and takes the first physical device the loader lists. Its
+//! shaders are `shaders.rs`, SPIR-V words with the GLSL they were compiled from.
 //!
 //! ```text
 //! linear_pitch_repro
@@ -15,9 +15,10 @@
 //! 128, 256 and 512 bytes. A pitch the driver refuses is said so. For one it takes, it reads the
 //! plane back (`vkGetImageSubresourceLayout`), binds host-visible, host-coherent memory, writes
 //! every texel-sized slot of the memory with its own index (slot `t` holds `t` in its first
-//! component), then copies the image to a buffer (`vkCmdCopyImageToBuffer`, rows packed) and, for
-//! an integer format, fetches every texel with a compute shader (`texelFetch`), and compares both
-//! with the slot each texel lies at by the plane's pitch. A wrong texel names the slot it came
+//! component, or its low byte where a component is one byte), then reads every texel three ways:
+//! a copy to a buffer (`vkCmdCopyImageToBuffer`, rows packed), and two compute shaders, one by
+//! `texelFetch`, one by `textureLod` through a nearest sampler at the texel's centre. It compares
+//! each with the slot the texel lies at by the plane's pitch. A wrong texel names the slot it came
 //! from, and so the pitch the device read rows at. A `SUMMARY` line counts the layouts.
 //!
 //! On a Radeon RX 550 (1002:699f, POLARIS12, GFX8), RADV of Mesa 26.3.2: see the runtime's
@@ -46,55 +47,81 @@ mod repro {
     /// The rows of every image.
     const HEIGHT: u32 = 4;
 
-    /// A format the repro lays: its Vulkan name, its texel's bytes, its components' bytes, and
-    /// whether the compute shader fetches it (an unsigned integer format, read through
-    /// `utexture2D`).
+    /// How the shaders read a format's texels.
+    #[derive(Clone, Copy)]
+    enum Read {
+        /// As an unsigned integer format, each component this many bytes.
+        Uint(u64),
+        /// As an 8-bit normalized format of four components, in this order in memory: red first,
+        /// or blue first (`bgra`).
+        Unorm8 { bgra: bool },
+    }
+
+    /// A format the repro lays: its Vulkan name, its texel's bytes, and how the shaders read it.
     #[derive(Clone, Copy)]
     struct Format {
         format: vk::Format,
         name: &'static str,
         texel: u64,
-        component: u64,
-        fetched: bool,
+        read: Read,
     }
 
-    const fn format(
-        (format, name): (vk::Format, &'static str),
-        texel: u64,
-        component: u64,
-        fetched: bool,
-    ) -> Format {
+    const fn format((format, name): (vk::Format, &'static str), texel: u64, read: Read) -> Format {
         Format {
             format,
             name,
             texel,
-            component,
-            fetched,
+            read,
         }
     }
 
     /// The cases: each format at 1,831 texels wide, and `B8G8R8A8_UNORM` at 3,662 as well.
-    const CASES: [(Format, u32); 7] = [
-        (format((vk::Format::R8_UINT, "R8_UINT"), 1, 1, true), 1831),
-        (format((vk::Format::R16_UINT, "R16_UINT"), 2, 2, true), 1831),
+    const CASES: [(Format, u32); 8] = [
         (
-            format((vk::Format::R8G8B8A8_UINT, "R8G8B8A8_UINT"), 4, 1, true),
+            format((vk::Format::R8_UINT, "R8_UINT"), 1, Read::Uint(1)),
             1831,
         ),
         (
-            format((vk::Format::B8G8R8A8_UNORM, "B8G8R8A8_UNORM"), 4, 1, false),
+            format((vk::Format::R16_UINT, "R16_UINT"), 2, Read::Uint(2)),
             1831,
         ),
         (
-            format((vk::Format::B8G8R8A8_UNORM, "B8G8R8A8_UNORM"), 4, 1, false),
+            format(
+                (vk::Format::R8G8B8A8_UINT, "R8G8B8A8_UINT"),
+                4,
+                Read::Uint(1),
+            ),
+            1831,
+        ),
+        (
+            format(
+                (vk::Format::R8G8B8A8_UNORM, "R8G8B8A8_UNORM"),
+                4,
+                Read::Unorm8 { bgra: false },
+            ),
+            1831,
+        ),
+        (
+            format(
+                (vk::Format::B8G8R8A8_UNORM, "B8G8R8A8_UNORM"),
+                4,
+                Read::Unorm8 { bgra: true },
+            ),
+            1831,
+        ),
+        (
+            format(
+                (vk::Format::B8G8R8A8_UNORM, "B8G8R8A8_UNORM"),
+                4,
+                Read::Unorm8 { bgra: true },
+            ),
             3662,
         ),
         (
             format(
                 (vk::Format::R16G16B16A16_UINT, "R16G16B16A16_UINT"),
                 8,
-                2,
-                true,
+                Read::Uint(2),
             ),
             1831,
         ),
@@ -102,8 +129,7 @@ mod repro {
             format(
                 (vk::Format::R32G32B32A32_UINT, "R32G32B32A32_UINT"),
                 16,
-                4,
-                true,
+                Read::Uint(4),
             ),
             1831,
         ),
@@ -129,8 +155,8 @@ mod repro {
         }
     }
 
-    /// The slot a texel's bytes name, where its first component holds the whole index (texels of
-    /// 2 bytes and more).
+    /// The slot a texel's bytes name, where its first two or four bytes hold the whole index
+    /// (texels of 2 bytes and more).
     fn named(bytes: &[u8], texel: u64) -> Option<u64> {
         match texel {
             1 => None,
@@ -164,6 +190,9 @@ mod repro {
             | vk::MemoryPropertyFlags::HOST_COHERENT.as_raw(),
     );
 
+    /// The shader reads: by `texelFetch`, and by `textureLod` through the nearest sampler.
+    const READS: [&str; 2] = ["fetch", "sample"];
+
     struct Gpu {
         instance: ash::Instance,
         phys: vk::PhysicalDevice,
@@ -171,9 +200,11 @@ mod repro {
         queue: vk::Queue,
         memory: vk::PhysicalDeviceMemoryProperties,
         pool: vk::CommandPool,
+        sampler: vk::Sampler,
         set_layout: vk::DescriptorSetLayout,
         layout: vk::PipelineLayout,
-        pipeline: vk::Pipeline,
+        /// `fetch_u`, `sample_u`, `fetch_f` and `sample_f`, in that order.
+        pipelines: Vec<vk::Pipeline>,
         descriptors: vk::DescriptorPool,
     }
 
@@ -261,6 +292,19 @@ mod repro {
                     None,
                 )?
             };
+            // SAFETY: as above.
+            let sampler = unsafe {
+                device.create_sampler(
+                    &vk::SamplerCreateInfo::default()
+                        .mag_filter(vk::Filter::NEAREST)
+                        .min_filter(vk::Filter::NEAREST)
+                        .mipmap_mode(vk::SamplerMipmapMode::NEAREST)
+                        .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                        .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                        .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE),
+                    None,
+                )?
+            };
             let bindings = [
                 vk::DescriptorSetLayoutBinding::default()
                     .binding(0)
@@ -269,6 +313,11 @@ mod repro {
                     .stage_flags(vk::ShaderStageFlags::COMPUTE),
                 vk::DescriptorSetLayoutBinding::default()
                     .binding(1)
+                    .descriptor_type(vk::DescriptorType::SAMPLER)
+                    .descriptor_count(1)
+                    .stage_flags(vk::ShaderStageFlags::COMPUTE),
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(2)
                     .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
                     .descriptor_count(1)
                     .stage_flags(vk::ShaderStageFlags::COMPUTE),
@@ -294,45 +343,57 @@ mod repro {
                     None,
                 )?
             };
-            // SAFETY: as above; the words are a valid SPIR-V module for Vulkan 1.3.
-            let module = unsafe {
-                device.create_shader_module(
-                    &vk::ShaderModuleCreateInfo::default().code(super::shaders::FETCH),
-                    None,
-                )?
-            };
-            let stage = vk::PipelineShaderStageCreateInfo::default()
-                .stage(vk::ShaderStageFlags::COMPUTE)
-                .module(module)
-                .name(c"main");
-            // SAFETY: as above.
-            let pipeline = unsafe {
-                device.create_compute_pipelines(
-                    vk::PipelineCache::null(),
-                    &[vk::ComputePipelineCreateInfo::default()
-                        .stage(stage)
-                        .layout(layout)],
-                    None,
-                )
+            let mut pipelines = Vec::new();
+            for words in [
+                super::shaders::FETCH_U,
+                super::shaders::SAMPLE_U,
+                super::shaders::FETCH_F,
+                super::shaders::SAMPLE_F,
+            ] {
+                // SAFETY: as above; the words are a valid SPIR-V module for Vulkan 1.3.
+                let module = unsafe {
+                    device.create_shader_module(
+                        &vk::ShaderModuleCreateInfo::default().code(words),
+                        None,
+                    )?
+                };
+                let stage = vk::PipelineShaderStageCreateInfo::default()
+                    .stage(vk::ShaderStageFlags::COMPUTE)
+                    .module(module)
+                    .name(c"main");
+                // SAFETY: as above.
+                let made = unsafe {
+                    device.create_compute_pipelines(
+                        vk::PipelineCache::null(),
+                        &[vk::ComputePipelineCreateInfo::default()
+                            .stage(stage)
+                            .layout(layout)],
+                        None,
+                    )
+                };
+                // SAFETY: the create returned; nothing else holds the module.
+                unsafe { device.destroy_shader_module(module, None) };
+                pipelines.push(made.map_err(|(_, result)| result)?[0]);
             }
-            .map_err(|(_, result)| result)?[0];
-            // SAFETY: the pipeline is made; nothing else holds the module.
-            unsafe { device.destroy_shader_module(module, None) };
             let sizes = [
                 vk::DescriptorPoolSize {
                     ty: vk::DescriptorType::SAMPLED_IMAGE,
-                    descriptor_count: 1,
+                    descriptor_count: 2,
+                },
+                vk::DescriptorPoolSize {
+                    ty: vk::DescriptorType::SAMPLER,
+                    descriptor_count: 2,
                 },
                 vk::DescriptorPoolSize {
                     ty: vk::DescriptorType::STORAGE_BUFFER,
-                    descriptor_count: 1,
+                    descriptor_count: 2,
                 },
             ];
             // SAFETY: as above.
             let descriptors = unsafe {
                 device.create_descriptor_pool(
                     &vk::DescriptorPoolCreateInfo::default()
-                        .max_sets(1)
+                        .max_sets(2)
                         .pool_sizes(&sizes)
                         .flags(vk::DescriptorPoolCreateFlags::FREE_DESCRIPTOR_SET),
                     None,
@@ -345,9 +406,10 @@ mod repro {
                 queue,
                 memory,
                 pool,
+                sampler,
                 set_layout,
                 layout,
-                pipeline,
+                pipelines,
                 descriptors,
             })
         }
@@ -489,6 +551,57 @@ mod repro {
                 self.device.free_memory(mapped.memory, None);
             }
         }
+
+        /// A descriptor set of `view`, the sampler and `out`.
+        fn set(
+            &self,
+            view: vk::ImageView,
+            out: &Mapped,
+        ) -> Result<vk::DescriptorSet, Box<dyn Error>> {
+            // SAFETY: the pool holds two sets, given back after each layout.
+            let set = unsafe {
+                self.device.allocate_descriptor_sets(
+                    &vk::DescriptorSetAllocateInfo::default()
+                        .descriptor_pool(self.descriptors)
+                        .set_layouts(std::slice::from_ref(&self.set_layout)),
+                )?
+            }[0];
+            let image_info = vk::DescriptorImageInfo {
+                sampler: vk::Sampler::null(),
+                image_view: view,
+                image_layout: vk::ImageLayout::GENERAL,
+            };
+            let sampler_info = vk::DescriptorImageInfo {
+                sampler: self.sampler,
+                image_view: vk::ImageView::null(),
+                image_layout: vk::ImageLayout::UNDEFINED,
+            };
+            let buffer_info = vk::DescriptorBufferInfo {
+                buffer: out.buffer,
+                offset: 0,
+                range: out.len,
+            };
+            let writes = [
+                vk::WriteDescriptorSet::default()
+                    .dst_set(set)
+                    .dst_binding(0)
+                    .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                    .image_info(std::slice::from_ref(&image_info)),
+                vk::WriteDescriptorSet::default()
+                    .dst_set(set)
+                    .dst_binding(1)
+                    .descriptor_type(vk::DescriptorType::SAMPLER)
+                    .image_info(std::slice::from_ref(&sampler_info)),
+                vk::WriteDescriptorSet::default()
+                    .dst_set(set)
+                    .dst_binding(2)
+                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                    .buffer_info(std::slice::from_ref(&buffer_info)),
+            ];
+            // SAFETY: the set, view, sampler and buffer are live and unused by any submission.
+            unsafe { self.device.update_descriptor_sets(&writes, &[]) };
+            Ok(set)
+        }
     }
 
     /// The pitches the repro asks for a row of `row` bytes of texels of `texel` bytes, where the
@@ -511,9 +624,9 @@ mod repro {
         pitches
     }
 
-    /// How the texels read from `got` (`width` by `HEIGHT`, each `stride` bytes apart in `got`,
-    /// its first `compare` bytes compared) differ from the slots they lie at by `pitch`: `None`
-    /// where all are right, else the count and the first.
+    /// How the texels read by `got` differ from the slots they lie at by `pitch`, the image
+    /// `width` texels of `texel` bytes wide: `None` where all are right, else the count and the
+    /// first.
     fn wrong(
         got: impl Fn(u64, u64) -> Vec<u8>,
         (width, texel, pitch): (u32, u64, u64),
@@ -549,8 +662,23 @@ mod repro {
         ))
     }
 
-    /// The explicit image of `case` at `pitch`: made, filled, copied and fetched, and compared.
-    /// `Ok(None)` where the driver refuses its plane.
+    /// The bytes in memory order of the texel a shader wrote as `words`, of format `f`.
+    fn shader_bytes(f: Format, words: &[u32]) -> Vec<u8> {
+        match f.read {
+            Read::Uint(component) => words[..(f.texel / component) as usize]
+                .iter()
+                .flat_map(|w| w.to_le_bytes()[..component as usize].to_vec())
+                .collect(),
+            Read::Unorm8 { bgra: false } => words.iter().map(|&w| w as u8).collect(),
+            Read::Unorm8 { bgra: true } => [words[2], words[1], words[0], words[3]]
+                .iter()
+                .map(|&w| w as u8)
+                .collect(),
+        }
+    }
+
+    /// The explicit image of `case` at `pitch`: made, filled, copied, fetched and sampled, and
+    /// compared. `Ok(None)` where the driver refuses its plane.
     fn layout(
         gpu: &Gpu,
         (f, width): (Format, u32),
@@ -604,8 +732,7 @@ mod repro {
         // SAFETY: the memory is host-visible and not mapped.
         let bytes: *mut u8 =
             unsafe { device.map_memory(memory, 0, len, vk::MemoryMapFlags::empty())? }.cast();
-        let slots = len / f.texel;
-        for t in 0..slots {
+        for t in 0..len / f.texel {
             let s = slot(t, f.texel);
             // SAFETY: slot `t` lies within the mapping of `len` bytes.
             unsafe {
@@ -618,64 +745,34 @@ mod repro {
         }
         let texels = u64::from(width) * u64::from(HEIGHT);
         let copied = gpu.mapped(texels * f.texel, vk::BufferUsageFlags::TRANSFER_DST)?;
-        let fetched = gpu.mapped(texels * 16, vk::BufferUsageFlags::STORAGE_BUFFER)?;
-        let view = match f.fetched {
-            false => None,
-            // SAFETY: the image is bound and was made with sampled usage.
-            true => Some(unsafe {
-                device.create_image_view(
-                    &vk::ImageViewCreateInfo::default()
-                        .image(image)
-                        .view_type(vk::ImageViewType::TYPE_2D)
-                        .format(f.format)
-                        .subresource_range(vk::ImageSubresourceRange {
-                            aspect_mask: vk::ImageAspectFlags::COLOR,
-                            base_mip_level: 0,
-                            level_count: 1,
-                            base_array_layer: 0,
-                            layer_count: 1,
-                        }),
-                    None,
-                )?
-            }),
+        let mut outs = Vec::new();
+        for _ in READS {
+            outs.push(gpu.mapped(texels * 16, vk::BufferUsageFlags::STORAGE_BUFFER)?);
+        }
+        // SAFETY: the image is bound and was made with sampled usage.
+        let view = unsafe {
+            device.create_image_view(
+                &vk::ImageViewCreateInfo::default()
+                    .image(image)
+                    .view_type(vk::ImageViewType::TYPE_2D)
+                    .format(f.format)
+                    .subresource_range(vk::ImageSubresourceRange {
+                        aspect_mask: vk::ImageAspectFlags::COLOR,
+                        base_mip_level: 0,
+                        level_count: 1,
+                        base_array_layer: 0,
+                        layer_count: 1,
+                    }),
+                None,
+            )?
         };
-        let set = match view {
-            None => None,
-            Some(view) => {
-                // SAFETY: the pool holds one set, given back after each layout.
-                let set = unsafe {
-                    device.allocate_descriptor_sets(
-                        &vk::DescriptorSetAllocateInfo::default()
-                            .descriptor_pool(gpu.descriptors)
-                            .set_layouts(std::slice::from_ref(&gpu.set_layout)),
-                    )?
-                }[0];
-                let image_info = vk::DescriptorImageInfo {
-                    sampler: vk::Sampler::null(),
-                    image_view: view,
-                    image_layout: vk::ImageLayout::GENERAL,
-                };
-                let buffer_info = vk::DescriptorBufferInfo {
-                    buffer: fetched.buffer,
-                    offset: 0,
-                    range: fetched.len,
-                };
-                let writes = [
-                    vk::WriteDescriptorSet::default()
-                        .dst_set(set)
-                        .dst_binding(0)
-                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-                        .image_info(std::slice::from_ref(&image_info)),
-                    vk::WriteDescriptorSet::default()
-                        .dst_set(set)
-                        .dst_binding(1)
-                        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-                        .buffer_info(std::slice::from_ref(&buffer_info)),
-                ];
-                // SAFETY: the set, view and buffer are live and unused by any submission.
-                unsafe { device.update_descriptor_sets(&writes, &[]) };
-                Some(set)
-            }
+        let mut sets = Vec::new();
+        for out in &outs {
+            sets.push(gpu.set(view, out)?);
+        }
+        let pipelines = match f.read {
+            Read::Uint(_) => [gpu.pipelines[0], gpu.pipelines[1]],
+            Read::Unorm8 { .. } => [gpu.pipelines[2], gpu.pipelines[3]],
         };
         // SAFETY: the pool is the device's.
         let cmd = unsafe {
@@ -740,8 +837,11 @@ mod repro {
                     },
                 }],
             );
-            if let Some(set) = set {
-                device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, gpu.pipeline);
+            let mut size = [0u8; 8];
+            size[0..4].copy_from_slice(&width.to_ne_bytes());
+            size[4..8].copy_from_slice(&HEIGHT.to_ne_bytes());
+            for (pipeline, &set) in pipelines.iter().zip(&sets) {
+                device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, *pipeline);
                 device.cmd_bind_descriptor_sets(
                     cmd,
                     vk::PipelineBindPoint::COMPUTE,
@@ -750,9 +850,6 @@ mod repro {
                     &[set],
                     &[],
                 );
-                let mut size = [0u8; 8];
-                size[0..4].copy_from_slice(&width.to_ne_bytes());
-                size[4..8].copy_from_slice(&HEIGHT.to_ne_bytes());
                 device.cmd_push_constants(cmd, gpu.layout, vk::ShaderStageFlags::COMPUTE, 0, &size);
                 device.cmd_dispatch(cmd, (texels as u32).div_ceil(64), 1, 1);
             }
@@ -789,51 +886,42 @@ mod repro {
             },
             shape,
         );
-        let fetch = set.map(|_| {
-            wrong(
+        let mut said = vec![format!("copy {}", copy.as_deref().unwrap_or("right"))];
+        let mut right = copy.is_none();
+        for (read, out) in READS.iter().zip(&outs) {
+            let shader = wrong(
                 |x, y| {
                     let at = ((y * u64::from(width) + x) * 16) as usize;
                     // SAFETY: the shader's texels are packed in the mapping, done and visible
                     // to the host.
-                    let words = unsafe {
-                        std::slice::from_raw_parts(fetched.bytes.add(at).cast::<u32>(), 4)
-                    };
-                    let components = (f.texel / f.component) as usize;
-                    words[..components]
-                        .iter()
-                        .flat_map(|w| w.to_le_bytes()[..f.component as usize].to_vec())
-                        .collect()
+                    let words =
+                        unsafe { std::slice::from_raw_parts(out.bytes.add(at).cast::<u32>(), 4) };
+                    shader_bytes(f, words)
                 },
                 shape,
-            )
-        });
-        let right = copy.is_none() && fetch.as_ref().is_none_or(Option::is_none);
-        let fetch_said = match &fetch {
-            None => "not fetched (not an integer format)".to_string(),
-            Some(None) => "right".to_string(),
-            Some(Some(said)) => said.clone(),
-        };
+            );
+            right &= shader.is_none();
+            said.push(format!("{read} {}", shader.as_deref().unwrap_or("right")));
+        }
         say(&format!(
-            "  {what}: laid at {}, pitch {}; copy {}; fetch {fetch_said}",
+            "  {what}: laid at {}, pitch {}; {}",
             laid.offset,
             laid.row_pitch,
-            copy.as_deref().unwrap_or("right"),
+            said.join("; ")
         ));
         // SAFETY: the submission is done; nothing else holds these.
         unsafe {
             device.free_command_buffers(gpu.pool, &[cmd]);
-            if let Some(set) = set {
-                device.free_descriptor_sets(gpu.descriptors, &[set])?;
-            }
-            if let Some(view) = view {
-                device.destroy_image_view(view, None);
-            }
+            device.free_descriptor_sets(gpu.descriptors, &sets)?;
+            device.destroy_image_view(view, None);
             device.unmap_memory(memory);
             device.destroy_image(image, None);
             device.free_memory(memory, None);
         }
         gpu.free(copied);
-        gpu.free(fetched);
+        for out in outs {
+            gpu.free(out);
+        }
         Ok(Some(right))
     }
 
@@ -855,8 +943,8 @@ mod repro {
             let (linear, listed) = gpu.own_pitches(f.format, width);
             let shown = |pitch: Option<u64>| pitch.map_or("none".to_string(), |p| p.to_string());
             say(&format!(
-                "{} {width}x{HEIGHT}, row {row} bytes: the driver's own pitch {} (LINEAR tiling), \
-                 {} (DRM_FORMAT_MOD_LINEAR from a list)",
+                "{} {width}x{HEIGHT}, row {row} bytes: the driver's own pitch {} (LINEAR \
+                 tiling), {} (DRM_FORMAT_MOD_LINEAR from a list)",
                 f.name,
                 shown(linear),
                 shown(listed)
@@ -877,10 +965,13 @@ mod repro {
         // SAFETY: the device is idle; nothing else holds these.
         unsafe {
             gpu.device.destroy_descriptor_pool(gpu.descriptors, None);
-            gpu.device.destroy_pipeline(gpu.pipeline, None);
+            for &pipeline in &gpu.pipelines {
+                gpu.device.destroy_pipeline(pipeline, None);
+            }
             gpu.device.destroy_pipeline_layout(gpu.layout, None);
             gpu.device
                 .destroy_descriptor_set_layout(gpu.set_layout, None);
+            gpu.device.destroy_sampler(gpu.sampler, None);
             gpu.device.destroy_command_pool(gpu.pool, None);
             gpu.device.destroy_device(None);
             gpu.instance.destroy_instance(None);
