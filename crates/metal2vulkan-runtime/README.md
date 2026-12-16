@@ -7714,6 +7714,17 @@ cache is answered compile-required on both.
   read as an attachment of its own pass through its shadow, the copy a device without the
   feedback loop takes, which Metal does not make (`Metrics::attachment_read_copies` and
   `attachment_read_copy_bytes`, in `bytes_copied` too).
+- A colour render target, on a device with the feedback loop whose image query
+  (`vkGetPhysicalDeviceImageFormatProperties2`: the texture's format, usage, flags and listed
+  formats in optimal tiling, with the sampled and feedback usages added) refuses those usages at
+  its sample count, is not read through a shadow: only a device without the loop, and a target in
+  place over a buffer (above), try the shadow's query. A draw that reads such a target as an
+  attachment of its own pass is `Gap::Draw` of `AttachmentRead` (`ImageWithoutReads`). Under
+  Linux, the RTX 2080 (NVIDIA 620.85.02), the RX 7900 XTX (RADV, Mesa 26.3.2), the Iris Xe (ANV,
+  Mesa 26.2.6) and lavapipe each take the query for a 32 by 32 `RGBA8Unorm` target of `Managed`
+  storage and shader-read, shader-write, render-target and pixel-format-view usage, whose image is
+  mutable, listing every colour format of 4 bytes a texel (`tests::vertex_attachment_reads`, which
+  prints each device's answers).
 - A draw that reaches an attachment of its own pass through an argument buffer's texture is not
   seen: it reads through the texture's own element, in its home layout, while the pass may have
   moved the image to the feedback layout, or, without the feedback loop, while the pass renders
