@@ -101,9 +101,8 @@ pub(crate) fn unvalidated() -> bool {
 /// under the layer (`each_device`), so its code is in their counts: the stage-in region's
 /// dispatch, the patch draw, the draw and dispatch past kept textures over buffers, the dispatch
 /// past many written buffers while a texture over a buffer lives, and the kept tiled texture. With
-/// synchronization validation on in every build, those counts read 1.3 to 3.1 times their counts
-/// without it on lavapipe (jobs m3-max-104102 and m3-max-104104), and their bars were set without
-/// it.
+/// synchronization validation on in every build, those counts read 1.3 to 3.1 times higher on
+/// lavapipe than without it, and their bars were set without it.
 fn ready(unvalidated: bool) {
     static READY: Once = Once::new();
     READY.call_once(|| {
