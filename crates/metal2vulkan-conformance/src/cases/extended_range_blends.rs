@@ -16,7 +16,13 @@
 //! - one (`add`), which adds the destination's decoded value, so what the format decoded matters;
 //! - one minus the source's alpha (`premul`), the consumer's own blend.
 //!
-//! A single-plane target's codes are blitted out. A two-plane target's plane 0 is blitted as its
+//! A single-plane target's codes are blitted out. A `BGR10_XR` target under premultiplied
+//! source-over records its words' three codes (`texels`, the two top bits cleared) and those two
+//! bits apart (`padding`, a byte a texel): the runtime's blend reads the source's alpha from the
+//! first output and writes them as zeros, the padding's value Apple's documentation gives, where
+//! Metal's store on the measured device writes ones
+//! (`PrecisionNote::ExtendedRangeDocumentedPadding`), so the codes compare alone and the padding
+//! beside them. A two-plane target's plane 0 is blitted as its
 //! words, and its alpha plane is recorded as the `float4` Metal's own `xr_two_planes`'s
 //! `xr2p_read_float` reads back — the whole read rather than a rounded alpha byte, since the read
 //! is Metal's answer.
@@ -37,8 +43,8 @@ use crate::render::{
     Blend, ColorState, Dispatch, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec,
     RenderStep, RenderWork, TargetSpec,
 };
-use crate::transcript::{Node, Observed, Sites, Value};
-use metal2vulkan::metal::BlendFactor;
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
+use metal2vulkan::metal::{BlendFactor, PixelFormat};
 
 use super::extended_range_targets::{
     blend_notices, fixture, fixture_inputs, half_bytes, not_read, program, read_layout,
@@ -123,6 +129,29 @@ fn destination(format: &Format) -> (Vec<u8>, Vec<u8>) {
         }
     }
     (plane, alpha)
+}
+
+/// The layout of a `BGR10_XR` target's padding read apart from its codes: one byte a texel, the
+/// word's two top bits, a row of the layout per row of texels.
+fn padding_layout() -> ByteLayout {
+    ByteLayout {
+        region: Region::Texture {
+            level: 0,
+            slice: 0,
+            aspect: Aspect::Color,
+            sample: 0,
+            origin: [0, 0, 0],
+            size: [WIDTH, HEIGHT, 1],
+        },
+        element: Element::U8,
+        row_offset: 0,
+        row_elements: WIDTH,
+        row_pitch: WIDTH,
+        rows: HEIGHT,
+        image_pitch: WIDTH * HEIGHT,
+        images: 1,
+        gaps: Gaps::Ignored,
+    }
 }
 
 /// The `float4`s the alpha-plane write feeds: `(0, 0, 0, byte / 255)` a texel, as the probe wrote
@@ -215,6 +244,14 @@ impl ExtendedRangeBlend {
     /// The pipeline: the `half4` fill into one blended attachment of the target's format.
     fn pipeline<'a>(&self, colors: &'a [Option<ColorState>]) -> RenderPipelineSpec<'a> {
         RenderPipelineSpec::new(VERTEX, FILL_HALF, colors)
+    }
+
+    /// Whether the target's words record their two top bits apart from their codes: a `BGR10_XR`
+    /// target under premultiplied source-over, whose blend writes that padding as zeros where
+    /// Metal's measured store writes ones (`PrecisionNote::ExtendedRangeDocumentedPadding`).
+    fn padding_apart(&self) -> bool {
+        self.format.format == PixelFormat::BGR10XR
+            && self.blend.destination_rgb == BlendFactor::OneMinusSourceAlpha
     }
 
     /// The attachment state the pipeline blends with.
@@ -400,10 +437,29 @@ impl Case for ExtendedRangeBlend {
             side.read_buffer(texels_buffer, 0, texel_bytes),
             |_| Value::Absent,
         )?;
+        let (stored, padding) = match self.padding_apart() {
+            true => {
+                let words: Vec<u32> = (stored.chunks_exact(4))
+                    .map(|word| u32::from_le_bytes(word.try_into().expect("a word")))
+                    .collect();
+                let codes: Vec<u8> = (words.iter())
+                    .flat_map(|word| (word & 0x3fff_ffff).to_le_bytes())
+                    .collect();
+                let tops: Vec<u8> = words.iter().map(|word| (word >> 30) as u8).collect();
+                (codes, Some(tops))
+            }
+            false => (stored, None),
+        };
         sites.push(Node::leaf(
             "texels",
             Observed::bytes(stored, texel_layout(&self.format, [WIDTH, HEIGHT])),
         ));
+        if let Some(tops) = padding {
+            sites.push(Node::leaf(
+                "padding",
+                Observed::bytes(tops, padding_layout()),
+            ));
+        }
         if let Some((buffer, bytes)) = reads_buffer {
             let got = call(
                 sites,
@@ -535,8 +591,9 @@ mod tests {
         assert_eq!(word(11), 1.0);
     }
 
-    /// The read-back layout covers the whole `float4` read of the draws' extent, and the texel
-    /// layout the whole blitted level: a layout that reached further would read past its buffer.
+    /// The read-back layout covers the whole `float4` read of the draws' extent, the texel layout
+    /// the whole blitted level, and the padding layout a byte a texel: a layout that reached
+    /// further would read past its buffer.
     #[test]
     fn the_layouts_cover_their_buffers() {
         assert_eq!(
@@ -551,6 +608,7 @@ mod tests {
                 format.slug
             );
         }
+        assert_eq!(padding_layout().extent(), COUNT);
     }
 }
 
@@ -565,7 +623,6 @@ mod lane_alpha {
     use crate::cases::extended_range_targets::outputs;
     use crate::device::Venues;
     use crate::rt_side::{RtDevice, RtSide};
-    use metal2vulkan::metal::PixelFormat;
 
     const VENUE: Venues = if cfg!(m2v_gpu) {
         Venues::Gpu
