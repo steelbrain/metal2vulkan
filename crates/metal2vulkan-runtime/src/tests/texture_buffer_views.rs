@@ -27,7 +27,9 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device_in_both_forms, each_device_with, finished};
+    use crate::tests::command::on_device::{
+        each_device_in_both_forms, each_device_with, finished, within,
+    };
     use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::tests::texture_buffers::on_device::{
@@ -222,6 +224,14 @@ mod on_device {
         let mut index = first + 1;
         let mut check = |what: &str, make: &dyn Fn(u32) -> Result<Texture, Error>, held: Held| {
             index += 1;
+            // Every texture let go before, the last run's too, gone from the gauges first: its
+            // last holder may be a command buffer, which lets it go as it retires, and its view
+            // leaves the textures gauge on the reaper thread (`crate::reaper::free`), so a
+            // reading with no command buffer live and no release waiting comes after both.
+            within("every release done", || {
+                let now = gauges();
+                now.command_buffers == 0 && now.releases_waiting == 0
+            });
             let before = gauges();
             let texture = make(index).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
             let after = gauges();
