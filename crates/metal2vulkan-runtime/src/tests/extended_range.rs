@@ -26,8 +26,10 @@
 //!   `BGR10_XR`'s two top bits ones; and a draw through a pipeline that blends there with one and
 //!   zero, added, stores the codes Metal's blend stores of the output it clamps (each color channel
 //!   to codes 0 to 1022, a NaN to code 0; alpha to `[0, 1]`); over a shared `BGR10_XR` target whose
-//!   words' two top bits are zero, a draw under straight alpha-over, whose factors read the
-//!   source's alpha, writes those bits as ones, as every store of Metal's does.
+//!   words' two top bits are ones, a draw under straight alpha-over, whose factors read the
+//!   source's alpha, writes those bits as zeros, the padding's value Apple's documentation of the
+//!   format gives, where Metal's store on the measured device writes ones
+//!   (`PrecisionNote::ExtendedRangeDocumentedPadding`).
 //! - an `RGB10A8_2P_XR10` texture of the same codes' color words: `getBytes` and a blit into
 //!   another such texture move the words alone, and a read, a nearest sample, a gather of each
 //!   component and a linear sample answer `BGR10_XR`'s values with alpha 0, its alpha plane's byte,
@@ -1117,11 +1119,12 @@ mod on_device {
                             "{name}: {what}: the draw's codes, blended {blended}"
                         );
                     }
-                    // `BGR10_XR`'s blend over words whose two top bits are zero, which Metal's
-                    // blend writes as ones like every store of the format.
+                    // `BGR10_XR`'s straight alpha-over over words whose two top bits are ones,
+                    // which its blend writes as zeros: the source's alpha read from the first
+                    // output's alpha lane, its alpha factors zero.
                     if format == PixelFormat::BGR10XR && storage == StorageMode::Shared {
                         let words: Vec<u8> = (0..SIDE * SIDE)
-                            .flat_map(|_| (384u32 << 20 | 384 << 10 | 384).to_le_bytes())
+                            .flat_map(|_| (3u32 << 30 | 384 << 20 | 384 << 10 | 384).to_le_bytes())
                             .collect();
                         let whole = Region {
                             origin: [0; 3],
@@ -1154,7 +1157,7 @@ mod on_device {
                             .map(|w| u32::from_le_bytes(w.try_into().expect("a word")) >> 30)
                             .collect();
                         assert!(
-                            tops.iter().all(|&t| t == 3),
+                            tops.iter().all(|&t| t == 0),
                             "{name}: {what}: over: the words' top bits {tops:?}"
                         );
                     }

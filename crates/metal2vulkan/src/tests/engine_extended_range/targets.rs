@@ -404,6 +404,134 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
     }
 }
 
+/// `BGR10_XR`'s blends whose destination factor is the source's alpha or one minus it
+/// (premultiplied and straight source-over, destination-in, and premultiplied source-over
+/// subtracted) take one output on every venue, alone at color 0 and beside an `RGBA8Unorm`
+/// attachment at color 0 or 1 (`color_groups`' `cg_five`, its other colors stored nowhere): the
+/// function writes no second output and records no second output's lanes, and link gives the
+/// attachment Vulkan's source factor one, Metal's destination factor read from the first output's
+/// alpha lane (`SRC_ALPHA`), alpha factors of zero, so its two alpha bits are written as zeros,
+/// and a mask of every channel. No attachment's blend reads a second output (`SRC1`), and both
+/// modules pass L3.
+#[test]
+fn bgr10_xr_alpha_destination_blends_take_one_output_in_every_shape() {
+    use crate::metal::{BlendFactor as F, BlendOperation as O};
+    use vk::BlendFactor as V;
+    use vk::ColorComponentFlags as C;
+    let groups = match llvm_assemble(&engine_dir().join("color_groups.ll")) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected color_groups.ll: {why}"),
+    };
+    let blended = |src: F, dst: F, op: O| {
+        let mut a = ColorAttachmentDescriptor::new(PixelFormat::BGR10XR);
+        a.blending_enabled = true;
+        a.source_rgb_blend_factor = src;
+        a.source_alpha_blend_factor = src;
+        a.destination_rgb_blend_factor = dst;
+        a.destination_alpha_blend_factor = dst;
+        a.rgb_blend_operation = op;
+        a.alpha_blend_operation = op;
+        a
+    };
+    let blends = [
+        (
+            "source-over",
+            blended(F::One, F::OneMinusSourceAlpha, O::Add),
+            V::ONE_MINUS_SRC_ALPHA,
+            vk::BlendOp::ADD,
+        ),
+        (
+            "straight-over",
+            blended(F::SourceAlpha, F::OneMinusSourceAlpha, O::Add),
+            V::ONE_MINUS_SRC_ALPHA,
+            vk::BlendOp::ADD,
+        ),
+        (
+            "destination-in",
+            blended(F::Zero, F::SourceAlpha, O::Add),
+            V::SRC_ALPHA,
+            vk::BlendOp::ADD,
+        ),
+        (
+            "source-over-subtracted",
+            blended(F::One, F::OneMinusSourceAlpha, O::Subtract),
+            V::ONE_MINUS_SRC_ALPHA,
+            vk::BlendOp::SUBTRACT,
+        ),
+    ];
+    let other = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
+    let mut linked = 0;
+    for stem in VENUES {
+        let p = venue(stem);
+        let v = compile(&groups, "cg_cover", &p).expect("vertex");
+        for (name, a, dst, op) in &blends {
+            for (shape, at, colors) in [
+                ("alone", 0usize, [Some(*a), None]),
+                ("beside, at 0", 0, [Some(*a), Some(other)]),
+                ("beside, at 1", 1, [Some(other), Some(*a)]),
+            ] {
+                let what = format!("{stem} {name} {shape}");
+                let mut r = RenderLinkInputs::new();
+                r.color_attachments[0] = colors[0];
+                r.color_attachments[1] = colors[1];
+                let mut inputs = fragment_inputs(&r, &p);
+                inputs.unattached_colors = (0..5u32)
+                    .filter(|&c| r.color_attachments[c as usize].is_none())
+                    .collect();
+                let f = compile_with(&groups, "cg_five", &p, &inputs)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    f.interface.io.rotated_factors.is_empty(),
+                    "{what}: a second output's lanes"
+                );
+                assert!(
+                    !f.interface
+                        .io
+                        .outputs
+                        .iter()
+                        .any(|o| matches!(o.role, IoRole::Color { index: 1, .. })),
+                    "{what}: a second output"
+                );
+                let l = link(&[&v, &f], &render(&r), &p)
+                    .unwrap_or_else(|e| panic!("{what}: link: {e}"));
+                let states = &l.graphics.as_ref().expect("graphics").color_attachments;
+                for s in states.iter().flatten() {
+                    assert!(
+                        !s.blend.is_some_and(|b| b.reads_second_output()),
+                        "{what}: a SRC1 factor"
+                    );
+                }
+                let s = states[at].unwrap_or_else(|| panic!("{what}: the attachment"));
+                let b = s.blend.unwrap_or_else(|| panic!("{what}: a blend"));
+                assert_eq!(
+                    (
+                        b.src_color,
+                        b.dst_color,
+                        b.color_op,
+                        b.src_alpha,
+                        b.dst_alpha,
+                        b.alpha_op
+                    ),
+                    (V::ONE, *dst, *op, V::ZERO, V::ZERO, vk::BlendOp::ADD),
+                    "{what}"
+                );
+                assert_eq!(s.write_mask, C::R | C::G | C::B | C::A, "{what}");
+                for m in [&*v, &*f] {
+                    let w = relocate(m, &l.table).expect("relocate");
+                    check_words_valid(&w, &m.requirements, &p)
+                        .unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                }
+                linked += 1;
+            }
+        }
+    }
+    assert_eq!(linked, VENUES.len() * blends.len() * 3);
+}
+
 /// A bfloat attachment (`R16Bfloat`, `RG16Bfloat`, `RGBA16Bfloat`) takes the fixture's `float4`
 /// and `half4` fills on every venue at either `textureWriteRoundingMode`: the function records
 /// the attachment with the mode's rounding (`ExtendedRangeColor::nearest_even`), declares the raw

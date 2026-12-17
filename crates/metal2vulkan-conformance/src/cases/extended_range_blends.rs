@@ -555,9 +555,9 @@ mod tests {
 }
 
 /// On `metal2vulkan-runtime`, on the first device of the cfg's kind: `BGR10_XR`'s source-over
-/// blends against `RGB10A8_2P_XR10`'s color plane, which blends as `BGR10_XR` does but reads the
-/// source's alpha from the first output's alpha lane, with alpha factors of zero, where
-/// `BGR10_XR` reads it from a second output (`pipeline::extended_blend`).
+/// blends against `RGB10A8_2P_XR10`'s color plane, which blends as `BGR10_XR` does. Both read the
+/// source's alpha from the first output's alpha lane, with alpha factors of zero
+/// (`pipeline::extended_blend`).
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 mod lane_alpha {
     use super::*;
@@ -658,7 +658,9 @@ mod lane_alpha {
 
     /// Under premultiplied and straight source-over of the probe's 8,192 outputs over the
     /// `BGR10_XR` cases' color words, a `BGR10_XR` target and an `RGB10A8_2P_XR10` target store the
-    /// same three codes in every word. Each texel whose codes differ prints a `LANEDIFF` line (its
+    /// same three codes in every word, and both write every word's two top bits as zeros, the
+    /// padding's value Apple's documentation of `BGR10_XR` gives. Each texel whose codes differ
+    /// prints a `LANEDIFF` line (its
     /// output, as `f32` and as the `half` bits the fill reads, the destination's codes, each
     /// target's codes and their difference), and each blend a `LANECODES` line with its count, the
     /// largest difference and each target's top bits.
@@ -673,6 +675,7 @@ mod lane_alpha {
         let sources = outputs();
         let halves = half_bytes();
         let mut moved = 0;
+        let mut padding = Vec::new();
         for (name, blend) in OVERS {
             let mut side = RtSide::new(&device);
             let dual = stored(&mut side, PixelFormat::BGR10XR, blend, &words);
@@ -721,10 +724,18 @@ mod lane_alpha {
                 tops[1],
             );
             moved += differing;
+            padding.push((name, tops));
         }
         assert_eq!(
             moved, 0,
             "texels whose codes differ between BGR10_XR and the color plane (the LANEDIFF lines)"
         );
+        for (name, tops) in padding {
+            assert_eq!(
+                tops,
+                [[COUNT, 0, 0, 0]; 2],
+                "{name}: the top bits, BGR10_XR's then the plane's"
+            );
+        }
     }
 }
