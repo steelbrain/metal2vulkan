@@ -439,8 +439,8 @@ impl Case for ExtendedRangeBlend {
         )?;
         let (stored, padding) = match self.padding_apart() {
             true => {
-                let words: Vec<u32> = (stored.chunks_exact(4))
-                    .map(|word| u32::from_le_bytes(word.try_into().expect("a word")))
+                let words: Vec<u32> = (stored.as_chunks::<4>().0.iter())
+                    .map(|word| u32::from_le_bytes(*word))
                     .collect();
                 let codes: Vec<u8> = (words.iter())
                     .flat_map(|word| (word & 0x3fff_ffff).to_le_bytes())
@@ -708,8 +708,8 @@ mod lane_alpha {
             "{format:?}: the pass: {outcome:?}"
         );
         let read = ok(format, "read-back", side.read_buffer(texels, 0, bytes));
-        (read.chunks_exact(4))
-            .map(|word| u32::from_le_bytes(word.try_into().expect("a word")))
+        (read.as_chunks::<4>().0.iter())
+            .map(|word| u32::from_le_bytes(*word))
             .collect()
     }
 
