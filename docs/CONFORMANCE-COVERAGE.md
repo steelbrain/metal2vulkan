@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1572 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9529 |
+| ledger rows (a case whose gap is recorded) | 9532 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -5904,6 +5904,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-masked-bgr10xr-raw-red-alpha-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-red-alpha-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-red-alpha-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
+| `xr-masked-bgr10xr-raw-red-alpha-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over unde… |
 | `xr-masked-bgr10xr-raw-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md): the blend reads the source's alpha from the first output, and … |
 | `xr-masked-bgr10xr-raw-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
@@ -5911,6 +5912,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-masked-bgr10xr-raw-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
+| `xr-masked-bgr10xr-raw-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over unde… |
 | `xr-masked-bgr10xr-raw-rgb-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md): the blend reads the source's alpha from the first output, and … |
 | `xr-masked-bgr10xr-raw-rgb-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-rgb-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
@@ -5918,6 +5920,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-masked-bgr10xr-raw-rgb-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-rgb-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-rgb-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
+| `xr-masked-bgr10xr-raw-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over unde… |
 | `xr-masked-bgr10xr-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md): the blend reads the source's alpha from the first output, and … |
 | `xr-masked-bgr10xr-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
