@@ -33,7 +33,10 @@
 //! Vulkan's blend of the codes, with a source factor of one, Metal's blend of the values
 //! (`pipeline::extended_blend`): with `r = 510 / m` and `c = 384 / m`, `X = Fs v r + (1 - Fd) c`
 //! under an addition, `Fs v r + (1 + Fd) c` under a subtraction, and `v r + c` under a minimum or a
-//! maximum, `Fs` and `Fd` Metal's factors' values from the clamped output; `BGR10_XR`'s alpha is 1.
+//! maximum, `Fs` and `Fd` Metal's factors' values from the clamped output; `BGR10_XR`'s alpha is 1,
+//! but where the blend's factors read the source's alpha from this output
+//! (`pipeline::extended_blend::lane_alpha`), which holds the clamped output's alpha there, and the
+//! blend's alpha factors of zero store its two alpha bits as zeros.
 
 use crate::error::{Error, Feature, FormatCause, Unsupported};
 use crate::lower::arith::extended_range::{per_lane_f, write_codes};
@@ -41,7 +44,7 @@ use crate::lower::arith::{FloatFmt, Form};
 use crate::lower::select::SelectCx;
 use crate::metal::format::{extended_unorm_field, ExtendedRange};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
-use crate::pipeline::extended_blend::{covered, notes, plane_multiply};
+use crate::pipeline::extended_blend::{covered, lane_alpha, notes, plane_multiply};
 use crate::pipeline::lower_inputs::ExtendedUnormColor;
 use crate::pipeline::stage_io::{IoNumeric, IoType};
 use crate::pipeline::sym::Stage;
@@ -169,6 +172,11 @@ pub(super) fn encode(
                 fb.vector_shuffle(fractions, zero, &[0, 1, 2, 7])
             }
         };
+    }
+    // `BGR10_XR`: the clamped source alpha where the blend's factors read it here, which its alpha
+    // factors of zero store as zeros; elsewhere 1, its two alpha bits ones.
+    if blended && e.blend.is_some_and(|b| lane_alpha(e.pixel_format, &b)) {
+        return fb.vector_shuffle(fractions, v, &[0, 1, 2, 7]);
     }
     let one = per_lane_f(fb, [1.0; 4])?;
     fb.vector_shuffle(fractions, one, &[0, 1, 2, 7])

@@ -9043,6 +9043,7 @@ variant	metal2vulkan-runtime::PrecisionNote::DeviceTranscendentals	DeviceTransce
 variant	metal2vulkan-runtime::PrecisionNote::DeviceVertexConversion	DeviceVertexConversion
 variant	metal2vulkan-runtime::PrecisionNote::ExtendedRangeBlend	ExtendedRangeBlend
 variant	metal2vulkan-runtime::PrecisionNote::ExtendedRangeBlendWindow	ExtendedRangeBlendWindow
+variant	metal2vulkan-runtime::PrecisionNote::ExtendedRangeDocumentedPadding	ExtendedRangeDocumentedPadding
 variant	metal2vulkan-runtime::PrecisionNote::ExtendedRangeFetch	ExtendedRangeFetch
 variant	metal2vulkan-runtime::PrecisionNote::ExtrapolatedInterpolation	ExtrapolatedInterpolation
 variant	metal2vulkan-runtime::PrecisionNote::F16FmaDoubleRounding	F16FmaDoubleRounding
@@ -10536,6 +10537,7 @@ variant	metal2vulkan::pipeline::PrecisionNote::DeviceTranscendentals	DeviceTrans
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceVertexConversion	DeviceVertexConversion
 variant	metal2vulkan::pipeline::PrecisionNote::ExtendedRangeBlend	ExtendedRangeBlend
 variant	metal2vulkan::pipeline::PrecisionNote::ExtendedRangeBlendWindow	ExtendedRangeBlendWindow
+variant	metal2vulkan::pipeline::PrecisionNote::ExtendedRangeDocumentedPadding	ExtendedRangeDocumentedPadding
 variant	metal2vulkan::pipeline::PrecisionNote::ExtendedRangeFetch	ExtendedRangeFetch
 variant	metal2vulkan::pipeline::PrecisionNote::ExtrapolatedInterpolation	ExtrapolatedInterpolation
 variant	metal2vulkan::pipeline::PrecisionNote::F16FmaDoubleRounding	F16FmaDoubleRounding

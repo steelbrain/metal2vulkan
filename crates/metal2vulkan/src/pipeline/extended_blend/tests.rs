@@ -101,8 +101,10 @@ fn blend(src: BlendFactor, dst: BlendFactor, op: BlendOperation) -> ExtendedUnor
 
 /// For every factor pair and operation Metal names, at the three formats: a covered blend's corner
 /// evaluation is the dense model's, and its notes are none where it stores its source as it is,
-/// `ExtendedRangeBlend` elsewhere, with `ExtendedRangeBlendWindow` where the window does not hold;
-/// an uncovered one is a factor or an operation the module refuses.
+/// `ExtendedRangeBlend` elsewhere, with `ExtendedRangeBlendWindow` where the window does not hold
+/// and `ExtendedRangeDocumentedPadding` where a `BGR10_XR` blend's destination factor is the
+/// source's alpha or one minus it, added or subtracted; an uncovered one is a factor or an
+/// operation the module refuses.
 #[test]
 fn every_factor_pair_and_operation_is_classified_at_the_corners() {
     let factors: Vec<BlendFactor> = BlendFactor::ALL
@@ -137,7 +139,22 @@ fn every_factor_pair_and_operation_is_classified_at_the_corners() {
                     }
                     let dense = dense_holds(pf, &b).unwrap_or_else(|| panic!("{what}: modelled"));
                     assert_eq!(window_holds(pf, &b), dense, "{what}");
-                    let n = notes(pf, &b);
+                    let mut n = notes(pf, &b);
+                    // `BGR10_XR`'s blends that read the source's alpha from the first output.
+                    let padded = pf == PixelFormat::BGR10XR
+                        && matches!(op, BlendOperation::Add | BlendOperation::Subtract)
+                        && matches!(
+                            dst,
+                            BlendFactor::SourceAlpha | BlendFactor::OneMinusSourceAlpha
+                        );
+                    assert_eq!(lane_alpha(pf, &b), padded, "{what}");
+                    if padded {
+                        assert_eq!(
+                            n.pop(),
+                            Some(PrecisionNote::ExtendedRangeDocumentedPadding),
+                            "{what}"
+                        );
+                    }
                     match (b.stores_source(pf), dense) {
                         (true, _) => {
                             assert!(n.is_empty(), "{what}: {n:?}");

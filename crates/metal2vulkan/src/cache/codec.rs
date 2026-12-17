@@ -1430,6 +1430,7 @@ codec_enum! {
         ExtendedRangeFetch,
         UndefinedFetchInHelpers,
         GpuDefinedTiledLevels,
+        ExtendedRangeDocumentedPadding,
     }
     BindingSource {
         Buffer(f0), Synthetic { stage, binding }, IdentityArray,

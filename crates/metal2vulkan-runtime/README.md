@@ -3167,8 +3167,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the attachment where the device has the pixel interlock, then goes back to the planner. A blend
   whose factors read the destination's colour, `BGRA10_XR`'s destination alpha, the blend colour
   or a second output of the function's own, or a reverse subtraction, is refused
-  (`NotImplemented(Format)`); a blend whose destination factor reads the source's colour or alpha
-  reads it from a second output, which needs dual-source blending at attachment 0.
+  (`NotImplemented(Format)`); a blend whose destination factor reads the source's colour, or
+  `BGRA10_XR`'s source alpha, reads it from a second output, which needs dual-source blending at
+  attachment 0. A `BGR10_XR` blend whose destination factor reads the source's alpha reads it from
+  the first output, beside any other attachment, and writes the format's two top bits as zeros,
+  the padding's value Apple's documentation gives, where Metal's measured store writes ones
+  (`PrecisionNote::ExtendedRangeDocumentedPadding`).
 - An `RGB10A8_2P_XR10` attachment's colour plane blends as `BGR10_XR`'s, reading the source's
   alpha from the first output (Vulkan takes no dual-source factor past colour attachment 0), and
   its alpha plane blends its byte in the device's precision, rounded at every draw

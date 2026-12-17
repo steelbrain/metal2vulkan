@@ -404,8 +404,10 @@ pub fn graphics_state(
                     // function writes as the codes over their maximum
                     // (`LoweringInputs::extended_unorm_colors`): Metal's mask on the image's
                     // channels (`BGRA10_XR`'s red and blue exchanged; `BGR10_XR`'s two alpha bits
-                    // written as ones with its codes, as Metal's store writes them), and Vulkan's
-                    // blend of the codes with a source factor of one (`pipeline::extended_blend`).
+                    // written with its codes: ones, as Metal's store writes them, or zeros under a
+                    // blend that reads the source's alpha from the first output,
+                    // `pipeline::extended_blend::lane_alpha`), and Vulkan's blend of the codes with
+                    // a source factor of one (`pipeline::extended_blend`).
                     if metal::format::extended_unorm(a.pixel_format) {
                         use vk::ColorComponentFlags as C;
                         let written_here = written.contains(&(index as u32));

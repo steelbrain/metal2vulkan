@@ -275,9 +275,12 @@ pub(super) fn half_bytes() -> Vec<u8> {
 /// it where its corrected source term can leave the code range. This restates the translator's
 /// classification from the blend's factors (`PrecisionNote::ExtendedRangeBlendWindow`) for the
 /// blends this family draws: one and zero, added, stores its source; straight alpha-over holds the
-/// window; an addition of one and one and premultiplied source-over do not. A blend the family does
-/// not draw is a panic here, so a new one is classified before it is recorded. Every texel still
-/// compares exactly: a difference is the gap the notes describe.
+/// window; an addition of one and one and premultiplied source-over do not. A `BGR10_XR` blend
+/// whose destination factor is one minus the source's alpha (straight and premultiplied
+/// source-over) reads that alpha from the first output and writes the two top bits as zeros,
+/// `extended-range-documented-padding`. A blend the family does not draw is a panic here, so a new
+/// one is classified before it is recorded. Every texel still compares exactly: a difference is
+/// the gap the notes describe.
 pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<Allowance> {
     use metal2vulkan::metal::BlendFactor as F;
     let codes = matches!(
@@ -299,6 +302,9 @@ pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<A
     let mut notes = vec![Degradation::ExtendedRangeBlend];
     if window {
         notes.push(Degradation::ExtendedRangeBlendWindow);
+    }
+    if format == PixelFormat::BGR10XR && blend.destination_rgb == F::OneMinusSourceAlpha {
+        notes.push(Degradation::ExtendedRangeDocumentedPadding);
     }
     notes
         .into_iter()

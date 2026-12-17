@@ -2225,6 +2225,19 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it: a difference is noted, the GPU's own answer,
     /// which the note explains.
     GpuDefinedTiledLevels,
+    /// A `BGR10_XR` color attachment's blend (`ExtendedRangeBlend`) whose destination factor is
+    /// the source's alpha or one minus it, added or subtracted (premultiplied and straight
+    /// source-over among them), on every device: Vulkan reads that alpha from the first output's
+    /// alpha lane, and the blend's alpha factors of zero write the format's two top bits as zeros
+    /// (`pipeline::extended_blend::lane_alpha`), the padding's value Apple's documentation of
+    /// `MTLPixelFormat.bgr10_xr` gives ("Bits 30 and 31 are padding, and their value is `0`").
+    /// Metal's store on an Apple M3 Max under macOS 27.0.1 writes them as ones, as every other
+    /// store of the format here does. No read of the format sees them; the texture's bytes
+    /// (`getBytes:`, a copy into a buffer) hold 0 where that device's hold 3.
+    ///
+    /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
+    /// explains.
+    ExtendedRangeDocumentedPadding,
 }
 
 impl PrecisionNote {
@@ -2370,6 +2383,9 @@ impl PrecisionNote {
                 "metal2vulkan-degrade-undefined-fetch-in-helpers"
             }
             PrecisionNote::GpuDefinedTiledLevels => "metal2vulkan-degrade-gpu-defined-tiled-levels",
+            PrecisionNote::ExtendedRangeDocumentedPadding => {
+                "metal2vulkan-degrade-extended-range-documented-padding"
+            }
         }
     }
 }

@@ -218,11 +218,11 @@ fn fragment_outputs_to_extended_range_targets_write_raw_texels() {
 /// `BGR10_XR`'s and the color plane's alpha bits written with its codes) and no blend, both modules
 /// passing L3; `RGB10A8_2P_XR10`'s alpha plane is an `R8_UNORM` attachment whose red the mask's
 /// alpha bit keeps. Under premultiplied source-over, each format blends with Vulkan's source
-/// factor one over one minus the source alpha, which `BGR10_XR` and `BGRA10_XR` read from a second
-/// output the function writes, Metal's channels in the image's (every venue blends dual-source),
-/// `BGR10_XR`'s alpha bits written as ones, and `RGB10A8_2P_XR10`'s color plane from its first
-/// output's alpha lane, its alpha bits blended to zeros, its alpha plane blending Metal's alpha
-/// equation in red; a blend reading `BGRA10_XR`'s destination alpha is refused
+/// factor one over one minus the source alpha, which `BGRA10_XR` reads from a second output the
+/// function writes, Metal's channels in the image's (every venue blends dual-source), and
+/// `BGR10_XR` and `RGB10A8_2P_XR10`'s color plane from the first output's alpha lane, their alpha
+/// bits blended to zeros, `RGB10A8_2P_XR10`'s alpha plane blending Metal's alpha equation in red;
+/// a blend reading `BGRA10_XR`'s destination alpha is refused
 /// `NotImplemented(Format)`, and `RGB10A8_2P_XR10`'s naming `FormatCause::TwoPlaneBlend`.
 #[test]
 fn fragment_outputs_to_unorm_targets_write_codes() {
@@ -363,17 +363,15 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                             V::ONE_MINUS_SRC1_ALPHA,
                             Some([2, 1, 0, 3].map(FactorLane::Output)),
                         ),
-                        // The color plane reads the source alpha from the first output's alpha
-                        // lane, its alpha bits blended to zeros.
-                        (false, true, _) => (V::ONE_MINUS_SRC_ALPHA, None),
-                        (false, false, "over") => (
-                            V::ONE_MINUS_SRC1_ALPHA,
-                            Some([0, 1, 2, 3].map(FactorLane::Output)),
-                        ),
+                        // `BGR10_XR` and the color plane read the source alpha from the first
+                        // output's alpha lane, their alpha bits blended to zeros.
+                        (false, true, _) | (false, false, "over") => (V::ONE_MINUS_SRC_ALPHA, None),
                         (false, false, _) => (V::ONE, None),
                     };
-                    if planes {
+                    if planes || (!four && name == "over") {
                         assert_eq!((b.src_alpha, b.dst_alpha), (V::ZERO, V::ZERO), "{what}");
+                    }
+                    if planes {
                         // The alpha plane: Metal's alpha equation in red.
                         let plane = states[1].expect("the alpha plane");
                         assert_eq!(plane.format, vk::Format::R8_UNORM, "{what}");
@@ -411,11 +409,12 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
 /// function writes no second output and records no second output's lanes, and link gives the
 /// attachment Vulkan's source factor one, Metal's destination factor read from the first output's
 /// alpha lane (`SRC_ALPHA`), alpha factors of zero, so its two alpha bits are written as zeros,
-/// and a mask of every channel. No attachment's blend reads a second output (`SRC1`), and both
-/// modules pass L3.
+/// and a mask of every channel, and the function records `ExtendedRangeDocumentedPadding`. No
+/// attachment's blend reads a second output (`SRC1`), and both modules pass L3.
 #[test]
 fn bgr10_xr_alpha_destination_blends_take_one_output_in_every_shape() {
     use crate::metal::{BlendFactor as F, BlendOperation as O};
+    use crate::pipeline::artifact::PrecisionNote;
     use vk::BlendFactor as V;
     use vk::ColorComponentFlags as C;
     let groups = match llvm_assemble(&engine_dir().join("color_groups.ll")) {
@@ -487,6 +486,11 @@ fn bgr10_xr_alpha_destination_blends_take_one_output_in_every_shape() {
                 assert!(
                     f.interface.io.rotated_factors.is_empty(),
                     "{what}: a second output's lanes"
+                );
+                assert!(
+                    f.precision
+                        .contains(&PrecisionNote::ExtendedRangeDocumentedPadding),
+                    "{what}: the padding's note"
                 );
                 assert!(
                     !f.interface
