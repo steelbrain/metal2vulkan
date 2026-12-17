@@ -627,7 +627,9 @@ in its memory.
   and shadows' allocations of their own, surface plane imports, preprocess regions past the idle
   bound, the parameter ring's idle blocks and those of long `set_bytes` data, and imported and
   exported blocks given back), from the give-back to its `vkFreeMemory`: the thread frees one at a
-  time, so give-backs it does not keep up with show there. `unsubmitted_command_buffers` counts the
+  time, so give-backs it does not keep up with show there. `Metrics::unfreed_bytes_max` keeps the
+  most it counted at once, so a burst freed between two reads still shows.
+  `unsubmitted_command_buffers` counts the
   command buffers committed and not yet scheduled (held at an event's wait, behind one, or for
   room), `releases_behind_unsubmitted` the
   releases waiting behind such a one that may reach past what it keeps, and

@@ -2234,9 +2234,13 @@ impl Counters {
         }
     }
 
-    /// `bytes` of memory handed to the block-maker thread to free ([`Gauges::unfreed_bytes`]).
+    /// `bytes` of memory handed to the block-maker thread to free ([`Gauges::unfreed_bytes`]), and
+    /// the gauge as this rise left it into its maximum ([`Metrics::unfreed_bytes_max`]): the add's
+    /// own previous value and `bytes`, not a second read, which a free on that thread between the
+    /// two could have lowered.
     pub(crate) fn given_back(&self, bytes: u64) {
-        self.rise_by(Gauge::UnfreedBytes, bytes);
+        let after = self.gauge(Gauge::UnfreedBytes).fetch_add(bytes, Relaxed) + bytes;
+        self.atomics.unfreed_bytes_max.fetch_max(after, Relaxed);
     }
 
     /// A `vkAllocateMemory` of `bytes` that took `nanos` nanoseconds at `site`, on a thread of the
