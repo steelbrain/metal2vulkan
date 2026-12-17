@@ -768,16 +768,20 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Whether `device` copies through a capture-replay allocation without corrupting a linear
 /// texture bound in place over it: the measured fault (conformance's
 /// `fresh-texture-over-buffer-private`, divergent on Turing/Ampere with driver 620.70.06 and
-/// exact on Blackwell) where the image read back only part of each row's fill. The probe fills a
-/// capture-replay buffer, binds a linear image at the fill's offset in the same allocation,
-/// copies buffer-to-image-to-staging and compares every byte; any error or mismatch answers
-/// false, so capture-replay stays off on devices it does not survive. It runs at device
-/// creation, before any pool allocation exists.
+/// exact on Blackwell) where the image read back only part of each row's fill. The probe binds a
+/// linear image and a buffer over one capture-replay allocation, with the buffer spanning the
+/// image's range, and compares every byte it reads back; any error or mismatch answers false, so
+/// capture-replay stays off on devices it does not survive. It runs at device creation, before
+/// any pool allocation exists.
 ///
-/// The measured divergence is probabilistic (3 of 6 runs on the faulty driver), so one round
-/// can pass by luck: the probe runs five rounds (varying offset, height and fill pattern; the
-/// width stays 64, whose 256-byte rows a linear image stores unpacked) and needs every round
-/// exact. The first mismatch answers false at once.
+/// The first phase fills through the buffer, copies buffer-to-image-to-staging, and needs every
+/// byte. That order writes the image before it reads it, which a fault in the image's read of
+/// buffer-written bytes survives. The last round therefore repeats the measured sequence itself:
+/// write the range through the buffer, read it through the image, with no image write between,
+/// 9,600 times (a 64x64 image, upstream's measured shape). The measured divergence is
+/// probabilistic, 27 of 9,600 iterations on an RTX 2080, so at that rate the stress misses it
+/// with probability (1 - 27/9600)^9600 < 2e-12, where five single reads would miss it 98.6% of
+/// the time. The first mismatch answers false at once, and every round needs to be exact.
 ///
 /// SAFETY: the caller passes the device the queue was made on, live for the call, and a queue of
 /// `family` on it.
@@ -787,25 +791,34 @@ fn capture_replay_probe(
     family: u32,
     memory_types: &[vk::MemoryType],
 ) -> bool {
-    const ROUNDS: [(u64, u32, u32, u32); 5] = [
-        (131_072, 64, 16, 1),
-        (65_536, 64, 8, 7),
-        (262_144, 64, 32, 13),
-        (196_608, 64, 4, 29),
-        (32_768, 64, 24, 43),
+    // The measured fault is probabilistic: 27 of 9,600 iterations read other
+    // bytes through the image on an RTX 2080. The last round repeats the exact
+    // failing sequence that many times, so a fault at that rate is missed with
+    // probability (1 - 27/9600)^9600 < 2e-12, where five single reads would
+    // miss it 98.6% of the time.
+    const ROUNDS: [(u64, u32, u32, u32, usize); 6] = [
+        (131_072, 64, 16, 1, 1),
+        (65_536, 64, 8, 7, 1),
+        (262_144, 64, 32, 13, 1),
+        (196_608, 64, 4, 29, 1),
+        (32_768, 64, 24, 43, 1),
+        (131_072, 64, 64, 1, 9_600),
     ];
-    ROUNDS.iter().all(|&(offset, width, height, seed)| {
-        capture_replay_probe_round(
-            device,
-            queue,
-            family,
-            memory_types,
-            offset,
-            width,
-            height,
-            seed,
-        )
-    })
+    ROUNDS
+        .iter()
+        .all(|&(offset, width, height, seed, iterations)| {
+            capture_replay_probe_round(
+                device,
+                queue,
+                family,
+                memory_types,
+                offset,
+                width,
+                height,
+                seed,
+                iterations,
+            )
+        })
 }
 
 /// One probe round at one offset, height and fill pattern; see [`capture_replay_probe`].
@@ -821,11 +834,20 @@ fn capture_replay_probe_round(
     width: u32,
     height: u32,
     seed: u32,
+    iterations: usize,
 ) -> bool {
     let offset: u64 = offset;
     let width: u32 = width;
     let height: u32 = height;
     let size = width as usize * height as usize * 4;
+    // The aliasing stress records this many iterations per submission.
+    const BATCH: usize = 256;
+    let batch = iterations.min(BATCH);
+    let span = (size * batch) as u64;
+
+    fn probe_byte(byte: usize, seed: u32) -> u8 {
+        ((byte * 31 + seed as usize * 17) % 251) as u8
+    }
 
     fn host_type(memory_types: &[vk::MemoryType], bits: u32) -> Option<u32> {
         memory_types.iter().enumerate().find_map(|(index, kind)| {
@@ -839,9 +861,7 @@ fn capture_replay_probe_round(
         })
     }
 
-    let pattern: Vec<u8> = (0..size)
-        .map(|byte| ((byte * 31 + seed as usize * 17) % 251) as u8)
-        .collect();
+    let pattern: Vec<u8> = (0..size).map(|byte| probe_byte(byte, seed)).collect();
     let mut pool = vk::CommandPool::null();
     let mut fence = vk::Fence::null();
     let mut staging = vk::Buffer::null();
@@ -854,7 +874,7 @@ fn capture_replay_probe_round(
 
     let matched = (|| -> Result<bool, ()> {
         let buffer_info = vk::BufferCreateInfo::default()
-            .size(size as u64)
+            .size(span)
             .usage(vk::BufferUsageFlags::TRANSFER_SRC);
         // SAFETY: the device is live and the info names a plain transfer buffer.
         staging = unsafe { device.create_buffer(&buffer_info, None).map_err(|_| ())? };
@@ -877,7 +897,7 @@ fn capture_replay_probe_round(
         // SAFETY: the memory is host-visible and coherent, and the range is the buffer's.
         let mapped = unsafe {
             device
-                .map_memory(staging_memory, 0, size as u64, vk::MemoryMapFlags::empty())
+                .map_memory(staging_memory, 0, span, vk::MemoryMapFlags::empty())
                 .map_err(|_| ())?
         };
         // SAFETY: `mapped` holds size mapped bytes, unshared until the unmap below.
@@ -965,7 +985,7 @@ fn capture_replay_probe_round(
         }
 
         let readback_info = vk::BufferCreateInfo::default()
-            .size(size as u64)
+            .size(span)
             .usage(vk::BufferUsageFlags::TRANSFER_DST);
         // SAFETY: the info names a plain transfer-destination buffer.
         readback = unsafe { device.create_buffer(&readback_info, None).map_err(|_| ())? };
@@ -986,7 +1006,9 @@ fn capture_replay_probe_round(
                 .map_err(|_| ())?
         };
 
-        let pool_info = vk::CommandPoolCreateInfo::default().queue_family_index(family);
+        let pool_info = vk::CommandPoolCreateInfo::default()
+            .queue_family_index(family)
+            .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
         // SAFETY: the family is the queue's.
         pool = unsafe {
             device
@@ -1049,6 +1071,19 @@ fn capture_replay_probe_round(
                 size: size as u64,
             };
             device.cmd_copy_buffer(command, staging, capture_buffer, &[fill]);
+            device.cmd_pipeline_barrier(
+                command,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[vk::MemoryBarrier::default()
+                    .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                    .dst_access_mask(
+                        vk::AccessFlags::TRANSFER_WRITE | vk::AccessFlags::TRANSFER_READ,
+                    )],
+                &[],
+                &[],
+            );
             let to_image = vk::BufferImageCopy::default()
                 .buffer_offset(offset)
                 .buffer_row_length(0)
@@ -1136,7 +1171,137 @@ fn capture_replay_probe_round(
             unsafe { crate::readback::probe_pattern_matches(mapped as *const u8, &pattern) };
         // SAFETY: the mapping is this call's.
         unsafe { device.unmap_memory(readback_memory) };
-        Ok(matches)
+        if !matches {
+            return Ok(false);
+        }
+        // The measured fault's own sequence: write the range through the buffer,
+        // then read it through the image, with both bound over the same
+        // capture-replay memory. The phase above writes the image before reading
+        // it, which a fault in the image's read of buffer-written bytes survives;
+        // this phase never writes the image.
+        let subresource = vk::ImageSubresourceLayers {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            mip_level: 0,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        let extent = vk::Extent3D {
+            width,
+            height,
+            depth: 1,
+        };
+        let begin = vk::CommandBufferBeginInfo::default()
+            .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+        let mut expected = vec![0u8; size];
+        let mut done = 0usize;
+        while done < iterations {
+            let n = (iterations - done).min(batch);
+            // SAFETY: the staging and readback memories are host-visible and
+            // coherent, and the ranges are within them; no submitted work reads
+            // or writes them now, the fence before this batch having been waited
+            // for. The command buffer's submission is fenced before the next.
+            unsafe {
+                let mapped = device
+                    .map_memory(staging_memory, 0, span, vk::MemoryMapFlags::empty())
+                    .map_err(|_| ())?;
+                for i in 0..n {
+                    let seed = (done + i) as u32;
+                    for byte in 0..size {
+                        *(mapped as *mut u8).add(i * size + byte) = probe_byte(byte, seed);
+                    }
+                }
+                device.unmap_memory(staging_memory);
+                device
+                    .reset_command_buffer(command, vk::CommandBufferResetFlags::empty())
+                    .map_err(|_| ())?;
+                device
+                    .begin_command_buffer(command, &begin)
+                    .map_err(|_| ())?;
+                device.cmd_pipeline_barrier(
+                    command,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::DependencyFlags::empty(),
+                    &[vk::MemoryBarrier::default()
+                        .src_access_mask(vk::AccessFlags::TRANSFER_READ)
+                        .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)],
+                    &[],
+                    &[],
+                );
+                for i in 0..n {
+                    let at = (i * size) as u64;
+                    device.cmd_copy_buffer(
+                        command,
+                        staging,
+                        capture_buffer,
+                        &[vk::BufferCopy {
+                            src_offset: at,
+                            dst_offset: offset,
+                            size: size as u64,
+                        }],
+                    );
+                    device.cmd_pipeline_barrier(
+                        command,
+                        vk::PipelineStageFlags::TRANSFER,
+                        vk::PipelineStageFlags::TRANSFER,
+                        vk::DependencyFlags::empty(),
+                        &[vk::MemoryBarrier::default()
+                            .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                            .dst_access_mask(vk::AccessFlags::TRANSFER_READ)],
+                        &[],
+                        &[],
+                    );
+                    device.cmd_copy_image_to_buffer(
+                        command,
+                        image,
+                        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                        readback,
+                        &[vk::BufferImageCopy::default()
+                            .buffer_offset(at)
+                            .image_subresource(subresource)
+                            .image_extent(extent)],
+                    );
+                    device.cmd_pipeline_barrier(
+                        command,
+                        vk::PipelineStageFlags::TRANSFER,
+                        vk::PipelineStageFlags::TRANSFER,
+                        vk::DependencyFlags::empty(),
+                        &[vk::MemoryBarrier::default()
+                            .src_access_mask(vk::AccessFlags::TRANSFER_READ)
+                            .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)],
+                        &[],
+                        &[],
+                    );
+                }
+                device.end_command_buffer(command).map_err(|_| ())?;
+                device.reset_fences(&[fence]).map_err(|_| ())?;
+                let commands = [vk::CommandBufferSubmitInfo::default().command_buffer(command)];
+                let submit = [vk::SubmitInfo2::default().command_buffer_infos(&commands)];
+                device
+                    .queue_submit2(queue, &submit, fence)
+                    .map_err(|_| ())?;
+                device
+                    .wait_for_fences(&[fence], true, u64::MAX)
+                    .map_err(|_| ())?;
+                let mapped = device
+                    .map_memory(readback_memory, 0, span, vk::MemoryMapFlags::empty())
+                    .map_err(|_| ())?;
+                for i in 0..n {
+                    let seed = (done + i) as u32;
+                    for (byte, want) in expected.iter_mut().enumerate() {
+                        *want = probe_byte(byte, seed);
+                    }
+                    let got = (mapped as *const u8).add(i * size);
+                    if !crate::readback::probe_pattern_matches(got, &expected) {
+                        device.unmap_memory(readback_memory);
+                        return Ok(false);
+                    }
+                }
+                device.unmap_memory(readback_memory);
+            }
+            done += n;
+        }
+        Ok(true)
     })();
 
     // SAFETY: every handle destroyed here was made above; once any submitted work was fenced
