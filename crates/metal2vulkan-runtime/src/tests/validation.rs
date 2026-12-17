@@ -4,13 +4,14 @@
 //! The job points the loader at the layer's directory (`VK_LAYER_PATH`; `scripts/validation-layer`
 //! makes it). [`instance`] enables the layer for its own process through the loader's and the
 //! layer's own variables, before the process's first Vulkan call: the layer, its report level
-//! (errors and warnings) and its action (a log), with one log file per test process. It checks
-//! that every physical device of the instance lists an active validation tool, so a leg whose
-//! loader found no layer fails rather than running without it. Once the instance is destroyed (its
-//! guard waits, bounded, for its devices' teardowns, then for the instance's own share of them,
-//! which drops once `vkDestroyInstance` has returned), the guard reads the process's log, prints
-//! each line with the test's name, fails on any message and removes the file. Nothing of this is
-//! in the product.
+//! (errors and warnings), its synchronization validation in an unoptimised build (an optimised
+//! one is the instruction budgets', `crate::tests::budget`) and its action (a log), with one log
+//! file per test process. It checks that every physical device of the instance lists an active
+//! validation tool, so a leg whose loader found no layer fails rather than running without it.
+//! Once the instance is destroyed (its guard waits, bounded, for its devices' teardowns, then for
+//! the instance's own share of them, which drops once `vkDestroyInstance` has returned), the guard
+//! reads the process's log, prints each line with the test's name, fails on any message and
+//! removes the file. Nothing of this is in the product.
 //!
 //! The variables are set once per process, before it starts a thread of its own, and the log
 //! is one file per process: a test process opens one instance at a time. nextest runs each test
@@ -118,6 +119,12 @@ fn ready(unvalidated: bool) {
             "VK_DBG_LAYER_ACTION_LOG_MSG",
         );
         std::env::set_var("VK_KHRONOS_VALIDATION_LOG_FILENAME", &log);
+        // Synchronization validation in an unoptimised build alone: an optimised build is the
+        // instruction budgets' (`crate::tests::budget`), whose counts take in the layer's code and
+        // whose bars were set without synchronization validation.
+        if cfg!(debug_assertions) {
+            std::env::set_var("VK_KHRONOS_VALIDATION_VALIDATE_SYNC", "true");
+        }
     });
 }
 

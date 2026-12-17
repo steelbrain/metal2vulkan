@@ -188,7 +188,10 @@ one version on every device (1.4.363.0), through one test helper (`src/tests/val
 product holds none of it: the helper enables the layer for its own test process with the loader's
 and the layer's own variables (`VK_INSTANCE_LAYERS`, and `VK_KHRONOS_VALIDATION_REPORT_FLAGS`
 `error,warn`, `VK_KHRONOS_VALIDATION_DEBUG_ACTION` `VK_DBG_LAYER_ACTION_LOG_MSG` and
-`VK_KHRONOS_VALIDATION_LOG_FILENAME`, one log file per process). Every device of the cfg's kind
+`VK_KHRONOS_VALIDATION_LOG_FILENAME`, one log file per process). In an unoptimised build it turns
+on the layer's synchronization validation too (`VK_KHRONOS_VALIDATION_VALIDATE_SYNC` `true`); an
+optimised build is the instruction budgets' (above), whose counts take in the layer's code and
+whose bars were set without it. Every device of the cfg's kind
 an instance lists must name an active validation tool (`vkGetPhysicalDeviceToolProperties`), or
 the test fails: the loader ignores a layer it cannot find, so a run without the layer fails rather
 than passes. Once the instance is gone, the helper reads the log: any error or warning fails the

@@ -545,9 +545,10 @@ mod on_device {
         /// waited for: both read picture 1 exactly, and the two submissions count two in
         /// `Metrics::d3d11_plane_submissions`, with two acquires and two releases. Each acquire
         /// follows a global barrier, which orders the first submission's release before the
-        /// second's acquire on rt's one queue; the barriers recorded are printed. A job may run it
-        /// under the validation layer's synchronization checks
-        /// (`VK_KHRONOS_VALIDATION_VALIDATE_SYNC`), whose messages fail it as any other does.
+        /// second's acquire on rt's one queue; the barriers recorded are printed. In an
+        /// unoptimised build it runs under the validation layer's synchronization checks, as
+        /// every device test does (`crate::tests::validation`), whose messages fail it as any
+        /// other does.
         #[test]
         fn every_device_reads_direct3d_11_planes_twice_back_to_back() {
             each_device(Label::ImportD3d11SurfaceBackToBack, |name, _, device| {
