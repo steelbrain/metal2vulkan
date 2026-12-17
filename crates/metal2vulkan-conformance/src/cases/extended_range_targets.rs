@@ -1305,3 +1305,197 @@ mod tests {
         assert_eq!(shapes.len(), ROUTES.len());
     }
 }
+
+/// The cases whose pipeline may announce `extended-range-documented-padding` against what they
+/// record, with no device: a side that answers every call they make, with handles and zeroed
+/// read-backs, walks each one to its last site.
+#[cfg(test)]
+mod documented_padding {
+    use crate::allowance::Justification;
+    use crate::case::{
+        Answer, Bindings, Case, Handle, PassOutcome, ShaderSource, Side, StageInRegion, StageInput,
+        Venue,
+    };
+    use crate::degradation::Degradation;
+    use crate::render::{RenderPipelineSpec, RenderWork, TargetSpec};
+    use crate::transcript::{Sites, Value};
+    use metal2vulkan::metal::PixelFormat;
+
+    /// A side that makes every object it is asked for and reads back zeros.
+    #[derive(Default)]
+    struct Answering {
+        made: u32,
+    }
+
+    impl Answering {
+        fn handle(&mut self) -> Answer<Handle> {
+            self.made += 1;
+            Ok(Handle(self.made))
+        }
+    }
+
+    impl Side for Answering {
+        fn venue(&self) -> Venue {
+            Venue {
+                device: "answering".to_owned(),
+                driver: "answering".to_owned(),
+                api: "answering".to_owned(),
+                lossless_compression: false,
+                host: None,
+            }
+        }
+
+        fn library(&mut self, _source: &ShaderSource<'_>) -> Answer<Handle> {
+            self.handle()
+        }
+
+        fn compute_pipeline(&mut self, _library: Handle, _entry: &str) -> Answer<Handle> {
+            self.handle()
+        }
+
+        fn compute_pipeline_with_stage_input(
+            &mut self,
+            _library: Handle,
+            _entry: &str,
+            _stage_input: &StageInput,
+        ) -> Answer<Handle> {
+            self.handle()
+        }
+
+        fn buffer(&mut self, _bytes: &[u8]) -> Answer<Handle> {
+            self.handle()
+        }
+
+        fn zeroed_buffer(&mut self, _length: usize) -> Answer<Handle> {
+            self.handle()
+        }
+
+        fn texture_2d(
+            &mut self,
+            _format: PixelFormat,
+            _size: [u32; 2],
+            _row_pitch: u32,
+            _bytes: &[u8],
+        ) -> Answer<Handle> {
+            self.handle()
+        }
+
+        fn read_texture(
+            &mut self,
+            _texture: Handle,
+            size: [u32; 2],
+            row_pitch: u32,
+        ) -> Answer<Vec<u8>> {
+            Ok(vec![0; (size[1] * row_pitch) as usize])
+        }
+
+        fn dispatch(
+            &mut self,
+            _pipeline: Handle,
+            _bindings: &Bindings<'_>,
+            _threadgroups: [u32; 3],
+            _threads: [u32; 3],
+        ) -> Answer<Handle> {
+            self.handle()
+        }
+
+        fn dispatch_threads(
+            &mut self,
+            _pipeline: Handle,
+            _bindings: &Bindings<'_>,
+            _stage_in: &[StageInRegion],
+            _grid: [u32; 3],
+            _threads: [u32; 3],
+        ) -> Answer<Handle> {
+            self.handle()
+        }
+
+        fn wait(&mut self, _command_buffer: Handle) -> Answer<Value> {
+            Ok(Value::Absent)
+        }
+
+        fn read_buffer(&mut self, _buffer: Handle, _offset: u64, length: usize) -> Answer<Vec<u8>> {
+            Ok(vec![0; length])
+        }
+
+        fn announced(&mut self) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn target(&mut self, _spec: &TargetSpec) -> Answer<Handle> {
+            self.handle()
+        }
+
+        fn render_pipeline(
+            &mut self,
+            _library: Handle,
+            _spec: &RenderPipelineSpec<'_>,
+        ) -> Answer<Handle> {
+            self.handle()
+        }
+
+        fn replace_region(
+            &mut self,
+            _texture: Handle,
+            _size: [u32; 2],
+            _row_pitch: u32,
+            _bytes: &[u8],
+        ) -> Answer<()> {
+            Ok(())
+        }
+
+        fn render(&mut self, work: &[RenderWork]) -> Answer<PassOutcome> {
+            Ok(PassOutcome {
+                refused: vec![None; work.len()],
+                status: Value::Absent,
+                error: None,
+            })
+        }
+    }
+
+    /// Whether `case` may announce `extended-range-documented-padding`.
+    fn declares(case: &dyn Case) -> bool {
+        let code = Degradation::ExtendedRangeDocumentedPadding.code();
+        case.allowances().iter().any(|allowance| {
+            matches!(&allowance.justified_by, Justification::Degradation(held) if held == code)
+        })
+    }
+
+    /// Whether `case`, walked by [`Answering`], records `texels` and `padding` apart.
+    fn records_apart(case: &dyn Case) -> bool {
+        let mut sites = Sites::new();
+        if let Err(abort) = case.run(&mut Answering::default(), &mut sites) {
+            panic!("{}: the walk stopped at {}", case.name(), abort.at);
+        }
+        let root = sites.finish().root;
+        let recorded = |name: &str| root.children.iter().any(|node| node.name == name);
+        recorded("texels") && recorded("padding")
+    }
+
+    /// Every case whose pipeline may announce `extended-range-documented-padding` records its
+    /// `BGR10_XR` words' three codes (`texels`) and their two top bits (`padding`) apart. The
+    /// runtime writes those bits as zeros where Metal's store writes ones under every color mask,
+    /// so a case that compared whole words would put that difference in every word's row and hide
+    /// a code's difference behind it.
+    #[test]
+    fn every_case_that_may_announce_the_documented_padding_records_it_apart() {
+        let (mut walked, mut whole) = (Vec::new(), Vec::new());
+        for case in crate::cases::all() {
+            if !declares(case.as_ref()) {
+                continue;
+            }
+            if !records_apart(case.as_ref()) {
+                whole.push(case.name());
+            }
+            walked.push(case.name());
+        }
+        // The walk reached the case the padding was first recorded apart for, so a green run
+        // means the cases were read and not that the filter found none.
+        assert!(walked.contains(&"xr-blend-bgr10xr-premul"), "{walked:?}");
+        assert!(
+            whole.is_empty(),
+            "these cases may announce extended-range-documented-padding but record whole words: \
+             {whole:?}"
+        );
+    }
+}
