@@ -1538,9 +1538,10 @@ mod documented_padding {
             }
             walked.push(case.name());
         }
-        // The walk reached the case the padding was first recorded apart for, so a green run
-        // means the cases were read and not that the filter found none.
-        assert!(walked.contains(&"xr-blend-bgr10xr-premul"), "{walked:?}");
+        // The walk read a case that records the padding apart, so a green run means the cases were
+        // walked and not that the filter found none. No case is named here: a case's name is a
+        // literal of its own module alone (`scripts/conformance-coverage`).
+        assert!(walked.len() > whole.len(), "{walked:?}");
         assert!(
             whole.is_empty(),
             "these cases may announce extended-range-documented-padding but record whole words: \
