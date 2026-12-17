@@ -1185,6 +1185,7 @@ struct Atomics {
     maker_memory_calls: AtomicU64,
     maker_yields: AtomicU64,
     maker_yield_nanos: AtomicU64,
+    unfreed_bytes_max: AtomicU64,
     dispatches_without_effects: AtomicU64,
     private_arena_dispatches: AtomicU64,
     emulated_simdgroup_dispatches: AtomicU64,
@@ -2233,6 +2234,11 @@ impl Counters {
         }
     }
 
+    /// `bytes` of memory handed to the block-maker thread to free ([`Gauges::unfreed_bytes`]).
+    pub(crate) fn given_back(&self, bytes: u64) {
+        self.rise_by(Gauge::UnfreedBytes, bytes);
+    }
+
     /// A `vkAllocateMemory` of `bytes` that took `nanos` nanoseconds at `site`, on a thread of the
     /// consumer's ([`Metrics::texture_allocations`] and the other sites').
     pub(crate) fn site_allocation(&self, site: Site, bytes: u64, nanos: u64) {
@@ -2968,6 +2974,7 @@ impl Counters {
             maker_memory_calls: a.maker_memory_calls.load(Relaxed),
             maker_yields: a.maker_yields.load(Relaxed),
             maker_yield_nanos: a.maker_yield_nanos.load(Relaxed),
+            unfreed_bytes_max: a.unfreed_bytes_max.load(Relaxed),
             shared_long_reuses: a.shared_long_reuses.load(Relaxed),
             private_long_reuses: a.private_long_reuses.load(Relaxed),
             allocations_mapped: a.allocations_mapped.load(Relaxed),
@@ -4072,6 +4079,13 @@ pub struct Metrics {
     pub maker_yields: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) those waits took, in total.
     pub maker_yield_nanos: u64,
+    /// No Metal counterpart: the most bytes [`Gauges::unfreed_bytes`] has counted at once, of
+    /// memory let go of and handed to the block-maker thread to free and not yet freed. It rises
+    /// at a give-back that takes the gauge past it, to the gauge's value just after that
+    /// give-back, so a burst of give-backs that thread frees between two reads of the gauge still
+    /// shows here. A maximum since the device was made, never reset, so the difference of two
+    /// reads does not apply to it.
+    pub unfreed_bytes_max: u64,
     /// Shared takes carved from a long allocation, one a take longer than the 16 MiB unit made for
     /// itself, after that take: a take of the same length, which a long allocation alone serves.
     pub shared_long_reuses: u64,

@@ -2545,7 +2545,7 @@ impl Pool {
         let wait = self.noted();
         // Counted under the lock, before the block-maker thread can take it.
         self.counters.rise(Gauge::ReleasesWaiting);
-        self.counters.rise_by(Gauge::UnfreedBytes, memory.len);
+        self.counters.given_back(memory.len);
         state.owned.push_back(((memory, release), wait));
         self.wake(&mut state);
     }
@@ -2560,7 +2560,7 @@ impl Pool {
     pub(crate) unsafe fn give_back_loose(&self, loose: Loose) {
         // Counted before the block-maker thread can take it, so the gauges never fall first.
         self.counters.rise(Gauge::ReleasesWaiting);
-        self.counters.rise_by(Gauge::UnfreedBytes, loose.bytes());
+        self.counters.given_back(loose.bytes());
         let mut state = self.lock();
         state.loose.push_back(loose);
         self.wake(&mut state);
